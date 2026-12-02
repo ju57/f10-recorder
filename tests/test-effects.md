@@ -294,6 +294,9 @@ when they share a launcher. Read the selected mode, including its engine/UI,
 process, time and storage limits. Exact prospective plans remain authoritative
 for their bound execution; historical plan numbers are not generic budgets.
 
+For beta candidate qualification, use the [Windows + NVIDIA qualification
+plan](beta-qualification-plan.md) with the focused routes below.
+
 ## Route index
 
 | Area / entry point | Effects to distinguish | Procedure and detailed launch effects |
