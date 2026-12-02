@@ -1,9 +1,11 @@
 # Windows + NVIDIA beta qualification plan
 
-This plan specifies the prospective trial designs for G-MATRIX. The reference desktop is the only
-host available for the current qualification cycle. Its controller is confirmed. Coverage requiring
-other hosts remains open. Observer calibration, candidate identity and exact run admissions are
-pending. Collection requires authorization for the declared effects.
+This plan specifies the prospective trial designs for G-MATRIX. ju57 approved a single test target
+for this qualification cycle on 2 December 2026. Use the reference desktop with its current x64
+Windows 11 Pro 25H2 installation. ju57 is its sole live-session controller. Defer laptops, other
+hosts and other Windows versions or editions to a later cycle. The deferred beta coverage stays
+open in G-MATRIX. Observer calibration, candidate identity and exact run admissions are pending.
+Collection requires authorization for the declared effects.
 [Issue #52](https://github.com/ju57/f10-recorder/issues/52) ·
 [Accepted gates](../docs/beta-spec.md#accepted-numerical-gates) ·
 [Published ticket context](../docs/beta-implementation-tickets.md#published-ticket-graph)
@@ -76,12 +78,17 @@ identifiers and raw manifests under ignored test evidence.
 
 ## Required matrix
 
-All rows below are not run on the shipping candidate. The reference profile is 1920×1080 at
-60 FPS, NVENC H.264 at 20 Mbps, system audio, local NTFS SSD and a five-minute replay duration
-unless a row specifies a different input. The reference desktop starts at the proposed
-W11-25H2-Pro target. Each row's private manifest binds exact inputs, owners, issue dependencies,
-intended gate, run references and pass/fail/inconclusive/not-run status. A run can supply evidence
-for several IDs when it includes every required witness.
+All rows below are open for the shipping candidate. The reference desktop uses the W11-25H2-Pro
+target. The current-cycle profile is 1920×1080 at 60 FPS, NVENC H.264 at 20 Mbps, and local NTFS SSD.
+Use system audio for the 1-, 5-, and 30-minute replay checks and the gaming comparisons. Use the same
+video and storage profile for the two-hour soak with 30-minute replay and two audio tracks, system
+first and microphone second. Run the separate recovery cases on the same desktop within the selected
+profile, changing the device or source only as required by the fault under test. Keep HEVC, AV1,
+other resolutions, other frame rates and the remaining hardware and OS rows open for later cycles.
+
+Each row's private manifest binds exact inputs, owners, issue dependencies, intended gate, run
+references and pass/fail/inconclusive/not-run status. A run can supply evidence for several IDs when
+it includes every required witness.
 [Native capture contract](window-capture.md) ·
 [Beta scenarios](../docs/beta-spec.md#required-scenario-coverage) ·
 [Release decisions](../docs/release-plan.md)
@@ -133,6 +140,27 @@ coverage claims. Keep remaining combinations open until suitable reviewed eviden
 | Audio | No inputs, system only, mic only, both mixed, both with system first/mic second on separate tracks, and expected silent mic track when disabled/muted/unavailable. Test named playback/mic endpoints, physical return versus changed device/default, format/clock change, access denied and restored, levels and hold-to-talk focus/lock/suspend. Use at least one real USB playback/mic route and one different onboard or HDMI playback route, with actual identity and format recorded. | Open. Synthetic clock tests provide mechanism evidence. |
 | Storage | Local SSD/NTFS, same-volume protected original/hardlink, different supported local volumes and full-copy fallback. Check the default cache and explicit high-demand allowance, file/volume allocation, permission/path errors, bounded quota/pressure, retired inputs, destination ownership and manual recovery. | Open. |
 | Product behavior | Warm-up, minimum and expired history, Full and New-footage, queue/cancel/retirement, manual/replay/screenshot overlap, source/device/worker loss, two-hour manual plus replay, paused replay, deferred apply, migration, library, recovery and Exit. Map each [required beta scenario](../docs/beta-spec.md#required-scenario-coverage) to a run ID and the owning [focused route](test-effects.md#route-index). Aggregate candidate, package/account/support and acceptance evidence under #56 and its prerequisites. | Open. Focused historical controls and native partial results retain their original scope. |
+
+## Planning and execution responsibilities
+
+Issue #52 defines the prospective measurement contract for the reference desktop. The approved scope,
+sample order, scoring rules, observer roles and uncertainty limits, and CPU, RAM, save-time and storage
+budgets for the selected profiles are recorded below. The execution issues own runner changes,
+rehearsals, instrument calibration and measurements. Record outstanding route preparation or equipment
+in the owning execution issue. The individual run plan binds the actual candidate, observer, storage
+volume and independent reviewer before collection.
+
+| Work | What #52 specifies | Who carries it out |
+| --- | --- | --- |
+| Physical replay save | Measure from the physical hotkey or button action to visible feedback and to an independently verified, closed and playable MP4. Define the clock join, file identity, sample order, percentile rules and evidence to retain. | #53 prepares and rehearses the measurement route, calibrates the actual observer, and measures the ordinary recorder. |
+| Gaming overhead | Set the matched recording-off and recording-on trial order, the fixed scoring window, the in-window save, and the separate capture-only and concurrent-save resource windows. | #55 prepares and rehearses the timed-save route and scorer, then measures gaming and recorder resources. |
+| Profile budgets | Apply the accepted reference gates and the approved two-track soak allowance. Set separate save-time and resource budgets when selecting an additional profile for a future cycle. | #53 owns replay save evidence. #54 measures soak resources. #55 checks the resource budgets on the measured gaming profiles. |
+| Soak and recovery | Specify the uninterrupted soak and separate fault trials, marker positions, timing limits and evidence retention. | #54 runs and validates the soak and recovery trials. |
+
+[Issue #52](https://github.com/ju57/f10-recorder/issues/52) ·
+[Replay qualification #53](https://github.com/ju57/f10-recorder/issues/53) ·
+[Soak and recovery #54](https://github.com/ju57/f10-recorder/issues/54) ·
+[Gaming and resources #55](https://github.com/ju57/f10-recorder/issues/55)
 
 ## Collection gates
 
@@ -266,25 +294,16 @@ calibration and exact-run admission are still required.
    its own scope. [Issue #53](https://github.com/ju57/f10-recorder/issues/53) ·
    [Issue #83](https://github.com/ju57/f10-recorder/issues/83)
 
-For each other five-minute codec/rate/track/storage tuple, predeclare a separate
-request-to-closed-file budget. Start with ceilings per observed unqueued operation of 8 s for local
-SSD through 20 Mbps with H.264/HEVC and up to two tracks, 15 s for local SSD AV1 or up to 40 Mbps,
-and 30 s for higher bitrate or required cross-volume copies. Use the higher applicable budget when
-multiple categories apply. Confirm or amend these proposed engineering limits from bounded,
-non-scoring preflight and independent review before qualification. Use three matched first/repeat
-pairs per such timing row, report all six times and their maximum, and preserve the first failure.
-These samples produce an engineering-budget decision for the observed route. The accepted reference
-percentile gates and sample size remain in force for the reference profile.
+For other five-minute codec, rate, track or storage profiles, choose a separate request-to-closed-file
+budget before qualification in a future cycle. Derive the budget from bounded, unscored preflight
+and independent review. The current cycle uses the accepted reference percentiles and sample count.
 
-In the separate queue scenario, budget each waiting slot by one declared unqueued operation limit
-per unresolved predecessor. Start with a conservative 5 s per predecessor on the reference profile
-and the declared operation ceiling for other five-minute profiles. Score queue age from acceptance
-to entry into the active slot and cap the proposed request-to-file engineering allowance at queue
-allowance plus the same route's export limit. Preserve individual queue, terminal and total times,
-with the physical feedback gate applied independently. If calibration or stopped/retired source
-cases merit different queue or finite stop budgets, set those before the scored run. For 1/30-minute
-endpoints declare operation watchdogs for safe collection and record closure/queue stages without
-carrying over the five-minute targets.
+In the separate reference queue scenario, allow 5 s of queue wait for each earlier accepted save
+still active or waiting when the request is accepted. Measure queue wait from acceptance to entry
+into the active slot and record export and total request-to-file times separately. Apply the physical
+feedback gate independently. Use the 3 s median and 5 s p95 for the unqueued five-minute cohort.
+For the one- and thirty-minute endpoints, set an operation watchdog within the declared session
+limit and leave time for safe shutdown. Record closure and queue stages for scaling analysis.
 [Save budget decision](../docs/release-plan.md#7-faster-replay-saving)
 
 ### Gaming and combined recorder resources
@@ -373,27 +392,24 @@ coverage for short processes. Missing brackets, counters or necessary lifetime c
 relevant resource decision open. Report the work and I/O performed during capture, request handling,
 export/validation, and post-publication cleanup so a move between stages is visible.
 
-| Profile budget to freeze with the run | Combined total-machine CPU, capture-only and concurrent-save | Simultaneous recorder RAM, Settings hidden/open |
+| Approved profile budget | Combined total-machine CPU | Simultaneous recorder RAM, Settings hidden/open |
 | --- | --- | --- |
 | Reference profile, including 1/5/30-minute endpoint resource observations | [Reference CPU gate](#collection-gates) | [Reference RAM gate](#collection-gates) |
-| Other ordinary profiles, including 720p/24, 1080p/30, 1080p/120, 1440p/60, HEVC/AV1 variants through 1440p and system+mic | Proposed ≤8% | Proposed ≤1.5/2.0 GB |
-| High-demand 2160p or >40 Mbps and combined manual + replay under soak | Proposed ≤12% | Proposed ≤2.0/2.5 GB |
+| Two-track soak, combined manual recording and replay | ≤12% average total-machine CPU | ≤2.0 / 2.5 GB |
 
-These are decimal GB. The last two rows are prospective engineering ceilings for review, with the
-reference gate preserved for its capture/replay workload. For the other profiles, freeze adapter
-engine/memory and physical-disk rate/peak allocations from exact host limits and bounded,
-non-scoring preflight before admission. Record numerical byte and throughput budgets in the run
-manifest, then compare observed individual and combined use to the signed limits. Missing budget
-values leave the row unadmitted.
+RAM uses decimal GB. Apply the reference CPU gate separately to capture-only and concurrent-save
+windows. For the soak, apply its engineering limits to the combined workload and report save windows
+separately. Report adapter utilization, GPU memory and disk I/O. Before adding another profile in a
+future cycle, freeze its resource budgets using exact host limits and bounded, unscored preflight.
 
 ### Uninterrupted manual and replay soak
 
-Use the ordinary application on an admitted local test account. The proposed first run is the
-reference desktop with 1920×1080 at 60 FPS, H.264/20 Mbps, thirty-minute replay, and system plus mic
-on two ordered tracks. Verify admission with calibrated volume/recipe, manual working output and
-repeated-save commitments before starting. Start replay, then manual recording. Start the two-hour
-observation when both are confirmed acquiring and capture clock, process ownership and source are
-known. Allow up to 60 s for setup after starting the worker and keep the total session to 7,500 s
+Use the ordinary application on an admitted local test account. Run the approved two-track soak
+profile with thirty-minute replay on the reference desktop. Verify the calibrated volume and recipe,
+manual working output and repeated-save commitments before starting. Start replay, then manual
+recording. Start the two-hour observation when both are confirmed acquiring and the capture clock,
+process ownership and source are known. Allow up to 60 s for setup after starting the worker and
+keep the total session to 7,500 s
 including supported stop and closure. Poll for unchanged session/source, both producer lifetimes,
 progress, readable track expectations, storage and resources. Use the same regular source marker
 throughout, with explicit cold-start, midpoint and end markers on both tracks. Never inject a fault,
@@ -457,19 +473,18 @@ identity and available/free bytes immediately before every trial and poll at lea
 while writing. Bound growth through the longest admitted blocked call and orderly shutdown, and
 reserve it before arming.
 
-The following decimal-GB allowances are prospective for the indicated first runs. Each active,
-retained, outside-writer, copy, validation and finalization charge must fit the exact bound plan.
-Confirm the allocations against actual volume headroom, current
-[product storage policy](../docs/storage-admission.md), and calibrated write rates. Raise and review
-a plan prospectively when required by the route or exact data, keeping the previous plan and
-results.
+Use decimal GB. Keep at least 60 GB of caller-free space on each affected volume after reserving the
+run's recordings, retained and failed outputs, observer files, scratch and safe shutdown growth.
+Confirm the allocations against actual volume headroom, calibrated write rates and the
+[product storage policy](../docs/storage-admission.md). If a run will not fit, stop before capture.
+Review budget changes before admission and keep the previous plan and results.
 
-| Admission | Finite live execution | Initial proposed write/floor allowance |
+| Admission | Finite live execution | Write budget and admission |
 | --- | --- | --- |
 | Reference latency | Ten workers at up to 580 s of capture each and 9,060 s elapsed per cohort as an initial ceiling | Use the applicable [stock software batch](replay-acceptance-accounting.md#--replay-acceptance-batch-prepare) baseline of 92 GB at entry (31 GB batch, 1 GB preparation, 60 GB caller-free floor), with one 12 GB active/failed-pair envelope within the batch cap and 2 GB per sealed pair. Admit the physical route after recalculating and charging observer traces/media, scratch, extra owned commitments and finalization on their actual volumes. |
-| 1- and 30-minute ordinary endpoints | One worker per duration, two saves. At most 300 s and 2,200 s capture respectively and 600 s and 2,700 s elapsed | Reference bitrate initial per-run caps of 4 GB and 25 GB, including retained output. Entry floor 60 GB plus that run ceiling and explicitly charged concurrent/finalization reserves. Calibrate/admit any new endpoint model separately under the applicable [qualification route](replay-owned-history-qualification.md). |
-| Gaming block | One qualification, two drift controls and ten scored trials per condition. For the proposed five-minute history, allow up to 360 s of pre-roll and 480 s total per recording-on trial, 120 s total per recording-off trial, and 75 min per block including setup, stops and receipt review. | Start with 12 GB whole block at reference bitrate and a 60 GB caller-free floor, with route-specific reserves. Charge bounded warm-up growth, all retained outputs, stopped and failed trial envelopes, observer files, finalization and poll-growth. Recalculate any insufficient bound before admission. [Required gaming byte fields](experiment-contract.md#required-plan-inputs) |
-| Two-hour soak | One uninterrupted run per applicable cell, four scheduled saves, 7,500 s maximum elapsed | 60 GB whole run at reference bitrate plus a 60 GB caller-free floor. The expected media alone is about 18 GB manual and 18 GB replay finals, excluding the live cache, copies and scratch. Charge these and any volume-specific growth/finalization reserve explicitly. Derive higher-profile limits before admission. |
+| 1- and 30-minute ordinary endpoints | One worker per duration, two saves. At most 300 s and 2,200 s capture respectively and 600 s and 2,700 s elapsed | Approved whole-run caps of 4 GB and 25 GB, respectively, including retained output. Calibrate and admit any new endpoint model separately. [Qualification route](replay-owned-history-qualification.md) |
+| Gaming block | One qualification, two drift controls and ten scored trials per condition. For five-minute history, allow up to 360 s of pre-roll and 480 s total per recording-on trial, 120 s total per recording-off trial, and 75 min per block including setup, stops and receipt review. | Approved 12 GB whole-block cap. Charge bounded warm-up growth, all retained outputs, stopped and failed trial envelopes, observer files, finalization and poll growth. [Required gaming byte fields](experiment-contract.md#required-plan-inputs) |
+| Two-hour soak | One uninterrupted run, four scheduled saves, 7,500 s maximum elapsed | Approved 60 GB whole-run cap. The expected media alone is about 18 GB manual and 18 GB replay finals. Charge the live cache, copies, scratch and growth through finalization. |
 | Recovery/brief matrix row | One admitted attempt per predefined fault, at most 5 min acquisition and 15 min elapsed; longer/full-history routes are separately planned | Start at 8 GB per attempt for reference rate with 60 GB caller-free floor plus exact finalization reserves; higher-rate and deliberately retained cases need separately calculated limits. Exhaustion fixtures use quota/test volumes, with their own finite bounds. |
 
 Compute each producer's encoded forecast from validated maximum bytes/time, including audio, headers
