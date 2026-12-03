@@ -24,6 +24,13 @@
 - Before proposing new recording, reuse applicable evidence and justify the smallest missing check with finite bounds. Follow [evidence reuse and calibration review](tests/experiment-contract.md#before-new-recordings); acceptance and runtime storage/catalog requirements remain in force.
 - Keep an active task or recording hold in force until the user explicitly lifts it. Guidance edits and evidence reviews do not resume held execution or authorize capture.
 
+## Test disk budget and artifact retention
+
+- Before any test that writes recordings or large artifacts, declare the task-owned output and scratch paths, a write budget and a minimum free-space reserve for each affected volume, and what evidence must be retained. Use an isolated run directory under `artifacts/`. Do not start if the run cannot fit while preserving the reserve.
+- Check free space and bytes written before each trial and periodically during long runs. If a budget or reserve is at risk, stop the test through its supported shutdown path before the limit is reached. Preserve partial evidence and do not start another trial until the space issue is resolved.
+- After every trial and before starting another, update the artifact manifest. Keep the report, logs, build identity, hashes and sizes, plus any media still needed for review, decoding, or reproduction. Keep failed and inconclusive results. Retire only task-owned media explicitly marked disposable by the retention plan, after all writers and readers have released it. Record what was removed and why.
+- Do not clean up by age, extension, or directory alone. Never delete user media, artifacts from other runs, or evidence with unclear ownership or retention status. If the run cannot continue without deleting protected evidence, stop and report what is taking space.
+
 ## Read for the task
 
 - Issue #83 continuation: read the [paused checkpoint](docs/agents/issue-83-checkpoint.md) before planning or execution; instruction/documentation maintenance leaves that pause in force.
