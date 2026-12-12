@@ -104,3 +104,9 @@ excludes decoder preroll and restores the video frame clock before trimming.
 Audio and video subtract the same requested origin. See [precision checks](replay-precision.md);
 generated-source evidence does not replace native device/clock acceptance or
 fresh storage calibration for this recipe.
+
+The v2 exact fallback maps MPEG-TS audio carried one 33-bit timestamp epoch ahead
+back to the first segment before concat selection. This preserves the AAC priming
+offset at session start. The [closed worker checks](replay-ownership.md#closed-worker-checks)
+exercise four early intervals and a later new-footage interval. Policy v6 requires
+its own calibration evidence.

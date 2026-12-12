@@ -17,10 +17,14 @@ internal sealed record ReplayOutputSelection(string Identity, string ExporterIde
 {
     internal static ReplayOutputSelection Create(ReplaySessionInfo info, string exporterIdentity, string destination,
         double end, bool closed, IReadOnlyList<Segment> selection, ReplayFiles files)
+        => Create(info, exporterIdentity, destination, end, closed, selection, files, null);
+
+    internal static ReplayOutputSelection Create(ReplaySessionInfo info, string exporterIdentity, string destination,
+        double end, bool closed, IReadOnlyList<Segment> selection, ReplayFiles files, double? intervalStart)
     {
         var inputs = Array.AsReadOnly(selection.Select(s => new ReplayOutputInput(s.Path, s.Start, s.End,
             ReplayStorage.Validate(files.Observe(s.Path)))).ToArray());
-        double start = Math.Max(Math.Max(0, end - info.ReplaySeconds), inputs.Count == 0 ? end : inputs[0].Start);
+        double start = intervalStart ?? Math.Max(Math.Max(0, end - info.ReplaySeconds), inputs.Count == 0 ? end : inputs[0].Start);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new { info, exporterIdentity, destination, start, end, closed, inputs });
         return new(Convert.ToHexString(SHA256.HashData(bytes)), exporterIdentity, destination, end, closed, inputs, start);
     }

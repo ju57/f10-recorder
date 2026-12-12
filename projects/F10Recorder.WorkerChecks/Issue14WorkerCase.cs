@@ -82,7 +82,7 @@ internal static partial class ReplayCalibrationRun
             CheckHealth(); var before = Call("status"); long sequence = before.Status.Sequence;
             var ack = Call("save", after: sequence);
             Write(Path.Combine(root, "worker-admission.json"), ack);
-            Require(ack.Error == null && ack.ReplayAccepted == true && ack.ReplayRequestStart.HasValue && ack.ReplayRequestEnd.HasValue,
+            Require(ack.Error == null && ack.ReplayAccepted == true && ack.ReplayRequestId.HasValue && ack.ReplayRequestStart.HasValue && ack.ReplayRequestEnd.HasValue,
                 "Real worker did not explicitly accept the replay.");
             var interval = new ReplayInterval(ack.ReplayRequestStart.Value, ack.ReplayRequestEnd.Value, ack.ReplayRequestedSeconds.Value);
             var demand = source.LastOutputDemand with { CoversOpenTail = ack.ReplayAdmissionCoversOpenTail == true,
@@ -94,10 +94,11 @@ internal static partial class ReplayCalibrationRun
                 {
                     Require(current.Status != null && !current.Status.Metrics.ReplayStorageSafetyHeld,
                         "Real worker storage supervision held the native source during save.");
-                    var done = current.Status.Events.LastOrDefault(e => e.Sequence > sequence && e.Kind == "saved");
+                    var done = current.Status.Events.LastOrDefault(e => e.Sequence > sequence && e.Kind == "saved" && e.ReplayRequestId == ack.ReplayRequestId);
                     if (done != null)
                     {
                         var m = current.Status.Metrics;
+                        Require(m.LastSaveRequestId == ack.ReplayRequestId, "Completion metrics belong to another replay.");
                         Write(Path.Combine(root, "worker-publication.json"), current);
                         return new ReplaySaveResult(done.Success, done.Success ? done.Message : null, done.Success ? null : done.Message,
                             m.LastSaveBytes, m.LastSaveMilliseconds, interval,

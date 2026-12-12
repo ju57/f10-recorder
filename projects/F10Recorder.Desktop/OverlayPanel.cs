@@ -61,7 +61,7 @@ internal sealed class OverlayPanel : UserControl
 
     internal void UpdateState()
     {
-        var status = ReplayPresentation.Describe(recorder.Phase, recorder.State, recorder.Paused, recorder.Ready, recorder.CanSave, recorder.Applying, recorder.Saving, recorder.SaveRegistered, recorder.Metrics?.BufferedSeconds ?? 0);
+        var status = ReplayPresentation.Describe(recorder.Phase, recorder.State, recorder.Paused, recorder.Ready, recorder.CanSave, recorder.Applying, recorder.Saving, recorder.SaveRegistered, recorder.Metrics?.BufferedSeconds ?? 0, recorder.CanQueueReplay);
         state.Text = status.Heading; state.Foreground = status.Healthy && recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
         detail.Text = status.Detail;
         saveHint.Text = recorder.Config.HotkeyText + " · MP4 video";

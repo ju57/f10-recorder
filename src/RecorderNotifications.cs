@@ -44,6 +44,11 @@ namespace F10Recorder
         internal void SaveFinished(string message, bool success) => SaveFinished(message, success, null);
         internal void SaveFinished(string message, bool success, RecorderMetrics metrics)
         {
+            if (metrics?.ReplaySaveState == "Skipped")
+            {
+                show("Replay skipped", message, NotificationKind.Info, 4000);
+                return;
+            }
             string detail = success ? System.IO.Path.GetFileName(message) : message;
             if (success && metrics?.LastSaveLimitedHistory == true)
                 detail = "Saved " + metrics.LastSaveAvailableSeconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)

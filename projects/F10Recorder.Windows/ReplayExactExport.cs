@@ -14,7 +14,11 @@ internal sealed record ReplayValidation(string Kind, long Frames, double Millise
 // No edit-list preroll, synthetic history or altered duration metadata is used.
 internal static class ReplayExactExport
 {
-    internal const string Recipe = "replay-exact-reencode-mp4-v1";
+    internal const string Recipe = "replay-exact-reencode-mp4-v2";
+    // AAC priming can cross zero in the first MPEG-TS segment. The demuxer can
+    // report that initial packet group one 33-bit epoch ahead. Map it back
+    // before concatdec_select discards it. Keep the original sub-frame offset.
+    const string UnwrapFirstAudio = "asetpts='if(lt(abs(PTS*TB-8589934592/90000),1),PTS-round(8589934592/(90000*TB)),PTS)',";
     const double TimestampTolerance = 1.0 / 48000 + 0.000001;
     static string Number(double value) => value.ToString("0.#########", CultureInfo.InvariantCulture);
     internal static List<string> Arguments(ReplaySessionInfo info, ReplayInterval interval,
@@ -30,8 +34,9 @@ internal static class ReplayExactExport
             "-c:v", info.Codec, "-preset", "p3", "-tune", "ll", "-rc", "cbr",
             "-b:v", info.BitrateMbps + "M", "-maxrate", info.BitrateMbps + "M", "-bufsize", (info.BitrateMbps * 2) + "M",
             "-g", info.FramesPerSecond.ToString(CultureInfo.InvariantCulture), "-bf", "0" };
+        string unwrap = info.Extension == ".ts" && inputStart == 0 && start < 1 ? UnwrapFirstAudio : "";
         if (info.RecordAudio) args.AddRange(["-map", "0:a:0", "-af",
-            "aselect=concatdec_select,atrim=start=" + Number(start) + ":end=" + Number(end) + ",asetpts=PTS-" + Number(start) + "/TB",
+            unwrap + "aselect=concatdec_select,atrim=start=" + Number(start) + ":end=" + Number(end) + ",asetpts=PTS-" + Number(start) + "/TB",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]);
         else args.Add("-an");
         if (info.Codec == "hevc_nvenc") args.AddRange(["-tag:v", "hvc1"]);

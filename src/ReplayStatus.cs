@@ -20,8 +20,11 @@ namespace F10Recorder
         internal string Heading, Detail;
         internal bool Healthy, CanSave;
         internal static ReplayPresentation Describe(CapturePhase phase, string reason, bool paused, bool ready, bool canSave, bool applying, bool saving, bool shortcutAvailable, double seconds)
+            => Describe(phase, reason, paused, ready, canSave, applying, saving, shortcutAvailable, seconds, false);
+
+        internal static ReplayPresentation Describe(CapturePhase phase, string reason, bool paused, bool ready, bool canSave, bool applying, bool saving, bool shortcutAvailable, double seconds, bool canQueueReplay)
         {
-            var result = new ReplayPresentation { CanSave = canSave && !paused && !applying && !saving };
+            var result = new ReplayPresentation { CanSave = canSave && !paused && !applying && (!saving || canQueueReplay) };
             if (phase == CapturePhase.Reconnecting || phase == CapturePhase.Unknown)
             {
                 result.Heading = "Recorder unavailable"; result.Detail = "Checking the worker connection. Recording readiness cannot be confirmed."; result.CanSave = false;

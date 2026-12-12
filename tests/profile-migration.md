@@ -110,7 +110,10 @@ The worker route uses isolated hidden Ctrl+Alt+Shift+F4–F6 shortcuts, bounded
 protocol calls and task-owned hidden-window Save/Screenshot messages, with no
 physical keyboard input. It covers legacy, current paused/stopped, partial-invalid,
 future settings/state, malformed/interrupted state, reconnect and competing-owner
-rejection. It also covers small opaque preferences, literal Unicode expansion and
+rejection. A Save sent over the worker pipe to the held legacy profile returns
+`ReplayAccepted = false`, no request ID and the profile-status rejection message.
+The call itself completes without a protocol error. The suite also covers small
+opaque preferences, literal Unicode expansion and
 near-limit ASCII documents whose full status would exceed the reply envelope.
 Workers use an isolated missing-engine root and stay paused/blocked:
 no visible/capture-excluded UI, encoder/GPU, pixels/audio/mic, startup writes,

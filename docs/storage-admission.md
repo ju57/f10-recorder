@@ -450,13 +450,12 @@ handled an exception. Window-source error cleanup uses the same boundary.
 | Replay acquisition | Qualified poll/stop growth, durable guard, actual job/worker proof | Fresh empirical qualification and active-worker acceptance |
 | Accepted replay export | Input/copy/concat and output/finalization before acceptance; serial export; retained original endpoint/destination | Fresh saved-media proof for this exact consumer |
 | Other profile workers | Same account-private ledger and actual-volume remaining growth | Native supported-volume/quota matrix |
-| Queued replay requests | The current prototype rejects a second concurrent save | [Issue 15](https://github.com/ju57/f10-recorder/issues/15): one active plus two waiting; each waiting request must reserve its worst required inputs/output at acceptance, preserve failed-predecessor coverage and release only its own future growth |
+| Queued replay requests | One active export and up to two FIFO waiters. Each waiter holds its own input and output growth claims and completed input identities. Promotion exchanges the same owner's claims under the writer lock. | [Issue 15](https://github.com/ju57/f10-recorder/issues/15): one active plus two waiting; each waiting request must reserve its worst required inputs/output at acceptance, preserve failed-predecessor coverage and release only its own future growth |
 | Manual recording | No manual producer/Start API exists in this worker | [Issue 28](https://github.com/ju57/f10-recorder/issues/28), after strategy issue 27: join before acquisition and extend working/finalization claims before each new growth interval; do not reserve one replay window for an unlimited recording |
 | Recovery writer | Retained files are counted; no repair producer is introduced here | [Issue 31](https://github.com/ju57/f10-recorder/issues/31): reserve separate scratch/output before starting, yield to capture/accepted work, preserve originals and release only owned temporary resources |
 | Interrupted/legacy owner | A sealed worker/job proof can reconcile future growth only after both are absent | Unknown, unsealed or legacy obligations stay reserved; PID age or model installation cannot clear them |
 
-Queue, manual and recovery integration are open feature dependencies, not zero
-obligations or delivered beta functionality. Issue 13 criteria 2–4 and G-STORE
+Live queue qualification, manual recording and recovery still require separate evidence and acceptance. Issue 13 criteria 2–4 and G-STORE
 remain open until their complete evidence and acceptance are mapped. The
 verification collector may measure training sources without the production
 ledger under its separately approved experiment budget; held-out sources join

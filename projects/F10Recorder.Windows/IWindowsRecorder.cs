@@ -10,6 +10,8 @@ internal interface IWindowsRecorder : IDisposable
     CapturePhase Phase { get; }
     bool CanSave { get; }
     bool Saving { get; }
+    bool CanQueueReplay => false;
+    ReplayRequestStatus[] ReplayRequests => [];
     bool Applying { get; }
     bool CaptureModeKnown { get; }
     bool ScreenshotInProgress { get; }

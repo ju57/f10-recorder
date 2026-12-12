@@ -59,10 +59,21 @@ internal interface IReplaySessionSource : IDisposable
 }
 
 internal sealed record ReplaySaveResult(bool Succeeded, string File, string Error, long Bytes, double Milliseconds,
-    ReplayInterval Interval = null, ReplayValidation Validation = null, ReplaySaveTiming Timing = null);
+    ReplayInterval Interval = null, ReplayValidation Validation = null, ReplaySaveTiming Timing = null)
+{
+    internal ReplayRequestInfo Request { get; init; }
+    internal string State { get; init; }
+}
+internal sealed record ReplayRequestInfo(Guid RequestId, Guid SessionId, long RequestedQpc, double End, string Destination)
+{
+    internal DateTimeOffset RequestedUtc { get; init; }
+    internal bool OnlyNewFootage { get; init; }
+}
 internal sealed record SaveSubmission(string Rejection, Task<ReplaySaveResult> Completion, ReplayOutputDemand AdmissionDemand = null, ReplayInterval Interval = null)
 {
+    internal ReplayRequestInfo Request { get; init; }
     internal bool Accepted => Completion != null;
+    internal bool Queued { get; init; }
 }
 internal sealed record ReplayCacheStatus(bool Saving, ReplaySaveResult LastSave, long? CacheBytes, string StorageError,
     ReplayOutputDemand OutputDemand = null, string CacheBytesObservedUtc = null);
@@ -121,13 +132,17 @@ internal sealed partial class ReplayCache : IDisposable
     {
         internal readonly IReplaySessionSource Source = source;
         internal readonly ReplaySessionInfo Info = source.ReplayInfo;
+        internal readonly HashSet<string> RetainedPins = new(StringComparer.OrdinalIgnoreCase);
         internal readonly HashSet<string> Pins = new(StringComparer.OrdinalIgnoreCase);
         internal readonly Dictionary<string, Segment> Reserved = new(StringComparer.OrdinalIgnoreCase);
         internal double? PendingEnd;
+        double lastPublished = double.NaN;
+        internal double? PublishedEnd => double.IsNaN(Volatile.Read(ref lastPublished)) ? null : Volatile.Read(ref lastPublished);
+        internal void Published(double end) => Volatile.Write(ref lastPublished, Math.Max(PublishedEnd ?? 0, end));
         internal bool Retiring;
         internal bool PreserveEvidence;
         internal Task Stop, Retirement;
-        internal Task<ReplaySaveResult> Save;
+        internal readonly HashSet<Task> Saves = [];
         internal ReplayCompletedHistory History;
         internal double LastEnd;
         internal long Bytes, BytesAt;
@@ -142,8 +157,8 @@ internal sealed partial class ReplayCache : IDisposable
     ReplayActiveOutputObservation activeOutputObservation;
     internal Action<ReplayActiveOutputObservation> ActiveOutputCreatedForChecks;
     ReplayFiles OutputFiles => activeOutputObservation ?? files;
-    readonly ReplayVolumeReservations volumeReservations;
-    readonly string volumeReservationOwner = Guid.NewGuid().ToString("N");
+    readonly ReplayVolumeReservations volumeReservations, waitingReservations;
+    string volumeReservationOwner;
     bool volumeReservationHeld;
     IReplaySessionSource pendingSource;
     string reservationError;
@@ -215,6 +230,7 @@ internal sealed partial class ReplayCache : IDisposable
         this.reuseCompletedInputMetadata = reuseCompletedInputMetadata ?? policy.Inventory;
         reuseActiveOutputMetadata = policy.Output;
         this.volumeReservations = volumeReservations;
+        waitingReservations = volumeReservations?.CreatePeer();
         this.time = time ?? TimeProvider.System;
         this.waitForSegment = waitForSegment ?? (() => Task.Delay(TimeSpan.FromMilliseconds(100), this.time));
         this.diagnostic = diagnostic ?? Log.Write;
@@ -303,11 +319,13 @@ internal sealed partial class ReplayCache : IDisposable
         lock (gate) RequireBudget(pendingAllocations, proposedBudgetBytes);
     }
 
-    void RequireBudget(IReadOnlyDictionary<string, long> proposed, long? ceiling = null, Dictionary<string, ReplayFileExtent> observed = null)
+    void RequireBudget(IReadOnlyDictionary<string, long> proposed, long? ceiling = null, Dictionary<string, ReplayFileExtent> observed = null, bool includeActive = false)
     {
         var inventory = observed ?? Inventory();
         long committed = ReplayStorage.Bytes(inventory);
-        foreach (var claim in proposed)
+        foreach (var job in waiting) committed = checked(committed + job.InputPeak);
+        var claims = includeActive ? proposed.Concat(pendingAllocations) : proposed;
+        foreach (var claim in claims)
         {
             // Observed allocation already affects physical usage. Only its future
             // remainder is a claim; never charge a materializing copy twice.
@@ -517,7 +535,7 @@ internal sealed partial class ReplayCache : IDisposable
     }
 
     void RequireStorageCapacity(IReadOnlyDictionary<string, long> proposed, string snapshot, ReplayVolumeCapacity target, OutputClaim output,
-        Dictionary<string, ReplayFileExtent> observed = null, ReplayProducerProof producer = null)
+        Dictionary<string, ReplayFileExtent> observed = null, ReplayProducerProof producer = null, ReplayProducerProof waitingProof = null)
     {
         using var trace = TraceStorage("Capacity");
         try
@@ -588,7 +606,7 @@ internal sealed partial class ReplayCache : IDisposable
             using var evidence=useRequestAuthority&&nativeSnapshot!=null
                 ?nativeSnapshot.Owner?.BorrowReservationEvidence(nativeSnapshot,volumeReservationOwner):null;
             if(useRequestAuthority&&claims.Count!=0)volumeReservationHeld=true; // A throwing Update may already have persisted.
-            volumeReservations.Update(volumeReservationOwner, claims, OutputFiles, producer ?? pendingSource?.ProducerProof, acceptedWork: saving,evidence:evidence);
+            volumeReservations.Update(volumeReservationOwner, claims, OutputFiles, producer ?? pendingSource?.ProducerProof, acceptedWork: saving || waitingProof != null, evidence: evidence, waitingProof: waitingProof);
             volumeReservationHeld = claims.Count != 0;
             reservationError = null;
         }
@@ -598,29 +616,30 @@ internal sealed partial class ReplayCache : IDisposable
     }
 
     OutputClaim PlanOutput(Session session, IReadOnlyList<Segment> selection, double end, string root, string partial,
-        bool closed, out ReplayOutputDemand demand)
-        => PlanOutput(session, selection, end, root, partial, closed, out demand, out _, false);
+        bool closed, out ReplayOutputDemand demand, double start)
+        => PlanOutput(session, selection, end, root, partial, closed, out demand, out _, false, start);
 
     OutputClaim PlanOutput(Session session, IReadOnlyList<Segment> selection, double end, string root, string partial,
-        bool closed, out ReplayOutputDemand demand, out ReplayOutputSelection binding, bool allowTailReadiness)
+        bool closed, out ReplayOutputDemand demand, out ReplayOutputSelection binding, bool allowTailReadiness, double start)
     {
         binding = null;
+        var previous = allowTailReadiness ? null : pendingOutput;
         string exporter = session.Source.OutputDemandIdentity;
         if (string.IsNullOrWhiteSpace(exporter))
         {
-            if (pendingOutput != null) throw new IOException("Replay exporter identity became unmeasured after reservation.");
+            if (previous != null) throw new IOException("Replay exporter identity became unmeasured after reservation.");
             demand = session.Source.OutputDemandStatus;
             if (demand == null || demand.Kind != ReplayOutputEvidenceKind.Unmeasured || string.IsNullOrWhiteSpace(demand.Reason))
                 throw new IOException("A source without qualified exporter identity must report explicit unmeasured demand.");
             RequireQualifiedOutput(demand);
             return null;
         }
-        binding = ReplayOutputSelection.Create(session.Info, exporter, root, end, closed, selection, files);
+        binding = ReplayOutputSelection.Create(session.Info, exporter, root, end, closed, selection, files, start);
         demand = session.Source.EstimateOutput(binding);
         if (demand == null || !Enum.IsDefined(demand.Kind)) throw new IOException("Replay output demand evidence is invalid.");
         if (demand.Kind == ReplayOutputEvidenceKind.Unmeasured)
         {
-            if (pendingOutput != null) throw new IOException("Replay output demand became unmeasured after reservation.");
+            if (previous != null) throw new IOException("Replay output demand became unmeasured after reservation.");
             if (string.IsNullOrWhiteSpace(demand.Reason)) throw new IOException("Unmeasured replay output demand needs a reason.");
             if (allowTailReadiness && volumeReservations != null && !closed
                 && demand.Readiness is { AwaitingCompletedTail: true, ModelIdentity.Length: 64 })
@@ -637,18 +656,18 @@ internal sealed partial class ReplayCache : IDisposable
         if (demand.Scratch is { } scratch && (scratch.AssemblyPeakAllocatedBytes <= 0 || scratch.BoundaryPeakAllocatedBytes <= 0
             || scratch.AssemblyPeakAllocatedBytes % demand.AllocationUnit != 0 || scratch.BoundaryPeakAllocatedBytes % demand.AllocationUnit != 0
             || scratch.Total >= demand.PeakAllocatedBytes)) throw new IOException("Replay output scratch demand is incomplete or outside its combined peak.");
-        if (pendingOutput != null && (pendingOutput.Demand.Revision != demand.Revision || pendingOutput.Demand.ExporterIdentity != demand.ExporterIdentity
-            || pendingOutput.Demand.ConcatMaximumBytes != demand.ConcatMaximumBytes))
+        if (previous != null && (previous.Demand.Revision != demand.Revision || previous.Demand.ExporterIdentity != demand.ExporterIdentity
+            || previous.Demand.ConcatMaximumBytes != demand.ConcatMaximumBytes))
             throw new IOException("Replay output demand revision or exporter changed after reservation.");
         var target = ReplayStorage.ValidateCapacity(files.ObserveCapacity(root));
         RequireTarget(new(demand.Volume, demand.AllocationUnit, 0), target);
-        if (pendingOutput != null) RequireTarget(pendingOutput.Target, target);
+        if (previous != null) RequireTarget(previous.Target, target);
         return new(session.Source, root, partial, target, demand, binding);
     }
 
     void RequireQualifiedOutput(ReplayOutputDemand demand)
     {
-        outputDemand = demand;
+        if (!saving) outputDemand = demand;
         // The production engine always joins the account ledger. A collector
         // without that ledger can still measure an unqualified source, but must
         // not describe its necessary-only admission as storage sufficiency.
@@ -828,6 +847,15 @@ internal sealed partial class ReplayCache : IDisposable
             Phase("reserve");
             // Reserve newly closed inputs even if the save task has not resumed.
             ReserveCompleted(session, segments);
+            foreach (var job in waiting)
+                if (job.Session == session && job.ProtectionError == null)
+                    try { job.Protect(segments, files, holdFiles: true); }
+                    catch (Exception error) when (StorageFailure(error))
+                    {
+                        job.ProtectionError = error.Message;
+                        session.RetainedPins.UnionWith(SelectInputs(session, segments, job.Interval.End, job.Interval.Seconds).Select(s => s.Path));
+                        session.PreserveEvidence = true;
+                    }
             session.History?.Offer(segments);
             Phase(null);
             if (segments.Count == 0) { Phase("budget"); RequireBudget(pendingAllocations); Phase("health"); session.Source.CheckCaptureHealth(0); Phase(null); return; }
@@ -839,7 +867,11 @@ internal sealed partial class ReplayCache : IDisposable
             string oldest = segments.First(s => s.End >= threshold).Path;
             session.History?.Trim(oldest);
             var pruningPins=new HashSet<string>(session.Pins,StringComparer.OrdinalIgnoreCase);
+            pruningPins.UnionWith(session.RetainedPins);
             if(session.History!=null)pruningPins.UnionWith(session.History.ActivePaths);
+            if (activeJob?.Session == session) pruningPins.UnionWith(activeJob.Readers.Keys);
+            foreach (var job in waiting)
+                if (job.Session == session) pruningPins.UnionWith(job.Inputs.Keys);
             if (RetainSourceNamespaceForQualificationChecks && session.PreserveEvidence) { /* Explicit bounded qualification retention; budgets/health still run below. */ }
             else if (useOwnedProductionFiles)
             {
@@ -892,14 +924,18 @@ internal sealed partial class ReplayCache : IDisposable
     internal bool ActiveOutputOwnsResourcesForChecks { get { lock (gate) return activeOutputObservation?.HasOwnedResources == true; } }
     internal bool AuthoritySessionOwnedForChecks {get{lock(gate)return pendingAuthoritySession!=null;}}
 
-    internal SaveSubmission TrySave(ReplaySessionId id, long triggerTimestamp, string destination)
+    internal SaveSubmission TrySave(ReplaySessionId id, long triggerTimestamp, string destination) => TrySave(id, triggerTimestamp, destination, false);
+
+    internal SaveSubmission TrySave(ReplaySessionId id, long triggerTimestamp, string destination, bool onlyNewFootage)
     {
         lock (gate)
         {
             if (closing) return new("Recorder is stopping.", null);
             if (retainedNativeRequest != null) return new("Previous replay file ownership is uncertain; restart only after its producers are stopped.", null);
-            if (saving) return new("A replay is already being saved.", null);
-            if (pendingSource != null || pendingOutput != null || volumeReservationHeld || activeOutputObservation != null||pendingAuthoritySession!=null)
+            if (waiting.Count >= 2) return new("The replay queue is full.", null);
+            if (saving && volumeReservations == null) return new("A replay is already being saved. Waiting requests require storage reservations.", null);
+            if (!ReleaseAbandonedWaiters()) return new("A waiting replay still owns a storage reservation.", null);
+            if (!saving && (pendingSource != null || pendingOutput != null || volumeReservationHeld || activeOutputObservation != null || pendingAuthoritySession != null))
             {
                 if (!PendingProducerStopped()) return new("Previous replay exporter cleanup is unconfirmed; retained storage remains reserved.", null);
                 if (activeOutputObservation != null)
@@ -921,16 +957,26 @@ internal sealed partial class ReplayCache : IDisposable
             string root = Path.GetFullPath(destination);
             string final = Path.Combine(root, "Replay-" + DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss-fff") + "-" + Guid.NewGuid().ToString("N")[..6] + ".mp4");
             string partial = final + ".partial.mp4";
+            var request = new ReplayRequestInfo(Guid.NewGuid(), id.Value, triggerTimestamp, end, root)
+            {
+                OnlyNewFootage = onlyNewFootage,
+                RequestedUtc = DateTimeOffset.UtcNow - Stopwatch.GetElapsedTime(triggerTimestamp)
+            };
             var available = ReadSegments(session);
-            string snapshot = Path.Combine(session.Info.Directory, "save-" + Guid.NewGuid().ToString("N"));
+            string snapshot = Path.Combine(session.Info.Directory, "save-" + request.RequestId.ToString("N"));
             ReplayInterval intervalAtAdmission;
             long? readinessStarted = null, readinessCompleted = null;
             try
             {
                 intervalAtAdmission = ReplayInterval.AtRequest(available, end, session.Info.ReplaySeconds);
+                if (onlyNewFootage)
+                {
+                    intervalAtAdmission = intervalAtAdmission.Since(session.PublishedEnd);
+                    if (intervalAtAdmission.Seconds < 1 - 1e-9) return new("No new footage to save.", null);
+                }
                 var selection = SelectInputs(session, available, end, intervalAtAdmission.Seconds);
                 var output = PlanOutput(session, selection, end, root, partial, available.Count > 0 && available[^1].End >= end,
-                    out var demand, out var binding, true);
+                    out var demand, out var binding, true, intervalAtAdmission.Start);
                 if (demand.Readiness?.AwaitingCompletedTail == true && volumeReservations != null)
                 {
                     // This is one initial admission, atomic with retirement. No
@@ -942,7 +988,7 @@ internal sealed partial class ReplayCache : IDisposable
                     readinessStarted = time.GetTimestamp();
                     while (demand.Readiness?.AwaitingCompletedTail == true)
                     {
-                        outputDemand = demand; // Remains explicitly unmeasured.
+                        if (!saving) outputDemand = demand;
                         if (session.Source.Stopped) throw new IOException("Capture stopped before replay admission became ready.");
                         session.Source.CheckCaptureHealth(available[^1].End);
                         if (Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 200)
@@ -952,12 +998,12 @@ internal sealed partial class ReplayCache : IDisposable
                             throw new IOException("Completed-segment metadata did not become eligible within the 200 ms admission deadline.");
                         available = ReadSegments(session);
                         if (session.Source.Stopped) throw new IOException("Capture stopped before replay admission became ready.");
-                        if (ReplayInterval.AtRequest(available, end, session.Info.ReplaySeconds) != intervalAtAdmission)
+                        if (ReplayInterval.AtRequest(available, end, session.Info.ReplaySeconds).Since(onlyNewFootage ? session.PublishedEnd : null) != intervalAtAdmission)
                             throw new IOException("Requested replay history changed before admission became ready.");
                         session.Source.CheckCaptureHealth(available[^1].End);
                         selection = SelectInputs(session, available, end, intervalAtAdmission.Seconds);
                         output = PlanOutput(session, selection, end, root, partial, available[^1].End >= end,
-                            out demand, out binding, true);
+                            out demand, out binding, true, intervalAtAdmission.Start);
                         if (demand.Readiness?.ModelIdentity != modelIdentity
                             || binding.ExporterIdentity != original.ExporterIdentity)
                             throw new IOException("Replay calibration or exporter changed before admission became ready.");
@@ -973,59 +1019,29 @@ internal sealed partial class ReplayCache : IDisposable
                 }
                 var plan = PlanSnapshot(selection, session.Info.Extension, snapshot, out var target);
                 ReserveOpenSnapshot(plan, snapshot, target, output);
-                RequireBudget(plan);
-                if(useRequestAuthority&&volumeReservations!=null)
-                    pendingAuthoritySession=volumeReservations.BeginRequestSession();
-                RequireStorageCapacity(plan, snapshot, target, output, producer: session.Source.ProducerProof);
-                pendingAllocations = plan;
-                pendingTarget = target;
-                pendingSnapshot = snapshot;
-                pendingOutput = output;
-                outputDemand = demand;
-                pendingSource = session.Source;
+                RequireBudget(plan, includeActive: saving);
+                var job = new ReplayJob(session, request, intervalAtAdmission, snapshot, final, plan, target, output,
+                    new ReplaySaveTiming { Frequency = time.TimestampFrequency, Requested = triggerTimestamp,
+                        AdmissionReadinessStarted = readinessStarted, AdmissionReadinessCompleted = readinessCompleted });
+                bool queued = saving;
+                try { job.Protect(available, files, holdFiles: queued); }
+                catch { job.CloseReaders(); throw; }
+                if (queued)
+                {
+                    try { ReserveWaiting(job); }
+                    catch { job.CloseReaders(); throw; }
+                    waiting.Add(job);
+                }
+                else PrepareActive(job, wasWaiting: false);
+                job.Timing.Accepted = time.GetTimestamp();
+                session.Saves.Add(job.Completion.Task);
+                if (!queued) Start(job);
+                return new(null, job.Completion.Task, demand, intervalAtAdmission) { Request = request, Queued = queued };
             }
             catch (Exception ex) when (StorageFailure(ex))
             {
-                if(pendingAuthoritySession!=null&&PendingProducerStopped()&&ReleasePendingStorage())
-                    try{pendingAuthoritySession.Dispose();pendingAuthoritySession=null;}catch(Exception cleanup){Report("Authority admission closure uncertain: "+cleanup.Message);}
                 return new("Replay storage admission failed: " + ex.Message, null);
             }
-            session.PendingEnd = end;
-            ReserveCompleted(session, available);
-            saving = true;
-            var timing = new ReplaySaveTiming { Frequency = time.TimestampFrequency, Requested = triggerTimestamp, Accepted = time.GetTimestamp(),
-                AdmissionReadinessStarted = readinessStarted, AdmissionReadinessCompleted = readinessCompleted };
-            var completion = new TaskCompletionSource<ReplaySaveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            session.Save = completion.Task;
-            _ = Task.Run(async () =>
-            {
-                var elapsed = Stopwatch.StartNew();
-                timing.WorkStarted = time.GetTimestamp();
-                ReplaySaveResult result;
-                try
-                {
-                    var saved = await SaveAsync(session, intervalAtAdmission, root, snapshot, final, partial, timing).ConfigureAwait(false);
-                    result = new(true, saved.File, null, saved.Bytes, elapsed.Elapsed.TotalMilliseconds, intervalAtAdmission, saved.Validation, timing);
-                }
-                catch (Exception ex) { Report(ex.ToString()); result = new(false, null, ex.Message, 0, elapsed.Elapsed.TotalMilliseconds, intervalAtAdmission, Timing: timing); }
-                lock (gate)
-                {
-                    lastSave = result;
-                    session.PendingEnd = null;
-                    if(timing.PreparedOwnedInputs==0 || retainedNativeRequest==null && PendingProducerStopped())
-                    {session.Reserved.Clear();session.Pins.Clear();}
-                    bool storageReleased=PendingProducerStopped()&&ReleasePendingStorage();
-                    if(pendingAuthoritySession!=null&&storageReleased)
-                    {
-                        try{pendingAuthoritySession.Dispose();pendingAuthoritySession=null;}
-                        catch(Exception cleanup){session.PreserveEvidence=true;Report("Authority request closure uncertain: "+cleanup.Message);}
-                    }
-                    saving = false;
-                    timing.CompletionReady = time.GetTimestamp();
-                    completion.SetResult(result);
-                }
-            });
-            return new(null, completion.Task, outputDemand, intervalAtAdmission);
         }
     }
 
@@ -1056,7 +1072,7 @@ internal sealed partial class ReplayCache : IDisposable
             if (session.Retirement != null) return session.Retirement;
             session.Retiring = true;
             Task stop = Stop(session);
-            Task save = session.Save ?? Task.CompletedTask;
+            Task save = Task.WhenAll(session.Saves);
             return session.Retirement = Task.Run(async () =>
             {
                 // Even a stop failure cannot permit disposal while export owns the job.
@@ -1104,6 +1120,7 @@ internal sealed partial class ReplayCache : IDisposable
             cleanup.Add(new IOException("Replay capacity observer closure remains unconfirmed."));
         lock (gate)
         {
+            if (!ReleaseAbandonedWaiters()) cleanup.Add(new IOException("A waiting replay still owns its storage reservation."));
             try { snapshotInventory?.Dispose(); }
             catch (Exception error) { cleanup.Add(error); }
             bool stopped = PendingProducerStopped();
@@ -1146,7 +1163,8 @@ internal sealed partial class ReplayCache : IDisposable
         Action phaseCheck = null;
         Action phaseChanged = null;
         void PumpPreparation() => preparation?.Pump();
-        void CheckPhase() { phaseCheck?.Invoke(); }
+        var job = activeJob;
+        void CheckPhase() => phaseCheck?.Invoke();
         void CheckPhaseAndPump() { PumpPreparation(); CheckPhase(); PumpPreparation(); }
         void ProducerChanged(ReplayProducerProof proof)
         {
@@ -1291,7 +1309,7 @@ internal sealed partial class ReplayCache : IDisposable
             {
                 var plan = PlanSnapshot(selection, info.Extension, snapshot, out var target, PumpPreparation);
                 RequireTarget(pendingTarget, target);
-                var output = PlanOutput(session, selection, end, root, partial, true, out var demand);
+                var output = PlanOutput(session, selection, end, root, partial, true, out var demand, interval.Start);
                 PumpPreparation();
                 var rebindInventory = Inventory();
                 RequireBudget(plan, observed: rebindInventory);
@@ -1400,7 +1418,14 @@ internal sealed partial class ReplayCache : IDisposable
                     selection[i].Path = copy;
                 }
             }
-            finally { if(preparedInputs==null)lock (gate) { session.Pins.Clear(); session.Reserved.Clear(); } }
+            finally
+            {
+                lock (gate)
+                {
+                    job.CloseReaders();
+                    if (preparedInputs == null) { session.Pins.Clear(); session.Reserved.Clear(); }
+                }
+            }
             saveFiles.CreateDirectory(root);
             string concat = Path.Combine(snapshot, "concat.txt");
             lock (gate)
@@ -1440,7 +1465,7 @@ internal sealed partial class ReplayCache : IDisposable
                 {
                     // Copies have new file identities. Bind the evidence to the
                     // actual immutable snapshot consumed by this export.
-                    var output = PlanOutput(session, selection, end, root, partial, true, out var demand);
+                    var output = PlanOutput(session, selection, end, root, partial, true, out var demand, interval.Start);
                     snapshotInventory?.Seal(snapshot);
                     PumpPreparation();
                     RequireStorageCapacity(pendingAllocations, snapshot, pendingTarget, output);
@@ -1729,6 +1754,7 @@ internal sealed partial class ReplayCache : IDisposable
                     // ordinary partial cleanup must not unlink a substitute.
                     throw new OutputEvidenceInvalid("Validated replay publication failed; output identities are retained: " + error.Message);
                 }
+                session.Published(end);
                 timing.Published = time.GetTimestamp();
                 if (exportRequest.ValidatedOutput?.Published == true) validation = identityBoundValidation;
                 // Publication is the success point. Logging/cleanup must not reverse it.

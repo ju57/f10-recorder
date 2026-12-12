@@ -37,18 +37,48 @@ internal sealed class WorkerRequest
     public int Version = WorkerProtocol.Version;
     public string Command = "status";
     public string OperationId;
+    public long ReplayTriggerQpc;
     public Settings Settings;
     public bool Value;
     public bool AttachUi;
     public long AfterEvent = -1;
+
+    internal WorkerRequest ForDispatch()
+    {
+        if (Command != "save") return this;
+        var outgoing = (WorkerRequest)MemberwiseClone();
+        outgoing.ReplayTriggerQpc = Stopwatch.GetTimestamp();
+        return outgoing;
+    }
+
+    internal long ReadReplayTrigger()
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (ReplayTriggerQpc <= 0 || ReplayTriggerQpc > now ||
+            Stopwatch.GetElapsedTime(ReplayTriggerQpc, now) > WorkerProtocol.CommandTimeout)
+            throw new InvalidDataException("The replay request timestamp is missing, expired or invalid.");
+        return ReplayTriggerQpc;
+    }
 }
 internal sealed class WorkerEvent
 {
     public long Sequence;
     public long CreatedQpc;
     public string Kind, Title, Message;
+    public Guid? ReplayRequestId;
+    public long? ReplayRequestedQpc;
+    public DateTimeOffset? ReplayRequestedUtc;
+    public string ReplayOutcome;
     public int NotificationKind, Duration;
     public bool Success;
+    internal static WorkerEvent Saved(string message, bool success, ReplayRequestInfo request, string state = null) =>
+        new() { Kind = "saved", Message = message, Success = success, ReplayRequestId = request?.RequestId,
+            ReplayRequestedQpc = request?.RequestedQpc, ReplayRequestedUtc = request?.RequestedUtc,
+            ReplayOutcome = state ?? (success ? "Saved" : "Failed") };
+}
+internal sealed record ReplayRequestStatus(Guid RequestId, Guid SessionId, long RequestedQpc, double End, string State)
+{
+    public DateTimeOffset? RequestedUtc { get; init; }
 }
 internal sealed class WorkerStatus
 {
@@ -67,6 +97,7 @@ internal sealed class WorkerStatus
     public long Sequence;
     public RecorderMetrics Metrics;
     public WorkerEvent[] Events = [];
+    public ReplayRequestStatus[] ReplayRequests = [];
 
     // The desktop edits represented settings. Opaque future preferences remain
     // worker-owned: their JSON escaping and size must not consume reply space.
@@ -89,17 +120,35 @@ internal sealed class WorkerReply
     public WorkerStatus Status;
     public RecordingEngineCapabilities Capabilities;
     // Admission only. Saved is reported later, after validation and rename.
-    public bool? ReplayAccepted;
+    public bool? ReplayAccepted, ReplayQueued;
+    public Guid? ReplayRequestId, ReplaySessionId;
+    public long? ReplayRequestedQpc;
     public string ReplayRejection;
     public bool? ReplayAdmissionCoversOpenTail;
     public long? ReplayAdmissionSnapshotPeakBytes;
     public double? ReplayRequestStart, ReplayRequestEnd, ReplayRequestedSeconds;
+    internal WorkerReply WithEventPage(int count)
+    {
+        var result = (WorkerReply)MemberwiseClone();
+        result.Status = Status.ForClient();
+        result.Status.Events = Status.Events[..count];
+        return result;
+    }
+    internal static WorkerReply FromAdmission(SaveSubmission replay, WorkerStatus status, string error = null,
+        RecordingEngineCapabilities capabilities = null) =>
+        new() { Error = error, Status = status, Capabilities = capabilities,
+            ReplayAccepted = replay?.Accepted, ReplayQueued = replay?.Queued, ReplayRejection = replay?.Rejection, ReplayRequestId = replay?.Request?.RequestId,
+            ReplaySessionId = replay?.Request?.SessionId, ReplayRequestedQpc = replay?.Request?.RequestedQpc,
+            ReplayAdmissionCoversOpenTail = replay?.AdmissionDemand?.CoversOpenTail,
+            ReplayAdmissionSnapshotPeakBytes = replay?.AdmissionDemand?.SnapshotPeakAllocatedBytes,
+            ReplayRequestStart = replay?.Interval?.Start, ReplayRequestEnd = replay?.Interval?.End, ReplayRequestedSeconds = replay?.Interval?.RequestedSeconds };
 }
 internal sealed class WorkerProtocolMismatchException(string message) : IOException(message);
 
 internal static class WorkerProtocol
 {
-    internal const int Version = 7;
+    internal const int Version = 8;
+    internal static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(5);
     internal static bool WasStopped(string data)
     {
         try { var profile = RecordingProfile.Load(data); return profile.State.UserStopped || !profile.Status.CanWrite; }
@@ -118,16 +167,32 @@ internal static class WorkerProtocol
     internal static async Task WriteAsync<T>(Stream stream, T message, CancellationToken cancellation)
     {
         byte[] body = JsonSerializer.SerializeToUtf8Bytes(message, Json);
+        if (body.Length > MaxBytes && message is WorkerReply { Status.Events.Length: > 1 } reply)
+        {
+            // A client resumes from the last delivered event. Preserve complete
+            // paths and request identities even for heavily escaped Unicode.
+            int low = 1, high = reply.Status.Events.Length - 1;
+            while (low <= high)
+            {
+                int middle = low + (high - low) / 2;
+                byte[] page = JsonSerializer.SerializeToUtf8Bytes(reply.WithEventPage(middle), Json);
+                if (page.Length > MaxBytes) high = middle - 1;
+                else { body = page; low = middle + 1; }
+            }
+        }
         if (body.Length > MaxBytes) throw new InvalidDataException("Recorder message is too large.");
         byte[] header = new byte[4]; BinaryPrimitives.WriteInt32LittleEndian(header, body.Length);
         await stream.WriteAsync(header, cancellation).ConfigureAwait(false);
         await stream.WriteAsync(body, cancellation).ConfigureAwait(false);
         await stream.FlushAsync(cancellation).ConfigureAwait(false);
     }
-    internal static async Task<WorkerReply> CallAsync(string data, WorkerRequest request, CancellationToken cancellation = default)
+    internal static Task<WorkerReply> CallAsync(string data, WorkerRequest request, CancellationToken cancellation = default)
+        => SendAsync(data, request.ForDispatch(), cancellation);
+
+    internal static async Task<WorkerReply> SendAsync(string data, WorkerRequest request, CancellationToken cancellation)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(request.Command == "repairMedia" ? TimeSpan.FromSeconds(180) : request.Command is "apply" or "quit" or "probeMedia" ? TimeSpan.FromSeconds(40) : TimeSpan.FromSeconds(5));
+        deadline.CancelAfter(request.Command == "repairMedia" ? TimeSpan.FromSeconds(180) : request.Command is "apply" or "quit" or "probeMedia" ? TimeSpan.FromSeconds(40) : CommandTimeout);
         using var pipe = new NamedPipeClientStream(".", WorkerIdentity.PipeName(data), PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await pipe.ConnectAsync(deadline.Token).ConfigureAwait(false);
         await WriteAsync(pipe, request, deadline.Token).ConfigureAwait(false);

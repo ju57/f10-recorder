@@ -7,7 +7,7 @@ namespace F10Recorder;
 
 internal static class RecorderWorker
 {
-    internal static int Run(string data, bool paused, string uiExecutable = null, bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null)
+    internal static int Run(string data, bool paused, string uiExecutable = null, bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null, ClosedReplayCheck closed = null)
     {
         data = WorkerIdentity.DataPath(data); RecorderHost.Initialize(data);
         Log.FileName = "worker.log";
@@ -20,7 +20,7 @@ internal static class RecorderWorker
         }
         using var profileLifetime = profileOwnership;
         var loop = new WorkerLoop();
-        using var host = new RecorderHost(data, loop.Post, paused, WorkerIdentity.ControlTitle(data), synthetic, setStartup, screenshotSource, repairEngine);
+        using var host = new RecorderHost(data, loop.Post, paused, WorkerIdentity.ControlTitle(data), synthetic, setStartup, screenshotSource, repairEngine, closed);
         using var lifetime = new CancellationTokenSource();
         var events = new Queue<WorkerEvent>();
         long sequence = 0;
@@ -34,11 +34,15 @@ internal static class RecorderWorker
         var metricsClock = Stopwatch.StartNew();
         double workerCpuAt = 0, workerCpuSeconds = 0, workerCpuPercent = 0;
         double uiCpuAt = 0, uiCpuSeconds = 0, uiCpuPercent = 0;
-        void Event(string kind, string message = null, bool success = false, string title = null, int notificationKind = 0, int duration = 0)
+        void Enqueue(WorkerEvent item)
         {
-            events.Enqueue(new WorkerEvent { Sequence = ++sequence, CreatedQpc = Stopwatch.GetTimestamp(), Kind = kind, Message = message, Success = success, Title = title, NotificationKind = notificationKind, Duration = duration });
+            item.Sequence = ++sequence;
+            item.CreatedQpc = Stopwatch.GetTimestamp();
+            events.Enqueue(item);
             while (events.Count > 64) events.Dequeue();
         }
+        void Event(string kind, string message = null, bool success = false, string title = null, int notificationKind = 0, int duration = 0) =>
+            Enqueue(new WorkerEvent { Kind = kind, Message = message, Success = success, Title = title, NotificationKind = notificationKind, Duration = duration });
         bool UiAlive()
         {
             try { return attachedUi != null && !attachedUi.HasExited; } catch (InvalidOperationException) { return false; }
@@ -93,7 +97,7 @@ internal static class RecorderWorker
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             }
-            return new WorkerStatus { Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext, Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused, Ready = host.Ready && metrics.CaptureProcessId != 0, Phase = host.Phase, CanSave = host.CanSave, Applying = host.Applying, Saving = host.Saving, ScreenshotInProgress = host.ScreenshotInProgress,
+            return new WorkerStatus { ReplayRequests = host.ReplayRequests, Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext, Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused, Ready = host.Ready && metrics.CaptureProcessId != 0, Phase = host.Phase, CanSave = host.CanSave, Applying = host.Applying, Saving = host.Saving, ScreenshotInProgress = host.ScreenshotInProgress,
                 SaveRegistered = host.SaveRegistered, OverlayRegistered = host.OverlayRegistered, ScreenshotRegistered = host.ScreenshotRegistered,
                 State = host.State, LastScreenshot = host.LastScreenshot, ApplicationName = host.ApplicationName, WorkerProcessId = Environment.ProcessId,
                 Sequence = sequence, Metrics = metrics, Stopping = stopping, Events = after < 0 ? [] : events.Where(e => e.Sequence > after).Take(16).ToArray() }.ForClient();
@@ -107,7 +111,7 @@ internal static class RecorderWorker
         host.OpenSettingsRequested += () => UiAction("settings", "--settings");
         host.OverlayRequested += () => UiAction("overlay", "--overlay");
         host.QuitRequested += () => { if (UiAlive()) Event("quit"); else Stop(); };
-        host.Saved += (message, success) => Event("saved", message, success);
+        host.ReplayOutcome += (message, success, request, state) => Enqueue(WorkerEvent.Saved(message, success, request, state));
         host.Notification += (title, message, kind, duration) => Event("notification", message, false, title, (int)kind, duration);
         host.PrepareRemoteScreenshot = async () =>
         {
@@ -139,7 +143,7 @@ internal static class RecorderWorker
                 switch (request.Command)
                 {
                     case "status": break;
-                    case "save": replay = host.SubmitReplay(); break;
+                    case "save": replay = host.SubmitReplay(request.ReadReplayTrigger()); break;
                     case "pause": host.Pause(request.Value); PersistPause(); break;
                     case "restart": host.Restart(); break;
                     case "apply": await host.ApplyAsync(request.Settings ?? throw new ArgumentException("Capture settings are required."), request.Value); break;
@@ -153,11 +157,7 @@ internal static class RecorderWorker
             }
             catch (Exception ex) { error = ex.Message; Log.Write(ex.ToString()); }
             if (request.Command is "apply" or "repairMedia") completedApply = request.OperationId;
-            return new WorkerReply { Error = error, Status = Snapshot(request.AfterEvent), Capabilities = capabilities,
-                ReplayAccepted = replay?.Accepted, ReplayRejection = replay?.Rejection,
-                ReplayAdmissionCoversOpenTail = replay?.AdmissionDemand?.CoversOpenTail,
-                ReplayAdmissionSnapshotPeakBytes = replay?.AdmissionDemand?.SnapshotPeakAllocatedBytes,
-                ReplayRequestStart = replay?.Interval?.Start, ReplayRequestEnd = replay?.Interval?.End, ReplayRequestedSeconds = replay?.Interval?.RequestedSeconds };
+            return WorkerReply.FromAdmission(replay, Snapshot(request.AfterEvent), error, capabilities);
         }
         loop.Tick = () =>
         {

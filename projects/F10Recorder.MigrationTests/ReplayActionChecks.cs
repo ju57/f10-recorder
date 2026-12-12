@@ -9,8 +9,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Media.Imaging;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace F10Recorder;
 
@@ -26,7 +28,7 @@ internal static class ReplayActionChecks
         Application.Current.Styles.Add(new FluentTheme()); Ui.AddStyles(Application.Current.Styles);
         using var done = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         bool passed = false; string error = null; var checks = new List<string>();
-        Dispatcher.UIThread.Post(() =>
+        Dispatcher.UIThread.Post(async () =>
         {
             try
             {
@@ -83,6 +85,72 @@ internal static class ReplayActionChecks
                     && notices.Last().Kind == NotificationKind.Warning && notices.Last().Title == "Replay not saved",
                     "Validation failure became a success event or left the action stuck.");
                 checks.Add("accepted-then-validation-failure-is-not-published-success");
+                var queue = Status(true);
+                var active = new ReplayRequestStatus(Guid.NewGuid(), Guid.NewGuid(), 100, 1, "Exporting")
+                    { RequestedUtc = DateTimeOffset.UtcNow.AddSeconds(-1) };
+                var queued = new ReplayRequestStatus(Guid.NewGuid(), active.SessionId, 200, 2, "Queued")
+                    { RequestedUtc = DateTimeOffset.UtcNow };
+                queue.ReplayRequests = [active, queued];
+                client.Update(queue);
+                Require(save.IsEnabled, "Queue-capable worker could not accept the third save from Settings.");
+                var full = Status(true);
+                full.CanSave = false;
+                full.ReplayRequests = [active, queued, queued with { RequestId = Guid.NewGuid(), RequestedUtc = queued.RequestedUtc.Value.AddMilliseconds(120) }];
+                response = new WorkerReply { Status = full, ReplayAccepted = true, ReplayQueued = true };
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(!save.IsEnabled && commands == 4, "Full queue left the Settings action enabled.");
+                string original = $"Queued · {queued.RequestedUtc.Value.ToLocalTime():HH:mm:ss.fff}";
+                bool Shows(string text) => panel.GetLogicalDescendants().OfType<TextBlock>().Any(label => label.Text == text);
+                Require(Shows("2 of 2 waiting") && Shows(original), "Queue depth or original press time missing.");
+                using var reconnected = new WorkerRecorder(full, _ => throw new IOException("Unexpected replay on attach."), root);
+                var restored = new SettingsPanel(reconnected);
+                restored.UpdateState();
+                var labels = restored.GetLogicalDescendants().OfType<TextBlock>().Select(label => label.Text).ToArray();
+                Require(labels.Contains("2 of 2 waiting") && labels.Contains(original), "Reattachment changed the displayed queue.");
+                var rows = (Control)restored.GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Text == "2 of 2 waiting").Parent;
+                ((StackPanel)rows).Background = Ui.Background;
+                rows.Measure(new Size(260, 110));
+                rows.Arrange(new Rect(0, 0, 260, 110));
+                Require(rows.GetVisualDescendants().OfType<TextBlock>().Count(b => b.Bounds.Height > 0) == 4,
+                    "The queue did not lay out the count and all three request times.");
+                using (var bitmap = new RenderTargetBitmap(new PixelSize(260, 110)))
+                {
+                    bitmap.Render(rows);
+                    bitmap.Save(Path.Combine(root, "queue.png"), PngBitmapEncoderOptions.Default);
+                }
+                client.Update(Status(false));
+                Require(!Shows("2 of 2 waiting") && !Shows(original) && save.IsEnabled, "Drained queue stayed visible.");
+                checks.Add("queue-capable-settings-save-reconnect-and-drain");
+                var firstReply = new TaskCompletionSource<WorkerReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var submitted = new List<long>();
+                int warnings = 0;
+                using var delayed = new WorkerRecorder(Status(false), request =>
+                {
+                    submitted.Add(request.ReadReplayTrigger());
+                    return submitted.Count == 1 ? firstReply.Task : Task.FromResult(new WorkerReply { ReplayAccepted = true });
+                }, root);
+                delayed.Notification += (_, _, kind, _) => { if (kind == NotificationKind.Warning) warnings++; };
+                var bounds = new List<(long Before, long After)>();
+                for (int i = 0; i < 4; i++)
+                {
+                    long before = System.Diagnostics.Stopwatch.GetTimestamp();
+                    delayed.SaveReplay();
+                    bounds.Add((before, System.Diagnostics.Stopwatch.GetTimestamp()));
+                }
+                Require(submitted.Count == 1 && warnings == 1, "Overlapping sends or unbounded pending admissions.");
+                foreach (var operation in new Func<Task>[] { delayed.StopAsync, () => delayed.ApplyAsync(new Settings(), false) })
+                {
+                    bool deferred = false;
+                    try { await operation(); }
+                    catch (InvalidOperationException ex) when (ex.Message.Contains("confirm the replay requests")) { deferred = true; }
+                    Require(deferred && submitted.Count == 1, "Quit or Apply overtook an unconfirmed save.");
+                }
+                firstReply.SetResult(new WorkerReply { ReplayAccepted = true });
+                for (int i = 0; i < 100 && submitted.Count < 3; i++) await Task.Delay(10);
+                Require(submitted.Count == 3 && submitted.Select((qpc, i) => qpc >= bounds[i].Before && qpc <= bounds[i].After).All(ok => ok),
+                    "Delayed acknowledgement changed the order or timestamps of rapid presses.");
+                checks.Add("press-time-and-bounded-ordered-dispatch");
+                checks.Add("quit-and-apply-cannot-strand-or-overtake-presses");
                 passed = true;
 
                 WorkerStatus Status(bool saving) => new() { Instance = "replay-action-controlled-worker", Revision = ++sequence,

@@ -65,7 +65,10 @@ internal static class ProfileWorkerChecks
                 var timeout = Stopwatch.StartNew(); WorkerReply unavailable;
                 do { unavailable = Call().GetAwaiter().GetResult(); if (unavailable.Status.Events.Count(e => e.Title == "Recording profile needs attention") >= 2) break; Thread.Sleep(20); } while (timeout.ElapsedMilliseconds < 3000);
                 Require(!worker.HasExited && unavailable.Status.Events.Count(e => e.Title == "Recording profile needs attention") >= 2 && unavailable.Status.Paused && unavailable.Status.Metrics.CaptureProcessId == 0, "Held native save/screenshot dispatch must remain alive with observable unavailable results.");
-                Require(Call("save").GetAwaiter().GetResult().Error != null, "Held pipe Save must report unavailable.");
+                var save = Call("save").GetAwaiter().GetResult();
+                Require(save.Error == null && save.ReplayAccepted == false && save.ReplayRequestId == null
+                    && !string.IsNullOrWhiteSpace(save.ReplayRejection) && save.ReplayRejection == save.Status.ProfileStatus.Message,
+                    "Held pipe Save must return the profile rejection without accepting a replay request.");
                 Call("screenshot").GetAwaiter().GetResult(); Require(!worker.HasExited, "Held async screenshot dispatch killed the worker.");
             }
             var reconnect = WorkerProtocol.EnsureWorker(Path.Combine(profile, "..", scenario), false, "must-not-launch-a-second-worker.exe", false);

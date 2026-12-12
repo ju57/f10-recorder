@@ -355,7 +355,22 @@ internal sealed class ReplayVolumeReservations
         ledger.Owners[index] = ledger.Owners[index] with { Producer = producer };
         Persist(ledger);
     }
-    internal void Update(string owner, IReadOnlyList<ReplayVolumeClaim> claims, ReplayFiles files, ReplayProducerProof producer = null, bool acceptedWork = false,ReplayReservationEvidence evidence=null)
+    internal ReplayProducerProof ReserveWaiting(string owner, IReadOnlyList<ReplayVolumeClaim> claims, ReplayFiles files)
+    {
+        if (claims.Count == 0 || claims.Any(c => c.Kind != ReplayVolumeClaimKind.UnmaterializedGrowth))
+            throw new IOException("A waiting replay may reserve only future growth.");
+        using var emptyJob = new Native.ProcessJob(recoverable: true);
+        var proof = ReplayProducerProof.Current(emptyJob.Name, true);
+        Update(owner, claims, files, proof);
+        return proof;
+    }
+
+    internal void Update(string owner, IReadOnlyList<ReplayVolumeClaim> claims, ReplayFiles files, ReplayProducerProof producer = null,
+        bool acceptedWork = false, ReplayReservationEvidence evidence = null)
+        => Update(owner, claims, files, producer, acceptedWork, evidence, null);
+
+    internal void Update(string owner, IReadOnlyList<ReplayVolumeClaim> claims, ReplayFiles files, ReplayProducerProof producer,
+        bool acceptedWork, ReplayReservationEvidence evidence, ReplayProducerProof waitingProof)
     {
         ValidateOwner(owner);
         if (claims == null || files == null || claims.Count > MaximumClaims) throw new IOException("Replay reservation update is incomplete or exceeds its bound.");
@@ -369,7 +384,17 @@ internal sealed class ReplayVolumeReservations
         {
             var refreshed = Refresh(ledger, files, pins,owner,evidence);
             var oldProducer = ledger.Owners.FirstOrDefault(h => h.Owner == owner)?.Producer;
-            if (producer != null && oldProducer != null && (oldProducer with { Sealed = producer.Sealed }) != producer)
+            if (waitingProof != null)
+            {
+                // A waiter owns only future growth. Its sealed, empty job
+                // cannot launch a producer. Exchange proofs in the same
+                // durable revision as the active export's replacement claims.
+                if (waitingProof != oldProducer || !waitingProof.Sealed
+                    || waitingProof != ReplayProducerProof.Current(waitingProof.JobName, true)
+                    || ledger.Owners.Single(h => h.Owner == owner).Claims.Any(h => h.Claim.Kind != ReplayVolumeClaimKind.UnmaterializedGrowth))
+                    throw new IOException("Waiting replay reservation owner changed before promotion.");
+            }
+            else if (producer != null && oldProducer != null && (oldProducer with { Sealed = producer.Sealed }) != producer)
                 throw new IOException("Replay reservation producer identity changed without closure.");
             var prior = refreshed.FirstOrDefault(h => string.Equals(h.Owner, owner, StringComparison.OrdinalIgnoreCase)).Claims ?? [];
             var incoming = new List<Observation>();
@@ -384,7 +409,7 @@ internal sealed class ReplayVolumeReservations
             var proposed = new Ledger(1, refreshed.Select(h => new Holder(h.Owner, h.Claims.Select(o => o.Held).ToList(),
                 // Routine capacity refresh must not change launch state. Only
                 // SetProducer's ordered creation/assignment callbacks may seal.
-                h.Owner == owner ? oldProducer ?? producer
+                h.Owner == owner ? (waitingProof == null ? oldProducer ?? producer : producer)
                     : ledger.Owners.First(o => o.Owner == h.Owner).Producer)).ToList());
             ValidateLedger(proposed);
             var all = refreshed.SelectMany(h => h.Claims).ToList();
