@@ -77,6 +77,18 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         var result = Observe(cache, model.CaptureHeadroom);
         if (!result.SafeToResume) throw new IOException(result.Reason);
     }
+    // Changing the selected endpoint changes the measured scope. Reject an
+    // unqualified switch before tearing down the user's current replay history.
+    internal void RequirePlaybackChange(ReplayQualificationContext active, Settings next)
+    {
+        if (active == null || string.IsNullOrEmpty(next.PlaybackEndpointId))
+            throw new IOException("Cannot verify the playback change while capture is starting. Current settings are unchanged.");
+        using var audio = new LoopbackAudio(next.PlaybackEndpointId);
+        var proposed = active with { Endpoint = audio.EndpointId, SampleRate = audio.SampleRate,
+            Channels = audio.Channels, FfmpegFormat = audio.FfmpegFormat };
+        if (proposed.Scope(ReplayReferenceModel.ExporterIdentity, next.ReplayMinutes) != Qualification(next.ReplayMinutes).Model?.Scope)
+            throw new IOException("This playback device lacks matching recording storage measurements. Current settings are unchanged.");
+    }
     internal void RequireResume(string cache, string output, int replayMinutes = 5)
     {
         var model = Qualification(replayMinutes).Model;

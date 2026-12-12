@@ -216,6 +216,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         if (!value && ProfileStatus.ActivationRequired)
         {
             if (!ProfileStatus.CanWrite || ProfileStatus.RequiresCorrection) throw new InvalidOperationException(ProfileStatus.Message);
+            if (!synthetic && closed == null) LoopbackAudio.PreselectPlayback(Config);
             try { profile.Commit(Config, paused: false, userStopped: false, activationRequired: false); }
             catch { profile = RecordingProfile.Load(DataDirectory); State = ProfileStatus.Message; Changed?.Invoke(); throw; }
             Config = profile.Settings; Paused = false; StartEngine(held);
@@ -245,7 +246,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         if (!ProfileStatus.CanWrite) throw new InvalidOperationException(ProfileStatus.Message);
         next.Validate();
         if (!ProfileStatus.ActivationRequired && !ProfileStatus.RequiresCorrection && startup == WindowsStartup.Enabled
-            && Settings.StoredFields.Where(f => f.Name != nameof(Settings.OnlyNewFootage) && f.Name != nameof(Settings.OutputDirectory))
+            && Settings.StoredFields.Where(f => f.Name is not (nameof(Settings.OnlyNewFootage) or nameof(Settings.OutputDirectory) or nameof(Settings.PlaybackEndpointName)))
                 .All(f => Equals(f.GetValue(Config), f.GetValue(next))))
         {
             if (Config.OutputDirectory != next.OutputDirectory && !Paused)
@@ -262,7 +263,12 @@ internal sealed class RecorderHost : IWindowsRecorder
         using var cacheSelection = ReplayCacheLocations.PinSelection(next);
         if (next.ReplayCacheBudgetBytes < Config.ReplayCacheBudgetBytes || !string.Equals(ReplayCacheLocations.Current(next, DataDirectory), ReplayCacheLocations.Current(Config, DataDirectory), StringComparison.OrdinalIgnoreCase))
             ValidateBudgetReduction(next.ReplayCacheBudgetBytes, next);
-        if (!Paused) storage.RequireAdmission(ReplayCacheLocations.Current(next, DataDirectory), next.OutputDirectory, next);
+        if (!Paused)
+        {
+            storage.RequireAdmission(ReplayCacheLocations.Current(next, DataDirectory), next.OutputDirectory, next);
+            if (!synthetic && closed == null && next.PlaybackEndpointId != Config.PlaybackEndpointId)
+                storage.RequirePlaybackChange(engine?.ActiveReference, next);
+        }
         // Reject an unavailable/untrusted engine before changing shortcuts or stopping capture.
         // Every subsequent process launch still verifies and leases the executable again.
         MediaDependency.ResolveExecutable();

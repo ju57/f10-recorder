@@ -68,6 +68,7 @@ namespace F10Recorder
         internal string[] ValidationArguments { get; private set; }
         internal Action<IReadOnlyList<string>> ValidationArgumentObserver;
         internal string ReferenceScope { get; private set; }
+        internal ReplayQualificationContext ReferenceContext { get; private set; }
         internal string[] CaptureArguments { get; private set; }
         internal string[] ExportArguments { get; private set; }
         readonly ReplayExportLifetime exportLifetime = new();
@@ -150,7 +151,7 @@ namespace F10Recorder
             stopped = true; stoppedPosition = end; producerLaunchSealed = true; RetainEvidence = true;
             ReferenceScope = originalScope; ObserveOutputDemand = true;
         }
-        internal CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled, WindowTargetSnapshot target, Func<bool> sourceStillValid = null, Action<CaptureSession> beforeLaunch = null, Action<CaptureSession> afterLaunch = null, bool qualifyDesktopTiming = false)
+        internal CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled, WindowTargetSnapshot target, Func<bool> sourceStillValid = null, Action<CaptureSession> beforeLaunch = null, Action<CaptureSession> afterLaunch = null, bool qualifyDesktopTiming = false, bool playbackPreselected = false)
         {
             settings = config;
             recordAudio = synthetic || settings.SystemAudio;
@@ -169,7 +170,11 @@ namespace F10Recorder
                 // epoch so dependency discovery is not part of media startup.
                 string executable = MediaDependency.ResolveExecutable();
                 if (settings.CaptureMode == "window" && !synthetic && (target == null || !target.Available)) throw new InvalidOperationException("A validated window target is required; monitor fallback is disabled.");
-                if (!synthetic && settings.SystemAudio) audio = new LoopbackAudio();
+                // Standalone qualification fixtures may explicitly probe the default.
+                // A supervised restart must never resolve it again, even after absence.
+                if (!synthetic && settings.SystemAudio)
+                    audio = !playbackPreselected && settings.PlaybackEndpointId == ""
+                        ? new LoopbackAudio() : new LoopbackAudio(settings.PlaybackEndpointId);
                 bool referenceDesktop = !synthetic && ReplayReferenceModel.ReferenceSettings(settings)
                     && Native.DisplayBounds(IntPtr.Zero) is { Width: 1920, Height: 1080 };
                 bool delayedDesktop = MediaDependency.SupportsDelayedDesktop && referenceDesktop;
@@ -236,9 +241,9 @@ namespace F10Recorder
                     var normalized = args.Select(a => NormalizeDelayedGraph(a).Replace(directory, "<session>")
                         .Replace(mediaClock.VideoTimestampFilter, "<common-clock-filter>"))
                         .Select(a => a.StartsWith(@"\\.\pipe\F10Recorder-", StringComparison.Ordinal) ? "<audio-pipe>" : a).ToArray();
-                    ReferenceScope = new ReplayQualificationContext(normalized, 1920, 1080,
-                        audio.EndpointId, audio.SampleRate, audio.Channels, audio.FfmpegFormat)
-                        .Scope(ReplayReferenceModel.ExporterIdentity, settings.ReplayMinutes);
+                    ReferenceContext = new ReplayQualificationContext(normalized, 1920, 1080,
+                        audio.EndpointId, audio.SampleRate, audio.Channels, audio.FfmpegFormat);
+                    ReferenceScope = ReferenceContext.Scope(ReplayReferenceModel.ExporterIdentity, settings.ReplayMinutes);
                 }
                 if (!synthetic && settings.CaptureMode == "window") Log.Write("Experimental window capture arguments: " + string.Join(" ", args.Select(Quote)));
                 if (ReferenceScope != null)
@@ -394,7 +399,6 @@ namespace F10Recorder
             lock (gate)
             {
                 if (completedEnd > lastSegmentEnd) { lastSegmentEnd = completedEnd; lastSegmentAt = clock.Elapsed.TotalSeconds; }
-                if (audio != null && audio.DefaultEndpointChanged()) throw new IOException("Default audio output changed; rebuilding replay buffer.");
             }
         }
         internal RecorderMetrics Metrics
@@ -406,6 +410,8 @@ namespace F10Recorder
                     var result = new RecorderMetrics();
                     if (disposed || process == null) return result;
                     result.CaptureProcessId = ProcessId; result.CaptureProgressSeconds = progress;
+                    result.PlaybackUnavailable = audio?.Unavailable == true;
+                    result.PlaybackFormatMismatch = audio?.Incompatible == true;
                     result.ConfiguredCaptureRateLimit = captureRateLimit; result.ConfiguredOutputFramesPerSecond = settings.FramesPerSecond;
                     result.EncodedFrames = encodedFrames; result.EncoderReportedDrops = reportedDrops; result.EncoderReportedDuplicates = reportedDuplicates; result.EncodingSpeed = encodingSpeed;
                     double now = clock.Elapsed.TotalSeconds;
@@ -633,6 +639,7 @@ namespace F10Recorder
         volatile bool resumeStorage;
         int preserveForStorage;
         internal bool StorageHeld => storage.Hold.Held;
+        internal ReplayQualificationContext ActiveReference { get { lock (gate) return session?.ReferenceContext; } }
         internal bool Paused => capture.Paused;
         internal event Action<string> StorageWarning;
         readonly ReplaySaveNotifications saveNotifications = new ReplaySaveNotifications();
@@ -703,6 +710,7 @@ namespace F10Recorder
             resumeStorage = explicitStorageResume;
             storage.Warning += ForwardStorageWarning;
             settings = config; capture = new CaptureLifecycle(startPaused || !explicitStorageResume && storage.Hold.Held); synthetic = syntheticSource; cache = ReplayCacheLocations.Current(config, dataDirectory);
+            if (!synthetic && closed == null) LoopbackAudio.PreselectPlayback(settings);
             Directory.CreateDirectory(cache);
             cacheLease = new TrustedStorage.ProfileDirectoryLease(cache);
             cache = ((TrustedStorage.ProfileDirectoryLease)cacheLease).DirectoryPath;
@@ -846,7 +854,7 @@ namespace F10Recorder
                 try
                 {
                     settings.Validate();
-                    current = new CaptureSession(settings, cache, synthetic, () => !capture.IsCurrent(attempt), null, beforeLaunch: BeforeCaptureLaunch, afterLaunch: AfterCaptureLaunch);
+                    current = new CaptureSession(settings, cache, synthetic, () => !capture.IsCurrent(attempt), null, beforeLaunch: BeforeCaptureLaunch, afterLaunch: AfterCaptureLaunch, playbackPreselected: true);
                     currentReplay = replays.RegisterSession(current);
                     PreserveStorageSession(currentReplay);
                     var observed = current;
@@ -917,7 +925,7 @@ namespace F10Recorder
                             var expected = target;
                             var starting = attempt;
                             current = new CaptureSession(settings, cache, false, () => !capture.IsCurrent(starting), target,
-                                delegate { var latest = windowTarget(); return latest.Available && latest.Generation == expected.Generation; }, BeforeCaptureLaunch, AfterCaptureLaunch);
+                                delegate { var latest = windowTarget(); return latest.Available && latest.Generation == expected.Generation; }, BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true);
                             currentReplay = replays.RegisterSession(current);
                             PreserveStorageSession(currentReplay);
                             var verified = windowTarget();

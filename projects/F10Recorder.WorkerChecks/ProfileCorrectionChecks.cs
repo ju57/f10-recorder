@@ -38,6 +38,7 @@ internal static partial class ProfileCorrectionChecks
             string settingsPath = Path.Combine(profile, "settings.json"), statePath = Path.Combine(profile, "worker-state.json");
             var config = new Settings {
                 ReplayMinutes = 7, BitrateMbps = 37, VideoCodec = "hevc_nvenc", SystemAudio = false, DisplayIndex = 0,
+                PlaybackEndpointId = "fixture-A", PlaybackEndpointName = "Speakers",
                 SaveKey = 115, SaveModifiers = 7, OverlayKey = 116, OverlayModifiers = 7, ScreenshotKey = 117, ScreenshotModifiers = 7,
                 CaptureMode = "window", WindowExecutable = Path.Combine(profile, "unavailable-fixture.exe"), WindowClass = "F10UnavailableCorrectionFixture",
                 OutputDirectory = Path.Combine(profile, "saved-clips"), ScreenshotDirectory = Path.Combine(profile, "saved-screenshots")
@@ -71,6 +72,8 @@ internal static partial class ProfileCorrectionChecks
                 Require(initial.Status.Config.FramesPerSecond == 60 && initial.Status.Config.VideoCodec == "hevc_nvenc" && !initial.Status.Config.SystemAudio && initial.Status.Config.DisplayIndex == 0,
                     "The initial effective correction or preserved explicit siblings changed.");
                 Require(initial.Status.Config.AdditionalPreferences.Count == 0 && initial.Status.RetainedPreferenceCount == 3, "Opaque preferences must remain worker-owned.");
+                Require(initial.Status.Config.PlaybackEndpointId == config.PlaybackEndpointId &&
+                    initial.Status.Config.PlaybackEndpointName == config.PlaybackEndpointName, "Missing saved output while system audio is disabled.");
                 WorkerRequest sent = null; WorkerReply completion = null;
                 using (var client = new WorkerRecorder(initial.Status, async request =>
                 {
@@ -79,6 +82,7 @@ internal static partial class ProfileCorrectionChecks
                 }))
                 {
                     var next = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(initial.Status.Config, WorkerProtocol.Json), WorkerProtocol.Json); next.FramesPerSecond = 30;
+                    if (name == "held-paused") next.PlaybackEndpointId = "fixture-B";
                     FileStream readLease = name == "read-lease-failure" ? new FileStream(settingsPath, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
                     Exception rejection = null;
                     try { client.ApplyAsync(next, false).GetAwaiter().GetResult(); }
@@ -93,6 +97,7 @@ internal static partial class ProfileCorrectionChecks
                     {
                         Require(rejection == null && completion.Error == null && client.Config.FramesPerSecond == 30 && client.CaptureModeKnown,
                             "A real held correction failed: " + rejection?.Message);
+                        Require(client.Config.PlaybackEndpointId == next.PlaybackEndpointId, "Worker returned the wrong playback device.");
                         AssertCorrected(profile, config, pausedIntent);
                         Require(File.ReadAllBytes(settingsPath + ".original-" + Hash(originalSettings)).SequenceEqual(originalSettings)
                             && File.ReadAllBytes(statePath + ".original-" + Hash(originalState)).SequenceEqual(originalState), "Original backups did not retain exact bytes.");
@@ -122,6 +127,8 @@ internal static partial class ProfileCorrectionChecks
                     {
                         byte[] correctedSettings = File.ReadAllBytes(settingsPath), correctedState = File.ReadAllBytes(statePath);
                         Quit(); worker = Launch(); var reopened = Call(new WorkerRequest()).GetAwaiter().GetResult(); AssertHeld(reopened.Status);
+                        Require(reopened.Status.Config.PlaybackEndpointId == next.PlaybackEndpointId &&
+                            reopened.Status.Config.PlaybackEndpointName == next.PlaybackEndpointName, "Reopen substituted another playback device.");
                         Require(reopened.Error == null && reopened.Status.Instance != initial.Status.Instance && reopened.Status.WorkerProcessId == worker.Id,
                             "Reopen did not establish a new task-owned worker.");
                         Require(File.ReadAllBytes(settingsPath).SequenceEqual(correctedSettings) && File.ReadAllBytes(statePath).SequenceEqual(correctedState), "Quit/reopen rewrote the corrected profile pair.");

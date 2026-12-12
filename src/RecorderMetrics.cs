@@ -5,6 +5,8 @@ namespace F10Recorder
     {
         public string SampledUtc;
         public int CaptureProcessId;
+        public bool PlaybackUnavailable;
+        public bool PlaybackFormatMismatch;
         public int WorkerProcessId;
         public double CaptureProgressSeconds;
         public int ConfiguredCaptureRateLimit;

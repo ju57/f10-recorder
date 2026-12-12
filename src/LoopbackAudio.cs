@@ -5,9 +5,9 @@ using System.Threading;
 
 namespace F10Recorder
 {
-    // Timestamped PCM from the default rendering endpoint's shared mix format.
+    // Timestamped PCM from the selected rendering endpoint's shared mix format.
     // Start transfers ownership of the output stream; Dispose closes it to unblock writes.
-    public sealed class LoopbackAudio : IDisposable
+    public sealed partial class LoopbackAudio : IDisposable
     {
         private const uint Loopback = 0x00020000;
         private const uint Silent = 0x00000002;
@@ -28,8 +28,17 @@ namespace F10Recorder
         public Exception Failure { get { return failure; } }
         internal bool ProducerAbsent { get { lock (gate) return worker == null || !worker.IsAlive; } }
 
-        public LoopbackAudio()
+        private volatile bool unavailable;
+        internal bool Unavailable => unavailable;
+        private volatile bool incompatible;
+        internal bool Incompatible => incompatible;
+
+        // Qualification tools still require a real format, never the silence fallback.
+        public LoopbackAudio() : this("", true) { }
+        internal LoopbackAudio(string selectedId, bool requireDevice = false)
         {
+            MixFormat mix = null;
+            EndpointId = selectedId;
             IMMDeviceEnumerator enumerator = null;
             IMMDevice device = null;
             IAudioClient client = null;
@@ -37,18 +46,17 @@ namespace F10Recorder
             try
             {
                 enumerator = CreateEnumerator();
-                Check(enumerator.GetDefaultAudioEndpoint(0, 0, out device));
-                string id;
-                Check(device.GetId(out id));
-                EndpointId = id;
-                client = Activate(device);
-                Check(client.GetMixFormat(out format));
-                MixFormat mix = ReadFormat(format);
-                SampleRate = mix.Rate;
-                Channels = mix.Channels;
-                FfmpegFormat = mix.Format;
-                blockAlign = mix.BlockAlign;
+                if (requireDevice && selectedId == "") EndpointId = DefaultId(enumerator);
+                device = OpenRenderDevice(enumerator, EndpointId);
+                if (device != null)
+                {
+                    client = Activate(device);
+                    Check(client.GetMixFormat(out format));
+                    mix = ReadFormat(format);
+                }
             }
+            catch (COMException ex) when (!requireDevice && DeviceLost(ex)) { }
+            catch (NotSupportedException) when (!requireDevice) { incompatible = true; }
             finally
             {
                 if (format != IntPtr.Zero) Marshal.FreeCoTaskMem(format);
@@ -56,7 +64,18 @@ namespace F10Recorder
                 Release(device);
                 Release(enumerator);
             }
+            if (mix == null && requireDevice) throw new IOException("No active playback device.");
+            unavailable = mix == null;
+            SampleRate = mix?.Rate ?? 48000;
+            Channels = mix?.Channels ?? 2;
+            FfmpegFormat = mix?.Format ?? "f32le";
+            blockAlign = mix?.BlockAlign ?? 8;
         }
+
+        // Device invalidation, resource invalidation or audio service stopped.
+        // Clock uncertainty and transport errors must still fail capture.
+        private static bool DeviceLost(COMException error) =>
+            (uint)error.ErrorCode is 0x88890004 or 0x88890026 or 0x88890010;
 
         public void Start(Stream output)
         {
@@ -81,24 +100,6 @@ namespace F10Recorder
             }
         }
 
-        // Returns true when capture must be rebuilt, including when no default exists.
-        public bool DefaultEndpointChanged()
-        {
-            IMMDeviceEnumerator enumerator = null;
-            IMMDevice device = null;
-            try
-            {
-                enumerator = CreateEnumerator();
-                Check(enumerator.GetDefaultAudioEndpoint(0, 0, out device));
-                string id;
-                Check(device.GetId(out id));
-                bool changed = !String.Equals(id, EndpointId, StringComparison.Ordinal);
-                if (changed) Log.Write("Default audio endpoint changed from " + EndpointId + " to " + id);
-                return changed;
-            }
-            catch (COMException ex) { Log.Write("Default audio endpoint query failed (0x" + ex.ErrorCode.ToString("X8") + "): " + ex.Message); return true; }
-            finally { Release(device); Release(enumerator); }
-        }
 
         public void Dispose()
         {
@@ -117,7 +118,36 @@ namespace F10Recorder
             if (join != null && join != Thread.CurrentThread) join.Join(1500);
         }
 
+        private long Position()
+        {
+            if (!QueryPerformanceCounter(out long ticks)) throw new IOException("Audio clock unavailable.");
+            return mediaClock.SamplesAtQpc(ticks, SampleRate);
+        }
+
         private void Run()
+        {
+            try
+            {
+                var buffer = new AudioPacketBuffer(destination, SampleRate, Channels, FfmpegFormat, Math.Max(0, Position()));
+                while (!stopping)
+                {
+                    try { CaptureEndpoint(buffer); }
+                    catch (COMException ex) when (DeviceLost(ex)) { }
+                    if (stopping) break;
+                    // Keep the original mux stream and common epoch through a known absence.
+                    unavailable = true;
+                    long retry = Position() + SampleRate;
+                    while (!stopping && Position() < retry)
+                    {
+                        buffer.Advance(Math.Max(0, Position() - SampleRate / 10));
+                        Thread.Sleep(10);
+                    }
+                }
+            }
+            catch (Exception error) { if (!stopping) failure = error; }
+        }
+
+        private void CaptureEndpoint(AudioPacketBuffer buffer)
         {
             IMMDeviceEnumerator enumerator = null;
             IMMDevice device = null;
@@ -128,17 +158,15 @@ namespace F10Recorder
             try
             {
                 enumerator = CreateEnumerator();
-                Check(enumerator.GetDefaultAudioEndpoint(0, 0, out device));
-                string id;
-                Check(device.GetId(out id));
-                if (!String.Equals(id, EndpointId, StringComparison.Ordinal))
-                    throw new IOException("The default audio output changed while capture was starting.");
+                device = OpenRenderDevice(enumerator, EndpointId);
+                if (device == null) { incompatible = false; return; }
                 client = Activate(device);
                 Check(client.GetMixFormat(out format));
-                MixFormat mix = ReadFormat(format);
-                if (mix.Rate != SampleRate || mix.Channels != Channels ||
-                    mix.BlockAlign != blockAlign || mix.Format != FfmpegFormat)
-                    throw new IOException("The audio output format changed; capture must restart.");
+                MixFormat mix;
+                try { mix = ReadFormat(format); }
+                catch (NotSupportedException) { incompatible = true; return; }
+                incompatible = !MatchesStream(mix.Rate, mix.Channels, mix.BlockAlign, mix.Format);
+                if (incompatible) return; // Do not change the open stream or restart healthy video.
                 Guid session = Guid.Empty;
                 Check(client.Initialize(0, Loopback, 1000000, 0, format, ref session));
                 Guid captureId = typeof(IAudioCaptureClient).GUID;
@@ -146,17 +174,13 @@ namespace F10Recorder
                 Check(client.GetService(ref captureId, out service));
                 capture = (IAudioCaptureClient)service;
 
-                long frequency;
-                if (!QueryPerformanceFrequency(out frequency) || frequency <= 0)
-                    throw new InvalidOperationException("Windows performance clock is unavailable.");
-                long ticks;
-                QueryPerformanceCounter(out ticks);
-                long audioStartSample = mediaClock.SamplesAtQpc(ticks, SampleRate);
-                Log.Write("Audio clock: session QPC=" + mediaClock.QpcEpoch + "; client start QPC=" + ticks + "; sample offset=" + audioStartSample + "; delivery cushion=100ms");
+                if (!QueryPerformanceCounter(out long start)) throw new IOException("Audio clock unavailable.");
+                Log.Write("Audio clock: session QPC=" + mediaClock.QpcEpoch + "; client start QPC=" + start
+                    + "; sample offset=" + mediaClock.SamplesAtQpc(start, SampleRate) + "; delivery cushion=100ms");
                 Check(client.Start());
                 started = true;
-                var buffer = new AudioPacketBuffer(destination, SampleRate, Channels, FfmpegFormat, audioStartSample);
-                long nextDeviceCheck = SampleRate;
+                unavailable = false;
+                var packets = new PlaybackPackets(buffer, mediaClock, SampleRate);
                 // Hold output 100 ms behind capture so packet jitter does not erase real sound.
                 long cushion = SampleRate / 10;
                 while (!stopping)
@@ -180,29 +204,16 @@ namespace F10Recorder
                                 if (data == IntPtr.Zero) throw new IOException("Audio packet has no sample data.");
                                 Marshal.Copy(data, copy, 0, bytes);
                             }
-                            bool timestampValid = (flags & TimestampError) == 0 && qpc != 0;
-                            if (frames > 0) buffer.Add(copy, devicePosition,
-                                timestampValid ? mediaClock.SamplesAtReferenceTime(qpc, SampleRate) : 0,
-                                flags, timestampValid);
+                            if (frames > 0) packets.Add(copy, devicePosition, qpc, flags);
                         }
                         finally { Check(capture.ReleaseBuffer(frames)); }
                         Check(capture.GetNextPacketSize(out frames));
                     }
 
-                    QueryPerformanceCounter(out ticks);
-                    long elapsed = mediaClock.SamplesAtQpc(ticks, SampleRate);
-                    long target = Math.Max(0, elapsed - cushion);
-                    buffer.Advance(target);
-                    if (elapsed >= nextDeviceCheck)
-                    {
-                        if (DefaultEndpointChanged())
-                            throw new IOException("The default audio output changed; capture must restart.");
-                        nextDeviceCheck = elapsed + SampleRate;
-                    }
+                    buffer.Advance(Math.Max(0, Position() - cushion));
                     Thread.Sleep(5);
                 }
             }
-            catch (Exception error) { if (!stopping) failure = error; }
             finally
             {
                 if (started && client != null) { try { client.Stop(); } catch { } }
@@ -211,6 +222,24 @@ namespace F10Recorder
                 Release(client);
                 Release(device);
                 Release(enumerator);
+            }
+        }
+
+        internal bool MatchesStream(int rate, int channels, int align, string format) =>
+            rate == SampleRate && channels == Channels && align == blockAlign && format == FfmpegFormat;
+
+        // One client per activation. The transport and epoch survive device loss,
+        // but the new client's position counter must be anchored independently.
+        internal sealed class PlaybackPackets(AudioPacketBuffer buffer, MediaClock clock, int rate)
+        {
+            bool first = true;
+
+            internal void Add(byte[] data, ulong devicePosition, ulong qpc, uint flags)
+            {
+                bool valid = (flags & TimestampError) == 0 && qpc != 0;
+                buffer.Add(data, devicePosition, valid ? clock.SamplesAtReferenceTime(qpc, rate) : 0,
+                    first ? flags | 1U : flags, valid);
+                first = false;
             }
         }
 
@@ -235,7 +264,6 @@ namespace F10Recorder
             }
             string raw = null;
             if (tag == 3 && bits == 32) raw = "f32le";
-            if (tag == 3 && bits == 64) raw = "f64le";
             if (tag == 1 && bits == 8) raw = "u8";
             if (tag == 1 && bits == 16) raw = "s16le";
             if (tag == 1 && bits == 24) raw = "s24le";
@@ -265,14 +293,12 @@ namespace F10Recorder
 
         [DllImport("kernel32.dll")]
         private static extern bool QueryPerformanceCounter(out long value);
-        [DllImport("kernel32.dll")]
-        private static extern bool QueryPerformanceFrequency(out long value);
 
         // Method order and PreserveSig match the native COM vtables exactly.
         [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IMMDeviceEnumerator
         {
-            [PreserveSig] int EnumAudioEndpoints(int flow, uint mask, out IntPtr devices);
+            [PreserveSig] int EnumAudioEndpoints(int flow, uint mask, out IMMDeviceCollection devices);
             [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice endpoint);
             [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
             [PreserveSig] int RegisterEndpointNotificationCallback(IntPtr callback);
@@ -282,7 +308,7 @@ namespace F10Recorder
         private interface IMMDevice
         {
             [PreserveSig] int Activate(ref Guid id, uint context, IntPtr activation, [MarshalAs(UnmanagedType.IUnknown)] out object result);
-            [PreserveSig] int OpenPropertyStore(uint access, out IntPtr properties);
+            [PreserveSig] int OpenPropertyStore(uint access, out IPropertyStore properties);
             [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
             [PreserveSig] int GetState(out uint state);
         }

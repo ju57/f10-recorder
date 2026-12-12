@@ -45,6 +45,7 @@ Defaults apply only to absent fields; explicit null is validated separately.
 | FramesPerSecond / BitrateMbps | 60 / 20 | 24/30/60/120 FPS; integer 5–100 Mbps |
 | VideoCodec | h264_nvenc | H.264/HEVC/AV1 NVENC identifiers; unavailable choice stays intent |
 | SystemAudio / DisplayIndex | true / -1 | Boolean false retained; display indices -1–31 include zero |
+| PlaybackEndpointId / PlaybackEndpointName | empty | Opaque case-sensitive render ID and last displayed label. Off, absent and same-named devices preserve the choice. Only an unbound profile may preselect the current default. Loading a profile never writes it. |
 | CaptureMode | monitor | monitor/window; invalid/unknown/null fails closed to window correction |
 | WindowExecutable / WindowClass | empty | Absolute normalized executable path or empty; bounded class or empty; absence of source does not erase identity |
 | OutputDirectory / ScreenshotDirectory | Videos/F10 Recorder / Pictures/F10 Recorder | Nonempty resolvable paths; no media moves |

@@ -100,6 +100,8 @@ jobs:
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/storage-controls-ci --storage-controls-ui
       - name: Verify persistent storage problem dismissal without capture
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/storage-notice-ci --storage-notice-ui
+      - name: Verify playback selection and profile round trips without endpoint access
+        run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/playback-ui-ci --playback-ui
       - name: Verify replay desktop admission and publication without capture
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/replay-actions-ci --replay-action-checks
       - name: Verify replay ownership without capture or GPU
@@ -183,6 +185,8 @@ jobs:
           exit $code
       - name: Verify capture status without capture or GPU
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --capture-status artifacts/capture-status-ci
+      - name: Verify selected playback timestamps with generated audio
+        run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --playback-packets artifacts/playback-packets-ci
       - name: Verify bounded profile status without native recorder or GPU
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --profile-status-transport artifacts/profile-status-transport-ci
       - name: Verify settings acknowledgements without native recorder or GPU

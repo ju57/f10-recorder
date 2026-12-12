@@ -1,5 +1,18 @@
 # Audio/video acquisition clock
 
+## Playback device selection
+
+Use fresh isolated output folders under `artifacts/` and the [test effects](test-effects.md) guidance. The following two Release checks require no device access, worker process or live acquisition. Both run in Windows CI.
+
+- `F10Recorder.MigrationTests <fresh-root> --playback-ui` exercises the offscreen Audio controls with a controlled device list and meter result. It checks same-name choices, default changes, Reset, Apply, disappearance, disabled audio, renaming and return. A controlled worker reply uses a real profile commit.
+- `F10Recorder.WorkerChecks --playback-packets <fresh-root>` sends settings and status through framed in-memory messages. It checks the render-only ID predicate and compares complete generated 48 kHz stereo PCM transports with the expected timeline. The two IDs differ only by case. Each file has a 440 or 880 Hz tone, one second of silence, then the original tone on a new client counter. The acquisition clock and save cutoff keep the same epoch.
+
+The [held correction route](profile-migration.md#launch-effects) separately checks same-name ID changes through a real paused worker and reopen. A disabled input keeps its saved identity. Windows endpoint enumeration, real meter readings, physical routing and saved A/V require their own checks. Meter activity alone cannot establish captured content. A live check needs distinct coded signals on the selected and other endpoints, a worker save and independent decoding, with no Windows volume changes.
+
+[Storage admission](../docs/storage-admission.md) still requires matching measured capture headroom. The current reference profile includes a specific playback endpoint and format. No audio-off measurement is implied by an audio-on model. An active switch without matching evidence must fail before tearing down replay.
+
+## Common clock checks
+
 Run `tests/audio-clock.ps1` for common-epoch checks, bit-exact timestamped PCM
 round trips in all five supported sample formats, and evaluation of the actual
 FFmpeg timestamp expression. A delayed PCM write must preserve acquisition PTS.

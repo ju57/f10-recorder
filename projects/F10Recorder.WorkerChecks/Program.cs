@@ -31,6 +31,8 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--playback-packets", var audioRoot])
+            return PlaybackPacketChecks.Run(Path.GetFullPath(audioRoot)).GetAwaiter().GetResult();
         if (args is ["--closed-cancellation-plan"])
         {
             Console.WriteLine("Private closed worker, two generated sessions, real encoder, queued and active cancellation during staged input, 9 MP4 exports and decodes. No live acquisition or settings changes outside the test profile. Use --closed-cancellation-checks <fresh-root> <fixture>.");

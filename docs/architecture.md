@@ -52,7 +52,9 @@ The initial hardware scope is **NVIDIA on Windows and Linux**. GPU probing must 
 
 ## Capture and replay pipeline
 
-Windows Desktop Duplication captures the monitor. FFmpeg encodes with NVIDIA NVENC into independently decodable one-second segments. H.264 and HEVC use MPEG-TS; AV1 uses Matroska. Precise MP4 export preserves the physical picture boundaries and the shared audio/video acquisition clock. WASAPI captures audio from the default Windows playback device, including continuous silence when nothing plays. A supervisor checks progress and completed segments rather than merely checking whether FFmpeg exists.
+Windows Desktop Duplication captures the monitor. FFmpeg encodes with NVIDIA NVENC into independently decodable one-second segments. H.264 and HEVC use MPEG-TS and AV1 uses Matroska. Precise MP4 export preserves the physical picture boundaries and the shared audio/video acquisition clock. A supervisor checks progress and completed segments.
+
+The Audio page selects a playback device by its Windows endpoint ID. Its meter previews the render signal for the draft selection. An active WASAPI client keeps the applied ID across Windows default changes. Known device loss advances the existing timestamped stream with silence. A compatible client returning on the same ID establishes a new device position against the original clock. A different mix format leaves the open stream silent and reports the mismatch. [Playback checks](../tests/audio-clock.md#playback-device-selection) describe the validation boundary, including the independent storage requirements.
 
 ### Acquisition clock and cadence
 
