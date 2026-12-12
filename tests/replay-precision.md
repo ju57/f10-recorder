@@ -297,7 +297,8 @@ change or capture-affinity request runs.
 `F10Recorder.MigrationTests <fresh-root> --replay-action-checks` exercises the
 actual offscreen Settings Save button and worker-client event policy with
 controlled replies. It checks admission, busy clicks, validated publication,
-warm-up disclosure, explicit rejection and validation failure separately. It
+warm-up disclosure, explicit rejection and validation failure separately. It also checks
+the Only new footage default and applied setting after reattachment and Reset edits. It
 creates no native Window/worker/engine, capture, input or preference/startup write.
 Media validity and real worker publication are separate checks.
 

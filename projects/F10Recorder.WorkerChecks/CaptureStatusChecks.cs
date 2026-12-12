@@ -71,7 +71,9 @@ internal static class CaptureStatusChecks
             capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
             capture.Publish(old, CapturePhase.Buffering, "Retained process must not revive capture", true);
             Require(capture.ReadCaptureStatus().Phase == CapturePhase.TargetMinimized, "Retained source revived capture.");
+            Require(capture.AllowsReplaySave && !capture.IsCurrent(old), "Minimizing blocked retained footage.");
             capture.TryBeginAttempt("Rebinding", out var rebound);
+            Require(capture.AllowsReplaySave, "Fresh session remained blocked.");
             capture.AttachProcess(rebound, () => true);
             capture.Publish(rebound, CapturePhase.Buffering, "Rebound", true);
             Require(capture.ReadCaptureStatus().Ready, "Fresh rebound was rejected.");
@@ -79,6 +81,19 @@ internal static class CaptureStatusChecks
             capture.Publish(rebound, CapturePhase.Recovering, "Late error", false);
             Require(capture.ReadCaptureStatus().Phase == CapturePhase.Stopped && !capture.ReadCaptureStatus().Ready, "Shutdown accepted a late update.");
             Require(!capture.TryBeginAttempt("Too late", out _), "Shutdown admitted a new attempt.");
+            Require(!capture.AllowsReplaySave, "Shutdown admitted retained footage.");
+        });
+        Check("pause-resume-blocks-the-retained-timeline-until-reset", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.TryBeginAttempt("Starting", out _);
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            capture.Pause(true);
+            Require(!capture.AllowsReplaySave, "Pause admitted retained footage.");
+            capture.Pause(false);
+            Require(!capture.AllowsReplaySave, "Resume admitted the previous timeline before reset.");
+            capture.TryBeginAttempt("Rebinding", out _);
+            Require(capture.AllowsReplaySave, "Fresh session remained blocked after Resume.");
         });
         Check("transition-history-survives-delayed-delivery-without-progress-spam", () =>
         {

@@ -63,6 +63,16 @@ internal sealed record ReplaySaveResult(bool Succeeded, string File, string Erro
 {
     internal ReplayRequestInfo Request { get; init; }
     internal string State { get; init; }
+    internal void WriteInterval(RecorderMetrics metrics)
+    {
+        metrics.LastSaveStart = Interval?.Start ?? 0;
+        metrics.LastSaveEnd = Interval?.End ?? 0;
+        metrics.LastSaveRequestedSeconds = Interval?.RequestedSeconds ?? 0;
+        metrics.LastSaveAvailableSeconds = Interval?.Seconds ?? 0;
+        metrics.LastSaveLimitedHistory = Interval?.LimitedHistory ?? false;
+        metrics.LastSaveEarlierFootageExpired = Interval?.EarlierFootageExpired ?? false;
+        metrics.LastSaveOnlyNewFootage = Request?.OnlyNewFootage ?? false;
+    }
 }
 internal sealed record ReplayRequestInfo(Guid RequestId, Guid SessionId, long RequestedQpc, double End, string Destination)
 {
@@ -141,6 +151,7 @@ internal sealed partial class ReplayCache : IDisposable
         internal void Published(double end) => Volatile.Write(ref lastPublished, Math.Max(PublishedEnd ?? 0, end));
         internal bool Retiring;
         internal bool PreserveEvidence;
+        internal bool PreserveAllSnapshots;
         internal Task Stop, Retirement;
         internal readonly HashSet<Task> Saves = [];
         internal ReplayCompletedHistory History;
@@ -248,7 +259,8 @@ internal sealed partial class ReplayCache : IDisposable
             if (sessions.Values.Any(s => ReferenceEquals(s.Source, source))) throw new InvalidOperationException("Session already registered.");
             var id = new ReplaySessionId(Guid.NewGuid());
             nativeNamespaceChanged?.Invoke();
-            var session=new Session(source) { PreserveEvidence = source.PreserveEvidence };
+            bool preserve = source.PreserveEvidence;
+            var session = new Session(source) { PreserveEvidence = preserve, PreserveAllSnapshots = preserve };
             if(useOwnedProductionFiles && source.SupportsOwnedExport && ReplaySaveExport.Supports(session.Info))
                 session.History=new(session.Info);
             sessions.Add(id,session);
@@ -968,12 +980,14 @@ internal sealed partial class ReplayCache : IDisposable
             long? readinessStarted = null, readinessCompleted = null;
             try
             {
-                intervalAtAdmission = ReplayInterval.AtRequest(available, end, session.Info.ReplaySeconds);
-                if (onlyNewFootage)
+                ReplayInterval RequestedInterval()
                 {
-                    intervalAtAdmission = intervalAtAdmission.Since(session.PublishedEnd);
-                    if (intervalAtAdmission.Seconds < 1 - 1e-9) return new("No new footage to save.", null);
+                    var full = ReplayInterval.AtRequest(available, end, session.Info.ReplaySeconds);
+                    return onlyNewFootage ? full.Since(session.PublishedEnd) : full;
                 }
+                intervalAtAdmission = RequestedInterval();
+                if (intervalAtAdmission.Seconds < 1 - 1e-9)
+                    return new("At least one second of new footage is required.", null);
                 var selection = SelectInputs(session, available, end, intervalAtAdmission.Seconds);
                 var output = PlanOutput(session, selection, end, root, partial, available.Count > 0 && available[^1].End >= end,
                     out var demand, out var binding, true, intervalAtAdmission.Start);
@@ -998,7 +1012,7 @@ internal sealed partial class ReplayCache : IDisposable
                             throw new IOException("Completed-segment metadata did not become eligible within the 200 ms admission deadline.");
                         available = ReadSegments(session);
                         if (session.Source.Stopped) throw new IOException("Capture stopped before replay admission became ready.");
-                        if (ReplayInterval.AtRequest(available, end, session.Info.ReplaySeconds).Since(onlyNewFootage ? session.PublishedEnd : null) != intervalAtAdmission)
+                        if (RequestedInterval() != intervalAtAdmission)
                             throw new IOException("Requested replay history changed before admission became ready.");
                         session.Source.CheckCaptureHealth(available[^1].End);
                         selection = SelectInputs(session, available, end, intervalAtAdmission.Seconds);
@@ -1048,7 +1062,7 @@ internal sealed partial class ReplayCache : IDisposable
     internal void PreserveSession(ReplaySessionId id)
     {
         lock (gate)
-            if (sessions.TryGetValue(id, out var session)) session.PreserveEvidence = true;
+            if (sessions.TryGetValue(id, out var session)) session.PreserveEvidence = session.PreserveAllSnapshots = true;
     }
 
     internal Task StopAcquisitionAsync(ReplaySessionId id)
@@ -1189,6 +1203,7 @@ internal sealed partial class ReplayCache : IDisposable
         var info = session.Info;
         double end = interval.End;
         bool retainEvidence = false;
+        bool published = false;
         bool preparationUncertain = false;
         bool namespaceObservationRegistered = false;
         IDisposable completedInputMetadata = null;
@@ -1755,6 +1770,7 @@ internal sealed partial class ReplayCache : IDisposable
                     throw new OutputEvidenceInvalid("Validated replay publication failed; output identities are retained: " + error.Message);
                 }
                 session.Published(end);
+                published = true;
                 timing.Published = time.GetTimestamp();
                 if (exportRequest.ValidatedOutput?.Published == true) validation = identityBoundValidation;
                 // Publication is the success point. Logging/cleanup must not reverse it.
@@ -1765,6 +1781,18 @@ internal sealed partial class ReplayCache : IDisposable
             { retainEvidence = true; throw; }
             finally
             {
+                // A failure before the exporter takes ownership leaves the staged
+                // encoder waiting for input. Join it outside the cache gate while
+                // the reservation and its boundary observer are still active.
+                if (exportRequest.SourceProtection == null && preparation is { Joined: false })
+                {
+                    try { preparation.Cancel(); }
+                    catch (Exception error)
+                    {
+                        retainEvidence = true; session.PreserveEvidence = true;
+                        Report("Staged replay abort failed: " + error.Message);
+                    }
+                }
                 bool mayCloseNativeObservers = true;
                 bool deferredKnownClose = false;
                 if (exportRequest.NativeFiles?.HasReservationObservation == true && volumeReservationHeld)
@@ -1865,7 +1893,11 @@ internal sealed partial class ReplayCache : IDisposable
                     retainEvidence = true; session.PreserveEvidence = true;
                     Report("Replay input metadata observer cleanup failed: " + error.Message);
                 }
-                if (!retainEvidence && !session.PreserveEvidence && PendingProducerStopped()
+                // A failed predecessor can retain the session without owning
+                // this published request's private snapshot. Explicit session
+                // holds and any uncertainty on this request still take priority.
+                bool keepSnapshot = session.PreserveAllSnapshots || (session.PreserveEvidence && !published);
+                if (!retainEvidence && !keepSnapshot && PendingProducerStopped()
                     && !Cleanup(() => saveFiles.DeleteDirectory(snapshot), snapshot)) session.PreserveEvidence = true;
                 if (ownedFiles != null && !preparationUncertain && !ReferenceEquals(deferredNativeClose?.Files, ownedFiles))
                 {

@@ -200,22 +200,35 @@ Preview `WorkerChecks --replay-queue-plan` and run `WorkerChecks --replay-queue-
 
 #### Closed worker checks
 
-Build WorkerChecks with the pinned `F10QueueEnginePath`. Preview `--closed-queue-plan`, then use
-`--closed-queue-checks <fresh-root> <fixture>` with a private root under ignored artifacts on NTFS.
+Build WorkerChecks with the pinned `F10QueueEnginePath`. Use a fresh private root under ignored
+artifacts on NTFS for each run. Preview the corresponding plan before running a case.
+
+| Preview | Run | Coverage |
+|---|---|---|
+| `--closed-queue-plan` | `--closed-queue-checks <fresh-root> <fixture>` | Five exports with a 30-second history, a fourth press, one attach-only client, pruning and retirement |
+| `--closed-new-footage-plan` | `--closed-new-footage-checks <fresh-root> <fixture>` | Nine exports with a 10-second history, policy changes, a failed predecessor, two waiters, expiry, Pause and Resume |
+
 The read-only fixture consists of 62 generated one-second H.264/AAC transport segments numbered
 from zero and their CSV. The aggregate SHA-256 in `ClosedQueueChecks` binds the exact input.
 An unavailable fixture leaves this check outstanding. Never substitute personal media.
 
 The worker uses a private profile and real current-user pipes. It reads foreground application
-metadata for folder routing. One short-lived client attaches and exits. No capture, global
+metadata for folder routing. No capture, global
 hotkey registration, device setup or installation occurs. The closed supervisor supplies
-two independent sessions, controlled cutoffs, a shortened 30-second pruning window and a
+two independent sessions, controlled cutoffs, a shortened history window and a
 test-only storage model. Real volume claims, protection, retirement, export and publication run.
-Five further audio decodes go to a null sink. Each must start at zero and contain the expected
+Each saved clip gets a further audio decode to a null sink. Each must start at zero and contain the expected
 number of 48 kHz stereo samples without a gap.
 This does not qualify capture headroom, live source switching, continuous A/V or performance.
 
-Allow 2 GB for private copies, scratch and five exports and at least 64.5 GB free on the output
+The Only new footage case fails a save while a staged encoder is waiting for input. Its two
+successors must recover from the last publication. Only the failed snapshot may remain in
+that session. The case checks both an immediate rejection and a queued skip below one second,
+the original press time, duration and history notices, and a fresh timeline after Resume.
+For frame verification, compare each MP4 against the generated frames from the reported
+start inclusive to end exclusive at 60 fps. Keep the comparison and output hashes.
+
+Allow 2 GB per case for private copies, scratch and exports and at least 64.5 GB free on the output
 volume and 150 GB free on the Windows system drive for this route. The test checks its limits
 during the wait for results and requests worker shutdown on exit. Keep logs, clips, reports and
 any failed trials. The rolling cache retires under normal ownership rules. Only the staged engine

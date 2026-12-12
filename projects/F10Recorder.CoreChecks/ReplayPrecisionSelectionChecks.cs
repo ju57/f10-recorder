@@ -23,6 +23,20 @@ internal static class ReplayPrecisionSelectionChecks
         Require(warm.Start == 0 && warm.Seconds == 1.25 && warm.LimitedHistory, "Warm-up must disclose actual history without padding.");
         var shortened = ReplayInterval.AtRequest(source.Skip(100).ToList(), 120, 300);
         Require(shortened.Start == 100 && shortened.Seconds == 20 && shortened.LimitedHistory, "Unavailable history must remain disclosed.");
+        var full = ReplayInterval.AtRequest(source, 75, 60);
+        var firstNew = full.Since(null);
+        Require(firstNew.Start == 15 && firstNew.End == 75 && firstNew.LimitedHistory && firstNew.RequestedSeconds == 75,
+            "First new-footage save concealed unsaved session history outside the rolling window.");
+        Require(!full.LimitedHistory && full.RequestedSeconds == 60, "New footage changed full replay semantics.");
+        Require(firstNew.EarlierFootageExpired && firstNew.Since(null) == firstNew, "First expired interval changed on promotion.");
+        Require(warm.Since(null) == warm && !shortened.Since(null).EarlierFootageExpired, "First new-footage save changed warm-up disclosure.");
+        var expired = full.Since(10);
+        Require(expired.Start == 15 && expired.RequestedSeconds == 65 && expired.LimitedHistory, "Expired history lost.");
+        var promoted = expired.Since(70);
+        Require(expired.EarlierFootageExpired && promoted.Start == 70 && promoted.Seconds == 5 && !promoted.LimitedHistory && !promoted.EarlierFootageExpired,
+            "Queued promotion kept stale missing history after an earlier publication.");
+        Require(full.Since(74).Seconds == 1 && full.Since(74.5).Seconds == 0.5 && full.Since(76).Seconds == 0,
+            "One-second boundary or out-of-order cutoff was lost.");
         foreach (double end in new[] { 0.999, 0.9999995 })
         {
             bool subsecond = false;

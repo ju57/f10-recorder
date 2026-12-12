@@ -642,7 +642,7 @@ namespace F10Recorder
             lock (gate) { settings.OnlyNewFootage = next.OnlyNewFootage; settings.OutputDirectory = next.OutputDirectory; }
         }
         internal ReplayRequestStatus[] ReplayRequests => replays.GetRequests();
-        internal bool CanSave { get { lock (gate) return !capture.Paused && !capture.Closing && sessionId.HasValue && replays.CanAcceptRequest && replays.GetStatus(sessionId.Value).BufferedSeconds >= 1; } }
+        internal bool CanSave { get { lock (gate) return sessionId.HasValue && capture.AllowsReplaySave && replays.CanAcceptRequest && replays.GetStatus(sessionId.Value).BufferedSeconds >= 1; } }
         internal RecorderMetrics Metrics
         {
             get
@@ -657,10 +657,7 @@ namespace F10Recorder
                     result.LastSaveRequestId = save?.Request?.RequestId;
                     result.LastSaveBytes = save == null ? 0 : save.Bytes; result.LastSaveSucceeded = save != null && save.Succeeded;
                     result.ReplaySaveState = storage.Saving ? "Accepted" : save == null ? "None" : save.Succeeded ? "Saved" : save.State ?? "Failed";
-                    result.LastSaveRequestedSeconds = save?.Interval?.RequestedSeconds ?? 0;
-                    result.LastSaveAvailableSeconds = save?.Interval?.Seconds ?? 0;
-                    result.LastSaveStart = save?.Interval?.Start ?? 0; result.LastSaveEnd = save?.Interval?.End ?? 0;
-                    result.LastSaveLimitedHistory = save?.Interval?.LimitedHistory ?? false;
+                    save?.WriteInterval(result);
                     result.LastSaveValidation = save?.Validation?.Kind;
                     result.LastSaveDecodedFrames = save?.Validation?.Frames ?? 0;
                     result.LastSaveCodedPictures = save?.Validation?.CodedPictures ?? 0;
@@ -821,13 +818,16 @@ namespace F10Recorder
         internal int CaptureProcessId { get { lock (gate) return session == null ? 0 : session.ProcessId; } }
         void RunClosed(ClosedReplayCheck check)
         {
-            while (!capture.Closing && check.Next() is { } source)
+            while (!capture.Closing)
             {
+                if (!capture.TryBeginAttempt("Opening closed replay source…", out var attempt)) { Thread.Sleep(10); continue; }
+                if (check.Next() is not { } source) { capture.EndAttempt(attempt); return; }
                 var id = replays.RegisterSession(source);
                 lock (gate) sessionId = id;
-                try { check.WaitForReplacement(replays, id, () => capture.Closing); }
+                try { check.WaitForReplacement(replays, id, () => !capture.IsCurrent(attempt)); }
                 finally
                 {
+                    capture.EndAttempt(attempt);
                     lock (gate) sessionId = null;
                     RetireCapture(id);
                 }
@@ -985,7 +985,7 @@ namespace F10Recorder
                 {
                     if (capture.Closing) submission = new SaveSubmission("Recorder is stopping.", null);
                     else if (capture.Paused) submission = new SaveSubmission("Replay recording is paused. Resume recording before saving.", null);
-                    else if (!sessionId.HasValue) submission = new SaveSubmission("The replay buffer is warming up or recovering.", null);
+                    else if (!sessionId.HasValue || !capture.AllowsReplaySave) submission = new SaveSubmission("The replay buffer is warming up or recovering.", null);
                     else submission = replays.TrySave(sessionId.Value, triggerQpc, ApplicationFolders.Destination(settings.OutputDirectory, applicationName), settings.OnlyNewFootage);
                     // Preserve admission order even when consecutive Save calls
                     // arrive on different threads and the first export is fast.

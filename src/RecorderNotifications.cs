@@ -50,10 +50,15 @@ namespace F10Recorder
                 return;
             }
             string detail = success ? System.IO.Path.GetFileName(message) : message;
-            if (success && metrics?.LastSaveLimitedHistory == true)
-                detail = "Saved " + metrics.LastSaveAvailableSeconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
-                    + " s of " + metrics.LastSaveRequestedSeconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
-                    + " s. Earlier history unavailable.";
+            if (success && metrics != null)
+            {
+                string duration = metrics.LastSaveAvailableSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                if (metrics.LastSaveLimitedHistory)
+                    detail = "Saved " + duration + " s of " + metrics.LastSaveRequestedSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                        + (metrics.LastSaveEarlierFootageExpired ? " s. Earlier unsaved footage expired." : " s. Earlier history unavailable.");
+                else if (metrics.LastSaveOnlyNewFootage)
+                    detail = "Saved " + duration + " s of new footage.";
+            }
             show(success ? "Replay saved" : "Replay not saved", detail, success ? NotificationKind.Success : NotificationKind.Warning, success ? 4000 : 6000);
         }
     }

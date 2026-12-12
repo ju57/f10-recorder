@@ -40,6 +40,7 @@ namespace F10Recorder
         public string ReplaySaveState = "None";
         public double LastSaveRequestedSeconds, LastSaveAvailableSeconds, LastSaveStart, LastSaveEnd;
         public bool LastSaveLimitedHistory;
+        public bool LastSaveOnlyNewFootage, LastSaveEarlierFootageExpired;
         public string LastSaveValidation;
         public long LastSaveDecodedFrames;
         public long LastSaveCodedPictures, LastSaveAudioPackets;

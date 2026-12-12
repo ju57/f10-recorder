@@ -44,7 +44,7 @@ internal static class ClosedQueueChecks
         var seen = JsonSerializer.Deserialize<ReplayRequestStatus[]>(child.StandardOutput.ReadToEnd(), WorkerProtocol.Json);
         Check(expected.SequenceEqual(seen), "Different requests on independent client.");
     }
-    internal static int Run(string root, string fixture)
+    internal static int Run(string root, string fixture, bool newFootage = false)
     {
         Check(!Directory.Exists(root) && !File.Exists(root), "Fresh test root required.");
         TrustedStorage.CreatePrivateDirectory(root);
@@ -67,9 +67,9 @@ internal static class ClosedQueueChecks
         }
         try
         {
-            RunCase(root, fixture, copies, Poll, trace);
+            RunCase(root, fixture, copies, Poll, trace, newFootage);
             copies.Finish(true, Poll);
-            Report("passed.json", new { trace, fixture = Fixture, capture = false, calibration = false });
+            Report("passed.json", new { trace, fixture = Fixture, newFootage, capture = false, calibration = false });
             return 0;
         }
         catch (Exception error)
@@ -81,7 +81,7 @@ internal static class ClosedQueueChecks
         }
     }
 
-    static void RunCase(string root, string fixture, TrialCopies copies, Action poll, List<object> trace)
+    static void RunCase(string root, string fixture, TrialCopies copies, Action poll, List<object> trace, bool newFootage)
     {
         poll();
         string Dir(string name)
@@ -117,15 +117,19 @@ internal static class ClosedQueueChecks
                 Check(Hash(output) == hashes[i], "Fixture copy mismatch.");
             }
             var info = new ReplaySessionInfo(directory, Path.Combine(directory, "segments.csv"), 60, 2, 60, "h264_nvenc", ".ts", false, true);
-            return new(CaptureSession.OpenRetainedForQualification(info, "generated-queue", 60.75), ends);
+            return new(CaptureSession.OpenRetainedForQualification(info, "generated-queue", 60.75), ends, newFootage ? 10 : 30);
         }
-        var original = Source("initial", 8.75, 10.75, 14.75);
-        var replacement = Source("replacement", 6.75, 7.25, 9.75);
+        var original = newFootage
+            ? Source("initial", 4.75, 5.25, 5.75, 7.75, 9.75, 11.75, 24.75, 25.75, 27.75)
+            : Source("initial", 8.75, 10.75, 14.75);
+        var replacement = newFootage ? Source("replacement", 13.75, 14.25, 16.75) : Source("replacement", 6.75, 7.25, 9.75);
         var sources = new Queue<QueueFixtureSource>([original, replacement]);
         using var hold = new ManualResetEventSlim();
         using var entered = new ManualResetEventSlim();
         using var replace = new ManualResetEventSlim();
         using var stopped = new ManualResetEventSlim();
+        using var invalidated = new ManualResetEventSlim();
+        using var detach = new ManualResetEventSlim();
         var exports = new List<(double Start, double End)>();
         original.OnStop = stopped.Set;
         var exporters = new List<string>();
@@ -133,13 +137,19 @@ internal static class ClosedQueueChecks
         replacement.BeforeExport = request => Observe("replacement", request);
         void Observe(string source, ReplayExportRequest request)
         {
-            lock (exports)
+            bool injectFailure = newFootage && request.Interval.End == 7.75;
+            if (!injectFailure) lock (exports)
             {
                 exporters.Add(source);
                 exports.Add((request.Interval.Start, request.Interval.End));
             }
             entered.Set();
             Check(hold.Wait(TimeSpan.FromSeconds(30)), "Export gate timeout.");
+            if (injectFailure)
+            {
+                Check(request.Preparation is { Joined: false }, "Failure did not exercise a live staged encoder.");
+                throw new IOException("Controlled predecessor failure.");
+            }
         }
         // Closed inputs have no live acquisition cost. This model never enters a catalog.
         var volume = ReplayStorage.ObserveCapacity(root);
@@ -151,11 +161,16 @@ internal static class ClosedQueueChecks
             catalog: () => new(model, null), applicable: (_, path) => ReplayStorage.ObserveCapacity(path).Volume == volume.Volume);
         var ready = new TaskCompletionSource<(ReplayCache Cache, ReplaySessionId Id)>();
         var next = new TaskCompletionSource<ReplaySessionId>();
-        var check = new ClosedReplayCheck(storage, () => sources.Dequeue(), (cache, id, closing) =>
+        var check = new ClosedReplayCheck(storage, () => sources.TryDequeue(out var source) ? source : null, (cache, id, closing) =>
         {
             bool first = ready.TrySetResult((cache, id));
             if (!first) next.SetResult(id);
             while (!closing() && !(first && replace.IsSet)) Thread.Sleep(10);
+            if (newFootage && first)
+            {
+                invalidated.Set();
+                detach.Wait(TimeSpan.FromSeconds(10));
+            }
         });
         var exit = new TaskCompletionSource<int>();
         var worker = new Thread(() =>
@@ -188,20 +203,33 @@ internal static class ClosedQueueChecks
             return doc.RootElement.GetProperty("Owners").GetArrayLength();
         }
         var outcomes = new List<WorkerEvent>();
-        WorkerReply skipped = null;
-        bool skipConfirmed = false;
+        WorkerReply skipped = null, failed = null;
+        bool skipConfirmed = false, failureConfirmed = false;
+        var notices = new List<string>();
         long cursor = 0;
         void WaitFor(int count)
         {
-            while (outcomes.Count < count || (skipped != null && !skipConfirmed))
+            while (outcomes.Count < count || (skipped != null && !skipConfirmed) || (failed != null && !failureConfirmed))
             {
                 poll();
                 var status = Call(data, new() { AttachUi = true, AfterEvent = cursor }).Status;
                 foreach (var item in status.Events)
                 {
                     cursor = item.Sequence;
+                    if (item.Kind == "notification")
+                    {
+                        notices.Add(item.Message);
+                        trace.Add(new { item.Title, item.Message });
+                    }
                     if (item.Kind != "saved" || item.ReplayRequestId == null) continue;
                     trace.Add(new { item.ReplayRequestId, item.ReplayRequestedQpc, item.ReplayRequestedUtc, item.Message, item.ReplayOutcome });
+                    if (failed != null && item.ReplayRequestId == failed.ReplayRequestId)
+                    {
+                        Check(!failureConfirmed && !item.Success && item.ReplayOutcome == "Failed"
+                            && item.Message.Contains("Controlled predecessor failure"), "Wrong failure outcome.");
+                        failureConfirmed = true;
+                        continue;
+                    }
                     if (skipped != null && item.ReplayRequestId == skipped.ReplayRequestId)
                     {
                         Check(!skipConfirmed && !item.Success && item.ReplayOutcome == "Skipped"
@@ -219,10 +247,8 @@ internal static class ClosedQueueChecks
                 Thread.Sleep(50);
             }
         }
-        try
+        void ExerciseQueue(ReplayCache cache, ReplaySessionId id)
         {
-            Check(Task.WaitAny([ready.Task, exit.Task], 10000) == 0, "Worker failed to arm the closed source.");
-            var (cache, id) = ready.Task.Result;
             var one = Press();
             var two = Press();
             var three = Press();
@@ -261,11 +287,95 @@ internal static class ClosedQueueChecks
             WaitFor(4);
             Check(Press().ReplaySessionId == newId.Value, "Replacement checkpoint missing.");
             WaitFor(5);
+        }
+        void ExerciseNewFootage(ReplaySessionId id)
+        {
+            void Policy(bool enabled)
+            {
+                var config = Status().Config;
+                config.OnlyNewFootage = enabled;
+                var reply = Call(data, new() { Command = "apply", Settings = config, Value = WindowsStartup.Enabled });
+                Check(reply.Status.Config.OnlyNewFootage == enabled && !original.Released, "Policy edit restarted capture.");
+            }
+            void Save(int count, double start, double end)
+            {
+                var reply = Press();
+                Check(reply.ReplaySessionId == id.Value && reply.ReplayRequestStart == start && reply.ReplayRequestEnd == end,
+                    $"Expected [{start},{end}] on the same session. {reply.ReplayRejection}");
+                WaitFor(count);
+                var metrics = Status().Metrics;
+                Check(metrics.LastSaveRequestId == reply.ReplayRequestId && metrics.LastSaveSucceeded
+                    && metrics.LastSaveStart == start && metrics.LastSaveEnd == end, "Incorrect published interval.");
+            }
+            Check(!Status().Config.OnlyNewFootage, "Full replay must be the default.");
+            hold.Set();
+            Save(1, 0, 4.75);
+            Policy(true);
+            var shortPress = Press();
+            Check(shortPress.ReplayAccepted == false && shortPress.ReplayRejection.Contains("one second")
+                && Owners() == 0, "Short interval was admitted or left a reservation.");
+            Save(2, 4.75, 5.75);
+
+            hold.Reset();
+            entered.Reset();
+            failed = Press();
+            Check(failed.ReplaySessionId == id.Value && admissions.Remove(failed) && entered.Wait(10000), "Failure gate.");
+            var recovery = Press();
+            var following = Press();
+            Check(recovery.ReplayQueued == true && following.ReplayQueued == true && Owners() == 3
+                && recovery.ReplaySessionId == id.Value && following.ReplaySessionId == id.Value
+                && recovery.ReplayRequestStart == 5.75 && following.ReplayRequestStart == 5.75, "Failed predecessor coverage.");
+            hold.Set();
+            WaitFor(4);
+            Save(5, 14.75, 24.75);
+            Check(Status().Metrics.LastSaveEarlierFootageExpired, "Expired history was hidden.");
+            Policy(false);
+            Save(6, 15.75, 25.75);
+            Policy(true);
+            Save(7, 25.75, 27.75);
+
+            // Hold the invalidated session attached across Resume. Neither
+            // the command nor the UI may treat it as the fresh session.
+            Check(Call(data, new() { Command = "pause", Value = true }).Status.Paused && invalidated.Wait(5000), "Pause failed.");
+            var resume = Call(data, new() { Command = "pause", Value = false }).Status;
+            Check(!resume.Paused && !resume.CanSave && Press().ReplayAccepted == false, "Resumed the retired timeline.");
+            detach.Set();
+            var resumed = next.Task.WaitAsync(TimeSpan.FromSeconds(10)).Result;
+            Check(original.Released && resumed != id && Status().Config.OnlyNewFootage, "Resume lost policy or session isolation.");
+            id = resumed;
+            hold.Reset();
+            Check(Press().ReplaySessionId == resumed.Value, "Fresh session did not accept replay.");
+            skipped = Press();
+            Check(skipped.ReplayQueued == true && admissions.Remove(skipped), "Expected a queued skip.");
+            hold.Set();
+            WaitFor(8);
+            Save(9, 13.75, 16.75);
+            Check(notices.Contains("Saved 4.75 s of 10 s. Earlier history unavailable.")
+                && notices.Contains("Saved 1 s of new footage.")
+                && notices.Contains("Saved 10 s of 13 s. Earlier unsaved footage expired.")
+                && notices.Contains("Saved 10 s of 13.75 s. Earlier unsaved footage expired.")
+                && notices.Contains("Saved 3 s of new footage.")
+                && notices.Any(n => n.StartsWith("Skipped: no new footage · requested at ")), "Incorrect duration or history feedback.");
+        }
+        try
+        {
+            Check(Task.WaitAny([ready.Task, exit.Task], 10000) == 0, "Worker failed to arm the closed source.");
+            var (cache, id) = ready.Task.Result;
+            if (newFootage) ExerciseNewFootage(id);
+            else ExerciseQueue(cache, id);
             Check(Status().ReplayRequests.Length == 0 && Owners() == 0, "Queue or claims remained.");
+            if (newFootage)
+            {
+                string retained = $"save-{failed.ReplayRequestId:N}";
+                var snapshots = Directory.GetDirectories(Path.Combine(buffer, "initial"), "save-*").Select(Path.GetFileName).ToArray();
+                Check(snapshots.SequenceEqual([retained]), "Expected only the failed request's snapshot.");
+                trace.Add(new { retainedFailure = retained, successfulSnapshots = 0 });
+            }
         }
         finally
         {
             hold.Set();
+            detach.Set();
             if (!exit.Task.IsCompleted)
             {
                 for (int i = 0; i < 300 && Status().Saving; i++) Thread.Sleep(100);
@@ -273,16 +383,20 @@ internal static class ClosedQueueChecks
             }
             Check(worker.Join(10000) && exit.Task.Result == 0, "Worker did not exit cleanly.");
         }
-        Check(replacement.Released && exporters.SequenceEqual(["initial", "initial", "initial", "replacement", "replacement"])
-            && exports.SequenceEqual([(0d, 8.75), (0d, 10.75), (0d, 14.75), (0d, 6.75), (6.75, 9.75)]) && outcomes.Count == 5,
+        (double Start, double End)[] expected = newFootage
+            ? [(0, 4.75), (4.75, 5.75), (5.75, 9.75), (9.75, 11.75), (14.75, 24.75), (15.75, 25.75), (25.75, 27.75), (3.75, 13.75), (13.75, 16.75)]
+            : [(0, 8.75), (0, 10.75), (0, 14.75), (0, 6.75), (6.75, 9.75)];
+        Check(replacement.Released && exporters.SequenceEqual(Enumerable.Repeat("initial", expected.Length - 2).Concat(["replacement", "replacement"]))
+            && exports.SequenceEqual(expected) && outcomes.Count == expected.Length,
             "Export count, order or shutdown changed.");
-        Check(Directory.GetFiles(before, "*.mp4", SearchOption.AllDirectories).Length == 3
-            && Directory.GetFiles(after, "*.mp4", SearchOption.AllDirectories).Length == 2, "Wrong outputs.");
+        int originalFolder = newFootage ? expected.Length : 3;
+        Check(Directory.GetFiles(before, "*.mp4", SearchOption.AllDirectories).Length == originalFolder
+            && Directory.GetFiles(after, "*.mp4", SearchOption.AllDirectories).Length == expected.Length - originalFolder, "Wrong outputs.");
         using var job = new Native.ProcessJob();
         for (int i = 0; i < outcomes.Count; i++)
         {
             var path = outcomes[i].Message;
-            Check(path.StartsWith((i < 3 ? before : after) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "Wrong destination.");
+            Check(path.StartsWith((i < originalFolder ? before : after) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "Wrong destination.");
             using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             var decoded = ReplayExportProcess.Run(MediaDependency.ExecutablePath,
                 ["-nostdin", "-hide_banner", "-xerror", "-copyts", "-i", path, "-map", "0:a:0", "-af", "ashowinfo", "-f", "null", "-"],
@@ -303,9 +417,9 @@ internal static class ClosedQueueChecks
 
 // Only the short generated fixture's numeric output promise is supplied here.
 // The pinned product owns the export, preparation, validation, and publication.
-sealed class QueueFixtureSource(IReplaySessionSource session, double[] cutoffs) : IReplaySessionSource
+sealed class QueueFixtureSource(IReplaySessionSource session, double[] cutoffs, int window) : IReplaySessionSource
 {
-    public ReplaySessionInfo ReplayInfo => session.ReplayInfo with { ReplaySeconds = 30 };
+    public ReplaySessionInfo ReplayInfo => session.ReplayInfo with { ReplaySeconds = window };
     // A shortened rolling window lets maintenance prune real files from a 62s fixture.
     int next;
     public Action OnStop;
@@ -322,7 +436,7 @@ sealed class QueueFixtureSource(IReplaySessionSource session, double[] cutoffs) 
     public bool OutputProducerStopped => session.OutputProducerStopped;
     public ReplayOutputDemand EstimateOutput(ReplayOutputSelection s)
     {
-        if (s.ExporterIdentity != OutputDemandIdentity || ReplayInfo.ReplaySeconds != 30 ||
+        if (s.ExporterIdentity != OutputDemandIdentity || ReplayInfo.ReplaySeconds is not (10 or 30) ||
             Directory.GetFiles(ReplayInfo.Directory, "chunk-*.ts").Sum(x => new FileInfo(x).Length) > 32L << 20)
             throw new IOException("Outside generated input envelope.");
         var capacity = ReplayStorage.ObserveCapacity(s.Destination);
