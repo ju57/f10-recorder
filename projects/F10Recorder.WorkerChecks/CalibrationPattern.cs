@@ -60,8 +60,54 @@ internal static class CalibrationPattern
         }
     }
 
+    // The full-screen diagnostic hides any instructions outside its window.
+    // Draw this page only before the operator releases the silent pattern.
+    internal sealed class VideoHandoff
+    {
+        internal bool Waiting { get; private set; } = true;
+        internal bool Clicked { get; set; }
+
+        internal bool DrawPrompt(Drawing.Graphics graphics, Drawing.Rectangle bounds)
+        {
+            if (!Waiting) return false;
+            graphics.Clear(Drawing.Color.FromArgb(20, 20, 20));
+            using var heading = new Drawing.Font("Segoe UI Semibold", 24, Drawing.GraphicsUnit.Pixel);
+            using var body = new Drawing.Font("Segoe UI", 16, Drawing.GraphicsUnit.Pixel);
+            using var action = new Drawing.Font("Segoe UI Semibold", 18, Drawing.GraphicsUnit.Pixel);
+            using var secondary = new Drawing.SolidBrush(Drawing.Color.FromArgb(184, 184, 184));
+            using var green = new Drawing.SolidBrush(Drawing.Color.FromArgb(118, 185, 0));
+            using var center = new Drawing.StringFormat { Alignment = Drawing.StringAlignment.Center };
+            int x = bounds.Width / 2, y = bounds.Height / 2;
+            graphics.DrawString("F10 replay test", heading, Drawing.Brushes.White, x, y - 104, center);
+            graphics.DrawString("This test records the primary screen without audio. Notifications may appear.", body, secondary, x, y - 58, center);
+            graphics.DrawString("Keep the pattern in front until it closes.", body, secondary, x, y - 32, center);
+            graphics.DrawString("Click anywhere to start recording", action, green, x, y + 22, center);
+            graphics.DrawString("Press Esc to cancel", body, secondary, x, y + 62, center);
+            return true;
+        }
+
+        internal void TryRelease(string root, string label, int pid, long hwnd, Func<bool> focused, Action repaint)
+        {
+            if (!Waiting || !Clicked || !focused()) return;
+            string ready = Path.Combine(root, "foreground-handoff-ready.json");
+            string response = Path.Combine(root, CalibrationForegroundRelease.FileName);
+            if (!File.Exists(ready) || File.Exists(response)) return;
+            using var document = JsonDocument.Parse(File.ReadAllBytes(ready));
+            var release = document.RootElement.GetProperty("release").Deserialize<CalibrationForegroundRelease>();
+            if (release?.Label != label || release.Pid != pid || release.Hwnd != hwnd) return;
+            Clicked = false;
+            Waiting = false;
+            repaint();
+            if (!focused()) { Waiting = true; repaint(); return; }
+            using (var file = new FileStream(response + ".tmp", FileMode.CreateNew, FileAccess.Write))
+                JsonSerializer.Serialize(file, release);
+            File.Move(response + ".tmp", response);
+        }
+    }
+
     sealed class Pattern : Forms.Form
     {
+        readonly VideoHandoff handoff;
         readonly Forms.Timer timer = new() { Interval = TimerIntervalMilliseconds };
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly Drawing.Bitmap texture;
@@ -91,21 +137,15 @@ internal static class CalibrationPattern
             Text = "F10 bounded storage calibration " + label;
             if (videoOnly)
             {
-                bool clicked = false;
-                MouseClick += (_, e) => clicked = e.Button == Forms.MouseButtons.Left && ContainsFocus;
-                Deactivate += (_, _) => clicked = false;
+                handoff = new VideoHandoff();
+                MouseClick += (_, e) => handoff.Clicked = e.Button == Forms.MouseButtons.Left && ContainsFocus;
+                Deactivate += (_, _) => handoff.Clicked = false;
                 timer.Tick += (_, _) => {
-                    if (!clicked || !ContainsFocus) return;
-                    string ready = Path.Combine(root, "foreground-handoff-ready.json");
-                    string response = Path.Combine(root, CalibrationForegroundRelease.FileName);
-                    if (!File.Exists(ready) || File.Exists(response)) return;
-                    using var document = JsonDocument.Parse(File.ReadAllBytes(ready));
-                    var release = document.RootElement.GetProperty("release").Deserialize<CalibrationForegroundRelease>();
-                    if (release?.Label != label || release.Pid != Environment.ProcessId || release.Hwnd != Handle.ToInt64()) return;
-                    using (var file = new FileStream(response + ".tmp", FileMode.CreateNew, FileAccess.Write))
-                        JsonSerializer.Serialize(file, release);
-                    File.Move(response + ".tmp", response);
-                    clicked = false;
+                    if (!handoff.Waiting || !handoff.Clicked) return;
+                    handoff.TryRelease(root, label, Environment.ProcessId, Handle.ToInt64(), () => ContainsFocus, () => {
+                        Refresh();
+                        Marshal.ThrowExceptionForHR(DwmFlush());
+                    });
                 };
                 KeyDown += (_, e) => {
                     if (e.KeyCode == Forms.Keys.Escape)
@@ -165,7 +205,7 @@ internal static class CalibrationPattern
                         if(preRows>40000)throw new IOException("Pre-admission diagnostic row bound");}
                     if (frame % 60 == 0) output.Flush();
                 }
-                else { frame++; Invalidate(); }
+                else if (handoff?.Waiting != true) { frame++; Invalidate(); }
             };
             Shown += (_, _) =>
             {
@@ -189,6 +229,7 @@ internal static class CalibrationPattern
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
+            if (handoff?.DrawPrompt(e.Graphics, ClientRectangle) == true) return;
             e.Graphics.InterpolationMode = Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
             int mode = label[^1] - '0';
             int shift = mode == 1 ? 0 : mode == 2 ? frame * 7 % Width : (frame / 15 * 173) % Width;

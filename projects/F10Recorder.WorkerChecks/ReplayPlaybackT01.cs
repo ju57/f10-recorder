@@ -14,7 +14,7 @@ internal sealed partial record CalibrationPlan
 internal static partial class ReplayCalibrationRun
 {
     const string T01Challenge = "F10_T01_PATTERN";
-    const string T01Effects = "One silent topmost pattern on the primary desktop. Click the pattern to release capture. " +
+    const string T01Effects = "One silent topmost pattern on the primary desktop. Click the F10 replay test screen to start capture. " +
         "Keep foreground until it closes. Escape requests stop. One primary monitor recording (notifications may appear), " +
         "no sound or endpoint, one 60s packet save and its exact fallback from the same protected history, " +
         "two probes and two full decodes. Retain private evidence. No retries, training freeze, activation or qualification.";
@@ -26,7 +26,7 @@ internal static partial class ReplayCalibrationRun
     {
         Console.WriteLine("Capture disabled for --playback-t01-prepare <plan.json> <SHA256> and " +
             "--playback-t01-check <t01.json> <SHA256> <fresh-folder>. Host, display, binary and disk checks, " +
-            "private sampler and stop controls only. No children. Separate permission required for " +
+            "private sampler, offscreen waiting-page PNG and stop controls only. No children. Separate permission required for " +
             "--playback-t01-run <t01.json> <SHA256> --record-primary-video-once. " + T01Effects);
         Console.WriteLine(JsonSerializer.Serialize(T01Limits(PlaybackBounds())));
         return 0;
@@ -137,6 +137,31 @@ internal static partial class ReplayCalibrationRun
             lifetimeSeconds: PlaybackBounds().FixtureSeconds, videoOnly: true);
     }
 
+    static void CheckT01Handoff(string root)
+    {
+        var handoff = new CalibrationPattern.VideoHandoff();
+        using var bitmap = new System.Drawing.Bitmap(1920, 1080);
+        using var graphics = System.Drawing.Graphics.FromImage(bitmap);
+        var bounds = new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height);
+        Require(handoff.DrawPrompt(graphics, bounds), "Missing initial instructions.");
+        bitmap.Save(Path.Combine(root, "waiting.png"), System.Drawing.Imaging.ImageFormat.Png);
+        var release = CalibrationForegroundRelease.Create("T01", 123, 456);
+        Write(Path.Combine(root, "foreground-handoff-ready.json"), new { release });
+        void Unexpected() => throw new IOException("T01 prompt dismissed without a focused click.");
+        handoff.TryRelease(root, "T01", 123, 456, () => true, Unexpected);
+        handoff.Clicked = true;
+        handoff.TryRelease(root, "T01", 123, 457, () => true, Unexpected);
+        bool focus = true;
+        handoff.TryRelease(root, "T01", 123, 456, () => focus, () => focus = false);
+        Require(handoff.Waiting && !handoff.Clicked && !release.IsReleased(root), "Focus loss left a pending T01 release.");
+        handoff.Clicked = true;
+        bool cleared = false;
+        handoff.TryRelease(root, "T01", 123, 456, () => true, () => {
+            cleared = !handoff.DrawPrompt(graphics, bounds) && !release.IsReleased(root);
+        });
+        Require(cleared && release.IsReleased(root) && !handoff.Waiting, "Release must follow the clean pattern repaint.");
+    }
+
     internal static int T01Check(string file, string sha, string scratch)
     {
         var schedule = ReadT01(file, sha, out var contract);
@@ -159,6 +184,8 @@ internal static partial class ReplayCalibrationRun
             "T01 limits or serialization boundary changed.");
         using var root = PilotStorageObservation.Create(p.Root);
         BindT01Creator(controller, contract, sha, rehearsal: true);
+        CheckT01Handoff(p.Root);
+        cases.Add("prompt clears before release");
         using var sampler = new Sampler(controller, active: false);
         var context = BeginT01(p, sampler, 1);
         Reject("second case", () => BeginT01(p, sampler, 1));
@@ -179,7 +206,7 @@ internal static partial class ReplayCalibrationRun
         File.WriteAllText(Path.Combine(p.Root, "stop.request"), "controlled");
         Reject("operator stop", () => CheckT01Stop(p.Root));
         Write(Path.Combine(p.Root, "checks.json"), new { sha, cases, capture = false, sampler.PeakUsed, sampler.MaximumCapacityGap });
-        Console.WriteLine("T01 sampler and one-pair schedule checked, no UI, tool children or capture. Rejected " + string.Join(", ", cases));
+        Console.WriteLine("T01 sampler and one-pair schedule checked, no windows, tool children or capture. Controls: " + string.Join(", ", cases));
         return 0;
     }
 

@@ -150,12 +150,15 @@ activate a catalog entry, qualify a release or launch T02.
    the helper, engine, host, volume or schedule invalidate the binding.
 2. Use `--playback-t01-check <t01.json> <SHA256> <fresh-folder>` under
    private artifacts. This checks creator identity, controller bounds,
-   argument normalization, the native sampler and stop controls. Allow
+   argument normalization, the native sampler and stop controls. It renders
+   the waiting screen to a private 1920×1080 PNG offline and checks that
+   a focused click clears the instructions before release. Allow
    50 MB. Neither preparation nor checking launches a child or captures media.
 3. Only after separate authorization for this exact desktop recording, use
    `--playback-t01-run <t01.json> <SHA256> --record-primary-video-once`.
-   The silent, topmost 1920×1080 pattern keeps the display awake. Click it
-   once, then leave it in front until it closes. The primary desktop can
+   The silent, topmost 1920×1080 test keeps the display awake. Click anywhere
+   on the F10 replay test screen within three minutes. The instructions
+   clear before capture. Leave the pattern in front until it closes. The primary desktop can
    include notifications and the cursor. No system audio is opened.
    Escape requests shutdown while the pattern is visible. An operator can
    also create `stop.request` inside the new sibling `diagnostic-t01/`.

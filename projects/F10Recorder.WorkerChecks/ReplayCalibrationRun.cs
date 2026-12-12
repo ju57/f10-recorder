@@ -1572,7 +1572,7 @@ internal static partial class ReplayCalibrationRun
                 Write(diagnostic != null ? handoff + ".tmp" : handoff, new { label, pid = fixture.Id, hwnd = hwnd.ToInt64(),
                     maximumSeconds = CalibrationForeground.UserHandoffSeconds, captureStarted = false,
                     release,
-                    instruction = diagnostic != null ? "Click the silent T01 pattern to publish this release. Escape requests stop."
+                    instruction = diagnostic != null ? "Click anywhere on the F10 replay test screen to start. Escape requests stop."
                         : release == null
                         ? "Click the controlled pattern and keep it foreground while recording. No capture starts before verified foreground."
                         : "Finish all UI permission/activation calls, then atomically publish the matching release. Foreground alone cannot start capture. Keep the pattern foreground afterward." });
