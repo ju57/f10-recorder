@@ -31,6 +31,17 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--playback-acquisition-rehearse", var planFile22, var digest22, var source22, var hash22, var output22])
+            return ReplayCalibrationRun.RehearsePlaybackMinute(Path.GetFullPath(planFile22), digest22,
+                Path.GetFullPath(source22), hash22, Path.GetFullPath(output22));
+        if (args is ["--playback-acquisition-plan"])
+            return ReplayCalibrationRun.PlaybackAcquisitionPreview();
+        if (args is ["--playback-acquisition-prepare", var planDirectory, var approvedRoot])
+            return ReplayCalibrationRun.PreparePlaybackAcquisition(Path.GetFullPath(planDirectory), Path.GetFullPath(approvedRoot));
+        if (args is ["--playback-acquisition-validate", var playbackPlan, var playbackDigest])
+            return ReplayCalibrationRun.ValidatePlaybackAcquisition(Path.GetFullPath(playbackPlan), playbackDigest);
+        if (args is ["--playback-acquisition-checks", var planChecks])
+            return ReplayCalibrationRun.PlaybackAcquisitionChecks(Path.GetFullPath(planChecks));
         if (args is ["--playback-assemble", var evidenceFile, var evidenceHash, var assemblyRoot])
             return ReplayCalibrationRun.AssemblePlaybackFile(Path.GetFullPath(evidenceFile), evidenceHash, Path.GetFullPath(assemblyRoot));
         if (args is ["--playback-collector-plan"])

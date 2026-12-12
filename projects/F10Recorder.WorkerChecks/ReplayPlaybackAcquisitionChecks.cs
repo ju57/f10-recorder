@@ -1,0 +1,203 @@
+using System.Text.Json;
+
+namespace F10Recorder;
+
+internal static partial class ReplayCalibrationRun
+{
+    static void CheckRehearsalPath(PlaybackPlan plan, string root)
+    {
+        string reserved = Path.TrimEndingDirectorySeparator(Path.GetFullPath(plan.Root)) + Path.DirectorySeparatorChar;
+        string target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar;
+        Require(!target.StartsWith(reserved, StringComparison.OrdinalIgnoreCase),
+            "Rehearsal output would occupy the future acquisition directory.");
+    }
+
+    internal static int RehearsePlaybackMinute(string planFile, string digest, string source, string sourceDigest, string root)
+    {
+        var plan = ReadPlaybackPlan(planFile, digest);
+        CheckRehearsalPath(plan, root);
+        Require(source.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            && Path.GetExtension(source).Equals(".mp4", StringComparison.OrdinalIgnoreCase),
+            "Use a reviewed synthetic MP4 from artifacts.");
+        FreshPlaybackFolder(root);
+        var prior = MediaDependency.RootDirectory;
+        int children = 0;
+        void Check()
+        {
+            var capacity = ReplayStorage.ObserveCapacity(root);
+            Require(capacity.Volume == plan.Volume && capacity.AvailableBytes >= plan.Limits.OutputReserve + 10_000_000
+                && ReplayStorage.ObserveCapacity(Environment.SystemDirectory).AvailableBytes >= SystemFloor
+                && Directory.EnumerateFiles(root).Sum(p => new FileInfo(p).Length) < 10_000_000,
+                "Synthetic inspection budget or volume changed.");
+        }
+        void Admit() { Check(); Require(++children <= 3, "Synthetic child limit exceeded."); }
+        try
+        {
+            MediaDependency.RootDirectory = plan.EngineRoot;
+            string partial = Path.Combine(root, "minute.partial.mp4"), file = Path.Combine(root, "minute.mp4");
+            string[] args = ["-n", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file",
+                "-stream_loop", "59", "-f", "mov", "-i", source, "-map", "0:v:0", "-an", "-c:v", "copy", "-fs", "2000000", partial];
+            var lease = new ReplayDecodeLease(source);
+            bool absent = true;
+            try
+            {
+                Require(lease.CheckedIdentity.Length is > 0 and <= 2_000_000 && HashFile(source) == sourceDigest,
+                    "Generated input differs from its reviewed digest.");
+                Write(Path.Combine(root, "remux-arguments.json"), new { digest, sourceDigest, args });
+                Admit();
+                var remux = ReplayExportProcess.Run(MediaDependency.ExecutablePath, args, root, null,
+                    producerStopped: stopped => absent = stopped, timeoutMilliseconds: 15000, inputLease: lease);
+                Write(Path.Combine(root, "remux.json"), SaveProcess(root, "remux", remux));
+                Require(remux.Success, "Generated stream copy failed: " + remux.StandardError);
+                lease.VerifyUnchanged();
+            }
+            finally { if (absent) lease.Dispose(); }
+            using var publisher = new ReplayPublicationLease(partial);
+            var owner = new ReplayPublicationLease(partial);
+            try
+            {
+                publisher.Publish(file);
+                var result = BoundedInspection(plan.Limits, Admit, before => {
+                    var retained = owner;
+                    owner = null;
+                    return CollectPlaybackOutput(root, file, "T01", 60, plan.Key.Audio, publisher.CheckedIdentity,
+                        retained, plan.Limits.DecodeSeconds, before);
+                });
+                Check();
+                Require(children == 3 && result.Playback.Audio == false && result.Playback.Output == publisher.CheckedIdentity,
+                    "Incorrect video-only inspection.");
+                Write(Path.Combine(root, "result.json"), new { digest, sourceDigest, children, frames = 3600, result.Ids,
+                    outputHash = HashFile(file), result.Process.ElapsedMilliseconds, synthetic = true, qualified = false });
+                Console.WriteLine("Passed 3600-frame synthetic minute under the planned video-only inspection limits.");
+                return 0;
+            }
+            finally { owner?.Dispose(); }
+        }
+        finally { MediaDependency.RootDirectory = prior; }
+    }
+
+    internal static int PlaybackAcquisitionChecks(string folder)
+    {
+        FreshPlaybackFolder(folder);
+        var host = ReplayCalibrationCatalogChecks.ControlledHostFacts;
+        var volume = ReplayStorage.ObserveCapacity(folder);
+        var plan = PlaybackTemplate(Path.Combine(folder, "rehearsal"), "no-engine", 0, host.Identity, volume, "separate-system");
+        var limits = plan.Limits;
+        long systemFree = limits.SystemReserve + limits.BuildBytes;
+        var cases = new List<string>();
+        void Check(string name, bool pass) { Require(pass, name); cases.Add(name); }
+        void Reject(string name, Action operation)
+        {
+            try { operation(); }
+            catch (IOException) { cases.Add(name); return; }
+            throw new IOException("Unexpected acceptance: " + name);
+        }
+        void Review(PlaybackPlan proposed) => CheckPlaybackPlan(proposed, plan, limits.RequiredFree, systemFree);
+        Review(ReplayCalibrationCatalog.ReadEvidence<PlaybackPlan>(JsonSerializer.SerializeToUtf8Bytes(plan)));
+        Check("six-pairs-twelve-probes", plan.Labels.SequenceEqual(Order) && limits.Probes == 12 && limits.Children == 73
+            && limits.ValidationChildren == 30 && limits.OfflineSeconds == 2040 && limits.WholeSeconds == 7440
+            && limits.AcquisitionSeconds == 180 && limits.FixtureSeconds == 375 && limits.InspectionSeconds == 80);
+        Check("video-only-recipes", plan.Context.Arguments.Contains("-an") && plan.ExactExport.Contains("-an")
+            && plan.ExactValidation.Contains("-an") && plan.Inspection.Contains("-an") && !plan.Inspection.Contains("-af")
+            && !plan.Inventory.Contains("-select_streams") && plan.Context.Endpoint == "" && plan.Context.Channels == 0);
+        Reject("capture-authorization-injection", () => Review(plan with { CaptureAuthorized = true }));
+        Reject("reserved-output", () => CheckRehearsalPath(plan, plan.Root));
+        Reject("reserved-descendant", () => CheckRehearsalPath(plan, Path.Combine(plan.Root, "T01")));
+        Reject("different-device", () => Review(plan with { Key = new(1, true, "different") }));
+        Reject("wrong-duration", () => Review(plan with { Key = new(5, false, "") }));
+        Reject("changed-helper", () => Review(plan with { Helper = "different" }));
+        Reject("wrong-host", () => Review(plan with { Host = "different" }));
+        Reject("changed-command", () => Review(plan with { Inspection = InspectionArguments("root", "file", 60) }));
+        Reject("filtered-probe", () => Review(plan with { Inventory = [.. plan.Inventory, "-select_streams", "v"] }));
+        Reject("legacy-child-limit", () => Review(plan with { Limits = limits with { Children = 61 } }));
+        Reject("missing-probe-time", () => Review(plan with { Limits = limits with { InspectionSeconds = 60 } }));
+        Reject("missing-held-out", () => Review(plan with { Labels = plan.Labels[..^1] }));
+        Reject("insufficient-disk", () => CheckPlaybackPlan(plan, plan, limits.RequiredFree - 1, systemFree));
+        Reject("system-reserve", () => CheckPlaybackPlan(plan, plan, limits.RequiredFree, systemFree - 1));
+        var shared = PlaybackTemplate(plan.Root, "no-engine", 0, host.Identity, volume, volume.Volume);
+        Reject("shared-volume-reserve", () => CheckPlaybackPlan(shared, shared, SystemFloor, SystemFloor));
+        CheckPlaybackPlan(shared, shared, SystemFloor + limits.BudgetBytes, SystemFloor + limits.BudgetBytes);
+        var stopped = new PlaybackSequence(plan, host);
+        Reject("stop-before-overrun", () => stopped.Begin("T01", limits.StopBytes, limits.RequiredFree, systemFree, 1, 0, 0, 0, 0));
+        Reject("no-retry", () => stopped.Begin("T01", 0, limits.RequiredFree, systemFree, 1, 0, 0, 0, 0));
+        Reject("deadline", () => new PlaybackSequence(plan, host).Begin("T01", 0, limits.RequiredFree, systemFree, 1, 0, 0, limits.WholeSeconds - 800, 0));
+        Reject("child-ceiling", () => new PlaybackSequence(plan, host).Begin("T01", 0, limits.RequiredFree, systemFree, 8, 0, 0, 0, 0));
+        Reject("interrupted-inspection", () => BoundedInspection(limits, () => { }, before => { before(); return 0; }));
+        Reject("extra-child", () => BoundedInspection(limits, () => { }, before => { before(); before(); before(); return 0; }));
+        var missing = new PlaybackSequence(plan with { Root = Path.Combine(folder, "missing") }, host);
+        missing.Begin("T01", 0, limits.RequiredFree, systemFree, 1, 0, 0, 0, 0);
+        Reject("no-unreserved-pair", () => missing.InspectPair((_, _) => null, 8));
+        var receipt = ReplayCalibrationCatalogChecks.PlaybackFixture(folder, VideoCell);
+        var sequence = new PlaybackSequence(plan, host);
+        TrustedStorage.CreatePrivateDirectory(plan.Root);
+        var scope = plan.Context.Scope(plan.Exporter, 1);
+        for (int i = 0; i < PairCount; i++)
+        {
+            string label = plan.Labels[i];
+            int launched = 7 + 11 * i;
+            var settings = sequence.Begin(label, 0, limits.RequiredFree, systemFree, launched, 0, 0, 600 * i, 160 * i);
+            var key = ReplayPlaybackKey.From(settings);
+            string cell = settings.OutputDirectory, buffer = Path.Combine(cell, "buffer");
+            Directory.CreateDirectory(buffer);
+            var inputs = new List<ReplayOutputInput>();
+            for (int n = 0; n < 60; n++)
+            {
+                string path = Path.Combine(buffer, $"{n:D3}.ts");
+                File.WriteAllBytes(path, new byte[n < 40 ? 17 : 16]);
+                inputs.Add(new(path, n, n + 1, ReplayStorage.Observe(path)));
+            }
+            PlaybackOutput Output(bool legacy) => legacy
+                ? new(receipt.Measurement.LegacyOutputs[i], receipt.Inventories[i + PairCount])
+                : new(receipt.Measurement.Sources[i], receipt.Inventories[i]);
+            foreach (bool legacy in new[] { false, true })
+            {
+                var selection = new ReplayOutputSelection(Output(legacy).Sample.RequestSelectionHash, plan.Exporter, cell, 60, true, inputs);
+                var demand = sequence.Demand(legacy, selection, scope, buffer);
+                Check(label + (legacy ? "-exact" : "-packet"), key == VideoCell && demand.Kind == (i < 3
+                    ? ReplayOutputEvidenceKind.SourceBound : ReplayOutputEvidenceKind.CalibratedEstimate));
+            }
+            if (i >= 3)
+            {
+                var model = sequence.HeldOut;
+                bool Applies(ReplayReferenceModel m, string path) =>
+                    ReplayCalibrationCatalog.IsApplicableToDestination(m, path, host.Identity);
+                Check(label + "-private-only", !Applies(model, folder) && !Applies(model, Path.Combine(plan.Root, "T01"))
+                    && ReplayCalibrationCatalog.LoadPlaybackFrom(plan.Root, key, host.Identity).Model == null);
+                string authority = Path.Combine(plan.Root, "authority");
+                using var guard = new ReplayStorageCoordinator(new(cell, authority), new(authority),
+                    applicable: Applies, playbackCatalog: _ => new(model, null));
+                guard.RequireAdmission(buffer, cell, settings);
+                Reject(label + "-wrong-key", () => guard.RequireResume(buffer, cell, ReplayPlaybackKey.Legacy(1)));
+                int stops = 0;
+                guard.BeginCapture(scope, buffer, cell, () => Interlocked.Increment(ref stops),
+                    replayMinutes: 1, playback: key, expectedRevision: model.Revision);
+                Check(label + "-real-guard", guard.CapturePending && !guard.Stopped && stops == 0);
+                guard.CompleteCapture(true);
+            }
+            sequence.InspectPair((legacy, beforeChild) => {
+                beforeChild(); // Inventory slot, no child.
+                beforeChild(); // Independent decode slot, no child.
+                return Output(legacy);
+            }, launched + 7);
+            Check(label + "-freeze", (sequence.HeldOut != null) == (i >= 2));
+        }
+        string digest = ReplayReferenceModel.Hash(plan);
+        var evidence = sequence.Finish(100, ReplayReferenceModel.Hash("controlled"), digest);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(evidence);
+        string handoff = Path.Combine(folder, "controlled.json");
+        File.WriteAllBytes(handoff, bytes);
+        WritePlaybackEvidence(handoff, HashFile(handoff), Path.Combine(folder, "controlled-readback"), host.Identity);
+        Check("closed-after-six", sequence.Current == null);
+        Reject("cannot-repeat", () => sequence.Finish(100, digest, digest));
+        var detached = JsonSerializer.Deserialize<ReplayReferenceModel>(JsonSerializer.Serialize(sequence.HeldOut));
+        string held = Path.Combine(plan.Root, "H03");
+        Check("serialization-removes-training-authority", detached.Training == null
+            && !ReplayCalibrationCatalog.IsApplicableToDestination(detached, held, host.Identity));
+        string freeze = Path.Combine(plan.Root, ReplayPlaybackTraining.FileName);
+        using (File.Open(freeze, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+            Check("writer-invalidates-freeze", !ReplayCalibrationCatalog.IsApplicableToDestination(sequence.HeldOut, held, host.Identity));
+        Write(Path.Combine(folder, "checks.json"), new { cases, limits, controlled = true, captureStarted = false });
+        Console.WriteLine($"Passed {cases.Count} offline playback acquisition checks. No capture, media or activation.");
+        return 0;
+    }
+}

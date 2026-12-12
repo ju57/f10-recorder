@@ -51,6 +51,13 @@ select this collector. Neither the assembler nor the
 [offline checks](../tests/replay-output-demand.md#playback-storage-checks)
 activate a model. Intermediate-duration audio coverage remains separate.
 
+The [capture-disabled acquisition plan](../tests/replay-output-demand.md#capture-disabled-playback-acquisition-plan)
+reserves a complete one-minute video-only batch. The three training pairs
+establish a provisional model for the private held-out checks. Its in-memory
+binding is excluded from serialization and requires the unchanged private
+training file, matching host, build, volume and destination below H02, H01
+or H03. The recorder's ordinary catalog still requires all six pairs.
+
 ## Private five-minute receipt
 
 A private build may embed a one-use issuer's RSA public key through

@@ -17,7 +17,7 @@ internal static partial class ReplayCalibrationRun
     {
         string probe = Path.Combine(Path.GetDirectoryName(engine), "ffprobe.exe");
         string prefix = Path.GetFileName(file) + ".streams";
-        string[] args = ["-v", "error", "-show_entries", "stream=index,codec_type,codec_name", "-of", "json", file];
+        string[] args = PlaybackProbeArguments(file);
         string evidence = Path.Combine(root, prefix + ".json");
         Write(Path.Combine(root, prefix + "-arguments.json"), args);
         playback.BeforeChild();
@@ -36,6 +36,9 @@ internal static partial class ReplayCalibrationRun
         ReplayCalibrationCatalog.ValidatePlaybackStreams(report, playback.Audio);
         return new(playback.Audio, input.CheckedIdentity, report, HashFile(evidence));
     }
+
+    static string[] PlaybackProbeArguments(string file) =>
+        ["-v", "error", "-show_entries", "stream=index,codec_type,codec_name", "-of", "json", file];
 
     static void CompletePlaybackObservation(string root, string file, Inspection inspection)
     {

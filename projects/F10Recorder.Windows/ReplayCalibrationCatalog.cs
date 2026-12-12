@@ -199,7 +199,11 @@ internal static partial class ReplayCalibrationCatalog
             hostIdentity ??= HostIdentity;
             var revision = ModelRevision(model.Scope, model.Volume, model.AllocationUnit, model.FinalResidual,
                 model.SampledFinalizationExtra, model.TrainingReceipts, hostIdentity, model.CaptureHeadroom, model.ReplayMinutes);
-            if (model.Playback is { } playback)
+            if (model.Training is { } training)
+            {
+                if (!training.Applies(model, destination, hostIdentity)) return false;
+            }
+            else if (model.Playback is { } playback)
             {
                 if (!PlaybackApplicable(model, playback, hostIdentity)) return false;
             }

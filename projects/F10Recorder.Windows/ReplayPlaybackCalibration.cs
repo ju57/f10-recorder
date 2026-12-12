@@ -14,6 +14,27 @@ internal readonly record struct ReplayPlaybackKey(int Minutes, bool Audio, strin
 }
 
 internal sealed record ReplayPlaybackBinding(string Directory, ReplayPlaybackKey Key, string FileHash);
+internal sealed record ReplayPlaybackTraining(string Root, ReplayPlaybackKey Key, string FrozenHash)
+{
+    internal const string FileName = "frozen-training-model.json";
+
+    internal bool Applies(ReplayReferenceModel model, string destination, string host)
+    {
+        if (Key != new ReplayPlaybackKey(1, false, "") || model.ReplayMinutes != Key.Minutes
+            || model.Playback != null || model.Coverage != null || model.PrivateReceipt != null
+            || model.Revision != ReplayCalibrationCatalog.PlaybackModelRevision(model, false, host)
+            || FrozenHash != ReplayReferenceModel.Hash(model)) return false;
+        // Only the three held-out directories and their cache descendants.
+        string relative = Path.GetRelativePath(Root, Path.GetFullPath(destination));
+        if (relative.Split(Path.DirectorySeparatorChar)[0] is not ("H02" or "H01" or "H03")) return false;
+        using var owner = TrustedStorage.Acquire(Root);
+        string path = Path.Combine(Root, FileName);
+        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        TrustedStorage.ValidateFile(path);
+        return input.Length is > 0 and <= 16384
+            && Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input)) == FrozenHash;
+    }
+}
 internal sealed record ReplayStreamInventory(string SampleHash, string DecodeHash, byte[] Probe, string InventoryHash);
 internal sealed record ReplayPlaybackReceipt(string Revision, int DisplayOutput, ReplayQualificationContext Context,
     ReplayCalibrationReceipt Measurement, ReplayStreamInventory[] Inventories, string ReceiptHash);

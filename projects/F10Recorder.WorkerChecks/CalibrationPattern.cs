@@ -28,10 +28,11 @@ internal static class CalibrationPattern
         if (frame < 0 || frame > MaximumAnimatedFrame(lifetimeSeconds)) throw new IOException("Fixture frame exceeds its source contract.");
         return frame / BarcodeFrameDivisor(lifetimeSeconds);
     }
+    internal const string VideoOnlyRecipe = "GDI texture320x180-nearest-scale; static/translation/cut-every15frames; barcode=frame/divisor-bounded25000; no audio";
     internal static bool ValidLabel(string label) => label is "T01" or "T02" or "T03" or "H02" or "H01" or "H03";
-    internal static int Run(string root, string label, bool manualHandoff = false, int? lifetimeSeconds = null, bool sourceReference = false,PresentationPlanBinding presentation=null)
+    internal static int Run(string root, string label, bool manualHandoff = false, int? lifetimeSeconds = null, bool sourceReference = false,PresentationPlanBinding presentation=null, bool videoOnly = false)
     {
-        if (!ValidLabel(label)) return 2;
+        if (!ValidLabel(label) || videoOnly && (sourceReference || presentation != null)) return 2;
         Forms.Application.SetUnhandledExceptionMode(Forms.UnhandledExceptionMode.ThrowException);
         CalibrationWakeLease wake = null;
         using var display = new CalibrationDesktop();
@@ -42,7 +43,7 @@ internal static class CalibrationPattern
             wake = new CalibrationWakeLease();
             display.AwaitDisplayOn();
             File.WriteAllText(Path.Combine(root, "fixture-desktop-admitted.json"), JsonSerializer.Serialize(display.Snapshot()));
-            using var form = new Pattern(root, label, lifetimeSeconds ?? (manualHandoff ? ManualLifetimeSeconds : 350), activate: !manualHandoff, sourceReference,presentation);
+            using var form = new Pattern(root, label, lifetimeSeconds ?? (manualHandoff ? ManualLifetimeSeconds : 350), activate: !manualHandoff, sourceReference,presentation,videoOnly);
             Forms.Application.Run(form);
             return 0;
         }
@@ -77,7 +78,7 @@ internal static class CalibrationPattern
         readonly bool nativeReference;
         long armQpc,preRows;double preMaximumSeconds;double? armCpu;
         int frame;
-        internal Pattern(string root, string label, int lifetimeSeconds, bool activate, bool sourceReference,PresentationPlanBinding presentationBinding)
+        internal Pattern(string root, string label, int lifetimeSeconds, bool activate, bool sourceReference,PresentationPlanBinding presentationBinding, bool videoOnly)
         {
             if(presentationBinding!=null)PresentationMethod.ValidateFixture(label,sourceReference,lifetimeSeconds);
             this.root = root; this.label = label;
@@ -97,21 +98,24 @@ internal static class CalibrationPattern
             var random = new Random(seed);
             for (int y = 0; y < texture.Height; y++) for (int x = 0; x < texture.Width; x++)
                 texture.SetPixel(x, y, Drawing.Color.FromArgb(random.Next(256), random.Next(256), random.Next(256)));
-            wave = new MemoryStream();
-            using (var writer = new BinaryWriter(wave, System.Text.Encoding.UTF8, true))
+            if (!videoOnly)
             {
-                writer.Write("RIFF"u8); writer.Write(36 + 48000 * 4); writer.Write("WAVEfmt "u8);
-                writer.Write(16); writer.Write((short)1); writer.Write((short)2); writer.Write(48000); writer.Write(192000);
-                writer.Write((short)4); writer.Write((short)16); writer.Write("data"u8); writer.Write(48000 * 4);
-                for (int n = 0; n < 48000; n++)
+                wave = new MemoryStream();
+                using (var writer = new BinaryWriter(wave, System.Text.Encoding.UTF8, true))
                 {
-                    // Quiet one-second repeating chirp through the real output endpoint.
-                    double t = n / 48000.0, envelope = Math.Min(1, Math.Min(t * 100, (1 - t) * 100));
-                    short value = (short)(1200 * envelope * Math.Sin(2 * Math.PI * (220 * t + 110 * t * t)));
-                    writer.Write(value); writer.Write(value);
+                    writer.Write("RIFF"u8); writer.Write(36 + 48000 * 4); writer.Write("WAVEfmt "u8);
+                    writer.Write(16); writer.Write((short)1); writer.Write((short)2); writer.Write(48000); writer.Write(192000);
+                    writer.Write((short)4); writer.Write((short)16); writer.Write("data"u8); writer.Write(48000 * 4);
+                    for (int n = 0; n < 48000; n++)
+                    {
+                        // Quiet one-second repeating chirp through the real output endpoint.
+                        double t = n / 48000.0, envelope = Math.Min(1, Math.Min(t * 100, (1 - t) * 100));
+                        short value = (short)(1200 * envelope * Math.Sin(2 * Math.PI * (220 * t + 110 * t * t)));
+                        writer.Write(value); writer.Write(value);
+                    }
                 }
+                wave.Position = 0; sound = new SoundPlayer(wave);
             }
-            wave.Position = 0; sound = new SoundPlayer(wave);
             timer.Tick += (_, _) => {
                 if (LifetimeExpired(clock.Elapsed.TotalSeconds, lifetimeSeconds) || frame >= maximumAnimatedFrame) Close();
                 else if (sourceReference)
@@ -150,13 +154,13 @@ internal static class CalibrationPattern
                     else {paints = new StreamWriter(new FileStream(Path.Combine(root, "source-paints.csv"), FileMode.CreateNew, FileAccess.Write, FileShare.Read));
                         paints.WriteLine("id,before_qpc,after_qpc"); reference = new CalibrationSourceReference(root);}
                 }
-                else sound.PlayLooping();
+                else sound?.PlayLooping();
                 timer.Start();
                 CalibrationFixturePublication.Publish(root, new
                 { pid = Environment.ProcessId, hwnd = Handle.ToInt64(), width = Bounds.Width, height = Bounds.Height, label, seed, lifetimeSeconds,
                     maximumAnimatedFrame, barcodeFrameDivisor = sourceReference ? 1 : BarcodeFrameDivisor(lifetimeSeconds),
                     sourceIdRange = sourceReference ? ReferenceSourceIdRange : SourceIdRange, timerIntervalMilliseconds = TimerIntervalMilliseconds,
-                    recipe = sourceReference ? CalibrationSourceReference.Policy : "GDI texture320x180-nearest-scale; static/translation/cut-every15frames; barcode=frame/divisor-bounded25000; chirp48k-stereo16bit-1200peak", startedUtc = DateTime.UtcNow });
+                    recipe = videoOnly ? VideoOnlyRecipe : sourceReference ? CalibrationSourceReference.Policy : "GDI texture320x180-nearest-scale; static/translation/cut-every15frames; barcode=frame/divisor-bounded25000; chirp48k-stereo16bit-1200peak", startedUtc = DateTime.UtcNow });
             };
         }
         protected override void OnPaint(Forms.PaintEventArgs e)
@@ -186,7 +190,7 @@ internal static class CalibrationPattern
                     timer.Stop();
                     try { try {presentation?.Dispose();}finally{reference?.Dispose();} }
                     finally {
-                        paints?.Dispose();prePaints?.Dispose();sound.Stop();sound.Dispose();wave.Dispose();texture.Dispose();timer.Dispose();
+                        paints?.Dispose();prePaints?.Dispose();sound?.Stop();sound?.Dispose();wave?.Dispose();texture.Dispose();timer.Dispose();
                         if(nativeReference)
                         {
                             using var process=Process.GetCurrentProcess();double cpu=process.TotalProcessorTime.TotalMilliseconds;

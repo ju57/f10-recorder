@@ -138,6 +138,70 @@ unexpected addition. On failure original files and partial/full archives remain.
 tamper, changed-original and owned-path controls. Archives preserve evidence;
 they do not alter the exported video or establish calibration acceptance.
 
+## Capture-disabled playback acquisition plan
+
+The first #22 plan covers **one minute, primary 1920×1080 at 60 fps, H.264
+NVENC at 20 Mbps, system audio off**. This isolates the previously missing
+video-only storage measurement. The stereo collector and ordinary worker
+remain separate. No plan in this section launches desktop acquisition.
+
+Run these WorkerChecks modes in order, using fresh private directories below
+`artifacts/` and the SDK pinned by the repository.
+
+1. `--playback-acquisition-plan` prints the effects and ceilings without
+   checking the host or starting a child.
+2. `--playback-acquisition-checks <fresh-folder>` exercises the schedule
+   with controlled metadata and 60 small placeholder files per acquisition.
+   The existing literal receipt fixture needs 4096-byte NTFS allocation units.
+   Real private guards, claims, file reads and capacity checks apply.
+   The supplied child counts, input identities and output records are simulated.
+3. `--playback-acquisition-prepare <fresh-folder> <approved-engine-root>`
+   verifies the managed executables and records the actual helper, exporter,
+   host, primary output, volume, recipe and budgets in `plan.json`.
+4. `--playback-acquisition-validate <plan.json> <uppercase-sha256>` checks
+   reviewed bytes and recomputes those facts. The reserved `acquisition/`
+   directory must remain absent. A rebuild or changed host needs fresh review.
+5. Optional `--playback-acquisition-rehearse <plan.json> <plan-sha256> <generated-mp4> <source-sha256> <fresh-folder>`
+   takes the one-second T01 video-only fixture from the
+   [collector check](#playback-evidence-collection). Use uppercase hashes.
+   It repeats the encoded stream 60 times with the approved engine, holds the
+   checked object through publication, inventories every track and checks all
+   3,600 frame times plus three source markers. Allow three serial children,
+   15 seconds for stream copy plus closure, 80 seconds for inspection and
+   10 MB in a separate directory. Keep all evidence, including failures.
+
+Planning and controlled checks use at most 4 MB of file contents each.
+Allow extra NTFS allocation for placeholder files. Preparation and validation
+read host and display metadata. No route opens a playback device, changes a
+preference, installs a tool, activates a model or grants recording permission.
+
+### Prospective limits for a single video-only cell
+
+| Item | Bound |
+|---|---|
+| Independent acquisitions | T01, T02, T03, H02, H01, H03 in order |
+| Paired outputs | One packet export and one exact fallback per acquisition |
+| Controller and offline work | 7,440 s overall, including at most 2,040 s offline |
+| Per case | 180 s foreground handoff, 180 s acquisition, 375 s fixture, 130 s per export |
+| Per output | 80 s including a 10 s inventory, 50 s decode and closure allowance |
+| Process budget | 73 total including the controller, 30 validation children including 12 probes |
+| Storage | 18 GB stop, 19 GB ceiling, 49,152 files and 4,096 directories |
+| Minimum free before entry | 83.5 GB on output, 152 GB on separate system volume, 169 GB if shared |
+
+Actual elapsed time and storage consumption remain unmeasured.
+Keep 64.5 GB free on the output volume and 150 GB on the system volume.
+The [ordinary admission rules](../docs/storage-admission.md#playback-specific-measurements)
+still apply. The private training file is frozen after T03. Only the three
+held-out directories can use it with the matching in-memory binding. It
+cannot be deserialized into an ordinary admission. A missing, changed or
+write-open freeze invalidates the estimate. A failed stage ends the sequence.
+
+Before any recording, a separate reviewed launch route must enforce these
+bounds using real process and sampling observations and the retained packet
+and exact output handoffs. Keep the fixture silent and check the actual
+capture context before launch. The rehearsal grants no live qualification.
+Named-device routing needs separate evidence with distinguishable signals.
+
 ## Playback evidence collection
 
 Preview the generated-media check with `WorkerChecks --playback-collector-plan`.

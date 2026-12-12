@@ -56,7 +56,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         var result = catalog(key);
         if (result.Model is { } model && (model.ReplayMinutes != key.Minutes
-            || (model.Playback is { } binding ? binding.Key != key : !key.Audio)))
+            || ((model.Playback?.Key ?? model.Training?.Key) is { } bound ? bound != key : !key.Audio)))
             return new(null, "Calibration belongs to another replay duration or playback profile.");
         return result;
     }

@@ -14,6 +14,9 @@ internal sealed record ReplayReferenceModel(string Revision, string Scope, strin
     [JsonIgnore] internal ReplayCoverageBinding Coverage { get; init; }
     [JsonIgnore] internal PrivateFiveMinuteBinding PrivateReceipt { get; init; }
     [JsonIgnore] internal ReplayPlaybackBinding Playback { get; init; }
+    // Supplied only by the isolated qualification controller. The catalog
+    // never deserializes a training model as an ordinary measurement.
+    [JsonIgnore] internal ReplayPlaybackTraining Training { get; init; }
     internal const long Guard = 16 * 1024 * 1024;
     internal const long MaximumInputBytes = 1_000_000_000;
     // Legacy measurements retain their three cells. Only a validated coverage

@@ -10,7 +10,7 @@ internal static partial class ReplayCalibrationCatalogChecks
         : """{"streams":[{"index":0,"codec_type":"video","codec_name":"h264"}]}""");
 
     // Supplied metadata only. Never write these receipts to the account catalog.
-    static ReplayPlaybackReceipt PlaybackFixture(string directory, ReplayPlaybackKey key)
+    internal static ReplayPlaybackReceipt PlaybackFixture(string directory, ReplayPlaybackKey key)
     {
         var fixture = Fixture(directory, key.Minutes);
         var context = CaptureSession.ReferenceRecipe(key, 0);
