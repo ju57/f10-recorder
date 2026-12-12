@@ -7,6 +7,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     readonly CancellationTokenSource lifetime = new();
     readonly HashSet<string> retiredInstances = [];
     readonly Func<WorkerRequest, Task<WorkerReply>> send;
+    readonly Queue<WorkerRequest> submissions = new();
     WorkerStatus status;
     long sequence;
     long capabilityRevision;
@@ -36,6 +37,8 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public CapturePhase Phase => status.Phase;
     public bool CanSave => status.CanSave;
     public bool Saving => status.Saving;
+    public ReplayRequestStatus[] ReplayRequests => status.ReplayRequests ?? [];
+    public bool CanQueueReplay => status.CanSave && status.ReplayRequests is { Length: > 0 and < 3 };
     public bool Applying => applying || status.Applying;
     public bool CaptureModeKnown => modeKnown && !Applying;
     public bool ScreenshotInProgress => status.ScreenshotInProgress;
@@ -113,7 +116,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     }
     async Task Command(WorkerRequest request)
     {
-        var reply = await (send == null ? WorkerProtocol.CallAsync(DataDirectory, request, lifetime.Token) : send(request));
+        var reply = await (send == null ? WorkerProtocol.SendAsync(DataDirectory, request, lifetime.Token) : send(request));
         Update(reply.Status);
         if (reply.Error != null) throw new InvalidOperationException(reply.Error);
         if (request.Command == "save" && reply.ReplayAccepted == false)
@@ -126,7 +129,39 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         catch (Exception ex) { if (!disposed) Notification?.Invoke("Recorder command failed", ex.Message, NotificationKind.Warning, 6000); Log.Write(ex.ToString()); }
     }
     public void SampleForeground() { }
-    public void SaveReplay() { if (!Applying) Fire("save"); }
+    // The UI thread owns this queue. Only wait for admission, never for export.
+    // Separate concurrent pipe connections could let a later press take the last slot.
+    public void SaveReplay()
+    {
+        if (Applying || disposed || stopping) return;
+        if (submissions.Count >= 3)
+        {
+            Notification?.Invoke("Replay not saved", "Three replay requests are awaiting confirmation.", NotificationKind.Warning, 6000);
+            return;
+        }
+        submissions.Enqueue(new WorkerRequest { Command = "save" }.ForDispatch());
+        if (submissions.Count == 1) _ = SubmitInOrder();
+    }
+
+    async Task SubmitInOrder()
+    {
+        string instance = status.Instance;
+        while (!disposed && !stopping && submissions.TryPeek(out var request))
+        {
+            try
+            {
+                if (instance != status.Instance)
+                    throw new InvalidOperationException("The recorder restarted before confirming this request.");
+                await Command(request);
+            }
+            catch (Exception ex)
+            {
+                if (!disposed) Notification?.Invoke("Recorder command failed", ex.Message, NotificationKind.Warning, 6000);
+                Log.Write(ex.ToString());
+            }
+            finally { submissions.Dequeue(); }
+        }
+    }
     public void Pause(bool value) { if (!Applying) Fire("pause", value); }
     public void Restart() { if (!Applying) Fire("restart"); }
     public void TakeScreenshot() { if (!Applying && !ScreenshotInProgress) Fire("screenshot"); }
@@ -152,6 +187,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     }
     async Task ApplyCommand(WorkerRequest request)
     {
+        RequireConfirmedSaves();
         if (Applying) throw new InvalidOperationException("Wait for the current settings change.");
         request.OperationId = Guid.NewGuid().ToString("N"); pendingApply = request.OperationId; applyInstance = status.Instance; modeKnown = false;
         string instance = status.Instance; long revision = status.Revision;
@@ -170,8 +206,13 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         }
         finally { applying = false; Changed?.Invoke(); }
     }
+    void RequireConfirmedSaves()
+    {
+        if (submissions.Count > 0) throw new InvalidOperationException("Wait for the recorder to confirm the replay requests.");
+    }
     public async Task StopAsync()
     {
+        RequireConfirmedSaves();
         stopping = true;
         try
         {

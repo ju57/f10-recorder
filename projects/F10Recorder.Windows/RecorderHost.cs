@@ -3,6 +3,11 @@ using System.Diagnostics;
 
 namespace F10Recorder;
 
+// In-process checks can supply closed sources and an isolated storage model together.
+// Neither the worker protocol nor the desktop can select this acquisition path.
+internal sealed record ClosedReplayCheck(ReplayStorageCoordinator Storage,
+    Func<IReplaySessionSource> Next, Action<ReplayCache, ReplaySessionId, Func<bool>> WaitForReplacement);
+
 // All members except encoder callbacks run on the host's owner thread.
 // NativeWindow is used only for its Win32 message dispatch, never visual controls.
 internal sealed class RecorderHost : IWindowsRecorder
@@ -10,6 +15,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     readonly RecorderDispatch owner;
     readonly string settingsPath;
     readonly bool synthetic;
+    readonly ClosedReplayCheck closed;
     readonly Func<int, string, string> captureScreenshot;
     readonly Action<bool> startupWriter;
     readonly bool customStartupWriter;
@@ -30,6 +36,8 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool Paused { get; private set; }
     public bool Ready { get => ready && !storage.Stopped; private set => ready = value; }
     public CapturePhase Phase { get; private set; } = CapturePhase.Starting;
+    public bool CanQueueReplay => CanSave && ReplayRequests.Length is > 0 and < 3;
+    public ReplayRequestStatus[] ReplayRequests => engine?.ReplayRequests ?? [];
     public bool CanSave => !Applying && !Paused && engine?.CanSave == true;
     public bool Applying { get; private set; }
     public bool CaptureModeKnown => !Applying && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection;
@@ -56,18 +64,20 @@ internal sealed class RecorderHost : IWindowsRecorder
     public event Action PreparingScreenshot;
     public event Action<string, string, NotificationKind, int> Notification;
     public event Action<string, bool> Saved;
+    internal event Action<string, bool, ReplayRequestInfo, string> ReplayOutcome;
 
     internal static void Initialize(string data)
     {
         Directory.CreateDirectory(data); Log.DirectoryPath = data;
     }
 
-    public RecorderHost(string data, Action<Action> dispatch, bool paused, string controlTitle, bool syntheticSource = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null)
+    public RecorderHost(string data, Action<Action> dispatch, bool paused, string controlTitle, bool syntheticSource = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null, ClosedReplayCheck closed = null)
     {
         data = WorkerIdentity.DataPath(data);
         Initialize(data); owner = new RecorderDispatch(dispatch); synthetic = syntheticSource; customStartupWriter = setStartup != null; startupWriter = setStartup ?? WindowsStartup.SetEnabled; captureScreenshot = screenshotSource ?? ScreenshotCapture.Capture;
         DataDirectory = data; settingsPath = Path.Combine(data, "settings.json"); profile = RecordingProfile.Load(data); Config = profile.Settings;
-        storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(data),
+        this.closed = closed;
+        storage = closed?.Storage ?? new ReplayStorageCoordinator(new ReplayStorageStopLatch(data),
             new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes));
         Paused = storage.Hold.Held || paused || profile.State.Paused || profile.State.UserStopped || ProfileStatus.ActivationRequired;
         savedPauseIntent = paused || profile.State.Paused;
@@ -77,7 +87,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         shortcuts.Pressed += () => ShortcutAction(SaveReplay); shortcuts.OverlayPressed += () => OverlayRequested?.Invoke(); shortcuts.ScreenshotPressed += TakeScreenshot;
         shortcuts.EnvironmentChanged += Restart;
         shortcuts.CommandRequested += command => ShortcutAction(() => { switch (command) { case 1: OpenSettingsRequested?.Invoke(); break; case 2: Pause(true); break; case 3: Pause(false); break; case 4: QuitRequested?.Invoke(); break; case 5: OverlayRequested?.Invoke(); break; case 6: TakeScreenshot(); break; } });
-        if (ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection) Register(Config);
+        if (closed == null && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection) Register(Config);
         StartEngine();
     }
     void ShortcutAction(Action action)
@@ -110,7 +120,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             Changed?.Invoke(); return;
         }
         if (Config.CaptureMode == "window" && !synthetic) windowTarget = new WindowCaptureTarget(Config);
-        engine = new ReplayEngine(Config, DataDirectory, Paused, synthetic, windowTarget == null ? null : windowTarget.Read, storage, explicitStorageResume);
+        engine = new ReplayEngine(Config, DataDirectory, Paused, synthetic, windowTarget == null ? null : windowTarget.Read, storage, explicitStorageResume, closed);
         var current = engine;
         current.StorageWarning += reason => Dispatch(() =>
         {
@@ -119,17 +129,21 @@ internal sealed class RecorderHost : IWindowsRecorder
         });
         current.CaptureStatusChanged += () => Dispatch(() => PresentCaptureStatus(current.ReadCaptureStatus()));
         PresentCaptureStatus(current.ReadCaptureStatus());
+        engine.SaveQueued += () => Dispatch(() => Notification?.Invoke("Replay queued", "Your replay will save after the earlier request.", NotificationKind.Info, 2500));
         engine.SaveStarted += () => Dispatch(notices.SaveStarted);
         engine.SaveRejected += (message, success) =>
         {
-            Dispatch(() => { notices.SaveFinished(message, success); Saved?.Invoke(message, success); Changed?.Invoke(); });
+            Dispatch(() => { notices.SaveFinished(message, success); ReportReplayOutcome(message, success, null, "Rejected"); });
         };
         engine.SaveCompleted += result =>
         {
             var savedMetrics = new RecorderMetrics { LastSaveAvailableSeconds = result.Interval?.Seconds ?? 0,
-                LastSaveRequestedSeconds = result.Interval?.RequestedSeconds ?? 0, LastSaveLimitedHistory = result.Interval?.LimitedHistory ?? false };
+                ReplaySaveState = result.State ?? (result.Succeeded ? "Saved" : "Failed"), LastSaveRequestedSeconds = result.Interval?.RequestedSeconds ?? 0, LastSaveLimitedHistory = result.Interval?.LimitedHistory ?? false };
             string message = result.Succeeded ? result.File : result.Error;
-            Dispatch(() => { notices.SaveFinished(message, result.Succeeded, savedMetrics); Saved?.Invoke(message, result.Succeeded); Changed?.Invoke(); });
+            string detail = result.State == "Skipped" && result.Request != null
+                ? $"{message} · requested at {result.Request.RequestedUtc.ToLocalTime():HH:mm:ss.fff}" : message;
+            Dispatch(() => notices.SaveFinished(detail, result.Succeeded, savedMetrics));
+            owner.PostAcceptedOutcome(() => ReportReplayOutcome(message, result.Succeeded, result.Request, savedMetrics.ReplaySaveState));
         };
     }
     void PresentCaptureStatus(CaptureStatus status)
@@ -161,13 +175,20 @@ internal sealed class RecorderHost : IWindowsRecorder
         // Local shortcuts use ShortcutAction's visible rejection handling.
         // RPC callers receive the explicit admission result instead.
         if (!Applying && !disposed && engine == null) throw new InvalidOperationException(ProfileStatus.Message);
-        SubmitReplay();
+        SubmitReplay(Stopwatch.GetTimestamp());
     }
-    internal SaveSubmission SubmitReplay()
+    void ReportReplayOutcome(string message, bool success, ReplayRequestInfo request, string state)
+    {
+        ReplayOutcome?.Invoke(message, success, request, state);
+        Saved?.Invoke(message, success);
+        Changed?.Invoke();
+    }
+
+    internal SaveSubmission SubmitReplay(long triggerQpc)
     {
         if (Applying || disposed) return new("Wait for the current recorder operation.", null);
         if (engine == null) return new(ProfileStatus.Message, null);
-        return engine.SubmitSave(Config.CaptureMode == "window" ? ApplicationName : foreground.Sample());
+        return engine.SubmitSave(triggerQpc, Config.CaptureMode == "window" ? ApplicationName : foreground.Sample());
     }
     public void Pause(bool value)
     {
@@ -217,9 +238,24 @@ internal sealed class RecorderHost : IWindowsRecorder
     public async Task ApplyAsync(Settings next, bool startup)
     {
         if (Applying || disposed) throw new InvalidOperationException("Wait for the current settings change.");
-        if (Saving || ScreenshotInProgress) throw new InvalidOperationException("Wait for the current replay or screenshot to finish saving.");
+        if (ScreenshotInProgress) throw new InvalidOperationException("Wait for the screenshot to finish saving.");
         if (!ProfileStatus.CanWrite) throw new InvalidOperationException(ProfileStatus.Message);
         next.Validate();
+        if (!ProfileStatus.ActivationRequired && !ProfileStatus.RequiresCorrection && startup == WindowsStartup.Enabled
+            && Settings.StoredFields.Where(f => f.Name != nameof(Settings.OnlyNewFootage) && f.Name != nameof(Settings.OutputDirectory))
+                .All(f => Equals(f.GetValue(Config), f.GetValue(next))))
+        {
+            if (Config.OutputDirectory != next.OutputDirectory && !Paused)
+                storage.RequireAdmission(ReplayCacheLocations.Current(next, DataDirectory), next.OutputDirectory, next);
+            next.AdditionalPreferences = new(Config.AdditionalPreferences);
+            next.Save(settingsPath);
+            engine?.SetSavePreferences(next);
+            Config = next;
+            profile = RecordingProfile.Load(DataDirectory);
+            Changed?.Invoke();
+            return;
+        }
+        if (Saving) throw new InvalidOperationException("Wait for accepted replays before applying capture settings.");
         using var cacheSelection = ReplayCacheLocations.PinSelection(next);
         if (next.ReplayCacheBudgetBytes < Config.ReplayCacheBudgetBytes || !string.Equals(ReplayCacheLocations.Current(next, DataDirectory), ReplayCacheLocations.Current(Config, DataDirectory), StringComparison.OrdinalIgnoreCase))
             ValidateBudgetReduction(next.ReplayCacheBudgetBytes, next);

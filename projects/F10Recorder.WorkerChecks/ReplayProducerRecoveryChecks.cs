@@ -25,6 +25,42 @@ internal static class ReplayProducerRecoveryChecks
         foreach (var arg in args) info.ArgumentList.Add(arg);
         return Process.Start(info);
     }
+    internal static int WaitingChild(string root)
+    {
+        var store = new ReplayVolumeReservations(Path.Combine(root, "authority"));
+        string owner = Guid.NewGuid().ToString("N");
+        var proof = store.ReserveWaiting(owner, [new(Path.Combine(root, "future"), root, Volume, 4096, 4096,
+            ReplayVolumeClaimKind.UnmaterializedGrowth)], new Files());
+        File.WriteAllText(Path.Combine(root, "ready.tmp"), JsonSerializer.Serialize(proof));
+        File.Move(Path.Combine(root, "ready.tmp"), Path.Combine(root, "ready.json"));
+        Thread.Sleep(15000);
+        return 0;
+    }
+
+    internal static async Task WaitingWorkerDeath(string root)
+    {
+        Directory.CreateDirectory(root);
+        string ready = Path.Combine(root, "ready.json");
+        var files = new Files();
+        var store = new ReplayVolumeReservations(Path.Combine(root, "authority"));
+        using var worker = Start("--replay-queue-waiting-child", root);
+        try
+        {
+            var wait = Stopwatch.StartNew();
+            while (!File.Exists(ready) && !worker.HasExited && wait.ElapsedMilliseconds < 6000) await Task.Delay(10);
+            var proof = JsonSerializer.Deserialize<ReplayProducerProof>(File.ReadAllBytes(ready));
+            Require(proof.WorkerId == worker.Id && !proof.ConfirmedAbsent(), "Live waiting worker identity was lost.");
+            string probe = Guid.NewGuid().ToString("N");
+            store.Update(probe, [], files);
+            Require(store.ObserveUnreserved(root, files).Bytes == 9_000_000_000 - 4096, "A live waiter's growth was released.");
+            worker.Kill();
+            Require(worker.WaitForExit(5000) && proof.ConfirmedAbsent(), "Worker death was not confirmed.");
+            store.Update(probe, [], files);
+            Require(store.ObserveUnreserved(root, files).Bytes == 9_000_000_000, "Dead worker stranded its waiting reservation.");
+        }
+        finally { if (!worker.HasExited) { worker.Kill(); worker.WaitForExit(5000); } }
+    }
+
     internal static int Child(string root, bool sealedLaunch)
     {
         string profile = Path.Combine(root, "profile"), security = Path.Combine(root, "security");

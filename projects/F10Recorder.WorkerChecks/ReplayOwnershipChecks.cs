@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 
@@ -238,14 +239,22 @@ internal static class ReplayOwnershipChecks
         internal readonly ReplayCache Cache;
         internal readonly ReplaySessionId Id;
         internal Fixture(string root, string codec = "h264_nvenc", bool audio = false,
-            TimeProvider time = null, Func<Task> wait = null, long budget = 10_000_000_000, ReplayVolumeReservations reservations = null, int replaySeconds = 60)
+            TimeProvider time = null, Func<Task> wait = null, long budget = 10_000_000_000, ReplayVolumeReservations reservations = null, int replaySeconds = 60, double age = 200)
         {
             Root = root; Destination = Path.Combine(root, "clips"); Directory.CreateDirectory(Destination);
             Existing = Path.Combine(Destination, "existing.mp4"); File.WriteAllText(Existing, "preserve this saved video");
-            Source = new(Path.Combine(root, "buffer", "session-fixture"), codec, audio, replaySeconds: replaySeconds);
+            Source = new(Path.Combine(root, "buffer", "session-fixture"), codec, audio, replaySeconds: replaySeconds, age: age);
             Source.Segments(0, 3);
             Cache = new(Files, time, wait, Diagnostics.Enqueue, Path.Combine(root, "buffer"), budget, volumeReservations: reservations); Id = Cache.RegisterSession(Source);
         }
+        internal void EnableQueueDemand()
+        {
+            var volume = Files.ObserveCapacity(Destination);
+            Source.OutputEstimate = s => new(ReplayOutputEvidenceKind.CalibratedEstimate, "queue-fixture", s.Identity,
+                s.ExporterIdentity, volume.Volume, volume.AllocationUnit, volume.AllocationUnit * 8, !s.Closed, null,
+                s.Closed ? null : volume.AllocationUnit * 12);
+        }
+        internal SaveSubmission NewFootage(double end) => Cache.TrySave(Id, Source.Trigger(end), Destination, true);
         internal SaveSubmission Save(double end = 3) => Cache.TrySave(Id, Source.Trigger(end), Destination);
         public void Dispose()
         {
@@ -255,7 +264,7 @@ internal static class ReplayOwnershipChecks
         }
     }
 
-    internal static int Run(string root) => RunAsync(root).GetAwaiter().GetResult();
+    internal static int Run(string root, bool queueOnly = false) => RunAsync(root, queueOnly).GetAwaiter().GetResult();
     static async Task CheckExportReadCadence(string path, bool stalled, int cooperativeReadMilliseconds = 110)
     {
         using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
@@ -430,7 +439,7 @@ internal static class ReplayOwnershipChecks
         Console.WriteLine($"Accepted replay contention: {results.Count - failures}/{results.Count} passed");
         return failures == 0 ? 0 : 1;
     }
-    static async Task<int> RunAsync(string root)
+    static async Task<int> RunAsync(string root, bool queueOnly)
     {
         Directory.CreateDirectory(root);
         Log.DirectoryPath = root;
@@ -438,6 +447,7 @@ internal static class ReplayOwnershipChecks
         int failed = 0;
         async Task Check(string name, Func<string, Task> check)
         {
+            if (queueOnly && !name.StartsWith("fifo-", StringComparison.Ordinal)) return;
             try { await check(Path.Combine(root, name)); results.Add(new { name, result = "passed" }); }
             catch (Exception ex) { failed++; results.Add(new { name, result = "failed", error = ex.ToString() }); }
         }
@@ -1702,6 +1712,364 @@ internal static class ReplayOwnershipChecks
             var status = f.Cache.GetStatus(f.Id);
             Require(status.BufferedSeconds == 0 && status.CacheBytes == 0, "Missing cache reported available footage.");
             return Task.CompletedTask;
+        });
+
+        await Check("client-save-cutoff-through-delayed-pipe", async path =>
+        {
+            using var f = new Fixture(path, age: 2);
+            f.Source.Segments(0, 10);
+            using var deadline = new CancellationTokenSource(Deadline);
+            var request = new WorkerRequest { Command = "save" };
+            long previous = 0;
+            for (int i = 0; i < 2; i++)
+            {
+                using var server = new NamedPipeServerStream(WorkerIdentity.PipeName(path), PipeDirection.InOut, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                long before = Stopwatch.GetTimestamp();
+                var call = WorkerProtocol.CallAsync(path, request, deadline.Token);
+                long after = Stopwatch.GetTimestamp();
+                await server.WaitForConnectionAsync(deadline.Token);
+                await Task.Delay(40, deadline.Token);
+                var received = await WorkerProtocol.ReadAsync<WorkerRequest>(server, deadline.Token);
+                long trigger = received.ReadReplayTrigger();
+                Require(before <= trigger && trigger <= after && previous < trigger && request.ReplayTriggerQpc == 0,
+                    "Save did not capture a fresh client dispatch time.");
+                var admission = f.Cache.TrySave(f.Id, trigger, f.Destination);
+                var saved = await Finish(admission);
+                Require(saved.Succeeded, saved.Error);
+                await WorkerProtocol.WriteAsync(server, WorkerReply.FromAdmission(admission, new WorkerStatus()), deadline.Token);
+                var reply = await call;
+                Require(reply.ReplayRequestedQpc == trigger && reply.ReplayRequestEnd == f.Source.SaveCutoffAt(trigger) &&
+                    saved.Request.RequestedQpc == trigger, "Worker delay moved the accepted or published interval.");
+                previous = trigger;
+            }
+            foreach (long invalid in new[] { 0L, long.MinValue, long.MaxValue, Stopwatch.GetTimestamp() - 6 * Stopwatch.Frequency })
+            {
+                try { new WorkerRequest { ReplayTriggerQpc = invalid }.ReadReplayTrigger(); }
+                catch (InvalidDataException) { continue; }
+                throw new InvalidOperationException("The worker accepted an invalid Save timestamp.");
+            }
+            Require(!f.Cache.TrySave(f.Id, f.Source.Epoch - 1, f.Destination).Accepted,
+                "A request from before the session was admitted.");
+        });
+
+        await Check("request-identity-through-publication-and-failure", async path =>
+        {
+            using var f = new Fixture(path);
+            var first = f.Save();
+            var published = await Finish(first);
+            Require(published.Succeeded && first.Request != null && published.Request == first.Request
+                && first.Request.RequestId != Guid.Empty && first.Request.SessionId == f.Id.Value
+                && first.Request.RequestedQpc == f.Source.Trigger(3) && first.Request.End == 3
+                && first.Request.Destination == f.Destination, "Published result lost its accepted request.");
+            f.Files.FailPublish = true;
+            var second = f.Save();
+            var failed = await Finish(second);
+            Require(!failed.Succeeded && failed.Request == second.Request && second.Request != null
+                && second.Request.RequestId != first.Request.RequestId && File.Exists(published.File),
+                "Publication failure lost its request or changed the earlier file.");
+            var queue = new Queue<Action>();
+            var owner = new RecorderDispatch(queue.Enqueue);
+            var events = new List<WorkerEvent>();
+            var oldGeneration = owner.NextGeneration();
+            oldGeneration(() => throw new InvalidOperationException("A stale notice survived generation replacement."));
+            owner.PostAcceptedOutcome(() => events.Add(WorkerEvent.Saved(published.File, published.Succeeded, published.Request)));
+            owner.NextGeneration();
+            owner.PostAcceptedOutcome(() => events.Add(WorkerEvent.Saved(failed.Error, failed.Succeeded, failed.Request)));
+            while (queue.TryDequeue(out var callback)) callback();
+            using var wire = new MemoryStream();
+            await WorkerProtocol.WriteAsync(wire, WorkerReply.FromAdmission(second,
+                new WorkerStatus { Events = events.ToArray() }), CancellationToken.None);
+            wire.Position = 0;
+            var read = await WorkerProtocol.ReadAsync<WorkerReply>(wire, CancellationToken.None);
+            Require(read.ReplayRequestId == second.Request.RequestId && read.ReplaySessionId == second.Request.SessionId
+                && read.ReplayRequestedQpc == second.Request.RequestedQpc && read.Status.Events.Length == 2
+                && read.Status.Events[0].ReplayRequestId == first.Request.RequestId && read.Status.Events[0].Success
+                && read.Status.Events[1].ReplayRequestId == read.ReplayRequestId && !read.Status.Events[1].Success,
+                "Worker protocol changed the admission or completion identity.");
+        });
+
+        await Check("worker-event-pages-keep-outcome-identity", async path =>
+        {
+            string destination = @"C:\" + string.Join(Path.DirectorySeparatorChar, Enumerable.Repeat(new string('録', 250), 92));
+            string longPath = @"C:\" + string.Join(Path.DirectorySeparatorChar, Enumerable.Repeat(new string('録', 250), 120));
+            var accepted = new SaveSubmission(null, Task.FromResult<ReplaySaveResult>(null)) {
+                Request = new ReplayRequestInfo(Guid.NewGuid(), Guid.NewGuid(), 1000, 30, longPath) };
+            using (var ack = new MemoryStream())
+            {
+                await WorkerProtocol.WriteAsync(ack, WorkerReply.FromAdmission(accepted, new WorkerStatus {
+                    Config = new Settings { OutputDirectory = longPath, ScreenshotDirectory = longPath,
+                        ReplayCacheDirectory = longPath, WindowExecutable = longPath }, LastScreenshot = longPath }), CancellationToken.None);
+                ack.Position = 0;
+                var reply = await WorkerProtocol.ReadAsync<WorkerReply>(ack, CancellationToken.None);
+                Require(reply.ReplayRequestId == accepted.Request.RequestId && reply.Status.Config.OutputDirectory == longPath,
+                    "A valid long-path profile lost admission or its configured destination.");
+            }
+            var events = Enumerable.Range(1, 16).Select(n =>
+            {
+                var request = new ReplayRequestInfo(Guid.NewGuid(), Guid.NewGuid(), n, n, destination);
+                var item = WorkerEvent.Saved(Path.Combine(destination, n + ".mp4"), true, request);
+                item.Sequence = n;
+                return item;
+            }).ToArray();
+            int delivered = 0;
+            while (delivered < events.Length)
+            {
+                using var wire = new MemoryStream();
+                await WorkerProtocol.WriteAsync(wire, new WorkerReply { Status = new WorkerStatus {
+                    Config = new Settings { OutputDirectory = destination }, Events = events[delivered..] } }, CancellationToken.None);
+                Require(wire.Length <= WorkerProtocol.MaxBytes + 4, "Worker page exceeded its wire budget.");
+                wire.Position = 0;
+                var page = (await WorkerProtocol.ReadAsync<WorkerReply>(wire, CancellationToken.None)).Status.Events;
+                Require(page.Length > 0 && (delivered != 0 || page.Length < events.Length), "Oversized history was not paged.");
+                foreach (var item in page)
+                {
+                    var expected = events[delivered++];
+                    Require(item.Sequence == expected.Sequence && item.ReplayRequestId == expected.ReplayRequestId
+                        && item.Message == expected.Message, "Event pagination changed an outcome.");
+                }
+            }
+        });
+
+        await Check("fifo-two-waiters-survive-predecessor-failure-and-pruning", async path =>
+        {
+            var ledger = new ReplayVolumeReservations(Path.Combine(path, "authority"));
+            using var f = new Fixture(path, reservations: ledger);
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(1);
+            Require(first.Accepted, first.Rejection);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var contents = new List<string>();
+            f.Source.ExportAction = () =>
+            {
+                contents.Add(f.Source.Contents);
+                if (contents.Count == 1) throw new IOException("controlled predecessor failure");
+            };
+            var second = f.Save(2);
+            var third = f.Save(3);
+            Require(second.Queued && third.Queued, second.Rejection ?? third.Rejection ?? "Waiting requests were not queued.");
+            Require(!f.Save(3).Accepted && f.Cache.GetRequests().Select(x => x.RequestId).SequenceEqual(
+                new[] { first.Request.RequestId, second.Request.RequestId, third.Request.RequestId }), "Fourth press changed FIFO ownership.");
+            using (var held = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(path, "authority", "replay-volume-reservations.json"))))
+                Require(held.RootElement.GetProperty("Owners").GetArrayLength() == 3, "Each accepted job needs its own ledger owner.");
+            f.Source.Segments(80, 2);
+            f.Cache.Maintain(f.Id);
+            Require(File.Exists(f.Source.Chunk(0)), "Pruning removed an input belonging to a waiter.");
+            var retired = f.Cache.RetireSessionAsync(f.Id);
+            Require(!retired.IsCompleted, "Retirement overtook accepted work.");
+            f.Source.ExportRelease.SetResult();
+            var outcomes = await Task.WhenAll(first.Completion, second.Completion, third.Completion).WaitAsync(Deadline);
+            Require(!outcomes[0].Succeeded && outcomes[1].Succeeded && outcomes[2].Succeeded,
+                string.Join(" / ", outcomes.Select(x => x.Error ?? "Saved")));
+            Require(contents.SequenceEqual(new[] { "picture-0", "picture-0|picture-1", "picture-0|picture-1|picture-2" })
+                && outcomes.Skip(1).All(r => r.Timing.QueueMilliseconds > 0 && File.Exists(r.File)), "FIFO footage, timing or publication changed.");
+            await retired.WaitAsync(Deadline);
+            using var closed = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(path, "authority", "replay-volume-reservations.json")));
+            Require(closed.RootElement.GetProperty("Owners").GetArrayLength() == 0, "Completed requests leaked a reservation.");
+        });
+
+        await Check("fifo-waiter-reserves-exact-fit-or-rejects", async path =>
+        {
+            var ledger = new ReplayVolumeReservations(Path.Combine(path, "authority"));
+            using var f = new Fixture(path, reservations: ledger);
+            var volume = f.Files.ObserveCapacity(f.Destination);
+            long free = volume.AllocationUnit * 100;
+            f.Files.CapacityObservation = _ => volume with { AvailableBytes = free };
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(1);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            long activeGrowth = free - ledger.ObserveUnreserved(f.Destination, f.Files).Bytes;
+            // Two one-unit copies, one concat and the eight-unit output.
+            free = activeGrowth + 11 * volume.AllocationUnit - 1;
+            var shortByOne = f.Save(2);
+            Require(!shortByOne.Accepted && f.Cache.GetRequests().Length == 1, "One-byte-short waiter took a slot.");
+            free++;
+            var exact = f.Save(2);
+            Require(exact.Queued && ledger.ObserveUnreserved(f.Destination, f.Files).Bytes == 0,
+                exact.Rejection ?? "Exact-fit waiter failed to reserve its full peak.");
+            free = volume.AllocationUnit * 100;
+            f.Source.ExportRelease.SetResult();
+            Require((await Finish(first)).Succeeded && (await Finish(exact)).Succeeded, "Exact-fit jobs did not close.");
+        });
+        await Check("fifo-new-footage-after-predecessor-export-failure", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(1);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var waiting = f.NewFootage(2);
+            Require(waiting.Queued, waiting.Rejection);
+            f.Source.Segments(80, 2);
+            f.Cache.Maintain(f.Id);
+            f.Source.ExportAction = () =>
+            {
+                f.Source.ExportAction = null;
+                throw new IOException("Controlled failure before publication.");
+            };
+            f.Source.ExportRelease.SetResult();
+            Require(!(await Finish(first)).Succeeded, "Predecessor unexpectedly published.");
+            var saved = await Finish(waiting);
+            Require(saved.Succeeded && saved.Request == waiting.Request && saved.Interval.Start == 0 &&
+                saved.Interval.End == 2 && f.Source.Contents == "picture-0|picture-1" && File.Exists(saved.File),
+                saved.Error ?? "Queued new-footage export lost the failed predecessor's interval.");
+        });
+        await Check("fifo-publication-checkpoint-and-skipped-waiter", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(1.5);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var skip = f.NewFootage(2);
+            var next = f.NewFootage(3);
+            Require(skip.Queued && next.Queued, "Could not queue the two new-footage requests.");
+            f.Source.ExportRelease.SetResult();
+            var saved = await Finish(first);
+            var skipped = await Finish(skip);
+            var advanced = await Finish(next);
+            Require(saved.Succeeded && skipped.State == "Skipped" && skipped.Request == skip.Request && skipped.File == null
+                && advanced.Succeeded && advanced.Interval.Start == 1.5 && advanced.Interval.End == 3,
+                $"Wrong checkpoint or skipped outcome: {saved.Error} / {skipped.Error} / {advanced.Error}");
+            Require(!f.NewFootage(3).Accepted && File.Exists(saved.File) && File.Exists(advanced.File),
+                "Subsecond request changed the checkpoint or a completed file.");
+            Require(f.Source.ExportCount == 2, "Skipped request launched an exporter.");
+            var terminal = WorkerEvent.Saved(skipped.Error, skipped.Succeeded, skipped.Request, skipped.State);
+            Require(terminal.ReplayOutcome == "Skipped" && terminal.ReplayRequestedQpc == skip.Request.RequestedQpc
+                && terminal.ReplayRequestedUtc == skip.Request.RequestedUtc, "Skipped outcome lost its original press time.");
+        });
+        await Check("fifo-session-replacement-keeps-original-checkpoint-and-destination", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(1);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var old = f.NewFootage(3);
+            Require(old.Queued, old.Rejection);
+            var retired = f.Cache.RetireSessionAsync(f.Id);
+            var replacement = new Source(Path.Combine(path, "buffer", "session-next"), "h264_nvenc", false);
+            replacement.OutputEstimate = f.Source.OutputEstimate;
+            replacement.Segments(0, 2, labels: ["replacement-0", "replacement-1"]);
+            var nextId = f.Cache.RegisterSession(replacement);
+            string folder = Path.Combine(path, "next-clips");
+            Directory.CreateDirectory(folder);
+            var fresh = f.Cache.TrySave(nextId, replacement.Trigger(2), folder, true);
+            Require(fresh.Queued && fresh.Request.SessionId == nextId.Value, fresh.Rejection);
+            f.Source.ExportRelease.SetResult();
+            var results = await Task.WhenAll(first.Completion, old.Completion, fresh.Completion).WaitAsync(Deadline);
+            await retired.WaitAsync(Deadline);
+            Require(results.All(r => r.Succeeded) && results[1].Interval.Start == 1 && results[2].Interval.Start == 0
+                && Path.GetDirectoryName(results[1].File) == f.Destination && Path.GetDirectoryName(results[2].File) == folder
+                && replacement.Contents == "replacement-0|replacement-1", "Source replacement mixed checkpoints, destination or footage.");
+        });
+        await Check("fifo-worker-death-releases-only-confirmed-waiter", ReplayProducerRecoveryChecks.WaitingWorkerDeath);
+        await Check("fifo-open-tail-replacement-fails-closed", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.Source.Segments(0, 2);
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(1);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var second = f.Save(3);
+            Require(second.Queued, second.Rejection);
+            f.Source.Segments(2, 1);
+            f.Cache.Maintain(f.Id);
+            string tail = f.Source.Chunk(2);
+            File.Move(tail, tail + ".original");
+            File.WriteAllText(tail, "substitute tail");
+            f.Source.ExportRelease.SetResult();
+            var predecessor = await Finish(first);
+            var replaced = await Finish(second);
+            Require(predecessor.Succeeded && !replaced.Succeeded && replaced.Error.Contains("replaced") && replaced.File == null,
+                "A replaced queued tail was accepted or the prior file was lost.");
+        });
+        await Check("fifo-native-hardlink-aliases-retire", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            f.Files.RealHardLinks = true;
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(2);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var next = f.Save(3);
+            Require(next.Queued, next.Rejection);
+            bool nativeRetired = false;
+            f.Source.ExportAction = () =>
+            {
+                if (nativeRetired) return;
+                string directory = f.Source.ReplayInfo.Directory, original = f.Source.Chunk(0);
+                using var native = new ReplayRootedFiles();
+                native.Root(directory);
+                native.Admit(original, ReplayStorage.Observe(original), false);
+                string snapshot = Path.Combine(directory, "save-native-alias");
+                native.CreateDirectory(snapshot);
+                Require(native.TryHardLink(Path.Combine(snapshot, "alias.ts"), original), "Native relative hard-link creation failed.");
+                native.DeleteDirectory(snapshot);
+                nativeRetired = !Directory.Exists(snapshot);
+            };
+            f.Source.ExportRelease.SetResult();
+            var results = await Task.WhenAll(first.Completion, next.Completion).WaitAsync(Deadline);
+            Require(nativeRetired && results.All(r => r.Succeeded && File.Exists(r.File)) && f.Files.Copies == 0 && f.Files.LinkAttempts >= 5
+                && !Directory.EnumerateDirectories(f.Source.ReplayInfo.Directory, "save-*").Any(),
+                $"Overlapping hard-link snapshots failed to retire: copies={f.Files.Copies}, links={f.Files.LinkAttempts}.");
+            await f.Cache.RetireSessionAsync(f.Id).WaitAsync(Deadline);
+            Require(!Directory.Exists(f.Source.ReplayInfo.Directory) && results.All(r => File.Exists(r.File)),
+                "Session retirement lost a published output or retained a source unexpectedly.");
+        });
+        await Check("fifo-accepted-promotion-waits-for-brief-writer", async path =>
+        {
+            var ledger = new ReplayVolumeReservations(Path.Combine(path, "authority"));
+            using var f = new Fixture(path, reservations: ledger);
+            f.EnableQueueDemand();
+            var estimate = f.Source.OutputEstimate;
+            var peer = ledger.CreatePeer();
+            var acquired = Signal();
+            Task writer = Task.CompletedTask;
+            peer.AfterUpdatePersistForChecks = () => { acquired.TrySetResult(); Thread.Sleep(50); };
+            bool published = false, contended = false;
+            f.Files.Published = () => published = true;
+            f.Source.OutputEstimate = selection =>
+            {
+                if (published && selection.End == 2 && !contended)
+                {
+                    contended = true;
+                    writer = Task.Run(() => peer.Update(Guid.NewGuid().ToString("N"), [], f.Files));
+                    acquired.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
+                }
+                return estimate(selection);
+            };
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(1);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var second = f.Save(2);
+            Require(second.Queued, second.Rejection);
+            f.Source.ExportRelease.SetResult();
+            var results = await Task.WhenAll(first.Completion, second.Completion).WaitAsync(Deadline);
+            await writer.WaitAsync(Deadline);
+            Require(contended && results.All(r => r.Succeeded), results.Last().Error ?? "Promotion did not exercise lock contention.");
+        });
+        await Check("fifo-promotion-failure-retains-session", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            var estimate = f.Source.OutputEstimate;
+            bool withdraw = false;
+            f.Source.OutputEstimate = s => withdraw && s.End == 2 ? ReplayOutputDemand.Unmeasured("controlled withdrawal") : estimate(s);
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(1);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var second = f.Save(2);
+            Require(second.Queued, second.Rejection);
+            withdraw = true;
+            var retirement = f.Cache.RetireSessionAsync(f.Id);
+            f.Source.ExportRelease.SetResult();
+            Require((await Finish(first)).Succeeded && !(await Finish(second)).Succeeded, "Withdrawal did not fail only the waiter.");
+            await retirement.WaitAsync(Deadline);
+            Require(File.Exists(f.Source.Chunk(0)) && File.Exists(f.Source.Chunk(1)), "Retirement deleted protected evidence on a failed promotion.");
         });
 
         await Check("consecutive-save-notification-order", async path =>

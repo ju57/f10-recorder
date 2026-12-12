@@ -637,7 +637,12 @@ namespace F10Recorder
         readonly ReplaySaveNotifications saveNotifications = new ReplaySaveNotifications();
         ReplaySessionId? sessionId;
         int recoveries;
-        internal bool CanSave { get { lock (gate) return !capture.Paused && !capture.Closing && sessionId.HasValue && replays.GetStatus(sessionId.Value).BufferedSeconds >= 1; } }
+        internal void SetSavePreferences(Settings next)
+        {
+            lock (gate) { settings.OnlyNewFootage = next.OnlyNewFootage; settings.OutputDirectory = next.OutputDirectory; }
+        }
+        internal ReplayRequestStatus[] ReplayRequests => replays.GetRequests();
+        internal bool CanSave { get { lock (gate) return !capture.Paused && !capture.Closing && sessionId.HasValue && replays.CanAcceptRequest && replays.GetStatus(sessionId.Value).BufferedSeconds >= 1; } }
         internal RecorderMetrics Metrics
         {
             get
@@ -649,8 +654,9 @@ namespace F10Recorder
                     var storage = replays.LastKnownStatus;
                     var save = storage.LastSave;
                     result.Recoveries = recoveries; result.LastSaveMilliseconds = save == null ? 0 : save.Milliseconds;
+                    result.LastSaveRequestId = save?.Request?.RequestId;
                     result.LastSaveBytes = save == null ? 0 : save.Bytes; result.LastSaveSucceeded = save != null && save.Succeeded;
-                    result.ReplaySaveState = storage.Saving ? "Accepted" : save == null ? "None" : save.Succeeded ? "Saved" : "Failed";
+                    result.ReplaySaveState = storage.Saving ? "Accepted" : save == null ? "None" : save.Succeeded ? "Saved" : save.State ?? "Failed";
                     result.LastSaveRequestedSeconds = save?.Interval?.RequestedSeconds ?? 0;
                     result.LastSaveAvailableSeconds = save?.Interval?.Seconds ?? 0;
                     result.LastSaveStart = save?.Interval?.Start ?? 0; result.LastSaveEnd = save?.Interval?.End ?? 0;
@@ -687,9 +693,10 @@ namespace F10Recorder
         internal event Action<string, bool> SaveRejected;
         internal event Action<ReplaySaveResult> SaveCompleted;
         public event Action SaveStarted;
+        internal event Action SaveQueued;
         public ReplayEngine(Settings config, string dataDirectory, bool startPaused = false) : this(config, dataDirectory, startPaused, false) { }
         internal ReplayEngine(Settings config, string dataDirectory, bool startPaused, bool syntheticSource) : this(config, dataDirectory, startPaused, syntheticSource, null) { }
-        internal ReplayEngine(Settings config, string dataDirectory, bool startPaused, bool syntheticSource, Func<WindowTargetSnapshot> targetProvider, ReplayStorageCoordinator storageCoordinator = null, bool explicitStorageResume = false)
+        internal ReplayEngine(Settings config, string dataDirectory, bool startPaused, bool syntheticSource, Func<WindowTargetSnapshot> targetProvider, ReplayStorageCoordinator storageCoordinator = null, bool explicitStorageResume = false, ClosedReplayCheck closed = null)
         {
             windowTarget = targetProvider;
             storage = storageCoordinator ?? new ReplayStorageCoordinator(new ReplayStorageStopLatch(dataDirectory),
@@ -706,7 +713,7 @@ namespace F10Recorder
             {
                 replays = new ReplayCache(cacheDirectory: cache, cacheBudgetBytes: config.ReplayCacheBudgetBytes, retainedDirectories: ReplayCacheLocations.Roots(config, dataDirectory),
                     volumeReservations: storage.CreateExportReservations());
-                worker = new Thread(Run) { IsBackground = true, Name = "Capture supervisor" }; worker.Start();
+                worker = new Thread(closed == null ? Run : () => RunClosed(closed)) { IsBackground = true, Name = "Capture supervisor" }; worker.Start();
             }
             catch { cacheLease.Dispose(); throw; }
         }
@@ -812,6 +819,20 @@ namespace F10Recorder
             Log.Write("Capture retirement retained its session: " + error);
         }
         internal int CaptureProcessId { get { lock (gate) return session == null ? 0 : session.ProcessId; } }
+        void RunClosed(ClosedReplayCheck check)
+        {
+            while (!capture.Closing && check.Next() is { } source)
+            {
+                var id = replays.RegisterSession(source);
+                lock (gate) sessionId = id;
+                try { check.WaitForReplacement(replays, id, () => capture.Closing); }
+                finally
+                {
+                    lock (gate) sessionId = null;
+                    RetireCapture(id);
+                }
+            }
+        }
         void Run()
         {
             if (!synthetic && settings.CaptureMode == "window") { RunWindow(); return; }
@@ -954,10 +975,9 @@ namespace F10Recorder
             }
         }
         public void Save(string applicationName = null)
-            => SubmitSave(applicationName);
-        internal SaveSubmission SubmitSave(string applicationName = null)
+            => SubmitSave(Stopwatch.GetTimestamp(), applicationName);
+        internal SaveSubmission SubmitSave(long triggerQpc, string applicationName)
         {
-            long triggerQpc = Stopwatch.GetTimestamp();
             SaveSubmission submission;
             try
             {
@@ -966,10 +986,11 @@ namespace F10Recorder
                     if (capture.Closing) submission = new SaveSubmission("Recorder is stopping.", null);
                     else if (capture.Paused) submission = new SaveSubmission("Replay recording is paused. Resume recording before saving.", null);
                     else if (!sessionId.HasValue) submission = new SaveSubmission("The replay buffer is warming up or recovering.", null);
-                    else submission = replays.TrySave(sessionId.Value, triggerQpc, ApplicationFolders.Destination(settings.OutputDirectory, applicationName));
+                    else submission = replays.TrySave(sessionId.Value, triggerQpc, ApplicationFolders.Destination(settings.OutputDirectory, applicationName), settings.OnlyNewFootage);
                     // Preserve admission order even when consecutive Save calls
                     // arrive on different threads and the first export is fast.
-                    if (submission.Accepted) _ = saveNotifications.Observe(submission.Completion, SaveStarted, SaveFinished, SaveCompleted);
+                    if (submission.Queued) ReplaySaveNotifications.Start(SaveQueued);
+                    if (submission.Accepted) _ = saveNotifications.Observe(submission.Completion, submission.Queued ? null : SaveStarted, SaveFinished, SaveCompleted);
                 }
             }
             catch (Exception ex) { NotifySave(ex.Message, false); return new SaveSubmission(ex.Message, null); }

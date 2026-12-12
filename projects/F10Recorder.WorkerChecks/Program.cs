@@ -31,6 +31,15 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--closed-queue-plan"])
+        {
+            Console.WriteLine("Fresh private root, pinned generated TS fixture, two closed sessions, 5 bounded exports and audio decodes, one attach-only client, local pipes and NTFS. No device acquisition, hotkey registration, installed preference or vendor changes. Use --closed-queue-checks <fresh-root> <fixture>.");
+            return 0;
+        }
+        if (args is ["--closed-queue-checks", var queueRoot, var fixtureDirectory])
+            return ClosedQueueChecks.Run(Path.GetFullPath(queueRoot), Path.GetFullPath(fixtureDirectory));
+        if (args is ["--closed-queue-attach", var queueProfile])
+            return ClosedQueueChecks.Attach(queueProfile);
         if(args is ["--replay-presentation-offline-plan"]){Console.WriteLine("Generated independent presentation model/reader/lifecycle checks;no GPU/desktop/device/UI/audio/codec/native ownership action. One helper30s/256MiB,one generated observer thread at a time,<=1MiB fresh report.");return 0;}
         if(args is ["--replay-presentation-offline-checks",var presentationChecks])return CalibrationPresentationChecks.Run(presentationChecks);
         if(args is ["--replay-presentation-protection-plan"]){Console.WriteLine("Generated v5 fixed-monotonic-H03 same-ID/protection-policy controls only;30s/256MiB/2048handles/1MiB fresh report;no native/device/desktop/audio/UI/codec/children. --replay-presentation-protection-checks <fresh-report>.");return 0;}
@@ -381,6 +390,13 @@ internal static class WorkerChecks
                 ? ReplayOutputValidationChecks.Run(Path.GetFullPath(args[1])) : 2;
         if (args.Any(value => value.StartsWith("--pilot-stage", StringComparison.OrdinalIgnoreCase))) return PilotStageRunner.Dispatch(args);
         if (args.Any(value => value.StartsWith("--pilot-storage", StringComparison.OrdinalIgnoreCase))) return PilotStorageObservation.Dispatch(args);
+        if (args.Length == 1 && args[0] == "--replay-queue-plan")
+        {
+            Console.WriteLine("Controlled replay requests, tiny nonmedia input files, native reservation ledger, empty process jobs and one owned nonmedia worker-death fixture with a 15-second self deadline. No capture, system audio, codec, UI or startup changes.");
+            return 0;
+        }
+        if (args.Length == 2 && args[0] == "--replay-queue-waiting-child") return ReplayProducerRecoveryChecks.WaitingChild(Path.GetFullPath(args[1]));
+        if (args.Length == 2 && args[0] == "--replay-queue-checks") return ReplayOwnershipChecks.Run(Path.GetFullPath(args[1]), queueOnly: true);
         if (args.Length == 2 && args[0] == "--replay-ownership") return ReplayOwnershipChecks.Run(Path.GetFullPath(args[1]));
         if (args.Any(a => a.StartsWith("--replay-export-cadence", StringComparison.OrdinalIgnoreCase)))
             return args.Length == 2 && args[0] == "--replay-export-cadence" ? ReplayOwnershipChecks.RunExportCadence(Path.GetFullPath(args[1])) : 2;

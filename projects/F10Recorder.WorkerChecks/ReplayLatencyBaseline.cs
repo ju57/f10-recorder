@@ -205,7 +205,7 @@ internal static class ReplayLatencyBaseline
                 long sequence = before.Sequence, requestAt = Stopwatch.GetTimestamp();
                 var ack = Call("save", after: sequence); long ackAt = Stopwatch.GetTimestamp();
                 attempts.Add(new { label, requestAt, ackAt, ack });
-                Require(ack.ReplayAccepted == true, ack.ReplayRejection ?? "Save rejected.");
+                Require(ack.ReplayAccepted == true && ack.ReplayRequestId.HasValue, ack.ReplayRejection ?? "Save rejected.");
                 string final = null; long firstFinalAt = 0, savedAt = 0; WorkerStatus done = null;
                 while (true)
                 {
@@ -214,11 +214,11 @@ internal static class ReplayLatencyBaseline
                     if (firstFinalAt == 0 && Directory.Exists(settings.OutputDirectory))
                     { var finals = Directory.GetFiles(settings.OutputDirectory, "*.mp4", SearchOption.AllDirectories).Where(f => !f.Contains(".partial.", StringComparison.OrdinalIgnoreCase)).ToArray();
                         var newest = finals.Where(f => !priorFinals.Contains(f)).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault(); if (newest != null) { firstFinalAt = Stopwatch.GetTimestamp(); final = newest; } }
-                    var saved = status.Events.FirstOrDefault(e => e.Sequence > sequence && e.Kind == "saved");
+                    var saved = status.Events.FirstOrDefault(e => e.Sequence > sequence && e.Kind == "saved" && e.ReplayRequestId == ack.ReplayRequestId);
                     if (saved != null) { savedAt = Stopwatch.GetTimestamp(); Require(saved.Success, saved.Message); final = saved.Message; done = status; break; }
                     Require(Stopwatch.GetElapsedTime(requestAt).TotalSeconds < 150, "Save deadline."); Thread.Sleep(50);
                 }
-                Require(File.Exists(final) && done.Metrics.LastSaveValidation == "FullDecode" && capture.LastExport.Success && capture.LastValidation.Success, "Validated publication missing.");
+                Require(File.Exists(final) && done.Metrics.LastSaveRequestId == ack.ReplayRequestId && done.Metrics.LastSaveValidation == "FullDecode" && capture.LastExport.Success && capture.LastValidation.Success, "Validated publication missing.");
                 Require(done.Metrics.CaptureProgressSeconds > before.Metrics.CaptureProgressSeconds
                     && done.Metrics.EncodedFrames > before.Metrics.EncodedFrames, "Capture must progress across each save.");
                 Require(!done.Metrics.LastSaveLimitedHistory && Math.Abs(done.Metrics.LastSaveAvailableSeconds - 300) <= .000001,

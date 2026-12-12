@@ -500,14 +500,14 @@ internal static class ReplayWorkerLatencyPilot
                 }
                 ObserveSaving(ack.Status, ackAt);
                 attempts.Add(new { label, requestAt, ackAt, ack });
-                Require(ack.ReplayAccepted == true, ack.ReplayRejection ?? "Save rejected.");
+                Require(ack.ReplayAccepted == true && ack.ReplayRequestId.HasValue, ack.ReplayRejection ?? "Save rejected.");
                 string final = null; long savedAt = 0, eventAt = 0; WorkerStatus done = null; CpuObservation savedCpu = null;
                 while (true)
                 {
                     var status = Poll(sequence);
                     ObserveSaving(status, Stopwatch.GetTimestamp());
                     Require(status.Metrics.CaptureProcessId == capturePid && capture.ReadHealth().Healthy, "Capture must continue through Saved.");
-                    var saved = status.Events.FirstOrDefault(e => e.Sequence > sequence && e.Kind == "saved");
+                    var saved = status.Events.FirstOrDefault(e => e.Sequence > sequence && e.Kind == "saved" && e.ReplayRequestId == ack.ReplayRequestId);
                     if (saved != null)
                     {
                         savedCpu = ObserveCpu(); savedAt = savedCpu.Qpc; eventAt = saved.CreatedQpc;
@@ -517,7 +517,7 @@ internal static class ReplayWorkerLatencyPilot
                     }
                     Require(Stopwatch.GetElapsedTime(requestAt).TotalSeconds < SaveSeconds(replayMinutes), "Save deadline."); Thread.Sleep(50);
                 }
-                Require(File.Exists(final) && done.Metrics.LastSaveSucceeded && done.Metrics.LastSaveTiming?.CompletionReady != null
+                Require(File.Exists(final) && done.Metrics.LastSaveRequestId == ack.ReplayRequestId && done.Metrics.LastSaveSucceeded && done.Metrics.LastSaveTiming?.CompletionReady != null
                     && (done.Metrics.LastSaveValidation is "FullDecode" or ReplayOutputIntegrity.Kind), "Validated publication missing.");
                 Require(done.Metrics.LastSaveTiming.QueueMilliseconds == 0 && eventAt > 0 && eventAt <= savedAt, "Queue or event clock mismatch.");
                 Require(requestAt <= savingEventAt && savingEventAt <= eventAt && savingEventAt <= savingObservedAt && savingObservedAt <= savedAt,

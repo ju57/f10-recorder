@@ -19,6 +19,9 @@ internal sealed class SettingsPanel : UserControl
     readonly TextBlock resolution = Ui.Label("", 13, Ui.Muted), targetPolicy = Ui.Label("", 12, Ui.Muted), screenshotPolicy = Ui.Label("", 12, Ui.Muted);
     readonly Button quickSave, quickScreenshot;
     string selectedExecutable, selectedClass, codecDraft;
+    readonly CheckBox onlyNewFootage = new() { Name = "OnlyNewFootage", Content = "Only new footage" };
+    readonly StackPanel replayRequests = new() { Spacing = 6, MaxWidth = 340, HorizontalAlignment = HorizontalAlignment.Left };
+    ReplayRequestStatus[] shownRequests = [];
     readonly CheckBox audio = new() { Name = "SystemAudio", Content = "Capture system audio" }, startup = new() { Name = "StartWithWindows", Content = "Start buffering at Windows sign-in" };
     readonly TextBox clips = new() { Name = "OutputDirectory" }, screenshots = new() { Name = "ScreenshotDirectory" };
     readonly TextBox cacheFolder = new() { Name = "ReplayCacheDirectory" }, cacheBudget = new() { Name = "ReplayCacheBudgetGB" };
@@ -64,7 +67,7 @@ internal sealed class SettingsPanel : UserControl
         var title = new StackPanel { Spacing = 5 }; title.Children.Add(Ui.Label("F10 Recorder", 27, null, FontWeight.SemiBold)); title.Children.Add(Ui.Label("Keep the moment. Save it when it matters.", 13, Ui.Muted)); heading.Children.Add(title);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         quickScreenshot = Ui.Button("Screenshot", () => { if (CanUseCaptureActions() && !recorder.ScreenshotInProgress) recorder.TakeScreenshot(); }); quickScreenshot.Name = "QuickScreenshot"; actions.Children.Add(quickScreenshot);
-        quickSave = Ui.Button("Save replay", () => { if (CanUseCaptureActions() && recorder.CanSave && !recorder.Saving) recorder.SaveReplay(); }, true); quickSave.Name = "QuickSaveReplay"; actions.Children.Add(quickSave); Grid.SetColumn(actions, 1); heading.Children.Add(actions); root.Children.Add(heading);
+        quickSave = Ui.Button("Save replay", () => { if (CanUseCaptureActions() && recorder.CanSave && (!recorder.Saving || recorder.CanQueueReplay)) recorder.SaveReplay(); }, true); quickSave.Name = "QuickSaveReplay"; actions.Children.Add(quickSave); Grid.SetColumn(actions, 1); heading.Children.Add(actions); root.Children.Add(heading);
         var header = new StackPanel { Spacing = 18 };
         var statusGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var statusText = new StackPanel { Spacing = 5 }; statusText.Children.Add(state); statusText.Children.Add(stateDetail); statusGrid.Children.Add(statusText);
@@ -116,6 +119,7 @@ internal sealed class SettingsPanel : UserControl
     }
     void LoadDraft(Settings config)
     {
+        onlyNewFootage.IsChecked = config.OnlyNewFootage;
         minutes.Value = config.ReplayMinutes; bitrate.Value = config.BitrateMbps; display.Value = config.DisplayIndex; fps.SelectedItem = config.FramesPerSecond;
         selectedExecutable = config.WindowExecutable; selectedClass = config.WindowClass; captureMode.SelectedIndex = config.CaptureMode == "window" ? 1 : 0;
         codecDraft = config.VideoCodec;
@@ -150,12 +154,14 @@ internal sealed class SettingsPanel : UserControl
     }
     StackPanel CapturePage()
     {
-        var body = Page("Capture", "Set the length and quality of your next replays. Applying changes starts a new buffer.");
+        var body = Page("Capture", "Choose replay length, save behavior and recording quality.");
         Row(body, "Video source", "Record a display or one application window.", captureMode);
         windowSelection.Children.Add(window);
         var refresh = Ui.Button("Refresh windows", RefreshWindows); refresh.HorizontalAlignment = HorizontalAlignment.Left; windowSelection.Children.Add(refresh);
         windowSelection.Children.Add(targetPolicy); body.Children.Add(windowSelection);
         body.Children.Add(screenshotPolicy);
+        Row(body, "Replay saves", "Start after the last replay saved in this recording session.", onlyNewFootage);
+        body.Children.Add(replayRequests);
         Row(body, "Replay length", "Last 1–30 minutes; the cache uses disk storage.", minutes);
         Row(body, "Video codec", "Only encoders that initialize on your GPU are offered.", codec); body.Children.Add(codecStatus);
         Row(body, "Output frame rate", "Configured FPS for saved video, not a live capture measurement.", fps);
@@ -315,10 +321,24 @@ internal sealed class SettingsPanel : UserControl
         reviewPreferences.IsVisible = entry.CanEdit; reviewPreferences.IsEnabled = entry.CanEdit;
         page.IsVisible = entry.CanEdit;
         foreach (var button in navigation) button.IsEnabled = entry.CanEdit;
-        var status = ReplayPresentation.Describe(recorder.Phase, recorder.State, recorder.Paused, recorder.Ready, recorder.CanSave, recorder.Applying, recorder.Saving, recorder.SaveRegistered, recorder.Metrics?.BufferedSeconds ?? 0);
+        var status = ReplayPresentation.Describe(recorder.Phase, recorder.State, recorder.Paused, recorder.Ready, recorder.CanSave, recorder.Applying, recorder.Saving, recorder.SaveRegistered, recorder.Metrics?.BufferedSeconds ?? 0, recorder.CanQueueReplay);
         state.Text = entry.CanEdit ? status.Heading : "Recording status unavailable";
         state.Foreground = entry.CanEdit && status.Healthy && recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
         stateDetail.Text = entry.CanEdit ? status.Detail : "Recording readiness cannot be confirmed while this profile needs attention.";
+        var requests = recorder.ReplayRequests;
+        if (!requests.SequenceEqual(shownRequests))
+        {
+            shownRequests = requests;
+            replayRequests.Children.Clear();
+            if (requests.Length > 0)
+                replayRequests.Children.Add(Ui.Label($"{requests.Count(r => r.State == "Queued")} of 2 waiting", 13, Ui.Muted));
+            foreach (var request in requests)
+            {
+                string when = request.RequestedUtc?.ToLocalTime().ToString("HH:mm:ss.fff") ?? request.RequestId.ToString("N")[..8];
+                var row = Ui.Label($"{request.State} · {when}", 13, Ui.Muted);
+                replayRequests.Children.Add(row);
+            }
+        }
         quickSave.IsEnabled = status.CanSave && CanUseCaptureActions(); quickScreenshot.IsEnabled = CanUseCaptureActions() && !recorder.ScreenshotInProgress;
         apply.IsEnabled = entry.CanEdit && !probing && codec.SelectedItem != null && !recorder.Applying;
         codec.IsEnabled = entry.CanEdit && !probing && !recorder.Applying;
@@ -398,7 +418,7 @@ internal sealed class SettingsPanel : UserControl
                 try { ValidateFolder(field.Text); } catch (Exception ex) { folderErrors[field].Text = ex.Message; throw; }
             long budget;
             try { budget = StorageBudget(); } catch (Exception ex) { budgetError.Text = ex.Message; throw; }
-            var next = new Settings { CaptureMode = captureMode.SelectedIndex == 1 ? "window" : "monitor", WindowExecutable = selectedExecutable, WindowClass = selectedClass, ReplayMinutes = (int)(minutes.Value ?? 5), BitrateMbps = (int)(bitrate.Value ?? 20), DisplayIndex = (int)(display.Value ?? -1), FramesPerSecond = (int)fps.SelectedItem, VideoCodec = chosen.Codec, SystemAudio = audio.IsChecked == true, OutputDirectory = clips.Text, ScreenshotDirectory = screenshots.Text, SaveKey = saveShortcut.Key, SaveModifiers = saveShortcut.Modifiers, OverlayKey = overlayShortcut.Key, OverlayModifiers = overlayShortcut.Modifiers, ScreenshotKey = screenshotShortcut.Key, ScreenshotModifiers = screenshotShortcut.Modifiers };
+            var next = new Settings { CaptureMode = captureMode.SelectedIndex == 1 ? "window" : "monitor", WindowExecutable = selectedExecutable, WindowClass = selectedClass, ReplayMinutes = (int)(minutes.Value ?? 5), OnlyNewFootage = onlyNewFootage.IsChecked == true, BitrateMbps = (int)(bitrate.Value ?? 20), DisplayIndex = (int)(display.Value ?? -1), FramesPerSecond = (int)fps.SelectedItem, VideoCodec = chosen.Codec, SystemAudio = audio.IsChecked == true, OutputDirectory = clips.Text, ScreenshotDirectory = screenshots.Text, SaveKey = saveShortcut.Key, SaveModifiers = saveShortcut.Modifiers, OverlayKey = overlayShortcut.Key, OverlayModifiers = overlayShortcut.Modifiers, ScreenshotKey = screenshotShortcut.Key, ScreenshotModifiers = screenshotShortcut.Modifiers };
             next.ReplayCacheBudgetBytes = budget;
             next.ReplayCacheDirectory = string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(cacheFolder.Text)), Path.TrimEndingDirectorySeparator(ReplayCacheLocations.Default(recorder.DataDirectory)), StringComparison.OrdinalIgnoreCase) ? "" : cacheFolder.Text;
             if ((minutes.Value ?? 5) * 60m * (bitrate.Value ?? 20) * 1_000_000 / 8 > budget) { budgetError.Text = "This budget cannot hold even the selected video history. Increase it or change replay length/bitrate."; throw new ArgumentException(budgetError.Text); }

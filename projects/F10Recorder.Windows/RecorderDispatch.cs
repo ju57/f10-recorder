@@ -11,4 +11,5 @@ internal sealed class RecorderDispatch(Action<Action> post)
         return action => post(() => { if (!disposed && generation == current) action(); });
     }
     internal void Dispose() => disposed = true;
+    internal void PostAcceptedOutcome(Action outcome) => post(() => { if (!disposed) outcome(); });
 }

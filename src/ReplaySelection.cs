@@ -56,6 +56,8 @@ namespace F10Recorder
             if (interval.Seconds < 1 - 0.000000001) throw new IOException("At least one second of replay footage is required.");
             return interval;
         }
+        internal ReplayInterval Since(double? publishedEnd) => publishedEnd is double checkpoint
+            ? this with { Start = Math.Min(End, Math.Max(Start, checkpoint)), RequestedSeconds = Math.Max(0, End - checkpoint) } : this;
         internal void RequireCoverage(IReadOnlyList<Segment> segments)
         {
             double covered = Start;

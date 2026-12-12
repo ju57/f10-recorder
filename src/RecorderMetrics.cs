@@ -36,6 +36,7 @@ namespace F10Recorder
         public double LastSaveMilliseconds;
         public long LastSaveBytes;
         public bool LastSaveSucceeded;
+        public System.Guid? LastSaveRequestId;
         public string ReplaySaveState = "None";
         public double LastSaveRequestedSeconds, LastSaveAvailableSeconds, LastSaveStart, LastSaveEnd;
         public bool LastSaveLimitedHistory;

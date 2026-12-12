@@ -34,8 +34,8 @@ inventory includes retained/retiring sessions and snapshots; volume/file
 identities prevent hard-link names or lifetime pins charging the same allocation
 twice. Independent copied files count separately. Pending snapshot copy/concat
 allocations reserve only their unmaterialized remainder. Save admission assumes
-copy fallback, rechecks before fallback growth and preserves the current
-one-save restriction. Failed cleanup does not establish reclaimed capacity.
+copy fallback and rechecks before fallback growth. Each accepted request retains
+its own claims. Failed cleanup does not establish reclaimed capacity.
 Acquisition maintenance checks aggregate pressure even before completed footage
 is available. Native file observations require identifiable local volumes and
 reject reparse entries, unknown identity/allocation and permission errors.
@@ -79,7 +79,7 @@ Already allocated cache/snapshot bytes reduce measured free space and are not
 subtracted again. Hard-link success discharges its copy claim. Volume and
 allocation unit must still match the accepted target before a materialized
 extent can reduce that claim; changed/unknown/denied/invalid/overflow observations
-fail. The single-save guard prevents another submission replacing those claims.
+fail. Each waiting request reserves its own growth so another submission cannot replace those claims.
 P05 budget preflight and acquisition maintenance retain their separate budget
 checks without adding this save-capacity observation as a new stop condition.
 
@@ -191,6 +191,39 @@ fresh reviewed hash-bound plan and30second outer controller. It opens no media,
 capture, playback, device, UI, worker, catalog, startup or vendor-preference route.
 This exercises retained ownership, without manufacturing an unkillable decoder
 or claiming coverage of an actual failed native kill.
+
+### FIFO and new footage
+
+See also [closed worker checks](#closed-worker-checks) for the actual pipe and exports.
+
+Preview `WorkerChecks --replay-queue-plan` and run `WorkerChecks --replay-queue-checks <fresh-root>` for the queue subset of the ownership suite. The checks use tiny nonmedia files, native NTFS hard links, a private reservation ledger and a controlled exporter. The worker-death check starts one task-owned helper with a 15-second deadline and verifies its process identity and exit. No capture, codec or visible window runs.
+
+#### Closed worker checks
+
+Build WorkerChecks with the pinned `F10QueueEnginePath`. Preview `--closed-queue-plan`, then use
+`--closed-queue-checks <fresh-root> <fixture>` with a private root under ignored artifacts on NTFS.
+The read-only fixture consists of 62 generated one-second H.264/AAC transport segments numbered
+from zero and their CSV. The aggregate SHA-256 in `ClosedQueueChecks` binds the exact input.
+An unavailable fixture leaves this check outstanding. Never substitute personal media.
+
+The worker uses a private profile and real current-user pipes. It reads foreground application
+metadata for folder routing. One short-lived client attaches and exits. No capture, global
+hotkey registration, device setup or installation occurs. The closed supervisor supplies
+two independent sessions, controlled cutoffs, a shortened 30-second pruning window and a
+test-only storage model. Real volume claims, protection, retirement, export and publication run.
+Five further audio decodes go to a null sink. Each must start at zero and contain the expected
+number of 48 kHz stereo samples without a gap.
+This does not qualify capture headroom, live source switching, continuous A/V or performance.
+
+Allow 2 GB for private copies, scratch and five exports and at least 64.5 GB free on the output
+volume and 150 GB free on the Windows system drive for this route. The test checks its limits
+during the wait for results and requests worker shutdown on exit. Keep logs, clips, reports and
+any failed trials. The rolling cache retires under normal ownership rules. Only the staged engine
+duplicate is eligible for verified retirement by `TrialCopies` after success and worker shutdown.
+
+The controls cover the fourth press, exact-fit and one-byte-short storage, pruning and session retirement after a predecessor fails, native snapshot deletion, publication-based new footage, skipped requests, promotion under a competing writer and recovery of waiting claims after worker death.
+
+The `fifo-new-footage-after-predecessor-export-failure` case queues a second request, runs maintenance and fails the first export before publication. With no successful prior save, the waiting request must keep its identity and export both original fixture pictures from the start of the session. Actual replay contents, A/V timing and resource scaling require separate qualification on the frozen build.
 
 ### ./tests/replay-ownership.ps1 -Plan
 

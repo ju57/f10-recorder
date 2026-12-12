@@ -92,7 +92,7 @@ internal static class ReplaySaveExport
     // Candidate policy. Ordinary admission still requires fresh exact-binary
     // composite-policy calibration; offline pilots do not activate a catalog.
     internal const Construction DefaultConstruction = Construction.PacketCopyBatchCancellable;
-    internal const string PolicyIdentity = "replay-avc-aac-owned-completed-history-direct-avcc-with-reserved-staging-exact-fallback-v5";
+    internal const string PolicyIdentity = "replay-avc-aac-owned-completed-history-direct-avcc-with-reserved-staging-exact-fallback-v6";
     internal const string BoundedPacketConstruction = nameof(Construction.PacketCopyBatchCancellable) + "+BoundedPacketPipeline";
     internal const string PacketRecipe = "replay-hybrid-avc-aac-packet-mp4-v4";
     internal static string Recipe => RecipeFor(DefaultConstruction);

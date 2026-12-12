@@ -13,6 +13,7 @@ namespace F10Recorder
         public int SchemaVersion = 1;
         [JsonExtensionData] public Dictionary<string, JsonElement> AdditionalPreferences = new Dictionary<string, JsonElement>();
         public int ReplayMinutes = 5;
+        public bool OnlyNewFootage;
         public long ReplayCacheBudgetBytes = 10_000_000_000;
         // Empty preserves the profile's historical buffer directory.
         public string ReplayCacheDirectory = "";
