@@ -31,6 +31,10 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--playback-storage", var playbackRoot])
+            return ReplayCalibrationCatalogChecks.PlaybackChecks(Path.GetFullPath(playbackRoot));
+        if (args is ["--playback-storage", var inventoryRoot, var stereoReport, var videoReport])
+            return ReplayCalibrationCatalogChecks.PlaybackChecks(Path.GetFullPath(inventoryRoot), stereoReport, videoReport);
         if (args is ["--playback-packets", var audioRoot])
             return PlaybackPacketChecks.Run(Path.GetFullPath(audioRoot)).GetAwaiter().GetResult();
         if (args is ["--closed-cancellation-plan"])

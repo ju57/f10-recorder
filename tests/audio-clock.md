@@ -9,7 +9,7 @@ Use fresh isolated output folders under `artifacts/` and the [test effects](test
 
 The [held correction route](profile-migration.md#launch-effects) separately checks same-name ID changes through a real paused worker and reopen. A disabled input keeps its saved identity. Windows endpoint enumeration, real meter readings, physical routing and saved A/V require their own checks. Meter activity alone cannot establish captured content. A live check needs distinct coded signals on the selected and other endpoints, a worker save and independent decoding, with no Windows volume changes.
 
-[Storage admission](../docs/storage-admission.md) still requires matching measured capture headroom. The current reference profile includes a specific playback endpoint and format. No audio-off measurement is implied by an audio-on model. An active switch without matching evidence must fail before tearing down replay.
+[Storage admission](../docs/storage-admission.md#playback-specific-measurements) requires matching capture headroom for the exact playback endpoint and format, or a separate video-only measurement. An active switch without matching evidence must fail before tearing down replay. [Offline checks](replay-output-demand.md#playback-storage-checks) exercise both layouts without opening a device.
 
 ## Common clock checks
 

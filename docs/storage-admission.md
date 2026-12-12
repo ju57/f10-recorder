@@ -4,6 +4,50 @@ For issue #83, the [paused checkpoint](agents/issue-83-checkpoint.md) records
 current task authority. The versioned procedures below preserve their original
 bounds; documentation maintenance does not resume execution or authorize recording.
 
+## Playback-specific measurements
+
+The worker looks in the protected account catalog for
+`playback-{minutes}m-{profile}-v1.json`. The profile is `video-only` when
+system audio is disabled, regardless of the remembered device. For enabled
+audio it is the uppercase SHA-256 of the UTF-8 JSON string for the exact
+opaque endpoint ID, using `ReplayReferenceModel.Hash`. The display name and
+Windows default do not identify a measurement.
+
+The `reference-playback-v1` envelope contains one independent direct 1-, 5-
+or 30-minute measurement, the display output index, the normalized capture
+context and twelve stream inventories. Use the actual capture arguments and
+acquisition identity. The loader recomputes the command, scope and model for
+the current exporter. Six distinct capture processes must supply the original
+three training and three held-out packet/exact pairs, including poll and stop
+growth, final allocation, coverage, lineage and full decode evidence.
+
+For each retained output, keep the full unfiltered result of
+`ffprobe -v error -show_entries stream=index,codec_type,codec_name -of json <output>`
+against the same final object as the independent decode. Keep the command,
+tool identity, exit status and file identity for review. Bind the report to
+the sample, decode and final object with `PlaybackInventory`. Supply packet
+reports first, then exact reports in the same acquisition order. Each report
+is limited to 2 KiB and the complete envelope to 128 KiB.
+
+- Named audio requires H.264 and AAC tracks, the v9 stereo 48 kHz reference
+  measurement and actual non-silent source evidence.
+- Video-only uses a separate measured recipe and model revision. It requires
+  exactly one H.264 track and zero audio packets on both paths. Rate, channels
+  and RMS fields use zero as absence markers. Silence on an audio track fails.
+
+A missing named file permits the original audio path only for a matching
+scope. A malformed or inaccessible selected file rejects admission. A private
+five-minute receipt conflicts with a direct five-minute playback measurement.
+The original unbound audio profile uses its existing preselection route.
+Video-only has no fallback. The actual launch must match the measured scope.
+Changing or withdrawing a selected receipt invalidates the session's storage
+estimate and stops recording under the durable storage hold.
+
+These are admission rules. The existing acquisition collector targets stereo
+audio and does not issue playback envelopes. No measurements are shipped or
+activated by the [offline checks](../tests/replay-output-demand.md#playback-storage-checks).
+The intermediate-duration audio coverage rules below remain separate.
+
 ## Private five-minute receipt
 
 A private build may embed a one-use issuer's RSA public key through

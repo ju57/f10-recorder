@@ -138,6 +138,22 @@ unexpected addition. On failure original files and partial/full archives remain.
 tamper, changed-original and owned-path controls. Archives preserve evidence;
 they do not alter the exported video or establish calibration acceptance.
 
+## Playback storage checks
+
+Run `F10Recorder.WorkerChecks --playback-storage <fresh-root>` on a fixed
+local NTFS volume with a 4096-byte allocation unit. Optionally append two
+existing stream inventory JSON paths in stereo then video-only order to test
+real probe reports against both expected layouts. See the
+[measurement format](../docs/storage-admission.md#playback-specific-measurements).
+
+This Windows check writes controlled receipts, a one-byte placeholder,
+private reservation and hold state and a case report beneath the fresh root.
+It exercises the production reader, capacity queries, admission, explicit
+Resume, prelaunch replacement, monitoring and output demand. The observer
+wait is capped at five seconds. No engine, device, capture, account catalog,
+installation or startup changes are involved. Keep the tree for review.
+The synthetic host, process and allocation records cannot qualify hardware.
+
 ## Ordinary model catalog and shared volume claims
 
 The read-only catalog uses the current user's protected

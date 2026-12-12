@@ -208,7 +208,8 @@ internal sealed class RecorderHost : IWindowsRecorder
             if (engine != null) engine.RequireStorageResume();
             else
             {
-                storage.RequireResume(ReplayCacheLocations.Current(Config, DataDirectory), Config.OutputDirectory);
+                storage.RequireResume(ReplayCacheLocations.Current(Config, DataDirectory), Config.OutputDirectory,
+                    ReplayPlaybackKey.From(Config));
             }
         }
         if (value) savedPauseIntent = true;
@@ -266,7 +267,8 @@ internal sealed class RecorderHost : IWindowsRecorder
         if (!Paused)
         {
             storage.RequireAdmission(ReplayCacheLocations.Current(next, DataDirectory), next.OutputDirectory, next);
-            if (!synthetic && closed == null && next.PlaybackEndpointId != Config.PlaybackEndpointId)
+            if (!synthetic && closed == null && (next.ReplayMinutes != Config.ReplayMinutes || next.SystemAudio != Config.SystemAudio
+                || next.SystemAudio && next.PlaybackEndpointId != Config.PlaybackEndpointId))
                 storage.RequirePlaybackChange(engine?.ActiveReference, next);
         }
         // Reject an unavailable/untrusted engine before changing shortcuts or stopping capture.

@@ -196,9 +196,14 @@ internal static partial class ReplayCalibrationCatalog
         {
             if (model?.Coverage != null) return CoverageApplicable(model, destination, hostIdentity);
             if (model == null) return false;
+            hostIdentity ??= HostIdentity;
             var revision = ModelRevision(model.Scope, model.Volume, model.AllocationUnit, model.FinalResidual,
                 model.SampledFinalizationExtra, model.TrainingReceipts, hostIdentity, model.CaptureHeadroom, model.ReplayMinutes);
-            if (model.PrivateReceipt is { } binding)
+            if (model.Playback is { } playback)
+            {
+                if (!PlaybackApplicable(model, playback, hostIdentity)) return false;
+            }
+            else if (model.PrivateReceipt is { } binding)
             {
                 if (model.ReplayMinutes != 5 || model.Revision != PrivateRevision(revision, binding.FileHash)
                     || !PrivateReceiptStillPresent(binding)) return false;
@@ -232,14 +237,15 @@ internal static partial class ReplayCalibrationCatalog
 
     internal static ReplayCalibrationReceipt CreateReceipt(ReplayReferenceModel model,
         ReplayCalibrationSourceReceipt[] sources, double maximumActiveGapMs, string observationHash, string admissionHash, string hostIdentity = null,
-        ReplayCalibrationSourceReceipt[] legacyOutputs = null, ReplayHostFacts hostFacts = null)
+        ReplayCalibrationSourceReceipt[] legacyOutputs = null, ReplayHostFacts hostFacts = null, bool videoOnly = false)
     {
         hostFacts ??= hostIdentity == null ? CaptureHostFacts() : null;
         hostIdentity ??= hostFacts.Identity;
-        var receipt = new ReplayCalibrationReceipt(ReceiptRevision, RecipeHash, ReplayReferenceModel.ExporterIdentity, hostIdentity,
+        var receipt = new ReplayCalibrationReceipt(videoOnly ? VideoOnlyRevision : ReceiptRevision,
+            videoOnly ? VideoOnlyRecipeHash : RecipeHash, ReplayReferenceModel.ExporterIdentity, hostIdentity,
             model, sources?.ToArray(), maximumActiveGapMs, observationHash, admissionHash, null, legacyOutputs?.ToArray(), hostFacts);
         receipt = receipt with { ReceiptHash = HashReceipt(receipt) };
-        Validate(receipt, hostIdentity);
+        Validate(receipt, hostIdentity, videoOnly: videoOnly);
         // Serializability and the same cap apply before a future collector writes.
         Require(JsonSerializer.SerializeToUtf8Bytes(receipt, Json).Length <= MaximumBytes);
         return receipt;
@@ -261,17 +267,18 @@ internal static partial class ReplayCalibrationCatalog
         && file.Volume == source.Volume && !string.IsNullOrWhiteSpace(file.Identity) && file.Identity.Length <= 128
         && file.Length == source.FinalBytes && file.AllocatedBytes == source.FinalAllocation && file.AllocationUnit == source.AllocationUnit;
 
-    static void Validate(ReplayCalibrationReceipt receipt, string hostIdentity, ReplayMeasurementIdentity original = null)
+    static void Validate(ReplayCalibrationReceipt receipt, string hostIdentity, ReplayMeasurementIdentity original = null,
+        bool videoOnly = false)
     {
         Require(receipt != null, "Receipt is absent.");
         Require(Hash(hostIdentity) && receipt.HostIdentity == hostIdentity, "Host identity mismatch (OS/account/device/driver context).");
-        Require(receipt.RecipeHash == (original?.Recipe ?? RecipeHash), "Measurement recipe changed.");
+        Require(receipt.RecipeHash == (original?.Recipe ?? (videoOnly ? VideoOnlyRecipeHash : RecipeHash)), "Measurement recipe changed.");
         Require(receipt.ExporterIdentity == (original?.Exporter ?? ReplayReferenceModel.ExporterIdentity), "Measurement exporter bytes changed.");
-        Require(receipt.Revision == (original?.Revision ?? ReceiptRevision)
+        Require(receipt.Revision == (original?.Revision ?? (videoOnly ? VideoOnlyRevision : ReceiptRevision))
             && Hash(receipt.ReceiptHash) && (original != null || receipt.ReceiptHash == HashReceipt(receipt)) && Gap(receipt.MaximumActiveGapMs)
             && Hash(receipt.ObservationHash) && Hash(receipt.AdmissionHash));
         if (receipt.HostFacts != null) Require(receipt.HostFacts.Valid() && receipt.HostFacts.Identity == receipt.HostIdentity, "Raw host operands changed.");
-        Require(receipt.Revision != ReceiptRevision || receipt.HostFacts != null, "New measurement evidence requires exact raw host operands.");
+        Require(original != null && receipt.Revision != ReceiptRevision || receipt.HostFacts != null, "New measurement evidence requires exact raw host operands.");
         var model = receipt.Model;
         Require(model != null && ReplayReferenceModel.SupportedMinutes(model.ReplayMinutes)
             && Hash(model.Scope) && Hash(model.Revision) && model.Volume?.Length <= 128
@@ -311,7 +318,7 @@ internal static partial class ReplayCalibrationCatalog
             && outputs.Select(s => s.NormalValidation?.CheckedOutput?.Identity).Distinct().Count() == 12
             && outputs.Select(s => s.Decode?.EvidenceHash).Distinct().Count() == 12,
             "Every variant needs distinct sample, final object and independent decode evidence.");
-        foreach (var source in outputs) ValidateOutput(source, model, receipt.MaximumActiveGapMs);
+        foreach (var source in outputs) ValidateOutput(source, model, receipt.MaximumActiveGapMs, videoOnly);
         var outputProcesses = outputs.SelectMany(s => s.ExportProcesses.Append(s.Decode)
             .Concat(s.RuntimeValidation == null ? [] : new[] { s.RuntimeValidation })).ToArray();
         Require(outputProcesses.Select(p => (p.ProcessId, p.StartedUtcTicks)).Distinct().Count() == outputProcesses.Length
@@ -346,7 +353,8 @@ internal static partial class ReplayCalibrationCatalog
         _ = model.PeakBytes(model.InputByteLimit); // reject representational overflow in the whole declared range
     }
 
-    internal static void ValidateOutput(ReplayCalibrationSourceReceipt source, ReplayReferenceModel model, double maximumActiveGapMs)
+    internal static void ValidateOutput(ReplayCalibrationSourceReceipt source, ReplayReferenceModel model, double maximumActiveGapMs,
+        bool videoOnly = false)
     {
             Require(Hash(source.AcquisitionIdentity) && Hash(source.SampleHash) && Hash(source.SelectionHash) && Hash(source.RequestSelectionHash)
                 && Hash(source.CaptureArgumentsHash) && Hash(source.ExportArgumentsHash) && Hash(source.SourcePicturesHash)
@@ -361,12 +369,16 @@ internal static partial class ReplayCalibrationCatalog
                 && source.SegmentCount <= ReplayReferenceModel.InputCountLimit(model.ReplayMinutes) && source.Closed && Gap(source.MaximumActiveGapMs)
                 && source.MaximumActiveGapMs <= maximumActiveGapMs
                 && Process(source.Capture) && Process(source.Source) && IdentifiedProcess(source.Decode)
-                && source.AllTracksDecoded && source.ReferenceVideoFormat && source.ReferenceAudioFormat
-                && source.NonSilentAudio && source.SourceLineageVerified
-                && source.VideoWidth == 1920 && source.VideoHeight == 1080 && source.AudioSampleRate == 48000 && source.AudioChannels == 2
-                && double.IsFinite(source.AudioRmsDb) && source.AudioRmsDb <= 0
+                && source.AllTracksDecoded && source.ReferenceVideoFormat && source.SourceLineageVerified
+                && source.VideoWidth == 1920 && source.VideoHeight == 1080
                 && source.SourcePictureIds?.Length == 3 && source.SourcePictureHashes?.Length == 3 && source.SourcePictureHashes.All(Hash));
             var normal = source.NormalValidation;
+            Require(videoOnly
+                ? !source.ReferenceAudioFormat && !source.NonSilentAudio && source.AudioSampleRate == 0
+                    && source.AudioChannels == 0 && source.AudioRmsDb == 0 && normal?.AudioPackets == 0
+                : source.ReferenceAudioFormat && source.NonSilentAudio && source.AudioSampleRate == 48000
+                    && source.AudioChannels == 2 && double.IsFinite(source.AudioRmsDb) && source.AudioRmsDb <= 0,
+                "The measured audio layout does not match the capture recipe.");
             Require(normal != null && double.IsFinite(normal.Milliseconds) && normal.Milliseconds >= 0
                 && normal.PublicationIdentityBound && Output(normal.CheckedOutput, source)
                 && Output(source.QualificationOutput, source) && normal.CheckedOutput == source.QualificationOutput,
@@ -390,7 +402,7 @@ internal static partial class ReplayCalibrationCatalog
                     "Staged policy requires genuinely joined, protected-input preparation on every packet heldout.");
                 var managed = source.ManagedExport;
                 Require(normal.Kind == ReplayOutputIntegrity.Kind && normal.Frames == 0 && normal.CodedPictures == ReplayReferenceModel.Seconds(model.ReplayMinutes)*60
-                    && normal.AudioPackets > 0 && Hash(normal.SourceProofHash) && source.RuntimeValidation == null
+                    && (videoOnly ? normal.AudioPackets == 0 : normal.AudioPackets > 0) && Hash(normal.SourceProofHash) && source.RuntimeValidation == null
                     && source.RuntimeValidationArgumentsHash == null && managed != null && Hash(managed.EvidenceHash)
                     && managed.ParentPid > 0 && managed.ParentStartedUtcTicks > DateTime.UnixEpoch.Ticks
                     && managed.ParentStartedUtcTicks <= DateTime.MaxValue.Ticks && managed.Closed && managed.InputHashesComplete

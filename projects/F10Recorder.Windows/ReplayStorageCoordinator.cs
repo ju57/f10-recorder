@@ -11,7 +11,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     readonly ReplayStorageStopLatch latch;
     readonly ReplayVolumeReservations reservations;
     readonly ReplayFiles files;
-    readonly Func<ReplayCalibrationAvailability> catalog;
+    readonly Func<ReplayPlaybackKey, ReplayCalibrationAvailability> catalog;
     readonly Func<ReplayReferenceModel, string, bool> applicable;
     readonly object gate = new();
     readonly ManualResetEventSlim finish = new(false);
@@ -44,14 +44,22 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     }
     internal ReplayStorageCoordinator(ReplayStorageStopLatch latch, ReplayVolumeReservations reservations,
         ReplayFiles files = null, Func<ReplayCalibrationAvailability> catalog = null,
-        Func<ReplayReferenceModel, string, bool> applicable = null)
+        Func<ReplayReferenceModel, string, bool> applicable = null,
+        Func<ReplayPlaybackKey, ReplayCalibrationAvailability> playbackCatalog = null)
     {
         this.latch = latch; this.reservations = reservations; this.files = files ?? new ReplayFiles();
         producerAbsenceConfirmed = !latch.Read().Held;
-        this.catalog = catalog;
+        this.catalog = playbackCatalog ?? (catalog == null ? ReplayCalibrationCatalog.LoadPlayback : _ => catalog());
         this.applicable = applicable ?? ((model, path) => ReplayCalibrationCatalog.IsApplicableToDestination(model, path));
     }
-    ReplayCalibrationAvailability Qualification(int replayMinutes) => catalog?.Invoke() ?? ReplayCalibrationCatalog.Load(replayMinutes);
+    ReplayCalibrationAvailability Qualification(ReplayPlaybackKey key)
+    {
+        var result = catalog(key);
+        if (result.Model is { } model && (model.ReplayMinutes != key.Minutes
+            || (model.Playback is { } binding ? binding.Key != key : !key.Audio)))
+            return new(null, "Calibration belongs to another replay duration or playback profile.");
+        return result;
+    }
     ReplayCaptureHeadroom Headroom(ReplayReferenceModel model, string actualScope, string cache, string output)
     {
         if (model?.CaptureHeadroom == null || actualScope != model.Scope
@@ -67,10 +75,11 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     // audio metadata and probing. Actual scope is checked again before acquisition.
     internal void RequireAdmission(string cache, string output, Settings settings = null)
     {
-        int minutes = settings?.ReplayMinutes ?? 5;
-        var model = Qualification(minutes).Model;
-        if (model?.CaptureHeadroom == null || model.ReplayMinutes != minutes
-            || settings != null && !ReplayReferenceModel.ReferenceSettings(settings))
+        var key = settings == null ? ReplayPlaybackKey.Legacy(5) : ReplayPlaybackKey.From(settings);
+        var qualification = Qualification(key);
+        var model = qualification.Model;
+        if (!key.Audio && model == null) throw new IOException("Capture requires qualified capture headroom. " + qualification.Reason);
+        if (model?.CaptureHeadroom == null || settings != null && !ReplayReferenceModel.ReferenceVideoSettings(settings))
             throw new IOException("Capture requires qualified capture headroom; this recording profile is unmeasured.");
         if (!applicable(model, cache) || !applicable(model, output))
             throw new IOException("Capture requires a qualified model matching the current cache and output volumes.");
@@ -81,18 +90,21 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     // unqualified switch before tearing down the user's current replay history.
     internal void RequirePlaybackChange(ReplayQualificationContext active, Settings next)
     {
-        if (active == null || string.IsNullOrEmpty(next.PlaybackEndpointId))
+        var key = ReplayPlaybackKey.From(next);
+        if (active == null || key.Audio && string.IsNullOrEmpty(key.Endpoint))
             throw new IOException("Cannot verify the playback change while capture is starting. Current settings are unchanged.");
-        using var audio = new LoopbackAudio(next.PlaybackEndpointId);
-        var proposed = active with { Endpoint = audio.EndpointId, SampleRate = audio.SampleRate,
-            Channels = audio.Channels, FfmpegFormat = audio.FfmpegFormat };
-        if (proposed.Scope(ReplayReferenceModel.ExporterIdentity, next.ReplayMinutes) != Qualification(next.ReplayMinutes).Model?.Scope)
-            throw new IOException("This playback device lacks matching recording storage measurements. Current settings are unchanged.");
+        var proposed = CaptureSession.ReferenceRecipe(key, Native.PrimaryOutputIndex());
+        using var audio = key.Audio ? new LoopbackAudio(key.Endpoint) : null;
+        if (audio != null && !audio.MatchesStream(proposed.SampleRate, proposed.Channels, 8, proposed.FfmpegFormat)
+            || proposed.Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes) != Qualification(key).Model?.Scope)
+            throw new IOException("This audio setting lacks matching recording storage measurements. Current settings are unchanged.");
     }
-    internal void RequireResume(string cache, string output, int replayMinutes = 5)
+    internal void RequireResume(string cache, string output, int replayMinutes = 5) =>
+        RequireResume(cache, output, ReplayPlaybackKey.Legacy(replayMinutes));
+    internal void RequireResume(string cache, string output, ReplayPlaybackKey key)
     {
-        var model = Qualification(replayMinutes).Model;
-        if (model?.CaptureHeadroom == null || model.ReplayMinutes != replayMinutes)
+        var model = Qualification(key).Model;
+        if (model?.CaptureHeadroom == null)
             throw new IOException("Resume requires qualified capture headroom; this recording profile is unmeasured.");
         if (!producerAbsenceConfirmed && !CapturePending && latch.ProducerAbsenceConfirmed())
         {
@@ -111,13 +123,20 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         if (!result.SafeToResume) throw new IOException(result.Reason);
     }
     internal void BeginCapture(string actualScope, string cache, string output, Action stop, bool explicitResume = false, ReplayProducerProof producerProof = null,
-        int replayMinutes = 5)
+        int replayMinutes = 5, ReplayPlaybackKey? playback = null, string expectedRevision = null)
     {
         lock (gate)
         {
             if (guard != null || completing || observation != null) throw new IOException("Wait for the previous capture, capacity observer and accepted replay save to stop.");
             scope = actualScope; directory = cache; destination = output; requestStop = stop;
-            var qualification = Qualification(replayMinutes);
+            var key = playback ?? ReplayPlaybackKey.Legacy(replayMinutes);
+            var qualification = Qualification(key);
+            if (expectedRevision != null && qualification.Model?.Revision != expectedRevision)
+            {
+                const string reason = "Storage measurements changed before capture launch.";
+                Stop(reason);
+                throw new IOException(reason);
+            }
             if (qualification.Model != null && qualification.Model.ReplayMinutes != replayMinutes)
                 throw new IOException("Capture calibration belongs to another replay duration.");
             var headroom = Headroom(qualification.Model, scope, directory, destination);
@@ -160,7 +179,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 string excluded = claimHeld ? holdId : null;
                 observation = new(() =>
                 {
-                    var current = Qualification(replayMinutes);
+                    var current = Qualification(key);
                     if (captureModel != null && (current.Model?.Revision != captureModel.Revision
                         || Headroom(current.Model, captureScope, cachePath, outputPath) != captureModel.CaptureHeadroom))
                         throw new IOException("Qualified capture headroom changed or was withdrawn during capture.");

@@ -13,6 +13,7 @@ internal sealed record ReplayReferenceModel(string Revision, string Scope, strin
     // into an original measurement model or its historical hash.
     [JsonIgnore] internal ReplayCoverageBinding Coverage { get; init; }
     [JsonIgnore] internal PrivateFiveMinuteBinding PrivateReceipt { get; init; }
+    [JsonIgnore] internal ReplayPlaybackBinding Playback { get; init; }
     internal const long Guard = 16 * 1024 * 1024;
     internal const long MaximumInputBytes = 1_000_000_000;
     // Legacy measurements retain their three cells. Only a validated coverage
@@ -30,8 +31,9 @@ internal sealed record ReplayReferenceModel(string Revision, string Scope, strin
     internal static int ConcatLimit(int minutes) => CoveredMinutes(minutes) ? minutes > 5 ? 1024 * 1024 : 65536
         : throw new IOException("Replay duration has no reference qualification cell.");
     internal long InputByteLimit => InputLimit(ReplayMinutes);
-    internal static bool ReferenceSettings(Settings settings) => settings.CaptureMode == "monitor" && settings.DisplayIndex == -1
-        && settings.SystemAudio && settings.VideoCodec == "h264_nvenc" && settings.FramesPerSecond == 60
+    internal static bool ReferenceSettings(Settings settings) => settings.SystemAudio && ReferenceVideoSettings(settings);
+    internal static bool ReferenceVideoSettings(Settings settings) => settings.CaptureMode == "monitor" && settings.DisplayIndex == -1
+        && settings.VideoCodec == "h264_nvenc" && settings.FramesPerSecond == 60
         && settings.BitrateMbps == 20 && CoveredMinutes(settings.ReplayMinutes);
     // Each input file may waste one allocation unit. Concat text is
     // separately bounded before writing, including paths, durations and newlines.
