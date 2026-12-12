@@ -48,6 +48,7 @@ namespace F10Recorder
     {
         internal double Seconds => End - Start;
         internal bool LimitedHistory => Seconds < RequestedSeconds - 0.000001;
+        internal bool EarlierFootageExpired { get; private init; }
         internal static ReplayInterval AtRequest(List<Segment> available, double end, double seconds)
         {
             if (!double.IsFinite(end) || !double.IsFinite(seconds) || seconds <= 0 || available.Count == 0)
@@ -56,8 +57,25 @@ namespace F10Recorder
             if (interval.Seconds < 1 - 0.000000001) throw new IOException("At least one second of replay footage is required.");
             return interval;
         }
-        internal ReplayInterval Since(double? publishedEnd) => publishedEnd is double checkpoint
-            ? this with { Start = Math.Min(End, Math.Max(Start, checkpoint)), RequestedSeconds = Math.Max(0, End - checkpoint) } : this;
+        // Only new footage asks for all unsaved time, bounded by the history
+        // available at the press. Promotion may move the checkpoint forward.
+        internal ReplayInterval Since(double? publishedEnd)
+        {
+            if (publishedEnd is not double checkpoint)
+            {
+                // During warm-up keep the configured duration for feedback.
+                // An excluded first segment alone is not evidence of expiry.
+                return End > RequestedSeconds + 0.000001
+                    ? this with { RequestedSeconds = End, EarlierFootageExpired = true }
+                    : this;
+            }
+            return this with
+            {
+                Start = Math.Min(End, Math.Max(Start, checkpoint)),
+                RequestedSeconds = Math.Max(0, End - checkpoint),
+                EarlierFootageExpired = Start > checkpoint + 0.000001
+            };
+        }
         internal void RequireCoverage(IReadOnlyList<Segment> segments)
         {
             double covered = Start;

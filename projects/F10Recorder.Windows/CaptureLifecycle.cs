@@ -24,6 +24,9 @@ internal sealed class CaptureLifecycle
     internal bool Paused { get { lock (gate) return paused; } }
     internal bool Closing { get { lock (gate) return closing; } }
     internal bool RestartPending { get { lock (gate) return restart; } }
+    // Source loss leaves completed footage available. A reset instead blocks
+    // the attached replay until the supervisor has detached the old session.
+    internal bool AllowsReplaySave { get { lock (gate) return !paused && !closing && !restart; } }
     internal long ResetRequest { get { lock (gate) return restart ? generation : 0; } }
     internal void CompleteReset(long request)
     {

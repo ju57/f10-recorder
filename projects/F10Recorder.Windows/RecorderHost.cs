@@ -137,8 +137,8 @@ internal sealed class RecorderHost : IWindowsRecorder
         };
         engine.SaveCompleted += result =>
         {
-            var savedMetrics = new RecorderMetrics { LastSaveAvailableSeconds = result.Interval?.Seconds ?? 0,
-                ReplaySaveState = result.State ?? (result.Succeeded ? "Saved" : "Failed"), LastSaveRequestedSeconds = result.Interval?.RequestedSeconds ?? 0, LastSaveLimitedHistory = result.Interval?.LimitedHistory ?? false };
+            var savedMetrics = new RecorderMetrics { ReplaySaveState = result.State ?? (result.Succeeded ? "Saved" : "Failed") };
+            result.WriteInterval(savedMetrics);
             string message = result.Succeeded ? result.File : result.Error;
             string detail = result.State == "Skipped" && result.Request != null
                 ? $"{message} · requested at {result.Request.RequestedUtc.ToLocalTime():HH:mm:ss.fff}" : message;

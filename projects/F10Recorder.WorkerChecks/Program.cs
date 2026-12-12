@@ -31,6 +31,13 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--closed-new-footage-plan"])
+        {
+            Console.WriteLine("Private worker pipe, two closed generated sources with 10s history, policy edits, Pause and Resume, one controlled exporter failure, 9 MP4s and audio decodes. No live acquisition, startup, installation, global shortcuts or vendor changes. Use --closed-new-footage-checks <fresh-root> <fixture>.");
+            return 0;
+        }
+        if (args is ["--closed-new-footage-checks", var policyRoot, var policyFixture])
+            return ClosedQueueChecks.Run(Path.GetFullPath(policyRoot), Path.GetFullPath(policyFixture), newFootage: true);
         if (args is ["--closed-queue-plan"])
         {
             Console.WriteLine("Fresh private root, pinned generated TS fixture, two closed sessions, 5 bounded exports and audio decodes, one attach-only client, local pipes and NTFS. No device acquisition, hotkey registration, installed preference or vendor changes. Use --closed-queue-checks <fresh-root> <fixture>.");

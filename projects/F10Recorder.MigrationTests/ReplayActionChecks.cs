@@ -45,6 +45,9 @@ internal static class ReplayActionChecks
                 var panel = new SettingsPanel(client); client.Changed += panel.UpdateState; panel.UpdateState();
                 var save = panel.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "QuickSaveReplay");
                 Require(save.IsEnabled, "Ready desktop action was unavailable.");
+                static CheckBox Policy(SettingsPanel settings) =>
+                    settings.GetLogicalDescendants().OfType<CheckBox>().Single(b => b.Name == "OnlyNewFootage");
+                Require(Policy(panel).IsChecked == false, "Full replay was not the default.");
 
                 var accepted = Status(true); accepted.Metrics.ReplaySaveState = "Accepted";
                 accepted.Events = [Event("notification", "Saving the available completed footage.", "Saving replay…")];
@@ -94,6 +97,7 @@ internal static class ReplayActionChecks
                 client.Update(queue);
                 Require(save.IsEnabled, "Queue-capable worker could not accept the third save from Settings.");
                 var full = Status(true);
+                full.Config.OnlyNewFootage = true;
                 full.CanSave = false;
                 full.ReplayRequests = [active, queued, queued with { RequestId = Guid.NewGuid(), RequestedUtc = queued.RequestedUtc.Value.AddMilliseconds(120) }];
                 response = new WorkerReply { Status = full, ReplayAccepted = true, ReplayQueued = true };
@@ -105,6 +109,13 @@ internal static class ReplayActionChecks
                 using var reconnected = new WorkerRecorder(full, _ => throw new IOException("Unexpected replay on attach."), root);
                 var restored = new SettingsPanel(reconnected);
                 restored.UpdateState();
+                var policy = Policy(restored);
+                Require(policy.IsChecked == true, "Reattachment lost the applied replay mode.");
+                policy.IsChecked = false;
+                restored.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "ResetStorageEdits")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(policy.IsChecked == true, "Reset edits lost the applied replay mode.");
+                checks.Add("only-new-footage-default-reconnect-and-reset");
                 var labels = restored.GetLogicalDescendants().OfType<TextBlock>().Select(label => label.Text).ToArray();
                 Require(labels.Contains("2 of 2 waiting") && labels.Contains(original), "Reattachment changed the displayed queue.");
                 var rows = (Control)restored.GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Text == "2 of 2 waiting").Parent;
