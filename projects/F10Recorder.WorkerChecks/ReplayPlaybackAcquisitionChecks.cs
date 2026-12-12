@@ -153,6 +153,9 @@ internal static partial class ReplayCalibrationRun
             {
                 var selection = new ReplayOutputSelection(Output(legacy).Sample.RequestSelectionHash, plan.Exporter, cell, 60, true, inputs);
                 var demand = sequence.Demand(legacy, selection, scope, buffer);
+                if (i == 0)
+                    Check(legacy ? "exact-open-recheck" : "packet-open-recheck",
+                        sequence.Recheck(selection with { Closed = false }, scope, buffer).CoversOpenTail);
                 Check(label + (legacy ? "-exact" : "-packet"), key == VideoCell && demand.Kind == (i < 3
                     ? ReplayOutputEvidenceKind.SourceBound : ReplayOutputEvidenceKind.CalibratedEstimate));
             }

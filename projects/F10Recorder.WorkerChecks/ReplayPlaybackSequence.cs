@@ -19,8 +19,8 @@ internal static partial class ReplayCalibrationRun
         return output;
     }
 
-    // One forward-only sequence. There is deliberately no command that turns
-    // this plan into a desktop launch. The rehearsal feeds controlled outputs.
+    // The full sequence accepts controlled outputs only. A separately bound
+    // diagnostic uses the same accounting with a single admitted label.
     sealed class PlaybackSequence(PlaybackPlan plan, ReplayHostFacts host)
     {
         readonly PlaybackBatch batch = new(plan.Key, plan.DisplayOutput, plan.Context, host);
@@ -70,18 +70,25 @@ internal static partial class ReplayCalibrationRun
         internal ReplayOutputDemand Demand(bool fallback, ReplayOutputSelection selection, string scope, string source)
         {
             selections.Remove(fallback);
+            var demand = Recheck(selection, scope, source);
+            if (selection.Closed && demand.Kind != ReplayOutputEvidenceKind.Unmeasured)
+                selections[fallback] = selection;
+            return demand;
+        }
+
+        // Capacity supervision can finish an older open-tail check after the
+        // request has closed. Only the synchronous estimate records a selection.
+        internal ReplayOutputDemand Recheck(ReplayOutputSelection selection, string scope, string source)
+        {
             Require(pending && packet.Count < plan.Labels.Length && scope == plan.Context.Scope(plan.Exporter, 1),
                 "Unscheduled or mismatched playback selection.");
             string cell = Path.Combine(plan.Root, plan.Labels[packet.Count]) + Path.DirectorySeparatorChar;
             Require(Path.GetFullPath(source).StartsWith(cell, StringComparison.OrdinalIgnoreCase)
                 && (Path.GetFullPath(selection.Destination) + Path.DirectorySeparatorChar).StartsWith(cell, StringComparison.OrdinalIgnoreCase),
                 "Playback selection escaped its private cell.");
-            var demand = HeldOut == null
+            return HeldOut == null
                 ? UnmodelledSelectionDemand(selection, 1, plan.Limits.PairedOutputBytes, scope, source)
                 : new ReplayCalibrationAvailability(HeldOut, null).Estimate(selection, scope, source, host.Identity);
-            if (selection.Closed && demand.Kind != ReplayOutputEvidenceKind.Unmeasured)
-                selections[fallback] = selection;
-            return demand;
         }
 
         internal void InspectPair(Func<bool, Action, PlaybackOutput> inspect, int launched)

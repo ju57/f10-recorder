@@ -89,6 +89,29 @@ internal static class CalibrationPattern
             FormBorderStyle = Forms.FormBorderStyle.None; StartPosition = Forms.FormStartPosition.Manual;
             Bounds = Forms.Screen.PrimaryScreen.Bounds; TopMost = true; DoubleBuffered = true;
             Text = "F10 bounded storage calibration " + label;
+            if (videoOnly)
+            {
+                bool clicked = false;
+                MouseClick += (_, e) => clicked = e.Button == Forms.MouseButtons.Left && ContainsFocus;
+                Deactivate += (_, _) => clicked = false;
+                timer.Tick += (_, _) => {
+                    if (!clicked || !ContainsFocus) return;
+                    string ready = Path.Combine(root, "foreground-handoff-ready.json");
+                    string response = Path.Combine(root, CalibrationForegroundRelease.FileName);
+                    if (!File.Exists(ready) || File.Exists(response)) return;
+                    using var document = JsonDocument.Parse(File.ReadAllBytes(ready));
+                    var release = document.RootElement.GetProperty("release").Deserialize<CalibrationForegroundRelease>();
+                    if (release?.Label != label || release.Pid != Environment.ProcessId || release.Hwnd != Handle.ToInt64()) return;
+                    using (var file = new FileStream(response + ".tmp", FileMode.CreateNew, FileAccess.Write))
+                        JsonSerializer.Serialize(file, release);
+                    File.Move(response + ".tmp", response);
+                    clicked = false;
+                };
+                KeyDown += (_, e) => {
+                    if (e.KeyCode == Forms.Keys.Escape)
+                        File.WriteAllText(Path.Combine(Path.GetDirectoryName(root), "stop.request"), "Escape");
+                };
+            }
             seed = label.StartsWith('T') ? 13579 : 24680;
             // The opaque v6 H03 texture painted faster in this format while
             // producing identical pixels through the existing scaled draws.

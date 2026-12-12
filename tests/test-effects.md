@@ -367,6 +367,10 @@ Each retains its specific effects and evidence applicability.
 
 ## Replay storage delivery checks
 
+For #22, preview [the single video-only T01 diagnostic](replay-output-demand.md#single-video-only-t01-diagnostic).
+Only its explicitly authorized run opens a full-screen pattern and records
+the primary monitor. The plan and check modes leave capture disabled.
+
 Use [output demand](replay-output-demand.md#launch-effects) for contention,
 preflight, observations and publication; [replay precision](replay-precision.md#launch-effects)
 for staging; and [ownership](replay-ownership.md#launch-effects) for producer recovery,

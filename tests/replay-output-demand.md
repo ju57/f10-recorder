@@ -138,6 +138,45 @@ unexpected addition. On failure original files and partial/full archives remain.
 tamper, changed-original and owned-path controls. Archives preserve evidence;
 they do not alter the exported video or establish calibration acceptance.
 
+## Single video-only T01 diagnostic
+
+Use WorkerChecks `--playback-t01-plan` first. The diagnostic exercises the
+recorder's capture and paired export path once. It cannot fit a model,
+activate a catalog entry, qualify a release or launch T02.
+
+1. Prepare and validate the [capture-disabled schedule](#capture-disabled-playback-acquisition-plan).
+   Use `--playback-t01-prepare <plan.json> <SHA256>` to write the separate
+   `t01.json` beside it. Both hashes are uppercase SHA-256. Changes to
+   the helper, engine, host, volume or schedule invalidate the binding.
+2. Use `--playback-t01-check <t01.json> <SHA256> <fresh-folder>` under
+   private artifacts. This checks creator identity, controller bounds,
+   argument normalization, the native sampler and stop controls. Allow
+   50 MB. Neither preparation nor checking launches a child or captures media.
+3. Only after separate authorization for this exact desktop recording, use
+   `--playback-t01-run <t01.json> <SHA256> --record-primary-video-once`.
+   The silent, topmost 1920×1080 pattern keeps the display awake. Click it
+   once, then leave it in front until it closes. The primary desktop can
+   include notifications and the cursor. No system audio is opened.
+   Escape requests shutdown while the pattern is visible. An operator can
+   also create `stop.request` inside the new sibling `diagnostic-t01/`.
+   Keep failed evidence and never retry automatically.
+
+The handoff and acquisition each allow 180 s. The fixture expires at 375 s.
+Capture continues through the primary save. The controller checks producer
+exit and closes the fixture before exporting the exact fallback from the
+same protected selection. Training disables early boundary preparation.
+Both outputs retain their original publication leases through inventory and
+decode. Each export allows 130 s and each inspection allows 80 s. The
+controller allows 900 s overall, including 200 s offline and 12 processes
+including itself. Shutdown and evidence preservation take priority on failure.
+
+Use the fresh diagnostic root for buffer, scratch and evidence. Stop at
+5 GB and allow 6 GB including closure. Preserve 64.5 GB on the output drive
+and 150 GB on the system drive, using the higher reserve when shared.
+Admission also revalidates the full schedule's initial free-space checks.
+Retain logs, hashes, summaries, exports and surviving source material for
+review. The six-pair `acquisition/` directory remains unused.
+
 ## Capture-disabled playback acquisition plan
 
 The first #22 plan covers **one minute, primary 1920×1080 at 60 fps, H.264

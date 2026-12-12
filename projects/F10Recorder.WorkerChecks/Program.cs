@@ -34,6 +34,16 @@ internal static class WorkerChecks
         if (args is ["--playback-acquisition-rehearse", var planFile22, var digest22, var source22, var hash22, var output22])
             return ReplayCalibrationRun.RehearsePlaybackMinute(Path.GetFullPath(planFile22), digest22,
                 Path.GetFullPath(source22), hash22, Path.GetFullPath(output22));
+        if (args is ["--playback-t01-plan"])
+            return ReplayCalibrationRun.T01Preview();
+        if (args is ["--playback-t01-prepare", var schedule, var scheduleHash])
+            return ReplayCalibrationRun.T01Prepare(Path.GetFullPath(schedule), scheduleHash);
+        if (args is ["--playback-t01-check", var checkT01, var checkDigest, var scratchT01])
+            return ReplayCalibrationRun.T01Check(Path.GetFullPath(checkT01), checkDigest, Path.GetFullPath(scratchT01));
+        if (args is ["--playback-t01-run", var liveT01, var liveDigest, "--record-primary-video-once"])
+            return ReplayCalibrationRun.T01Run(Path.GetFullPath(liveT01), liveDigest);
+        if (args is ["--playback-t01-fixture", var patternRoot, var challengeT01])
+            return ReplayCalibrationRun.T01Fixture(Path.GetFullPath(patternRoot), challengeT01);
         if (args is ["--playback-acquisition-plan"])
             return ReplayCalibrationRun.PlaybackAcquisitionPreview();
         if (args is ["--playback-acquisition-prepare", var planDirectory, var approvedRoot])

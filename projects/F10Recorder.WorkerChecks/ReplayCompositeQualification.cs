@@ -318,7 +318,8 @@ internal static partial class ReplayCalibrationRun
     }
     sealed class ProtectedPairSource(CaptureSession source, Action<ReplayExportRequest> protect,
         CalibrationValidationWork.GuardContext validationContext = null, Action<ReplayExportRequest, Action> inspectPublication = null,
-        Func<ReplayOutputSelection, ReplayOutputDemand> qualificationDemand = null) : IReplaySessionSource
+        Func<ReplayOutputSelection, ReplayOutputDemand> qualificationDemand = null,
+        Func<ReplayOutputSelection, ReplayOutputDemand> recheck = null) : IReplaySessionSource
     {
         readonly IReplaySessionSource inner = source;
         public ReplaySessionInfo ReplayInfo => inner.ReplayInfo;
@@ -337,7 +338,7 @@ internal static partial class ReplayCalibrationRun
         public ReplayProducerProof ProducerProof => inner.ProducerProof;
         public List<Segment> ReadSegments() => inner.ReadSegments();
         public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection) => qualificationDemand?.Invoke(selection) ?? inner.EstimateOutput(selection);
-        public ReplayOutputDemand RecheckOutputDemand(ReplayOutputSelection selection) => qualificationDemand?.Invoke(selection) ?? inner.RecheckOutputDemand(selection);
+        public ReplayOutputDemand RecheckOutputDemand(ReplayOutputSelection selection) => (recheck ?? qualificationDemand)?.Invoke(selection) ?? inner.RecheckOutputDemand(selection);
         public double SaveCutoffAt(long timestamp) => inner.SaveCutoffAt(timestamp);
         public void FreezeAt(long timestamp) => inner.FreezeAt(timestamp);
         public void StopCapture() => inner.StopCapture();
