@@ -33,12 +33,16 @@ internal static partial class ReplayCalibrationCatalogChecks
                 NormalValidation = sample.NormalValidation with { AudioPackets = 0 }
             };
         }
-        var measured = ReplayCalibrationCatalog.CreateReceipt(model, fixture.Sources.Select(Adapt).ToArray(),
-            100, Hash("observer"), Hash("admission"), ControlledHost, fixture.LegacyOutputs.Select(Adapt).ToArray(),
-            ControlledHostFacts, videoOnly: !key.Audio);
-        var inventories = measured.Sources.Concat(measured.LegacyOutputs)
-            .Select(s => ReplayCalibrationCatalog.PlaybackInventory(s, StreamReport(key.Audio))).ToArray();
-        return ReplayCalibrationCatalog.CreatePlaybackReceipt(key, 0, context, measured, inventories);
+        ReplayCalibrationRun.PlaybackOutput Output(ReplayCalibrationSourceReceipt sample) =>
+            ReplayCalibrationRun.PlaybackOutput.Bind(sample, StreamReport(key.Audio));
+        var batch = new ReplayCalibrationRun.PlaybackBatch(key, 0, context, ControlledHostFacts);
+        for (int i = 0; i < fixture.Sources.Length; i++)
+        {
+            batch.AddPair(Output(Adapt(fixture.Sources[i], i)), Output(Adapt(fixture.LegacyOutputs[i], i)));
+            Require(i < 2 ? batch.Frozen == null : batch.Frozen?.Revision == model.Revision,
+                "The playback model must freeze at T03 and stay unchanged across held-outs.");
+        }
+        return batch.Complete(100, Hash("observer"), Hash("admission"));
     }
 
     internal static int PlaybackChecks(string root, string audioReport = null, string videoReport = null)
@@ -106,6 +110,53 @@ internal static partial class ReplayCalibrationCatalogChecks
         Reject("silent-audio", on, named with { Measurement = named.Measurement with { Sources = silent } });
         Put(on, named);
         var video = PlaybackFixture(directory, off);
+        var paired = new ReplayCalibrationRun.PlaybackEvidence(off, 0, video.Context, ControlledHostFacts, video.Measurement.Model,
+            video.Measurement.Sources.Select((s, i) => new ReplayCalibrationRun.PlaybackOutput(s, video.Inventories[i])).ToArray(),
+            video.Measurement.LegacyOutputs.Select((s, i) => new ReplayCalibrationRun.PlaybackOutput(s, video.Inventories[i + 6])).ToArray(),
+            100, Hash("observer"), Hash("admission"));
+        ReplayPlaybackReceipt Assemble(ReplayCalibrationRun.PlaybackEvidence data, string digest = null)
+        {
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data);
+            return ReplayCalibrationRun.AssemblePlayback(bytes,
+                digest ?? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), ControlledHost);
+        }
+        void MustFail(string name, Action work)
+        {
+            try { work(); } catch (IOException) { cases.Add(name); return; }
+            throw new IOException("Unexpected collector acceptance: " + name);
+        }
+        Check("assembled-receipt-roundtrip", Assemble(paired).ReceiptHash == video.ReceiptHash);
+        string handoff = Path.Combine(root, "controlled-batch.json"), assembled = Path.Combine(root, "controlled-output");
+        var handoffBytes = JsonSerializer.SerializeToUtf8Bytes(paired);
+        File.WriteAllBytes(handoff, handoffBytes);
+        string handoffHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(handoffBytes));
+        ReplayCalibrationRun.WritePlaybackEvidence(handoff, handoffHash, assembled, ControlledHost);
+        Check("assembled-private-readback", ReplayCalibrationCatalog.LoadPlaybackFrom(assembled, off, ControlledHost).Model?.Scope
+            == paired.Frozen.Scope);
+        MustFail("no-assembly-overwrite", () => ReplayCalibrationRun.WritePlaybackEvidence(handoff, handoffHash, assembled, ControlledHost));
+        MustFail("changed-review-digest", () => Assemble(paired, Hash("other")));
+        MustFail("incomplete-collection", () => Assemble(paired with { Exact = paired.Exact[..^1] }));
+        MustFail("altered-freeze", () => Assemble(paired with { Frozen = paired.Frozen with { FinalResidual = 0 } }));
+        var partial = new ReplayCalibrationRun.PlaybackBatch(off, 0, video.Context, ControlledHostFacts);
+        partial.AddPair(paired.Packet[0], paired.Exact[0]);
+        partial.AddPair(paired.Packet[1], paired.Exact[1]);
+        var bad = paired.Exact[2].Sample with { SourceLineageVerified = false };
+        MustFail("no-invalid-training-freeze", () => partial.AddPair(paired.Packet[2],
+            ReplayCalibrationRun.PlaybackOutput.Bind(bad, StreamReport(false))));
+        Check("no-model-after-failed-training", partial.Frozen == null);
+        MustFail("no-retry-of-rejected-pair", () => partial.AddPair(paired.Packet[2], paired.Exact[2]));
+        var held = new ReplayCalibrationRun.PlaybackBatch(off, 0, video.Context, ControlledHostFacts);
+        for (int i = 0; i < 3; i++) held.AddPair(paired.Packet[i], paired.Exact[i]);
+        ReplayCalibrationRun.PlaybackOutput Overrun(ReplayCalibrationRun.PlaybackOutput o) =>
+            ReplayCalibrationRun.PlaybackOutput.Bind(o.Sample with { CapturePollGrowthBytes = 100_000_000 }, StreamReport(false));
+        MustFail("held-out-growth-overrun", () => held.AddPair(Overrun(paired.Packet[3]), Overrun(paired.Exact[3])));
+        Check("no-refit-after-overrun", held.Frozen.Revision == paired.Frozen.Revision);
+        var training = new ReplayCalibrationRun.PlaybackBatch(off, 0, video.Context, ControlledHostFacts);
+        const long peak = 64L * 1024 * 1024;
+        var expensive = paired.Packet[0].Sample with { PeakAllocation = peak, CombinedPeakAllocation = peak + 12288 };
+        training.AddPair(ReplayCalibrationRun.PlaybackOutput.Bind(expensive, StreamReport(false)), paired.Exact[0]);
+        for (int i = 1; i < 3; i++) training.AddPair(paired.Packet[i], paired.Exact[i]);
+        Check("measured-training-peak-before-freeze", training.Frozen.SampledFinalizationExtra == peak - 4096);
         Reject("audio-substitution", off, named);
         Reject("display-change", off, video with { DisplayOutput = 1 });
         Reject("changed-command", off, video with { Context = video.Context with { Arguments = ["-an"] } });

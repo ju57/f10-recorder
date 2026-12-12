@@ -43,10 +43,13 @@ Video-only has no fallback. The actual launch must match the measured scope.
 Changing or withdrawing a selected receipt invalidates the session's storage
 estimate and stops recording under the durable storage hold.
 
-These are admission rules. The existing acquisition collector targets stereo
-audio and does not issue playback envelopes. No measurements are shipped or
-activated by the [offline checks](../tests/replay-output-demand.md#playback-storage-checks).
-The intermediate-duration audio coverage rules below remain separate.
+The [offline collector](../tests/replay-output-demand.md#playback-evidence-collection)
+can inspect either layout and assemble a reviewed batch in a private artifact
+directory. The existing live acquisition plans still target stereo audio.
+They have no allowance for the additional inventory children and do not
+select this collector. Neither the assembler nor the
+[offline checks](../tests/replay-output-demand.md#playback-storage-checks)
+activate a model. Intermediate-duration audio coverage remains separate.
 
 ## Private five-minute receipt
 

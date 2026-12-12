@@ -2050,7 +2050,10 @@ internal static partial class ReplayCalibrationRun
     }
 
 
-    sealed record Inspection(ReplayExportProcessReceipt Process, int[] Ids, string[] Hashes, double AudioRmsDb, ReplayFileExtent CheckedOutput = null);
+    sealed record Inspection(ReplayExportProcessReceipt Process, int[] Ids, string[] Hashes, double AudioRmsDb, ReplayFileExtent CheckedOutput = null)
+    {
+        [System.Text.Json.Serialization.JsonIgnore] internal PlaybackObservation Playback { get; init; }
+    }
 
     static ReplayCalibrationSourceReceipt QualificationSource(Sample sample, Inspection inspection, string root, Sampler sampler)
     {
@@ -2115,7 +2118,12 @@ internal static partial class ReplayCalibrationRun
                     new(timing.PreparedOwnedInputs,timing.PreparedIndexHits,timing.PreparedIndexMisses,
                         timing.IndexAcquisitionComplete,timing.IndexReadersStarted,timing.IndexReadersJoined)));
         }
-        return new(sample.Label, original?.AcquisitionIdentity ?? ReplayReferenceModel.Hash(new { sample.Scope, capture = HashFile(capturePath), source = HashFile(sourcePath) }),
+        bool audio = inspection.Playback?.Audio ?? true;
+        if (inspection.Playback != null)
+            Require(original == null && sample.NormalValidation is { PublicationIdentityBound: true }
+                && sample.NormalValidation.CheckedOutput == inspection.CheckedOutput,
+                "Playback inspection needs the originally validated output.");
+        var result = new ReplayCalibrationSourceReceipt(sample.Label, original?.AcquisitionIdentity ?? ReplayReferenceModel.Hash(new { sample.Scope, capture = HashFile(capturePath), source = HashFile(sourcePath) }),
             HashFile(samplePath), sample.Scope, ReplayStorage.ObserveCapacity(root).Volume,
             ReplayStorage.ObserveCapacity(root).AllocationUnit, sample.InputBytes, sample.FinalBytes, sample.FinalAllocation,
             sample.PeakAllocation, sample.ExportSeconds, segments, true,
@@ -2128,12 +2136,15 @@ internal static partial class ReplayCalibrationRun
                 decode.ProcessId, decode.ProcessStartedUtc?.ToUniversalTime().Ticks),
             sample.AcquisitionSelectionHash ?? sample.SelectionIdentity, original?.CaptureArgumentsHash ?? HashFile(Path.Combine(acquisitionRoot, "capture-arguments.json")),
             ReplayReferenceModel.Hash(sample.Arguments ?? []), HashFile(Path.Combine(root, Path.GetFileName(sample.File) + ".source-pictures.json")),
-            true, true, true, true, true, activeGap, inspection.Ids, inspection.Hashes, inspection.AudioRmsDb,
-            1920, 1080, 48000, 2, growth.PollGrowth, growth.StopGrowth, growth.Volume,
+            true, true, audio, audio, true, activeGap, inspection.Ids, inspection.Hashes, inspection.AudioRmsDb,
+            1920, 1080, audio ? 48000 : 0, audio ? 2 : 0, growth.PollGrowth, growth.StopGrowth, growth.Volume,
             runtimeReceipt, packet ? null : ReplayReferenceModel.Hash(sample.RuntimeArguments), sample.Interval.Start, sample.Interval.End,
             sample.CombinedPeakAllocation, sample.WorkPeakAllocation, sample.AssemblyPeakAllocation, sample.BoundaryPeakAllocations, children,
             sample.NormalValidation, inspection.CheckedOutput, managedReceipt, sample.SelectionIdentity, sample.NativeExport,
             ReplayCapacityPolicy.CoverageMilliseconds, capacityGap);
+        if (inspection.Playback != null)
+            Write(Path.Combine(root, "playback-output.json"), PlaybackOutput.Bind(result, inspection.Playback.Probe));
+        return result;
     }
 
     internal static int[] InspectionFrames(double seconds)
@@ -2147,13 +2158,21 @@ internal static partial class ReplayCalibrationRun
     }
 
     static Inspection Inspect(string engine, string root, string file, double seconds, string label, int timeoutSeconds,
-        ReplayPublicationLease retainedOutput = null, CalibrationPlan creatorPlan = null)
+        ReplayPublicationLease retainedOutput = null, CalibrationPlan creatorPlan = null, PlaybackInspection playback = null)
     {
         var input = new ReplayDecodeLease(file, retainedOutput); bool absent = true;
         try
         {
-        string[] args = InspectionArguments(root, file, seconds);
+        PlaybackObservation observation = null;
+        if (playback != null)
+        {
+            Require(retainedOutput != null && playback.Expected == input.CheckedIdentity,
+                "Playback collection requires continuous ownership of the checked file.");
+            observation = ProbePlayback(engine, root, file, label, playback, input, stopped => absent = stopped);
+        }
+        string[] args = InspectionArguments(root, file, seconds, observation?.Audio ?? true);
         Write(Path.Combine(root, Path.GetFileName(file) + ".decode-arguments.json"), args);
+        playback?.BeforeChild();
         AdmitNativeChild("offline-inspection:" + label);
         var receipt = ReplayExportProcess.Run(engine, args, root, null, producerStopped: stopped => absent = stopped,
             timeoutMilliseconds: checked(timeoutSeconds * 1000), inputLease: input);
@@ -2173,8 +2192,14 @@ internal static partial class ReplayCalibrationRun
         }
         int sourceIdRange=creatorPlan?.FreshCandidateAdmission is SameCaptureContextAdmission or SameCaptureRetainedAdmission or FiveMinuteStorageAdmission
             ? CalibrationPattern.ReferenceSourceIdRange : CalibrationPattern.SourceIdRange;
-        return ReadInspectionEvidence(receipt, root, file, seconds, label, input.CheckedIdentity, true, input.VerifyUnchanged, frameContract,sourceIdRange,
-            (SameCaptureQualification(creatorPlan) || creatorPlan?.FreshCandidateAdmission == SameCaptureRetainedAdmission) ? HashFile(file) : null);
+        var inspection = ReadInspectionEvidence(receipt, root, file, seconds, label, input.CheckedIdentity, true, input.VerifyUnchanged, frameContract,sourceIdRange,
+            (SameCaptureQualification(creatorPlan) || creatorPlan?.FreshCandidateAdmission == SameCaptureRetainedAdmission) ? HashFile(file) : null, observation);
+        if (playback != null)
+        {
+            input.VerifyUnchanged();
+            CompletePlaybackObservation(root, file, inspection);
+        }
+        return inspection;
         }
         finally { if (absent) input.Dispose(); }
     }
@@ -2183,16 +2208,20 @@ internal static partial class ReplayCalibrationRun
     // launching a new decoder when continuing an interrupted training phase.
     static Inspection ReadInspectionEvidence(ReplayExportProcessReceipt receipt, string root, string file, double seconds,
         string label, ReplayFileExtent checkedOutput, bool persistPictures, Action verify = null, object frameContract = null,
-        int sourceIdRange=CalibrationPattern.SourceIdRange, string inspectedFileSha256=null)
+        int sourceIdRange=CalibrationPattern.SourceIdRange, string inspectedFileSha256=null, PlaybackObservation playback = null)
     {
         int[] frames = InspectionFrames(seconds);
         string evidence = Path.Combine(root, Path.GetFileName(file));
         string barcode = evidence + ".barcodes.raw", pictures = evidence + ".pictures.raw";
-        Require(receipt.Success && receipt.StandardError.Contains("1920x1080") && receipt.StandardError.Contains("48000 Hz") && receipt.StandardError.Contains("stereo"), "All-track full decode or reference stream format failed.");
+        bool audioRequired = playback?.Audio ?? true;
+        Require(receipt.Success && receipt.StandardError.Contains("1920x1080")
+            && (!audioRequired || receipt.StandardError.Contains("48000 Hz") && receipt.StandardError.Contains("stereo")),
+            "All-track full decode or reference stream format failed.");
         var decoded = ReplayExactExport.ReadValidation(receipt, new(0, seconds, Math.Max(1, (int)Math.Round(seconds))), 60);
         Require(decoded.Frames == (long)Math.Round(seconds * 60), "Independent qualification requires the exact requested physical frame count.");
         verify?.Invoke();
-        Require(receipt.StandardError.Contains("RMS level dB:") && !receipt.StandardError.Contains("RMS level dB: -inf"), "Actual loopback audio is absent/silent; not an eligible reference source.");
+        if (audioRequired)
+            Require(receipt.StandardError.Contains("RMS level dB:") && !receipt.StandardError.Contains("RMS level dB: -inf"), "Actual loopback audio is absent/silent; not an eligible reference source.");
         byte[] codes = File.ReadAllBytes(barcode), pixels = File.ReadAllBytes(pictures);
         Require(codes.Length == 144 && pixels.Length == 3 * 64 * 36 * 3, "Sampled source pictures missing.");
         int baseId = (label.StartsWith('T') ? 13579 : 24680) * 256;
@@ -2217,10 +2246,11 @@ internal static partial class ReplayCalibrationRun
             if (inspectedFileSha256 != null) proof["inspectedFileSha256"] = inspectedFileSha256;
             Write(evidence + ".source-pictures.json", proof);
         }
+        if (!audioRequired) return new(receipt, ids, hashes, 0, checkedOutput) { Playback = playback };
         var audio = Regex.Matches(receipt.StandardError, @"RMS level dB:\s*([-+]?[0-9]+(?:\.[0-9]+)?)")
             .Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToArray();
         Require(audio.Length > 0 && audio.All(double.IsFinite), "Reference RMS evidence is unavailable.");
-        return new(receipt, ids, hashes, audio.Max(), checkedOutput);
+        return new(receipt, ids, hashes, audio.Max(), checkedOutput) { Playback = playback };
     }
 
     internal static int InspectExisting(string path, string expectedPlanHash)

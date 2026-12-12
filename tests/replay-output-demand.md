@@ -138,6 +138,51 @@ unexpected addition. On failure original files and partial/full archives remain.
 tamper, changed-original and owned-path controls. Archives preserve evidence;
 they do not alter the exported video or establish calibration acceptance.
 
+## Playback evidence collection
+
+Preview the generated-media check with `WorkerChecks --playback-collector-plan`.
+Run `WorkerChecks --playback-collector-checks <fresh-artifacts-root> <approved-engine-root>`
+on Windows with the pinned managed FFmpeg and FFprobe already available.
+The check generates three one-second, 1080p60 H.264 files containing synthetic
+source markers. One has a stereo tone, one has no audio and one has a silent
+stereo track. The check holds the original file across publication, rejects
+a different file before launching a child, and tests both silent-track
+rejections. It verifies all 60 frame timestamps and three source markers.
+No live input, playback, hardware encoding, installation or activation occurs.
+
+Allow 10 serial tool children, at most 15 seconds per child plus cleanup,
+60 seconds of work and 50 MB under a fresh directory in `artifacts/`.
+Keep 64.5 GB free on the output volume and 150 GB on a separate system volume.
+Retain all generated files, receipts and failures. The generated examples
+establish inspection behavior only.
+
+For a future acquisition, pass the normally checked publication owner and
+its expected identity to `CollectPlaybackOutput`. Both children borrow the
+same immutable reader and pinned pathname. The unfiltered inventory must
+match the profile before full decode. Keep each `.playback.json` sidecar,
+arguments, raw streams, child exits and source evidence. Pass the inspection
+to `QualificationSource` to bind the inventory to the original sample, final
+object and decoder. This yields a `playback-output.json` for each variant.
+Do not reopen previously released files to establish continuous ownership.
+
+The offline assembler takes one reviewed `ReplayCalibrationRun.PlaybackEvidence`
+JSON file, limited to 512 KiB. Include the playback key, display output, actual
+context, host facts, T03 model, six `Packet` and six `Exact` output records
+in T01/T02/T03/H02/H01/H03 order, maximum active gap in milliseconds,
+observation hash and admission hash. Record the frozen model before H02.
+Review the original sidecars, probe and decoder logs and the timing of the
+freeze independently. A digest identifies the supplied bytes and cannot
+establish their provenance or when the model was frozen.
+
+`WorkerChecks --playback-assemble <evidence.json> <uppercase-sha256> <fresh-artifacts-root>`
+checks the supplied data against host metadata and the current build,
+recomputes the training model, checks the held-outs without refitting and
+reads the new receipt back through the protected loader. It writes one
+receipt and `assembly.json` in the fresh folder, under 256 KiB combined.
+It opens no media and never modifies the account catalog. Existing live
+plans exclude the additional probes. Review child, time and storage bounds
+and obtain recording authorization separately before any acquisition.
+
 ## Playback storage checks
 
 Run `F10Recorder.WorkerChecks --playback-storage <fresh-root>` on a fixed

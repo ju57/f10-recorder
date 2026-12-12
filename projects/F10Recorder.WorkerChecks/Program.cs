@@ -31,6 +31,12 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--playback-assemble", var evidenceFile, var evidenceHash, var assemblyRoot])
+            return ReplayCalibrationRun.AssemblePlaybackFile(Path.GetFullPath(evidenceFile), evidenceHash, Path.GetFullPath(assemblyRoot));
+        if (args is ["--playback-collector-plan"])
+            return ReplayCalibrationRun.PlaybackCollectorPlan();
+        if (args is ["--playback-collector-checks", var collectorRoot, var engineRootForPlayback])
+            return ReplayCalibrationRun.PlaybackCollectorChecks(Path.GetFullPath(collectorRoot), Path.GetFullPath(engineRootForPlayback));
         if (args is ["--playback-storage", var playbackRoot])
             return ReplayCalibrationCatalogChecks.PlaybackChecks(Path.GetFullPath(playbackRoot));
         if (args is ["--playback-storage", var inventoryRoot, var stereoReport, var videoReport])
