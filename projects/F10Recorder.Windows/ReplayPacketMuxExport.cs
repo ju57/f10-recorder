@@ -151,6 +151,9 @@ internal static class ReplayPacketMuxExport
             inputComplete = true; writer.Complete();
         }
         catch (Exception error) { failure = error; writer?.Abort(); }
+        // A new cancellation can wait until the owner has observed the closed
+        // file and handed off the receipt. Storage checks remain mandatory.
+        request.ClosingProducers = true;
         try
         {
             if (output != null)
@@ -188,8 +191,10 @@ internal static class ReplayPacketMuxExport
             // The frozen receipt describes the closed producer, independently
             // of a later export-to-validation handoff failure.
             request.Timing.ManagedHandoffError = ReplayOutputDemand.Bounded(error.ToString(), 1024);
-            failure ??= error;
+            if (failure is null or ReplayRequestCanceledException) failure = error;
         }
+        if (failure is ReplayRequestCanceledException && closed && closeError == null && observationError == null)
+            throw failure;
         if (failure != null) throw new IOException("Managed replay packet mux failed; per-request producer receipt retained.", failure);
         if (!closed || !inputComplete || writer?.State != ReplayMp4WriterState.Completed || final == null)
             throw new IOException("Managed replay packet mux has no complete closed producer evidence.");

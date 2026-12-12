@@ -38,6 +38,9 @@ internal sealed class RecorderHost : IWindowsRecorder
     public CapturePhase Phase { get; private set; } = CapturePhase.Starting;
     public bool CanQueueReplay => CanSave && ReplayRequests.Length is > 0 and < 3;
     public ReplayRequestStatus[] ReplayRequests => engine?.ReplayRequests ?? [];
+    internal string CancelReplay(Guid id) => engine == null ? "The recorder is unavailable." : engine.CancelReplay(id);
+    public Task CancelReplayAsync(Guid id) => CancelReplay(id) is string error
+        ? Task.FromException(new InvalidOperationException(error)) : Task.CompletedTask;
     public bool CanSave => !Applying && !Paused && engine?.CanSave == true;
     public bool Applying { get; private set; }
     public bool CaptureModeKnown => !Applying && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection;
@@ -140,7 +143,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             var savedMetrics = new RecorderMetrics { ReplaySaveState = result.State ?? (result.Succeeded ? "Saved" : "Failed") };
             result.WriteInterval(savedMetrics);
             string message = result.Succeeded ? result.File : result.Error;
-            string detail = result.State == "Skipped" && result.Request != null
+            string detail = result.State is "Skipped" or "Canceled" && result.Request != null
                 ? $"{message} · requested at {result.Request.RequestedUtc.ToLocalTime():HH:mm:ss.fff}" : message;
             Dispatch(() => notices.SaveFinished(detail, result.Succeeded, savedMetrics));
             owner.PostAcceptedOutcome(() => ReportReplayOutcome(message, result.Succeeded, result.Request, savedMetrics.ReplaySaveState));

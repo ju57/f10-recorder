@@ -307,6 +307,21 @@ internal static class ReplayOutputValidationChecks
             try { await action(Path.Combine(root, name)); results.Add(new { name, result = "passed" }); }
             catch (Exception ex) { failed++; results.Add(new { name, result = "failed", error = ex.ToString() }); }
         }
+        await Check("source-cleanup-failure-overrides-user-cancellation", path =>
+        {
+            int closed = 0;
+            var guard = new IOException("Controlled cleanup failure.");
+            Exception observed = null;
+            try
+            {
+                ReplaySaveExport.CloseSources([new CloseProbe(() => closed++)], new ReplaySaveTiming(),
+                    () => throw guard, new ReplayRequestCanceledException());
+            }
+            catch (Exception error) { observed = error; }
+            Require(closed == 1 && observed is IOException && observed.InnerException == guard,
+                "Cancellation masked unconfirmed source cleanup.");
+            return Task.CompletedTask;
+        });
         foreach (bool originalFailure in new[] { false, true })
             await Check("source-cleanup-closes-all-and-preserves-" + (originalFailure ? "original" : "guard") + "-failure", path =>
             {

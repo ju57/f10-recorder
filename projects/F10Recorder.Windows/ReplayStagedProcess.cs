@@ -214,6 +214,7 @@ internal sealed class ReplayStagedProcess : IDisposable
             while (!execution.IsCompleted || feeder is { IsCompleted: false }) { Pump(); Thread.Sleep(2); }
             Pump(); feeder.GetAwaiter().GetResult();
             var receipt = execution.GetAwaiter().GetResult();
+            if (Stopped) receipt.ThrowIfRequestCanceled();
             if (!Stopped || !receipt.Success) throw new IOException("Staged boundary failed: " + receipt.Error + " " + receipt.StandardError);
             joinedSuccessfully = true;
             Timing.FeedJoined = true; Timing.Joined = Stopwatch.GetTimestamp(); return receipt;

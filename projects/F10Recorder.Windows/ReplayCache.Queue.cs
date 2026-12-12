@@ -2,6 +2,8 @@ using System.Diagnostics;
 
 namespace F10Recorder;
 
+internal sealed class ReplayRequestCanceledException() : OperationCanceledException("Replay canceled.");
+
 internal sealed partial class ReplayCache
 {
     sealed class ReplayJob(Session session, ReplayRequestInfo request, ReplayInterval interval, string snapshot, string final,
@@ -19,9 +21,33 @@ internal sealed partial class ReplayCache
         internal readonly TaskCompletionSource<ReplaySaveResult> Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal ReplayProducerProof WaitingProof;
         internal string ProtectionError;
+        internal bool CleanupUncertain;
         Dictionary<string, ReplayOutputInput> admittedInputs;
         internal readonly Dictionary<string, FileStream> Readers = new(StringComparer.OrdinalIgnoreCase);
         internal readonly Dictionary<string, Segment> Inputs = new(StringComparer.OrdinalIgnoreCase);
+
+        // The last pre-rename callback and a cancel request compete for this job only.
+        // Once abort begins, cleanup must still be able to run its storage guards.
+        const int Open = 0, Requested = 1, Aborting = 2, Publishing = 3;
+        int decision;
+        internal string State => Volatile.Read(ref decision) switch
+        {
+            Requested or Aborting => "Canceling",
+            Publishing => "Publishing",
+            _ => "Exporting"
+        };
+        internal bool RequestCancellation() => Interlocked.CompareExchange(ref decision, Requested, Open) != Publishing;
+        internal void CheckCancellation()
+        {
+            if (Volatile.Read(ref decision) == Requested &&
+                Interlocked.CompareExchange(ref decision, Aborting, Requested) == Requested)
+                throw new ReplayRequestCanceledException();
+        }
+        internal void BeginPublication()
+        {
+            if (Interlocked.CompareExchange(ref decision, Publishing, Open) != Open)
+                throw new ReplayRequestCanceledException();
+        }
 
         internal void Protect(List<Segment> available, ReplayFiles files, bool holdFiles = false)
         {
@@ -70,7 +96,7 @@ internal sealed partial class ReplayCache
 
     readonly List<ReplayJob> waiting = [];
     readonly Dictionary<string, Session> abandonedWaiters = new();
-    ReplayJob activeJob;
+    volatile ReplayJob activeJob;
     internal bool CanAcceptRequest { get { lock (gate) return !saving || waiting.Count < 2 && volumeReservations != null; } }
     internal ReplayRequestStatus[] GetRequests()
     {
@@ -78,7 +104,7 @@ internal sealed partial class ReplayCache
         {
             if (activeJob == null) return [];
             return waiting.Prepend(activeJob).Select(job => new ReplayRequestStatus(job.Request.RequestId,
-                job.Request.SessionId, job.Request.RequestedQpc, job.Request.End, job == activeJob ? "Exporting" : "Queued")
+                job.Request.SessionId, job.Request.RequestedQpc, job.Request.End, job == activeJob ? job.State : "Queued")
                 { RequestedUtc = job.Request.RequestedUtc }).ToArray();
         }
     }
@@ -190,6 +216,11 @@ internal sealed partial class ReplayCache
                 job.Final + ".partial.mp4", timing).ConfigureAwait(false);
             result = new(true, saved.File, null, saved.Bytes, elapsed.Elapsed.TotalMilliseconds, job.Interval, saved.Validation, timing);
         }
+        catch (ReplayRequestCanceledException error)
+        {
+            result = new(false, null, error.Message, 0, elapsed.Elapsed.TotalMilliseconds, job.Interval, Timing: timing)
+                { State = "Canceled" };
+        }
         catch (Exception error)
         {
             Report(error.ToString());
@@ -210,6 +241,9 @@ internal sealed partial class ReplayCache
                 try { pendingAuthoritySession.Dispose(); pendingAuthoritySession = null; }
                 catch (Exception error) { session.PreserveEvidence = true; Report("Authority request closure uncertain: " + error.Message); }
             }
+            if (result.State == "Canceled" && (!stopped || volumeReservationHeld || retainedNativeRequest != null ||
+                pendingAuthoritySession != null || pendingSource != null || activeOutputObservation != null || job.CleanupUncertain))
+                result = result with { State = "Failed", Error = "Replay cancellation cleanup is unconfirmed. Evidence was retained." };
             activeJob = null;
             saving = false;
             Complete(job, result);
@@ -224,6 +258,29 @@ internal sealed partial class ReplayCache
         lastSave = result with { Request = job.Request };
         job.Session.Saves.Remove(job.Completion.Task);
         job.Completion.SetResult(lastSave);
+    }
+
+    internal string Cancel(Guid id)
+    {
+        if (id == Guid.Empty) return "Select a replay to cancel.";
+        // Signal the active job without waiting behind the native rename lock.
+        var current = activeJob;
+        if (current?.Request.RequestId == id)
+            return current.RequestCancellation() ? null : "Replay publication has already begun.";
+        // Recheck under the gate in case a waiting job has just been promoted.
+        lock (gate)
+        {
+            if (activeJob?.Request.RequestId == id)
+                return activeJob.RequestCancellation() ? null : "Replay publication has already begun.";
+            var job = waiting.FirstOrDefault(item => item.Request.RequestId == id);
+            if (job == null) return "That replay is no longer active.";
+            waiting.Remove(job);
+            ReleaseWaiting(job.Owner, job.Session);
+            bool uncertain = abandonedWaiters.ContainsKey(job.Owner);
+            Complete(job, new(false, null, uncertain ? "Canceled replay storage release is unconfirmed." : "Replay canceled.",
+                0, 0, job.Interval, Timing: job.Timing) { State = uncertain ? "Failed" : "Canceled" });
+            return null;
+        }
     }
 
     void StartNext()

@@ -563,6 +563,7 @@ namespace F10Recorder
             else { LastExport = receipt; exportProcesses.Add(receipt); }
             if (!receipt.Success)
             {
+                receipt.ThrowIfRequestCanceled();
                 if (receipt.ProducerAbsent)
                     Log.Write(FormattableString.Invariant($"Replay export guard invocation: work={receipt.LastStorageCheckWorkMilliseconds:F3}ms; preceding idle={receipt.LastStorageCheckIdleMilliseconds:F3}ms; producer absent=True."));
                 throw new IOException("Replay save failed (" + receipt.Failure + "): "
@@ -642,6 +643,7 @@ namespace F10Recorder
             lock (gate) { settings.OnlyNewFootage = next.OnlyNewFootage; settings.OutputDirectory = next.OutputDirectory; }
         }
         internal ReplayRequestStatus[] ReplayRequests => replays.GetRequests();
+        internal string CancelReplay(Guid id) => replays.Cancel(id);
         internal bool CanSave { get { lock (gate) return sessionId.HasValue && capture.AllowsReplaySave && replays.CanAcceptRequest && replays.GetStatus(sessionId.Value).BufferedSeconds >= 1; } }
         internal RecorderMetrics Metrics
         {
