@@ -12,6 +12,7 @@ internal interface IWindowsRecorder : IDisposable
     bool Saving { get; }
     bool CanQueueReplay => false;
     ReplayRequestStatus[] ReplayRequests => [];
+    Task CancelReplayAsync(Guid id) => Task.FromException(new InvalidOperationException("Replay cancellation is unavailable."));
     bool Applying { get; }
     bool CaptureModeKnown { get; }
     bool ScreenshotInProgress { get; }

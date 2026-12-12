@@ -207,6 +207,7 @@ artifacts on NTFS for each run. Preview the corresponding plan before running a 
 |---|---|---|
 | `--closed-queue-plan` | `--closed-queue-checks <fresh-root> <fixture>` | Five exports with a 30-second history, a fourth press, one attach-only client, pruning and retirement |
 | `--closed-new-footage-plan` | `--closed-new-footage-checks <fresh-root> <fixture>` | Nine exports with a 10-second history, policy changes, a failed predecessor, two waiters, expiry, Pause and Resume |
+| `--closed-cancellation-plan` | `--closed-cancellation-checks <fresh-root> <fixture>` | Nine published exports with a 10-second history, five targeted cancellations, late rejection, checkpoint recovery and retirement |
 
 The read-only fixture consists of 62 generated one-second H.264/AAC transport segments numbered
 from zero and their CSV. The aggregate SHA-256 in `ClosedQueueChecks` binds the exact input.
@@ -227,6 +228,15 @@ that session. The case checks both an immediate rejection and a queued skip belo
 the original press time, duration and history notices, and a fresh timeline after Resume.
 For frame verification, compare each MP4 against the generated frames from the reported
 start inclusive to end exclusive at 60 fps. Keep the comparison and output hashes.
+
+The cancellation case sends an unknown ID before admission, cancels a waiting request by ID,
+then fills its slot again. The worker cancels an active staged export after input authorization.
+Both surviving waiters must start from actual published coverage. Additional controlled calls
+target the managed MP4 writer, its final observation and the last native pre-rename check.
+A cancellation immediately after rename must leave Saved intact. Compare each terminal ID and
+timestamp with the original press. Verify that only the published files exist, no claims remain
+and both sessions retire. File-only queue checks also inject late cancellation during cleanup
+and notification, including a disconnected observer.
 
 Allow 2 GB per case for private copies, scratch and exports and at least 64.5 GB free on the output
 volume and 150 GB free on the Windows system drive for this route. The test checks its limits

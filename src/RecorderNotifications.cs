@@ -44,9 +44,9 @@ namespace F10Recorder
         internal void SaveFinished(string message, bool success) => SaveFinished(message, success, null);
         internal void SaveFinished(string message, bool success, RecorderMetrics metrics)
         {
-            if (metrics?.ReplaySaveState == "Skipped")
+            if (metrics?.ReplaySaveState is "Skipped" or "Canceled")
             {
-                show("Replay skipped", message, NotificationKind.Info, 4000);
+                show(metrics.ReplaySaveState == "Skipped" ? "Replay skipped" : "Replay canceled", message, NotificationKind.Info, 4000);
                 return;
             }
             string detail = success ? System.IO.Path.GetFileName(message) : message;

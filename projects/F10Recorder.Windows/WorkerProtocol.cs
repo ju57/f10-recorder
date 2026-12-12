@@ -38,6 +38,7 @@ internal sealed class WorkerRequest
     public string Command = "status";
     public string OperationId;
     public long ReplayTriggerQpc;
+    public Guid? ReplayRequestId;
     public Settings Settings;
     public bool Value;
     public bool AttachUi;

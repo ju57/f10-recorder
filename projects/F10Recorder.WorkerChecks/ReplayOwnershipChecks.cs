@@ -171,6 +171,7 @@ internal static class ReplayOwnershipChecks
         internal Action<string, string> BeforeCopy;
         internal Action BeforeLink;
         internal Action Published;
+        internal Action BeforeRename;
         internal Action<string> DeletedFile;
         internal Action<string> DeletedDirectory;
         internal bool RealHardLinks, FailPublish, FailCleanup;
@@ -202,6 +203,7 @@ internal static class ReplayOwnershipChecks
         }
         internal override void Publish(ReplayExportRequest request, string final)
         {
+            BeforeRename?.Invoke();
             if (request.ValidatedOutput == null) { base.Publish(request, final); return; }
             if (FailPublish) throw new IOException("controlled publication failure");
             base.Publish(request, final); Published?.Invoke();
@@ -1964,6 +1966,131 @@ internal static class ReplayOwnershipChecks
             Require(results.All(r => r.Succeeded) && results[1].Interval.Start == 1 && results[2].Interval.Start == 0
                 && Path.GetDirectoryName(results[1].File) == f.Destination && Path.GetDirectoryName(results[2].File) == folder
                 && replacement.Contents == "replacement-0|replacement-1", "Source replacement mixed checkpoints, destination or footage.");
+        });
+        await Check("fifo-cancel-worker-fault-keeps-following-request-and-source", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(1);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var second = f.NewFootage(3);
+            Require(second.Queued, "Missing waiter during worker failure.");
+            f.Source.ExportAction = () =>
+            {
+                f.Source.ExportAction = null;
+                Require(f.Cache.Cancel(first.Request.RequestId) == null, "Active cancel signal rejected.");
+                throw new IOException("Controlled worker export failure after acknowledgment.");
+            };
+            f.Source.ExportRelease.SetResult();
+            var failed = await Finish(first);
+            var saved = await Finish(second);
+            Require(failed.State == "Failed" && failed.Error.Contains("Controlled worker export failure")
+                && saved.Succeeded && saved.Interval.Start == 0 && !f.Source.Stopped && !f.Source.Disposed,
+                "Cancellation masked a worker fault or disrupted another replay.");
+            f.Source.Segments(0, 4);
+            f.Cache.Maintain(f.Id);
+            var later = await Finish(f.NewFootage(4));
+            Require(later.Succeeded && later.Interval.Start == 3 && later.Interval.End == 4,
+                "Source could not advance after cancellation and worker failure.");
+        });
+        await Check("fifo-cancel-failed-cleanup-retains-evidence", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var job = f.Save(2);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            f.Source.ValidationAction = () =>
+            {
+                f.Files.FailCleanup = true;
+                Require(f.Cache.Cancel(job.Request.RequestId) == null, "Cancellation during validation failed.");
+            };
+            f.Source.ExportRelease.SetResult();
+            var result = await Finish(job);
+            f.Files.FailCleanup = false;
+            Require(result.State == "Failed" && !result.Succeeded && result.Error.Contains("unconfirmed")
+                && result.File == null && Directory.Exists(Path.Combine(f.Source.ReplayInfo.Directory, $"save-{job.Request.RequestId:N}")),
+                "Unconfirmed cleanup was presented as a completed cancellation.");
+        });
+        await Check("fifo-cancel-before-rename-and-reject-before-admission", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            Require(f.Cache.Cancel(Guid.Empty) != null && f.Cache.Cancel(Guid.NewGuid()) != null, "Unknown request canceled.");
+            f.Source.ExportRelease = Signal();
+            var job = f.Save(2);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var next = f.NewFootage(3);
+            string response = "no callback";
+            f.Files.BeforeRename = () =>
+            {
+                f.Files.BeforeRename = null;
+                response = f.Cache.Cancel(job.Request.RequestId);
+            };
+            f.Source.ExportRelease.SetResult();
+            var aborted = await Finish(job);
+            var saved = await Finish(next);
+            Require(response == null && aborted.State == "Canceled" && aborted.File == null && saved.Succeeded
+                && saved.Interval.Start == 0 && File.Exists(saved.File), "Pre-rename cancellation advanced coverage.");
+        });
+        await Check("fifo-cancel-at-committed-publication", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var job = f.Save(2);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            string response = null;
+            f.Files.Published = () => response = f.Cache.Cancel(job.Request.RequestId);
+            f.Source.ExportRelease.SetResult();
+            var saved = await Finish(job);
+            Require(response != null && saved.Succeeded && File.Exists(saved.File) && !f.NewFootage(2).Accepted,
+                "A late cancellation reversed a published replay or its checkpoint.");
+        });
+        await Check("fifo-target-cancel-keeps-other-requests", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(1);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var discarded = f.Save(2);
+            var kept = f.NewFootage(3);
+            Require(discarded.Queued && kept.Queued && f.Cache.Cancel(discarded.Request.RequestId) == null,
+                "Failed to cancel the selected waiter.");
+            var canceled = await Finish(discarded);
+            Require(canceled.State == "Canceled" && canceled.File == null && f.Cache.Cancel(first.Request.RequestId) == null,
+                "Failed to target the active request.");
+            f.Source.ExportRelease.SetResult();
+            var stopped = await Finish(first);
+            var saved = await Finish(kept);
+            Require(stopped.State == "Canceled" && saved.Succeeded && saved.Interval.Start == 0 && File.Exists(saved.File),
+                $"Cancellation changed another replay or advanced its checkpoint: {stopped.State} / {stopped.Error} / {saved.Error}");
+            Require(f.Cache.Cancel(kept.Request.RequestId) != null && File.Exists(saved.File), "Late cancel removed published output.");
+        });
+        await Check("fifo-cancel-during-cleanup-and-notification-cannot-reverse-success", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var job = f.Save(2);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            string cleanup = null, notification = null;
+            f.Files.DeletedFile = _ => cleanup = f.Cache.Cancel(job.Request.RequestId);
+            var notices = new ReplaySaveNotifications();
+            int seen = 0;
+            var delivered = notices.Observe(job.Completion, null, null, result =>
+            {
+                notification = f.Cache.Cancel(job.Request.RequestId);
+                seen++;
+                throw new IOException("Controlled notification disconnect.");
+            });
+            f.Source.ExportRelease.SetResult();
+            var saved = await Finish(job);
+            await delivered.WaitAsync(Deadline);
+            Require(cleanup != null && notification != null && seen == 1 && saved.Succeeded
+                && File.Exists(saved.File) && !f.NewFootage(2).Accepted, "Late cancellation or notification changed publication.");
         });
         await Check("fifo-worker-death-releases-only-confirmed-waiter", ReplayProducerRecoveryChecks.WaitingWorkerDeath);
         await Check("fifo-open-tail-replacement-fails-closed", async path =>

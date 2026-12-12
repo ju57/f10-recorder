@@ -31,6 +31,13 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--closed-cancellation-plan"])
+        {
+            Console.WriteLine("Private closed worker, two generated sessions, real encoder, queued and active cancellation during staged input, 9 MP4 exports and decodes. No live acquisition or settings changes outside the test profile. Use --closed-cancellation-checks <fresh-root> <fixture>.");
+            return 0;
+        }
+        if (args is ["--closed-cancellation-checks", var cancelRoot, var cancelFixture])
+            return ClosedQueueChecks.Run(Path.GetFullPath(cancelRoot), Path.GetFullPath(cancelFixture), newFootage: true, cancellation: true);
         if (args is ["--closed-new-footage-plan"])
         {
             Console.WriteLine("Private worker pipe, two closed generated sources with 10s history, policy edits, Pause and Resume, one controlled exporter failure, 9 MP4s and audio decodes. No live acquisition, startup, installation, global shortcuts or vendor changes. Use --closed-new-footage-checks <fresh-root> <fixture>.");

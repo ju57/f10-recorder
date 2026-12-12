@@ -106,8 +106,16 @@ internal static class ReplayActionChecks
                 string original = $"Queued · {queued.RequestedUtc.Value.ToLocalTime():HH:mm:ss.fff}";
                 bool Shows(string text) => panel.GetLogicalDescendants().OfType<TextBlock>().Any(label => label.Text == text);
                 Require(Shows("2 of 2 waiting") && Shows(original), "Queue depth or original press time missing.");
-                using var reconnected = new WorkerRecorder(full, _ => throw new IOException("Unexpected replay on attach."), root);
+                var cancelCalls = new List<Guid?>();
+                var lostReply = new TaskCompletionSource<WorkerReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var reconnected = new WorkerRecorder(full, request =>
+                {
+                    Require(request.Command == "cancelReplay", "Unexpected replay on attach.");
+                    cancelCalls.Add(request.ReplayRequestId);
+                    return lostReply.Task;
+                }, root);
                 var restored = new SettingsPanel(reconnected);
+                reconnected.Changed += restored.UpdateState;
                 restored.UpdateState();
                 var policy = Policy(restored);
                 Require(policy.IsChecked == true, "Reattachment lost the applied replay mode.");
@@ -120,15 +128,47 @@ internal static class ReplayActionChecks
                 Require(labels.Contains("2 of 2 waiting") && labels.Contains(original), "Reattachment changed the displayed queue.");
                 var rows = (Control)restored.GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Text == "2 of 2 waiting").Parent;
                 ((StackPanel)rows).Background = Ui.Background;
-                rows.Measure(new Size(260, 110));
-                rows.Arrange(new Rect(0, 0, 260, 110));
-                Require(rows.GetVisualDescendants().OfType<TextBlock>().Count(b => b.Bounds.Height > 0) == 4,
+                static void Prepare(Control control)
+                {
+                    control.ApplyStyling();
+                    control.ApplyTemplate();
+                    if (control is Avalonia.Controls.Presenters.ContentPresenter presenter) presenter.UpdateChild();
+                    foreach (var child in control.GetVisualChildren().OfType<Control>()) Prepare(child);
+                }
+                Prepare(rows);
+                rows.Measure(new Size(300, 150));
+                rows.Arrange(new Rect(0, 0, 300, 150));
+                Require(rows.GetVisualDescendants().OfType<TextBlock>().Count(b => b.Bounds.Height > 0 && b.Text != "Cancel") == 4,
                     "The queue did not lay out the count and all three request times.");
-                using (var bitmap = new RenderTargetBitmap(new PixelSize(260, 110)))
+                using (var bitmap = new RenderTargetBitmap(new PixelSize(300, 150)))
                 {
                     bitmap.Render(rows);
                     bitmap.Save(Path.Combine(root, "queue.png"), PngBitmapEncoderOptions.Default);
                 }
+                var buttons = rows.GetLogicalDescendants().OfType<Button>().ToArray();
+                Require(buttons.Length == 3 && buttons.All(b => b.Bounds.Height >= 28 && b.Bounds.Width > 40 &&
+                    b.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Cancel" && label.Bounds.Width > 0) &&
+                    Avalonia.Automation.AutomationProperties.GetName(b).Contains("requested at")), "Missing targeted cancel controls.");
+                var cancel = buttons.Single(b => Equals(b.Tag, queued.RequestId));
+                cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(!cancel.IsEnabled && cancelCalls.SequenceEqual([queued.RequestId]) && reconnected.Saving,
+                    "Repeated clicks retargeted or retried cancellation.");
+                var promoting = Status(true);
+                promoting.ReplayRequests = [queued with { State = "Exporting" }, full.ReplayRequests[2]];
+                reconnected.Update(promoting);
+                Button Promoted() => rows.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Tag, queued.RequestId));
+                Require(!Promoted().IsEnabled, "Promotion lost the pending cancellation.");
+                lostReply.SetException(new IOException("Controlled lost worker reply."));
+                for (int i = 0; i < 50 && !Promoted().IsEnabled; i++) await Task.Delay(10);
+                Require(Promoted().IsEnabled && restored.Error.Contains("Controlled lost worker reply")
+                    && cancelCalls.Count == 1 && reconnected.ReplayRequests.Length == 2, "Lost reply fabricated success or retried.");
+                var canceling = Status(true);
+                canceling.ReplayRequests = [queued with { State = "Canceling" }, full.ReplayRequests[2]];
+                reconnected.Update(canceling);
+                Require(rows.GetLogicalDescendants().OfType<Button>().Single().Tag.Equals(full.ReplayRequests[2].RequestId),
+                    "Canceling still offered duplicate cancellation or removed another request.");
+                checks.Add("targeted-cancel-survives-promotion-and-lost-worker-reply");
                 client.Update(Status(false));
                 Require(!Shows("2 of 2 waiting") && !Shows(original) && save.IsEnabled, "Drained queue stayed visible.");
                 checks.Add("queue-capable-settings-save-reconnect-and-drain");

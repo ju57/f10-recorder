@@ -22,6 +22,7 @@ internal sealed class SettingsPanel : UserControl
     readonly CheckBox onlyNewFootage = new() { Name = "OnlyNewFootage", Content = "Only new footage" };
     readonly StackPanel replayRequests = new() { Spacing = 6, MaxWidth = 340, HorizontalAlignment = HorizontalAlignment.Left };
     ReplayRequestStatus[] shownRequests = [];
+    readonly HashSet<Guid> pendingCancels = [];
     readonly CheckBox audio = new() { Name = "SystemAudio", Content = "Capture system audio" }, startup = new() { Name = "StartWithWindows", Content = "Start buffering at Windows sign-in" };
     readonly TextBox clips = new() { Name = "OutputDirectory" }, screenshots = new() { Name = "ScreenshotDirectory" };
     readonly TextBox cacheFolder = new() { Name = "ReplayCacheDirectory" }, cacheBudget = new() { Name = "ReplayCacheBudgetGB" };
@@ -335,7 +336,36 @@ internal sealed class SettingsPanel : UserControl
             foreach (var request in requests)
             {
                 string when = request.RequestedUtc?.ToLocalTime().ToString("HH:mm:ss.fff") ?? request.RequestId.ToString("N")[..8];
-                var row = Ui.Label($"{request.State} · {when}", 13, Ui.Muted);
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+                var details = Ui.Label($"{request.State} · {when}", 13, Ui.Muted);
+                details.VerticalAlignment = VerticalAlignment.Center;
+                row.Children.Add(details);
+                if (request.State is "Queued" or "Exporting")
+                {
+                    var cancel = Ui.Button("Cancel");
+                    cancel.Foreground = Ui.Text;
+                    cancel.Background = Ui.Input;
+                    cancel.CornerRadius = new CornerRadius(6);
+                    cancel.Padding = new Thickness(10, 4);
+                    cancel.MinHeight = 28;
+                    cancel.IsEnabled = !pendingCancels.Contains(request.RequestId);
+                    AutomationProperties.SetName(cancel, $"Cancel {request.State.ToLowerInvariant()} replay requested at {when}");
+                    cancel.Click += async (_, _) =>
+                    {
+                        if (!pendingCancels.Add(request.RequestId)) return;
+                        cancel.IsEnabled = false;
+                        try { await recorder.CancelReplayAsync(request.RequestId); }
+                        catch (Exception ex) { error.Text = $"Could not confirm cancellation for {when}. {ex.Message}"; }
+                        finally
+                        {
+                            pendingCancels.Remove(request.RequestId);
+                            UpdateCancelButtons();
+                        }
+                    };
+                    cancel.Tag = request.RequestId;
+                    Grid.SetColumn(cancel, 1);
+                    row.Children.Add(cancel);
+                }
                 replayRequests.Children.Add(row);
             }
         }
@@ -406,6 +436,13 @@ internal sealed class SettingsPanel : UserControl
         decimal megabytes = ((minutes.Value ?? 5) * 60 + 10) * ((bitrate.Value ?? 20) + audioMbps) / 8;
         estimate.Text = "Estimated cache ≈ " + megabytes.ToString("0") + " MB";
     }
+    void UpdateCancelButtons()
+    {
+        foreach (var row in replayRequests.Children.OfType<Grid>())
+            foreach (var button in row.Children.OfType<Button>())
+                if (button.Tag is Guid id) button.IsEnabled = !pendingCancels.Contains(id);
+    }
+
     internal async Task<bool> ApplyAsync()
     {
         var entry = ProfileEntry.Describe(recorder);

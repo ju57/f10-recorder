@@ -144,6 +144,7 @@ internal static class RecorderWorker
                 {
                     case "status": break;
                     case "save": replay = host.SubmitReplay(request.ReadReplayTrigger()); break;
+                    case "cancelReplay": error = host.CancelReplay(request.ReplayRequestId ?? Guid.Empty); break;
                     case "pause": host.Pause(request.Value); PersistPause(); break;
                     case "restart": host.Restart(); break;
                     case "apply": await host.ApplyAsync(request.Settings ?? throw new ArgumentException("Capture settings are required."), request.Value); break;

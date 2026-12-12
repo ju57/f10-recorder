@@ -314,6 +314,7 @@ plan](beta-qualification-plan.md) with the focused routes below.
 | Replay ownership / retirement | Tiny file/claim fixtures, controlled export outcomes and separately bounded nonmedia process-lifetime controls | [Replay ownership](replay-ownership.md#launch-effects) |
 | Closed replay queue | Two private generated sources, worker pipe, attach-only process, real encoder and validation of five MP4s | [Closed worker checks](replay-ownership.md#closed-worker-checks) |
 | Closed Only new footage | Private worker and generated sources, policy changes, injected failure, Pause and Resume, real encoder and validation of nine MP4s | [Closed worker checks](replay-ownership.md#closed-worker-checks) |
+| Closed replay cancellation | Private worker and generated sources, queued and active cancellation, native rename races, real encoder and validation of nine surviving MP4s | [Closed worker checks](replay-ownership.md#closed-worker-checks) |
 | `capture-status.ps1` | Controlled managed freshness/queue checks; no recorder, native window or encoder | [Capture status](capture-status.md#launch-effects) |
 | Replay exact/staged export and desktop actions | Generated-media NVENC/decoder routes versus tiny nonmedia controls, retained-source diagnostics and explicit live qualification | [Replay precision](replay-precision.md#launch-effects) |
 | Latency baseline, pilots and operation diagnostics | Retained/generated media and native file operations; explicitly live baseline/worker routes capture desktop/system audio | [Replay latency](replay-latency.md#launch-effects) |

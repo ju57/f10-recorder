@@ -40,6 +40,7 @@ internal sealed record ReplayExportRequest(ReplaySessionInfo Info, ReplayInterva
     }
     internal ReplayPublicationLease ValidatedOutput { get; private set; }
     internal Action RequirePublicationFreshness { get; set; }
+    internal bool ClosingProducers;
     Func<ReplayPublicationLease> nativePublication;
     bool nativePublicationUsed;
     internal void AttachNativePublication(Func<ReplayPublicationLease> open)
@@ -338,6 +339,7 @@ internal static class ReplaySaveExport
         catch (Exception error) { primaryFailure = error; throw; }
         finally
         {
+            request.ClosingProducers = true;
             Exception preparationCloseFailure = null;
             try { if (request.Preparation != null && !request.Preparation.Joined) request.Preparation.Cancel(); }
             catch (Exception error) { preparationCloseFailure = error; }
@@ -361,7 +363,8 @@ internal static class ReplaySaveExport
                     catch{request.NativeFiles?.RetainUncertain();throw;}
                 }
             }
-            if (preparationCloseFailure != null && primaryFailure == null)
+            request.ClosingProducers = false;
+            if (preparationCloseFailure != null && primaryFailure is null or ReplayRequestCanceledException)
                 throw new IOException("Staged producer cleanup failed.", preparationCloseFailure);
         }
         // No catch/retry after any assembly/write/hash/producer failure. Its
@@ -396,7 +399,8 @@ internal static class ReplaySaveExport
             timing.SourceCloseError = ReplayOutputDemand.Bounded(closingFailure.ToString(), 1024);
             // Close every remaining handle and retain the original cause.
             // A successful construction still fails on closure/guard loss.
-            if (primaryFailure == null) throw new IOException("Replay source closure or storage handoff failed.", closingFailure);
+            if (primaryFailure is null or ReplayRequestCanceledException)
+                throw new IOException("Replay source closure or storage handoff failed.", closingFailure);
         }
     }
     static void FreezeProof(ReplayExportRequest request, ReplayHybridPlan plan, IReadOnlyList<ReplayTransportIndex> indices,

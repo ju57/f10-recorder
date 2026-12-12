@@ -30,6 +30,11 @@ internal sealed class ReplayExportProcessReceipt
     public string ResourceError { get; internal set; }
     public string Failure { get; internal set; }
     public string Error { get; internal set; }
+    internal void ThrowIfRequestCanceled()
+    {
+        if (Failure == "request-canceled" && ProducerAbsent && (!ProcessId.HasValue || ActualExitObserved))
+            throw new ReplayRequestCanceledException();
+    }
     public bool Success => Failure == null && ProducerAbsent && ActualExitObserved && ExitCode == 0 && CaptureComplete;
 }
 
@@ -182,7 +187,7 @@ internal static class ReplayExportProcess
         }
         catch (Exception error) when (ExpectedFailure(error))
         {
-            receipt.Failure = receipt.TimedOut ? "timeout" : process == null ? "launch-failed" : "process-failed";
+            receipt.Failure = error is ReplayRequestCanceledException ? "request-canceled" : receipt.TimedOut ? "timeout" : process == null ? "launch-failed" : "process-failed";
             receipt.Error = error.Message;
         }
         finally
@@ -249,7 +254,7 @@ internal static class ReplayExportProcess
             try { producerStopped?.Invoke(receipt.ProducerAbsent); }
             catch (Exception error) when (ExpectedFailure(error))
             {
-                receipt.Failure ??= "process-failed";
+                if (receipt.Failure is null or "request-canceled") receipt.Failure = "process-failed";
                 receipt.Error = JoinError(receipt.Error, "Producer-state callback failed: " + error.Message);
             }
             receipt.StandardOutput = Encoding.UTF8.GetString(stdout.GetBuffer(), 0, checked((int)stdout.Length));
