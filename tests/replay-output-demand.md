@@ -501,6 +501,44 @@ After a successful run, use the original metadata helper and its
 `--playback-named-verify` command with the endpoint's exact file under
 `named-acquisition/private-readback/`. No command installs the receipt.
 
+### Offline playback switching with two measured receipts
+
+Use this after [named stereo calibration](#one-minute-named-stereo-calibration)
+and the [video-only continuation](#continuing-after-a-verified-t01). Run
+WorkerChecks against the measured Core and Windows binaries on the reference
+host. Compare both SHA-256 values with the target Desktop output first.
+The check uses the worker implementation from the Windows assembly in
+the helper process. It never launches the Desktop executable.
+
+1. Preview with `--playback-switch-plan`. Reserve 25 MB for a fresh private
+   check directory under `artifacts/` on the measured volume. Allow 90 seconds
+   plus shutdown. Use a separate directory from all original evidence.
+2. Run `--playback-switch-check <stereo.json> <plan-SHA256> <named-receipt-SHA256> <video-receipt> <video-receipt-SHA256> <fresh-folder>`.
+   The named file comes from the original stereo plan's private readback.
+   Supply uppercase SHA-256 values from the reviewed manifests. The selected
+   render device must match its original ID and format. The inventory must
+   also contain a different eligible ID for the rejection control.
+3. Check `switch.json`, the worker log and reservation ledger. Expect two
+   normal exits, three retired sessions and no outstanding claims. Preserve
+   all logs and trial manifests, including failures.
+
+Both real-host receipts must load in one private catalog. The coordinator
+checks the proposed playback change in each direction using endpoint metadata.
+The closed-source worker checks admission separately because closed sessions
+skip the live metadata preflight. It handles real Apply requests, rejects a
+change during a pending Save, cancels that nonmedia request and rejects an
+unmeasured ID with the same display label. Disabling audio must retain the
+selected ID. Re-enabling it must restore the named profile. A fresh worker
+must respect the persisted stop and report that selection.
+
+No live source is opened. The worker starts no encoder, and the placeholder
+inputs contain only text. The check uses a current-user pipe, a hidden message
+window and temporary Ctrl+Alt+Shift+F4 through F6 shortcuts. It reads startup
+state and uses a test callback in place of startup writes. The ordinary
+worker still uses its own account catalog. A pass establishes offline
+admission and persistence. Hardware routing and live readiness after Apply
+require separate evidence.
+
 ## Ordinary model catalog and shared volume claims
 
 The read-only catalog uses the current user's protected

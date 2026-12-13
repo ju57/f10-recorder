@@ -1,0 +1,230 @@
+using System.Diagnostics;
+using System.Text.Json;
+
+namespace F10Recorder;
+
+// Only the helper can supply a private catalog and closed sources. Never inject
+// a receipt into the account loader or allow this command to start capture.
+internal static partial class ReplayCalibrationRun
+{
+    internal static int PlaybackSwitchCommand(string[] args)
+    {
+        if (args is ["--playback-switch-plan"])
+        {
+            Console.WriteLine("--playback-switch-check <stereo.json> <plan-SHA256> <named-receipt-SHA256> " +
+                "<video-receipt> <video-receipt-SHA256> <fresh-folder>. Two measured one-minute receipts, " +
+                "private current-user worker pipe and profile, hidden window, temporary Ctrl+Alt+Shift+F4-F6. " +
+                "Reads endpoint metadata and startup state. Hashes the engine without running it. " +
+                "Closed nonmedia sources only. No account install, volume change, playback or live capture. " +
+                "Allow 25 MB, 90 seconds plus shutdown.");
+            return 0;
+        }
+        if (args is not ["--playback-switch-check", var file, var sha, var audioHash, var video, var videoHash, var folder])
+            return 2;
+
+        string root = Path.GetFullPath(folder);
+        var plan = ReadStereo(Path.GetFullPath(file), sha);
+        var p = plan.Schedule;
+        var endpoint = plan.Endpoint;
+        var key = p.Key;
+        Require(!p.CaptureAuthorized && key == new ReplayPlaybackKey(1, true, endpoint.Id)
+            && p.Host == ReplayCalibrationCatalog.HostIdentity && p.Exporter == ReplayReferenceModel.ExporterIdentity
+            && p.DisplayOutput == Native.PrimaryOutputIndex() && Native.DisplayBounds(IntPtr.Zero) is { Width: 1920, Height: 1080 }
+            && !string.IsNullOrWhiteSpace(endpoint.Id), "Measured host, display, product or profile changed.");
+        var named = ReplayCalibrationCatalog.ReadEvidence<NamedPlan>(AdmissionInput(plan.NamedFile, plan.NamedHash, 131072));
+        Require(named.Devices.Single(d => d.IdHash == endpoint.IdHash) == endpoint, "Unexpected endpoint.");
+        CheckEndpoint(endpoint, named);
+        CheckRehearsalPath(p, root);
+        string videoFile = Path.GetFullPath(video);
+        CheckRehearsalPath(p with { Root = Path.GetDirectoryName(videoFile) }, root);
+        FreshPlaybackFolder(root);
+        using var owner = TrustedStorage.Acquire(root);
+        string Private(string name)
+        {
+            string path = Path.Combine(root, name);
+            TrustedStorage.CreatePrivateDirectory(path);
+            return path;
+        }
+        string catalog = Private("catalog"), data = Private("profile"), authority = Private("authority");
+        string output = Private("output"), pictures = Private("screenshots");
+        string cache = Path.Combine(data, "buffer");
+        Directory.CreateDirectory(cache);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var trace = new List<object>();
+        void CopyReceipt(ReplayPlaybackKey expected, string path, string digest)
+        {
+            string source = Path.GetDirectoryName(path);
+            Require(path.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                && Path.GetFileName(path) == expected.FileName, "Expected private receipt with the exact key.");
+            using var lease = TrustedStorage.Acquire(source);
+            using var input = File.OpenRead(path);
+            TrustedStorage.ValidateFile(path);
+            var original = ReplayCalibrationCatalog.LoadPlaybackFrom(source, expected);
+            Require(original.Model?.Playback?.FileHash == digest, original.Reason ?? "Receipt identity changed.");
+            var bytes = AdmissionInput(path, digest, ReplayCalibrationCatalog.MaximumBytes);
+            using var copy = new FileStream(Path.Combine(catalog, expected.FileName), FileMode.CreateNew, FileAccess.Write);
+            copy.Write(bytes);
+        }
+        CopyReceipt(key, Path.Combine(p.Root, "private-readback", key.FileName), audioHash);
+        CopyReceipt(VideoCell, videoFile, videoHash);
+        ReplayCalibrationAvailability Read(ReplayPlaybackKey request) =>
+            ReplayCalibrationCatalog.LoadPlaybackFrom(catalog, request);
+        ReplayQualificationContext Recipe(ReplayPlaybackKey request) =>
+            CaptureSession.ReferenceRecipe(request, p.DisplayOutput);
+        void ValidateCatalog()
+        {
+            foreach (var request in new[] { key, VideoCell })
+            {
+                var loaded = Read(request);
+                Require(loaded.Model?.Playback?.Key == request
+                    && loaded.Model.Playback.FileHash == (request.Audio ? audioHash : videoHash)
+                    && loaded.Model.Scope == Recipe(request).Scope(p.Exporter, 1)
+                    && loaded.Model.Volume == p.Volume && loaded.Model.AllocationUnit == p.AllocationUnit
+                    && ReplayCalibrationCatalog.IsApplicableToDestination(loaded.Model, cache)
+                    && ReplayCalibrationCatalog.IsApplicableToDestination(loaded.Model, output),
+                    loaded.Reason ?? "The combined catalog or destination changed.");
+            }
+        }
+        ValidateCatalog();
+        string other = named.Devices.First(d => d.Id != key.Endpoint && d.Eligible).Id;
+        Require(Read(new(1, true, other)).Model == null, "Competing endpoint unexpectedly qualified.");
+        var settings = new Settings {
+            SystemAudio = true, PlaybackEndpointId = endpoint.Id, PlaybackEndpointName = endpoint.Name,
+            ReplayMinutes = 1, OutputDirectory = output, ScreenshotDirectory = pictures,
+            DisplayIndex = -1, CaptureMode = "monitor", BitrateMbps = 20, FramesPerSecond = 60, VideoCodec = "h264_nvenc",
+            SaveKey = 115, SaveModifiers = 7, OverlayKey = 116, OverlayModifiers = 7, ScreenshotKey = 117, ScreenshotModifiers = 7
+        };
+        settings.Validate();
+        Require(ReplayCacheLocations.Current(settings, data) == cache, "Expected private buffer.");
+        string startup = ProfileCorrectionChecks.StartupFingerprint();
+        ProfileOwnership.RootDirectory = authority;
+        MediaDependency.RootDirectory = p.EngineRoot;
+        Log.DirectoryPath = data;
+        RecorderRuntime.CaptureArgumentProbe = _ => throw new IOException("Playback switch test forbids capture.");
+        CaptureSession.StartingForChecks = _ => throw new IOException("Playback switch test forbids acquisition.");
+        using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
+        RecordingProfile.Load(data).Commit(settings, false, false, false);
+
+        ReplayStorageCoordinator Guard(Func<ReplayPlaybackKey, ReplayCalibrationAvailability> read) =>
+            new(new ReplayStorageStopLatch(data, authority),
+                new ReplayVolumeReservations(authority, ReplayStorageSafety.MinimumBytes), playbackCatalog: read);
+
+        // Closed worker sessions intentionally skip RequirePlaybackChange.
+        // Exercise the real metadata preflight separately in both directions.
+        using (var guard = Guard(Read))
+        {
+            var off = RecordingProfile.Load(data).Settings;
+            off.SystemAudio = false;
+            foreach (var (from, to) in new[] { (key, off), (VideoCell, settings) })
+            {
+                var target = ReplayPlaybackKey.From(to);
+                guard.RequireAdmission(cache, output, to);
+                guard.RequirePlaybackChange(Recipe(from), to);
+                guard.RequireResume(cache, output, target);
+                trace.Add(new { preflight = target.FileName, from = from.FileName });
+            }
+            var unmeasured = RecordingProfile.Load(data).Settings;
+            unmeasured.PlaybackEndpointId = other;
+            bool rejected = false;
+            try { guard.RequirePlaybackChange(Recipe(key), unmeasured); }
+            catch (IOException e) when (e.Message.Contains("lacks matching recording storage measurements")) { rejected = true; }
+            Require(rejected, "Unmeasured scope passed change preflight.");
+            trace.Add(new { rejectedCompetingId = ReplayReferenceModel.Hash(other) });
+        }
+
+        string failure = null;
+        try
+        {
+            var sources = new List<SwitchSource>();
+            var lookups = new System.Collections.Concurrent.ConcurrentQueue<ReplayPlaybackKey>();
+            var fault = new TaskCompletionSource<string>();
+            IReplaySessionSource Next()
+            {
+                try
+                {
+                    deadline.Token.ThrowIfCancellationRequested();
+                    int index;
+                    lock (sources) index = sources.Count;
+                    Require(index < 3, "Unexpected additional source.");
+                    var actual = ReplayPlaybackKey.From(RecordingProfile.Load(data).Settings);
+                    Require(actual == (index == 1 ? VideoCell : key), "Unexpected persisted source.");
+                    var source = new SwitchSource(Path.Combine(cache, "switch-" + index), actual,
+                        Read(actual), Recipe(actual).Scope(p.Exporter, 1));
+                    lock (sources) sources.Add(source);
+                    return source;
+                }
+                catch (Exception e) { fault.TrySetResult(e.ToString()); return null; }
+            }
+            SwitchSource Current(int count, ReplayPlaybackKey expected)
+            {
+                WaitSwitch(() => {
+                    if (fault.Task.IsCompleted) throw new IOException(fault.Task.Result);
+                    lock (sources) return sources.Count >= count && sources[^1].Registered.IsSet;
+                }, deadline.Token);
+                lock (sources)
+                {
+                    Require(sources.Count == count && sources[^1].Key == expected
+                        && sources.Take(count - 1).All(s => s.Released), "Wrong closed session or incomplete retirement.");
+                    return sources[^1];
+                }
+            }
+            using var storage = Guard(request => { lookups.Enqueue(request); return Read(request); });
+            var closed = new ClosedReplayCheck(storage, Next, (_, _, closing) => {
+                lock (sources) sources[^1].Registered.Set();
+                while (!closing() && !deadline.IsCancellationRequested) Thread.Sleep(10);
+            });
+            RunSwitchWorker(data, closed, deadline.Token, trace, call =>
+            {
+                var first = Current(1, key);
+                var initial = call(new()).Status;
+                CheckSwitchState(initial, data, settings, true, false);
+                CheckPendingSwitchSave(call, data, settings, first, initial, deadline.Token, trace);
+                var denied = ApplySwitch(call, true, other, expectedError: "unmeasured");
+                CheckSwitchState(denied, data, settings, true, false);
+                Require(lookups.Contains(new ReplayPlaybackKey(1, true, other))
+                    && denied.EngineCapabilityContext == initial.EngineCapabilityContext && Current(1, key) == first
+                    && first.HistoryIntact(), "Rejected Apply disturbed the original session.");
+                trace.Add(new { transition = "unmeasured-device-rejected", denied.CompletedApply, historyPreserved = true });
+                var disabled = ApplySwitch(call, false);
+                CheckSwitchState(disabled, data, settings, false, false);
+                Current(2, VideoCell);
+                Require(disabled.EngineCapabilityContext != initial.EngineCapabilityContext, "Audio-off did not replace the engine.");
+                trace.Add(new { transition = "off", disabled.CompletedApply, disabled.EngineCapabilityContext,
+                    disabled.Config.SystemAudio, retainedId = ReplayReferenceModel.Hash(disabled.Config.PlaybackEndpointId) });
+                var enabled = ApplySwitch(call, true);
+                CheckSwitchState(enabled, data, settings, true, false);
+                Current(3, key);
+                Require(enabled.EngineCapabilityContext != disabled.EngineCapabilityContext, "Audio-on did not replace the engine.");
+                trace.Add(new { transition = "on", enabled.CompletedApply, enabled.EngineCapabilityContext,
+                    enabled.Config.SystemAudio, retainedId = ReplayReferenceModel.Hash(enabled.Config.PlaybackEndpointId) });
+            });
+            Require(sources.Count == 3 && sources.All(s => s.Released), "Closed sessions did not retire.");
+            var observed = lookups.ToArray();
+            int offIndex = Array.IndexOf(observed, VideoCell);
+            Require(offIndex > 0 && observed[0] == key && observed[^1] == key,
+                "Missing worker-side private catalog transitions.");
+            trace.Add(new { workerLookups = observed.Select(k => k.FileName).ToArray() });
+            Require(RecordingProfile.Load(data).State.UserStopped, "Quit intent was not persisted.");
+            using var reopened = Guard(Read);
+            RunSwitchWorker(data, closed with { Storage = reopened }, deadline.Token, trace, call =>
+                CheckSwitchState(call(new()).Status, data, settings, true, true));
+            Require(sources.Count == 3 && !fault.Task.IsCompleted, "Unexpected closed source attempt.");
+            using var ledger = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(authority, "replay-volume-reservations.json")));
+            Require(ledger.RootElement.GetProperty("Owners").GetArrayLength() == 0 &&
+                !Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(), "Leftover claim or output.");
+            trace.Add(new { retired = sources.Count, outstandingClaims = 0, persistedStop = true });
+            ValidateCatalog();
+            Require(ProfileCorrectionChecks.StartupFingerprint() == startup, "Startup changed.");
+            deadline.Token.ThrowIfCancellationRequested();
+        }
+        catch (Exception e) { failure = e.ToString(); throw; }
+        finally
+        {
+            Write(Path.Combine(root, "switch.json"), new { sha, audioHash, videoHash, helper = HashFile(typeof(ReplayCalibrationRun).Assembly.Location),
+                p.Exporter, p.Host, endpoint.IdHash, startupPreserved = ProfileCorrectionChecks.StartupFingerprint() == startup,
+                trace, failure, closedSource = true, capture = false, activated = false });
+        }
+        Console.WriteLine("Passed combined catalog, metadata preflights, closed worker switch, rejection, pending Save and paused reopen.");
+        return 0;
+    }
+}

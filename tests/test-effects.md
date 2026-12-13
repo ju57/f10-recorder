@@ -389,6 +389,11 @@ has a separate live command. Only that run starts six full-screen tests with
 focused clicks, plays a repeating chirp through the selected endpoint and
 records the primary display and all playback on that endpoint. No microphone,
 default-device change or catalog activation. Stop on the first failure.
+The [offline switching check](replay-output-demand.md#offline-playback-switching-with-two-measured-receipts)
+loads private copies of both receipts. It reads endpoint metadata and startup
+state and uses a closed-source worker, temporary Ctrl+Alt+Shift+F4–F6
+shortcuts and a private control pipe. No capture, playback, media child,
+account activation or startup write.
 
 Use [output demand](replay-output-demand.md#launch-effects) for contention,
 preflight, observations and publication; [replay precision](replay-precision.md#launch-effects)

@@ -205,6 +205,8 @@ internal static partial class ProfileCorrectionChecks
             bytes = new FileInfo(MediaDependency.ExecutablePath).Length, executed = false
         }, new JsonSerializerOptions { WriteIndented = true }));
     }
+    internal static string StartupFingerprint() => HashText(StartupValue());
+
     static string StartupValue()
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
