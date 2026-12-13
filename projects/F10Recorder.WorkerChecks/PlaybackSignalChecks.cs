@@ -18,6 +18,18 @@ internal static partial class ReplayCalibrationRun
             return 0;
         }
         if (args is not ["--playback-signals-check", var source, var sha, var competitor, var folder]) return 2;
+        var (plan, a, b) = ReadSignalPair(source, sha, competitor);
+        string root = Path.GetFullPath(folder);
+        FreshPlaybackFolder(root);
+        using var owner = TrustedStorage.Acquire(root);
+        Require(new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace >= PlaybackFloor + 80000000, "Signal scratch reserve.");
+        SimulateSignals(root, sha, plan.NamedHash, a, b);
+        Console.WriteLine("Passed offline signal pair, timestamped witness and rejection checks. No endpoints opened.");
+        return 0;
+    }
+
+    static (StereoPlan, NamedEndpoint, NamedEndpoint) ReadSignalPair(string source, string sha, string competitor)
+    {
         var plan = ReadStereo(Path.GetFullPath(source), sha);
         Require(Path.GetFullPath(plan.NamedFile).StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar,
             StringComparison.OrdinalIgnoreCase) && Path.GetFileName(plan.NamedFile) == "named.json", "Expected named inventory.");
@@ -28,13 +40,7 @@ internal static partial class ReplayCalibrationRun
         Require(!plan.Schedule.CaptureAuthorized && plan.Schedule.Key == new ReplayPlaybackKey(1, true, a.Id)
             && a == plan.Endpoint && inventory.Helper == plan.PriorHelper, "Changed signal plan.");
         CheckPair(a, b);
-        string root = Path.GetFullPath(folder);
-        FreshPlaybackFolder(root);
-        using var owner = TrustedStorage.Acquire(root);
-        Require(new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace >= PlaybackFloor + 80000000, "Signal scratch reserve.");
-        SimulateSignals(root, sha, plan.NamedHash, a, b);
-        Console.WriteLine("Passed offline signal pair, timestamped witness and rejection checks. No endpoints opened.");
-        return 0;
+        return (plan, a, b);
     }
 
     static void CheckPair(NamedEndpoint a, NamedEndpoint b)
@@ -57,7 +63,7 @@ internal static partial class ReplayCalibrationRun
         }
         public void Play() => trace.Add(role + "-play");
         public void Dispose() => trace.Add(role + "-dispose");
-        public void Pump(PlaybackSignalWitness witness)
+        public void Pump(IPlaybackPacketSink witness)
         {
             int size = role == "B" ? 479 : 512;
             int due = ++tick * 480;

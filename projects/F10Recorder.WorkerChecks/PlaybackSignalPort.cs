@@ -3,11 +3,16 @@ using static F10Recorder.NamedCalibrationTone;
 
 namespace F10Recorder;
 
+internal interface IPlaybackPacketSink
+{
+    void Packet(string actual, ulong position, long qpc100ns, uint flags, ReadOnlySpan<float> samples);
+}
+
 internal interface IPlaybackSignalPort : IDisposable
 {
     void Observe();
     void Play();
-    void Pump(PlaybackSignalWitness witness);
+    void Pump(IPlaybackPacketSink witness);
 }
 
 internal static class PlaybackSignalPair
@@ -19,7 +24,7 @@ internal static class PlaybackSignalPair
         => Run(a, b, open, () => (selected, other), advance, token);
 
     internal static void Run(string a, string b, Func<string, bool, IPlaybackSignalPort> open,
-        Func<(PlaybackSignalWitness, PlaybackSignalWitness)> begin, Func<bool> advance, CancellationToken token)
+        Func<(IPlaybackPacketSink, IPlaybackPacketSink)> begin, Func<bool> advance, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b) || a == b)
             throw new IOException("Distinct named outputs required.");
@@ -45,8 +50,8 @@ internal static class PlaybackSignalPair
     }
 }
 
-// One explicit render endpoint, two independent clients. Only the single-take
-// controller opens these ports on its STA. Offline checks use simulated ports.
+// One explicit render endpoint, two independent clients. The single take and
+// audio-only diagnostic open these on the STA. Offline checks use simulated ports.
 internal sealed class PlaybackSignalPort : IPlaybackSignalPort
 {
     readonly bool competitor;
@@ -108,7 +113,7 @@ internal sealed class PlaybackSignalPort : IPlaybackSignalPort
         submitted = checked(submitted + (int)count);
     }
 
-    public void Pump(PlaybackSignalWitness witness)
+    public void Pump(IPlaybackPacketSink witness)
     {
         if (!playing || submitted > 62 * PlaybackSignal.Rate) throw new IOException("Outside signal playback window.");
         Fill();

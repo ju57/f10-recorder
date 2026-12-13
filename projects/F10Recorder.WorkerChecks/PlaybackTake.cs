@@ -17,7 +17,7 @@ internal static partial class ReplayCalibrationRun
         var cues = new List<PlaybackSignal.Presentation>();
         PlaybackSignalWitness first = null, second = null;
         byte visible = 0;
-        (PlaybackSignalWitness, PlaybackSignalWitness) Begin()
+        (IPlaybackPacketSink, IPlaybackPacketSink) Begin()
         {
             check();
             origin = now100ns();

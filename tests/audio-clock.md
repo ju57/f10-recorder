@@ -64,6 +64,25 @@ playing their codes. A quiet competitor interval in the saved file cannot
 prove that B played. This script neither starts devices nor verifies the
 absolute cutoff, physical presentation latency or two-hour drift.
 
+### Audio-only startup probe
+
+Use the reviewed stereo plan and distinct competitor ID hash from the
+[two-endpoint simulation](#two-simulated-playback-endpoints). Preview the
+[effects](test-effects.md) with `--playback-audio-probe-plan`. Run
+`--playback-audio-probe-check <stereo.json> <plan-SHA256> <competitor-ID-hash> <fresh-folder>`
+offline. The simulation injects separate frame and timestamp faults.
+
+With permission for both outputs, use `--playback-audio-probe` with those
+four inputs, a new folder and the trailing `--play-and-monitor-both-once`.
+The 3.2-second probe covers selected only, competitor only, both and quiet.
+The first rejection on each mix remains in `probe.json` while the probe
+collects the rest of the bounded packet trace. `PeakRms` gives the highest
+packet RMS in each 250 ms window relative to the scheduled audio cues.
+Inspect packet continuity and signal levels separately. A zero exit means
+the probe completed. This route cannot establish visual sync, isolation
+in a replay or continuity under recording load. The full take continues
+to stop immediately on an invalid packet. Never chain a live take.
+
 ### Two simulated playback endpoints
 
 Start with the retained [named stereo plan](replay-output-demand.md#one-minute-named-stereo-calibration)

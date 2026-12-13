@@ -2,7 +2,7 @@ namespace F10Recorder;
 
 // Consumes independent loopback packets, never render queue counters. Keep
 // spectral levels near the cues, discard the PCM after each 5 ms window.
-internal sealed class PlaybackSignalWitness(string endpoint, bool competitor, long origin100ns) : IDisposable
+internal sealed class PlaybackSignalWitness(string endpoint, bool competitor, long origin100ns) : IDisposable, IPlaybackPacketSink
 {
     const int Frames = 240;
     static readonly int[] Frequencies = [600, 1000, 1600, 2000];
@@ -18,7 +18,7 @@ internal sealed class PlaybackSignalWitness(string endpoint, bool competitor, lo
     int packets;
     public void Dispose() => Array.Clear(block);
 
-    internal void Packet(string actual, ulong position, long qpc100ns, uint flags, ReadOnlySpan<float> samples)
+    public void Packet(string actual, ulong position, long qpc100ns, uint flags, ReadOnlySpan<float> samples)
     {
         if (string.IsNullOrEmpty(endpoint) || actual != endpoint) throw new IOException("Wrong witness endpoint.");
         if (samples.Length is 0 or > 96000 || samples.Length % 2 != 0 || qpc100ns <= 0 ||

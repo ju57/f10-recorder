@@ -417,6 +417,15 @@ and runs simulated observers. The second uses local FFmpeg tools and
 writes two synthetic MP4s and a report. Retain the hashes and trial logs.
 Neither command opens a device, launches the recorder or changes settings.
 
+Preview the separate [audio-only startup probe](audio-clock.md#audio-only-startup-probe)
+with `--playback-audio-probe-plan`. The `--playback-audio-probe-check` simulation
+opens no devices. The explicitly acknowledged live command plays brief tones
+on both named outputs and observes both system mixes, including other apps,
+for 3.2 seconds with a six-second deadline. It opens no microphone, desktop
+capture, worker session or exporter and makes no volume or default changes.
+Allow 3 MB per fresh folder for packet metadata, aggregate levels and logs.
+Keep failures. A `stop.request` file in the folder requests shutdown.
+
 Preview the separate display diagnostic with `--playback-switch-cover-plan`.
 `--playback-switch-cover-controls <fresh-folder>` checks focus, stop
 conditions and simulated startup and cue timing without opening a window.
