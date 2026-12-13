@@ -50,6 +50,10 @@ They have no allowance for the additional inventory children and do not
 select this collector. Neither the assembler nor the
 [offline checks](../tests/replay-output-demand.md#playback-storage-checks)
 activate a model. Intermediate-duration audio coverage remains separate.
+The [offline named admission route](../tests/replay-output-demand.md#offline-named-playback-admission)
+checks exact render IDs and mix formats, reports account availability and
+keeps rehearsal receipts bound to a controlled host. The separate real-host
+verification accepts only an independently measured matching receipt.
 
 The [capture-disabled acquisition plan](../tests/replay-output-demand.md#capture-disabled-playback-acquisition-plan)
 reserves a complete one-minute video-only batch. The three training pairs

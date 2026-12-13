@@ -407,6 +407,43 @@ restores the copy and tests explicit Resume. Retain the full scratch directory
 and `admission.json`. Passing this check does not activate the receipt or
 verify an audio device.
 
+### Offline named playback admission
+
+Run `--playback-named-plan` first. Use the same Windows and Core assemblies
+for all steps. Keep the metadata and device IDs private. Allow 25 MB per
+check on the measured NTFS volume under `artifacts/`. The controlled fixture
+requires 4096-byte allocation units. Use fresh sibling directories.
+
+1. `--playback-named-prepare <fresh-folder>` inventories up to 16 active
+   Windows render devices and writes `named.json`. The one-minute reference
+   uses the primary 1920×1080 display, 60 fps, H.264 NVENC at 20 Mbps and
+   stereo 48 kHz float32 with 8-byte block alignment. The helper queries
+   the mix format for each exact ID without initializing or starting streams.
+   The silence fallback cannot establish device availability. The plan
+   records unsupported formats and fails if there is no eligible device.
+2. `--playback-named-check <named.json> <plan-sha256> <fresh-scratch>`
+   rechecks the helper, exporter, host, display, volume and eligible device
+   formats. For each device, inspect `account.json` for the read-only account
+   baseline and `checks.json` for isolated test results. A missing account
+   measurement is a reported outcome. Controlled receipts must be rejected
+   by the real host. The private checks cover the recorder's storage
+   admission, Apply preflight, Resume, wrong endpoint, wrong filename,
+   video-only and duration isolation, placeholder demand, receipt withdrawal,
+   durable stop and explicit recovery. The observer wait is bounded to five
+   seconds per endpoint. No coded signal is generated.
+3. After an independent measurement exists, use
+   `--playback-named-verify <named.json> <plan-sha256> <id-hash> <private-receipt> <file-sha256> <fresh-scratch>`.
+   Use the full `IdHash` and corresponding `FileName` in the reviewed plan.
+   Supply uppercase SHA-256 digests of the actual files. This route requires
+   a valid [named measurement](../docs/storage-admission.md#playback-specific-measurements)
+   for that exact ID under the real host. It checks a private copy and never
+   installs it. A synthetic receipt cannot complete this step.
+
+All modes leave the Windows default, device volumes, user settings and account
+catalog unchanged. No mode opens a meter, plays sound, starts a worker or
+records audio or video. Keep the reports, hashes and failed attempts. A
+successful rehearsal does not prove signal routing or qualify a measurement.
+
 ## Ordinary model catalog and shared volume claims
 
 The read-only catalog uses the current user's protected

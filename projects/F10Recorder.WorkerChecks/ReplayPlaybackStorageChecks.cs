@@ -10,10 +10,10 @@ internal static partial class ReplayCalibrationCatalogChecks
         : """{"streams":[{"index":0,"codec_type":"video","codec_name":"h264"}]}""");
 
     // Supplied metadata only. Never write these receipts to the account catalog.
-    internal static ReplayPlaybackReceipt PlaybackFixture(string directory, ReplayPlaybackKey key)
+    internal static ReplayPlaybackReceipt PlaybackFixture(string directory, ReplayPlaybackKey key, int displayOutput = 0)
     {
         var fixture = Fixture(directory, key.Minutes);
-        var context = CaptureSession.ReferenceRecipe(key, 0);
+        var context = CaptureSession.ReferenceRecipe(key, displayOutput);
         string scope = context.Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes);
         var model = fixture.Model with { Scope = scope, CaptureHeadroom = new(scope, fixture.Model.Volume, 4096,
             16_789_504, 16_801_792, ReplayCapacityPolicy.CoverageMilliseconds) };
@@ -35,7 +35,7 @@ internal static partial class ReplayCalibrationCatalogChecks
         }
         ReplayCalibrationRun.PlaybackOutput Output(ReplayCalibrationSourceReceipt sample) =>
             ReplayCalibrationRun.PlaybackOutput.Bind(sample, StreamReport(key.Audio));
-        var batch = new ReplayCalibrationRun.PlaybackBatch(key, 0, context, ControlledHostFacts);
+        var batch = new ReplayCalibrationRun.PlaybackBatch(key, displayOutput, context, ControlledHostFacts);
         for (int i = 0; i < fixture.Sources.Length; i++)
         {
             batch.AddPair(Output(Adapt(fixture.Sources[i], i)), Output(Adapt(fixture.LegacyOutputs[i], i)));
@@ -99,6 +99,11 @@ internal static partial class ReplayCalibrationCatalogChecks
         Check("bad-selected-file-blocks-legacy", Read(on).Model == null);
         Put(on, named);
         Check("selected-audio", Read(on).Model?.Playback?.Key == on);
+        var alternateDisplay = PlaybackFixture(directory, on, 1);
+        Put(on, alternateDisplay);
+        Check("named-display-scope", Read(on).Model?.Scope == alternateDisplay.Measurement.Model.Scope
+            && alternateDisplay.Measurement.Model.Scope != named.Measurement.Model.Scope);
+        Put(on, named);
         Check("case-sensitive", Read(other).Model == null);
         Check("unbound-audio-uses-original-only", Read(ReplayPlaybackKey.Legacy(5)).Model?.Revision == named.Measurement.Model.Revision);
         Check("missing-video-only", Read(off).Model == null);

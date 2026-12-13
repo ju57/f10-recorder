@@ -71,23 +71,70 @@ internal static partial class ReplayCalibrationRun
         return (open, selection, press, final);
     }
 
+    sealed class AdmissionCases
+    {
+        internal readonly List<string> Passed = [];
+        internal void Check(string name, bool pass)
+        {
+            Require(pass, "Playback admission check failed: " + name);
+            Passed.Add(name);
+        }
+        internal void Reject(string name, Action operation)
+        {
+            try { operation(); }
+            catch (IOException) { Passed.Add(name); return; }
+            throw new IOException("Unexpected admission: " + name);
+        }
+
+        // BeginCapture here arms only the storage guard. No source exists and
+        // all claims, hold files and the withdrawn copy belong to this check.
+        internal (int stops, string stopReason) ExerciseGuard(ReplayStorageCoordinator guard, Settings settings,
+            string cache, string copy, ReplayQualificationContext recipe, ReplayReferenceModel model, Func<bool> invalidated)
+        {
+            string scope = model.Scope, output = settings.OutputDirectory;
+            var key = ReplayPlaybackKey.From(settings);
+            int stops = 0;
+            void Begin(bool resume = false) => guard.BeginCapture(scope, cache, output, () => Interlocked.Increment(ref stops),
+                explicitResume: resume, replayMinutes: key.Minutes, playback: key, expectedRevision: model.Revision);
+            Begin();
+            Check("armed-without-producer", guard.CapturePending && !guard.Stopped && stops == 0);
+            guard.CompleteCapture(true);
+            Check("normal-close", !guard.CapturePending && !guard.Hold.Held && stops == 0);
+            Begin();
+            string withdrawn = copy + ".withdrawn";
+            string stopReason;
+            File.Move(copy, withdrawn);
+            try
+            {
+                var wait = Stopwatch.StartNew();
+                while (!guard.Stopped && wait.Elapsed.TotalSeconds < 5) { guard.Poll(); Thread.Sleep(5); }
+                stopReason = guard.Hold.Reason;
+                Check("withdrawal-stops", guard.Stopped && guard.Hold is { Durable: true, Held: true } && stops == 1
+                    && stopReason == "Qualified capture headroom changed or was withdrawn during capture.");
+                Check("withdrawal-invalidates-demand", invalidated());
+                guard.CompleteCapture(true);
+                Reject("missing-receipt", () => guard.RequireAdmission(cache, output, settings));
+                Reject("missing-apply", () => guard.RequirePlaybackChange(recipe, settings));
+            }
+            finally { File.Move(withdrawn, copy); }
+            Reject("no-automatic-resume", () => Begin());
+            guard.RequireResume(cache, output, key);
+            Begin(true);
+            guard.CompleteCapture(true);
+            Check("explicit-resume-and-close", !guard.CapturePending && !guard.Stopped && !guard.Hold.Held && stops == 1);
+            return (stops, stopReason);
+        }
+    }
+
     static int CheckPlaybackAdmission(string source, string receiptHash, string indexHash, string scratch)
     {
         Require(source.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             && !scratch.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
             "Use separate source and scratch under artifacts.");
-        var cases = new List<string>();
-        void Check(string name, bool pass)
-        {
-            Require(pass, "Playback admission check failed: " + name);
-            cases.Add(name);
-        }
-        void Reject(string name, Action operation)
-        {
-            try { operation(); }
-            catch (IOException) { cases.Add(name); return; }
-            throw new IOException("Unexpected admission: " + name);
-        }
+        var controls = new AdmissionCases();
+        var cases = controls.Passed;
+        var Check = controls.Check;
+        var Reject = controls.Reject;
 
         string original = Path.Combine(source, "private-readback");
         using var owner = TrustedStorage.Acquire(original);
@@ -174,35 +221,8 @@ internal static partial class ReplayCalibrationRun
         Check("press-demand", openDemand.CoversOpenTail && openDemand.SnapshotPeakAllocatedBytes > 0 && Matches(openDemand, press));
         Check("closed-demand", !closedDemand.CoversOpenTail && Matches(closedDemand, final));
         Check("wrong-scope", loaded.Estimate(closed, "wrong", session).Kind == ReplayOutputEvidenceKind.Unmeasured);
-        int stops = 0;
-        void Begin(bool resume = false) => guard.BeginCapture(scope, cache, output, () => Interlocked.Increment(ref stops),
-            explicitResume: resume, replayMinutes: key.Minutes, playback: key, expectedRevision: model.Revision);
-        Begin();
-        Check("armed-without-producer", guard.CapturePending && !guard.Stopped && stops == 0);
-        guard.CompleteCapture(true);
-        Check("normal-close", !guard.CapturePending && !guard.Hold.Held && stops == 0);
-        Begin();
-        string withdrawn = copy + ".withdrawn";
-        string stopReason;
-        File.Move(copy, withdrawn);
-        try
-        {
-            var wait = Stopwatch.StartNew();
-            while (!guard.Stopped && wait.Elapsed.TotalSeconds < 5) { guard.Poll(); Thread.Sleep(5); }
-            stopReason = guard.Hold.Reason;
-            Check("withdrawal-stops", guard.Stopped && guard.Hold is { Durable: true, Held: true } && stops == 1
-                && stopReason == "Qualified capture headroom changed or was withdrawn during capture.");
-            Check("withdrawal-invalidates-demand", loaded.Estimate(closed, scope, session).Kind == ReplayOutputEvidenceKind.Unmeasured);
-            guard.CompleteCapture(true);
-            Reject("missing-receipt", () => guard.RequireAdmission(cache, output, settings));
-            Reject("missing-apply", () => guard.RequirePlaybackChange(recipe, settings));
-        }
-        finally { File.Move(withdrawn, copy); }
-        Reject("no-automatic-resume", () => Begin());
-        guard.RequireResume(cache, output, key);
-        Begin(true);
-        guard.CompleteCapture(true);
-        Check("explicit-resume-and-close", !guard.CapturePending && !guard.Stopped && !guard.Hold.Held && stops == 1);
+        var (stops, stopReason) = controls.ExerciseGuard(guard, settings, cache, copy, recipe, model,
+            () => loaded.Estimate(closed, scope, session).Kind == ReplayOutputEvidenceKind.Unmeasured);
         Check("receipt-preserved", HashFile(file) == receiptHash && HashFile(copy) == receiptHash);
         Write(Path.Combine(scratch, "admission.json"), new {
             capture = false, activated = false, cases, key, host, scope, model.Volume, model.AllocationUnit,
