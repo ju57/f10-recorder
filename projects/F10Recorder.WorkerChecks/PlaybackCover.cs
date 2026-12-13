@@ -4,6 +4,56 @@ using Forms = System.Windows.Forms;
 
 namespace F10Recorder;
 
+// One bounded record per cover, retained even if the first Present never
+// receives a matching display timestamp. These observations never admit a frame.
+internal sealed class CoverTransition
+{
+    public long Frequency => Stopwatch.Frequency;
+    public long? FirstPromptPaint { get; private set; }
+    public long? Click { get; set; }
+    public long? FocusAdmitted { get; private set; }
+    public long? RefreshBegin { get; private set; }
+    public long? RefreshEnd { get; private set; }
+    public long? LastPaintBeforeSurface { get; private set; }
+    public long? SurfaceBegin { get; private set; }
+    public long? SurfaceEnd { get; private set; }
+    public long? FirstPaintAfterSurfaceBegin { get; private set; }
+    public long? Submit { get; set; }
+    public long? PresentReturn { get; set; }
+    public int? PresentResult { get; set; }
+    public uint? Expected { get; set; }
+    public long? FirstPaintAfterSubmit { get; private set; }
+    public int PaintsAfterSubmit { get; private set; }
+    public long? Displayed { get; set; }
+    public long? Accepted { get; set; }
+
+    internal void Painted(bool prompt)
+    {
+        if (Accepted.HasValue) return;
+        long now = Stopwatch.GetTimestamp();
+        if (prompt) FirstPromptPaint ??= now;
+        if (SurfaceBegin == null) LastPaintBeforeSurface = now;
+        else FirstPaintAfterSurfaceBegin ??= now;
+        if (Submit == null) return;
+        FirstPaintAfterSubmit ??= now;
+        PaintsAfterSubmit++;
+    }
+
+    internal void Initialize(bool prompted, Action refresh, Action createSurface)
+    {
+        FocusAdmitted = Stopwatch.GetTimestamp();
+        if (prompted)
+        {
+            RefreshBegin = Stopwatch.GetTimestamp();
+            refresh();
+            RefreshEnd = Stopwatch.GetTimestamp();
+        }
+        SurfaceBegin = Stopwatch.GetTimestamp();
+        createSurface();
+        SurfaceEnd = Stopwatch.GetTimestamp();
+    }
+}
+
 internal static partial class ReplayCalibrationRun
 {
     // Permit a short initial focus handoff only before the presentation
@@ -45,11 +95,12 @@ internal static partial class ReplayCalibrationRun
         readonly string root;
         readonly CancellationToken token;
         readonly CoverGate gate = new();
+        readonly CoverTransition transition = new();
         readonly Stopwatch elapsed = new();
         readonly IntPtr handle;
         readonly List<object> trace;
         bool escape, close, clicked;
-        internal GpuPacingSource Surface { get; }
+        internal GpuPacingSource Surface { get; private set; }
 
         internal PlaybackCover(string root, List<object> trace, CancellationToken token)
         {
@@ -64,22 +115,28 @@ internal static partial class ReplayCalibrationRun
             {
                 form.KeyDown += (_, e) => { if (e.KeyCode == Forms.Keys.Escape) escape = true; };
                 form.FormClosing += (_, e) => { close = true; e.Cancel = true; };
-                form.MouseClick += (_, e) => clicked = gate.Prompt && e.Button == Forms.MouseButtons.Left && form.ContainsFocus;
+                form.MouseClick += (_, e) =>
+                {
+                    clicked = gate.Prompt && e.Button == Forms.MouseButtons.Left && form.ContainsFocus;
+                    if (clicked && !gate.Ready) transition.Click = Stopwatch.GetTimestamp();
+                };
                 form.Deactivate += (_, _) => { clicked = false; gate.Deactivated(); };
                 form.Paint += (_, e) =>
                 {
-                    if (gate.Prompt && !gate.Ready)
+                    bool prompt = gate.Prompt && !gate.Ready;
+                    if (prompt)
                         Forms.TextRenderer.DrawText(e.Graphics, "F10 test  ·  Click to focus  ·  Esc to stop",
                             form.Font, form.ClientRectangle, Color.White,
                             Forms.TextFormatFlags.HorizontalCenter | Forms.TextFormatFlags.VerticalCenter);
+                    transition.Painted(prompt);
                 };
                 form.Show();
                 form.Activate();
                 handle = form.Handle;
                 elapsed.Start();
                 while (!Check()) Thread.Sleep(10);
-                if (gate.Prompt) form.Refresh();
-                Surface = new GpuPacingSource(handle, 1920, 1080, 60, root);
+                transition.Initialize(gate.Prompt, form.Refresh,
+                    () => Surface = new GpuPacingSource(handle, 1920, 1080, 60, root, transition));
                 Surface.PreparePlaybackCover(Pump);
                 Pump();
             }
@@ -97,7 +154,9 @@ internal static partial class ReplayCalibrationRun
                 File.Exists(Path.Combine(root, "stop.request")));
             if (waiting && (ready || prompt != gate.Prompt))
             {
-                trace.Add(new { cover = ready ? "focused" : "waiting-for-click", foreground, clicked, elapsed.ElapsedMilliseconds });
+                // Attach once, including when a prompt times out before admission.
+                trace.Add(new { cover = ready ? "focused" : "waiting-for-click", foreground, clicked,
+                    elapsed.ElapsedMilliseconds, startup = !prompt ? transition : null });
                 if (!ready) form.Refresh();
             }
             return ready;
@@ -201,8 +260,52 @@ internal static partial class ReplayCalibrationRun
         PlaybackSignal.CheckTimeline(1, cues, 600000001);
         cues[0] = cues[0] with { Qpc100ns = cues[0].Qpc100ns + 1 };
         Reject("late-cue", () => PlaybackSignal.CheckTimeline(1, cues, 600000001));
+        var transitions = new List<object>();
+        foreach (bool prompted in new[] { false, true })
+        foreach (bool matched in new[] { false, true })
+        {
+            var gate = new CoverGate();
+            var startup = new CoverTransition();
+            int refreshes = 0, surfaces = 0;
+            if (prompted)
+            {
+                Require(!Step(gate, 301, false) && gate.Prompt, "Missing prompt.");
+                startup.Painted(true);
+                startup.Click = Stopwatch.GetTimestamp();
+                startup.Painted(true); // A later repaint must not replace the first prompt timestamp.
+            }
+            Require(Step(gate, prompted ? 1530 : 10, true, prompted), "Focus missing.");
+            startup.Initialize(gate.Prompt, () =>
+            {
+                Require(gate.Ready && surfaces == 0, "Unexpected prompt refresh order.");
+                refreshes++;
+                startup.Painted(false);
+            }, () => surfaces++);
+            Require(refreshes == (prompted ? 1 : 0) && surfaces == 1 && startup.SurfaceBegin <= startup.SurfaceEnd &&
+                (!prompted || (startup.FirstPromptPaint <= startup.Click && startup.Click <= startup.FocusAdmitted &&
+                    startup.RefreshBegin <= startup.LastPaintBeforeSurface && startup.LastPaintBeforeSurface <= startup.RefreshEnd &&
+                    startup.RefreshEnd <= startup.SurfaceBegin)), "Incorrect focus to surface transition.");
+            // Hold the statistics sequence constant across both focus routes.
+            int reads = 0;
+            startup.Submit = Stopwatch.GetTimestamp();
+            long submit = startup.Submit.Value;
+            long sync = submit + Stopwatch.Frequency / 50;
+            void Acknowledge()
+            {
+                startup.Displayed = GpuPacingSource.AwaitDisplay(0, 1, submit, _ =>
+                {
+                    if (++reads == 1) return new(0, 0, 0, 0, 0, submit);
+                    return matched ? new(0, 1, 42, 42, sync, sync + 1) : new(0, 0, 0, 0, 0, submit + Stopwatch.Frequency);
+                }, () => { }, () => { if (reads == 1) startup.Painted(false); }, () => { });
+            }
+            if (matched) Acknowledge();
+            else Reject(prompted ? "prompt-zero" : "auto-zero", Acknowledge);
+            Require(reads == 2 && startup.PaintsAfterSubmit == 1 && startup.FirstPaintAfterSubmit >= submit &&
+                startup.Displayed == (matched ? sync : (long?)null), "Paint supplied display evidence.");
+            transitions.Add(new { prompted, refreshes, surfaces, reads, matched, startup.PaintsAfterSubmit });
+        }
         Write(Path.Combine(root, "controls.json"), new { observed, direct = true, delayed = true, focusedClick = true,
-            transientLoss = true, simulatedStartupMs = new[] { 36, 160, 275, 999 } });
+            transientLoss = true, transitions, simulatedStartupMs = new[] { 36, 160, 275, 999 } });
         Console.WriteLine("Passed focus, stop conditions, simulated display startup and timed marker checks. No window opened.");
         return 0;
     }

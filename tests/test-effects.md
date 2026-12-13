@@ -433,8 +433,10 @@ Keep failures. A `stop.request` file in the folder requests shutdown.
 Preview the separate display diagnostic with `--playback-switch-cover-plan`.
 `--playback-switch-cover-controls <fresh-folder>` checks focus, stop
 conditions and [display timing](audio-clock.md#single-save-controller)
-without opening a window. Virtual samples exercise fast refresh, polling
-after the last flush, startup timeout and the separate timed marker limits.
+without opening a window. It crosses automatic and prompted focus with
+matching and missing DXGI statistics and simulates a paint after submission.
+Virtual samples exercise fast refresh, polling after the last flush, startup
+timeout and the separate timed marker limits.
 With the user present,
 `--playback-switch-cover-check <fresh-folder>` briefly covers the primary
 display in black and measures the first four markers. Allow 12 seconds

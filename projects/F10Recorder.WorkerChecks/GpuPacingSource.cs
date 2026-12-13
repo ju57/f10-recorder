@@ -12,6 +12,7 @@ internal sealed class GpuPacingSource : IDisposable
     readonly Present present;
     readonly Statistics statistics;
     readonly StreamWriter trace;
+    readonly CoverTransition cover;
     readonly int width, height;
     static readonly float[][] Colors = [[.03f, .08f, .25f, 1], [.25f, .03f, .08f, 1], [.03f, .25f, .08f, 1], [.25f, .16f, .03f, 1]];
     static readonly float[] White = [1, 1, 1, 1], Black = [0, 0, 0, 1], Gray = [.35f, .35f, .35f, 1];
@@ -19,8 +20,9 @@ internal sealed class GpuPacingSource : IDisposable
     internal uint SyncInterval { get; }
     internal bool HardwarePaced { get; }
 
-    internal GpuPacingSource(IntPtr window, int width, int height, int rate, string directory)
+    internal GpuPacingSource(IntPtr window, int width, int height, int rate, string directory, CoverTransition cover = null)
     {
+        this.cover = cover;
         this.width = width; this.height = height;
         IntPtr mode = Marshal.AllocHGlobal(220);
         try
@@ -35,7 +37,8 @@ internal sealed class GpuPacingSource : IDisposable
         HardwarePaced = Math.Abs(RefreshRate - rate * interval) <= 2;
         SyncInterval = HardwarePaced ? interval : 1;
         trace = new StreamWriter(Path.Combine(directory, "dxgi-present.csv"));
-        trace.WriteLine("id,present_return_qpc,statistics_hr,present_count,present_refresh_count,sync_refresh_count,sync_qpc");
+        string timestamp = cover == null ? "present_return_qpc" : "statistics_observed_qpc";
+        trace.WriteLine($"id,{timestamp},statistics_hr,present_count,present_refresh_count,sync_refresh_count,sync_qpc");
         try
         {
             var desc = new SwapDescription { Width = (uint)width, Height = (uint)height, RateDenominator = 1, Format = 28, SampleCount = 1, Usage = 0x20, BufferCount = 2, Window = window, Windowed = 1, Effect = 4, Flags = 64 };
@@ -81,10 +84,15 @@ internal sealed class GpuPacingSource : IDisposable
     }
     // The marker is the only content on this dedicated surface. Never use
     // Present return time as the observed display timestamp.
-    internal void PreparePlaybackCover(Action pump) => PresentPlaybackMarker(0, pump);
+    internal void PreparePlaybackCover(Action pump)
+    {
+        if (cover == null) throw new InvalidOperationException("Missing playback cover transition.");
+        cover.Displayed = PresentPlaybackMarker(0, pump, cover);
+        cover.Accepted = Stopwatch.GetTimestamp();
+    }
     internal long PresentPlaybackMarker(byte marker) => PresentPlaybackMarker(marker, null);
 
-    long PresentPlaybackMarker(byte marker, Action startupPump)
+    long PresentPlaybackMarker(byte marker, Action startupPump, CoverTransition transition = null)
     {
         if (WaitForSingleObject(wait, 100) != 0) throw new IOException("Marker swap chain stalled.");
         clear(context, view, Black);
@@ -95,8 +103,16 @@ internal sealed class GpuPacingSource : IDisposable
             clearRect(context1, view, White, ref cell, 1);
         }
         long start = Stopwatch.GetTimestamp();
-        if (present(swap, 1, 0) != 0) throw new IOException("Marker presentation unavailable.");
+        if (transition != null) transition.Submit = start;
+        int result = present(swap, 1, 0);
+        if (transition != null)
+        {
+            transition.PresentReturn = Stopwatch.GetTimestamp();
+            transition.PresentResult = result;
+        }
+        if (result != 0) throw new IOException("Marker presentation unavailable.");
         Marshal.ThrowExceptionForHR(Method<LastPresent>(swap, 17)(swap, out uint expected));
+        if (transition != null) transition.Expected = expected;
         DisplaySample Read(int flushes)
         {
             int hr = statistics(swap, out var s);

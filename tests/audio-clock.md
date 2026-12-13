@@ -199,7 +199,22 @@ The full-screen black DXGI surface must be foreground before acquisition,
 with an unlocked local desktop. Initial activation can settle for 300 ms.
 If focus is still absent, click the prompt within eight seconds of showing
 the cover. A subsequent loss of focus stops the trial, even after focus
-returns. The cover surrounds the worker lifetime. A marker
+returns. The cover surrounds the worker lifetime.
+
+The first focus event in the cover or worker trace contains a bounded
+`startup` record. Convert differences between its QPC timestamps to seconds
+using `Frequency`. `FocusAdmitted` marks the controller's decision after
+processing input. Only the click path explicitly refreshes the form to clear
+the prompt. Compare `RefreshBegin` and `RefreshEnd` with `SurfaceBegin`,
+`SurfaceEnd`, `Submit` and `PresentReturn`. Paint fields describe WinForms
+callbacks through initial acknowledgment. A callback can occur while waiting
+for DXGI. Neither a paint nor a successful Present establishes display.
+
+For cover markers, the second column of `dxgi-present.csv` is
+`statistics_observed_qpc`, the time of each statistics query result. Earlier
+cover traces labeled this value `present_return_qpc`. The separate pacing
+fixture continues to report actual Present return times under that name.
+Only a matching `sync_qpc` supplies `Displayed`. A marker
 requires matching present counts and display and sampling refresh counts
 from [DXGI frame statistics](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics).
 On stale statistics, the fixture calls [DwmFlush](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getframestatistics)
