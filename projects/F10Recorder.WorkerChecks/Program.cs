@@ -68,6 +68,11 @@ internal static class WorkerChecks
             return ReplayCalibrationRun.PlaybackCollectorPlan();
         if (args is ["--playback-collector-checks", var collectorRoot, var engineRootForPlayback])
             return ReplayCalibrationRun.PlaybackCollectorChecks(Path.GetFullPath(collectorRoot), Path.GetFullPath(engineRootForPlayback));
+        if (args.Length > 0 && args[0].StartsWith("--playback-stereo", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.StereoCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         if (args.Length > 0 && args[0].StartsWith("--playback-named", StringComparison.Ordinal))
         {
             try { return ReplayCalibrationRun.NamedPlaybackCommand(args); }

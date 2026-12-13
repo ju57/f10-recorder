@@ -30,9 +30,10 @@ internal static class CalibrationPattern
     }
     internal const string VideoOnlyRecipe = "GDI texture320x180-nearest-scale; static/translation/cut-every15frames; barcode=frame/divisor-bounded25000; no audio";
     internal static bool ValidLabel(string label) => label is "T01" or "T02" or "T03" or "H02" or "H01" or "H03";
-    internal static int Run(string root, string label, bool manualHandoff = false, int? lifetimeSeconds = null, bool sourceReference = false,PresentationPlanBinding presentation=null, bool videoOnly = false)
+    internal static int Run(string root, string label, bool manualHandoff = false, int? lifetimeSeconds = null, bool sourceReference = false,PresentationPlanBinding presentation=null, bool videoOnly = false, string namedEndpoint = null)
     {
         if (!ValidLabel(label) || videoOnly && (sourceReference || presentation != null)) return 2;
+        if (namedEndpoint != null && (!manualHandoff || videoOnly || sourceReference || presentation != null || namedEndpoint.Length == 0)) return 2;
         Forms.Application.SetUnhandledExceptionMode(Forms.UnhandledExceptionMode.ThrowException);
         CalibrationWakeLease wake = null;
         using var display = new CalibrationDesktop();
@@ -43,7 +44,7 @@ internal static class CalibrationPattern
             wake = new CalibrationWakeLease();
             display.AwaitDisplayOn();
             File.WriteAllText(Path.Combine(root, "fixture-desktop-admitted.json"), JsonSerializer.Serialize(display.Snapshot()));
-            using var form = new Pattern(root, label, lifetimeSeconds ?? (manualHandoff ? ManualLifetimeSeconds : 350), activate: !manualHandoff, sourceReference,presentation,videoOnly);
+            using var form = new Pattern(root, label, lifetimeSeconds ?? (manualHandoff ? ManualLifetimeSeconds : 350), activate: !manualHandoff, sourceReference,presentation,videoOnly,namedEndpoint);
             Forms.Application.Run(form);
             return 0;
         }
@@ -61,8 +62,8 @@ internal static class CalibrationPattern
     }
 
     // The full-screen diagnostic hides any instructions outside its window.
-    // Draw this page only before the operator releases the silent pattern.
-    internal sealed class VideoHandoff
+    // The operator must explicitly release each acquisition.
+    internal sealed class VideoHandoff(bool audio = false)
     {
         internal bool Waiting { get; private set; } = true;
         internal bool Clicked { get; set; }
@@ -79,14 +80,16 @@ internal static class CalibrationPattern
             using var center = new Drawing.StringFormat { Alignment = Drawing.StringAlignment.Center };
             int x = bounds.Width / 2, y = bounds.Height / 2;
             graphics.DrawString("F10 replay test", heading, Drawing.Brushes.White, x, y - 104, center);
-            graphics.DrawString("This test records the primary screen without audio. Notifications may appear.", body, secondary, x, y - 58, center);
-            graphics.DrawString("Keep the pattern in front until it closes.", body, secondary, x, y - 32, center);
+            graphics.DrawString(audio ? "Records the primary screen and selected playback audio. A repeating test tone will play."
+                : "This test records the primary screen without audio. Notifications may appear.", body, secondary, x, y - 58, center);
+            graphics.DrawString(audio ? "Notifications may appear. Keep the pattern in front until it closes."
+                : "Keep the pattern in front until it closes.", body, secondary, x, y - 32, center);
             graphics.DrawString("Click anywhere to start recording", action, green, x, y + 22, center);
             graphics.DrawString("Press Esc to cancel", body, secondary, x, y + 62, center);
             return true;
         }
 
-        internal void TryRelease(string root, string label, int pid, long hwnd, Func<bool> focused, Action repaint)
+        internal void TryRelease(string root, string label, int pid, long hwnd, Func<bool> focused, Action repaint, Action beforeRelease = null)
         {
             if (!Waiting || !Clicked || !focused()) return;
             string ready = Path.Combine(root, "foreground-handoff-ready.json");
@@ -99,6 +102,8 @@ internal static class CalibrationPattern
             Waiting = false;
             repaint();
             if (!focused()) { Waiting = true; repaint(); return; }
+            beforeRelease?.Invoke();
+            if (beforeRelease != null && !focused()) throw new IOException("Focus lost during audio handoff.");
             using (var file = new FileStream(response + ".tmp", FileMode.CreateNew, FileAccess.Write))
                 JsonSerializer.Serialize(file, release);
             File.Move(response + ".tmp", response);
@@ -114,6 +119,7 @@ internal static class CalibrationPattern
         readonly string root, label;
         readonly int seed, lifetimeSeconds, maximumAnimatedFrame;
         readonly SoundPlayer sound;
+        NamedCalibrationTone tone;
         readonly MemoryStream wave;
         readonly bool sourceReference;
         CalibrationSourceReference reference;
@@ -124,7 +130,7 @@ internal static class CalibrationPattern
         readonly bool nativeReference;
         long armQpc,preRows;double preMaximumSeconds;double? armCpu;
         int frame;
-        internal Pattern(string root, string label, int lifetimeSeconds, bool activate, bool sourceReference,PresentationPlanBinding presentationBinding, bool videoOnly)
+        internal Pattern(string root, string label, int lifetimeSeconds, bool activate, bool sourceReference,PresentationPlanBinding presentationBinding, bool videoOnly, string namedEndpoint)
         {
             if(presentationBinding!=null)PresentationMethod.ValidateFixture(label,sourceReference,lifetimeSeconds);
             this.root = root; this.label = label;
@@ -135,16 +141,21 @@ internal static class CalibrationPattern
             FormBorderStyle = Forms.FormBorderStyle.None; StartPosition = Forms.FormStartPosition.Manual;
             Bounds = Forms.Screen.PrimaryScreen.Bounds; TopMost = true; DoubleBuffered = true;
             Text = "F10 bounded storage calibration " + label;
-            if (videoOnly)
+            if (videoOnly || namedEndpoint != null)
             {
-                handoff = new VideoHandoff();
+                handoff = new VideoHandoff(namedEndpoint != null);
                 MouseClick += (_, e) => handoff.Clicked = e.Button == Forms.MouseButtons.Left && ContainsFocus;
                 Deactivate += (_, _) => handoff.Clicked = false;
                 timer.Tick += (_, _) => {
+                    tone?.Pump();
                     if (!handoff.Waiting || !handoff.Clicked) return;
                     handoff.TryRelease(root, label, Environment.ProcessId, Handle.ToInt64(), () => ContainsFocus, () => {
                         Refresh();
                         Marshal.ThrowExceptionForHR(DwmFlush());
+                    }, namedEndpoint == null ? null : () => {
+                        if (File.Exists(Path.Combine(Path.GetDirectoryName(root), "stop.request")))
+                            throw new IOException("Cancelled before selected playback.");
+                        tone = NamedCalibrationTone.Start(root, namedEndpoint);
                     });
                 };
                 KeyDown += (_, e) => {
@@ -161,7 +172,7 @@ internal static class CalibrationPattern
             var random = new Random(seed);
             for (int y = 0; y < texture.Height; y++) for (int x = 0; x < texture.Width; x++)
                 texture.SetPixel(x, y, Drawing.Color.FromArgb(random.Next(256), random.Next(256), random.Next(256)));
-            if (!videoOnly)
+            if (!videoOnly && namedEndpoint == null)
             {
                 wave = new MemoryStream();
                 using (var writer = new BinaryWriter(wave, System.Text.Encoding.UTF8, true))
@@ -223,7 +234,7 @@ internal static class CalibrationPattern
                 { pid = Environment.ProcessId, hwnd = Handle.ToInt64(), width = Bounds.Width, height = Bounds.Height, label, seed, lifetimeSeconds,
                     maximumAnimatedFrame, barcodeFrameDivisor = sourceReference ? 1 : BarcodeFrameDivisor(lifetimeSeconds),
                     sourceIdRange = sourceReference ? ReferenceSourceIdRange : SourceIdRange, timerIntervalMilliseconds = TimerIntervalMilliseconds,
-                    recipe = videoOnly ? VideoOnlyRecipe : sourceReference ? CalibrationSourceReference.Policy : "GDI texture320x180-nearest-scale; static/translation/cut-every15frames; barcode=frame/divisor-bounded25000; chirp48k-stereo16bit-1200peak", startedUtc = DateTime.UtcNow });
+                    recipe = namedEndpoint != null ? NamedCalibrationTone.Recipe : videoOnly ? VideoOnlyRecipe : sourceReference ? CalibrationSourceReference.Policy : "GDI texture320x180-nearest-scale; static/translation/cut-every15frames; barcode=frame/divisor-bounded25000; chirp48k-stereo16bit-1200peak", startedUtc = DateTime.UtcNow });
             };
         }
         protected override void OnPaint(Forms.PaintEventArgs e)
@@ -252,7 +263,7 @@ internal static class CalibrationPattern
                 if (disposing)
                 {
                     timer.Stop();
-                    try { try {presentation?.Dispose();}finally{reference?.Dispose();} }
+                    try { try {tone?.Dispose();presentation?.Dispose();}finally{reference?.Dispose();} }
                     finally {
                         paints?.Dispose();prePaints?.Dispose();sound?.Stop();sound?.Dispose();wave?.Dispose();texture.Dispose();timer.Dispose();
                         if(nativeReference)

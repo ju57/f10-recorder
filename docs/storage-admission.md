@@ -45,9 +45,12 @@ estimate and stops recording under the durable storage hold.
 
 The [offline collector](../tests/replay-output-demand.md#playback-evidence-collection)
 can inspect either layout and assemble a reviewed batch in a private artifact
-directory. The existing live acquisition plans still target stereo audio.
-They have no allowance for the additional inventory children and do not
-select this collector. Neither the assembler nor the
+directory. The dedicated [named stereo procedure](../tests/replay-output-demand.md#one-minute-named-stereo-calibration)
+reserves twelve inventory probes and twelve full inspections. It binds a
+single render ID to six new sources. After three training pairs the helper
+checks the private freeze at each held-out admission, observation and export.
+The older general calibration plans lack the additional probe allowance.
+Neither the assembler nor the
 [offline checks](../tests/replay-output-demand.md#playback-storage-checks)
 activate a model. Intermediate-duration audio coverage remains separate.
 The [offline named admission route](../tests/replay-output-demand.md#offline-named-playback-admission)

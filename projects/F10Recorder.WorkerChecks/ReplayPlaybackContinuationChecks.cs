@@ -90,10 +90,10 @@ internal static partial class ReplayCalibrationRun
         if (sequence.HeldOut is { } model)
         {
             string authority = Path.Combine(p.Root, "calibration-ownership");
-            using var guard = PlaybackGuard(new(cell, authority), new(authority), model, p.Host);
+            using var guard = PlaybackGuard(new(cell, authority), new(authority), context, p.Host);
             guard.RequireAdmission(buffer, cell, settings);
             int stops = 0;
-            BeginGuardedPlayback(guard, model, scope, buffer, cell, () => Interlocked.Increment(ref stops));
+            BeginGuardedPlayback(guard, context, scope, buffer, cell, () => Interlocked.Increment(ref stops));
             Require(guard.CapturePending && !guard.Stopped && stops == 0, "Held-out playback guard did not start.");
             guard.CompleteCapture(true);
         }
@@ -101,6 +101,14 @@ internal static partial class ReplayCalibrationRun
         {
             var sample = SimulatedOutput(receipt, i, exact).Sample;
             var selection = new ReplayOutputSelection(sample.RequestSelectionHash, p.Exporter, cell, 60, true, inputs);
+            if (i == 3 && p.Key.Audio)
+            {
+                Require(!sequence.Applies(sequence.HeldOut, Path.Combine(p.Root, "T03"), p.Host), "Training path accepted.");
+                using var writer = File.Open(Path.Combine(p.Root, ReplayPlaybackTraining.FileName), FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+                bool refused = false;
+                try { sequence.Recheck(selection, scope, buffer); } catch (IOException) { refused = true; }
+                Require(refused, "Write-open training evidence accepted.");
+            }
             var demand = sequence.Demand(exact, selection, scope, buffer);
             Require(demand.Kind == (i < 3 ? ReplayOutputEvidenceKind.SourceBound : ReplayOutputEvidenceKind.CalibratedEstimate),
                 "Unexpected continuation demand.");

@@ -1522,8 +1522,10 @@ internal static partial class ReplayCalibrationRun
             {
                 string challenge = Guid.NewGuid().ToString("N");
                 start.Environment[T01Challenge] = challenge;
-                string mode = label == "T01" ? "--playback-t01-fixture" : "--playback-continuation-fixture";
+                string mode = diagnostic.Schedule.Key.Audio ? "--playback-stereo-fixture"
+                    : label == "T01" ? "--playback-t01-fixture" : "--playback-continuation-fixture";
                 foreach (string value in new[] { mode, root, challenge }) start.ArgumentList.Add(value);
+                if (diagnostic.Schedule.Key.Audio) start.ArgumentList.Add(CreatorPlanHash(plan));
             }
             else if (DurationQualification(plan))
             {
@@ -1553,9 +1555,17 @@ internal static partial class ReplayCalibrationRun
                 && ready.RootElement.GetProperty("timerIntervalMilliseconds").GetInt32() == CalibrationPattern.TimerIntervalMilliseconds,
                 "Fixture lifetime/barcode contract differs from the admitted helper.");
             IntPtr hwnd = (IntPtr)ready.RootElement.GetProperty("hwnd").GetInt64();
+            long lastAudioCheck = 0;
             void CheckT01Source(bool health = false)
             {
                 if (diagnostic == null) return;
+                if (diagnostic.Schedule.Key.Audio && capture != null &&
+                    (health || Stopwatch.GetElapsedTime(lastAudioCheck).TotalMilliseconds >= 250))
+                {
+                    lastAudioCheck = Stopwatch.GetTimestamp();
+                    Require(capture.Metrics is { PlaybackUnavailable: false, PlaybackFormatMismatch: false },
+                        "Selected endpoint became unavailable or changed format.");
+                }
                 Native.GetWindowThreadProcessId(hwnd, out uint pid);
                 Require(!fixture.HasExited && pid == fixture.Id && Native.IsWindowVisible(hwnd) && GetForegroundWindow() == hwnd
                     && Native.DisplayBounds(IntPtr.Zero) is { Width: 1920, Height: 1080 }
@@ -1618,7 +1628,7 @@ internal static partial class ReplayCalibrationRun
             RecorderRuntime.ExportArgumentObserver = a => { BeginPayloadWork(); nativeEvidence?.RequireNativeSnapshot(a, capture.LastOutputSelection); AdmitNativeChild("export:" + label); Write(Path.Combine(root, "export-arguments-" + ++exports + ".json"), a); };
             var settings = diagnostic?.Settings ?? new Settings { ReplayMinutes = plan.ReplayMinutes, FramesPerSecond = 60, BitrateMbps = 20, VideoCodec = "h264_nvenc",
                 SystemAudio = true, CaptureMode = "monitor", DisplayIndex = -1, OutputDirectory = root };
-            if (diagnostic != null) CheckT01Settings(settings, root);
+            if (diagnostic != null) CheckT01Settings(settings, root, diagnostic.Schedule.Key);
             Write(Path.Combine(root, "settings.json"), settings);
             if (diagnostic != null || ContextQualification(plan))
                 sharedClaims = new ReplayVolumeReservations(Path.Combine(plan.Root, "calibration-ownership"), ReplayStorageSafety.MinimumBytes);
@@ -1630,7 +1640,7 @@ internal static partial class ReplayCalibrationRun
                 captureLatch = new ReplayStorageStopLatch(profile, authority);
                 captureStorage = diagnostic == null
                     ? new ReplayStorageCoordinator(captureLatch, sharedClaims, catalog: () => new(model, null))
-                    : PlaybackGuard(captureLatch, sharedClaims, model);
+                    : PlaybackGuard(captureLatch, sharedClaims, diagnostic);
                 captureStorage.RequireAdmission(Path.Combine(root, "buffer"), root, settings);
             }
             if (Exact14(plan) && label == "H03")
@@ -1649,7 +1659,7 @@ internal static partial class ReplayCalibrationRun
                     {
                         sampler.Check();
                         CheckT01Source();
-                        Require(source.PlaybackKey == VideoCell && source.ReferenceScope == diagnostic.Schedule.Context.Scope(diagnostic.Schedule.Exporter, 1)
+                        Require(source.PlaybackKey == diagnostic.Schedule.Key && source.ReferenceScope == diagnostic.Schedule.Context.Scope(diagnostic.Schedule.Exporter, 1)
                             && Native.PrimaryOutputIndex() == diagnostic.Schedule.DisplayOutput, "T01 actual capture profile changed.");
                     }
                     if (ContextQualification(plan))
@@ -1662,7 +1672,7 @@ internal static partial class ReplayCalibrationRun
                         _ = Task.Run(source.StopCapture);
                     }
                     if (diagnostic != null)
-                        BeginGuardedPlayback(captureStorage, model, source.ReferenceScope, source.DirectoryPath, root,
+                        BeginGuardedPlayback(captureStorage, diagnostic, source.ReferenceScope, source.DirectoryPath, root,
                             StopPlaybackSource, source.ProducerProof);
                     else captureStorage.BeginCapture(source.ReferenceScope, source.DirectoryPath, root, StopPlaybackSource,
                         producerProof: source.ProducerProof, replayMinutes: plan.ReplayMinutes);
@@ -1945,6 +1955,8 @@ internal static partial class ReplayCalibrationRun
                 {
                     Require(capture.CaptureProducerAbsent, "T01 capture producer still present.");
                     CalibrationReferencePhase.RequireNormalFixtureExit(CloseFixture());
+                    if (diagnostic.Schedule.Key.Audio)
+                        NamedCalibrationTone.VerifyClosure(root, diagnostic.Schedule.Key.Endpoint);
                     sampler.RequireTime(ExportControllerLimit(plan));
                 }
                 string legacyRoot = Path.Combine(root, "legacy"); Directory.CreateDirectory(legacyRoot);

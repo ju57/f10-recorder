@@ -48,18 +48,22 @@ internal static partial class ReplayCalibrationRun
             stop, budget, floor, SystemFloor, free);
     }
 
-    static PlaybackPlan PlaybackTemplate(string root, string engineRoot, int output, string host, ReplayVolumeCapacity capacity, string systemVolume)
+    static PlaybackPlan PlaybackTemplate(string root, string engineRoot, int output, string host, ReplayVolumeCapacity capacity,
+        string systemVolume, ReplayPlaybackKey? requested = null)
     {
         Require(output is >= 0 and <= 31 && capacity.AllocationUnit is > 0 and <= 65536, "Unsupported primary output or allocation unit.");
-        var context = CaptureSession.ReferenceRecipe(VideoCell, output);
-        var info = new ReplaySessionInfo("<session>", "<manifest>", 60, 20, 60, "h264_nvenc", ".ts", true, false);
-        return new("issue22-video-only-offline-v1", root, engineRoot, HashFile(typeof(ReplayCalibrationRun).Assembly.Location),
+        var key = requested ?? VideoCell;
+        var context = CaptureSession.ReferenceRecipe(key, output);
+        var info = new ReplaySessionInfo("<session>", "<manifest>", 60, 20, 60, "h264_nvenc", ".ts", true, key.Audio);
+        return new(key.Audio ? "issue22-named-acquisition-v1" : "issue22-video-only-offline-v1",
+            root, engineRoot, HashFile(typeof(ReplayCalibrationRun).Assembly.Location),
             ReplayReferenceModel.ExporterIdentity, MediaDependency.ExecutableSha256, MediaDependency.ProbeSha256,
-            host, capacity.Volume, systemVolume, capacity.AllocationUnit, output, VideoCell, context, CalibrationPattern.VideoOnlyRecipe,
+            host, capacity.Volume, systemVolume, capacity.AllocationUnit, output, key, context,
+            key.Audio ? NamedCalibrationTone.Recipe : CalibrationPattern.VideoOnlyRecipe,
             Order.ToArray(), ReplayExactExport.Arguments(info, new ReplayInterval(3.25, 63.25, 60), 3,
                 "<owned-concat>", "<owned-partial>").ToArray(),
-            ReplayExactExport.DecodeArguments("<owned-partial>", false, 60).ToArray(),
-            InspectionArguments("<evidence-root>", "<owned-final>", 60, false),
+            ReplayExactExport.DecodeArguments("<owned-partial>", key.Audio, 60).ToArray(),
+            InspectionArguments("<evidence-root>", "<owned-final>", 60, key.Audio),
             PlaybackProbeArguments("<owned-final>"), PlaybackBounds(string.Equals(capacity.Volume, systemVolume, StringComparison.OrdinalIgnoreCase)));
     }
 
@@ -73,7 +77,7 @@ internal static partial class ReplayCalibrationRun
         Require(!Directory.Exists(plan.Root) && !File.Exists(plan.Root), "The future acquisition directory is already occupied.");
     }
 
-    static PlaybackPlan CurrentPlaybackPlan(string folder, string engineRoot)
+    static PlaybackPlan CurrentPlaybackPlan(string folder, string engineRoot, ReplayPlaybackKey? requested = null)
     {
         string previous = MediaDependency.RootDirectory;
         try
@@ -84,7 +88,7 @@ internal static partial class ReplayCalibrationRun
             Require(Native.DisplayBounds(IntPtr.Zero) is { Width: 1920, Height: 1080 }, "Primary monitor must be 1920x1080.");
             return PlaybackTemplate(Path.Combine(folder, "acquisition"), engineRoot, Native.PrimaryOutputIndex(),
                 ReplayCalibrationCatalog.HostIdentity, ReplayStorage.ObserveCapacity(folder),
-                ReplayStorage.ObserveCapacity(Environment.SystemDirectory).Volume);
+                ReplayStorage.ObserveCapacity(Environment.SystemDirectory).Volume, requested);
         }
         finally { MediaDependency.RootDirectory = previous; }
     }

@@ -444,6 +444,63 @@ catalog unchanged. No mode opens a meter, plays sound, starts a worker or
 records audio or video. Keep the reports, hashes and failed attempts. A
 successful rehearsal does not prove signal routing or qualify a measurement.
 
+### One-minute named stereo calibration
+
+This procedure measures storage for **one exact render ID**. The loader
+needs three training sources and three independent held-out sources. Each
+source supplies a packet save and an exact fallback from the same protected
+minute. Video-only captures, recordings from another device and repeated
+exports from a single source cannot fill a missing source.
+
+Use WorkerChecks from the repository root with the measured Core and
+Windows assemblies. Keep the helper and all paths, hashes and endpoint
+metadata private. Start with the [reviewed endpoint plan](#offline-named-playback-admission).
+
+1. Preview with `--playback-stereo-plan`. Reserve fresh sibling folders under
+   `artifacts/` on the measured NTFS volume. Allow 25 MB per offline check.
+2. Use `--playback-stereo-prepare <named.json> <SHA256> <ID-hash> <engine-root> <fresh-folder>`.
+   Select the exact eligible device by full ID hash. Keep the printed SHA-256
+   of `stereo.json`. This binds the source plan, controller, engine, probe,
+   host, primary output, volume, recipe and future `named-acquisition/` root.
+3. Use `--playback-stereo-check <stereo.json> <SHA256> <fresh-scratch>`.
+   The helper checks metadata, generates samples in memory, paints the
+   prompt offscreen and simulates all six pairs through a private loader.
+   There is no live window, sound, recording, native media child or account
+   write. Leave the reserved acquisition directory absent.
+4. **Only after separate permission to record and play sound**, use
+   `--playback-stereo-run <stereo.json> <SHA256> --record-six-primary-and-play-selected-audio`.
+   Review the endpoint, silence unrelated apps and hide private content.
+   The fixture keeps the display awake. Click once in each focused test
+   window within 180 seconds. Keep the pattern in front until it closes.
+   Escape in the window or `named-acquisition/stop.request` requests shutdown.
+   A failed or spent run cannot be retried in that root.
+
+After each click, the fixture plays a quiet repeating 220–440 Hz chirp
+using [Windows shared-mode rendering](https://learn.microsoft.com/en-us/windows/win32/coreaudio/rendering-a-stream)
+on the selected ID. The recorder captures the primary 1080p60 display
+(20 Mbps H.264 NVENC) and **all** playback on that ID, including any
+notifications. It uses no microphone and changes no defaults or volume.
+The tone record includes submitted frames, remaining padding and underruns.
+Storage evidence requires non-silent stereo AAC at 48 kHz and full decode
+of each output. This does not establish uninterrupted playback or isolation
+from a competing endpoint.
+
+Run T01, T02 and T03, freeze training once, then use that same model for
+H02, H01 and H03. Allow 180 seconds per acquisition, 375 seconds per fixture
+including handoff, 130 seconds per export and 80 per inspection. Allow 60
+seconds per case index and 60 for finalization. The batch ceiling is 7,440
+seconds including 2,040 offline, 73 processes including the controller and
+30 validation children including 12 inventory probes.
+
+Keep buffers, scratch, manifests, traces, retained media and failures
+under the owned root. Stop at 18 GB within 19 GB total. With separate
+drives require 83.5 GB free on the output drive and 152 GB on the system
+drive at entry. Preserve 64.5 GB and 150 GB respectively. On a shared
+drive require 169 GB at entry. Preserve all partial evidence. No retries.
+After a successful run, use the original metadata helper and its
+`--playback-named-verify` command with the endpoint's exact file under
+`named-acquisition/private-readback/`. No command installs the receipt.
+
 ## Ordinary model catalog and shared volume claims
 
 The read-only catalog uses the current user's protected

@@ -106,10 +106,10 @@ internal static partial class ReplayCalibrationRun
             "T01 system drive reserve at risk.");
     }
 
-    static void CheckT01Settings(Settings settings, string root) =>
-        Require(ReplayPlaybackKey.From(settings) == VideoCell && !settings.SystemAudio && settings.PlaybackEndpointId == ""
+    static void CheckT01Settings(Settings settings, string root, ReplayPlaybackKey? requested = null) =>
+        Require(ReplayPlaybackKey.From(settings) == (requested ?? VideoCell) && settings.PlaybackEndpointId == (requested ?? VideoCell).Endpoint
             && settings.OutputDirectory == root && ReplayReferenceModel.ReferenceVideoSettings(settings),
-            "Expected one minute of video only at the private destination.");
+            "Expected the scheduled one-minute profile at the private destination.");
 
     static void CheckT01Arguments(PlaybackPlan plan, string[] normalized) =>
         Require(normalized.Select(s => s.Replace("<clock>", "<common-clock-filter>")).SequenceEqual(plan.Context.Arguments),
@@ -137,9 +137,9 @@ internal static partial class ReplayCalibrationRun
             lifetimeSeconds: PlaybackBounds().FixtureSeconds, videoOnly: true);
     }
 
-    static void CheckT01Handoff(string root)
+    static void CheckT01Handoff(string root, bool audio = false)
     {
-        var handoff = new CalibrationPattern.VideoHandoff();
+        var handoff = new CalibrationPattern.VideoHandoff(audio);
         using var bitmap = new System.Drawing.Bitmap(1920, 1080);
         using var graphics = System.Drawing.Graphics.FromImage(bitmap);
         var bounds = new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height);
@@ -148,18 +148,18 @@ internal static partial class ReplayCalibrationRun
         var release = CalibrationForegroundRelease.Create("T01", 123, 456);
         Write(Path.Combine(root, "foreground-handoff-ready.json"), new { release });
         void Unexpected() => throw new IOException("T01 prompt dismissed without a focused click.");
-        handoff.TryRelease(root, "T01", 123, 456, () => true, Unexpected);
+        handoff.TryRelease(root, "T01", 123, 456, () => true, Unexpected, Unexpected);
         handoff.Clicked = true;
         handoff.TryRelease(root, "T01", 123, 457, () => true, Unexpected);
         bool focus = true;
-        handoff.TryRelease(root, "T01", 123, 456, () => focus, () => focus = false);
+        handoff.TryRelease(root, "T01", 123, 456, () => focus, () => focus = false, Unexpected);
         Require(handoff.Waiting && !handoff.Clicked && !release.IsReleased(root), "Focus loss left a pending T01 release.");
         handoff.Clicked = true;
-        bool cleared = false;
+        bool cleared = false, started = false;
         handoff.TryRelease(root, "T01", 123, 456, () => true, () => {
             cleared = !handoff.DrawPrompt(graphics, bounds) && !release.IsReleased(root);
-        });
-        Require(cleared && release.IsReleased(root) && !handoff.Waiting, "Release must follow the clean pattern repaint.");
+        }, audio ? () => started = cleared && !release.IsReleased(root) : null);
+        Require(started == audio && cleared && release.IsReleased(root) && !handoff.Waiting, "Release must follow the clean pattern repaint.");
     }
 
     internal static int T01Check(string file, string sha, string scratch)
@@ -227,7 +227,7 @@ internal static partial class ReplayCalibrationRun
             sampler.BeginOffline(legacy ? "legacy-inspection" : "inspection", 32_000_000, p.Limits.InspectionSeconds);
             Require(sample?.NormalValidation is { PublicationIdentityBound: true }, "Missing original publication identity.");
             if (!held.Remove(sample.File, out var owner)) throw new IOException("Missing original publication lease.");
-            var inspection = CollectPlaybackOutput(folder, sample.File, label, sample.ExportSeconds, false,
+            var inspection = CollectPlaybackOutput(folder, sample.File, label, sample.ExportSeconds, p.Key.Audio,
                 sample.NormalValidation.CheckedOutput, owner, p.Limits.DecodeSeconds, () => { sampler.Check(); beforeChild(); });
             sampler.EndOffline();
             return PlaybackOutput.Bind(QualificationSource(sample, inspection, folder, sampler), inspection.Playback.Probe);

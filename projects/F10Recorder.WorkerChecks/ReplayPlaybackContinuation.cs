@@ -10,8 +10,8 @@ internal static partial class ReplayCalibrationRun
 
     // A whole-second H01 press can land on the start of a complete segment,
     // leaving no head pictures for the mandatory staged boundary encoder.
-    static double PlaybackTriggerOffset(string label, bool videoOnly) => label switch {
-        "H01" when videoOnly => .5,
+    static double PlaybackTriggerOffset(string label, bool playback) => label switch {
+        "H01" when playback => .5,
         "T01" or "H01" => 1,
         "T02" or "H03" => .25,
         _ => .75
@@ -149,28 +149,28 @@ internal static partial class ReplayCalibrationRun
         var settings = sequence.Begin(label, sampler.Used, capacity.AvailableBytes, system.AvailableBytes, children,
             sampler.MaximumFiles + 2, sampler.MaximumDirectories, elapsed, sampler.OfflineSeconds);
         Require(sequence.PendingLabel == label, "Case did not enter the expected acquisition phase.");
-        CheckT01Settings(settings, Path.Combine(p.Root, label));
+        CheckT01Settings(settings, Path.Combine(p.Root, label), p.Key);
         return new(p, sequence, settings);
     }
 
     static ReplayStorageCoordinator PlaybackGuard(ReplayStorageStopLatch latch, ReplayVolumeReservations claims,
-        ReplayReferenceModel model, string controlledHost = null) =>
-        new(latch, claims, applicable: (m, path) => ReplayCalibrationCatalog.IsApplicableToDestination(m, path, controlledHost),
-            playbackCatalog: key => key == VideoCell ? new(model, null) : new(null, "Wrong playback profile."));
+        PlaybackContext context, string controlledHost = null) =>
+        new(latch, claims, applicable: (m, path) => context.Sequence.Applies(m, path, controlledHost ?? ReplayCalibrationCatalog.HostIdentity),
+            playbackCatalog: key => key == context.Schedule.Key ? new(context.Sequence.HeldOut, null) : new(null, "Wrong playback profile."));
 
-    static void BeginGuardedPlayback(ReplayStorageCoordinator guard, ReplayReferenceModel model, string scope,
+    static void BeginGuardedPlayback(ReplayStorageCoordinator guard, PlaybackContext context, string scope,
         string buffer, string output, Action stop, ReplayProducerProof producer = null) =>
         guard.BeginCapture(scope, buffer, output, stop, producerProof: producer, replayMinutes: 1,
-            playback: VideoCell, expectedRevision: model.Revision);
+            playback: context.Schedule.Key, expectedRevision: context.Sequence.HeldOut.Revision);
 
     // Every actual admission passes through the native launch gate, including
     // both independent inspections. Never spend the next case's slots.
     static PlaybackAdmissions playbackAdmissions;
     sealed class PlaybackAdmissions(PlaybackLimits limits, PlaybackHistory history)
     {
-        internal int Validations { get; private set; } = history.Validations;
-        internal int Probes { get; private set; } = history.Probes;
-        int index = 1, exports, stage;
+        internal int Validations { get; private set; } = history?.Validations ?? 0;
+        internal int Probes { get; private set; } = history?.Probes ?? 0;
+        int index = history == null ? 0 : 1, exports, stage;
         internal void Admit(string role)
         {
             Require(index < Order.Length, "Continuation already closed.");
@@ -211,8 +211,14 @@ internal static partial class ReplayCalibrationRun
     }
 
     static int RunContinuation(ContinuationPlan c, string sha, VerifiedT01 prior, Stopwatch wall, ReplayPlaybackReceipt controlled)
+        => RunPlaybackBatch(c.Schedule, c, sha, prior, wall, controlled, null);
+
+    static int RunPlaybackBatch(PlaybackPlan p, object contract, string sha, VerifiedT01 prior, Stopwatch wall,
+        ReplayPlaybackReceipt controlled, NamedEndpoint endpoint)
     {
-        var (p, h) = (c.Schedule, c.History);
+        var h = prior?.History;
+        Require(p.Key.Audio == (h == null) && p.Key.Audio == (endpoint != null)
+            && (endpoint == null || endpoint.Id == p.Key.Endpoint), "Playback batch history or endpoint mismatch.");
         bool synthetic = controlled != null;
         var host = synthetic ? ReplayCalibrationCatalogChecks.ControlledHostFacts : ReplayCalibrationCatalog.CaptureHostFacts();
         Require(host.Identity == p.Host, "Playback host changed.");
@@ -227,23 +233,33 @@ internal static partial class ReplayCalibrationRun
             Log.DirectoryPath = p.Root;
             using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
             using var probe = MediaDependency.OpenVerifiedExecutable(Path.Combine(Path.GetDirectoryName(MediaDependency.ExecutablePath), "ffprobe.exe"));
-            var controller = ContinuationController(p, h, wall);
-            Write(Path.Combine(p.Root, "admitted-plan.json"), new { planHash = sha, synthetic, c, controller.Order });
+            double preflight = wall.Elapsed.TotalSeconds;
+            var controller = h != null ? ContinuationController(p, h, wall) : T01Controller(p) with {
+                Environment = "issue22-named-audio", Order = Order.ToArray(), RetainedElapsedSeconds = preflight,
+                RetainedOfflineSeconds = preflight, OutsideBuildAllowanceBytes = p.Limits.BuildBytes
+            };
+            Write(Path.Combine(p.Root, "admitted-plan.json"), new { planHash = sha, synthetic, c = contract, controller.Order });
             Require(CreatorPlanHash(controller) == sha, "Continuation creator binding changed.");
-            (nativeChildRoot, nativeChildren, nativeChildLimit) = (p.Root, h.Children, p.Limits.Children);
+            (nativeChildRoot, nativeChildren, nativeChildLimit) = (p.Root, h?.Children ?? 0, p.Limits.Children);
             AdmitNativeChild("collector");
             playbackAdmissions = new(p.Limits, h);
             using var sampler = new Sampler(controller, active: false);
             var sequence = new PlaybackSequence(p, host);
-            if (synthetic) sequence.ImportFirst(SimulatedOutput(controlled, 0, false), SimulatedOutput(controlled, 0, true));
-            else sequence.ImportFirst(prior.Packet, prior.Exact);
+            if (h != null)
+            {
+                if (synthetic) sequence.ImportFirst(SimulatedOutput(controlled, 0, false), SimulatedOutput(controlled, 0, true));
+                else sequence.ImportFirst(prior.Packet, prior.Exact);
+            }
             foreach (string label in controller.Order)
             {
                 if (!synthetic) Require(ReplayCalibrationCatalog.HostIdentity == p.Host && Native.PrimaryOutputIndex() == p.DisplayOutput
                     && Native.DisplayBounds(IntPtr.Zero) is { Width: 1920, Height: 1080 }, "Primary display or host changed.");
-                var context = BeginContinuationCase(p, sequence, label, sampler, nativeChildren, h.Elapsed + wall.Elapsed.TotalSeconds);
+                if (endpoint != null && !synthetic) RequireNamedMix(endpoint.Id);
+                var context = BeginContinuationCase(p, sequence, label, sampler, nativeChildren, (h?.Elapsed ?? 0) + wall.Elapsed.TotalSeconds);
+                if (endpoint != null) context.Settings.PlaybackEndpointName = endpoint.Name;
                 if (synthetic) SimulateContinuationPair(context, controlled, sampler);
                 else CollectPlaybackPair(controller, label, context, sampler, processes, held);
+                if (endpoint != null && !synthetic) RequireNamedMix(endpoint.Id);
                 playbackAdmissions.Close(label);
                 sampler.SealClosedCase(label);
                 IndexCase(p, label, sha, sampler);
@@ -257,26 +273,26 @@ internal static partial class ReplayCalibrationRun
             var tail = Stopwatch.StartNew();
             sampler.StopAndCheck();
             sampler.Dispose();
-            double active = Math.Max(h.ActiveGap, sampler.MaximumActiveGap);
-            double capacity = Math.Max(h.CapacityGap, sampler.MaximumCapacityGap);
+            double active = Math.Max(h?.ActiveGap ?? (synthetic ? 100 : 0), sampler.MaximumActiveGap);
+            double capacity = Math.Max(h?.CapacityGap ?? 0, sampler.MaximumCapacityGap);
             Require(Math.Max(active, capacity) <= ReplayCapacityPolicy.CoverageMilliseconds, "Incomplete observation coverage.");
             string Digest(string name) => HashFile(Path.Combine(p.Root, name));
-            string observation = ReplayReferenceModel.Hash(new { h.TraceHash, current = Digest("storage.csv"), capacity });
-            string admission = ReplayReferenceModel.Hash(new { h.AdmissionHash, current = Digest("admitted-plan.json"),
-                children = Digest("child-admissions.jsonl"), h.PairHash, sha });
+            string observation = ReplayReferenceModel.Hash(new { TraceHash = h?.TraceHash, current = Digest("storage.csv"), capacity });
+            string admission = ReplayReferenceModel.Hash(new { AdmissionHash = h?.AdmissionHash, current = Digest("admitted-plan.json"),
+                children = Digest("child-admissions.jsonl"), PairHash = h?.PairHash, sha });
             var evidence = sequence.Finish(active, observation, admission);
             string file = Path.Combine(p.Root, synthetic ? "controlled.json" : "evidence.json");
             Write(file, evidence, ReplayCalibrationCatalog.CoverageMaximumBytes);
             WritePlaybackEvidence(file, HashFile(file), Path.Combine(p.Root, "private-readback"), host.Identity);
             CheckT01Stop(p.Root);
-            double elapsed = h.Elapsed + wall.Elapsed.TotalSeconds, offline = sampler.OfflineSeconds + tail.Elapsed.TotalSeconds;
+            double elapsed = (h?.Elapsed ?? 0) + wall.Elapsed.TotalSeconds, offline = sampler.OfflineSeconds + tail.Elapsed.TotalSeconds;
             Require(elapsed < p.Limits.WholeSeconds && offline < p.Limits.OfflineSeconds && tail.Elapsed.TotalSeconds < FinalizationSeconds
                 && ReplayStorage.ObserveCapacity(p.Root).AvailableBytes >= p.Limits.OutputReserve, "Finalization exceeded the run bounds.");
             Write(Path.Combine(p.Root, "result.json"), new { result = synthetic ? "controlled-only" : "private-readback",
                 synthetic, activated = false, sha, processes, nativeChildren, playbackAdmissions.Validations, playbackAdmissions.Probes,
                 elapsed, offline, active, capacity, sampler.PeakUsed, observation, admission, evidenceHash = HashFile(file) });
-            Console.WriteLine(synthetic ? "Five simulated pairs passed private readback. No children, windows or capture."
-                : "Five new pairs and verified T01 passed private readback. No activation.");
+            Console.WriteLine(synthetic ? "Simulated batch passed private readback. No children, windows or capture."
+                : "Six pairs passed private readback. No activation.");
             return 0;
         }
         catch (Exception error)

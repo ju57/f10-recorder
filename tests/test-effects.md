@@ -384,6 +384,11 @@ The [offline named route](replay-output-demand.md#offline-named-playback-admissi
 queries Windows render IDs, names and mix formats without initializing an
 audio stream. It separates account lookup from controlled receipt checks
 and from verification of an independently measured private receipt.
+The [one-minute named stereo procedure](replay-output-demand.md#one-minute-named-stereo-calibration)
+has a separate live command. Only that run starts six full-screen tests with
+focused clicks, plays a repeating chirp through the selected endpoint and
+records the primary display and all playback on that endpoint. No microphone,
+default-device change or catalog activation. Stop on the first failure.
 
 Use [output demand](replay-output-demand.md#launch-effects) for contention,
 preflight, observations and publication; [replay precision](replay-precision.md#launch-effects)

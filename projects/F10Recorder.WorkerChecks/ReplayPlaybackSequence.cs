@@ -33,6 +33,25 @@ internal static partial class ReplayCalibrationRun
         int childrenAtStart;
         readonly Dictionary<bool, ReplayOutputSelection> selections = new();
         internal ReplayReferenceModel HeldOut { get; private set; }
+        string frozenHash;
+
+        // Named stereo uses the ordinary audio model revision. Restrict its
+        // provisional use to this sequence, its immutable file and H cells.
+        internal bool Applies(ReplayReferenceModel model, string destination, string currentHost)
+        {
+            if (model == null || !ReferenceEquals(model, HeldOut) || host.Identity != currentHost
+                || !ReplayCalibrationCatalog.IsApplicableToDestination(model, destination, currentHost)) return false;
+            if (!plan.Key.Audio) return true;
+            string relative = Path.GetRelativePath(plan.Root, Path.GetFullPath(destination));
+            if (relative.Split(Path.DirectorySeparatorChar)[0] is not ("H02" or "H01" or "H03")
+                || model.Scope != plan.Context.Scope(plan.Exporter, 1) || ReplayReferenceModel.Hash(model) != frozenHash) return false;
+            using var owner = TrustedStorage.Acquire(plan.Root);
+            string path = Path.Combine(plan.Root, ReplayPlaybackTraining.FileName);
+            TrustedStorage.ValidateFile(path);
+            using var file = File.OpenRead(path);
+            return file.Length is > 0 and <= 16384
+                && Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file)) == frozenHash;
+        }
         internal string Current => !closed && packet.Count < plan.Labels.Length ? plan.Labels[packet.Count] : null;
         internal string PendingLabel => pending ? plan.Labels[packet.Count] : null;
 
@@ -61,11 +80,14 @@ internal static partial class ReplayCalibrationRun
             Require(Current != null && Current == label && packet.Count == exact.Count, "Unexpected playback acquisition.");
             closed = true;
             var l = plan.Limits;
-            Require(host.Identity == plan.Host && plan.Key == VideoCell && plan.Fixture == CalibrationPattern.VideoOnlyRecipe,
+            Require(host.Identity == plan.Host && (plan.Key.Audio
+                ? plan.Key.Minutes == 1 && plan.Key.Endpoint == plan.Context.Endpoint && plan.Context.Valid
+                    && plan.Fixture == NamedCalibrationTone.Recipe && plan.Labels.SequenceEqual(Order)
+                : plan.Key == VideoCell && plan.Fixture == CalibrationPattern.VideoOnlyRecipe),
                 "Unexpected playback host or profile.");
             // Reserve both inspections and every remaining probe before any new work.
             int remaining = plan.Labels.Length - packet.Count;
-            int closing = resumed ? remaining * IndexSeconds + FinalizationSeconds : 0;
+            int closing = resumed || plan.Key.Audio ? remaining * IndexSeconds + FinalizationSeconds : 0;
             long next = checked(l.SourceBytes + l.PairedOutputBytes + l.ScratchBytes);
             Require(used >= 0 && checked(used + commitments.RemainingBytes) < l.StopBytes
                 && free >= commitments.RuntimeRequiredFreeBytes(l.OutputReserve, next)
@@ -78,13 +100,13 @@ internal static partial class ReplayCalibrationRun
             string folder = Path.Combine(plan.Root, label);
             Require(!Directory.Exists(folder) && !File.Exists(folder), "Playback case must be fresh.");
             if (packet.Count >= 3)
-                Require(ReplayCalibrationCatalog.IsApplicableToDestination(HeldOut, folder, host.Identity),
+                Require(Applies(HeldOut, folder, host.Identity),
                     "The original training freeze is unavailable.");
             Directory.CreateDirectory(folder);
             selections.Clear();
             childrenAtStart = children;
             pending = true;
-            return new Settings { ReplayMinutes = plan.Key.Minutes, SystemAudio = false, PlaybackEndpointId = "",
+            return new Settings { ReplayMinutes = plan.Key.Minutes, SystemAudio = plan.Key.Audio, PlaybackEndpointId = plan.Key.Endpoint,
                 OutputDirectory = folder, CaptureMode = "monitor", DisplayIndex = -1, VideoCodec = "h264_nvenc",
                 BitrateMbps = 20, FramesPerSecond = 60 };
         }
@@ -108,6 +130,8 @@ internal static partial class ReplayCalibrationRun
             Require(Path.GetFullPath(source).StartsWith(cell, StringComparison.OrdinalIgnoreCase)
                 && (Path.GetFullPath(selection.Destination) + Path.DirectorySeparatorChar).StartsWith(cell, StringComparison.OrdinalIgnoreCase),
                 "Playback selection escaped its private cell.");
+            if (plan.Key.Audio && HeldOut != null)
+                Require(Applies(HeldOut, selection.Destination, host.Identity), "Named training freeze changed.");
             return HeldOut == null
                 ? UnmodelledSelectionDemand(selection, 1, plan.Limits.PairedOutputBytes, scope, source)
                 : new ReplayCalibrationAvailability(HeldOut, null).Estimate(selection, scope, source, host.Identity);
@@ -153,7 +177,9 @@ internal static partial class ReplayCalibrationRun
                     JsonSerializer.Serialize(file, batch.Frozen);
                     file.Flush(true);
                 }
-                HeldOut = batch.Frozen with { Training = new(plan.Root, plan.Key, ReplayReferenceModel.Hash(batch.Frozen)) };
+                frozenHash = ReplayReferenceModel.Hash(batch.Frozen);
+                HeldOut = plan.Key.Audio ? batch.Frozen :
+                    batch.Frozen with { Training = new(plan.Root, plan.Key, frozenHash) };
             }
             commitments.Seal(primary.Sample.Label);
             closed = false;
@@ -162,7 +188,7 @@ internal static partial class ReplayCalibrationRun
         internal PlaybackEvidence Finish(double maximumGap, string observationHash, string admissionHash)
         {
             Require(!closed && packet.Count == PairCount && HeldOut != null
-                && ReplayCalibrationCatalog.IsApplicableToDestination(HeldOut, Path.Combine(plan.Root, "H03"), host.Identity),
+                && Applies(HeldOut, Path.Combine(plan.Root, "H03"), host.Identity),
                 "Incomplete acquisition or changed training evidence.");
             closed = true;
             _ = batch.Complete(maximumGap, observationHash, admissionHash);
