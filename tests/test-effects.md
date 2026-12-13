@@ -377,6 +377,9 @@ The [five-case continuation](replay-output-demand.md#continuing-after-a-verified
 has separate offline plan, preparation and check modes. Only the explicitly
 authorized run records the primary desktop. It requires five focused clicks,
 retains ten new outputs and stops on the first failure. No account activation.
+The [capture-disabled admission check](replay-output-demand.md#admission-with-a-completed-video-only-measurement)
+reads the account's video-only lookup and retained H03 segments. It exercises
+the storage guard with a private catalog copy. No worker or media process starts.
 
 Use [output demand](replay-output-demand.md#launch-effects) for contention,
 preflight, observations and publication; [replay precision](replay-precision.md#launch-effects)

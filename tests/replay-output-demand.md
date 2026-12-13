@@ -379,6 +379,34 @@ wait is capped at five seconds. No engine, device, capture, account catalog,
 installation or startup changes are involved. Keep the tree for review.
 The synthetic host, process and allocation records cannot qualify hardware.
 
+### Admission with a completed video-only measurement
+
+Use the measured Windows and Core assemblies. Preview the effects with
+`--playback-admission-plan`. Run
+`--playback-admission-check <completed-continuation> <receipt-sha256> <H03-manifest-sha256> <fresh-scratch>`
+after a successful [continuation](#continuing-after-a-verified-t01).
+Use the root containing `private-readback/` and `H03/`. Supply the reviewed
+uppercase **file** digests for `private-readback/playback-1m-video-only-v1.json`
+and `H03-manifest.json`. The receipt's internal hash identifies a different
+serialization. Keep the original H03 inputs, native identities and paths.
+
+Use a separate fresh directory under `artifacts/` on the measured volume.
+Allow 10 MB in scratch and up to 200 MB of retained segment reads. The
+check reads the primary display, host, volume and account video-only lookup.
+It records the account admission result separately. A temporary copy of
+the measurement then supplies the production catalog reader. All cache,
+output, guard, reservation and hold state stays under scratch. No recorder,
+media child, endpoint access, capture, account installation or startup change.
+
+The check reconstructs the H03 press and closed selection and compares both
+storage estimates. Binding the reviewed bytes to the playback key gives the
+runtime model its own revision and readiness identity. The measured limits
+must remain unchanged. The check arms the storage guard without a producer,
+withdraws only the test copy, waits up to five seconds for the expected hold,
+restores the copy and tests explicit Resume. Retain the full scratch directory
+and `admission.json`. Passing this check does not activate the receipt or
+verify an audio device.
+
 ## Ordinary model catalog and shared volume claims
 
 The read-only catalog uses the current user's protected
