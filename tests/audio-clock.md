@@ -104,6 +104,10 @@ by 500 ms on the shared clock. A 150 ms stall after admission and before
 the first cue stops the take. Scoring windows and Save timing are unchanged.
 
 Use `--playback-audio-probe-replay <fresh-folder>` for virtual controls.
+The same command runs 24 simulated schedules with varied loop and status
+latencies. It saves the comparison in `schedule.json`, one full success in
+`status.json` and partial traces for late display, mismatched refresh, lost
+readiness and a stalled controller. These cases use generated data only.
 Optionally append `<probe.json> <SHA256>` for a completed 3.2-second trace
 with 480-frame packets. The check feeds the saved packet metadata and
 generated PCM into the same take loop. Delivery cadence, remaining packets,
@@ -234,6 +238,30 @@ sending that request. It compares the worker trigger, media-clock epoch,
 interval and correlated Saved event. A lost acknowledgment uses the exact
 trigger and a separate cleanup deadline. The controller cancels only its
 own pending request and checks for settlement before Quit.
+
+Health checks run before the common origin, then at 175 ms plus multiples
+of 250 ms from that origin, and again before dispatch after verification.
+Each numbered marker is due on a 250 ms boundary and returns to black
+100 ms later. The offset leaves 75 ms on either side of the nominal check
+slot. Late loop iterations do not shift subsequent deadlines. The actual
+display timestamp must still be within 20 ms of each numbered target.
+
+On a live attempt, `worker-take.json` includes the in-memory `schedule`
+when the worker exits, including handled failures. It contains at most
+242 checks and 24 transitions. Controller times use 100 ns units. Subtract
+`Origin100ns` and divide by 10,000 for elapsed milliseconds.
+
+- In `Checks`, compare `Start`, `Pumped`, `Safe` and `Validated` to separate
+  the UI pump, safety checks and worker status round trip with validation.
+  `Failed` timestamps the exception when a step throws.
+- In `Transitions`, compare the previous UI pump and wake times in
+  `PreviousAdvance` with `Loop100ns` and `Entry100ns`. Audio servicing occurs
+  between wake and the next loop. ID zero identifies a return to black.
+- Display fields `Submit`, `PresentReturn`, `FirstQuery`, `Displayed` and
+  `Matched` use **raw stopwatch ticks**. Divide differences by `Frequency`
+  for seconds. Only a validated refresh supplies `Displayed` and its converted
+  `Observed100ns`. Nulls indicate stages that were not reached or completed.
+  `Cutoff100ns` records the loop boundary and cannot establish a Save.
 
 Use the manifest hash of the final `controller.json` for closed work or
 `worker-take.json` for a live result. The Python publication check binds

@@ -90,9 +90,10 @@ internal sealed class GpuPacingSource : IDisposable
         cover.Displayed = PresentPlaybackMarker(0, pump, cover);
         cover.Accepted = Stopwatch.GetTimestamp();
     }
-    internal long PresentPlaybackMarker(byte marker) => PresentPlaybackMarker(marker, null);
+    internal long PresentPlaybackMarker(byte marker, PlaybackPresentation timing = null) =>
+        PresentPlaybackMarker(marker, null, timing);
 
-    long PresentPlaybackMarker(byte marker, Action startupPump, CoverTransition transition = null)
+    long PresentPlaybackMarker(byte marker, Action startupPump, PlaybackPresentation transition)
     {
         if (WaitForSingleObject(wait, 100) != 0) throw new IOException("Marker swap chain stalled.");
         clear(context, view, Black);
@@ -122,7 +123,7 @@ internal sealed class GpuPacingSource : IDisposable
             return new(hr, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount, s.SyncQpc, observed);
         }
         return AwaitDisplay(marker, expected, start, Read, () => Marshal.ThrowExceptionForHR(DwmFlush()),
-            startupPump, static () => Thread.Sleep(1));
+            startupPump, static () => Thread.Sleep(1), transition);
     }
 
     internal readonly record struct DisplaySample(int Hr, uint Count, uint Displayed, uint Sampled, long Sync, long Observed);
@@ -130,7 +131,7 @@ internal sealed class GpuPacingSource : IDisposable
     // Only the initial cover precedes acquisition. A timed return to black
     // has the same deadline as a numbered cue. Never resubmit the frame.
     internal static long AwaitDisplay(byte marker, uint expected, long start, Func<int, DisplaySample> read,
-        Action flush, Action startupPump, Action pause)
+        Action flush, Action startupPump, Action pause, PlaybackPresentation timing = null)
     {
         bool startup = marker == 0 && startupPump != null;
         const int startupFlushLimit = 60;
@@ -141,11 +142,21 @@ internal sealed class GpuPacingSource : IDisposable
         {
             startupPump?.Invoke();
             var s = read(flushes);
+            if (timing != null) timing.FirstQuery ??= s.Observed;
             double ms = Stopwatch.GetElapsedTime(start, s.Observed).TotalMilliseconds;
             if (ms < (startup ? startupDeadlineMs : 100))
             {
                 if (s.Hr == 0 && s.Count == expected)
-                    return MarkerTimestamp(expected, s.Count, s.Displayed, s.Sampled, start, s.Sync, s.Observed);
+                {
+                    long displayed = MarkerTimestamp(expected, s.Count, s.Displayed, s.Sampled, start, s.Sync, s.Observed);
+                    if (timing != null)
+                    {
+                        timing.Refresh = s.Displayed;
+                        timing.Displayed = displayed;
+                        timing.Matched = s.Observed;
+                    }
+                    return displayed;
+                }
                 // Fast refreshes can exhaust 60 flushes in a fraction of a
                 // second. Pace extra startup flushes and keep polling even
                 // after the last one. Only the observation deadline expires.

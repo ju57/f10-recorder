@@ -69,7 +69,7 @@ internal static partial class ReplayCalibrationRun
             return new SimulatedPort(id, pcm, signals.origin + (isB ? 170000 : 100000), trace, isB ? "B" : "A", "");
         }
         var take = RunSignalTake(selected, competitor, Open, () => now,
-            _ => GpuPacingSource.MarkerTimestamp(1, 1, 2, 2, now, now, now),
+            (_, _) => GpuPacingSource.MarkerTimestamp(1, 1, 2, 2, now, now, now),
             () => now += 100000, token.ThrowIfCancellationRequested, token, atCutoff);
         Require(now == signals.cutoff && take.Timeline.SequenceEqual(signals.timeline) &&
             take.A.SequenceEqual(signals.observedA) && take.B.SequenceEqual(signals.observedB)

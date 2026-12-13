@@ -421,8 +421,9 @@ Preview the separate [audio-only startup probe](audio-clock.md#audio-only-startu
 with `--playback-audio-probe-plan`. The `--playback-audio-probe-check` simulation
 opens no devices. The [startup check](audio-clock.md#stabilization-before-the-first-cue)
 uses `--playback-audio-probe-replay <fresh-folder> [<probe.json> <SHA256>]`.
-It reads optional saved timing metadata and writes a report with generated
-observations only. No devices, media tools or worker session are opened.
+It reads optional saved timing metadata and writes startup and scheduling
+reports, including simulated failures. The same 3 MB limit applies. No
+devices, media tools or worker session are opened.
 The explicitly acknowledged live command plays brief tones
 on both named outputs and observes both system mixes, including other apps,
 for 3.2 seconds with a six-second deadline. It opens no microphone, desktop

@@ -11,8 +11,8 @@ internal static partial class ReplayCalibrationRun
     // Time and packet delivery are injected together, so exercising this loop
     // with a virtual clock never needs a display or an initialized audio client.
     static SignalTake RunSignalTake(string a, string b, Func<string, bool, IPlaybackSignalPort> open,
-        Func<long> now100ns, Func<byte, long> present, Action advance, Action check, CancellationToken token,
-        Action atCutoff = null)
+        Func<long> now100ns, Func<byte, PlaybackPresentation, long> present, Action advance, Action check,
+        CancellationToken token, Action atCutoff = null, PlaybackSchedule schedule = null)
     {
         long origin = 0, last = 0, nextCheck = 0;
         var cues = new List<PlaybackSignal.Presentation>();
@@ -22,12 +22,17 @@ internal static partial class ReplayCalibrationRun
         {
             check();
             origin = now100ns();
+            // Cues start on 250 ms boundaries and return to black 100 ms
+            // later. Place health checks midway through the remaining gap.
+            nextCheck = origin + 1750000;
+            if (schedule != null) schedule.Origin100ns = origin;
             return (first = new(a, false, origin), second = new(b, true, origin));
         }
         bool Step()
         {
             token.ThrowIfCancellationRequested();
             long now = now100ns();
+            if (schedule != null) schedule.LastLoop100ns = now;
             Require(now >= origin && now >= last && (last == 0 || now - last < 1500000), "Signal controller stalled.");
             last = now;
             if (cues.Count == 0)
@@ -37,6 +42,7 @@ internal static partial class ReplayCalibrationRun
             }
             if (now - origin >= 600000000)
             {
+                if (schedule != null) schedule.Cutoff100ns = now;
                 Require(now - origin <= 600500000, "Missed the Save boundary.");
                 atCutoff?.Invoke();
                 return false;
@@ -44,12 +50,14 @@ internal static partial class ReplayCalibrationRun
             if (now >= nextCheck)
             {
                 check();
-                nextCheck = now + 2500000;
+                nextCheck += 2500000; // Keep the original phase across late wake-ups.
             }
             byte next = PlaybackSignal.Marker(now - origin);
             if (next != visible)
             {
-                long observed = present(next);
+                var transition = schedule?.Enter(next, now);
+                long observed = present(next, transition);
+                if (transition != null) transition.Observed100ns = observed;
                 Require(observed >= now && observed <= now100ns(), "Invalid display observation.");
                 if (next != 0) cues.Add(new(next, observed));
                 visible = next;
@@ -74,24 +82,24 @@ internal static partial class ReplayCalibrationRun
     // The covered surface stays up until the enclosing worker has joined.
     static (SignalTake Take, PlaybackPublication Saved) MeasurePlaybackTake(GpuPacingSource surface, Action pump, string data,
         string sessionDirectory, string a, string b, PlaybackSaveController controller, Func<WorkerStatus> status,
-        Action check, CancellationToken token)
+        Action check, CancellationToken token, PlaybackSchedule schedule)
     {
-        void Health()
+        void ValidateStatus()
         {
-            pump();
-            check();
             var current = status();
             controller.CheckStatus(current);
             Require(current.Ready && current.Metrics.CaptureProcessId > 0 && !current.Saving, "Capture lost readiness.");
         }
+        void Health() => schedule.Health(pump, check, ValidateStatus);
+        void Advance() => schedule.Wait(pump, static () => Thread.Sleep(2));
         var before = status();
         controller.CheckStatus(before);
         long originQpc = Stopwatch.GetTimestamp();
         WorkerRequest request = null;
         var take = RunSignalTake(a, b, (id, other) => new PlaybackSignalPort(id, other),
-            () => SignalTime(Stopwatch.GetTimestamp()), marker => SignalTime(surface.PresentPlaybackMarker(marker)),
-            () => { pump(); Thread.Sleep(2); }, Health, token,
-            () => request = new WorkerRequest { Command = "save", AfterEvent = before.Sequence }.ForDispatch());
+            () => SignalTime(Stopwatch.GetTimestamp()), (id, timing) => SignalTime(surface.PresentPlaybackMarker(id, timing)),
+            Advance, Health, token,
+            () => request = new WorkerRequest { Command = "save", AfterEvent = before.Sequence }.ForDispatch(), schedule);
         Health();
         Require(take.Origin >= SignalTime(originQpc) && request != null, "Unexpected signal clock.");
         PlaybackSignal.CheckTimeline(take.Origin, take.Timeline, SignalTime(request.ReplayTriggerQpc));

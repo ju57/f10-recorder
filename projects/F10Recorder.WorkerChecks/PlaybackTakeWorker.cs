@@ -26,6 +26,7 @@ internal static partial class ReplayCalibrationRun
             HashFile(typeof(ReplayCalibrationRun).Assembly.Location), plan.Schedule.Host, plan.Schedule.Exporter,
             plan.Schedule.Volume, signals.a, signals.b);
         var trace = new List<object>();
+        var schedule = live ? new PlaybackSchedule(() => SignalTime(Stopwatch.GetTimestamp())) : null;
         var launch = new TaskCompletionSource<CaptureSession>(TaskCreationOptions.RunContinuationsAsynchronously);
         int attempts = 0;
         long launched = Stopwatch.GetTimestamp();
@@ -103,7 +104,7 @@ internal static partial class ReplayCalibrationRun
                 var controller = new PlaybackSaveController(PlaybackTransport(data), settings, status.Instance,
                     launched, Safety, token, capturePid: capture.ProcessId);
                 var result = MeasurePlaybackTake(cover.Surface, Pump, data, capture.DirectoryPath, plan.Endpoint.Id, b.Id,
-                    controller, Status, Safety, token);
+                    controller, Status, Safety, token, schedule);
                 saved = result.Saved;
                 Write(Path.Combine(root, "take.json"), result.Take);
                 Write(Path.Combine(root, "publication.json"), saved);
@@ -153,7 +154,7 @@ internal static partial class ReplayCalibrationRun
         {
             ReplayCalibrationCatalog.CandidateForChecks = null;
             string takeHash = saved != null && File.Exists(Path.Combine(root, "take.json")) ? HashFile(Path.Combine(root, "take.json")) : null;
-            Write(Path.Combine(root, "worker-take.json"), new { binding, live, trace, attempts, saved, takeHash, failure });
+            Write(Path.Combine(root, "worker-take.json"), new { binding, live, trace, attempts, saved, takeHash, failure, schedule });
         }
         if (!live) Write(Path.Combine(root, "preflight.json"), binding);
         Console.WriteLine(live ? "One worker Save completed. Decode and evidence checks still required."

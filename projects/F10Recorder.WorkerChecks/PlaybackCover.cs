@@ -6,9 +6,8 @@ namespace F10Recorder;
 
 // One bounded record per cover, retained even if the first Present never
 // receives a matching display timestamp. These observations never admit a frame.
-internal sealed class CoverTransition
+internal sealed class CoverTransition : PlaybackPresentation
 {
-    public long Frequency => Stopwatch.Frequency;
     public long? FirstPromptPaint { get; private set; }
     public long? Click { get; set; }
     public long? FocusAdmitted { get; private set; }
@@ -18,13 +17,8 @@ internal sealed class CoverTransition
     public long? SurfaceBegin { get; private set; }
     public long? SurfaceEnd { get; private set; }
     public long? FirstPaintAfterSurfaceBegin { get; private set; }
-    public long? Submit { get; set; }
-    public long? PresentReturn { get; set; }
-    public int? PresentResult { get; set; }
-    public uint? Expected { get; set; }
     public long? FirstPaintAfterSubmit { get; private set; }
     public int PaintsAfterSubmit { get; private set; }
-    public long? Displayed { get; set; }
     public long? Accepted { get; set; }
 
     internal void Painted(bool prompt)

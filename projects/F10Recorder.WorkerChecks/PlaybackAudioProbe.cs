@@ -48,7 +48,7 @@ internal static partial class ReplayCalibrationRun
         {
             Console.WriteLine("--playback-audio-probe-check <stereo.json> <plan-SHA256> <competitor-ID-hash> <fresh-folder> " +
                 "simulates both ports offline. --playback-audio-probe-replay <fresh-folder> [<probe.json> <SHA256>] " +
-                "checks startup with virtual time and generated samples only. " +
+                "checks startup and scheduling with virtual time and generated samples only. " +
                 "--playback-audio-probe with the same arguments as --playback-audio-probe-check and " +
                 "--play-and-monitor-both-once plays and observes both named mixes for 3.2 s, 6 s deadline. " +
                 "Other sounds may be present. Keep packet metadata and aggregate levels only. 3 MB. " +
