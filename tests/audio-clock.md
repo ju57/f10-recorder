@@ -64,6 +64,54 @@ playing their codes. A quiet competitor interval in the saved file cannot
 prove that B played. This script neither starts devices nor verifies the
 absolute cutoff, physical presentation latency or two-hour drift.
 
+### Two simulated playback endpoints
+
+Start with the retained [named stereo plan](replay-output-demand.md#one-minute-named-stereo-calibration)
+and its SHA-256. Choose a different eligible render ID by its complete hash
+from the bound inventory. An equal display name is allowed. No current
+endpoint lookup is needed. Use the same measured Core and Windows libraries,
+the [test effects](test-effects.md) limits and separate fresh directories.
+
+```powershell
+& $dotnet $workerChecks --playback-signals-plan
+& $dotnet $workerChecks --playback-signals-check $plan $sha $otherIdHash $freshPair
+python -I -B tests/playback_isolation.py plan
+python -I -B tests/playback_isolation.py pair --tools $bin --manifest "$freshPair/simulation.json" --sha256 $simulationHash --output $freshMedia
+```
+
+Use the SHA-256 of `simulation.json` recorded in the trial manifest for
+`$simulationHash`. The two compressed float32 stereo sources and the 3,600
+five-cell strips come from WorkerChecks. Python checks their hashes and uses
+the recorded delays to align the sources with the strip. Eight bounded
+tool processes encode, probe and decode two synthetic files. The
+[independent scorer](#offline-coded-playback-analysis) checks their content
+and compares decoded onsets to the simulated packet observations.
+
+The simulation runs two observers before either output and advances both
+ports every 10 ms of simulated time. Packet sizes differ from the generator
+write sizes. Injected delays are 10 ms for A and 17 ms for B. Timestamps
+use 100 ns units on one synthetic clock. Require contiguous sample positions,
+valid timestamps, packet time steps within 2 ms of expected, twelve ordered
+presentations within 20 ms of schedule and a simulated Save cutoff within
+50 ms of the end. Reject missing observers and interrupted streams.
+
+The independent packet observer checks both channels near each marker.
+It retains levels and times, discarding each 5 ms sample block. An active
+burst must start within 45 ms of the visual cue. Score the central 70 ms
+of each tone using the same peak and interference limits as the file
+scorer. Check quiet intervals around the burst and across inactive slots.
+At IDs 19, 23 and 27, require all four measured onsets to be within 20 ms
+of each other. Compare the decoded bin center with the observed center
+within 5 ms. The two example files each contain one output.
+
+Only the simulated ports are reachable from these commands. The Windows
+adapter would open a render client and an independent loopback client for
+each exact ID. That would inspect both endpoint mixes, including other
+applications. Any future use requires explicit permission for both outputs,
+bounded start and shutdown, a measured presentation clock, the actual
+worker Save cutoff and a verified output receipt. Simulation does not
+establish physical routing, speaker audibility or worker readiness.
+
 ## Common clock checks
 
 Run `tests/audio-clock.ps1` for common-epoch checks, bit-exact timestamped PCM

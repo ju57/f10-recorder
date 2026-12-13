@@ -408,6 +408,15 @@ MP4s and a report. Analysis reads one specified artifact and writes a report.
 No device, playback, worker or network access. Keep the report, input hashes,
 generated controls and failures with the trial manifest.
 
+For [two simulated playback endpoints](audio-clock.md#two-simulated-playback-endpoints),
+preview WorkerChecks with `--playback-signals-plan`. Reserve 80 MB for a
+fresh simulation folder and 40 MB separately for the Python `pair` check
+above the same free-space floor. The first command reads retained ID and
+format metadata, creates compressed generated PCM, marker cells and JSON,
+and runs simulated observers. The second uses local FFmpeg tools and
+writes two synthetic MP4s and a report. Retain the hashes and trial logs.
+Neither command opens a device, launches the recorder or changes settings.
+
 Use [output demand](replay-output-demand.md#launch-effects) for contention,
 preflight, observations and publication; [replay precision](replay-precision.md#launch-effects)
 for staging; and [ownership](replay-ownership.md#launch-effects) for producer recovery,

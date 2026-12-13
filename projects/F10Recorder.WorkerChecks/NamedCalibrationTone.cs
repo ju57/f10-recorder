@@ -47,6 +47,19 @@ internal sealed class NamedCalibrationTone : IDisposable
 
     void Open(string id)
     {
+        client = OpenClient(id, false, out capacity, out _);
+        Guid iid = typeof(IAudioRenderClient).GUID;
+        Check(client.GetService(ref iid, out object service));
+        render = (IAudioRenderClient)service;
+        Pump();
+        Check(client.Start());
+        started = true;
+    }
+
+    internal static IAudioClient OpenClient(string id, bool loopback, out uint capacity, out string actual)
+    {
+        if (string.IsNullOrWhiteSpace(id)) throw new IOException("An explicit render endpoint is required.");
+        IAudioClient client = null;
         var enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(
             Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
         IMMDevice device = null;
@@ -54,7 +67,7 @@ internal sealed class NamedCalibrationTone : IDisposable
         try
         {
             Check(enumerator.GetDevice(id, out device));
-            Check(device.GetId(out string actual));
+            Check(device.GetId(out actual));
             Check(device.GetState(out uint state));
             Check(((IMMEndpoint)device).GetDataFlow(out int flow));
             if (!LoopbackAudio.SelectedRender(id, actual, state, flow)) throw new IOException("Render endpoint changed.");
@@ -69,15 +82,16 @@ internal sealed class NamedCalibrationTone : IDisposable
                 || Marshal.ReadInt16(format, 12) != 8 || Marshal.ReadInt16(format, 14) != 32)
                 throw new IOException("Expected stereo 48 kHz float32 output.");
             Guid session = Guid.NewGuid();
-            Check(client.Initialize(0, 0x00080000, 3_000_000, 0, format, ref session)); // shared, NOPERSIST, 300 ms
+            // Shared, 300 ms. Loopback for the independent observer only.
+            Check(client.Initialize(0, loopback ? 0x00020000u : 0x00080000u, 3_000_000, 0, format, ref session));
             Check(client.GetBufferSize(out capacity));
             if (capacity is 0 or > Rate) throw new IOException("Unexpected render buffer size.");
-            iid = typeof(IAudioRenderClient).GUID;
-            Check(client.GetService(ref iid, out object service));
-            render = (IAudioRenderClient)service;
-            Pump();
-            Check(client.Start());
-            started = true;
+            return client;
+        }
+        catch
+        {
+            if (client != null) Marshal.ReleaseComObject(client);
+            throw;
         }
         finally
         {
@@ -160,7 +174,7 @@ internal sealed class NamedCalibrationTone : IDisposable
     [ComImport, Guid("1BE09788-6894-4089-8586-9A2A6C265AC5"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IMMEndpoint { [PreserveSig] int GetDataFlow(out int flow); }
     [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IAudioClient
+    internal interface IAudioClient
     {
         [PreserveSig] int Initialize(int shareMode, uint flags, long duration, long periodicity, IntPtr format, ref Guid session);
         [PreserveSig] int GetBufferSize(out uint frames);
@@ -176,7 +190,7 @@ internal sealed class NamedCalibrationTone : IDisposable
         [PreserveSig] int GetService(ref Guid id, [MarshalAs(UnmanagedType.IUnknown)] out object service);
     }
     [ComImport, Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IAudioRenderClient
+    internal interface IAudioRenderClient
     {
         [PreserveSig] int GetBuffer(uint count, out IntPtr target);
         [PreserveSig] int ReleaseBuffer(uint count, uint flags);

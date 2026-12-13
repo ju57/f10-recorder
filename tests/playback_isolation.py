@@ -1,6 +1,7 @@
 """Offline coded playback check. Only accepts hash-bound local MP4s and the measured tools."""
 import argparse
 from array import array
+import gzip
 import hashlib
 import json
 import math
@@ -246,12 +247,72 @@ def rehearse(tools, root, report):
     reject("late", "Content offset", zeros + clean[:-shift])
 
 
+def check_pair(tools, root, report, manifest, expected):
+    """Cross-check the WorkerChecks generator with the independent media scorer."""
+    require(manifest.is_relative_to(ARTIFACTS) and manifest.name == "simulation.json"
+            and 0 < manifest.stat().st_size <= 131072, "Expected a bounded simulation manifest")
+    raw = manifest.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == expected.lower(), "Simulation hash mismatch")
+    source = json.loads(raw)
+    require(source["schema"] == "offline-playback-pair-v2" and source["simulated"] is True
+            and source["playback"] is False and source["capture"] is False and source["a"] != source["b"],
+            "Expected two simulated IDs")
+    report.update(manifest=str(manifest), sha256=expected, helper=source["helper"])
+
+    def artifact(name, limit):
+        path = (manifest.parent / name).resolve(strict=True)
+        require(path.parent == manifest.parent and path.is_file() and 0 < path.stat().st_size <= limit
+                and sha(path) == source["files"][name].lower(), f"Changed signal artifact {name}")
+        return path
+
+    strip = artifact("markers.gray", 5 * FPS * SECONDS)
+    require(strip.stat().st_size == 5 * FPS * SECONDS, "Incomplete marker strip")
+    for target in CODES:
+        track = artifact(f"{target}.f32.gz", 24_000_000)
+        size = RATE * SECONDS * 8
+        with gzip.open(track, "rb") as stream:
+            pcm = stream.read(size + 1)
+        require(len(pcm) == size, "Incomplete or excessive PCM")
+        # Reproduce the packet timestamp offsets as sample delays against
+        # the video strip. The scorer sees only the independently decoded file.
+        delay = source["delay" + target]
+        require(type(delay) is int and 0 <= delay <= 40, "Unexpected simulation delay")
+        shift = delay * RATE // 1000 * 8
+        pcm = bytes(shift) + pcm[:size-shift]
+        output = root / f"{target}.mp4"
+        run(tools / "ffmpeg.exe", "-nostdin", "-n", "-protocol_whitelist", "file",
+            "-f", "rawvideo", "-pixel_format", "gray", "-video_size", "5x1", "-framerate", "60", "-i", strip,
+            "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", "pipe:0",
+            "-vf", "scale=160:24:flags=neighbor,pad=320:180:0:0,format=yuv420p",
+            "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast", "-bf", "0",
+            "-c:a", "aac", "-b:a", "192k", "-fs", "8000000", output, data=pcm)
+        record = report[target] = {"endpointHash": source[target.lower()]}
+        score(decode(tools, output, sha(output), record), target, record)
+        timeline = source["timeline"]
+        require([row["Id"] for row in timeline] == list(range(17, 29))
+                and source["cutoff"] - source["origin"] == SECONDS * 10_000_000, "Simulation timeline")
+        for channel, label in enumerate(("left", "right")):
+            rows = [r for r in source["observed" + target] if r["Channel"] == channel and r["Active"]]
+            expected_ids = [17 + i for i in range(12) if target in SLOTS[i % 4]]
+            require([r["Marker"] for r in rows] == expected_ids, "Witness marker mismatch")
+            observed = [(r["Onset100ns"] - timeline[r["Marker"]-17]["Qpc100ns"]) / 10000 for r in rows]
+            measured = record["channels"][label]["onsetsMs"]
+            require(all(abs(t - delay) <= 5 and abs(t + 2.5 - w) <= 5
+                        for t, w in zip(measured, observed, strict=True)), "Decoded onset disagrees with witness")
+            record["channels"][label]["witnessCentersMs"] = observed
+        artifact(track.name, 24_000_000)
+        artifact(strip.name, 5 * FPS * SECONDS)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("plan")
     analyze = commands.add_parser("analyze")
-    for command in (commands.add_parser("check"), analyze):
+    pair = commands.add_parser("pair")
+    pair.add_argument("--manifest", type=Path, required=True)
+    pair.add_argument("--sha256", required=True)
+    for command in (commands.add_parser("check"), analyze, pair):
         command.add_argument("--tools", type=Path, required=True)
         command.add_argument("--output", type=Path, required=True)
     analyze.add_argument("--input", type=Path, required=True)
@@ -261,6 +322,7 @@ def main():
     if options.action == "plan":
         print("Offline only. Python 3.12+, pinned FFmpeg/ffprobe. No device, playback or capture. "
               "check generates three 60 s black/marker H.264 + stereo AAC MP4s and tests decoded controls. "
+              "pair encodes and scores both tracks and markers from a hash-bound WorkerChecks simulation. "
               "analyze reads one SHA-256-bound MP4 under artifacts. Fresh output under artifacts, "
               "allow 40 MB plus reserve, at most twelve processes, 60 s each. Retain reports and files.")
         return
@@ -276,6 +338,8 @@ def main():
     try:
         if options.action == "check":
             rehearse(tools, root, report)
+        elif options.action == "pair":
+            check_pair(tools, root, report, options.manifest.resolve(strict=True), options.sha256)
         else:
             record = report["input"] = {}
             decoded = decode(tools, options.input.resolve(strict=True), options.sha256, record)
