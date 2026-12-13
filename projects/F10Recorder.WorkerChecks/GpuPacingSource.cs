@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace F10Recorder;
@@ -80,7 +81,10 @@ internal sealed class GpuPacingSource : IDisposable
     }
     // The marker is the only content on this dedicated surface. Never use
     // Present return time as the observed display timestamp.
-    internal long PresentPlaybackMarker(byte marker)
+    internal void PreparePlaybackCover(Action pump) => PresentPlaybackMarker(0, pump);
+    internal long PresentPlaybackMarker(byte marker) => PresentPlaybackMarker(marker, null);
+
+    long PresentPlaybackMarker(byte marker, Action startupPump)
     {
         if (WaitForSingleObject(wait, 100) != 0) throw new IOException("Marker swap chain stalled.");
         clear(context, view, Black);
@@ -90,34 +94,49 @@ internal sealed class GpuPacingSource : IDisposable
             var cell = new Rectangle { Left = 32 * i, Top = 0, Right = 32 * (i + 1), Bottom = 24 };
             clearRect(context1, view, White, ref cell, 1);
         }
-        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        long start = Stopwatch.GetTimestamp();
         if (present(swap, 1, 0) != 0) throw new IOException("Marker presentation unavailable.");
         Marshal.ThrowExceptionForHR(Method<LastPresent>(swap, 17)(swap, out uint expected));
-        // GetFrameStatistics can lag the hardware flip queue. Flush DWM on
-        // a stale sample, then still require the exact present and refresh.
-        // The flush completion is never used as the display timestamp.
-        int hr, flushes = 0;
-        FrameStatistics s;
-        do
+        DisplaySample Read(int flushes)
         {
-            hr = statistics(swap, out s);
-            long observed = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (flushes < 2 || hr == 0 && s.PresentCount == expected)
+            int hr = statistics(swap, out var s);
+            long observed = Stopwatch.GetTimestamp();
+            if (startupPump != null || flushes < 2 || hr == 0 && s.PresentCount == expected)
                 trace.WriteLine($"{marker},{observed},{hr},{s.PresentCount},{s.PresentRefreshCount},{s.SyncRefreshCount},{s.SyncQpc}");
-            if (hr == 0 && s.PresentCount == expected && expected > 0)
+            return new(hr, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount, s.SyncQpc, observed);
+        }
+        return AwaitDisplay(marker, expected, start, Read, () => Marshal.ThrowExceptionForHR(DwmFlush()), startupPump);
+    }
+
+    internal readonly record struct DisplaySample(int Hr, uint Count, uint Displayed, uint Sampled, long Sync, long Observed);
+
+    // Only the initial cover precedes acquisition. A timed return to black
+    // has the same deadline as a numbered cue. Never resubmit the frame.
+    internal static long AwaitDisplay(byte marker, uint expected, long start, Func<int, DisplaySample> read,
+        Action flush, Action startupPump)
+    {
+        bool startup = startupPump != null;
+        int flushes = 0;
+        while (true)
+        {
+            startupPump?.Invoke();
+            var s = read(flushes);
+            double ms = Stopwatch.GetElapsedTime(start, s.Observed).TotalMilliseconds;
+            if (ms < (startup ? 1000 : 100))
             {
-                return MarkerTimestamp(expected, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount,
-                    start, s.SyncQpc, observed);
+                if (s.Hr == 0 && s.Count == expected)
+                    return MarkerTimestamp(expected, s.Count, s.Displayed, s.Sampled, start, s.Sync, s.Observed);
+                if (flushes < (startup ? 60 : 2))
+                {
+                    flush();
+                    flushes++;
+                    continue;
+                }
+                if (!startup) { Thread.Sleep(1); continue; }
             }
-            if (flushes < 2)
-            {
-                Marshal.ThrowExceptionForHR(DwmFlush());
-                flushes++;
-            }
-            else Thread.Sleep(1);
-        } while (System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds < 100);
-        throw new IOException($"Marker {marker} expected present {expected}, last count {s.PresentCount}, " +
-            $"refresh {s.PresentRefreshCount}/{s.SyncRefreshCount}, HRESULT 0x{hr:X8} after {flushes} flushes.");
+            throw new IOException($"Marker {marker} expected present {expected}, last count {s.Count}, " +
+                $"refresh {s.Displayed}/{s.Sampled}, HRESULT 0x{s.Hr:X8} after {flushes} flushes and {ms:F1} ms.");
+        }
     }
 
     [DllImport("dwmapi.dll")] static extern int DwmFlush();

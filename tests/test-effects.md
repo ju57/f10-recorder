@@ -418,8 +418,9 @@ writes two synthetic MP4s and a report. Retain the hashes and trial logs.
 Neither command opens a device, launches the recorder or changes settings.
 
 Preview the separate display diagnostic with `--playback-switch-cover-plan`.
-`--playback-switch-cover-controls <fresh-folder>` checks focus and stop
-conditions without opening a window. With the user present,
+`--playback-switch-cover-controls <fresh-folder>` checks focus, stop
+conditions and simulated startup and cue timing without opening a window.
+With the user present,
 `--playback-switch-cover-check <fresh-folder>` briefly covers the primary
 display in black and measures the first four markers. Allow 12 seconds
 and 1 MB per check. Click the focus prompt if shown. Escape stops the

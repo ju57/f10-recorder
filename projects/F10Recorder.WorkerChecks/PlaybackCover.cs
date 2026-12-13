@@ -80,7 +80,7 @@ internal static partial class ReplayCalibrationRun
                 while (!Check()) Thread.Sleep(10);
                 if (gate.Prompt) form.Refresh();
                 Surface = new GpuPacingSource(handle, 1920, 1080, 60, root);
-                Surface.PresentPlaybackMarker(0);
+                Surface.PreparePlaybackCover(Pump);
                 Pump();
             }
             catch { Dispose(); throw; }
@@ -147,8 +147,40 @@ internal static partial class ReplayCalibrationRun
         foreach (var reason in new[] { "escape", "close", "file", "disposed", "hidden", "bounds", "size" })
             Reject(reason, () => Step(new(), 0, true, fault: reason));
         Require(observed.Values.Distinct().Count() == 9, "Ambiguous stop reasons.");
-        Write(Path.Combine(root, "controls.json"), new { observed, direct = true, delayed = true, focusedClick = true, transientLoss = true });
-        Console.WriteLine("Passed immediate, delayed and click focus, plus nine distinct stop reasons. No window opened.");
+        long start = Stopwatch.Frequency;
+        long At(int ms) => start + ms * Stopwatch.Frequency / 1000;
+        GpuPacingSource.DisplaySample Stale(int ms) => new(0, 0, 0, 0, 0, At(ms));
+        GpuPacingSource.DisplaySample Match(int ms) => new(0, 1, 42, 42, At(ms - 5), At(ms));
+        var disjoint = Stale(1) with { Hr = unchecked((int)0x887A000B) };
+        int flushed = 0, pumped = 0;
+        long Replay(byte marker, bool startup, params GpuPacingSource.DisplaySample[] samples)
+        {
+            flushed = pumped = 0;
+            int next = 0;
+            return GpuPacingSource.AwaitDisplay(marker, 1, start, _ => samples[next++],
+                () => flushed++, startup ? () => pumped++ : null);
+        }
+        Require(Replay(0, true, disjoint, Stale(10), Match(36)) == At(31) && flushed == 2 && pumped == 3,
+            "Typical startup statistics failed.");
+        Require(Replay(0, true, disjoint, Stale(10), Stale(110), Match(160)) == At(155) && flushed == 3 && pumped == 4,
+            "Delayed startup statistics failed.");
+        Reject("startup-zero", () => Replay(0, true, Stale(1), Stale(1000)));
+        Reject("startup-late", () => Replay(0, true, Match(1001)));
+        Reject("startup-refresh", () => Replay(0, true, Match(36) with { Sampled = 43 }));
+        Reject("startup-clock", () => Replay(0, true, Match(36) with { Sync = start - 1 }));
+        Reject("startup-limit", () => Replay(0, true, Enumerable.Repeat(Stale(1), 61).ToArray()));
+        Require(flushed == 60, "Startup flush bound changed.");
+        Reject("startup-stop", () => GpuPacingSource.AwaitDisplay(0, 1, start, _ => Match(36),
+            () => flushed++, () => throw new OperationCanceledException("Startup interrupted.")));
+        foreach (byte marker in new byte[] { 0, 17 })
+        {
+            Require(Replay(marker, false, Stale(1), Match(16)) == At(11), "Timed marker failed.");
+            Reject($"timed-{marker}", () => Replay(marker, false, disjoint, Stale(10), Stale(20), Match(160)));
+            Require(flushed == 2 && pumped == 0, "Startup allowance reached the timed sequence.");
+        }
+        Write(Path.Combine(root, "controls.json"), new { observed, direct = true, delayed = true, focusedClick = true,
+            transientLoss = true, simulatedStartupMs = new[] { 36, 160 } });
+        Console.WriteLine("Passed focus, stop conditions, simulated display startup and timed marker checks. No window opened.");
         return 0;
     }
 

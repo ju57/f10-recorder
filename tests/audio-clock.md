@@ -157,8 +157,12 @@ the cover. A subsequent loss of focus stops the trial, even after focus
 returns. The cover surrounds the worker lifetime. A marker
 requires matching present counts and display and sampling refresh counts
 from [DXGI frame statistics](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics).
-On stale statistics, the fixture calls [DwmFlush up to twice](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getframestatistics)
-and checks the exact present again. Only the matching refresh supplies the timestamp.
+On stale statistics, the fixture calls [DwmFlush](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getframestatistics)
+and checks the exact present again. Before the worker starts, the initial
+black frame must be acknowledged within one second and at most 60 flushes.
+The fixture checks focus and stop requests between samples and logs each sample.
+Timed cues and returns to black retain the 100 ms observation deadline and
+two-flush limit. Only the matching refresh supplies the timestamp.
 Check for an observation between submission and acknowledgment. Both
 endpoint observers must start before playback. The controller timestamps
 the Save at the cue boundary, then checks the two observations before
