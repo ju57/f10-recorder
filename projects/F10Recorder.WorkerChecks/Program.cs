@@ -34,6 +34,11 @@ internal static class WorkerChecks
         if (args is ["--playback-acquisition-rehearse", var planFile22, var digest22, var source22, var hash22, var output22])
             return ReplayCalibrationRun.RehearsePlaybackMinute(Path.GetFullPath(planFile22), digest22,
                 Path.GetFullPath(source22), hash22, Path.GetFullPath(output22));
+        if (args is ["--playback-t01-reuse-plan"])
+            return ReplayCalibrationRun.T01ReusePreview();
+        if (args is ["--playback-t01-reuse-check", var historical, var manifest22, var manifestHash22, var review22])
+            return ReplayCalibrationRun.CheckT01Reuse(Path.GetFullPath(historical), Path.GetFullPath(manifest22),
+                manifestHash22, Path.GetFullPath(review22));
         if (args is ["--playback-t01-plan"])
             return ReplayCalibrationRun.T01Preview();
         if (args is ["--playback-t01-prepare", var schedule, var scheduleHash])

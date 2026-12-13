@@ -127,7 +127,46 @@ internal static partial class ReplayCalibrationRun
         var missing = new PlaybackSequence(plan with { Root = Path.Combine(folder, "missing") }, host);
         missing.Begin("T01", 0, limits.RequiredFree, systemFree, 1, 0, 0, 0, 0);
         Reject("no-unreserved-pair", () => missing.InspectPair((_, _) => null, 8));
+        string retainedFolder = Path.Combine(folder, "retained-control");
+        Directory.CreateDirectory(retainedFolder);
+        string part = Path.Combine(retainedFolder, "part.bin"), manifest = Path.Combine(folder, "control-manifest.json");
+        File.WriteAllBytes(part, [1]);
+        var index = new RetainedManifest("controlled", 0, 0, 0, [new(part, 1, HashFile(part))]);
+        Write(manifest, index);
+        string reviewed = HashFile(manifest);
+        Reject("unreviewed-manifest", () => { using var files = new RetainedFiles(manifest, "different"); });
+        using (var files = new RetainedFiles(manifest, reviewed))
+        {
+            files.PinTree(retainedFolder);
+            Check("verified-retained-file", files.Count == 1 && files.Bytes == 1);
+        }
+        File.WriteAllBytes(part, [2]);
+        Reject("same-length-change", () => { using var files = new RetainedFiles(manifest, reviewed); files.PinTree(retainedFolder); });
+        string incomplete = Path.Combine(folder, "incomplete-manifest.json");
+        Write(incomplete, index with { files = [new(part, 1, HashFile(part)),
+            new(Path.Combine(retainedFolder, "absent.bin"), 1, HashFile(part))] });
+        Reject("absent-retained-file", () => {
+            using var files = new RetainedFiles(incomplete, HashFile(incomplete));
+            files.PinTree(retainedFolder);
+        });
+        string failed = Path.Combine(folder, "failed-manifest.json");
+        Write(failed, index with { exit = 1 });
+        Reject("failed-manifest", () => { using var files = new RetainedFiles(failed, HashFile(failed)); });
         var receipt = ReplayCalibrationCatalogChecks.PlaybackFixture(folder, VideoCell);
+        var retained = new PlaybackOutput(receipt.Measurement.Sources[0], receipt.Inventories[0]);
+        var fallback = new PlaybackOutput(receipt.Measurement.LegacyOutputs[0], receipt.Inventories[PairCount]);
+        var resume = new PlaybackSequence(plan with { Root = Path.Combine(folder, "resume") }, host);
+        resume.ImportFirst(retained, fallback);
+        Check("one-retained-training-pair", resume.Current == "T02" && resume.HeldOut == null);
+        Reject("duplicate-t01", () => resume.ImportFirst(retained, fallback));
+        Reject("one-pair-cannot-finish", () => resume.Finish(100, "unused", "unused"));
+        Reject("duplicate-variant", () => new PlaybackSequence(plan, host).ImportFirst(retained, retained));
+        Reject("different-volume", () => new PlaybackSequence(plan with { Volume = "changed" }, host).ImportFirst(retained, fallback));
+        Reject("changed-playback-inventory", () => new PlaybackSequence(plan, host).ImportFirst(
+            retained with { Inventory = fallback.Inventory }, fallback));
+        Reject("missing-order", () => new PlaybackSequence(plan with { Labels = ["T01"] }, host).ImportFirst(retained, fallback));
+        Reject("continuation-process-budget", () => resume.Begin("T02", 0, limits.RequiredFree, systemFree,
+            limits.Children - 5 * 11 + 1, 0, 0, 100, 10));
         var sequence = new PlaybackSequence(plan, host);
         TrustedStorage.CreatePrivateDirectory(plan.Root);
         var scope = plan.Context.Scope(plan.Exporter, 1);
@@ -183,6 +222,14 @@ internal static partial class ReplayCalibrationRun
                 return Output(legacy);
             }, launched + 7);
             Check(label + "-freeze", (sequence.HeldOut != null) == (i >= 2));
+            if (i == 0)
+            {
+                // Continue the remaining five controlled cases with the two
+                // original T01 receipts. Finish must still pass the full loader.
+                sequence = new PlaybackSequence(plan, host);
+                sequence.ImportFirst(Output(false), Output(true));
+                Check("resume-before-t02", sequence.Current == "T02" && sequence.HeldOut == null);
+            }
         }
         string digest = ReplayReferenceModel.Hash(plan);
         var evidence = sequence.Finish(100, ReplayReferenceModel.Hash("controlled"), digest);

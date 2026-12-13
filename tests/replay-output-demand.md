@@ -180,6 +180,36 @@ Admission also revalidates the full schedule's initial free-space checks.
 Retain logs, hashes, summaries, exports and surviving source material for
 review. The six-pair `acquisition/` directory remains unused.
 
+## Reviewing an existing T01 pair
+
+Preview `WorkerChecks --playback-t01-reuse-plan`. Run
+`--playback-t01-reuse-check <t01.json> <trial-manifest> <manifest-SHA256> <fresh-folder>`
+with the **original** contract and an independently reviewed uppercase SHA-256
+of its successful trial manifest. The bounded JSON reader accepts manifests
+up to 512 KiB. Keep the original plans, process receipts, trace, source
+objects and both inspected files in place. Allow 6 GB of diagnostic input
+and 10 MB in separate private scratch under `artifacts/`. The command reads
+display and volume metadata and verifies the managed executables. It starts
+no media children, opens no window and leaves the original files untouched.
+
+The review binds the original and reviewing helpers separately. The Windows
+and Core assembly hashes, encoder, probe, profile, host, volume, capture
+arguments, fixture and full schedule must still match. The sequence accepts
+the inspected packet and exact receipts once through its usual pair checks.
+The review creates an empty T02 directory **only in scratch** to exercise
+admission with the prior time, bytes, file counts and processes charged.
+The original publication and decode evidence stays authoritative.
+
+The resulting `review.json` is an eligibility report. A live continuation
+must reverify the original manifest and current bindings, account for the
+new controller and preflight, supervise retained storage and preserve both
+admission and observation histories. Carry forward the original maximum
+gaps and add elapsed and offline usage once. Keep the full order T01, T02,
+T03, H02, H01, H03. Freeze only after T03. The report grants no capture,
+training model or ordinary storage admission. Controlled acquisition checks
+exercise the resumed sequence through final receipt validation separately
+from genuine recordings.
+
 ## Capture-disabled playback acquisition plan
 
 The first #22 plan covers **one minute, primary 1920×1080 at 60 fps, H.264

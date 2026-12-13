@@ -370,6 +370,9 @@ Each retains its specific effects and evidence applicability.
 For #22, preview [the single video-only T01 diagnostic](replay-output-demand.md#single-video-only-t01-diagnostic).
 Only its explicitly authorized run opens a full-screen pattern and records
 the primary monitor. The plan and check modes leave capture disabled.
+The [retained T01 review](replay-output-demand.md#reviewing-an-existing-t01-pair)
+reads the earlier trial and exercises T02 admission in separate scratch
+without opening the recorder or activating a model.
 
 Use [output demand](replay-output-demand.md#launch-effects) for contention,
 preflight, observations and publication; [replay precision](replay-precision.md#launch-effects)

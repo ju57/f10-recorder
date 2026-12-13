@@ -34,6 +34,24 @@ internal static partial class ReplayCalibrationRun
         internal ReplayReferenceModel HeldOut { get; private set; }
         internal string Current => !closed && packet.Count < plan.Labels.Length ? plan.Labels[packet.Count] : null;
 
+        // A retained pair enters through the same training validator as a
+        // just-inspected pair. It cannot replace a failed or pending acquisition.
+        internal void ImportFirst(PlaybackOutput primary, PlaybackOutput fallback)
+        {
+            Require(Current == "T01" && packet.Count == 0 && !pending && plan.Labels.SequenceEqual(Order)
+                && host.Identity == plan.Host && plan.Key == VideoCell, "Expected a fresh video-only sequence.");
+            closed = true;
+            var a = primary.Sample;
+            var b = fallback.Sample;
+            Require(a.Volume == plan.Volume && a.AllocationUnit == plan.AllocationUnit
+                && a.SegmentCount == b.SegmentCount && a.CaptureObservationMilliseconds == b.CaptureObservationMilliseconds
+                && b.RequestSelectionHash != a.RequestSelectionHash && b.Decode.EvidenceHash != a.Decode.EvidenceHash
+                && b.NativeExport.EvidenceHash != a.NativeExport.EvidenceHash && b.SampleHash != a.SampleHash
+                && b.QualificationOutput.Identity != a.QualificationOutput.Identity,
+                "Retained T01 requires two distinct outputs on the scheduled volume.");
+            AddCheckedPair(primary, fallback);
+        }
+
         internal Settings Begin(string label, long used, long free, long systemFree, int children, int files,
             int directories, double elapsed, double offline)
         {
@@ -113,6 +131,11 @@ internal static partial class ReplayCalibrationRun
             }
             var primary = InspectOne(false);
             var fallback = InspectOne(true);
+            AddCheckedPair(primary, fallback);
+        }
+
+        void AddCheckedPair(PlaybackOutput primary, PlaybackOutput fallback)
+        {
             batch.AddPair(primary, fallback);
             packet.Add(primary);
             exact.Add(fallback);
