@@ -151,9 +151,14 @@ preflight file and hash, and the explicit
 The controller marks the preflight spent before launch. No retry.
 
 The full-screen black DXGI surface must be foreground before acquisition,
-with an unlocked local desktop. It surrounds the worker lifetime. A marker
+with an unlocked local desktop. Initial activation can settle for 300 ms.
+If focus is still absent, click the prompt within eight seconds of showing
+the cover. A subsequent loss of focus stops the trial, even after focus
+returns. The cover surrounds the worker lifetime. A marker
 requires matching present counts and display and sampling refresh counts
 from [DXGI frame statistics](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics).
+On stale statistics, the fixture calls [DwmFlush up to twice](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getframestatistics)
+and checks the exact present again. Only the matching refresh supplies the timestamp.
 Check for an observation between submission and acknowledgment. Both
 endpoint observers must start before playback. The controller timestamps
 the Save at the cue boundary, then checks the two observations before

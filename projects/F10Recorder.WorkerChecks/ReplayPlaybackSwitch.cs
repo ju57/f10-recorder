@@ -9,6 +9,17 @@ internal static partial class ReplayCalibrationRun
 {
     internal static int PlaybackSwitchCommand(string[] args)
     {
+        if (args is ["--playback-switch-cover-plan"])
+        {
+            Console.WriteLine("--playback-switch-cover-check <fresh-folder>. Display only. Covers the primary monitor " +
+                "in black, may prompt for a focused click within eight seconds, verifies four small visual markers and exits. " +
+                "Escape stops. No worker, playback, audio observation or recording. Allow 12 seconds and 1 MB.");
+            return 0;
+        }
+        if (args is ["--playback-switch-cover-check", var coverRoot])
+            return CheckPlaybackCover(Path.GetFullPath(coverRoot));
+        if (args is ["--playback-switch-cover-controls", var controlRoot])
+            return CheckCoverGate(Path.GetFullPath(controlRoot));
         if (args is ["--playback-switch-controller-plan"])
         {
             Console.WriteLine("--playback-switch-controller <stereo.json> <plan-SHA256> <named-receipt-SHA256> " +
@@ -19,7 +30,7 @@ internal static partial class ReplayCalibrationRun
                 "No capture, sound, presentation or account changes. Allow 600 MB and 90 s plus 30 s shutdown.");
             Console.WriteLine("--playback-switch-controller-preflight uses the same arguments without history or history digest. " +
                 "It verifies both named endpoints and stops at the launch veto. The separate single-take command requires " +
-                "explicit consent, one matching preflight, primary desktop capture, playback and observation of both " +
+                "explicit consent, one matching preflight, initial focus (click if prompted), primary desktop capture, playback and observation of both " +
                 "named mixes. One minute, one Save. Allow 8 GB, 90 s to request, 60 s to outcome, 30 s shutdown.");
             return 0;
         }

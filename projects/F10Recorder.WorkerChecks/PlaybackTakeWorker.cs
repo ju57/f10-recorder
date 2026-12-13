@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.Json;
-using Forms = System.Windows.Forms;
 
 namespace F10Recorder;
 
@@ -70,36 +69,8 @@ internal static partial class ReplayCalibrationRun
         {
             // Validate display timing before launch and retain the cover across
             // both normal and exceptional worker shutdown, including Quit.
-            using var form = live ? new Forms.Form { FormBorderStyle = Forms.FormBorderStyle.None, TopMost = true,
-                StartPosition = Forms.FormStartPosition.Manual, Bounds = Forms.Screen.PrimaryScreen.Bounds,
-                BackColor = System.Drawing.Color.Black, KeyPreview = true } : null;
-            bool stop = false;
-            IntPtr covered = IntPtr.Zero;
-            void Pump()
-            {
-                if (!live) return;
-                Forms.Application.DoEvents();
-                if (stop || form.IsDisposed || !form.Visible || GetForegroundWindow() != covered
-                    || form.Bounds != Forms.Screen.PrimaryScreen.Bounds || File.Exists(Path.Combine(root, "stop.request")))
-                    throw new OperationCanceledException("Playback stopped.");
-                token.ThrowIfCancellationRequested();
-            }
-            if (live)
-            {
-                form.KeyDown += (_, e) => { if (e.KeyCode == Forms.Keys.Escape) stop = true; };
-                form.FormClosing += (_, e) => { stop = true; e.Cancel = true; };
-                form.Show();
-                form.Activate();
-                covered = form.Handle;
-                Pump();
-                Require(form.ClientSize is { Width: 1920, Height: 1080 }, "Expected the measured primary canvas.");
-            }
-            using var surface = live ? new GpuPacingSource(covered, 1920, 1080, 60, root) : null;
-            if (live)
-            {
-                surface.PresentPlaybackMarker(0);
-                Pump();
-            }
+            using var cover = live ? new PlaybackCover(root, trace, token) : null;
+            void Pump() => cover?.Pump();
             ReplayCalibrationCatalog.CandidateForChecks = minutes =>
             {
                 var current = read(key);
@@ -131,7 +102,7 @@ internal static partial class ReplayCalibrationRun
                 Require(capture.ProcessId > 0 && status.Metrics.CaptureProcessId == capture.ProcessId, "Unexpected capture PID.");
                 var controller = new PlaybackSaveController(PlaybackTransport(data), settings, status.Instance,
                     launched, Safety, token, capturePid: capture.ProcessId);
-                var result = MeasurePlaybackTake(surface, Pump, data, capture.DirectoryPath, plan.Endpoint.Id, b.Id,
+                var result = MeasurePlaybackTake(cover.Surface, Pump, data, capture.DirectoryPath, plan.Endpoint.Id, b.Id,
                     controller, Status, Safety, token);
                 saved = result.Saved;
                 Write(Path.Combine(root, "take.json"), result.Take);
@@ -148,7 +119,7 @@ internal static partial class ReplayCalibrationRun
                     if (live)
                     {
                         CalibrationDesktop.RequireLocalDesktop();
-                        Require(covered != IntPtr.Zero && GetForegroundWindow() == covered, "Primary cover lost before launch.");
+                        cover.VerifyForeground();
                         source.RetainEvidence = true;
                     }
                     launch.TrySetResult(source);

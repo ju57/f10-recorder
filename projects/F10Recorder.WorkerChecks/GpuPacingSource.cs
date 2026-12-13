@@ -93,19 +93,34 @@ internal sealed class GpuPacingSource : IDisposable
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         if (present(swap, 1, 0) != 0) throw new IOException("Marker presentation unavailable.");
         Marshal.ThrowExceptionForHR(Method<LastPresent>(swap, 17)(swap, out uint expected));
+        // GetFrameStatistics can lag the hardware flip queue. Flush DWM on
+        // a stale sample, then still require the exact present and refresh.
+        // The flush completion is never used as the display timestamp.
+        int hr, flushes = 0;
+        FrameStatistics s;
         do
         {
-            int hr = statistics(swap, out var s);
+            hr = statistics(swap, out s);
+            long observed = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (flushes < 2 || hr == 0 && s.PresentCount == expected)
+                trace.WriteLine($"{marker},{observed},{hr},{s.PresentCount},{s.PresentRefreshCount},{s.SyncRefreshCount},{s.SyncQpc}");
             if (hr == 0 && s.PresentCount == expected && expected > 0)
             {
-                trace.WriteLine($"{marker},{System.Diagnostics.Stopwatch.GetTimestamp()},{hr},{s.PresentCount},{s.PresentRefreshCount},{s.SyncRefreshCount},{s.SyncQpc}");
                 return MarkerTimestamp(expected, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount,
-                    start, s.SyncQpc, System.Diagnostics.Stopwatch.GetTimestamp());
+                    start, s.SyncQpc, observed);
             }
-            Thread.Sleep(1);
+            if (flushes < 2)
+            {
+                Marshal.ThrowExceptionForHR(DwmFlush());
+                flushes++;
+            }
+            else Thread.Sleep(1);
         } while (System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds < 100);
-        throw new IOException("No DXGI acknowledgment for marker.");
+        throw new IOException($"Marker {marker} expected present {expected}, last count {s.PresentCount}, " +
+            $"refresh {s.PresentRefreshCount}/{s.SyncRefreshCount}, HRESULT 0x{hr:X8} after {flushes} flushes.");
     }
+
+    [DllImport("dwmapi.dll")] static extern int DwmFlush();
 
     internal static long MarkerTimestamp(uint expected, uint actual, uint displayed, uint sampled,
         long submitted, long qpc, long observed)
