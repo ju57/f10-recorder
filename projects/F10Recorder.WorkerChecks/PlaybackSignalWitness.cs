@@ -25,7 +25,14 @@ internal sealed class PlaybackSignalWitness(string endpoint, bool competitor, lo
             (flags & ~(packets == 0 ? 3u : 2u)) != 0)
             throw new IOException("Invalid witness packet.");
         if (packets != 0 && (position != nextPosition || Math.Abs(checked(qpc100ns - nextTime)) > 20000))
-            throw new IOException("Witness discontinuity.");
+        {
+            // Report both discrepancies even when the frame position check
+            // short-circuits. Do not retain PCM or expose device identifiers.
+            string role = competitor ? "competitor" : "selected";
+            throw new IOException($"Witness discontinuity on {role} packet {packets + 1}. " +
+                $"Frame delta={(decimal)position - nextPosition}, clock delta (100 ns)={qpc100ns - nextTime}, " +
+                $"frames={samples.Length / 2}, flags=0x{flags:X}.");
+        }
         int frames = samples.Length / 2;
         nextTime = checked(qpc100ns + frames * 10000000L / 48000);
         nextPosition = checked(position + (uint)frames);

@@ -168,9 +168,19 @@ internal static partial class ReplayCalibrationRun
         var separated = Observe(true, other, 35);
         Reject("separated", "Insufficient simultaneous signal overlap.",
             () => PlaybackSignalWitness.VerifyOverlap(observedA, separated));
-        foreach (string fault in new[] { "timestamp", "discontinuity", "clock", "position" })
-            Reject(fault, fault is "clock" or "position" ? "Witness discontinuity." : "Invalid witness packet.",
-                () => Observe(true, other, 0, fault));
+        foreach (string fault in new[] { "timestamp", "discontinuity" })
+            Reject(fault, "Invalid witness packet.", () => Observe(true, other, 0, fault));
+        // The 479-frame packet boundaries alternate fractional clock ticks.
+        // At packet 201 the unmodified timestamp is one tick above prediction.
+        Reject("clock", "Witness discontinuity on competitor packet 201. Frame delta=0, clock delta (100 ns)=100001, frames=479, flags=0x0.",
+            () => Observe(true, other, 0, "clock"));
+        Reject("position", "Witness discontinuity on competitor packet 201. Frame delta=1, clock delta (100 ns)=1, frames=479, flags=0x0.",
+            () => Observe(true, other, 0, "position"));
+        using var early = new PlaybackSignalWitness(a.Id, false, origin);
+        early.Packet(a.Id, 0, origin, 0, selected.AsSpan(0, 960));
+        early.Packet(a.Id, 480, origin + 120000, 0, selected.AsSpan(0, 960)); // Exactly +2 ms is permitted.
+        Reject("both", "Witness discontinuity on selected packet 3. Frame delta=-1, clock delta (100 ns)=-20001, frames=480, flags=0x2.",
+            () => early.Packet(a.Id, 959, origin + 199999, 2, selected.AsSpan(0, 960)));
         Reject("late-cutoff", "Missing presentations or wrong Save cutoff.",
             () => PlaybackSignal.CheckTimeline(origin, timeline, cutoff + 600000));
         Reject("missing-marker", "Missing presentations or wrong Save cutoff.",
