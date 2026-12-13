@@ -105,7 +105,8 @@ internal sealed class GpuPacingSource : IDisposable
                 trace.WriteLine($"{marker},{observed},{hr},{s.PresentCount},{s.PresentRefreshCount},{s.SyncRefreshCount},{s.SyncQpc}");
             return new(hr, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount, s.SyncQpc, observed);
         }
-        return AwaitDisplay(marker, expected, start, Read, () => Marshal.ThrowExceptionForHR(DwmFlush()), startupPump);
+        return AwaitDisplay(marker, expected, start, Read, () => Marshal.ThrowExceptionForHR(DwmFlush()),
+            startupPump, static () => Thread.Sleep(1));
     }
 
     internal readonly record struct DisplaySample(int Hr, uint Count, uint Displayed, uint Sampled, long Sync, long Observed);
@@ -113,26 +114,33 @@ internal sealed class GpuPacingSource : IDisposable
     // Only the initial cover precedes acquisition. A timed return to black
     // has the same deadline as a numbered cue. Never resubmit the frame.
     internal static long AwaitDisplay(byte marker, uint expected, long start, Func<int, DisplaySample> read,
-        Action flush, Action startupPump)
+        Action flush, Action startupPump, Action pause)
     {
-        bool startup = startupPump != null;
+        bool startup = marker == 0 && startupPump != null;
+        const int startupFlushLimit = 60;
+        const double startupDeadlineMs = 1000;
+        double nextFlushMs = 0;
         int flushes = 0;
         while (true)
         {
             startupPump?.Invoke();
             var s = read(flushes);
             double ms = Stopwatch.GetElapsedTime(start, s.Observed).TotalMilliseconds;
-            if (ms < (startup ? 1000 : 100))
+            if (ms < (startup ? startupDeadlineMs : 100))
             {
                 if (s.Hr == 0 && s.Count == expected)
                     return MarkerTimestamp(expected, s.Count, s.Displayed, s.Sampled, start, s.Sync, s.Observed);
-                if (flushes < (startup ? 60 : 2))
+                // Fast refreshes can exhaust 60 flushes in a fraction of a
+                // second. Pace extra startup flushes and keep polling even
+                // after the last one. Only the observation deadline expires.
+                if (flushes < 2 || (startup && flushes < startupFlushLimit && ms >= nextFlushMs))
                 {
+                    nextFlushMs = ms + startupDeadlineMs / startupFlushLimit;
                     flush();
                     flushes++;
-                    continue;
                 }
-                if (!startup) { Thread.Sleep(1); continue; }
+                else pause();
+                continue;
             }
             throw new IOException($"Marker {marker} expected present {expected}, last count {s.Count}, " +
                 $"refresh {s.Displayed}/{s.Sampled}, HRESULT 0x{s.Hr:X8} after {flushes} flushes and {ms:F1} ms.");

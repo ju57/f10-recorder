@@ -152,13 +152,13 @@ internal static partial class ReplayCalibrationRun
         GpuPacingSource.DisplaySample Stale(int ms) => new(0, 0, 0, 0, 0, At(ms));
         GpuPacingSource.DisplaySample Match(int ms) => new(0, 1, 42, 42, At(ms - 5), At(ms));
         var disjoint = Stale(1) with { Hr = unchecked((int)0x887A000B) };
-        int flushed = 0, pumped = 0;
+        int flushed = 0, pumped = 0, pauses = 0;
         long Replay(byte marker, bool startup, params GpuPacingSource.DisplaySample[] samples)
         {
-            flushed = pumped = 0;
+            flushed = pumped = pauses = 0;
             int next = 0;
             return GpuPacingSource.AwaitDisplay(marker, 1, start, _ => samples[next++],
-                () => flushed++, startup ? () => pumped++ : null);
+                () => flushed++, startup ? () => pumped++ : null, () => pauses++);
         }
         Require(Replay(0, true, disjoint, Stale(10), Match(36)) == At(31) && flushed == 2 && pumped == 3,
             "Typical startup statistics failed.");
@@ -168,18 +168,41 @@ internal static partial class ReplayCalibrationRun
         Reject("startup-late", () => Replay(0, true, Match(1001)));
         Reject("startup-refresh", () => Replay(0, true, Match(36) with { Sampled = 43 }));
         Reject("startup-clock", () => Replay(0, true, Match(36) with { Sync = start - 1 }));
-        Reject("startup-limit", () => Replay(0, true, Enumerable.Repeat(Stale(1), 61).ToArray()));
-        Require(flushed == 60, "Startup flush bound changed.");
+        // A 240 Hz display can return more than 60 stale readings well
+        // before the deadline. Flush count must not decide the outcome.
+        var fast = Enumerable.Range(1, 240).Select(i => Stale(i * 1000 / 240)).ToArray();
+        Require(Replay(0, true, [.. fast.Take(61), Match(275)]) == At(270) && flushed < 20 && pumped == 62,
+            "Fast refresh exhausted the startup flush budget early.");
+        Reject("startup-persistent-zero", () => Replay(0, true, fast));
+        Require(pumped == fast.Length && flushed <= 60 && pauses > 0, "Startup stopped before the deadline.");
+        var rapid = Enumerable.Range(0, 999).Select(Stale).ToArray();
+        Require(Replay(0, true, [.. rapid, Match(999)]) == At(994) && flushed == 60 &&
+            pumped == 1000 && pauses == 939, "Late startup match lost after the flush limit.");
+        Reject("startup-deadline", () => Replay(0, true, [.. rapid, Match(1000)]));
+        Require(pumped == 1000 && flushed == 60, "Startup deadline not exercised.");
+        Reject("startup-wrong-present", () => Replay(0, true, Match(999) with { Count = 2 }, Stale(1000)));
+        Reject("startup-future", () => Replay(0, true, Match(999) with { Sync = At(1000) }));
+        int polls = 0;
         Reject("startup-stop", () => GpuPacingSource.AwaitDisplay(0, 1, start, _ => Match(36),
-            () => flushed++, () => throw new OperationCanceledException("Startup interrupted.")));
+            () => flushed++, () => throw new OperationCanceledException("Startup interrupted."), () => pauses++));
+        Reject("late-stop", () => GpuPacingSource.AwaitDisplay(0, 1, start, _ => Stale(polls), () => { },
+            () => { if (++polls == 990) throw new OperationCanceledException("Stop during polling."); }, () => { }));
+        Require(polls == 990, "Late stop was not reached.");
         foreach (byte marker in new byte[] { 0, 17 })
         {
             Require(Replay(marker, false, Stale(1), Match(16)) == At(11), "Timed marker failed.");
-            Reject($"timed-{marker}", () => Replay(marker, false, disjoint, Stale(10), Stale(20), Match(160)));
+            Require(Replay(marker, false, disjoint, Stale(10), Stale(20), Match(99)) == At(94) &&
+                flushed == 2 && pumped == 0 && pauses == 1, "Timed marker polling changed.");
+            Reject($"timed-{marker}", () => Replay(marker, false, disjoint, Stale(10), Stale(20), Match(100)));
             Require(flushed == 2 && pumped == 0, "Startup allowance reached the timed sequence.");
         }
+        var cues = PlaybackSignal.CueMs.Select((ms, i) =>
+            new PlaybackSignal.Presentation((byte)(17 + i), (long)(ms + (i % 2 == 0 ? 20 : -20)) * 10000 + 1)).ToArray();
+        PlaybackSignal.CheckTimeline(1, cues, 600000001);
+        cues[0] = cues[0] with { Qpc100ns = cues[0].Qpc100ns + 1 };
+        Reject("late-cue", () => PlaybackSignal.CheckTimeline(1, cues, 600000001));
         Write(Path.Combine(root, "controls.json"), new { observed, direct = true, delayed = true, focusedClick = true,
-            transientLoss = true, simulatedStartupMs = new[] { 36, 160 } });
+            transientLoss = true, simulatedStartupMs = new[] { 36, 160, 275, 999 } });
         Console.WriteLine("Passed focus, stop conditions, simulated display startup and timed marker checks. No window opened.");
         return 0;
     }

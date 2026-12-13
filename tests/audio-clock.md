@@ -204,8 +204,12 @@ requires matching present counts and display and sampling refresh counts
 from [DXGI frame statistics](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics).
 On stale statistics, the fixture calls [DwmFlush](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getframestatistics)
 and checks the exact present again. Before the worker starts, the initial
-black frame must be acknowledged within one second and at most 60 flushes.
-The fixture checks focus and stop requests between samples and logs each sample.
+black frame must be acknowledged before one second elapses from submission.
+The first two stale samples can trigger immediate flushes. Further startup
+flushes are spaced by at least 1/60 second, up to 60 calls in total.
+After the last flush the fixture keeps polling until the same deadline.
+It checks focus and stop requests between samples and logs each sample.
+It never resubmits the frame or accepts a late observation.
 Timed cues and returns to black retain the 100 ms observation deadline and
 two-flush limit. Only the matching refresh supplies the timestamp.
 Check for an observation between submission and acknowledgment. Both
