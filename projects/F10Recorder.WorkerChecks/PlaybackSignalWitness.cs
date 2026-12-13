@@ -13,7 +13,8 @@ internal sealed class PlaybackSignalWitness(string endpoint, bool competitor, lo
     readonly float[] block = new float[Frames * 2];
     readonly List<Level> levels = [];
     int used;
-    long nextTime, blockTime;
+    long lastTime, blockTime;
+    int lastFrames;
     ulong nextPosition;
     int packets;
     public void Dispose() => Array.Clear(block);
@@ -24,17 +25,21 @@ internal sealed class PlaybackSignalWitness(string endpoint, bool competitor, lo
         if (samples.Length is 0 or > 96000 || samples.Length % 2 != 0 || qpc100ns <= 0 ||
             (flags & ~(packets == 0 ? 3u : 2u)) != 0)
             throw new IOException("Invalid witness packet.");
-        if (packets != 0 && (position != nextPosition || Math.Abs(checked(qpc100ns - nextTime)) > 20000))
+        // Compare in scaled ticks so a fractional packet duration cannot
+        // round a timestamp just outside the inclusive 2 ms limit into range.
+        const int rate = PlaybackSignal.Rate;
+        Int128 error = (Int128)(qpc100ns - lastTime) * rate - lastFrames * 10000000L;
+        if (packets != 0 && (position != nextPosition || qpc100ns <= lastTime || Int128.Abs(error) > 20000L * rate))
         {
-            // Report both discrepancies even when the frame position check
-            // short-circuits. Do not retain PCM or expose device identifiers.
             string role = competitor ? "competitor" : "selected";
+            string delta = FormattableString.Invariant($"{(decimal)error / rate:0.###}");
             throw new IOException($"Witness discontinuity on {role} packet {packets + 1}. " +
-                $"Frame delta={(decimal)position - nextPosition}, clock delta (100 ns)={qpc100ns - nextTime}, " +
+                $"Frame delta={(decimal)position - nextPosition}, clock delta (100 ns)={delta}, " +
                 $"frames={samples.Length / 2}, flags=0x{flags:X}.");
         }
         int frames = samples.Length / 2;
-        nextTime = checked(qpc100ns + frames * 10000000L / 48000);
+        lastTime = qpc100ns;
+        lastFrames = frames;
         nextPosition = checked(position + (uint)frames);
         packets++;
         for (int i = 0; i < frames;)

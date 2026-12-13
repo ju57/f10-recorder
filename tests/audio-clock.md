@@ -80,8 +80,34 @@ collects the rest of the bounded packet trace. `PeakRms` gives the highest
 packet RMS in each 250 ms window relative to the scheduled audio cues.
 Inspect packet continuity and signal levels separately. A zero exit means
 the probe completed. This route cannot establish visual sync, isolation
-in a replay or continuity under recording load. The full take continues
-to stop immediately on an invalid packet. Never chain a live take.
+in a replay or continuity under recording load. This probe retains the
+raw first interval for diagnosis. Never chain a live take.
+
+### Stabilization before the first cue
+
+The single take keeps the common clock origin, first cue at one second
+and cutoff at 60 seconds. Each observer may exclude only its first packet
+if it carries the discontinuity flag. That packet must start no earlier
+than 50 ms before the origin and end within the first 50 ms. Its successor
+must have the exact next frame position, a later timestamp within 50 ms
+of both the first packet and the origin, and no discontinuity flag. Record
+the excluded timestamp and initial delta in the take. An unflagged first
+packet always starts the timing baseline.
+
+From the first trusted packet onward, require contiguous positions,
+strictly increasing timestamps and an absolute error of at most 2 ms
+per interval, including during stabilization. Compare against the exact
+frame duration without rounding to whole ticks. Neither observer can
+reset its baseline. Both must demonstrate at least five consecutive
+intervals covering at least 100 ms in timestamps and 4,800 sample frames
+by 500 ms on the shared clock. A 150 ms stall after admission and before
+the first cue stops the take. Scoring windows and Save timing are unchanged.
+
+Use `--playback-audio-probe-replay <fresh-folder>` for virtual controls.
+Optionally append `<probe.json> <SHA256>` for a completed 3.2-second trace
+with 480-frame packets. The check feeds the saved packet metadata and
+generated PCM into the same take loop. Delivery cadence, remaining packets,
+display timestamps and cutoff are simulated. No device or export is used.
 
 ### Two simulated playback endpoints
 

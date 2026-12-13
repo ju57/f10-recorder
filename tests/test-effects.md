@@ -419,7 +419,11 @@ Neither command opens a device, launches the recorder or changes settings.
 
 Preview the separate [audio-only startup probe](audio-clock.md#audio-only-startup-probe)
 with `--playback-audio-probe-plan`. The `--playback-audio-probe-check` simulation
-opens no devices. The explicitly acknowledged live command plays brief tones
+opens no devices. The [startup check](audio-clock.md#stabilization-before-the-first-cue)
+uses `--playback-audio-probe-replay <fresh-folder> [<probe.json> <SHA256>]`.
+It reads optional saved timing metadata and writes a report with generated
+observations only. No devices, media tools or worker session are opened.
+The explicitly acknowledged live command plays brief tones
 on both named outputs and observes both system mixes, including other apps,
 for 3.2 seconds with a six-second deadline. It opens no microphone, desktop
 capture, worker session or exporter and makes no volume or default changes.

@@ -4,8 +4,8 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    // Diagnostic only. The real take passes its strict witnesses directly
-    // and still stops on the first invalid packet.
+    // Diagnostic only. Report the raw startup interval even when the take
+    // would quarantine a flagged first packet before measuring continuity.
     sealed class ProbeSink(string id, bool other, long origin) : IPlaybackPacketSink, IDisposable
     {
         readonly PlaybackSignalWitness strict = new(id, other, origin);
@@ -47,12 +47,16 @@ internal static partial class ReplayCalibrationRun
         if (args is ["--playback-audio-probe-plan"])
         {
             Console.WriteLine("--playback-audio-probe-check <stereo.json> <plan-SHA256> <competitor-ID-hash> <fresh-folder> " +
-                "simulates both ports offline. --playback-audio-probe with the same arguments and " +
+                "simulates both ports offline. --playback-audio-probe-replay <fresh-folder> [<probe.json> <SHA256>] " +
+                "checks startup with virtual time and generated samples only. " +
+                "--playback-audio-probe with the same arguments as --playback-audio-probe-check and " +
                 "--play-and-monitor-both-once plays and observes both named mixes for 3.2 s, 6 s deadline. " +
                 "Other sounds may be present. Keep packet metadata and aggregate levels only. 3 MB. " +
                 "No desktop capture, microphone, volume changes, replay or export. stop.request stops the probe.");
             return 0;
         }
+        if (args is ["--playback-audio-probe-replay", _] or ["--playback-audio-probe-replay", _, _, _])
+            return CheckWitnessStartup(args);
         static bool Acknowledged(string[] input) =>
             input is ["--playback-audio-probe", _, _, _, _, "--play-and-monitor-both-once"];
         bool live = Acknowledged(args);
@@ -104,7 +108,7 @@ internal static partial class ReplayCalibrationRun
             if (!live)
             {
                 Require(first.FailedPacket == 201 && second.FailedPacket == 201 &&
-                    first.Failure.Contains("Frame delta=1,") && second.Failure.Contains("clock delta (100 ns)=100001,") &&
+                    first.Failure.Contains("Frame delta=1,") && second.Failure.Contains("clock delta (100 ns)=100000.333,") &&
                     first.Rows.Count > 290 && second.Rows.Count > 310 &&
                     first.PeakRms[0] > .01 && first.PeakRms[1] == 0 && second.PeakRms[0] == 0 && second.PeakRms[1] > .01 &&
                     first.PeakRms[2] > .01 && second.PeakRms[2] > .01 && first.PeakRms[3] == 0 && second.PeakRms[3] == 0 &&
@@ -125,7 +129,7 @@ internal static partial class ReplayCalibrationRun
             Write(Path.Combine(root, "probe.json"), new { live, failure, origin, end = Now(),
                 strictPacketsAccepted = failure == null && first?.Failure == null && second?.Failure == null,
                 planHash = args[2], plan.NamedHash, helper = HashFile(typeof(ReplayCalibrationRun).Assembly.Location),
-                a = a.IdHash, b = b.IdHash, selected = first?.Report(), competitor = second?.Report() });
+                a = a.IdHash, b = b.IdHash, selected = first?.Report(), competitor = second?.Report() }, 3000000);
         }
     }
 }

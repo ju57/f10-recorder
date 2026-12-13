@@ -5,7 +5,8 @@ namespace F10Recorder;
 internal static partial class ReplayCalibrationRun
 {
     sealed record SignalTake(long Origin, PlaybackSignal.Presentation[] Timeline,
-        PlaybackSignalWitness.Observation[] A, PlaybackSignalWitness.Observation[] B, double[] SpreadMs);
+        PlaybackSignalWitness.Observation[] A, PlaybackSignalWitness.Observation[] B, double[] SpreadMs,
+        PlaybackWitnessStartup.Evidence StartupA, PlaybackWitnessStartup.Evidence StartupB);
 
     // Time and packet delivery are injected together, so exercising this loop
     // with a virtual clock never needs a display or an initialized audio client.
@@ -15,7 +16,7 @@ internal static partial class ReplayCalibrationRun
     {
         long origin = 0, last = 0, nextCheck = 0;
         var cues = new List<PlaybackSignal.Presentation>();
-        PlaybackSignalWitness first = null, second = null;
+        PlaybackWitnessStartup first = null, second = null;
         byte visible = 0;
         (IPlaybackPacketSink, IPlaybackPacketSink) Begin()
         {
@@ -29,6 +30,11 @@ internal static partial class ReplayCalibrationRun
             long now = now100ns();
             Require(now >= origin && now >= last && (last == 0 || now - last < 1500000), "Signal controller stalled.");
             last = now;
+            if (cues.Count == 0)
+            {
+                first.Check(now);
+                second.Check(now);
+            }
             if (now - origin >= 600000000)
             {
                 Require(now - origin <= 600500000, "Missed the Save boundary.");
@@ -59,7 +65,8 @@ internal static partial class ReplayCalibrationRun
             long finished = last;
             var left = first.Verify(cues, finished);
             var right = second.Verify(cues, finished);
-            return new(origin, cues.ToArray(), left, right, PlaybackSignalWitness.VerifyOverlap(left, right));
+            return new(origin, cues.ToArray(), left, right, PlaybackSignalWitness.VerifyOverlap(left, right),
+                first.Ready, second.Ready);
         }
         finally { first?.Dispose(); second?.Dispose(); }
     }

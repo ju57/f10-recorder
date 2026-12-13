@@ -177,10 +177,10 @@ internal static partial class ReplayCalibrationRun
         foreach (string fault in new[] { "timestamp", "discontinuity" })
             Reject(fault, "Invalid witness packet.", () => Observe(true, other, 0, fault));
         // The 479-frame packet boundaries alternate fractional clock ticks.
-        // At packet 201 the unmodified timestamp is one tick above prediction.
-        Reject("clock", "Witness discontinuity on competitor packet 201. Frame delta=0, clock delta (100 ns)=100001, frames=479, flags=0x0.",
+        // At packet 201 the unmodified timestamp is a third of a tick above prediction.
+        Reject("clock", "Witness discontinuity on competitor packet 201. Frame delta=0, clock delta (100 ns)=100000.333, frames=479, flags=0x0.",
             () => Observe(true, other, 0, "clock"));
-        Reject("position", "Witness discontinuity on competitor packet 201. Frame delta=1, clock delta (100 ns)=1, frames=479, flags=0x0.",
+        Reject("position", "Witness discontinuity on competitor packet 201. Frame delta=1, clock delta (100 ns)=0.333, frames=479, flags=0x0.",
             () => Observe(true, other, 0, "position"));
         using var early = new PlaybackSignalWitness(a.Id, false, origin);
         early.Packet(a.Id, 0, origin, 0, selected.AsSpan(0, 960));
@@ -211,11 +211,19 @@ internal static partial class ReplayCalibrationRun
         Array.Copy(other, 1500 * 96, modified, 29500 * 96, 200 * 96);
         Reject("wrong-order", "Wrong witness code.", () => Observe(true, modified, 0));
 
+        // Feed the same clean, uneven packet sizes through the take gate.
+        // RehearseTake checks every cue and observation against the raw pair.
+        int cutoffs = 0;
+        var rehearsal = RehearseTake(new("offline-playback-pair-v2", sha, named, true, false, false,
+            a.IdHash, b.IdHash, origin, cutoff, timeline, observedA, observedB), a.Id, b.Id,
+            CancellationToken.None, () => cutoffs++);
+        Require(cutoffs == 1 && rehearsal.StartupA.DiscardedQpc == null && rehearsal.StartupB.DiscardedQpc == null,
+            "Clean controller startup changed.");
         Write(Path.Combine(root, "simulation.json"), new {
             schema = "offline-playback-pair-v2", simulated = true, capture = false, playback = false, delayA, delayB,
             sha, named, helper = HashFile(typeof(ReplayCalibrationRun).Assembly.Location),
             a = a.IdHash, b = b.IdHash, origin, cutoff, timeline, observedA, observedB, spreadMs, rejected,
-            trace, failedTrace, interrupted,
+            trace, failedTrace, interrupted, rehearsal.StartupA, rehearsal.StartupB,
             files = new[] { "A.f32.gz", "B.f32.gz", "markers.gray" }.ToDictionary(n => n, n => HashFile(Path.Combine(root, n)))
         });
     }
