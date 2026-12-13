@@ -19,8 +19,8 @@ internal static partial class ReplayCalibrationRun
         return output;
     }
 
-    // The full sequence accepts controlled outputs only. A separately bound
-    // diagnostic uses the same accounting with a single admitted label.
+    // Both the controlled rehearsal and the live continuation use this order.
+    // The separately bound diagnostic admits only T01.
     sealed class PlaybackSequence(PlaybackPlan plan, ReplayHostFacts host)
     {
         readonly PlaybackBatch batch = new(plan.Key, plan.DisplayOutput, plan.Context, host);
@@ -29,10 +29,12 @@ internal static partial class ReplayCalibrationRun
             plan.Limits.PairedOutputBytes, plan.Limits.SnapshotBytes, plan.Limits.ScratchBytes,
             plan.Limits.TraceBytes, plan.Limits.ProbeEvidenceBytes);
         bool closed, pending;
+        bool resumed;
         int childrenAtStart;
         readonly Dictionary<bool, ReplayOutputSelection> selections = new();
         internal ReplayReferenceModel HeldOut { get; private set; }
         internal string Current => !closed && packet.Count < plan.Labels.Length ? plan.Labels[packet.Count] : null;
+        internal string PendingLabel => pending ? plan.Labels[packet.Count] : null;
 
         // A retained pair enters through the same training validator as a
         // just-inspected pair. It cannot replace a failed or pending acquisition.
@@ -50,6 +52,7 @@ internal static partial class ReplayCalibrationRun
                 && b.QualificationOutput.Identity != a.QualificationOutput.Identity,
                 "Retained T01 requires two distinct outputs on the scheduled volume.");
             AddCheckedPair(primary, fallback);
+            resumed = true;
         }
 
         internal Settings Begin(string label, long used, long free, long systemFree, int children, int files,
@@ -62,14 +65,15 @@ internal static partial class ReplayCalibrationRun
                 "Unexpected playback host or profile.");
             // Reserve both inspections and every remaining probe before any new work.
             int remaining = plan.Labels.Length - packet.Count;
+            int closing = resumed ? remaining * IndexSeconds + FinalizationSeconds : 0;
             long next = checked(l.SourceBytes + l.PairedOutputBytes + l.ScratchBytes);
             Require(used >= 0 && checked(used + commitments.RemainingBytes) < l.StopBytes
                 && free >= commitments.RuntimeRequiredFreeBytes(l.OutputReserve, next)
                 && systemFree >= l.SystemReserve + (l.OutputReserve == SystemFloor ? 0 : l.BuildBytes)
                 && children >= 0 && children <= l.Children - 11 * remaining
                 && CapacityFileForecastFits(files, l.Files, l.ForecastFiles) && directories is >= 0 && directories < l.Directories
-                && elapsed >= 0 && elapsed + remaining * (l.HandoffSeconds + l.AcquisitionSeconds + 2 * l.ExportSeconds + 2 * l.InspectionSeconds) <= l.WholeSeconds
-                && offline >= 0 && offline + remaining * 2 * l.InspectionSeconds <= l.OfflineSeconds,
+                && elapsed >= 0 && elapsed + closing + remaining * (l.HandoffSeconds + l.AcquisitionSeconds + 2 * l.ExportSeconds + 2 * l.InspectionSeconds) <= l.WholeSeconds
+                && offline >= 0 && offline + closing + remaining * 2 * l.InspectionSeconds <= l.OfflineSeconds,
                 "Playback acquisition exceeds the available storage, time, child or namespace allowance.");
             string folder = Path.Combine(plan.Root, label);
             Require(!Directory.Exists(folder) && !File.Exists(folder), "Playback case must be fresh.");

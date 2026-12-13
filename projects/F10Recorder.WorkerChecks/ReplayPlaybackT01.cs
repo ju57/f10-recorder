@@ -5,7 +5,7 @@ namespace F10Recorder;
 
 internal sealed partial record CalibrationPlan
 {
-    // Only the single-pair controller can select these limits. Historical
+    // Only the internal video-only controllers can select these limits. Historical
     // serialized plans cannot opt into the new path.
     [System.Text.Json.Serialization.JsonIgnore]
     internal bool PlaybackDiagnostic { get; init; }
@@ -20,7 +20,7 @@ internal static partial class ReplayCalibrationRun
         "two probes and two full decodes. Retain private evidence. No retries, training freeze, activation or qualification.";
 
     sealed record T01Contract(string ScheduleHash, string Helper, string Root, string Effects, PlaybackLimits Limits);
-    sealed record T01Context(PlaybackPlan Schedule, PlaybackSequence Sequence, Settings Settings);
+    sealed record PlaybackContext(PlaybackPlan Schedule, PlaybackSequence Sequence, Settings Settings);
 
     internal static int T01Preview()
     {
@@ -115,7 +115,7 @@ internal static partial class ReplayCalibrationRun
         Require(normalized.Select(s => s.Replace("<clock>", "<common-clock-filter>")).SequenceEqual(plan.Context.Arguments),
             "Capture arguments differ from the T01 reference.");
 
-    static T01Context BeginT01(PlaybackPlan p, Sampler sampler, int children)
+    static PlaybackContext BeginT01(PlaybackPlan p, Sampler sampler, int children)
     {
         var capacity = ReplayStorage.ObserveCapacity(p.Root);
         var system = ReplayStorage.ObserveCapacity(Environment.SystemDirectory);
@@ -210,6 +210,31 @@ internal static partial class ReplayCalibrationRun
         return 0;
     }
 
+    static void CollectPlaybackPair(CalibrationPlan controller, string label, PlaybackContext context, Sampler sampler,
+        List<object> processes, Dictionary<string, ReplayPublicationLease> held)
+    {
+        var p = context.Schedule;
+        string cell = context.Settings.OutputDirectory;
+        sampler.BeginActive();
+        var primary = Collect(controller, label, sampler, context.Sequence.HeldOut, processes, qualificationOutputs: held, diagnostic: context);
+        sampler.EndActive();
+        var growth = sampler.CaptureMetrics(label);
+        Write(Path.Combine(cell, "capture-growth.json"), new { growth.PollGrowth, growth.StopGrowth, growth.Volume,
+            sampler.MaximumActiveGap, sampler.MaximumCapacityGap, ObservationMilliseconds = ReplayCapacityPolicy.CoverageMilliseconds });
+        context.Sequence.InspectPair((legacy, beforeChild) => {
+            var sample = legacy ? primary.LegacyOutput : primary;
+            string folder = legacy ? Path.Combine(cell, "legacy") : cell;
+            sampler.BeginOffline(legacy ? "legacy-inspection" : "inspection", 32_000_000, p.Limits.InspectionSeconds);
+            Require(sample?.NormalValidation is { PublicationIdentityBound: true }, "Missing original publication identity.");
+            if (!held.Remove(sample.File, out var owner)) throw new IOException("Missing original publication lease.");
+            var inspection = CollectPlaybackOutput(folder, sample.File, label, sample.ExportSeconds, false,
+                sample.NormalValidation.CheckedOutput, owner, p.Limits.DecodeSeconds, () => { sampler.Check(); beforeChild(); });
+            sampler.EndOffline();
+            return PlaybackOutput.Bind(QualificationSource(sample, inspection, folder, sampler), inspection.Playback.Probe);
+        }, nativeChildren);
+        Require(held.Count == 0, "Both original playback owners must have transferred to inspection.");
+    }
+
     internal static int T01Run(string file, string sha)
     {
         var p = ReadT01(file, sha, out var contract);
@@ -231,24 +256,7 @@ internal static partial class ReplayCalibrationRun
             Write(Path.Combine(p.Root, "attempt.json"), new { sha, p.Helper, p.Key, p.Limits, started = DateTime.UtcNow });
             using var sampler = new Sampler(controller, active: false);
             var context = BeginT01(p, sampler, nativeChildren);
-            string cell = context.Settings.OutputDirectory;
-            sampler.BeginActive();
-            var primary = Collect(controller, "T01", sampler, null, processes, qualificationOutputs: held, diagnostic: context);
-            sampler.EndActive();
-            var growth = sampler.CaptureMetrics("T01");
-            Write(Path.Combine(cell, "capture-growth.json"), new { growth.PollGrowth, growth.StopGrowth, growth.Volume,
-                sampler.MaximumActiveGap, sampler.MaximumCapacityGap, ObservationMilliseconds = ReplayCapacityPolicy.CoverageMilliseconds });
-            context.Sequence.InspectPair((legacy, beforeChild) => {
-                var sample = legacy ? primary.LegacyOutput : primary;
-                string folder = legacy ? Path.Combine(cell, "legacy") : cell;
-                sampler.BeginOffline(legacy ? "legacy-inspection" : "inspection", 32_000_000, p.Limits.InspectionSeconds);
-                Require(sample?.NormalValidation is { PublicationIdentityBound: true }, "Missing original publication identity.");
-                if (!held.Remove(sample.File, out var owner)) throw new IOException("Missing original publication lease.");
-                var inspection = CollectPlaybackOutput(folder, sample.File, "T01", sample.ExportSeconds, false,
-                    sample.NormalValidation.CheckedOutput, owner, p.Limits.DecodeSeconds, () => { sampler.Check(); beforeChild(); });
-                sampler.EndOffline();
-                return PlaybackOutput.Bind(QualificationSource(sample, inspection, folder, sampler), inspection.Playback.Probe);
-            }, nativeChildren);
+            CollectPlaybackPair(controller, "T01", context, sampler, processes, held);
             Require(held.Count == 0 && context.Sequence.Current == null && context.Sequence.HeldOut == null,
                 "T01 must end with both publication owners consumed and no training freeze.");
             sampler.SealClosedCase("T01");

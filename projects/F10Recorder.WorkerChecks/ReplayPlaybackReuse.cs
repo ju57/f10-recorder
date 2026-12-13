@@ -117,7 +117,13 @@ internal static partial class ReplayCalibrationRun
         return output;
     }
 
-    internal static int CheckT01Reuse(string contractFile, string manifest, string manifestHash, string scratch)
+    sealed record PlaybackHistory(string Root, string ParentHelper, string ScheduleHash, string ContractHash,
+        string PairHash, string AdmissionHash, string TraceHash, double Elapsed, double Offline, int Children,
+        int Validations, int Probes, double ActiveGap, double CapacityGap, long Peak, long Charge, int Files, int Directories);
+
+    sealed record VerifiedT01(PlaybackPlan Plan, PlaybackOutput Packet, PlaybackOutput Exact, PlaybackHistory History);
+
+    static VerifiedT01 ReadRetainedT01(string contractFile, string manifest, string scratch, RetainedFiles files)
     {
         string folder = Path.GetDirectoryName(contractFile);
         string planFile = Path.Combine(folder, "plan.json");
@@ -128,7 +134,6 @@ internal static partial class ReplayCalibrationRun
             && manifest.StartsWith(artifacts, StringComparison.OrdinalIgnoreCase)
             && !scratch.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
             "Use separate private artifacts for review.");
-        using var files = new RetainedFiles(manifest, manifestHash);
         files.Pin(planFile);
         files.Pin(contractFile);
         files.PinTree(root);
@@ -196,9 +201,21 @@ internal static partial class ReplayCalibrationRun
             && writer.GetProperty("persistedBytes").GetInt64() == new FileInfo(Path.Combine(root, "storage.csv")).Length,
             "Unfinished or over-budget T01 evidence.");
 
+        return new(current, primary, fallback, new(root, original.Helper, contract.ScheduleHash, sha,
+            ReplayCalibrationCatalog.PairHash(first, fallback.Sample), files.Digest(Path.Combine(root, "admitted-plan.json")),
+            files.Digest(Path.Combine(root, "storage.csv")), elapsed, offline, children, validations, probes, activeGap, capacityGap,
+            peak, Math.Max(peak, files.Bytes), files.Count, files.Directories));
+    }
+
+    internal static int CheckT01Reuse(string contractFile, string manifest, string manifestHash, string scratch)
+    {
+        using var files = new RetainedFiles(manifest, manifestHash);
+        var (current, primary, fallback, past) = ReadRetainedT01(contractFile, manifest, scratch, files);
+        var first = primary.Sample;
+        var limits = current.Limits;
         FreshPlaybackFolder(scratch);
-        capacity = ReplayStorage.ObserveCapacity(scratch);
-        system = ReplayStorage.ObserveCapacity(Environment.SystemDirectory);
+        var capacity = ReplayStorage.ObserveCapacity(scratch);
+        var system = ReplayStorage.ObserveCapacity(Environment.SystemDirectory);
         Require(capacity.Volume == current.Volume && capacity.AllocationUnit == current.AllocationUnit
             && system.Volume == current.SystemVolume, "Continuation volumes changed.");
         var host = ReplayCalibrationCatalog.CaptureHostFacts();
@@ -213,21 +230,20 @@ internal static partial class ReplayCalibrationRun
             s.InputBytes, s.FinalBytes, s.FinalAllocation, s.CombinedPeakAllocation.Value));
         // This is a feasibility check, never a launch allowance. Carry past
         // usage once, add a new controller and reserve all remaining cases.
-        long retained = Math.Max(peak, files.Bytes);
-        sequence.Begin("T02", retained, capacity.AvailableBytes, system.AvailableBytes, children + 1,
-            files.Count, files.Directories, elapsed, offline);
+        sequence.Begin("T02", past.Charge, capacity.AvailableBytes, system.AvailableBytes, past.Children + 1,
+            files.Count, files.Directories, past.Elapsed, past.Offline);
         Write(Path.Combine(scratch, "review.json"), new {
             result = "eligible-first-training-pair", launchAuthorized = false, next = "T02", remaining = Order.Skip(1),
-            manifestHash, scheduleHash = contract.ScheduleHash, contractHash = sha, originalHelper = original.Helper,
+            manifestHash, scheduleHash = past.ScheduleHash, contractHash = past.ContractHash, originalHelper = past.ParentHelper,
             reviewHelper = current.Helper, current.Exporter, current.Host, current.Volume, current.Key,
-            pairHash = ReplayCalibrationCatalog.PairHash(first, fallback.Sample), first.SelectionHash, first.InputBytes, first.SegmentCount,
+            pairHash = past.PairHash, first.SelectionHash, first.InputBytes, first.SegmentCount,
             coveredAtMinimum, minimumFinalAllocationLimit = ReplayReferenceModel.Round(minimum.FinalBytes(first.InputBytes), first.AllocationUnit),
-            admissionHash = files.Digest(Path.Combine(root, "admitted-plan.json")),
-            traceHash = files.Digest(Path.Combine(root, "storage.csv")),
-            historical = new { elapsed, offline, children, probes, validations, activeGap, capacityGap, peak,
-                files.Count, files.Directories, files.Bytes, retained },
-            remainingBeforeController = new { seconds = limits.WholeSeconds - elapsed, offlineSeconds = limits.OfflineSeconds - offline,
-                processes = limits.Children - children, validations = limits.ValidationChildren - validations, probes = limits.Probes - probes }
+            admissionHash = past.AdmissionHash, traceHash = past.TraceHash,
+            historical = new { elapsed = past.Elapsed, offline = past.Offline, children = past.Children, probes = past.Probes,
+                validations = past.Validations, activeGap = past.ActiveGap, capacityGap = past.CapacityGap, peak = past.Peak,
+                files.Count, files.Directories, files.Bytes, retained = past.Charge },
+            remainingBeforeController = new { seconds = limits.WholeSeconds - past.Elapsed, offlineSeconds = limits.OfflineSeconds - past.Offline,
+                processes = limits.Children - past.Children, validations = limits.ValidationChildren - past.Validations, probes = limits.Probes - past.Probes }
         });
         Console.WriteLine("Replayed one verified T01 pair into T02 admission without recording or fitting.");
         return 0;

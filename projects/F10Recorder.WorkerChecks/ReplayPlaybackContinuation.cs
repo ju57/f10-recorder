@@ -1,0 +1,294 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace F10Recorder;
+
+internal static partial class ReplayCalibrationRun
+{
+    const int IndexSeconds = 60, FinalizationSeconds = 60;
+
+    // A whole-second H01 press can land on the start of a complete segment,
+    // leaving no head pictures for the mandatory staged boundary encoder.
+    static double PlaybackTriggerOffset(string label, bool videoOnly) => label switch {
+        "H01" when videoOnly => .5,
+        "T01" or "H01" => 1,
+        "T02" or "H03" => .25,
+        _ => .75
+    };
+
+    const string ContinuationEffects = "T02, T03, then guarded H02, H01, H03. Five silent primary-monitor recordings " +
+        "with a separate topmost pattern and focused click for each. Notifications may appear. Keep the pattern in " +
+        "foreground until it closes. Escape or continuation/stop.request requests stop. Each case saves one minute " +
+        "twice from the same history, then probes and fully decodes both files. Retain all evidence privately. " +
+        "No retries, account changes, activation or qualification.";
+
+    sealed record ContinuationPlan(string Revision, string Parent, string Manifest, string ManifestHash,
+        PlaybackHistory History, PlaybackPlan Schedule, string Effects);
+
+    internal static int ContinuationCommand(string[] args) => args switch {
+        ["--playback-continuation-plan"] => ContinuationPreview(),
+        ["--playback-continuation-prepare", var parent, var manifest, var sha, var folder] =>
+            PrepareContinuation(Path.GetFullPath(parent), Path.GetFullPath(manifest), sha, Path.GetFullPath(folder)),
+        ["--playback-continuation-check", var file, var sha, var scratch] =>
+            Continuation(Path.GetFullPath(file), sha, Path.GetFullPath(scratch)),
+        ["--playback-continuation-run", var file, var sha, "--record-five-primary-video-cases"] =>
+            Continuation(Path.GetFullPath(file), sha, null),
+        ["--playback-continuation-fixture", var root, var challenge] =>
+            ContinuationFixture(Path.GetFullPath(root), challenge),
+        _ => 2
+    };
+
+    static int ContinuationPreview()
+    {
+        Console.WriteLine("Offline --playback-continuation-prepare <t01.json> <manifest> <reviewed SHA256> <fresh-folder> " +
+            "and --playback-continuation-check <continuation.json> <SHA256> <fresh-scratch> verify retained files, " +
+            "host, display, binaries, budget and private storage. Synthetic rehearsal only. No children or windows. " +
+            "Separate approval required for --playback-continuation-run <continuation.json> <SHA256> --record-five-primary-video-cases. " +
+            ContinuationEffects);
+        Console.WriteLine(JsonSerializer.Serialize(PlaybackBounds()));
+        return 0;
+    }
+
+    static int ContinuationFixture(string root, string challenge)
+    {
+        string label = Path.GetFileName(root);
+        if (!Guid.TryParseExact(challenge, "N", out _) || Environment.GetEnvironmentVariable(T01Challenge) != challenge
+            || !root.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || !Order.Skip(1).Contains(label) || Path.GetFileName(Path.GetDirectoryName(root)) != "continuation") return 2;
+        return CalibrationPattern.Run(root, label, manualHandoff: true,
+            lifetimeSeconds: PlaybackBounds().FixtureSeconds, videoOnly: true);
+    }
+
+    static ContinuationPlan BindContinuation(VerifiedT01 prior, string parent, string manifest, string digest, string folder)
+    {
+        var p = prior.Plan with { Root = Path.Combine(folder, "continuation") };
+        var capacity = ReplayStorage.ObserveCapacity(folder);
+        Require(capacity.Volume == p.Volume && capacity.AllocationUnit == p.AllocationUnit
+            && prior.History.Charge <= p.Limits.ExistingBytes && p.Labels.SequenceEqual(Order),
+            "Continuation volume, history or order changed.");
+        CheckPlaybackPlan(p, p, capacity.AvailableBytes, ReplayStorage.ObserveCapacity(Environment.SystemDirectory).AvailableBytes);
+        return new("issue22-video-continuation-v1", parent, manifest, digest, prior.History, p, ContinuationEffects);
+    }
+
+    static int PrepareContinuation(string parent, string manifest, string digest, string folder)
+    {
+        using var files = new RetainedFiles(manifest, digest);
+        var prior = ReadRetainedT01(parent, manifest, folder, files);
+        CheckRehearsalPath(prior.Plan, folder);
+        FreshPlaybackFolder(folder);
+        using var owner = TrustedStorage.Acquire(folder);
+        string file = Path.Combine(folder, "continuation.json");
+        Write(file, BindContinuation(prior, parent, manifest, digest, folder));
+        TrustedStorage.ValidateFile(file);
+        Console.WriteLine("Prepared five cases after verified T01. Disarmed. SHA256 " + HashFile(file));
+        return 0;
+    }
+
+    static ContinuationPlan ReadContinuation(string file, string sha, FileStream input)
+    {
+        Require(Path.GetFileName(file) == "continuation.json" && input.Length is > 0 and <= 131072, "Invalid continuation plan.");
+        var bytes = new byte[(int)input.Length];
+        input.ReadExactly(bytes);
+        Require(Convert.ToHexString(SHA256.HashData(bytes)) == sha, "Continuation digest changed.");
+        return ReplayCalibrationCatalog.ReadEvidence<ContinuationPlan>(bytes);
+    }
+
+    static void CheckContinuationBinding(ContinuationPlan c, ContinuationPlan expected) =>
+        Require(ReplayReferenceModel.Hash(c) == ReplayReferenceModel.Hash(expected), "Continuation inputs or helper changed.");
+
+    static int Continuation(string file, string sha, string scratch)
+    {
+        var wall = Stopwatch.StartNew();
+        string folder = Path.GetDirectoryName(file);
+        Require(folder.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
+            "Expected a private plan under artifacts.");
+        using var owner = TrustedStorage.Acquire(folder);
+        TrustedStorage.ValidateFile(file);
+        using var input = File.OpenRead(file);
+        var c = ReadContinuation(file, sha, input);
+        using var files = new RetainedFiles(c.Manifest, c.ManifestHash);
+        var prior = ReadRetainedT01(c.Parent, c.Manifest, folder, files);
+        var expected = BindContinuation(prior, c.Parent, c.Manifest, c.ManifestHash, folder);
+        CheckContinuationBinding(c, expected);
+        if (scratch != null)
+        {
+            CheckRehearsalPath(c.Schedule with { Root = folder }, scratch);
+            CheckRehearsalPath(c.Schedule with { Root = Path.GetDirectoryName(c.Parent) }, scratch);
+            FreshPlaybackFolder(scratch);
+            return CheckContinuation(expected, sha, prior, scratch, wall);
+        }
+        CalibrationDesktop.RequireLocalDesktop();
+        return RunContinuation(expected, sha, prior, wall, null);
+    }
+
+    static CalibrationPlan ContinuationController(PlaybackPlan p, PlaybackHistory h, Stopwatch wall)
+    {
+        var l = p.Limits;
+        var retained = ReplayStorage.Inventory([h.Root], new ReplayFiles(), l.Files, l.Directories);
+        long bytes = ReplayStorage.Bytes(retained);
+        Require(bytes <= l.ExistingBytes && retained.Count + 2 == h.Files, "Retained allocation or namespace changed.");
+        double preflight = wall.Elapsed.TotalSeconds;
+        return T01Controller(p) with {
+            Environment = "issue22-video-only-continuation", Order = Order.Skip(1).ToArray(),
+            RetainedRoots = [h.Root], MetadataHandleRoots = [h.Root], RetainedChildren = h.Children,
+            RetainedElapsedSeconds = h.Elapsed + preflight, RetainedOfflineSeconds = h.Offline + preflight,
+            RetainedBudgetBytes = l.ExistingBytes, OutsideBuildAllowanceBytes = l.BuildBytes,
+            AdditionalHistoricalReserveBytes = Math.Max(0, h.Charge - bytes), FileLimit = l.Files - 2
+        };
+    }
+
+    static PlaybackContext BeginContinuationCase(PlaybackPlan p, PlaybackSequence sequence, string label,
+        Sampler sampler, int children, double elapsed)
+    {
+        sampler.Check();
+        var capacity = ReplayStorage.ObserveCapacity(p.Root);
+        var system = ReplayStorage.ObserveCapacity(Environment.SystemDirectory);
+        Require(capacity.Volume == p.Volume && capacity.AllocationUnit == p.AllocationUnit && system.Volume == p.SystemVolume
+            && (sequence.HeldOut != null) == label.StartsWith('H'), "Continuation volume or training phase changed.");
+        var settings = sequence.Begin(label, sampler.Used, capacity.AvailableBytes, system.AvailableBytes, children,
+            sampler.MaximumFiles + 2, sampler.MaximumDirectories, elapsed, sampler.OfflineSeconds);
+        Require(sequence.PendingLabel == label, "Case did not enter the expected acquisition phase.");
+        CheckT01Settings(settings, Path.Combine(p.Root, label));
+        return new(p, sequence, settings);
+    }
+
+    static ReplayStorageCoordinator PlaybackGuard(ReplayStorageStopLatch latch, ReplayVolumeReservations claims,
+        ReplayReferenceModel model, string controlledHost = null) =>
+        new(latch, claims, applicable: (m, path) => ReplayCalibrationCatalog.IsApplicableToDestination(m, path, controlledHost),
+            playbackCatalog: key => key == VideoCell ? new(model, null) : new(null, "Wrong playback profile."));
+
+    static void BeginGuardedPlayback(ReplayStorageCoordinator guard, ReplayReferenceModel model, string scope,
+        string buffer, string output, Action stop, ReplayProducerProof producer = null) =>
+        guard.BeginCapture(scope, buffer, output, stop, producerProof: producer, replayMinutes: 1,
+            playback: VideoCell, expectedRevision: model.Revision);
+
+    // Every actual admission passes through the native launch gate, including
+    // both independent inspections. Never spend the next case's slots.
+    static PlaybackAdmissions playbackAdmissions;
+    sealed class PlaybackAdmissions(PlaybackLimits limits, PlaybackHistory history)
+    {
+        internal int Validations { get; private set; } = history.Validations;
+        internal int Probes { get; private set; } = history.Probes;
+        int index = 1, exports, stage;
+        internal void Admit(string role)
+        {
+            Require(index < Order.Length, "Continuation already closed.");
+            string suffix = ":" + Order[index];
+            if (stage == 2 && role == "export" + suffix)
+            {
+                Require(++exports <= 3, "Too many export launches.");
+                return;
+            }
+            string expected = stage switch {
+                0 => "fixture", 1 => "capture", 2 when exports > 0 => "runtime-validation",
+                3 or 5 => "offline-playback-inventory", 4 or 6 => "offline-inspection", _ => null
+            };
+            Require(expected != null && role == expected + suffix, "Unexpected playback admission " + role);
+            if (stage >= 2) Require(++Validations <= limits.ValidationChildren, "Validation ceiling reached.");
+            if (stage is 3 or 5) Require(++Probes <= limits.Probes, "Probe ceiling reached.");
+            stage++;
+        }
+        internal void Close(string label)
+        {
+            Require(index < Order.Length && label == Order[index] && stage == 7, "Incomplete playback admissions.");
+            index++;
+            stage = exports = 0;
+        }
+    }
+
+    static void IndexCase(PlaybackPlan p, string label, string sha, Sampler sampler)
+    {
+        sampler.BeginOffline("case-index", 4_000_000, IndexSeconds);
+        string cell = Path.Combine(p.Root, label);
+        var entries = Directory.EnumerateFiles(cell, "*", SearchOption.AllDirectories).Select(path => {
+            sampler.Check();
+            return new { path = Path.GetRelativePath(cell, path), bytes = new FileInfo(path).Length, sha256 = HashFile(path) };
+        }).ToArray();
+        Write(Path.Combine(p.Root, label + "-manifest.json"), new { sha, label, p.Helper, p.Exporter, entries,
+            nativeChildren, playbackAdmissions.Validations, playbackAdmissions.Probes, sampler.PeakUsed }, 4_000_000);
+        sampler.EndOffline();
+    }
+
+    static int RunContinuation(ContinuationPlan c, string sha, VerifiedT01 prior, Stopwatch wall, ReplayPlaybackReceipt controlled)
+    {
+        var (p, h) = (c.Schedule, c.History);
+        bool synthetic = controlled != null;
+        var host = synthetic ? ReplayCalibrationCatalogChecks.ControlledHostFacts : ReplayCalibrationCatalog.CaptureHostFacts();
+        Require(host.Identity == p.Host, "Playback host changed.");
+        using var root = PilotStorageObservation.Create(p.Root);
+        using var owner = TrustedStorage.Acquire(p.Root);
+        var previous = (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit, playbackAdmissions);
+        var held = new Dictionary<string, ReplayPublicationLease>(StringComparer.OrdinalIgnoreCase);
+        var processes = new List<object>();
+        try
+        {
+            MediaDependency.RootDirectory = p.EngineRoot;
+            Log.DirectoryPath = p.Root;
+            using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
+            using var probe = MediaDependency.OpenVerifiedExecutable(Path.Combine(Path.GetDirectoryName(MediaDependency.ExecutablePath), "ffprobe.exe"));
+            var controller = ContinuationController(p, h, wall);
+            Write(Path.Combine(p.Root, "admitted-plan.json"), new { planHash = sha, synthetic, c, controller.Order });
+            Require(CreatorPlanHash(controller) == sha, "Continuation creator binding changed.");
+            (nativeChildRoot, nativeChildren, nativeChildLimit) = (p.Root, h.Children, p.Limits.Children);
+            AdmitNativeChild("collector");
+            playbackAdmissions = new(p.Limits, h);
+            using var sampler = new Sampler(controller, active: false);
+            var sequence = new PlaybackSequence(p, host);
+            if (synthetic) sequence.ImportFirst(SimulatedOutput(controlled, 0, false), SimulatedOutput(controlled, 0, true));
+            else sequence.ImportFirst(prior.Packet, prior.Exact);
+            foreach (string label in controller.Order)
+            {
+                if (!synthetic) Require(ReplayCalibrationCatalog.HostIdentity == p.Host && Native.PrimaryOutputIndex() == p.DisplayOutput
+                    && Native.DisplayBounds(IntPtr.Zero) is { Width: 1920, Height: 1080 }, "Primary display or host changed.");
+                var context = BeginContinuationCase(p, sequence, label, sampler, nativeChildren, h.Elapsed + wall.Elapsed.TotalSeconds);
+                if (synthetic) SimulateContinuationPair(context, controlled, sampler);
+                else CollectPlaybackPair(controller, label, context, sampler, processes, held);
+                playbackAdmissions.Close(label);
+                sampler.SealClosedCase(label);
+                IndexCase(p, label, sha, sampler);
+            }
+            Require(playbackAdmissions.Validations == p.Limits.ValidationChildren && playbackAdmissions.Probes == p.Limits.Probes,
+                "Incomplete playback validation coverage.");
+            sampler.RequireTime(FinalizationSeconds);
+            Require(sampler.OfflineSeconds + FinalizationSeconds <= p.Limits.OfflineSeconds,
+                "No offline allowance for final playback readback.");
+            sampler.Check(4_000_000);
+            var tail = Stopwatch.StartNew();
+            sampler.StopAndCheck();
+            sampler.Dispose();
+            double active = Math.Max(h.ActiveGap, sampler.MaximumActiveGap);
+            double capacity = Math.Max(h.CapacityGap, sampler.MaximumCapacityGap);
+            Require(Math.Max(active, capacity) <= ReplayCapacityPolicy.CoverageMilliseconds, "Incomplete observation coverage.");
+            string Digest(string name) => HashFile(Path.Combine(p.Root, name));
+            string observation = ReplayReferenceModel.Hash(new { h.TraceHash, current = Digest("storage.csv"), capacity });
+            string admission = ReplayReferenceModel.Hash(new { h.AdmissionHash, current = Digest("admitted-plan.json"),
+                children = Digest("child-admissions.jsonl"), h.PairHash, sha });
+            var evidence = sequence.Finish(active, observation, admission);
+            string file = Path.Combine(p.Root, synthetic ? "controlled.json" : "evidence.json");
+            Write(file, evidence, ReplayCalibrationCatalog.CoverageMaximumBytes);
+            WritePlaybackEvidence(file, HashFile(file), Path.Combine(p.Root, "private-readback"), host.Identity);
+            CheckT01Stop(p.Root);
+            double elapsed = h.Elapsed + wall.Elapsed.TotalSeconds, offline = sampler.OfflineSeconds + tail.Elapsed.TotalSeconds;
+            Require(elapsed < p.Limits.WholeSeconds && offline < p.Limits.OfflineSeconds && tail.Elapsed.TotalSeconds < FinalizationSeconds
+                && ReplayStorage.ObserveCapacity(p.Root).AvailableBytes >= p.Limits.OutputReserve, "Finalization exceeded the run bounds.");
+            Write(Path.Combine(p.Root, "result.json"), new { result = synthetic ? "controlled-only" : "private-readback",
+                synthetic, activated = false, sha, processes, nativeChildren, playbackAdmissions.Validations, playbackAdmissions.Probes,
+                elapsed, offline, active, capacity, sampler.PeakUsed, observation, admission, evidenceHash = HashFile(file) });
+            Console.WriteLine(synthetic ? "Five simulated pairs passed private readback. No children, windows or capture."
+                : "Five new pairs and verified T01 passed private readback. No activation.");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            WriteFailure(p.Root, error, new { result = "failed-no-retry", sha, synthetic, error = error.ToString(), processes, nativeChildren });
+            Console.Error.WriteLine(error);
+            return 1;
+        }
+        finally
+        {
+            (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit, playbackAdmissions) = previous;
+            foreach (var lease in held.Values) lease.Dispose();
+        }
+    }
+}

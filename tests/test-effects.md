@@ -373,6 +373,10 @@ the primary monitor. The plan and check modes leave capture disabled.
 The [retained T01 review](replay-output-demand.md#reviewing-an-existing-t01-pair)
 reads the earlier trial and exercises T02 admission in separate scratch
 without opening the recorder or activating a model.
+The [five-case continuation](replay-output-demand.md#continuing-after-a-verified-t01)
+has separate offline plan, preparation and check modes. Only the explicitly
+authorized run records the primary desktop. It requires five focused clicks,
+retains ten new outputs and stops on the first failure. No account activation.
 
 Use [output demand](replay-output-demand.md#launch-effects) for contention,
 preflight, observations and publication; [replay precision](replay-precision.md#launch-effects)

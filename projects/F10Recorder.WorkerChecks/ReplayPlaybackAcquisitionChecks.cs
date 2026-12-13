@@ -94,6 +94,21 @@ internal static partial class ReplayCalibrationRun
         }
         void Review(PlaybackPlan proposed) => CheckPlaybackPlan(proposed, plan, limits.RequiredFree, systemFree);
         Review(ReplayCalibrationCatalog.ReadEvidence<PlaybackPlan>(JsonSerializer.SerializeToUtf8Bytes(plan)));
+        Check("continuation-requires-explicit-run-mode",
+            ContinuationCommand(["--playback-continuation-run", "invalid", "invalid"]) == 2
+            && ContinuationCommand(["--playback-continuation-fixture", folder, "invalid"]) == 2);
+        Check("volatile-handoff", CalibrationFixturePublication.IsVolatile("foreground-handoff-ready.json.tmp")
+            && CalibrationFixturePublication.IsVolatile(CalibrationForegroundRelease.FileName + ".tmp")
+            && CalibrationFixturePublication.IsVolatile(".creator-exit-packet-export-0.json.tmp")
+            && !CalibrationFixturePublication.IsVolatile("creator-exit-packet-export-0.json")
+            && !CalibrationFixturePublication.IsVolatile("unrelated.json.tmp"));
+        var video = new ReplaySessionInfo("<session>", "<manifest>", 60, 20, 60, "h264_nvenc", ".ts", true, false);
+        foreach (string heldLabel in Order.Skip(3))
+        {
+            double offset = PlaybackTriggerOffset(heldLabel, true);
+            Check(heldLabel + "-staging-candidate", ReplaySavePreparation.Candidate(video, new(offset, 60 + offset, 60),
+                new Segment { Start = 0, End = 1 }) != null);
+        }
         Check("six-pairs-twelve-probes", plan.Labels.SequenceEqual(Order) && limits.Probes == 12 && limits.Children == 73
             && limits.ValidationChildren == 30 && limits.OfflineSeconds == 2040 && limits.WholeSeconds == 7440
             && limits.AcquisitionSeconds == 180 && limits.FixtureSeconds == 375 && limits.InspectionSeconds == 80);
@@ -167,6 +182,10 @@ internal static partial class ReplayCalibrationRun
         Reject("missing-order", () => new PlaybackSequence(plan with { Labels = ["T01"] }, host).ImportFirst(retained, fallback));
         Reject("continuation-process-budget", () => resume.Begin("T02", 0, limits.RequiredFree, systemFree,
             limits.Children - 5 * 11 + 1, 0, 0, 100, 10));
+        var tight = new PlaybackSequence(plan, host);
+        tight.ImportFirst(retained, fallback);
+        Reject("continuation-closure-budget", () => tight.Begin("T02", 0, limits.RequiredFree, systemFree,
+            11, 0, 0, 1000, limits.OfflineSeconds - 10 * limits.InspectionSeconds - 5 * IndexSeconds - FinalizationSeconds + 1));
         var sequence = new PlaybackSequence(plan, host);
         TrustedStorage.CreatePrivateDirectory(plan.Root);
         var scope = plan.Context.Scope(plan.Exporter, 1);

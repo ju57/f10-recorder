@@ -1325,11 +1325,13 @@ internal static partial class ReplayCalibrationRun
 
     static Sample Collect(CalibrationPlan plan, string label, Sampler sampler, ReplayReferenceModel model, List<object> processes,
         Action<int, IntPtr> beforeForeground = null, Dictionary<string, ReplayPublicationLease> qualificationOutputs = null,
-        T01Context diagnostic = null)
+        PlaybackContext diagnostic = null)
     {
         Require(plan.PlaybackDiagnostic == (diagnostic != null) && (diagnostic == null ||
-            label == "T01" && model == null && qualificationOutputs != null && plan.ReplayMinutes == 1),
-            "The video-only diagnostic requires a single unmodelled pair.");
+            label == diagnostic.Sequence.PendingLabel && plan.Order.Contains(label) && plan.ReplayMinutes == 1
+            && ReferenceEquals(model, diagnostic.Sequence.HeldOut) && (model != null) == label.StartsWith('H')
+            && qualificationOutputs != null && diagnostic.Schedule.Root == plan.Root),
+            "Playback case, order or training model changed.");
         sampler.RequireTime(AcquisitionSeconds(plan));
         sampler.Check(DurationQualification(plan) ? checked(plan.SourceComponentBytes + plan.OutputComponentBytes + QualificationScratchBytes(plan)) : 3_100_000_000L);
         string root = Path.Combine(plan.Root, label); Directory.CreateDirectory(root);
@@ -1520,7 +1522,8 @@ internal static partial class ReplayCalibrationRun
             {
                 string challenge = Guid.NewGuid().ToString("N");
                 start.Environment[T01Challenge] = challenge;
-                foreach (string value in new[] { "--playback-t01-fixture", root, challenge }) start.ArgumentList.Add(value);
+                string mode = label == "T01" ? "--playback-t01-fixture" : "--playback-continuation-fixture";
+                foreach (string value in new[] { mode, root, challenge }) start.ArgumentList.Add(value);
             }
             else if (DurationQualification(plan))
             {
@@ -1623,9 +1626,11 @@ internal static partial class ReplayCalibrationRun
             {
                 string profile = Path.Combine(root, "storage-profile"); Directory.CreateDirectory(profile);
                 string authority = Path.Combine(plan.Root, "calibration-ownership");
-                sharedClaims = new ReplayVolumeReservations(authority, ReplayStorageSafety.MinimumBytes);
+                sharedClaims ??= new ReplayVolumeReservations(authority, ReplayStorageSafety.MinimumBytes);
                 captureLatch = new ReplayStorageStopLatch(profile, authority);
-                captureStorage = new ReplayStorageCoordinator(captureLatch, sharedClaims, catalog: () => new(model, null));
+                captureStorage = diagnostic == null
+                    ? new ReplayStorageCoordinator(captureLatch, sharedClaims, catalog: () => new(model, null))
+                    : PlaybackGuard(captureLatch, sharedClaims, model);
                 captureStorage.RequireAdmission(Path.Combine(root, "buffer"), root, settings);
             }
             if (Exact14(plan) && label == "H03")
@@ -1651,11 +1656,16 @@ internal static partial class ReplayCalibrationRun
                         Require(source.ReferenceScope == (FiveMinuteStorage(plan) ? ReadFiveMinuteContract(plan).Context : ReadContextFreeze(plan).Context).Scope(ReplayReferenceModel.ExporterIdentity, 5),
                             "C00 actual capture context differs from the prospective freeze.");
                     if (captureStorage == null) return;
-                    captureStorage.BeginCapture(source.ReferenceScope, source.DirectoryPath, root, () =>
+                    void StopPlaybackSource()
                     {
                         bootstrapCancel.Cancel();
                         _ = Task.Run(source.StopCapture);
-                    }, producerProof: source.ProducerProof, replayMinutes: plan.ReplayMinutes);
+                    }
+                    if (diagnostic != null)
+                        BeginGuardedPlayback(captureStorage, model, source.ReferenceScope, source.DirectoryPath, root,
+                            StopPlaybackSource, source.ProducerProof);
+                    else captureStorage.BeginCapture(source.ReferenceScope, source.DirectoryPath, root, StopPlaybackSource,
+                        producerProof: source.ProducerProof, replayMinutes: plan.ReplayMinutes);
                     captureStorage.StartSupervision();
                 }, afterLaunch: source => captureStorage?.SealProducer(source.ProducerProof), qualifyDesktopTiming: true));
             }
@@ -1676,7 +1686,7 @@ internal static partial class ReplayCalibrationRun
             capture = create.GetAwaiter().GetResult();
             // Training has a physical scratch commitment, but no calibrated
             // held-out authorization for starting the boundary encoder early.
-            if (diagnostic != null) capture.StagedPreparationEnabled = false;
+            if (diagnostic != null) capture.StagedPreparationEnabled = model != null;
             if (plan.ExactContinuationRoot != null || plan.ProductionQualification) nativeEvidence = new NativeEvidence(root, capture.DirectoryPath,
                 completedSegments: ((IReplaySessionSource)capture).ReadSegments, excludeInitial: ((IReplaySessionSource)capture).ReplayInfo.ExcludeInitialSegment);
             capture.ValidationArgumentObserver = args =>
@@ -1761,7 +1771,7 @@ internal static partial class ReplayCalibrationRun
             while (((IReplaySessionSource)capture).ReadSegments().Count < 2) { sampler.Check(); CheckT01Source(); Require(total.Elapsed.TotalSeconds < 35, "Initial source history timeout."); Thread.Sleep(50); }
             CheckT01Source(true);
             double availableStart = ((IReplaySessionSource)capture).ReadSegments().Where(s => !Path.GetFileName(s.Path).StartsWith("chunk-000000000.")).First().Start;
-            double triggerAt = Exact14(plan) || plan.CompositeQualification ? availableStart + ReferenceSeconds(plan) + (label is "T01" or "H01" ? 1 : label is "T02" or "H03" ? .25 : .75)
+            double triggerAt = Exact14(plan) || plan.CompositeQualification ? availableStart + ReferenceSeconds(plan) + PlaybackTriggerOffset(label, diagnostic != null)
                 : label is "T01" or "H01" ? 304 : label is "T02" or "H03" ? 302.25 : 302.75;
             while (((IReplaySessionSource)capture).SaveCutoffAt(Stopwatch.GetTimestamp()) < triggerAt)
             {

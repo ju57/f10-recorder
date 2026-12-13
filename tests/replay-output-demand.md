@@ -210,6 +210,50 @@ training model or ordinary storage admission. Controlled acquisition checks
 exercise the resumed sequence through final receipt validation separately
 from genuine recordings.
 
+## Continuing after a verified T01
+
+Use the same measured Core, Windows and media binaries. The new WorkerChecks
+helper may differ from the original T01 helper. Keep both identities and the
+original trial manifest with its independently reviewed SHA-256. Use absolute
+paths and uppercase digests. All three offline modes leave capture disabled.
+
+1. Preview effects and limits with `--playback-continuation-plan`.
+2. Run `--playback-continuation-prepare <t01.json> <trial-manifest> <manifest-sha256> <fresh-folder>`.
+   This pins and verifies the retained pair and its plans and writes a private
+   `continuation.json` under `artifacts/`. Review its digest, history, target,
+   host, helper, exporter, display, profile and [limits](#prospective-limits-for-a-single-video-only-cell).
+3. Run `--playback-continuation-check <continuation.json> <sha256> <fresh-scratch>`
+   outside both plan directories. Allow 25 MB in scratch and up to 6 GB of
+   retained input. The check admits the real pair through T02 scheduling
+   with the real sampler. A separate controlled host uses six synthetic pairs
+   to check the remaining sequence, private training freeze, storage guards,
+   process accounting and final loader. Simulated admissions start no tools.
+   The reserved `continuation/` directory must remain absent.
+
+Only with separate permission to record the primary monitor, use
+`--playback-continuation-run <continuation.json> <sha256> --record-five-primary-video-cases`.
+It verifies both plans and the retained inputs again, charges the original
+time, storage and child counts once, and creates the reserved directory
+exclusively. A spent root, changed binding or failed case ends the attempt.
+There is no retry or automatic resume.
+
+Click the silent, full-screen pattern once per case within 180 seconds.
+Keep it in front until it closes. Notifications and other visible desktop
+content can appear in the recording. Escape in the pattern or a
+`continuation/stop.request` file requests shutdown. T02 and T03 finish
+training. H02, H01 and H03 use the private frozen model and must exercise
+staged boundary encoding. The video-only H01 press targets a half-second
+offset to keep the first segment partial. Each case produces one packet
+save and one exact fallback from the same protected minute, two independent
+inventories and two full decodes. Reserve up to 60 offline seconds per case
+for indexing and another 60 for finalization within the overall limits.
+
+Keep the original T01 evidence, five case manifests, sources, outputs,
+process logs, admission and storage traces and any partial or failed runs.
+Only a successful terminal report with private readback counts as a
+completed measurement. The launcher never installs the resulting receipt
+in the account catalog or qualifies the ordinary recorder.
+
 ## Capture-disabled playback acquisition plan
 
 The first #22 plan covers **one minute, primary 1920×1080 at 60 fps, H.264
@@ -260,7 +304,7 @@ preference, installs a tool, activates a model or grants recording permission.
 | Storage | 18 GB stop, 19 GB ceiling, 49,152 files and 4,096 directories |
 | Minimum free before entry | 83.5 GB on output, 152 GB on separate system volume, 169 GB if shared |
 
-Actual elapsed time and storage consumption remain unmeasured.
+The limits cover all six cases, including any reused T01.
 Keep 64.5 GB free on the output volume and 150 GB on the system volume.
 The [ordinary admission rules](../docs/storage-admission.md#playback-specific-measurements)
 still apply. The private training file is frozen after T03. Only the three
