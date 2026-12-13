@@ -15,11 +15,14 @@ internal static partial class ReplayCalibrationRun
                 "<video-receipt> <video-receipt-SHA256> <fresh-folder>. Two measured one-minute receipts, " +
                 "private current-user worker pipe and profile, hidden window, temporary Ctrl+Alt+Shift+F4-F6. " +
                 "Reads endpoint metadata and startup state. Hashes the engine without running it. " +
-                "Closed nonmedia sources only. No account install, volume change, playback or live capture. " +
+                "The switch check uses closed inputs. --playback-switch-prelaunch takes the same arguments " +
+                "and checks one named worker startup, aborting before process launch and loopback start. " +
+                "No account install, volume change, playback or live capture. " +
                 "Allow 25 MB, 90 seconds plus shutdown.");
             return 0;
         }
-        if (args is not ["--playback-switch-check", var file, var sha, var audioHash, var video, var videoHash, var folder])
+        if (args is not ["--playback-switch-check" or "--playback-switch-prelaunch",
+            var file, var sha, var audioHash, var video, var videoHash, var folder])
             return 2;
 
         string root = Path.GetFullPath(folder);
@@ -100,10 +103,13 @@ internal static partial class ReplayCalibrationRun
         ProfileOwnership.RootDirectory = authority;
         MediaDependency.RootDirectory = p.EngineRoot;
         Log.DirectoryPath = data;
-        RecorderRuntime.CaptureArgumentProbe = _ => throw new IOException("Playback switch test forbids capture.");
         CaptureSession.StartingForChecks = _ => throw new IOException("Playback switch test forbids acquisition.");
         using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
         RecordingProfile.Load(data).Commit(settings, false, false, false);
+        if (args[0] == "--playback-switch-prelaunch")
+            return CheckNamedPrelaunch(plan, sha, audioHash, root, data, catalog, settings, other, startup, deadline.Token);
+
+        RecorderRuntime.CaptureArgumentProbe = _ => throw new IOException("Playback switch test forbids capture.");
 
         ReplayStorageCoordinator Guard(Func<ReplayPlaybackKey, ReplayCalibrationAvailability> read) =>
             new(new ReplayStorageStopLatch(data, authority),

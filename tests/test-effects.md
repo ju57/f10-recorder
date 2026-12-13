@@ -395,6 +395,19 @@ state and uses a closed-source worker, temporary Ctrl+Alt+Shift+F4–F6
 shortcuts and a private control pipe. No capture, playback, media child,
 account activation or startup write.
 
+The [named prelaunch variant](replay-output-demand.md#named-worker-prelaunch)
+prepares a private audio pipe and the real session arguments, then throws
+before the producer or loopback starts. It also exercises reservation and
+release in a separate private coordinator with no producer.
+
+The [coded playback analysis](audio-clock.md#offline-coded-playback-analysis)
+uses Python and local, hash-checked FFmpeg tools. Preview with
+`python -I -B tests/playback_isolation.py plan`. Allow a fresh 40 MB under
+`artifacts/` above the 64.5 GB reserve. The rehearsal writes three generated
+MP4s and a report. Analysis reads one specified artifact and writes a report.
+No device, playback, worker or network access. Keep the report, input hashes,
+generated controls and failures with the trial manifest.
+
 Use [output demand](replay-output-demand.md#launch-effects) for contention,
 preflight, observations and publication; [replay precision](replay-precision.md#launch-effects)
 for staging; and [ownership](replay-ownership.md#launch-effects) for producer recovery,

@@ -539,6 +539,28 @@ worker still uses its own account catalog. A pass establishes offline
 admission and persistence. Hardware routing and live readiness after Apply
 require separate evidence.
 
+### Named worker prelaunch
+
+Use the [same preview, inputs and limits](#offline-playback-switching-with-two-measured-receipts)
+with `--playback-switch-prelaunch` and a new folder. The same worker code now
+constructs the ordinary monitor capture session inside WorkerChecks. A
+process-local test callback supplies one named audio receipt from the private
+copy and rechecks its digest and revision on each lookup. The coordinator
+must reject a different ID and an unavailable duration. The callback cannot
+supply video-only admission for a live off/on transition.
+
+The worker prepares arguments and a private audio pipe. Its mandatory
+`StartingForChecks` exception stops the constructor before the launch guard,
+producer and loopback start. Expect one attempt, recovery and a normal Quit.
+Inspect `prelaunch.json` for the worker identity, endpoint hash, scope, revision, receipt
+hash and account availability. A separate storage check arms and releases a
+reservation without a producer and checks the ledger, output and worker cache.
+Neither check establishes live supervision, readiness, or access from a
+standalone Desktop installation. No account catalog is changed.
+
+For the saved-content check, first rehearse the
+[coded playback analysis](audio-clock.md#offline-coded-playback-analysis).
+
 ## Ordinary model catalog and shared volume claims
 
 The read-only catalog uses the current user's protected

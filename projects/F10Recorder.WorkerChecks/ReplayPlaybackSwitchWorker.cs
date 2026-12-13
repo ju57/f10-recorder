@@ -67,14 +67,24 @@ internal static partial class ReplayCalibrationRun
     }
 
     static void RunSwitchWorker(string data, ClosedReplayCheck closed, CancellationToken token,
-        List<object> trace, Action<Func<WorkerRequest, WorkerReply>> body)
+        List<object> trace, Action<Func<WorkerRequest, WorkerReply>> body, Action<CaptureSession> prelaunch = null)
     {
+        Require((closed == null) == (prelaunch != null), "Choose one offline worker mode.");
+        if (prelaunch != null)
+        {
+            // A successful observation must also stop the constructor. This
+            // process runs just one command. Keep the veto through shutdown.
+            CaptureSession.StartingForChecks = source => {
+                prelaunch(source);
+                throw new OperationCanceledException("Offline playback check stopped before acquisition.");
+            };
+        }
         var exit = new TaskCompletionSource<int>();
         var worker = new Thread(() =>
         {
             try
             {
-                exit.SetResult(RecorderWorker.Run(data, paused: false, synthetic: true, closed: closed,
+                exit.SetResult(RecorderWorker.Run(data, paused: false, synthetic: closed != null, closed: closed,
                     setStartup: enabled => Require(enabled == WindowsStartup.Enabled, "Startup mutation prohibited."),
                     screenshotSource: (_, _) => throw new IOException("Screenshots prohibited."),
                     repairEngine: () => throw new IOException("Engine installation prohibited.")));

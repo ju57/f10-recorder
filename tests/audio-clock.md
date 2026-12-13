@@ -11,6 +11,59 @@ The [held correction route](profile-migration.md#launch-effects) separately chec
 
 [Storage admission](../docs/storage-admission.md#playback-specific-measurements) requires matching capture headroom for the exact playback endpoint and format, or a separate video-only measurement. An active switch without matching evidence must fail before tearing down replay. [Offline checks](replay-output-demand.md#playback-storage-checks) exercise both layouts without opening a device.
 
+### Offline coded playback analysis
+
+Use Python 3.12+ on Windows and the measured managed FFmpeg 9.0.2 bin
+directory. The script checks both executable hashes. Follow the
+[test effects](test-effects.md) and use a separate new output folder per
+command. Stop after any unexpected result and retain its report and log.
+
+```powershell
+python -I -B tests/playback_isolation.py plan
+python -I -B tests/playback_isolation.py check --tools $bin --output $freshControls
+python -I -B tests/playback_isolation.py analyze --tools $bin --output $freshReport --selected A --input $mp4 --sha256 $receiptHash
+```
+
+For analysis, supply the saved **MP4** SHA-256 from the independent trial
+manifest. Inputs must be local artifacts up to 512 MB. This check targets a
+60-second H.264 file at 60 fps with one 48 kHz stereo AAC track. It checks
+decoded frame times and sample counts, keeps the audio PTS origin, and
+scores both channels separately. It allows up to 60 seconds per tool process,
+twelve processes for the rehearsal and three for analysis.
+
+The rehearsal encodes clean A and B examples and an A example with B mixed
+into the right channel during simultaneous bursts at −20 dB relative to A.
+It also tests decoded samples and timestamps with known faults. The scoring
+rules are specific to this fixture.
+
+- At 1, 29 and 57 seconds, start four slots spaced 500 ms apart in the
+  order A alone, B alone, both, quiet. Show IDs 17 through 28 in order for
+  six frames each. Use five black or white 32 × 24 cells, most significant
+  bit first, at the top left. Keep this strip black otherwise. Allow four
+  to eight frames per ID and 150 ms placement error. Measure from the first
+  decoded appearance, independently of the scheduled time.
+- Each active signal plays two successive 100 ms tones in both channels.
+  A uses 600 then 1000 Hz, B uses 1600 then 2000 Hz. Reverse each pair in
+  the middle group. Generated tones have peak 0.04 and 2 ms outer ramps.
+- Find the first selected frequency at or above the 0.008 peak threshold in
+  5 ms bins within 120 ms of each active marker. Require absolute onset
+  offset plus one bin to fit within 50 ms. An ambiguous boundary needs
+  investigation. This allowance covers binning only.
+- Check the middle 80 ms of each tone. Require the intended frequency at
+  or above 0.008 peak. Each competing frequency and the other half of the
+  selected code must stay at or below both 0.0012 peak and 5% of the
+  intended amplitude. Outside selected bursts plus one bin on each side,
+  require every bin's RMS at or below 0.001 and 5% of the quietest verified
+  selected tone's equivalent RMS. Spectral checks exclude transitions.
+
+The [named worker prelaunch](replay-output-demand.md#named-worker-prelaunch)
+and this rehearsal are complementary offline checks. Before claiming
+physical isolation, bind a worker Save and its cutoff to the same clock as
+the visual cues and independently witness both named render endpoints
+playing their codes. A quiet competitor interval in the saved file cannot
+prove that B played. This script neither starts devices nor verifies the
+absolute cutoff, physical presentation latency or two-hour drift.
+
 ## Common clock checks
 
 Run `tests/audio-clock.ps1` for common-epoch checks, bit-exact timestamped PCM
