@@ -67,16 +67,17 @@ internal static partial class ReplayCalibrationRun
     }
 
     static void RunSwitchWorker(string data, ClosedReplayCheck closed, CancellationToken token,
-        List<object> trace, Action<Func<WorkerRequest, WorkerReply>> body, Action<CaptureSession> prelaunch = null)
+        List<object> trace, Action<Func<WorkerRequest, WorkerReply>> body, Action<CaptureSession> prelaunch = null,
+        bool permitSingleTake = false)
     {
-        Require((closed == null) == (prelaunch != null), "Choose one offline worker mode.");
+        Require((closed == null) == (prelaunch != null) && (!permitSingleTake || prelaunch != null), "Choose one worker mode.");
         if (prelaunch != null)
         {
-            // A successful observation must also stop the constructor. This
-            // process runs just one command. Keep the veto through shutdown.
+            // The default veto stays installed through shutdown.
             CaptureSession.StartingForChecks = source => {
                 prelaunch(source);
-                throw new OperationCanceledException("Offline playback check stopped before acquisition.");
+                if (!permitSingleTake)
+                    throw new OperationCanceledException("Offline playback check stopped before acquisition.");
             };
         }
         var exit = new TaskCompletionSource<int>();
@@ -95,13 +96,13 @@ internal static partial class ReplayCalibrationRun
         string instance = null;
         WorkerReply Call(WorkerRequest request)
         {
-            request.AfterEvent = 0;
+            if (request.AfterEvent < 0) request.AfterEvent = 0;
             request.AttachUi = true;
             var reply = WorkerProtocol.CallAsync(data, request, token).GetAwaiter().GetResult();
             Require(reply.Error == null || request.Command == "apply", reply.Error);
             var s = reply.Status;
             Require(s?.Metrics != null && s.Metrics.WorkerProcessId == Environment.ProcessId
-                && s.Metrics.CaptureProcessId == 0 && !s.Ready && !string.IsNullOrEmpty(s.Instance)
+                && (permitSingleTake || s.Metrics.CaptureProcessId == 0 && !s.Ready) && !string.IsNullOrEmpty(s.Instance)
                 && (instance == null || s.Instance == instance), "Unexpected worker identity or live process.");
             instance = s.Instance;
             return reply;

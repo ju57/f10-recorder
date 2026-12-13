@@ -304,15 +304,74 @@ def check_pair(tools, root, report, manifest, expected):
         artifact(strip.name, 5 * FPS * SECONDS)
 
 
+def check_publication(tools, root, report, manifest, expected):
+    """Verify the exact worker output after it has shut down."""
+    require(manifest.is_relative_to(ARTIFACTS) and manifest.name in ("controller.json", "worker-take.json")
+            and 0 < manifest.stat().st_size <= 131072, "Expected bounded controller evidence")
+    raw = manifest.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == expected.lower(), "Controller hash mismatch")
+    run_info = json.loads(raw)
+    closed = manifest.name == "controller.json"
+    require(run_info["failure"] is None and run_info["attempts"] == 1
+            and (run_info["simulatedTimeline"] is True and run_info["closed"] is True
+                 and run_info["capture"] is False if closed else run_info["live"] is True),
+            "Incomplete or inconsistent worker trial")
+    saved = run_info["saved"]
+    require(run_info["trace"][-1] == {"quit": saved["Instance"], "normal": True}
+            and saved["Frequency"] > 0 and 0 < saved["Requested"] <= saved["Created"] <= saved["Observed"]
+            and saved["Observed"] - saved["Requested"] <= 60 * saved["Frequency"]
+            and abs(saved["End"] - saved["Start"] - SECONDS) < .000001, "Worker publication or shutdown")
+    path = Path(saved["File"]).resolve(strict=True)
+    require(path.is_relative_to(manifest.parent / "output") and path.stat().st_size == saved["Bytes"],
+            "Unexpected worker output")
+    take_file = (manifest.parent / "take.json").resolve(strict=True)
+    require(take_file.parent == manifest.parent and take_file.stat().st_size <= 131072, "Unexpected take")
+    take_bytes = take_file.read_bytes()
+    require(hashlib.sha256(take_bytes).hexdigest() == run_info["takeHash"].lower(), "Take hash mismatch")
+    take = json.loads(take_bytes)
+    cues = take["Timeline"]
+    require([cue["Id"] for cue in cues] == list(range(17, 29))
+            and len(take["SpreadMs"]) == 3 and all(0 <= d <= 20 for d in take["SpreadMs"]), "Witness overlap")
+    # The closed session has no live epoch. Its first second is pre-roll.
+    start = take["Origin"] if closed else saved["Requested"] * 10_000_000 // saved["Frequency"] - SECONDS * 10_000_000
+    require(abs(start - take["Origin"]) <= 500000, "Save cutoff vs presentation clock")
+    report.update(manifest=str(manifest), sha256=expected, simulatedTimeline=closed, request=saved["Request"],
+                  session=saved["Session"], spreadMs=take["SpreadMs"])
+    record = report["input"] = {}
+    score(decode(tools, path, saved["Sha256"], record), "A", record)
+    errors = [1000 * (t - (cue["Qpc100ns"] - start) / 10_000_000)
+              for t, cue in zip(record["markers"], cues, strict=True)]
+    record["markerErrorsMs"] = errors
+    require(all(abs(e) <= 50 for e in errors), "Video markers disagree with the saved interval")
+    for role in CODES:
+        rows = take[role]
+        require(len(rows) == 24, "Incomplete witness coverage")
+        for channel, label in enumerate(("left", "right")):
+            ordered = [row for row in rows if row["Channel"] == channel]
+            require([r["Marker"] for r in ordered] == list(range(17, 29))
+                    and all(r["Active"] == (role in SLOTS[i % 4]) for i, r in enumerate(ordered)),
+                    "Witness identity or slot mismatch")
+            active = [r for r in ordered if r["Active"]]
+            for j, row in enumerate(active):
+                i = row["Marker"] - 17
+                offset = (row["Onset100ns"] - cues[i]["Qpc100ns"]) / 10000
+                require(abs(offset) <= 45 and row["MinTone"] >= MIN_TONE, "Missing independent signal")
+                if role == "A":
+                    onset = record["channels"][label]["onsetsMs"][j]
+                    require(abs(errors[i] + onset + 2.5 - offset) <= 45, "Decoded signal disagrees with witness")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("plan")
     analyze = commands.add_parser("analyze")
     pair = commands.add_parser("pair")
-    pair.add_argument("--manifest", type=Path, required=True)
-    pair.add_argument("--sha256", required=True)
-    for command in (commands.add_parser("check"), analyze, pair):
+    publication = commands.add_parser("publication")
+    for command in (pair, publication):
+        command.add_argument("--manifest", type=Path, required=True)
+        command.add_argument("--sha256", required=True)
+    for command in (commands.add_parser("check"), analyze, pair, publication):
         command.add_argument("--tools", type=Path, required=True)
         command.add_argument("--output", type=Path, required=True)
     analyze.add_argument("--input", type=Path, required=True)
@@ -323,6 +382,7 @@ def main():
         print("Offline only. Python 3.12+, pinned FFmpeg/ffprobe. No device, playback or capture. "
               "check generates three 60 s black/marker H.264 + stereo AAC MP4s and tests decoded controls. "
               "pair encodes and scores both tracks and markers from a hash-bound WorkerChecks simulation. "
+              "publication checks the worker's saved MP4 and clock against the bound controller evidence. "
               "analyze reads one SHA-256-bound MP4 under artifacts. Fresh output under artifacts, "
               "allow 40 MB plus reserve, at most twelve processes, 60 s each. Retain reports and files.")
         return
@@ -340,6 +400,8 @@ def main():
             rehearse(tools, root, report)
         elif options.action == "pair":
             check_pair(tools, root, report, options.manifest.resolve(strict=True), options.sha256)
+        elif options.action == "publication":
+            check_publication(tools, root, report, options.manifest.resolve(strict=True), options.sha256)
         else:
             record = report["input"] = {}
             decoded = decode(tools, options.input.resolve(strict=True), options.sha256, record)

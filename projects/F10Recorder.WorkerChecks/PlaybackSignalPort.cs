@@ -16,6 +16,10 @@ internal static class PlaybackSignalPair
     // supplies the clock, bounded pump cadence, cancellation and cue display.
     internal static void Run(string a, string b, Func<string, bool, IPlaybackSignalPort> open,
         PlaybackSignalWitness selected, PlaybackSignalWitness other, Func<bool> advance, CancellationToken token)
+        => Run(a, b, open, () => (selected, other), advance, token);
+
+    internal static void Run(string a, string b, Func<string, bool, IPlaybackSignalPort> open,
+        Func<(PlaybackSignalWitness, PlaybackSignalWitness)> begin, Func<bool> advance, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b) || a == b)
             throw new IOException("Distinct named outputs required.");
@@ -26,7 +30,10 @@ internal static class PlaybackSignalPair
         first.Observe();
         second.Observe();
         token.ThrowIfCancellationRequested();
+        var (selected, other) = begin();
+        token.ThrowIfCancellationRequested();
         first.Play();
+        token.ThrowIfCancellationRequested();
         second.Play();
         while (advance())
         {
@@ -38,8 +45,8 @@ internal static class PlaybackSignalPair
     }
 }
 
-// One explicit render endpoint, two independent clients. No command opens
-// this adapter. A future authorized controller must own both ports on its STA.
+// One explicit render endpoint, two independent clients. Only the single-take
+// controller opens these ports on its STA. Offline checks use simulated ports.
 internal sealed class PlaybackSignalPort : IPlaybackSignalPort
 {
     readonly bool competitor;

@@ -104,13 +104,69 @@ At IDs 19, 23 and 27, require all four measured onsets to be within 20 ms
 of each other. Compare the decoded bin center with the observed center
 within 5 ms. The two example files each contain one output.
 
-Only the simulated ports are reachable from these commands. The Windows
-adapter would open a render client and an independent loopback client for
-each exact ID. That would inspect both endpoint mixes, including other
-applications. Any future use requires explicit permission for both outputs,
-bounded start and shutdown, a measured presentation clock, the actual
-worker Save cutoff and a verified output receipt. Simulation does not
-establish physical routing, speaker audibility or worker readiness.
+Only simulated ports are reachable from these commands. Simulation does
+not establish physical routing, speaker audibility or worker readiness.
+
+### Single Save controller
+
+Follow [test effects](test-effects.md) and
+[evidence reuse](experiment-contract.md#before-new-recordings). Start with
+the [private worker inputs](replay-output-demand.md#offline-playback-switching-with-two-measured-receipts)
+and the [simulated pair](#two-simulated-playback-endpoints) for that exact
+stereo plan. Use a fresh private directory for each command. The first six
+arguments in `$workerInputs` below are the stereo plan, its SHA-256, named
+receipt SHA-256, video-only receipt, its SHA-256 and the fresh directory.
+
+```powershell
+& $dotnet $workerChecks --playback-switch-controller-plan
+& $dotnet $workerChecks --playback-switch-controller @workerInputs $history $historyDigest $pair $pairHash
+# Replace the output directory inside $workerInputs before the next check.
+& $dotnet $workerChecks --playback-switch-controller-preflight @workerInputs $pair $pairHash
+python -I -B tests/playback_isolation.py plan
+python -I -B tests/playback_isolation.py publication --tools $bin --manifest $controllerReport --sha256 $reportHash --output $freshAnalysis
+```
+
+The closed rehearsal expects 62 one-second generated H.264/AAC transport
+segments at 60 fps, numbered from zero, and their CSV in private storage.
+Use synthetic A from the pair with one second of black and silence added
+on each side. Keep a common timestamp origin and closed GOPs. Bound the
+total to 32 MB. Compute the history digest as SHA-256 of concatenated ASCII
+uppercase SHA-256 hex strings in numeric chunk order followed by the CSV.
+The controller copies this exact set and exercises the worker over its
+current-user pipe. It stamps one request at the end of the virtual cue
+schedule. The retained session uses reported progress at 61 seconds, with
+one second of pre-roll. The simulated media-clock log tests the parser
+separately. Neither result qualifies a physical acquisition clock.
+
+Preflight checks the actual named worker recipe and throws before launching
+the producer or starting loopback. Keep the generated `preflight.json` and
+its manifest hash. A different helper, receipt, pair, host, volume, exporter
+or endpoint selection requires a new preflight. No catalog is installed.
+
+**Separate authorization required for a take.** Only after consent for the
+primary display and both named mixes, use `--playback-switch-take` with the
+same first six inputs in a fresh directory, the pair and hash, matching
+preflight file and hash, and the explicit
+`--record-primary-and-monitor-both-named-mixes-once` acknowledgment.
+The controller marks the preflight spent before launch. No retry.
+
+The full-screen black DXGI surface must be foreground before acquisition,
+with an unlocked local desktop. It surrounds the worker lifetime. A marker
+requires matching present counts and display and sampling refresh counts
+from [DXGI frame statistics](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics).
+Check for an observation between submission and acknowledgment. Both
+endpoint observers must start before playback. The controller timestamps
+the Save at the cue boundary, then checks the two observations before
+sending that request. It compares the worker trigger, media-clock epoch,
+interval and correlated Saved event. A lost acknowledgment uses the exact
+trigger and a separate cleanup deadline. The controller cancels only its
+own pending request and checks for settlement before Quit.
+
+Use the manifest hash of the final `controller.json` for closed work or
+`worker-take.json` for a live result. The Python publication check binds
+the one-minute MP4 and `take.json` hashes, decodes the selected audio and
+video, and checks marker and tone offsets against the observations. An
+accepted Save alone is insufficient. Preserve failures and partial evidence.
 
 ## Common clock checks
 

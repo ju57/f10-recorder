@@ -417,6 +417,26 @@ and runs simulated observers. The second uses local FFmpeg tools and
 writes two synthetic MP4s and a report. Retain the hashes and trial logs.
 Neither command opens a device, launches the recorder or changes settings.
 
+The [single Save controller](audio-clock.md#single-save-controller) preview
+is `--playback-switch-controller-plan`. Its two offline modes read endpoint,
+display and startup metadata and use a hidden isolated worker, temporary
+Ctrl+Alt+Shift+F4–F6 and a private pipe. Allow 600 MB for the closed Save,
+25 MB for preflight, 40 MB for Python analysis, 90 seconds per worker check
+plus 30 seconds for shutdown. Closed input may use the offline exporter
+and decoder. Preflight vetoes launch. No playback or capture in either.
+
+The separately authorized single take captures the primary desktop and
+the chosen output, plays short codes on both named endpoints and checks
+both system-audio mixes in memory, including unrelated application sound.
+No microphone, volume writes, default change or account installation.
+Use a private output and 8 GB on the measured volume above the 64.5 GB
+reserve, with 150 GB free on the system volume. Keep the worker log,
+private cache, final output, observations, manifests and any partial
+evidence. The budget is checked during the run. Allow 90 seconds to the
+request, 60 seconds to the outcome and 30 seconds for shutdown. Escape
+or `stop.request` in the active directory requests a stop. A preflight
+is consumed once, including on failure. Never retry automatically.
+
 Use [output demand](replay-output-demand.md#launch-effects) for contention,
 preflight, observations and publication; [replay precision](replay-precision.md#launch-effects)
 for staging; and [ownership](replay-ownership.md#launch-effects) for producer recovery,

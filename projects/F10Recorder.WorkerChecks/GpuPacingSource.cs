@@ -78,6 +78,44 @@ internal sealed class GpuPacingSource : IDisposable
         trace.WriteLine($"{frame},{returned},{hr},{stats.PresentCount},{stats.PresentRefreshCount},{stats.SyncRefreshCount},{stats.SyncQpc}");
         if (frame % 120 == 0) trace.Flush();
     }
+    // The marker is the only content on this dedicated surface. Never use
+    // Present return time as the observed display timestamp.
+    internal long PresentPlaybackMarker(byte marker)
+    {
+        if (WaitForSingleObject(wait, 100) != 0) throw new IOException("Marker swap chain stalled.");
+        clear(context, view, Black);
+        for (int i = 0; i < 5; ++i)
+        {
+            if ((marker & (16 >> i)) == 0) continue;
+            var cell = new Rectangle { Left = 32 * i, Top = 0, Right = 32 * (i + 1), Bottom = 24 };
+            clearRect(context1, view, White, ref cell, 1);
+        }
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (present(swap, 1, 0) != 0) throw new IOException("Marker presentation unavailable.");
+        Marshal.ThrowExceptionForHR(Method<LastPresent>(swap, 17)(swap, out uint expected));
+        do
+        {
+            int hr = statistics(swap, out var s);
+            if (hr == 0 && s.PresentCount == expected && expected > 0)
+            {
+                trace.WriteLine($"{marker},{System.Diagnostics.Stopwatch.GetTimestamp()},{hr},{s.PresentCount},{s.PresentRefreshCount},{s.SyncRefreshCount},{s.SyncQpc}");
+                return MarkerTimestamp(expected, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount,
+                    start, s.SyncQpc, System.Diagnostics.Stopwatch.GetTimestamp());
+            }
+            Thread.Sleep(1);
+        } while (System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds < 100);
+        throw new IOException("No DXGI acknowledgment for marker.");
+    }
+
+    internal static long MarkerTimestamp(uint expected, uint actual, uint displayed, uint sampled,
+        long submitted, long qpc, long observed)
+    {
+        if (expected == 0 || expected != actual || displayed == 0 || displayed != sampled
+            || submitted <= 0 || qpc < submitted || qpc > observed)
+            throw new IOException("DXGI statistics do not identify the displayed marker refresh.");
+        return qpc;
+    }
+
     public void Dispose()
     {
         trace?.Dispose();
@@ -99,6 +137,7 @@ internal sealed class GpuPacingSource : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void ClearView(IntPtr self, IntPtr view, float[] color, ref Rectangle rectangle, uint count);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Present(IntPtr self, uint interval, uint flags);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Statistics(IntPtr self, out FrameStatistics value);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int LastPresent(IntPtr self, out uint count);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SetLatency(IntPtr self, uint value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate IntPtr GetWait(IntPtr self);
     [DllImport("d3d11.dll", EntryPoint = "D3D11CreateDeviceAndSwapChain")] static extern int CreateDeviceAndSwapChain(IntPtr adapter, uint driver, IntPtr software, uint flags, IntPtr levels, uint count, uint sdk, ref SwapDescription desc, out IntPtr swap, out IntPtr device, out uint level, out IntPtr context);

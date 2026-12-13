@@ -3,12 +3,44 @@ using System.Text.Json;
 
 namespace F10Recorder;
 
-// Only the helper can supply a private catalog and closed sources. Never inject
-// a receipt into the account loader or allow this command to start capture.
+// Only the helper can supply a private catalog and closed sources. All check
+// modes veto capture. The single-take command needs a separate bound preflight.
 internal static partial class ReplayCalibrationRun
 {
     internal static int PlaybackSwitchCommand(string[] args)
     {
+        if (args is ["--playback-switch-controller-plan"])
+        {
+            Console.WriteLine("--playback-switch-controller <stereo.json> <plan-SHA256> <named-receipt-SHA256> " +
+                "<video-receipt> <video-receipt-SHA256> <fresh-folder> <generated-history> <history-digest> " +
+                "<simulation.json> <simulation-SHA256>. Offline only. One closed worker Save with retained synthetic " +
+                "segments and private storage receipts. Reads endpoint format and startup metadata. Hidden message " +
+                "window, current-user pipe, temporary Ctrl+Alt+Shift+F4-F6 and offline media processing. " +
+                "No capture, sound, presentation or account changes. Allow 600 MB and 90 s plus 30 s shutdown.");
+            Console.WriteLine("--playback-switch-controller-preflight uses the same arguments without history or history digest. " +
+                "It verifies both named endpoints and stops at the launch veto. The separate single-take command requires " +
+                "explicit consent, one matching preflight, primary desktop capture, playback and observation of both " +
+                "named mixes. One minute, one Save. Allow 8 GB, 90 s to request, 60 s to outcome, 30 s shutdown.");
+            return 0;
+        }
+        ControllerInputs inputs = null;
+        TakeRequest take = null;
+        if (args is ["--playback-switch-controller-preflight", _, _, _, _, _, _, var pair, var pairHash])
+        {
+            take = new(Path.GetFullPath(pair), pairHash, null, null);
+            args = ["--playback-switch-check", .. args[1..7]];
+        }
+        if (args is ["--playback-switch-take", _, _, _, _, _, _, var boundPair, var boundHash,
+            var preflight, var preflightHash, "--record-primary-and-monitor-both-named-mixes-once"])
+        {
+            take = new(Path.GetFullPath(boundPair), boundHash, Path.GetFullPath(preflight), preflightHash);
+            args = ["--playback-switch-check", .. args[1..7]];
+        }
+        if (args is ["--playback-switch-controller", _, _, _, _, _, _, var history, var digest, var simulation, var hash])
+        {
+            inputs = new(Path.GetFullPath(history), digest, Path.GetFullPath(simulation), hash);
+            args = ["--playback-switch-check", .. args[1..7]];
+        }
         if (args is ["--playback-switch-plan"])
         {
             Console.WriteLine("--playback-switch-check <stereo.json> <plan-SHA256> <named-receipt-SHA256> " +
@@ -52,7 +84,7 @@ internal static partial class ReplayCalibrationRun
         string output = Private("output"), pictures = Private("screenshots");
         string cache = Path.Combine(data, "buffer");
         Directory.CreateDirectory(cache);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(take?.Preflight == null ? 90 : 150));
         var trace = new List<object>();
         void CopyReceipt(ReplayPlaybackKey expected, string path, string digest)
         {
@@ -106,10 +138,14 @@ internal static partial class ReplayCalibrationRun
         CaptureSession.StartingForChecks = _ => throw new IOException("Playback switch test forbids acquisition.");
         using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
         RecordingProfile.Load(data).Commit(settings, false, false, false);
+        if (take != null)
+            return RunPlaybackTake(take, plan, sha, audioHash, root, data, settings, startup, Read, deadline.Token);
         if (args[0] == "--playback-switch-prelaunch")
             return CheckNamedPrelaunch(plan, sha, audioHash, root, data, catalog, settings, other, startup, deadline.Token);
 
         RecorderRuntime.CaptureArgumentProbe = _ => throw new IOException("Playback switch test forbids capture.");
+        if (inputs != null)
+            return CheckPlaybackController(inputs, plan, sha, audioHash, root, data, settings, startup, Read, deadline.Token);
 
         ReplayStorageCoordinator Guard(Func<ReplayPlaybackKey, ReplayCalibrationAvailability> read) =>
             new(new ReplayStorageStopLatch(data, authority),
