@@ -7,6 +7,7 @@ namespace F10Recorder;
 internal sealed class GpuPacingSource : IDisposable
 {
     IntPtr swap, swap2, device, context, context1, view, wait;
+    internal ulong PlaybackSwapAddress => (ulong)swap.ToInt64();
     readonly ClearTarget clear;
     readonly ClearView clearRect;
     readonly Present present;

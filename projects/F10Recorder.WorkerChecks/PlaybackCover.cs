@@ -304,6 +304,7 @@ internal static partial class ReplayCalibrationRun
         CheckDisplayPolls(root);
         CheckCoverSchedules();
         CheckPlaybackWarmup(root);
+        CheckPlaybackEvents(root);
         Write(Path.Combine(root, "controls.json"), new { observed, direct = true, delayed = true, focusedClick = true,
             transientLoss = true, transitions, simulatedStartupMs = new[] { 36, 160, 275, 999 } });
         Console.WriteLine("Passed focus, stop conditions, simulated display startup and timed marker checks. No window opened.");
@@ -316,9 +317,14 @@ internal static partial class ReplayCalibrationRun
     {
         FreshPlaybackFolder(root);
         using var owner = TrustedStorage.Acquire(root);
+        return RunPlaybackCover(root, includeGap, warmup, null);
+    }
+
+    static int RunPlaybackCover(string root, bool includeGap, bool warmup, PlaybackEventObserver observer)
+    {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(includeGap ? 40 : 12));
         var trace = new List<object>();
-        var transitions = new List<(byte, PlaybackPresentation)>(10);
+        var transitions = observer?.Transitions ?? new List<(byte, PlaybackPresentation)>(10);
         PlaybackPresentation Enter(byte id)
         {
             var timing = new PlaybackPresentation();
@@ -345,7 +351,25 @@ internal static partial class ReplayCalibrationRun
             if (warmup)
             {
                 long Now() => SignalTime(Stopwatch.GetTimestamp());
-                RunWarmupMarkers(start, Now, TimedMarkers(cover.Surface), cover.Pump, timer.Pause, transitions, trace);
+                Action pump = cover.Pump;
+                if (observer != null)
+                {
+                    observer.Swap = cover.Surface.PlaybackSwapAddress;
+                    observer.Origin100ns = SignalTime(start);
+                    pump = () => { cover.Pump(); observer.Stream.Drain(); };
+                }
+                RunWarmupMarkers(start, Now, TimedMarkers(cover.Surface), pump, timer.Pause, transitions, trace);
+                // Give the final clear its own observation window even when
+                // statistics returned immediately. Never extend its deadline.
+                if (observer != null)
+                {
+                    long last = transitions[^1].Item2.Submit.Value;
+                    while (Stopwatch.GetElapsedTime(last).TotalMilliseconds < PlaybackWait.DisplayDeadlineMs)
+                    {
+                        pump();
+                        timer.PauseForDisplay(last);
+                    }
+                }
             }
             else RunCoverSequence(includeGap, start, WaitUntil,
                 id => cover.Surface.PresentPlaybackMarker(id, Enter(id), timer), trace);

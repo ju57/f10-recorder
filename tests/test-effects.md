@@ -466,6 +466,21 @@ Inspect `startup.Warmup` in `cover.json` for the setup submissions and
 statistics, including partial results on failure. None of the display
 checks starts audio, recording or a worker.
 
+The cover controls also exercise the event reader with simulated input.
+They never open an event session. Preview with `--playback-switch-cover-plan`.
+The separate `--playback-switch-cover-event-check <fresh-folder> <pinned-PresentMon> --observe-display-once`
+requires authorization for both the warm-up display check and a real-time
+Windows graphics event trace. It starts the pinned PresentMon 2.6.0 x64
+without elevation in a unique 16-second session. Providers may observe
+system-wide events. Output is filtered to the helper process and piped
+in memory. No raw ETL, audio, worker, recording, Save or retry. Allow
+2 MB and 23 seconds total, including the 12-second display budget. Escape
+or `stop.request` stops the display. The timed observer can finish after
+the cover closes. On timeout only the child is terminated. Check the
+named session for residual tracing before any further trial if shutdown
+fails. Keep [the comparison](audio-clock.md#display-event-comparison)
+even on failure.
+
 The [single Save controller](audio-clock.md#single-save-controller) preview
 is `--playback-switch-controller-plan`. Its two offline modes read endpoint,
 display and startup metadata and use a hidden isolated worker, temporary

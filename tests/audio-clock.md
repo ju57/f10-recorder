@@ -341,6 +341,34 @@ the one-minute MP4 and `take.json` hashes, decodes the selected audio and
 video, and checks marker and tone offsets against the observations. An
 accepted Save alone is insufficient. Preserve failures and partial evidence.
 
+### Display event comparison
+
+The [optional display check](test-effects.md) compares the usual DXGI
+statistics with PresentMon's event-derived display times. It has no path
+to the single take. Preview the effects first. The ordinary offline
+cover controls write `event-controls.json` using simulated rows.
+
+Read `events.json` alongside `cover.json` and `display-polls.json`. The
+first four setup frames and black are unscored. For each of the next
+eight calls, check the actual count, marker ID, PID, swap chain, interval
+and unique DXGI start and end inside that call. The v1 stream supplies
+the start tick and the durations to return and display. The source thread
+and session name are local context. The CSV cannot attest either one.
+Never use a nearby event, a row number or the PresentMon frame ID as
+the submitted count.
+
+`Shown`, `Received` and `Delivered` are raw stopwatch ticks for the
+derived display time, pipe read and controller dequeue respectively.
+Both receipt and delivery must precede 100 ms from submission. A row
+first seen during shutdown has no delivery tick. Inspect the signed
+event minus DXGI difference, the numbered cue error (±20 ms), and
+the visible interval through each clear (four to eight 60 Hz frames).
+A clean comparison means the diagnostic collected all eight timely
+observations and the primary check succeeded. It establishes neither
+clock equivalence nor completeness of Windows tracing. Missing, dropped,
+late or ambiguous results cannot replace a failed primary observation.
+Replaying a closed trace cannot measure the original delivery delay.
+
 ## Common clock checks
 
 Run `tests/audio-clock.ps1` for common-epoch checks, bit-exact timestamped PCM

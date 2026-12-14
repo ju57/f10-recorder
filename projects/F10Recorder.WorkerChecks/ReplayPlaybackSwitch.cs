@@ -21,8 +21,13 @@ internal static partial class ReplayCalibrationRun
             Console.WriteLine("--playback-switch-cover-warmup-check <fresh-folder>. Display only. Same focus prompt " +
                 "and four markers, with four dark setup frames before black. One second from the first setup submission " +
                 "to confirm black. Escape stops. No audio, recording or worker. Allow 12 seconds and 1 MB.");
+            Console.WriteLine("--playback-switch-cover-event-check <fresh-folder> <pinned-PresentMon> --observe-display-once. " +
+                "Separately authorized warm-up check with a 16 s graphics ETW session. Same focus and Escape controls. " +
+                "Allow 23 seconds total and 2 MB. No audio, worker, recording or automatic retry.");
             return 0;
         }
+        if (args is ["--playback-switch-cover-event-check", var eventRoot, var tool, "--observe-display-once"])
+            return ComparePlaybackEvents(Path.GetFullPath(eventRoot), Path.GetFullPath(tool));
         if (args is ["--playback-switch-cover-check", var coverRoot])
             return CheckPlaybackCover(Path.GetFullPath(coverRoot), includeGap: false);
         if (args is ["--playback-switch-cover-gap-check", var gapRoot])
