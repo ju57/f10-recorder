@@ -85,10 +85,15 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(result["recoveryVerified"])
         self.assertEqual(result["action"], "keep remaining evidence")
 
-    def test_rejects_directory_or_stream(self):
-        for path in (self.root, Path(str(self.source) + ":extra")):
-            self.journal((path, 0, b"0"))
-            self.review(2, path)
+    def test_rejects_directory(self):
+        self.journal((self.root, 0, b"0"))
+        self.review(2, self.root)
+
+    @unittest.skipUnless(os.name == "nt", "Windows alternate data stream syntax")
+    def test_rejects_source_stream(self):
+        stream = Path(str(self.source) + ":extra")
+        self.journal((stream, 0, b"0"))
+        self.review(2, stream)
 
     @unittest.skipIf(os.name == "nt", "Symlink creation requires optional Windows privileges")
     def test_parent_traversal_cannot_hide_a_redirected_source(self):
@@ -103,6 +108,16 @@ class RecoveryTests(unittest.TestCase):
         self.review(2, supplied)
         self.review(2, self.source, supplied)
         self.review(2, self.root.parent / "missing" / ".." / "fixture")
+
+    @unittest.skipIf(os.name == "nt", "A colon is not an ordinary Windows filename character")
+    def test_colon_in_posix_trial_root_remains_valid(self):
+        self.root = self.root.parent / "run:01"
+        self.root.mkdir()
+        source = self.root / "source:01"
+        source.write_bytes(b"01")
+        self.journal((source, 0, b"01"))
+        self.assertTrue(self.review(0)["reconciled"])
+        self.assertTrue(self.review(0, source)["recoveryVerified"])
 
     @unittest.skipIf(os.name == "nt", "Symlink creation requires optional Windows privileges")
     def test_linked_source_or_parent_is_rejected(self):

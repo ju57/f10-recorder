@@ -23,7 +23,7 @@ def plain(path):
 def checked_path(path):
     # Check the supplied components before abspath can erase a link followed by "..".
     supplied = Path(path).absolute()
-    if any(":" in part for part in supplied.parts[1:]):
+    if os.name == "nt" and any(":" in part for part in supplied.parts[1:]):
         raise ValueError("Unexpected stream")
     for entry in [*reversed(supplied.parents), supplied]:
         plain(entry)
