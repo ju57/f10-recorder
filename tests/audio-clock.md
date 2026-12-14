@@ -224,23 +224,27 @@ requires matching present counts and display and sampling refresh counts
 from [DXGI frame statistics](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics).
 On stale statistics, the fixture calls [DwmFlush](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getframestatistics)
 and checks the exact present again. Before the worker starts, the initial
-black frame must be acknowledged before one second elapses from submission.
+black frame must be acknowledged within one second. For the ordinary
+and long-gap display checks the window starts at the black frame submission.
 The first two stale samples can trigger immediate flushes. Further startup
 flushes are spaced by at least 1/60 second, up to 60 calls in total.
 After the last flush the fixture keeps polling until the same deadline.
 It checks focus and stop requests between samples and logs each sample.
 It never resubmits the frame or accepts a late observation.
 
-Only the [optional display warm-up check](test-effects.md) samples the fresh
-surface before submitting four unscored dark frames at sync interval 2.
-It samples after each submission and after waiting for the next slot.
+The single take and its [display-only warm-up check](test-effects.md) sample
+the fresh surface before submitting four unscored dark frames at sync
+interval 2. They sample after each submission and after waiting for the next slot.
 At least two distinct setup counts must have matching refresh pairs and
 timestamps within their own submission and observation bounds. Counts,
 refreshes and timestamps must advance together. Repeated identical
 readings add no evidence. The single black frame at interval 1 must then
 confirm count 5 with its own later refresh and timestamp. The one-second
 window starts at the **first setup submission** and includes the final
-focus and stop check. No take or ordinary cover check uses this sequence.
+focus and stop check. The worker starts only after this check succeeds.
+Inspect `startup.Warmup` in `worker-take.json` or `cover.json`. The setup
+frames precede capture. Timed marker IDs still start at 17. Preflight
+opens no display surface and cannot verify this sequence.
 
 Timed cues and returns to black retain the 100 ms observation deadline and
 two-flush limit. If statistics are still stale after both flushes, the take

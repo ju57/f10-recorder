@@ -3,7 +3,7 @@ using static F10Recorder.GpuPacingSource;
 
 namespace F10Recorder;
 
-// Only the opt-in display check uses this sequence on a fresh swap chain.
+// The isolation take and its display-only check start on a fresh swap chain.
 // The four setup frames are never scored as markers or as the black cover.
 internal sealed class PlaybackWarmup
 {

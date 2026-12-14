@@ -469,11 +469,15 @@ display and startup metadata and use a hidden isolated worker, temporary
 Ctrl+Alt+Shift+F4–F6 and a private pipe. Allow 600 MB for the closed Save,
 25 MB for preflight, 40 MB for Python analysis, 90 seconds per worker check
 plus 30 seconds for shutdown. Closed input may use the offline exporter
-and decoder. Preflight vetoes launch. No playback or capture in either.
+and decoder. Preflight vetoes launch. Neither mode opens the display
+cover, plays sound or captures media.
 
-The separately authorized single take captures the primary desktop and
-the chosen output, plays short codes on both named endpoints and checks
-both system-audio mixes in memory, including unrelated application sound.
+The separately authorized single take first runs the same four dark
+setup frames and black confirmation as the warm-up check above. Failure
+stops the take before worker launch and consumes the preflight. On
+success the worker captures the primary desktop and the chosen output.
+The controller plays short codes on both named endpoints and checks both
+system-audio mixes in memory, including unrelated application sound.
 No microphone, volume writes, default change or account installation.
 Use a private output and 8 GB on the measured volume above the 64.5 GB
 reserve, with 150 GB free on the system volume. Keep the worker log,

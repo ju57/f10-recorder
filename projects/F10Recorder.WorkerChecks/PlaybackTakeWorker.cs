@@ -70,7 +70,7 @@ internal static partial class ReplayCalibrationRun
         {
             // Validate display timing before launch and retain the cover across
             // both normal and exceptional worker shutdown, including Quit.
-            using var cover = live ? new PlaybackCover(root, trace, token) : null;
+            using var cover = live ? new PlaybackCover(root, trace, token, warmup: true) : null;
             void Pump() => cover?.Pump();
             ReplayCalibrationCatalog.CandidateForChecks = minutes =>
             {

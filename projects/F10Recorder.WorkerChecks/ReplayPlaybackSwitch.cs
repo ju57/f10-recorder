@@ -40,8 +40,10 @@ internal static partial class ReplayCalibrationRun
                 "window, current-user pipe, temporary Ctrl+Alt+Shift+F4-F6 and offline media processing. " +
                 "No capture, sound, presentation or account changes. Allow 600 MB and 90 s plus 30 s shutdown.");
             Console.WriteLine("--playback-switch-controller-preflight uses the same arguments without history or history digest. " +
-                "It verifies both named endpoints and stops at the launch veto. The separate single-take command requires " +
-                "explicit consent, one matching preflight, initial focus (click if prompted), primary desktop capture, playback and observation of both " +
+                "It verifies both named endpoints and stops at the launch veto without opening the display cover. " +
+                "The separate single-take command requires explicit consent and one matching preflight. " +
+                "After focus (click if prompted), four dark frames and black must pass the shared one-second startup check " +
+                "before the worker starts. The take includes primary desktop capture, playback and observation of both " +
                 "named mixes. One minute, one Save. Allow 8 GB, 90 s to request, 60 s to outcome, 30 s shutdown.");
             return 0;
         }

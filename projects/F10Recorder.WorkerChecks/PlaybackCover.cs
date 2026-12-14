@@ -98,7 +98,7 @@ internal static partial class ReplayCalibrationRun
         bool escape, close, clicked;
         internal GpuPacingSource Surface { get; private set; }
 
-        internal PlaybackCover(string root, List<object> trace, CancellationToken token, bool warmup = false)
+        internal PlaybackCover(string root, List<object> trace, CancellationToken token, bool warmup)
         {
             if (warmup) transition.Warmup = new();
             this.root = root;
