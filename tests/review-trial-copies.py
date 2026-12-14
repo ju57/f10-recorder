@@ -1,18 +1,33 @@
 """Read-only reconciliation of managed trial copies, including interrupted cleanup."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import stat
 
+from artifact_inventory import redirected, stable_hash
+
 
 def plain(path):
-    if path.is_symlink() or getattr(os.path, "isjunction", lambda _: False)(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        if path.name == "..":
+            raise ValueError(f"Unresolved parent: {path}")
+        return
+    if redirected(info):
         raise ValueError(f"Redirected path: {path}")
-    if path.exists() and getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise ValueError(f"Reparse point: {path}")
+
+
+def checked_path(path):
+    # Check the supplied components before abspath can erase a link followed by "..".
+    supplied = Path(path).absolute()
+    if os.name == "nt" and any(":" in part for part in supplied.parts[1:]):
+        raise ValueError("Unexpected stream")
+    for entry in [*reversed(supplied.parents), supplied]:
+        plain(entry)
+    return Path(os.path.abspath(supplied))
 
 
 def receipt(path):
@@ -22,10 +37,33 @@ def receipt(path):
     return json.loads(path.read_bytes())
 
 
-def review(root):
-    root = Path(os.path.abspath(root))
-    for entry in [*reversed(root.parents), root]:
-        plain(entry)
+def verify_ranges(rows, sources):
+    # Only open paths supplied by the operator. A receipt can name a file
+    # outside the trial (e.g. the shared engine) but cannot authorize a read.
+    approved = {checked_path(source) for source in sources}
+    if approved != {Path(row["recoverySource"]) for row in rows}:
+        raise ValueError("Supply --verify-source for exactly the distinct recorded sources")
+    for source in approved:
+        matches = [row for row in rows if Path(row["recoverySource"]) == source]
+        try:
+            info = source.lstat()
+        except FileNotFoundError:
+            for row in matches:
+                row["recovery"] = "missing"
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"Expected a regular source: {source}")
+        for row in matches:
+            if row["offset"] + row["bytes"] > info.st_size:
+                row["recovery"] = "truncated"
+                continue
+            digest = stable_hash(source, info, offset=row["offset"], length=row["bytes"])
+            row["recovery"] = "verified" if digest.upper() == row["sha256"] else "changed"
+    return all(row["recovery"] == "verified" for row in rows)
+
+
+def review(root, sources=()):
+    root = checked_path(root)
     manifest = receipt(root / "trial-copies.json")
     if not isinstance(manifest["copies"], list) or len(manifest["copies"]) > 14:
         raise ValueError("Invalid copy count")
@@ -62,19 +100,15 @@ def review(root):
             removed.append(str(path))
         observed = "absent"
         if path.exists():
-            info = path.stat()
-            if not path.is_file() or info.st_nlink != 1:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 observed = "shared or unexpected"
             elif info.st_size != item["Bytes"] or not 0 < info.st_size <= 1_000_000_000:
                 observed = "unexpected size"
             elif os.name == "nt" and info.st_ino != int(item["Identity"].split(":")[1], 16):
                 observed = "replaced"
             else:
-                h = hashlib.sha256()
-                with path.open("rb") as stream:
-                    for block in iter(lambda: stream.read(131072), b""):
-                        h.update(block)
-                observed = "present" if h.hexdigest().upper() == item["Sha256"] else "changed"
+                observed = "present" if stable_hash(path, info).upper() == item["Sha256"] else "changed"
         rows.append(dict(path=str(path), observed=observed, recorded=recorded,
                          recoverySource=item["Source"], offset=item["Offset"],
                          bytes=item["Bytes"], sha256=item["Sha256"]))
@@ -84,16 +118,22 @@ def review(root):
                       and all((row["recorded"] == "removed" or row["recorded"].startswith("protected: ")) and
                               (row["observed"] == "absent" if row["recorded"] == "removed"
                                else row["observed"] == "present") for row in rows))
+    verified = verify_ranges(rows, sources) if sources else None
     return dict(build=manifest["build"], reason=manifest["reason"], reconciled=consistent,
-                action="keep remaining evidence" if consistent else "preserve entire run for review", files=rows)
+                recoveryVerified=verified, files=rows)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--verify-source", action="append", type=Path,
+                        help="Check retained byte ranges. Repeat for each distinct source file.")
     try:
-        result = review(parser.parse_args().root)
+        args = parser.parse_args()
+        result = review(args.root, args.verify_source)
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
         parser.exit(2, f"Preserve run. Cannot reconcile: {error}\n")
+    ok = result["reconciled"] and result["recoveryVerified"] is not False
+    result["action"] = "keep remaining evidence" if ok else "preserve entire run for review"
     print(json.dumps(result, indent=2))
-    raise SystemExit(0 if result["reconciled"] else 1)
+    raise SystemExit(0 if ok else 1)

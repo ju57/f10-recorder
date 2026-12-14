@@ -16,16 +16,24 @@ def fingerprint(info):
     return (info.st_dev, info.st_ino, info.st_nlink, info.st_size, info.st_mtime_ns)
 
 
-def stable_hash(path, info):
-    """Hash only a quiescent regular file. Reject an observed rename, link or write."""
+def stable_hash(path, info, *, offset=0, length=None):
+    """Hash a whole, quiescent file or an exact byte range within it."""
+    remaining = info.st_size - offset if length is None else length
+    if offset < 0 or remaining < 0 or offset + remaining > info.st_size:
+        raise ValueError(f"Invalid byte range: {path}")
     digest = hashlib.sha256()
     expected = fingerprint(info)
     with path.open("rb") as stream:
         opened = os.fstat(stream.fileno())
         if fingerprint(opened) != expected:
             raise ValueError(f"Changed before hashing: {path}")
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
+        stream.seek(offset)
+        while remaining:
+            block = stream.read(min(remaining, 1024 * 1024))
+            if not block:
+                raise ValueError(f"Truncated while hashing: {path}")
             digest.update(block)
+            remaining -= len(block)
         # Windows path and handle APIs can expose different ctime semantics.
         end, latest = os.fstat(stream.fileno()), path.lstat()
         if (fingerprint(end) != expected or fingerprint(latest) != expected
