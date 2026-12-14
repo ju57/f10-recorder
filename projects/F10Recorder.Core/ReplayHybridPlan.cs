@@ -107,6 +107,20 @@ internal sealed record ReplayHybridPlan(long FirstFrame, long EndFrame, long Clo
         return (first, checked(first + source.Index.Pictures.Count));
     }
 
+    // A new request after window loss may use only pictures fully covered
+    // by the terminal AAC packet. Existing requests keep their original cuts.
+    internal static double WindowAudioEnd(ReplayTransportInput tail, int fps)
+    {
+        var range = PhysicalRange(tail, fps);
+        if (tail.Index.Audio.Count == 0) throw new IOException("Window tail has no AAC packets.");
+        var last = tail.Index.Audio[^1];
+        long step = 90000 / fps, videoEnd = checked(range.End * step);
+        long audioEnd = checked(Unwrap(last.Pts, videoEnd) + last.Samples * 90000L / 48000);
+        if (last.Samples <= 0 || audioEnd < range.First * step || audioEnd > videoEnd + 90000)
+            throw new IOException("Window tail audio lies outside its source clock.");
+        return audioEnd >= videoEnd ? tail.End : (audioEnd / step) / (double)fps;
+    }
+
     internal static long FrameAtOrAfter(double cutoff, int fps)
     {
         // A rounded multiplication can put an exact boundary just above its

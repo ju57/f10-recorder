@@ -51,7 +51,13 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         this.catalog = catalog;
         this.applicable = applicable ?? ((model, path) => ReplayCalibrationCatalog.IsApplicableToDestination(model, path));
     }
-    ReplayCalibrationAvailability Qualification(int replayMinutes) => catalog?.Invoke() ?? ReplayCalibrationCatalog.Load(replayMinutes);
+    ReplayCalibrationAvailability Qualification(int replayMinutes, bool window)
+    {
+        var result = catalog?.Invoke() ?? ReplayCalibrationCatalog.LoadForSource(replayMinutes, window);
+        if (result.Model != null && (result.Model.WindowProfile != null) != window)
+            return new(null, "Capture evidence belongs to a different source.");
+        return result;
+    }
     ReplayCaptureHeadroom Headroom(ReplayReferenceModel model, string actualScope, string cache, string output)
     {
         if (model?.CaptureHeadroom == null || actualScope != model.Scope
@@ -68,18 +74,19 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     internal void RequireAdmission(string cache, string output, Settings settings = null)
     {
         int minutes = settings?.ReplayMinutes ?? 5;
-        var model = Qualification(minutes).Model;
+        bool window = settings?.CaptureMode == "window";
+        var model = Qualification(minutes, window).Model;
         if (model?.CaptureHeadroom == null || model.ReplayMinutes != minutes
-            || settings != null && !ReplayReferenceModel.ReferenceSettings(settings))
+            || settings != null && !(window ? WindowReplayProfile.Matches(settings) : ReplayReferenceModel.ReferenceSettings(settings)))
             throw new IOException("Capture requires qualified capture headroom; this recording profile is unmeasured.");
         if (!applicable(model, cache) || !applicable(model, output))
             throw new IOException("Capture requires a qualified model matching the current cache and output volumes.");
         var result = Observe(cache, model.CaptureHeadroom);
         if (!result.SafeToResume) throw new IOException(result.Reason);
     }
-    internal void RequireResume(string cache, string output, int replayMinutes = 5)
+    internal void RequireResume(string cache, string output, int replayMinutes = 5, bool window = false)
     {
-        var model = Qualification(replayMinutes).Model;
+        var model = Qualification(replayMinutes, window).Model;
         if (model?.CaptureHeadroom == null || model.ReplayMinutes != replayMinutes)
             throw new IOException("Resume requires qualified capture headroom; this recording profile is unmeasured.");
         if (!producerAbsenceConfirmed && !CapturePending && latch.ProducerAbsenceConfirmed())
@@ -99,16 +106,22 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         if (!result.SafeToResume) throw new IOException(result.Reason);
     }
     internal void BeginCapture(string actualScope, string cache, string output, Action stop, bool explicitResume = false, ReplayProducerProof producerProof = null,
-        int replayMinutes = 5)
+        int replayMinutes = 5, bool window = false)
     {
         lock (gate)
         {
             if (guard != null || completing || observation != null) throw new IOException("Wait for the previous capture, capacity observer and accepted replay save to stop.");
             scope = actualScope; directory = cache; destination = output; requestStop = stop;
-            var qualification = Qualification(replayMinutes);
+            var qualification = Qualification(replayMinutes, window);
             if (qualification.Model != null && qualification.Model.ReplayMinutes != replayMinutes)
                 throw new IOException("Capture calibration belongs to another replay duration.");
             var headroom = Headroom(qualification.Model, scope, directory, destination);
+            if (window && headroom == null)
+            {
+                const string reason = "Selected-window capture does not match qualified storage evidence.";
+                Stop(reason);
+                throw new IOException(reason);
+            }
             var held = latch.Read();
             ReplayStorageCaptureGuardResult armed;
             if (held.Held)
@@ -148,7 +161,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 string excluded = claimHeld ? holdId : null;
                 observation = new(() =>
                 {
-                    var current = Qualification(replayMinutes);
+                    var current = Qualification(replayMinutes, window);
                     if (captureModel != null && (current.Model?.Revision != captureModel.Revision
                         || Headroom(current.Model, captureScope, cachePath, outputPath) != captureModel.CaptureHeadroom))
                         throw new IOException("Qualified capture headroom changed or was withdrawn during capture.");

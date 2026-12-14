@@ -32,6 +32,16 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--window-retained-plan"])
+        {
+            Console.WriteLine(WindowRetainedChecks.Plan);
+            return 0;
+        }
+        if (args is ["--window-retained-checks" or "--window-retained-av-checks", var retainedRoot, var retainedWindow, var windowHashes])
+            return WindowRetainedChecks.Run(Path.GetFullPath(retainedRoot), Path.GetFullPath(retainedWindow), windowHashes,
+                args[0] == "--window-retained-av-checks");
+        if (args is ["--window-av-checks", var avRoot])
+            return WindowPrivacyChecks.Run(Path.GetFullPath(avRoot), live: true, screenshots: false, systemAudio: true);
         if (args is ["--window-privacy-plan"])
         {
             Console.WriteLine(WindowPrivacyChecks.Plan);
@@ -468,7 +478,7 @@ internal static class WorkerChecks
         if (args[0] == "--security-account-server") return CrossAccountChecks.Server(Path.GetFullPath(args[1]));
         if (args[0] == "--security-account-client") return CrossAccountChecks.Client(Path.GetFullPath(args[1]));
         if (args[0] == "--security-child") return SecurityChecks.Child(args);
-        if (args[0] == "--window-fixture") { WindowCaptureChecks.Fixture(args[1]); return 0; }
+        if (args[0] == "--window-fixture") { WindowCaptureChecks.Fixture(args[1], args.Contains("--borderless")); return 0; }
         if (args[0] == "--window-checks") return WindowCaptureChecks.Run(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
         if (args[0] == "--headless-status") return HeadlessStatusChecks.Run(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
         if (args[0] == "--analyze-saved")

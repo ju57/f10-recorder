@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace F10Recorder;
 
-// Exercise the real control channel while paused. The separate video-only
+// Exercise the real control channel while paused. The separate video
 // observation uses CaptureSession, never a fabricated worker storage catalog.
 internal static class WindowPrivacyChecks
 {
@@ -16,10 +16,14 @@ internal static class WindowPrivacyChecks
         --window-identity-checks: owned visible moving window and same-title duplicate,
         focus, minimize, restore, close, temporary private window properties, paused
         worker with isolated profile, temporary shortcuts and startup writer stub.
+        Identity-only mode checks a borderless 1920x1080 client and unsupported resize.
         --window-screenshot-checks adds owned-window PNGs to the identity checks.
         --window-privacy-checks includes those PNGs and additionally takes two bounded
-        video-only NVENC samples (up to 8 s each). No desktop capture, system audio,
-        startup writes, install, game, settings or vendor changes. Visible windows
+        video-only NVENC samples (up to 8 s each). These modes have no audio.
+        --window-av-checks alone uses default system audio and a borderless 1920x1080
+        fixture at 60 FPS and 20 Mbps, two NVENC samples with up to 8 s per segment
+        wait plus initialization, loss observation and shutdown. No screenshots.
+        No desktop capture, startup writes, install, game or vendor changes. Visible windows
         may affect other capture software. 90 s controller deadline plus shutdown.
         Output 512 MiB, stop by 384 MiB. Sibling scratch 64 MiB with 32 MiB for
         shutdown. Keep 100 GiB free. Retain all results including failed trials.
@@ -30,7 +34,7 @@ internal static class WindowPrivacyChecks
         if (!ok) throw new IOException(error);
     }
 
-    internal static int Run(string root, bool live, bool screenshots)
+    internal static int Run(string root, bool live, bool screenshots, bool systemAudio = false)
     {
         string host = Environment.ProcessPath;
         Check(Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase),
@@ -110,7 +114,8 @@ internal static class WindowPrivacyChecks
                 input.CopyTo(copy);
             MediaDependency.ResolveExecutable();
             Guard();
-            fixture = Start(fixtureExe, "--window-fixture", root);
+            fixture = !screenshots ? Start(fixtureExe, "--window-fixture", root, "--borderless")
+                : Start(fixtureExe, "--window-fixture", root);
             WindowCaptureChoice first = null;
             Until(() =>
             {
@@ -154,6 +159,24 @@ internal static class WindowPrivacyChecks
             var initial = target.Read();
             Check(initial.Available && initial.ProcessId == fixture.Id, "Initial window lost on picker disposal.");
             Note("Picker detached. Stale Apply rejected.");
+            if (!screenshots && !live)
+            {
+                Send("reference");
+                Until(() => WindowReplayProfile.ReferenceSize(target.Read()), "Reference client size was not observed.");
+                WindowReplayProfile.RequireSize(target.Read());
+                Send("resize");
+                Until(() => !WindowReplayProfile.ReferenceSize(target.Read()), "Unsupported resize was not observed.");
+                bool rejected = false;
+                try { WindowReplayProfile.RequireSize(target.Read()); }
+                catch (IOException error) { rejected = error.Message == WindowReplayProfile.SizeMessage; }
+                Check(rejected && target.Read().Generation == initial.Generation, "Unsupported client size changed the selection or was admitted.");
+                var resized = target.Read();
+                Check(WindowReplayProfile.ForSession(resized, initial.Generation).Available
+                    && WindowReplayProfile.ForSession(resized, null).Phase == CapturePhase.WaitingForTarget
+                    && WindowReplayProfile.ForSession(resized, initial.Generation - 1).Phase == CapturePhase.WaitingForTarget,
+                    "Resize must preserve a running session and keep a fresh or restored one waiting.");
+                Note("The same selected window passed at 1920x1080 and failed launch geometry after resize.");
+            }
             // Exercise the private startup writer after commit. A failed
             // adoption must dispose only the proposed tracker.
             Send("duplicate");
@@ -182,26 +205,49 @@ internal static class WindowPrivacyChecks
             config.FramesPerSecond = 30; // Keep standalone video at its declared rate.
             Note("Rejected a different window after commit and applied an unrelated setting.");
             Shot(true);
+            string firstScope = null;
+            if (systemAudio)
+            {
+                Send("reference");
+                Until(() => WindowReplayProfile.ReferenceSize(target.Read()), "No reference-sized client.");
+                config.SystemAudio = true;
+                config.FramesPerSecond = 60;
+                config.BitrateMbps = 20;
+            }
+            void VerifyBeforeLaunch(CaptureSession source)
+            {
+                Guard();
+                if (!systemAudio) return;
+                Check(source.WindowProfile != null && source.ReferenceScope == source.WindowProfile.Scope(1),
+                    "Prepared window or system mix is outside the reference recipe.");
+                firstScope ??= source.ReferenceScope;
+                Check(firstScope == source.ReferenceScope, "Window recipe changed after restore.");
+                Note("Prepared selected-window and stereo 48 kHz reference arguments verified.");
+            }
             void Observe(string transition, CapturePhase expected)
             {
                 var current = target.Read();
                 Check(current.Available && current.ProcessId == fixture.Id, "Not the owned window.");
-                using var session = live ? new CaptureSession(config, root, false, null, current,
-                    () => ScreenshotCapture.SameTarget(current, target.Read())) : null;
+                using var session = live ? new CaptureSession(config, root, false, () => { Guard(); return false; }, current,
+                    () => ScreenshotCapture.SameTarget(current, target.Read()), beforeLaunch: VerifyBeforeLaunch) : null;
                 if (live)
                 {
                     Until(() =>
                     {
-                        Check(!session.HasExited, "Window encoder stopped. " + session.ErrorTail);
+                        Check(session.Healthy, "Window encoder or audio stopped. " + session.ErrorTail);
                         Check(ScreenshotCapture.SameTarget(current, target.Read()), "Window changed during observation.");
-                        return ((IReplaySessionSource)session).ReadSegments().Count >= 2;
+                        var segments = ((IReplaySessionSource)session).ReadSegments();
+                        session.CheckCaptureHealth(segments.Count == 0 ? 0 : segments[^1].End);
+                        return segments.Count >= 2;
                     }, "No completed window segments.", 8);
                 }
                 var at = clock.Elapsed;
                 Send(transition);
                 Until(() => target.Read().Phase == expected, "No loss on " + transition, 2);
                 session?.StopCapture();
-                if (live) Check(session.HasExited && ((IReplaySessionSource)session).ReadSegments().Count >= 2, "Lost completed footage.");
+                if (live) Note($"Closed {Path.GetFileName(session.DirectoryPath)} after {transition}, encoder exit {session.CaptureExitCode}.");
+                if (live) Check(session.HasExited && session.CaptureProducerAbsent && ((IReplaySessionSource)session).ReadSegments().Count >= 2,
+                    "Capture closure or completed footage missing.");
                 Note(transition + (live ? " observed, test stopped standalone capture in " : " observed without capture in ") +
                     (clock.Elapsed - at).TotalMilliseconds.ToString("F1") + " ms.");
             }
@@ -252,7 +298,7 @@ internal static class WindowPrivacyChecks
                 if (!process.WaitForExit(5000)) { process.Kill(true); process.WaitForExit(5000); }
                 process.Dispose();
             }
-            File.WriteAllText(Path.Combine(root, "verification.json"), JsonSerializer.Serialize(new { live, screenshots, report, disk.Completed }));
+            File.WriteAllText(Path.Combine(root, "verification.json"), JsonSerializer.Serialize(new { live, screenshots, systemAudio, report, disk.Completed }));
         }
     }
 }

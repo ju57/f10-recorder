@@ -18,7 +18,7 @@ LAUNCHERS = {
     "game-benchmark.ps1": "experiment contract and bounded guarded operator commands",
 }
 CAPTURE = {
-    "WindowPrivacyChecks.cs": "guarded owned-window video only, no desktop or audio",
+    "WindowPrivacyChecks.cs": "guarded owned-window video, system audio only in explicit --window-av-checks, no desktop",
     "ReplayCalibrationRun.cs": "guarded calibration",
     "ReplayCalibrationStartup.cs": "managed startup capture",
     "FramePacingChecks.cs": "managed frame pacing",
