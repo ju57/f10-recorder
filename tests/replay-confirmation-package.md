@@ -151,3 +151,11 @@ deferred. No runtime fallback or product-policy change supplies them.
 
 Generated results establish no capture, source lineage, A/V timing, Saved latency
 or hardware acceptance.
+
+## Recording storage checks
+
+The v10 generator seals one storage profile per operation alongside its template. The shared owner validates the paths, output and scratch budgets, free-space floor, shutdown reserves and retention classes. Its supervisor checks before launch, during capture and save waits and again on helper exit. The terminal inventory protects every file, including private temporary data and CLI state. Review the [hashed evidence and retention rules](artifact-lifecycle.md) after shutdown. The confirmation controller never deletes files.
+
+Managed ordinary, acceptance-pair and calibration preparation also emit a recording footprint. Set `F10_TEST_LAUNCHER_DISK_SCRATCH` at preparation to select a fresh scratch directory on another volume; by default the helper creates a sibling of the output. The matched helper applies its own guard inside calibration, startup, ordinary save waits, frame-pacing and the explicit live-audio worker check. Read-only plan and synthetic parser operations do not start a recorder. A prebuilt historical helper cannot acquire these managed changes retroactively.
+
+The CI registration check covers direct WorkerChecks capture constructors and the maintained PowerShell launch signatures for the ordinary, calibration, frame-pacing and game routes. It cannot certify an arbitrary external script invoking FFmpeg, or private staging scripts in ignored evidence directories. No maintained generator for the archived `Stage.py` / `Endpoint.ps1` ordinary-30 package was found. Its next staged artifact still requires prospective verification of its actual owner, helper, paths and hashes. The native API decoder and Media Foundation capability pilots do not record. They retain their separate resource controls.

@@ -84,11 +84,15 @@ internal sealed class TrialCopies(string root)
     {
         var path = Path.GetFullPath(destination);
         if (sealedRun || offset < 0 || bytes <= 0 || copies.Count >= 14 ||
+            path.AsSpan(Path.GetPathRoot(path).Length).Contains(':') ||
             !path.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new IOException("Invalid trial copy.");
         CheckParents(path);
         CheckParents(source);
+        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Linked trial source.");
         using var input = File.OpenRead(source);
+        if (input.Length - offset < bytes) throw new IOException("Truncated trial source.");
         input.Position = offset;
         using var output = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         string digest = Transfer(input, output, bytes, poll);
@@ -167,6 +171,9 @@ internal sealed class TrialCopies(string root)
             return "protected: additional or unknown streams";
         if (Identity(file) != item.Identity || file.Length != item.Bytes ||
             Transfer(file, null, item.Bytes, poll) != item.Sha256) return "protected: identity or content changed";
+        // A new hard link can appear while a long comparison is in progress.
+        if (!GetFileInformationByHandle(handle, out info) || info.Links != 1)
+            return "protected: shared during verification";
         byte delete = 1;
         if (!SetFileInformationByHandle(handle, 4, ref delete, 1)) return "protected: removal refused";
         return "removed";

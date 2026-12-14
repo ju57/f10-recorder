@@ -340,6 +340,7 @@ internal static partial class ReplayCalibrationRun
         { bool failed = false; try { _ = ContinuationTiming14(bad.Phase, bad.Now, reserve, freshSeconds); } catch (IOException) { failed = true; } Require(failed, "Changed resumed timing boundary passed."); timeRejected++; }
         Write(Path.Combine(numeric, "timing.json"), new { result = "passed", priorSeconds = ContinuationPriorSeconds14, freshSeconds, timeRejected });
         files[Path.Combine(numeric, "timing.json")] = HashFile(Path.Combine(numeric, "timing.json"));
+        p = p with { RecordingFootprint = RecordingFootprint.Declare(p.Root, p.BudgetBytes, p.StopBytes, p.FloorBytes) };
         Write(path, new { plan = p, environment, nativePhase = new { resumeStartedUtc = timing.Resume, absoluteDeadlineUtc = timing.Deadline,
                 priorElapsedSeconds = ContinuationPriorSeconds14, conservativeRemainingSeconds = reserve, receipt = Path.GetFullPath(phaseFile) },
             effects = Effects(p), recipe = Recipe(p), baseline, forward, projected = baseline + forward, projectedWithClosure = baseline + forward + 1_256_000_000,

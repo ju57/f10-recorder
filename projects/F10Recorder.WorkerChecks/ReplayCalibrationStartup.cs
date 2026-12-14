@@ -63,6 +63,9 @@ internal static class ReplayCalibrationStartup
         MediaDependency.RootDirectory = plan.EngineRoot;
         string engine = MediaDependency.ResolveExecutable();
         Require(plan.Files.GetValueOrDefault(Path.GetFullPath(engine)) == Hash(engine), "Unbound startup engine.");
+        var footprint=plan.RecordingFootprint ?? throw new IOException("Startup requires a reviewed recording footprint");
+        using var disk=footprint.Begin(plan.Root, plan.BudgetBytes,plan.StopBytes,plan.FloorBytes,
+            checked(134_217_728 + footprint.OutputShutdown));
         using (var endpoint = new LoopbackAudio())
         {
             var expected = admission.GetProperty("environment");
@@ -85,6 +88,7 @@ internal static class ReplayCalibrationStartup
         Log.DirectoryPath = plan.Root;
         Write(plan.Root, "admitted-plan", new { hash, plan, newChildrenCeiling = 2, noAutomaticRetry = true, modelActivated = false });
         using var sampler = new ReplayCalibrationRun.Sampler(plan, active: false, currentBudgetBytes: 125_829_120);
+        sampler.RecordingDisk=disk;
         string cell = Path.Combine(plan.Root, "T02"); Directory.CreateDirectory(cell);
         Process fixture = null; CaptureSession capture = null; Task<CaptureSession> creating = null;
         using var fixtureJob = new Native.ProcessJob();
@@ -208,6 +212,7 @@ internal static class ReplayCalibrationStartup
             error = failure?.ToString(), elapsedSeconds = total.Elapsed.TotalSeconds, closedSegments = segments, sampler.MaximumActiveGap,
             sampler.PeakUsed, sampler.CurrentAllocatedBytes, conservativeNewChildren = 2, cumulativeChildren = plan.RetainedChildren + 2, modelActivated = false });
         Console.WriteLine(success ? "Startup acquisition passed; no calibration model qualified." : failure?.Message);
+        disk.Completed=success;
         return success ? 0 : 1;
     }
 }

@@ -690,6 +690,10 @@ startup/NVIDIA or installation action occurs. Source PCM preparation is not
 claimed as a production optimization; final MP4 timing equivalence remains open.
 See [latency checks](replay-latency.md).
 
+The v2 audio plan declares the [lane copy lifecycle](artifact-lifecycle.md).
+Only verified PCM input ranges can be retired after a successful trial and
+confirmed producer exit. Preserve older plans with their original helpers.
+
 ### tests/replay-hybrid-product.ps1 -PlanFile
 
 `tests/replay-hybrid-product.ps1 -PlanFile <fresh-plan> -Plan` previews the

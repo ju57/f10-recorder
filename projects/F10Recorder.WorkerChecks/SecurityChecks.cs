@@ -87,6 +87,11 @@ internal static class SecurityChecks
         // Explicit opt-in only: real default-output WASAPI, generated video.
         // No desktop pixels, UI, input injection, startup or device changes.
         TrustedStorage.CreatePrivateDirectory(data); RecorderHost.Initialize(data); MediaDependency.RootDirectory = engineRoot;
+        const long budget=256_000_000, reserve=32_000_000, floor=60_000_000_000;
+        var footprint=RecordingFootprint.Declare(data,budget,budget-reserve,floor);
+        using var disk=footprint.Begin(data,budget,budget-reserve,floor,budget);
+        using (var declaration=new FileStream(Path.Combine(data,"recording-footprint.json"),FileMode.CreateNew))
+            JsonSerializer.Serialize(declaration,footprint);
         var report = new Dictionary<string, object>();
         bool replaced = false;
         RecorderRuntime.CaptureArgumentProbe = arguments => arguments.Select(argument =>
@@ -104,22 +109,37 @@ internal static class SecurityChecks
             var sessionId = replays.RegisterSession(capture);
             Require(replaced, "The video source was not replaced with generated imagery.");
             var clock = Stopwatch.StartNew();
-            while (clock.Elapsed < TimeSpan.FromSeconds(8)) { replays.Maintain(sessionId); Require(capture.Healthy, "Live audio pipeline stopped."); Thread.Sleep(100); }
+            while (clock.Elapsed < TimeSpan.FromSeconds(8)) { disk.PollOutput(); replays.Maintain(sessionId); Require(capture.Healthy, "Live audio pipeline stopped."); Thread.Sleep(100); }
             Require(capture.Metrics.CaptureProgressSeconds > 3 && replays.GetStatus(sessionId).BufferedSeconds > 2, "Live audio did not advance.");
             var save = replays.TrySave(sessionId, Stopwatch.GetTimestamp(), Path.Combine(data, "clips"));
-            Require(save.Accepted, save.Rejection); var result = save.Completion.GetAwaiter().GetResult();
+            Require(save.Accepted, save.Rejection);
+            while (!save.Completion.IsCompleted) { disk.PollOutput(); Thread.Sleep(100); }
+            var result = save.Completion.GetAwaiter().GetResult();
             Require(result.Succeeded, result.Error); string clip = result.File;
             using var decode = CaptureSession.StartProcess(MediaDependency.ResolveExecutable(), new[] { "-hide_banner", "-v", "error", "-i", clip, "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-" }, data);
             var error = decode.StandardError.ReadToEndAsync(); var output = decode.StandardOutput.ReadToEndAsync();
-            if (!decode.WaitForExit(15000)) { decode.Kill(); decode.WaitForExit(); throw new TimeoutException("Live audio fixture decode timed out."); }
+            var decoding = Stopwatch.StartNew();
+            try
+            {
+                while (!decode.WaitForExit(200))
+                {
+                    disk.PollOutput();
+                    if (decoding.ElapsedMilliseconds >= 15000) throw new TimeoutException("Live audio fixture decode timed out.");
+                }
+            }
+            finally
+            {
+                if (!decode.HasExited) { decode.Kill(); Require(decode.WaitForExit(5000), "Decoder shutdown unconfirmed."); }
+            }
             Require(decode.ExitCode == 0 && error.Result.Length == 0, "Live audio/video decode failed: " + error.Result); output.Wait();
             var metrics = capture.Metrics; var buffer = replays.GetStatus(sessionId);
             metrics.BufferedSeconds = buffer.BufferedSeconds; metrics.CacheBytes = buffer.CacheBytes;
             report["result"] = "passed"; report["clip"] = clip; report["metrics"] = metrics;
             report["scope"] = "Eight seconds of real default-output system audio with generated video; both tracks decoded. No desktop capture or perceptual audio-quality/sync claim.";
+            disk.Completed = true;
             return 0;
         }
-        catch (Exception ex) { report["result"] = "failed"; report["error"] = ex.ToString(); return 1; }
+        catch (Exception ex) { disk.Completed = false; report["result"] = "failed"; report["error"] = ex.ToString(); return 1; }
         finally { RecorderRuntime.CaptureArgumentProbe = null; File.WriteAllText(Path.Combine(data, "verification.json"), JsonSerializer.Serialize(report, WorkerProtocol.Json)); }
     }
     static void CheckPipes(string data, Dictionary<string, object> report)

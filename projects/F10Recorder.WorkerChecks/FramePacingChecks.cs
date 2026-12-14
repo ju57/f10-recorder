@@ -29,7 +29,11 @@ internal static class FramePacingChecks
     }
     internal static int Run(string data, int seconds, int fps, string mode, bool audio, string variant, int ceiling, int sourceFps, string codec)
     {
-        data = Path.GetFullPath(data); Directory.CreateDirectory(data); RecorderHost.Initialize(data);
+        data = Path.GetFullPath(data);
+        var footprint=JsonSerializer.Deserialize<RecordingFootprint>(File.ReadAllText(Path.Combine(data,"recording-footprint.json")))
+            ?? throw new IOException("Reviewed frame-pacing recording profile required");
+        using var disk=footprint.Begin(data,footprint.OutputBudget,checked(footprint.OutputBudget-footprint.OutputShutdown),footprint.MinimumFree,footprint.OutputBudget);
+        RecorderHost.Initialize(data);
         var report = new Dictionary<string, object> { ["sourceMode"] = mode, ["configuredFps"] = fps, ["configuredSourceFps"] = sourceFps, ["videoCodec"] = codec, ["systemAudio"] = audio, ["variant"] = variant };
         RecorderRuntime.CaptureArgumentProbe = args =>
         {
@@ -143,11 +147,14 @@ internal static class FramePacingChecks
             wait.Restart(); var samples = new List<RecorderMetrics>();
             while (wait.Elapsed.TotalSeconds < seconds)
             {
+                disk.PollOutput();
                 Require(!fixture.HasExited, "Controlled source closed during capture.");
                 replays.Maintain(sessionId); Require(capture.Healthy, capture.ErrorTail); samples.Add(CaptureMetrics()); Thread.Sleep(200);
             }
             var save = replays.TrySave(sessionId, Stopwatch.GetTimestamp(), settings.OutputDirectory);
-            Require(save.Accepted, save.Rejection); var result = save.Completion.GetAwaiter().GetResult();
+            Require(save.Accepted, save.Rejection);
+            while (!save.Completion.IsCompleted) { disk.PollOutput(); Thread.Sleep(100); }
+            var result = save.Completion.GetAwaiter().GetResult();
             Require(result.Succeeded, result.Error); string clip = result.File;
             report["clip"] = clip; report["samples"] = samples; report["finalMetrics"] = CaptureMetrics();
             report["encoderErrorTail"] = capture.ErrorTail;
@@ -156,11 +163,11 @@ internal static class FramePacingChecks
             fixture.CloseMainWindow(); Require(fixture.WaitForExit(5000), "Source did not close cleanly.");
             if (mode == "dxgi-static")
             {
-                var media = InspectMedia(data, clip, (string)report["mediaEngine"], audio, fps);
+                var media = InspectMedia(data, clip, (string)report["mediaEngine"], audio, fps, disk.PollOutput);
                 Require(media.Duration >= seconds - 3, "Static desktop video failed to advance for the capture duration.");
                 report["analysis"] = new { acceptance = "passed-static-health", fullDecode = "passed", videoDurationSeconds = media.Duration, startBoundarySkewSeconds = media.Start, endBoundarySkewSeconds = media.End, meaning = "GPU fixture stopped presenting after one second. Capture health and completed segments must continue with unchanged imagery." };
             }
-            else report["analysis"] = Analyze(data, clip, (string)report["mediaEngine"], fps, audio);
+            else report["analysis"] = Analyze(data, clip, (string)report["mediaEngine"], fps, audio, disk.PollOutput);
             report["result"] = "measured";
         }
         catch (Exception ex) { report["result"] = "failed"; report["error"] = ex.ToString(); }
@@ -172,14 +179,32 @@ internal static class FramePacingChecks
             if (fixture != null) { if (!fixture.HasExited) fixture.Kill(); fixture.Dispose(); }
             File.WriteAllText(Path.Combine(data, "pacing.json"), JsonSerializer.Serialize(report, WorkerProtocol.Json));
         }
-        return (string)report["result"] == "measured" ? 0 : 1;
+        disk.Completed=(string)report["result"]=="measured";
+        return disk.Completed ? 0 : 1;
     }
     static void Require(bool value, string message) { if (!value) throw new IOException(message); }
-    static string RunTool(string executable, string directory, params string[] args)
+    static string RunTool(Action poll, string executable, string directory, params string[] args)
     {
+        poll?.Invoke();
         using var process = CaptureSession.StartProcess(executable, args, directory);
         var output = process.StandardOutput.ReadToEndAsync(); var errors = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(120000)) { process.Kill(entireProcessTree: true); process.WaitForExit(); throw new IOException("Media inspection timed out."); }
+        var timer = Stopwatch.StartNew();
+        try
+        {
+            while (!process.WaitForExit(250))
+            {
+                poll?.Invoke();
+                Require(timer.ElapsedMilliseconds < 120000, "Media inspection timed out.");
+            }
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                Require(process.WaitForExit(5000), "Media inspection shutdown unconfirmed.");
+            }
+        }
         string error = errors.GetAwaiter().GetResult();
         Require(process.ExitCode == 0 && string.IsNullOrWhiteSpace(error), "Media inspection failed: " + error); return output.GetAwaiter().GetResult();
     }
@@ -187,11 +212,11 @@ internal static class FramePacingChecks
     {
         var sorted = values.Order().ToArray(); return sorted.Length == 0 ? 0 : sorted[(int)Math.Ceiling((sorted.Length - 1) * fraction)];
     }
-    static (double? Start, double? End, double Duration) InspectMedia(string data, string clip, string engine, bool audio, int fps)
+    static (double? Start, double? End, double Duration) InspectMedia(string data, string clip, string engine, bool audio, int fps, Action poll)
     {
         string probe = Path.Combine(Path.GetDirectoryName(engine), "ffprobe.exe");
-        RunTool(engine, data, "-hide_banner", "-v", "error", "-xerror", "-i", clip, "-map", "0", "-fps_mode", "passthrough", "-f", "null", "-");
-        string streamJson = RunTool(probe, data, "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,start_time,duration,r_frame_rate", "-of", "json", clip);
+        RunTool(poll, engine, data, "-hide_banner", "-v", "error", "-xerror", "-i", clip, "-map", "0", "-fps_mode", "passthrough", "-f", "null", "-");
+        string streamJson = RunTool(poll, probe, data, "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,start_time,duration,r_frame_rate", "-of", "json", clip);
         File.WriteAllText(Path.Combine(data, "output-streams.json"), streamJson);
         using var streams = JsonDocument.Parse(streamJson);
         var videoStreams = streams.RootElement.GetProperty("streams").EnumerateArray().Where(s => s.GetProperty("codec_type").GetString() == "video").ToArray();
@@ -209,13 +234,13 @@ internal static class FramePacingChecks
         }
         return (audio ? startSkew : null, audio ? endSkew : null, Number(videoStreams[0], "duration"));
     }
-    internal static object Analyze(string data, string clip, string engine, int fps, bool audio)
+    internal static object Analyze(string data, string clip, string engine, int fps, bool audio, Action poll = null)
     {
         // Preserve the decoded evidence for every saved window in a long soak.
         string evidence = Path.Combine(data, "pacing-analysis", Path.GetFileNameWithoutExtension(clip));
         Directory.CreateDirectory(evidence);
         string raw = Path.Combine(evidence, "barcode.gray");
-        RunTool(engine, evidence, "-hide_banner", "-v", "error", "-y", "-i", clip, "-vf", "crop=768:64:32:32,scale=32:2:flags=neighbor,format=gray", "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", raw);
+        RunTool(poll, engine, evidence, "-hide_banner", "-v", "error", "-y", "-i", clip, "-vf", "crop=768:64:32:32,scale=32:2:flags=neighbor,format=gray", "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", raw);
         var bytes = File.ReadAllBytes(raw); Require(bytes.Length % 64 == 0, "Barcode frame size is invalid.");
         var ids = new List<int>(); int invalid = 0;
         for (int offset = 0; offset < bytes.Length; offset += 64)
@@ -256,8 +281,8 @@ internal static class FramePacingChecks
         }
         holds.Add(run * 1000d / fps);
         string probe = Path.Combine(Path.GetDirectoryName(engine), "ffprobe.exe");
-        var media = InspectMedia(evidence, clip, engine, audio, fps);
-        string timestampJson = RunTool(probe, evidence, "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", clip);
+        var media = InspectMedia(evidence, clip, engine, audio, fps, poll);
+        string timestampJson = RunTool(poll, probe, evidence, "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", clip);
         File.WriteAllText(Path.Combine(evidence, "output-timestamps.json"), timestampJson);
         using var timestamps = JsonDocument.Parse(timestampJson);
         var times = timestamps.RootElement.GetProperty("frames").EnumerateArray().Select(f => double.Parse(f.GetProperty("best_effort_timestamp_time").GetString(), CultureInfo.InvariantCulture)).ToArray();

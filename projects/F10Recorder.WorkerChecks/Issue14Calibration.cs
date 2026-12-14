@@ -160,6 +160,7 @@ internal static partial class ReplayCalibrationRun
                 && File.Exists(Path.Combine(p.RehearsalReuseRoot, "T01", "buffer", "session-dummy", "segments.csv")),
                 "Rehearsal reuse must name retained dummy source evidence.");
         ValidateExact14(p);
+        p = p with { RecordingFootprint = RecordingFootprint.Declare(p.Root, p.BudgetBytes, p.StopBytes, p.FloorBytes) };
         Write(path, new { plan = p, environment, nativePhase = phase, effects = Effects(p), recipe = Recipe(p), baseline,
             commitments = new { sources = checked(6 * sourceComponent), outputs = checked(6 * outputComponent), snapshotPayload = 1_010_000_000L, archives = 0,
                 qualificationRequiresSuccessfulHardlinks = true, snapshotsRetainedUnarchived = true, controlsEvidenceAndTrace = controlEvidence, closure = 1_256_000_000L },

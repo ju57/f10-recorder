@@ -57,7 +57,7 @@ internal static class ReplayAudioShardPilot
         string build = Path.GetDirectoryName(typeof(ReplayAudioShardPilot).Assembly.Location);
         foreach (string name in new[] { "F10Recorder.WorkerChecks.dll", "F10Recorder.Windows.dll", "F10Recorder.Core.dll", "F10Recorder.WorkerChecks.deps.json", "F10Recorder.WorkerChecks.runtimeconfig.json" }) Bind(Path.Combine(build, name));
         foreach (string file in new[] { "projects/F10Recorder.WorkerChecks/ReplayAudioShardPilot.cs", "projects/F10Recorder.WorkerChecks/Program.cs",
-            "projects/F10Recorder.Windows/ReplayExportProcess.cs", "tests/replay-audio-shard-pilot.ps1" }) Bind(file);
+            "projects/F10Recorder.WorkerChecks/TrialCopies.cs", "projects/F10Recorder.Windows/ReplayExportProcess.cs", "tests/replay-audio-shard-pilot.ps1" }) Bind(file);
         var preserved = previous.RootElement.GetProperty("Preserved").Deserialize<Dictionary<string, string>>(Json);
         Require(preserved.All(p => Hash(p.Key).Equals(p.Value, StringComparison.OrdinalIgnoreCase))
             && Startup() == previous.RootElement.GetProperty("Startup").GetString(), "Preserved state changed; do not overwrite it.");
@@ -65,15 +65,16 @@ internal static class ReplayAudioShardPilot
         long retainedBytes = ReplayStorage.Bytes(ReplayStorage.Inventory(retained, new ReplayFiles(), 20000, 4096));
         Require(retainedBytes + 1_000_000_000 + 16_000_000 < 22_000_000_000L, "Fresh audio forward envelope does not fit.");
         var now = DateTime.UtcNow;
-        Write(path, new Plan("issue83-audio-shard-feasibility-v1", root, MediaDependency.RootDirectory, source, files, preserved, Startup(),
+        Write(path, new Plan("issue83-audio-shard-feasibility-v2", root, MediaDependency.RootDirectory, source, files, preserved, Startup(),
             [new("one-synthetic", 1, 2, true), new("five-synthetic", 5, 4, true), new("reference-retained", 300, 8, false)], retained, retainedBytes, now, now.AddMinutes(30),
             new { mediaChildren = 23, maximumConcurrentChildren = 8, seconds = 120, outerSeconds = 160, childSeconds = 30,
                 parentWorkingSet = 536870912, childWorkingSet = 268435456, groupWorkingSet = 2147483648L,
                 cap = 1_000_000_000, stop = 800_000_000, closure = 200_000_000, minimumFree = 60_000_000_000L,
+                scratch = Path.Combine(root, "tmp"), scratchSharesOutputBudget = true,
                 aggregate = 22_000_000_000L, outsideGrowthReserve = 16_000_000, files = 256, directories = 16, maximumGuardGapMs = 500,
                 prerollFrames = 32, lookaheadFrames = 2, perChannelSnrLossDb = .5, seamRmsFactor = 1.2, seamRmsAllowance = .00001, seamPeakAllowance = .001,
                 maximumLagSamples = 4, minimumEnergeticCorrelation = .97 },
-            "Audio-only:3 serial AAC controls,14 partition encoders (2/4/8 for1/5/300s respectively),6 fresh complete audio decodes. Generate two short distinct-stereo PCM fixtures with transients on both sides of every splice; copy genuine PCM contexts; merge complete ADTS packets. No playback/capture/video/MP4/Saved/worker/UI/catalog/startup/NVIDIA/install action.",
+            "Run 3 serial AAC controls, 14 partition encoders and 6 complete audio decodes. Reuse the pinned PCM source read-only. Scratch shares the output budget. Retire only the 14 verified lane input copies after success and producer closure. Keep sources, decodes, outputs, receipts and failures. No capture, playback or changes to recorder settings.",
             "Encoder feasibility only. Retained source PCM is already decoded oracle input, not a save-path optimization or capture predecode. Its production decoding/storage cost remains pending.32-frame context is a hypothesis; exact counts/alignment and global/every-seam per-channel quality must pass against serial ADTS controls. All context-copy/auth/start/encode/merge/decode costs included in parallel cohort wall/CPU/I/O. No MP4 priming/publication equivalence or3/5second claim."));
         Console.WriteLine(Hash(path)); return 0;
     }
@@ -120,7 +121,7 @@ internal static class ReplayAudioShardPilot
                 long total = ReplayStorage.Bytes(ReplayStorage.Inventory([plan.Root], new ReplayFiles(), 256, 16));
                 PeakBytes = Math.Max(PeakBytes, total);
                 Require(total < 800_000_000 && plan.RetainedBytes + total + 16_000_000 < 22_000_000_000L
-                    && ReplayStorage.ObserveCapacity(plan.Root).AvailableBytes >= 60_000_000_000L, "Audio pilot storage bound.");
+                    && ReplayStorage.ObserveCapacity(plan.Root).AvailableBytes >= 60_200_000_000L, "Audio pilot storage bound.");
                 GuardSeconds += Stopwatch.GetElapsedTime(at).TotalSeconds;
             }
         }
@@ -147,13 +148,6 @@ internal static class ReplayAudioShardPilot
             finally { lock (gate) { if (ownedId != 0) active.Remove(ownedId); if (receipt == null && owned != null) ProducerAbsent = false; } }
         }
         public void Dispose() => job.Dispose();
-    }
-    static void CopyPcm(string source, string output, long first, long end, Harness h)
-    {
-        using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read); input.Position = checked(first * 8);
-        using var target = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-        long remaining = checked((end - first) * 8); byte[] buffer = new byte[131072];
-        while (remaining > 0) { h.Guard(); int count = input.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining)); Require(count > 0, "PCM context truncated."); target.Write(buffer, 0, count); remaining -= count; }
     }
     static void Synthetic(string path, int seconds, int lanes, Harness h)
     {
@@ -249,19 +243,32 @@ internal static class ReplayAudioShardPilot
     {
         Require(new FileInfo(path).Length < 65536 && Hash(path).Equals(expected, StringComparison.OrdinalIgnoreCase), "Frozen audio plan changed.");
         var plan = JsonSerializer.Deserialize<Plan>(File.ReadAllText(path), Json);
-        Require(plan.Kind == "issue83-audio-shard-feasibility-v1" && DateTime.UtcNow >= plan.CreatedUtc && DateTime.UtcNow.AddSeconds(160) < plan.ExpiresUtc
+        Require(plan.Kind == "issue83-audio-shard-feasibility-v2" && DateTime.UtcNow >= plan.CreatedUtc && DateTime.UtcNow.AddSeconds(160) < plan.ExpiresUtc
+            && plan.Root == Path.GetFullPath(plan.Root)
+            && plan.Cases.Select(t => t.Label).SequenceEqual(new[] { "one-synthetic", "five-synthetic", "reference-retained" })
             && !Directory.Exists(plan.Root) && plan.Root.StartsWith(Path.GetFullPath("artifacts/issue83") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "Fresh audio admission required.");
         Require(plan.Cases.Select(t => (t.Seconds, t.Lanes, t.Synthetic)).SequenceEqual(new[] { (1, 2, true), (5, 4, true), (300, 8, false) }), "Frozen23-child matrix required.");
         foreach (string role in new[] { Environment.ProcessPath, typeof(ReplayAudioShardPilot).Assembly.Location, typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location, plan.SourcePcm })
             Require(plan.Files.ContainsKey(Path.GetFullPath(role)), "Unbound audio runtime/input role.");
         foreach (var binding in plan.Files) Require(Hash(binding.Key).Equals(binding.Value, StringComparison.OrdinalIgnoreCase), "Audio binding changed: " + binding.Key);
+        var bounds = (JsonElement)plan.Bounds;
+        string scratch = Path.Combine(plan.Root, "tmp");
+        Require(bounds.GetProperty("scratch").GetString() == scratch && bounds.GetProperty("scratchSharesOutputBudget").GetBoolean()
+            && bounds.GetProperty("cap").GetInt64() == 1_000_000_000 && bounds.GetProperty("stop").GetInt64() == 800_000_000
+            && bounds.GetProperty("closure").GetInt64() == 200_000_000 && bounds.GetProperty("minimumFree").GetInt64() == 60_000_000_000L
+            && ReplayStorage.ObserveCapacity(Path.GetDirectoryName(plan.Root)).AvailableBytes >= 61_000_000_000L,
+            "Audio output and scratch commitment unavailable.");
         Directory.CreateDirectory(plan.Root); Log.DirectoryPath = plan.Root; Write(Path.Combine(plan.Root, "admitted-plan.json"), plan);
         MediaDependency.RootDirectory = plan.EngineRoot; Require(plan.Files.ContainsKey(MediaDependency.ExecutablePath), "Unbound actual engine.");
-        using var protectedSource = new FileStream(plan.SourcePcm, FileMode.Open, FileAccess.Read, FileShare.Read);
-        Require(Convert.ToHexString(SHA256.HashData(protectedSource)).Equals(plan.Files[plan.SourcePcm], StringComparison.OrdinalIgnoreCase), "Protected PCM source changed.");
+        using var protectedSource = TrialCopies.OpenFixture(plan.SourcePcm, plan.Files[plan.SourcePcm]);
+        var copies = new TrialCopies(plan.Root);
         using var h = new Harness(plan); var results = new List<object>(); string failure = null;
+        string oldTemp = Environment.GetEnvironmentVariable("TEMP"), oldTmp = Environment.GetEnvironmentVariable("TMP");
         try
         {
+            Directory.CreateDirectory(scratch);
+            Environment.SetEnvironmentVariable("TEMP", scratch);
+            Environment.SetEnvironmentVariable("TMP", scratch);
             foreach (var trial in plan.Cases)
             {
                 h.Guard(); string root = Path.Combine(plan.Root, trial.Label); Directory.CreateDirectory(root);
@@ -281,7 +288,8 @@ internal static class ReplayAudioShardPilot
                     long first = frameCount * lane / trial.Lanes, end = frameCount * (lane + 1) / trial.Lanes;
                     long readStart = Math.Max(0, first - 32) * 1024, readEnd = Math.Min(samples, (end + 2) * 1024);
                     string input = Path.Combine(root, "lane-" + lane + ".f32"), output = Path.Combine(root, "lane-" + lane + ".aac");
-                    CopyPcm(source, input, readStart, readEnd, h); lanes.Add(new(lane, first, end, readStart, readEnd, input, output));
+                    copies.Create(source, input, checked(readStart * 8), checked((readEnd - readStart) * 8), () => h.Guard());
+                    lanes.Add(new(lane, first, end, readStart, readEnd, input, output));
                 }
                 Task.WaitAll(lanes.Select(lane => Task.Run(() => h.Run(trial.Label + "-lane-" + lane.Number, Encode(lane.Input, lane.Output)))).ToArray());
                 double parallelEncodeAndContextsSeconds = Stopwatch.GetElapsedTime(parallelAt).TotalSeconds;
@@ -342,6 +350,8 @@ internal static class ReplayAudioShardPilot
         catch (Exception error) { failure = error.ToString(); }
         finally
         {
+            Environment.SetEnvironmentVariable("TEMP", oldTemp);
+            Environment.SetEnvironmentVariable("TMP", oldTmp);
             try
             {
                 var files = plan.Preserved.Select(p => new { path = p.Key, unchanged = Hash(p.Key).Equals(p.Value, StringComparison.OrdinalIgnoreCase) }).ToArray();
@@ -349,6 +359,10 @@ internal static class ReplayAudioShardPilot
                 if (files.Any(f => !f.unchanged) || !startupUnchanged) failure = (failure ?? "") + " Preserved state differs; do not overwrite it.";
             }
             catch (Exception error) { failure = (failure ?? "") + " Preservation verification incomplete: " + error.Message; }
+            if (!h.ProducerAbsent || h.Processes.Count != 23 || results.Count != 3)
+                failure ??= "Incomplete cohort or unconfirmed producer shutdown.";
+            try { copies.Finish(failure == null, () => h.Guard()); }
+            catch (Exception error) { failure = (failure ?? "") + " Copy retirement interrupted: " + error.Message; }
             Write(Path.Combine(plan.Root, "outcome.json"), new { status = failure == null ? "passed-audio-feasibility-only" : "failed", error = failure, results,
                 h.Processes, seconds = h.Clock.Elapsed.TotalSeconds, h.PeakBytes, h.PeakParent, h.PeakGroup, h.MaximumGap, h.GuardSeconds, h.ProducerAbsent,
                 noMp4PublicationOrSaved = true, ordinaryQualification = false });
