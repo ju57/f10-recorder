@@ -32,6 +32,10 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--window-measure-plan"]) { Console.WriteLine(WindowMeasurement.Plan); return 0; }
+        if (args is ["--window-signal-fixture", var visualRoot]) return WindowMeasurement.Fixture(Path.GetFullPath(visualRoot));
+        if (args is ["--window-measure", var measureRoot, "close" or "restore" or "minute"])
+            return WindowMeasurement.Run(Path.GetFullPath(measureRoot), args[2]);
         if (args is ["--window-retained-plan"])
         {
             Console.WriteLine(WindowRetainedChecks.Plan);

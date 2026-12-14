@@ -4,14 +4,15 @@ using System.Text.Json;
 
 namespace F10Recorder;
 
-// Only for private --window-privacy-checks and --window-av-checks samples.
+// Only for private selected-window fixtures.
 // Supplies a closed-input reservation in the test process, never a catalog.
 internal static class WindowRetainedChecks
 {
     internal const string Plan = """
         --window-retained-checks <fresh-root> <one-session> <csv-sha256,chunk0-sha256,...>
         Stage a verified video-only 30 FPS H.264 sample and the pinned engine.
-        --window-retained-av-checks takes a closed 60 FPS sample with AAC instead.
+        --window-retained-av-checks takes a closed 60 FPS sample with AAC instead
+        (up to 32 MiB for coded window measurements, 16 MiB for video only).
         One closed ReplayCache save and normal validation, possible NVENC use.
         No acquisition, UI, playback, startup, settings, worker or catalog changes.
         512 MiB output, stop at 384 MiB. Sibling scratch 64 MiB with 32 MiB for
@@ -80,7 +81,7 @@ internal static class WindowRetainedChecks
             string path = Path.Combine(source, name);
             using var input = TrialCopies.OpenFixture(path, hashes[i]);
             total = checked(total + input.Length);
-            Require(total <= 16L << 20 && (i != 0 || input.Length <= 4096), "Oversized sample.");
+            Require(total <= (audio ? 32L : 16L) << 20 && (i != 0 || input.Length <= 4096), "Oversized sample.");
             copies.Create(path, Path.Combine(directory, name), 0, input.Length, poll);
         }
         var segments = ReplaySelection.Read(Path.Combine(directory, "segments.csv"), directory);
@@ -94,7 +95,7 @@ internal static class WindowRetainedChecks
         using var session = CaptureSession.OpenRetainedWindowForChecks(directory, frozen, audio);
         var ledger = new ReplayVolumeReservations(Dir("authority"), ReplayStorageSafety.MinimumBytes);
         using var cache = new ReplayCache(cacheDirectory: buffer, volumeReservations: ledger);
-        var id = cache.RegisterSession(new ClosedWindow(session));
+        var id = cache.RegisterSession(new ClosedWindow(session, (audio ? 32L : 16L) << 20));
         try
         {
             long loss = Stopwatch.GetTimestamp();
@@ -107,7 +108,8 @@ internal static class WindowRetainedChecks
             catch { cache.Cancel(save.Request.RequestId); throw; }
             var result = save.Completion.GetAwaiter().GetResult();
             Require(result.Succeeded, result.Error);
-            Require(result.Interval.Start == segments[1].Start && result.Interval.End <= end &&
+            double first = audio ? ReplayHybridPlan.WindowStart(segments[1].Start, 60) : segments[1].Start;
+            Require(result.Interval.Start == first && result.Interval.End <= end &&
                 (audio || result.Interval.End == end) &&
                 result.Validation is { PublicationIdentityBound: true } &&
                 (result.Validation.Frames > 0 || result.Validation.CodedPictures > 0) &&
@@ -125,7 +127,7 @@ internal static class WindowRetainedChecks
         finally { cache.PreserveSession(id); }
     }
 
-    sealed class ClosedWindow(IReplaySessionSource session) : IReplaySessionSource
+    internal sealed class ClosedWindow(IReplaySessionSource session, long inputLimit = 16L << 20) : IReplaySessionSource
     {
         public ReplaySessionInfo ReplayInfo => session.ReplayInfo;
         public bool Stopped => session.Stopped;
@@ -137,14 +139,18 @@ internal static class WindowRetainedChecks
         public string OutputDemandIdentity => ReplayReferenceModel.ExporterIdentity;
         public ReplayOutputDemand EstimateOutput(ReplayOutputSelection s)
         {
-            Require(Stopped && s.Closed && s.ExporterIdentity == OutputDemandIdentity && s.Inputs.Count is >= 1 and <= 9
-                && s.End <= 11 && s.Inputs.Sum(i => i.Extent.Length) <= 16L << 20, "Outside closed sample bounds.");
+            bool minute = inputLimit == (192L << 20);
+            Require(Stopped && s.Closed && s.ExporterIdentity == OutputDemandIdentity &&
+                s.Inputs.Count >= 1 && s.Inputs.Count <= (minute ? 65 : 9) &&
+                (minute || inputLimit is 16777216 or 33554432) &&
+                s.End <= (minute ? 68 : 11) && s.Inputs.Sum(i => i.Extent.Length) <= inputLimit,
+                "Outside closed sample bounds.");
             var target = ReplayStorage.ObserveCapacity(s.Destination);
-            // Reserve full scratch plus 64 MiB for this <=11 s, <=20 Mbps fixture
-            // (under 27 MiB nominal video), including finalization and rounding.
-            var work = ReplaySaveExport.WorkDemand(16L << 20, target.AllocationUnit);
+            // Full scratch plus finalization and rounding above nominal
+            // 20 Mbps video (under 27 MiB short or 144 MiB for one minute).
+            var work = ReplaySaveExport.WorkDemand(inputLimit, target.AllocationUnit);
             return new(ReplayOutputEvidenceKind.SourceBound, "closed-window-check", s.Identity, OutputDemandIdentity,
-                target.Volume, target.AllocationUnit, work.Total + (64L << 20), false, null, Scratch: work);
+                target.Volume, target.AllocationUnit, work.Total + ((minute ? 256L : 64L) << 20), false, null, Scratch: work);
         }
         public List<Segment> ReadSegments() => session.ReadSegments();
         public void StopCapture() => session.StopCapture();

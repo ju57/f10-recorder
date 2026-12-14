@@ -18,6 +18,7 @@ LAUNCHERS = {
     "game-benchmark.ps1": "experiment contract and bounded guarded operator commands",
 }
 CAPTURE = {
+    "WindowMeasurement.cs": "guarded owned window, coded system audio playback and loopback, private retained export",
     "WindowPrivacyChecks.cs": "guarded owned-window video, system audio only in explicit --window-av-checks, no desktop",
     "ReplayCalibrationRun.cs": "guarded calibration",
     "ReplayCalibrationStartup.cs": "managed startup capture",
@@ -36,6 +37,17 @@ def check_registered(files, pattern, registry):
 
 
 class RecordingBoundaryChecks(unittest.TestCase):
+    def test_selected_window_lifetime_and_limits(self):
+        source = (WORKER / "WindowMeasurement.cs").read_text()
+        for launch in ("Process.Start(start)", "new WindowTones(", "new CaptureSession("):
+            self.assertLess(source.index("footprint.Begin("), source.index(launch))
+        self.assertIn("while (!stopping.Wait(30)) Check();", source)
+        self.assertIn("while (!save.Completion.Wait(30)) Check();", source)
+        self.assertLess(source.index("session.CaptureProducerAbsent"), source.index("cache.TrySave("))
+        self.assertLess(source.index("cache.ConfirmWindowLoss("), source.index("cache.TrySave("))
+        self.assertIn("session.CaptureExitCode == 0", source)
+        self.assertIn("finish.Wait(TimeSpan.FromSeconds(", source)
+
     def test_inventory(self):
         tests = ROOT / "tests"
         check_registered({p.relative_to(tests).as_posix():p.read_text(encoding="utf-8-sig")

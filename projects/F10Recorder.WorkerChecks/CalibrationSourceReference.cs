@@ -5,13 +5,14 @@ using System.Text.Json;
 
 namespace F10Recorder;
 
-// Only the explicitly selected v10 fixture uses this render client. It is not a
+// Explicit v10 and selected-window fixtures only. It is not a
 // recorder/audio-clock replacement. No native call occurs in Signal/CheckBounds.
 internal sealed class CalibrationSourceReference : IDisposable
 {
     internal const int Rate = 48000, Block = 96000, Symbol = 2400;
     internal const string Policy = ReplayCalibrationCatalog.SameCaptureOracle;
     readonly string root;
+    readonly bool? windowMinute;
     readonly long qualificationArmQpc;
     readonly Thread thread;
     readonly ManualResetEventSlim ready = new();
@@ -38,8 +39,9 @@ internal sealed class CalibrationSourceReference : IDisposable
         double envelope = Math.Min(1, Math.Min(within * 1000, (.05 - within) * 1000));
         return (float)(.045 * envelope * Math.Sin(2 * Math.PI * frequency * within));
     }
-    internal CalibrationSourceReference(string root,long qualificationArmQpc=0)
+    internal CalibrationSourceReference(string root,long qualificationArmQpc=0,bool? windowMinute=null)
     {
+        this.windowMinute = windowMinute;
         this.root = root;this.qualificationArmQpc=qualificationArmQpc;
         if(qualificationArmQpc<0)throw new IOException("Negative qualification arm");
         thread = new Thread(Render) { IsBackground = true, Name = "C00-source-render-reference" };
@@ -83,12 +85,25 @@ internal sealed class CalibrationSourceReference : IDisposable
             {
                 if (count == 0) return;
                 HR(Method<GetBuffer>(render, 3)(render, count, out var data));
-                try { var values = new float[checked((int)count * 2)]; for (int n = 0; n < count; n++) values[2*n] = values[2*n+1] = Signal(submitted + n); Marshal.Copy(values, 0, data, values.Length); }
+                try
+                {
+                    var values = new float[checked((int)count * 2)];
+                    for (int n = 0; n < count; n++)
+                        if (windowMinute != true || (submitted + n) / Block is 3 or 4 or 15 or 16 or 28 or 29)
+                            values[2*n] = values[2*n+1] = Signal(submitted + n);
+                    Marshal.Copy(values, 0, data, values.Length);
+                }
                 finally { HR(Method<ReleaseBuffer>(render, 4)(render, count, 0)); }
                 submitted += count;
             }
             Fill(capacity); HR(Method<Simple>(client, 10)(client)); started = true; watch.Restart();
-            File.WriteAllText(Path.Combine(root, "source-reference-policy.json"), JsonSerializer.Serialize(new { Policy, Endpoint, Rate, channels,
+            if (windowMinute is bool minute)
+                File.WriteAllText(Path.Combine(root, "source-reference-policy.json"), JsonSerializer.Serialize(new {
+                    Policy = "selected-window-diagnostic", Endpoint, Rate, channels, blockSamples = Block, symbolSamples = Symbol,
+                    syncSamples = 7200, maximumSeconds = minute ? 78 : 16, qpcFrequency = Stopwatch.Frequency,
+                    playback = minute ? "IDs 3, 4, 15, 16, 28, 29 only" : "continuous IDs",
+                    meaning = "Software marker playback starts before selected-window acquisition. Diagnostic only." }));
+            else File.WriteAllText(Path.Combine(root, "source-reference-policy.json"), JsonSerializer.Serialize(new { Policy, Endpoint, Rate, channels,
                 blockSamples = Block, symbolSamples = Symbol, syncSamples = 7200, maximumSeconds = 700, qpcFrequency = Stopwatch.Frequency,
                 qualificationPhase=qualificationArmQpc>0?CalibrationReferencePhase.Identity:"legacy-at-Shown",qualificationArmQpc,
                 meaning = "Independent render stream position/QPC plus compositor publication brackets; software source, not physical DAC/scanout qualification." }));

@@ -50,10 +50,13 @@ namespace F10Recorder
         internal bool LimitedHistory => Seconds < RequestedSeconds - 0.000001;
         internal bool EarlierFootageExpired { get; private init; }
         internal static ReplayInterval AtRequest(List<Segment> available, double end, double seconds)
+            => FromStart(available.Count == 0 ? double.NaN : Math.Max(end - seconds, available.Min(s => s.Start)), end, seconds);
+
+        internal static ReplayInterval FromStart(double start, double end, double seconds)
         {
-            if (!double.IsFinite(end) || !double.IsFinite(seconds) || seconds <= 0 || available.Count == 0)
+            if (!double.IsFinite(end) || !double.IsFinite(seconds) || seconds <= 0 || !double.IsFinite(start))
                 throw new IOException("At least one second of replay footage is required.");
-            var interval = new ReplayInterval(Math.Max(Math.Max(0, end - seconds), available.Min(s => s.Start)), end, seconds);
+            var interval = new ReplayInterval(Math.Max(0, start), end, seconds);
             if (interval.Seconds < 1 - 0.000000001) throw new IOException("At least one second of replay footage is required.");
             return interval;
         }

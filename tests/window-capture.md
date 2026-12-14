@@ -45,6 +45,10 @@ and export from closed inputs separately. Production recovery remains unverified
   Save stays unavailable when neither row can be verified or the segment list
   was unreadable at closure. Each inspection reads up to 8 MiB from one
   protected file with a five-second cancellation deadline.
+  For a new request with verified audio history, the listed end cannot
+  exceed the last physical picture boundary. A first segment timestamp
+  rounded up to six decimal places is mapped back to its frame boundary.
+  This prevents a false extra frame or a false subsecond rejection.
   An earlier accepted request keeps its original endpoint and can fail if the
   source never reached it. At least one usable second must remain after warmup
   and any Only New Footage exclusion.
@@ -136,6 +140,49 @@ The decoder checks every eligible frame against the source geometry, timing,
 background and moving marker. The first segment is warmup. Keep all originals,
 reports, published clips and failed attempts. This route cannot establish live
 loss timing, A/V sync, worker eligibility or measured storage headroom.
+
+## Selected-window measurements
+
+Preview before live execution. Use an isolated private root, a free recording
+host and explicit authorization for the window and system audio. The owned
+borderless window may take focus. The renderer plays low-level coded tones on
+the default stereo 48 kHz float endpoint. Other sounds can enter the recording.
+The test leaves device and volume settings alone.
+
+```powershell
+dotnet $checks --window-measure-plan
+dotnet $checks --window-measure artifacts/window-close close
+python tests/window_measurement.py artifacts/window-close
+```
+
+Choose one mode per fresh root. `close` exits the test application after
+seven closed segments. `restore` first minimizes it and saves, restores
+the same window, then records a fresh session and exits. Both modes allow
+512 MiB of output and stop at 384 MiB. `minute` exits after 63 segments
+and requires a complete 60-second save. It plays six markers across the
+minute and allows 1536 MiB of output with a stop at 1152 MiB. Each run
+uses a separate 64 MiB sibling scratch directory with 32 MiB for shutdown
+and a 100 GiB free floor. Keep all media, hashes, reports and failed runs
+private. No automatic retry.
+
+The controller checks for producer exit and no automatic MP4 before it
+requests Save. It reports nonzero encoder exits as failures even if later
+decoding succeeds. ReplayCache uses a private ledger and a closed-input
+test estimate. The native sampler counts physical file identities across
+the buffer and clip directories. It records allocation changes, including
+positive growth after a shrink, and reports missed samples. Peaks are
+sampled values and can miss transient work. These are separate from disk
+write throughput, total machine usage and production admission.
+
+The offline checker uses FFmpeg and ffprobe. It matches numbered pictures,
+checks media clocks and compares coded audio against presentation brackets
+and the render clock. Negative offsets mean audio leads video. Each observed
+offset plus timing uncertainty must stay below 50 ms. For a failed short
+session with a later hash-bound retained export, supply the original root
+and `--replay-root <retained-export-root>`. Allocation still describes the
+original attempt. Software timing excludes physical audio and display delay.
+The fixture does not establish real game behavior, an exclusive fullscreen
+mode, long-run drift or the production worker's storage qualification.
 
 ## Acquisition and output rates
 
