@@ -10,7 +10,13 @@ namespace F10Recorder;
 internal static class ScreenshotBindingChecks
 {
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetPropW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr GetProp(IntPtr hwnd, string name);
-    static string Marker(WindowCaptureTarget tracker) => (string)typeof(WindowCaptureTarget).GetField("screenshotProperty", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(tracker);
+    static string Marker(WindowCaptureTarget tracker) => tracker.MarkerProperty;
+    static WindowCaptureTarget Bind(WindowCaptureChoice choice)
+    {
+        var selection = WindowCaptureTarget.Select(choice);
+        try { return new WindowCaptureTarget(new Settings { CaptureMode = "window", WindowExecutable = choice.Executable, WindowClass = choice.ClassName }, selection); }
+        finally { WindowCaptureTarget.Release(selection); }
+    }
     static void Wait(string path, int seconds = 270) { var t = Stopwatch.StartNew(); while (!File.Exists(path) && t.Elapsed.TotalSeconds < seconds) Thread.Sleep(10); if (!File.Exists(path)) throw new Exception("Timed out: " + path); }
     static T NoDispatch<T>(Func<T> action) { var task = Task.Run(action); while (!task.IsCompleted) Thread.Sleep(10); return task.GetAwaiter().GetResult(); }
     static object Snapshot(WindowTargetSnapshot s) => new { s.Handle, s.ProcessId, s.ProcessStartedUtcTicks, s.Generation, s.Available };
@@ -27,11 +33,13 @@ internal static class ScreenshotBindingChecks
             var info = new ProcessStartInfo(fixture) { UseShellExecute = false, CreateNoWindow = true }; info.ArgumentList.Add("--screenshot-binding-fixture"); info.ArgumentList.Add(data); child = Process.Start(info); Wait(Path.Combine(data, "ready.json"));
             using var ready = JsonDocument.Parse(File.ReadAllText(Path.Combine(data, "ready.json"))); long hwnd = ready.RootElement.GetProperty("handle").GetInt64();
             var choice = WindowCaptureTarget.Inspect(new IntPtr(hwnd)); if (choice == null) throw new Exception("Fixture inspection failed");
-            tracker = new WindowCaptureTarget(new Settings { CaptureMode = "window", WindowExecutable = choice.Executable, WindowClass = choice.ClassName });
+            using var staleRow = new WindowPickerItem(choice);
+            _ = staleRow.Selection;
+            tracker = Bind(choice);
             var original = tracker.ReadForScreenshot(); report["original"] = Snapshot(original);
             string marker = Marker(tracker); report["initialMarker"] = GetProp(new IntPtr(hwnd), marker).ToInt64();
             var ordinaryInitial = tracker.Read(); report["ordinaryInitial"] = Snapshot(ordinaryInitial);
-            using (var second = new WindowCaptureTarget(new Settings { CaptureMode = "window", WindowExecutable = choice.Executable, WindowClass = choice.ClassName }))
+            using (var second = Bind(choice))
             {
                 var secondSnapshot = second.ReadForScreenshot(); string secondMarker = Marker(second);
                 if (secondMarker == marker || GetProp(new IntPtr(hwnd), marker) != new IntPtr(1)) throw new Exception("Trackers share identity property");
@@ -43,17 +51,22 @@ internal static class ScreenshotBindingChecks
             string control = NoDispatch(() => ScreenshotCapture.CaptureSource(source, Path.Combine(data, "control"), true, () => ScreenshotCapture.SameTarget(original, tracker.ReadForScreenshot()))); report["control"] = new { path = control, pixel = Pixel(control) };
             File.WriteAllText(Path.Combine(data, "cycle"), "cycle"); Wait(Path.Combine(data, "cycled.json")); using var cycled = JsonDocument.Parse(File.ReadAllText(Path.Combine(data, "cycled.json"))); report["reuse"] = cycled.RootElement.Clone();
             if (!cycled.RootElement.GetProperty("exact").GetBoolean()) { report["result"] = "inconclusive-no-exact-reuse"; return 2; }
-            // Intentionally withhold message pumping on the WinEvent owner thread:
-            // controlled delayed-event scheduling, not a frequency claim.
+            // Validate both paths before the controller pumps any messages.
             report["oldMarkerAfterActualReuse"] = GetProp(new IntPtr(hwnd), marker).ToInt64();
+            try { _ = staleRow.Selection; throw new Exception("Stale picker row authorized a recycled handle."); }
+            catch (IOException) { report["staleRowRejected"] = true; }
             var ordinaryBefore = NoDispatch(() => tracker.Read()); report["ordinaryBeforePump"] = Snapshot(ordinaryBefore);
-            if (!ScreenshotCapture.SameTarget(ordinaryInitial, ordinaryBefore)) { report["result"] = "inconclusive-destroy-event-already-delivered"; return 2; }
+            if (ordinaryBefore.Available) throw new Exception("Recording followed a recycled window handle.");
             var before = NoDispatch(() => tracker.ReadForScreenshot()); report["beforeDelayedEventPump"] = Snapshot(before);
             report["sameTargetBeforePump"] = ScreenshotCapture.SameTarget(original, before);
             try { string replacement = NoDispatch(() => ScreenshotCapture.CaptureSource(source, Path.Combine(data, "replacement"), true, () => ScreenshotCapture.SameTarget(original, tracker.ReadForScreenshot()))); report["replacement"] = new { path = replacement, pixel = Pixel(replacement) }; report["publishedReplacement"] = true; }
             catch (Exception ex) { report["publishedReplacement"] = false; report["captureError"] = ex.ToString(); }
             report["replacementPublishedPngs"] = Directory.GetFiles(Path.Combine(data, "replacement"), "*.png").Length;
-            Forms.Application.DoEvents(); var current = tracker.ReadForScreenshot(); report["afterEventPump"] = Snapshot(current);
+            Forms.Application.DoEvents();
+            if (tracker.ReadForScreenshot().Available) throw new Exception("Replacement selected without consent.");
+            tracker.Dispose();
+            tracker = Bind(WindowCaptureTarget.Inspect(new IntPtr(hwnd)) ?? throw new Exception("Replacement unavailable."));
+            var current = tracker.ReadForScreenshot(); report["afterReselection"] = Snapshot(current);
             string nextSource = CaptureSession.WindowVideoSource(current, 1).Replace(":capture_cursor=1", ":capture_cursor=0");
             string later = NoDispatch(() => ScreenshotCapture.CaptureSource(nextSource, Path.Combine(data, "later-legitimate"), true, () => ScreenshotCapture.SameTarget(current, tracker.ReadForScreenshot())));
             report["laterLegitimate"] = new { path = later, pixel = Pixel(later) };
@@ -66,7 +79,7 @@ internal static class ScreenshotBindingChecks
             {
                 if (white.GetPixel(white.Width / 2, white.Height / 2).R < 240 || black.GetPixel(black.Width / 2, black.Height / 2).R > 15) throw new Exception("Fixture pixel identities were not established.");
             }
-            report["scope"] = "Owned-window screenshots only, deliberately delayed WinEvent delivery; no ordinary-timing, performance, hostile-owner or desktop/audio claim.";
+            report["scope"] = "Owned-window screenshots and recording identity only, before message dispatch. No performance, hostile-owner or desktop/audio claim.";
             report["result"] = "passed"; return 0;
         }
         catch (Exception ex) { report["result"] = "failed"; report["error"] = ex.ToString(); return 1; }

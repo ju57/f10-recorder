@@ -44,7 +44,7 @@ namespace F10Recorder
                         }
                     }
                     catch { if (!process.HasExited) { process.Kill(); process.WaitForExit(); } throw; }
-                    string detail = error.Result; var ignored = output.Result;
+                    string detail = WindowCaptureTarget.RedactHandle(error.Result); var ignored = output.Result;
                     if (process.ExitCode != 0 || !File.Exists(temporary)) throw new IOException("Screenshot capture failed. " + detail.Trim());
                 }
                 ValidatePng(temporary);

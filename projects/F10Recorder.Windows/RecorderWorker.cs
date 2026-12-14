@@ -147,7 +147,7 @@ internal static class RecorderWorker
                     case "cancelReplay": error = host.CancelReplay(request.ReplayRequestId ?? Guid.Empty); break;
                     case "pause": host.Pause(request.Value); PersistPause(); break;
                     case "restart": host.Restart(); break;
-                    case "apply": await host.ApplyAsync(request.Settings ?? throw new ArgumentException("Capture settings are required."), request.Value); break;
+                    case "apply": await host.ApplyAsync(request.Settings ?? throw new ArgumentException("Capture settings are required."), request.Value, request.WindowSelection); break;
                     case "repairMedia": await host.RepairMediaAsync(); break;
                     case "probeMedia": capabilities = await host.ProbeMediaAsync(); break;
                     case "screenshot": host.TakeScreenshot(); break;

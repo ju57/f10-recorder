@@ -40,6 +40,7 @@ internal sealed class WorkerRequest
     public long ReplayTriggerQpc;
     public Guid? ReplayRequestId;
     public Settings Settings;
+    public WindowSelection WindowSelection;
     public bool Value;
     public bool AttachUi;
     public long AfterEvent = -1;
@@ -148,7 +149,7 @@ internal sealed class WorkerProtocolMismatchException(string message) : IOExcept
 
 internal static class WorkerProtocol
 {
-    internal const int Version = 8;
+    internal const int Version = 9;
     internal static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(5);
     internal static bool WasStopped(string data)
     {

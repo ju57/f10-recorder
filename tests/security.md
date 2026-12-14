@@ -70,19 +70,19 @@ or capture-excluded UI:
 
 Build WorkerChecks first. This test copies its apphost to a uniquely named fixture
 executable in the build output directory and removes that task-created copy on
-exit. It deliberately withholds WinEvent dispatch, cycles native windows for up
+exit. It deliberately withholds controller message dispatch, cycles native windows for up
 to four minutes, and requires exact numeric HWND reuse with unchanged process
-identity. Slot reuse alone or early destroy-event delivery is inconclusive. It
-checks normal/rebound screenshot pixels, rejection with no replacement/partial
-PNG, independent tracker markers and cleanup. The evidence directory is private.
+identity. Slot reuse alone is inconclusive. It checks the stale picker row,
+ordinary recording identity and screenshots before message dispatch, rejection
+with no replacement PNG, independent markers, explicit reselection, the original
+and reselected pixels, and cleanup. The evidence directory is private.
 
 The reproduced pre-patch case published replacement pixels while tracking still
 reported the original generation. The lifetime-marker fix rejects that case.
 This establishes a conditional continuity fence, not typical callback latency,
 attack frequency or resistance to a malicious owner copying its window property.
-UIPI can prevent stamping an elevated window; that screenshot fails with a reason
-while ordinary recording retains its existing policy. No elevated-window trial
-is implied by the owned-window check.
+UIPI can prevent stamping an elevated window. This blocks selection for recording
+and screenshots. The owned-window test does not exercise elevated applications.
 
 Directory leases use directory-listing access, with write sharing retained for
 normal child-file updates and delete sharing withheld for path stability. See

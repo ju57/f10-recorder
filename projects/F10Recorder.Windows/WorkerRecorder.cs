@@ -170,9 +170,9 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public void Pause(bool value) { if (!Applying) Fire("pause", value); }
     public void Restart() { if (!Applying) Fire("restart"); }
     public void TakeScreenshot() { if (!Applying && !ScreenshotInProgress) Fire("screenshot"); }
-    public async Task ApplyAsync(Settings next, bool startup)
+    public async Task ApplyAsync(Settings next, bool startup, WindowSelection selection = null)
     {
-        await ApplyCommand(new WorkerRequest { Command = "apply", Settings = next, Value = startup });
+        await ApplyCommand(new WorkerRequest { Command = "apply", Settings = next, Value = startup, WindowSelection = selection });
     }
     public Task RepairMediaAsync() => ApplyCommand(new WorkerRequest { Command = "repairMedia" });
     public async Task<RecordingEngineCapabilities> ProbeMediaAsync()

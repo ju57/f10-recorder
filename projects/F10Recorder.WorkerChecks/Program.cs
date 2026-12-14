@@ -32,6 +32,13 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--window-privacy-plan"])
+        {
+            Console.WriteLine(WindowPrivacyChecks.Plan);
+            return 0;
+        }
+        if (args is ["--window-privacy-checks" or "--window-identity-checks" or "--window-screenshot-checks", var privacyRoot])
+            return WindowPrivacyChecks.Run(Path.GetFullPath(privacyRoot), args[0] == "--window-privacy-checks", args[0] != "--window-identity-checks");
         if (args is ["--closed-cancellation-plan"])
         {
             Console.WriteLine("Private closed worker, two generated sessions, real encoder, queued and active cancellation during staged input, 9 MP4 exports and decodes. No live acquisition or settings changes outside the test profile. Use --closed-cancellation-checks <fresh-root> <fixture>.");

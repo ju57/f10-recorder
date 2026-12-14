@@ -61,7 +61,8 @@ function Call-Worker([string]$command = 'status', [bool]$value = $false, [long]$
     $pipe = New-Object IO.Pipes.NamedPipeClientStream('.',('F10Recorder.v1.'+$scope),[IO.Pipes.PipeDirection]::InOut,[IO.Pipes.PipeOptions]::Asynchronous)
     try {
         $pipe.Connect(5000)
-        $request = @{Version=8;Command=$command;Value=$value;AfterEvent=$after} | ConvertTo-Json -Compress
+        $protocolVersion = 9
+        $request = @{Version=$protocolVersion;Command=$command;Value=$value;AfterEvent=$after} | ConvertTo-Json -Compress
         $bytes = [Text.Encoding]::UTF8.GetBytes($request)
         $header = [BitConverter]::GetBytes([int]$bytes.Length)
         $pipe.Write($header,0,4); $pipe.Write($bytes,0,$bytes.Length); $pipe.Flush()
@@ -69,7 +70,7 @@ function Call-Worker([string]$command = 'status', [bool]$value = $false, [long]$
         $length = [BitConverter]::ToInt32($replyHeader,0)
         if ($length -le 0 -or $length -gt 1048576) { throw 'Invalid worker reply length.' }
         $reply = [Text.Encoding]::UTF8.GetString((Read-Bytes $pipe $length)) | ConvertFrom-Json
-        if ($reply.Version -ne 8) { throw 'Recorder protocol version mismatch.' }
+        if ($reply.Version -ne $protocolVersion) { throw 'Recorder protocol version mismatch.' }
         if ($reply.Error) { throw $reply.Error }
         return $reply.Status
     } finally { $pipe.Dispose() }
