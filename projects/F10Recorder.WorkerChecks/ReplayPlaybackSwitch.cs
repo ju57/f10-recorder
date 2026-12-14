@@ -16,7 +16,9 @@ internal static partial class ReplayCalibrationRun
 
     static int PlaybackSwitchCommand(string[] args, RecoveryOwner recoveryOwner)
     {
-        if (recoveryOwner != null && args is not ["--playback-switch-check", _, _, _, _, _, _]) return 2;
+        if (recoveryOwner != null && PlaybackRequest.Parse(args, true) == null) return 2;
+        if (args is ["--playback-switch-recovery-controls", var controlsRoot])
+            return CheckRecoveryCatalog(Path.GetFullPath(controlsRoot));
         if (args is ["--playback-switch-cover-plan"])
         {
             Console.WriteLine("--playback-switch-cover-controls <fresh-folder>. Offline focus and display checks " +
@@ -90,14 +92,17 @@ internal static partial class ReplayCalibrationRun
                 "and checks one named worker startup, aborting before process launch and loopback start. " +
                 "--playback-switch-recovery-preflight also binds the recovery observer, checks its status pipe, " +
                 "session, retention, clock and selected mix under that same veto. No screen sample or cue. " +
+                "--playback-switch-recovery-only-preflight <stereo.json> <plan-SHA256> <named-receipt-SHA256> <fresh-folder> " +
+                "uses only the selected one-minute receipt under the same veto and limits. " +
+                "--playback-switch-recovery-controls <fresh-folder> tests synthetic private receipts only. " +
+                "No worker or real devices in controls. Allow 5 MB. " +
                 "No account install, volume change, playback or live capture. " +
                 "Allow 25 MB, 90 seconds plus shutdown.");
             return 0;
         }
-        if (args is not ["--playback-switch-check" or "--playback-switch-prelaunch" or "--playback-switch-recovery-preflight",
-            var file, var sha, var audioHash, var video, var videoHash, var folder])
-            return 2;
-
+        var request = PlaybackRequest.Parse(args, recoveryOwner != null);
+        if (request == null) return 2;
+        var (file, sha, audioHash, folder, video, videoHash) = request;
         string root = Path.GetFullPath(folder);
         var plan = ReadStereo(Path.GetFullPath(file), sha);
         var p = plan.Schedule;
@@ -111,8 +116,8 @@ internal static partial class ReplayCalibrationRun
         Require(named.Devices.Single(d => d.IdHash == endpoint.IdHash) == endpoint, "Unexpected endpoint.");
         CheckEndpoint(endpoint, named);
         CheckRehearsalPath(p, root);
-        string videoFile = Path.GetFullPath(video);
-        CheckRehearsalPath(p with { Root = Path.GetDirectoryName(videoFile) }, root);
+        if (!request.NamedOnly)
+            CheckRehearsalPath(p with { Root = Path.GetDirectoryName(Path.GetFullPath(video)) }, root);
         FreshPlaybackFolder(root);
         using var owner = TrustedStorage.Acquire(root);
         string Private(string name)
@@ -127,43 +132,15 @@ internal static partial class ReplayCalibrationRun
         Directory.CreateDirectory(cache);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(take?.Preflight == null ? 90 : 150));
         var trace = new List<object>();
-        void CopyReceipt(ReplayPlaybackKey expected, string path, string digest)
-        {
-            string source = Path.GetDirectoryName(path);
-            Require(path.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                && Path.GetFileName(path) == expected.FileName, "Expected private receipt with the exact key.");
-            using var lease = TrustedStorage.Acquire(source);
-            using var input = File.OpenRead(path);
-            TrustedStorage.ValidateFile(path);
-            var original = ReplayCalibrationCatalog.LoadPlaybackFrom(source, expected);
-            Require(original.Model?.Playback?.FileHash == digest, original.Reason ?? "Receipt identity changed.");
-            var bytes = AdmissionInput(path, digest, ReplayCalibrationCatalog.MaximumBytes);
-            using var copy = new FileStream(Path.Combine(catalog, expected.FileName), FileMode.CreateNew, FileAccess.Write);
-            copy.Write(bytes);
-        }
-        CopyReceipt(key, Path.Combine(p.Root, "private-readback", key.FileName), audioHash);
-        CopyReceipt(VideoCell, videoFile, videoHash);
-        ReplayCalibrationAvailability Read(ReplayPlaybackKey request) =>
-            ReplayCalibrationCatalog.LoadPlaybackFrom(catalog, request);
-        ReplayQualificationContext Recipe(ReplayPlaybackKey request) =>
-            CaptureSession.ReferenceRecipe(request, p.DisplayOutput);
-        void ValidateCatalog()
-        {
-            foreach (var request in new[] { key, VideoCell })
-            {
-                var loaded = Read(request);
-                Require(loaded.Model?.Playback?.Key == request
-                    && loaded.Model.Playback.FileHash == (request.Audio ? audioHash : videoHash)
-                    && loaded.Model.Scope == Recipe(request).Scope(p.Exporter, 1)
-                    && loaded.Model.Volume == p.Volume && loaded.Model.AllocationUnit == p.AllocationUnit
-                    && ReplayCalibrationCatalog.IsApplicableToDestination(loaded.Model, cache)
-                    && ReplayCalibrationCatalog.IsApplicableToDestination(loaded.Model, output),
-                    loaded.Reason ?? "The combined catalog or destination changed.");
-            }
-        }
-        ValidateCatalog();
-        string other = named.Devices.First(d => d.Id != key.Endpoint && d.Eligible).Id;
-        Require(Read(new(1, true, other)).Model == null, "Competing endpoint unexpectedly qualified.");
+        var receipts = new PlaybackCatalog(request, key, catalog, null, p.Exporter, p.DisplayOutput, p.Volume,
+            p.AllocationUnit, cache, output);
+        receipts.Prepare(Path.Combine(p.Root, "private-readback"));
+        ReplayCalibrationAvailability Read(ReplayPlaybackKey requested) => receipts.Read(requested);
+        ReplayQualificationContext Recipe(ReplayPlaybackKey requested) => receipts.Recipe(requested);
+        string other = request.NamedOnly ? key.Endpoint + "-unselected"
+            : named.Devices.First(d => d.Id != key.Endpoint && d.Eligible).Id;
+        Require(ReplayCalibrationCatalog.LoadPlaybackFrom(catalog, new(1, true, other)).Model == null,
+            "Competing endpoint unexpectedly qualified.");
         var settings = new Settings {
             SystemAudio = true, PlaybackEndpointId = endpoint.Id, PlaybackEndpointName = endpoint.Name,
             ReplayMinutes = 1, OutputDirectory = output, ScreenshotDirectory = pictures,
@@ -183,9 +160,9 @@ internal static partial class ReplayCalibrationRun
             return recoveryOwner(plan, sha, audioHash, root, data, settings, startup, Read, deadline.Token);
         if (take != null)
             return RunPlaybackTake(take, plan, sha, audioHash, root, data, settings, startup, Read, deadline.Token);
-        if (args[0] is "--playback-switch-prelaunch" or "--playback-switch-recovery-preflight")
-            return CheckNamedPrelaunch(plan, sha, audioHash, root, data, catalog, settings, other, startup, deadline.Token,
-                args[0] == "--playback-switch-recovery-preflight");
+        if (request.NamedOnly || args[0] is "--playback-switch-prelaunch" or "--playback-switch-recovery-preflight")
+            return CheckNamedPrelaunch(plan, sha, audioHash, root, data, receipts, settings, other, startup, deadline.Token,
+                request.NamedOnly || args[0] == "--playback-switch-recovery-preflight");
 
         RecorderRuntime.CaptureArgumentProbe = _ => throw new IOException("Playback switch test forbids capture.");
         if (inputs != null)
@@ -299,7 +276,7 @@ internal static partial class ReplayCalibrationRun
             Require(ledger.RootElement.GetProperty("Owners").GetArrayLength() == 0 &&
                 !Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(), "Leftover claim or output.");
             trace.Add(new { retired = sources.Count, outstandingClaims = 0, persistedStop = true });
-            ValidateCatalog();
+            receipts.Validate();
             Require(ProfileCorrectionChecks.StartupFingerprint() == startup, "Startup changed.");
             deadline.Token.ThrowIfCancellationRequested();
         }

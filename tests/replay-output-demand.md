@@ -568,6 +568,33 @@ veto applies. Expect one start, zero capture PID, normal Quit and no remaining
 claims. `prelaunch.json` is diagnostic evidence only. It cannot authorize or
 launch the interruption test. See [offline media checks](audio-clock.md#recovery-inputs-and-closed-media).
 
+### Recovery with one selected playback device
+
+Disconnecting a receiver leaves the same playback ID selected. The recorder
+supplies silence until that device returns. A switch to Off changes the
+recording profile and still requires its own measurements.
+
+Preview `--playback-switch-plan`. Run `--playback-switch-recovery-controls <fresh-folder>`
+under `artifacts/` for the [offline checks](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryCatalogChecks.cs).
+Allow 5 MB. They generate controlled private receipts and synthetic preflight
+reports without a worker, display, audio device or recording.
+
+For a separately authorized capture-disabled worker check, use
+`--playback-switch-recovery-only-preflight <stereo.json> <plan-SHA256> <named-receipt-SHA256> <fresh-folder>`.
+The [catalog](../projects/F10Recorder.WorkerChecks/ReplayPlaybackCatalog.cs)
+copies only the selected one-minute measurement. It checks the original
+host, display, build, volume, allocation unit, recipe and both destinations.
+Other IDs, durations and Off cannot use this private measurement. The
+worker, temporary hotkeys, launch veto, 25 MB and 90 seconds plus shutdown
+are the same as for the named prelaunch above. No switch, Save or attended
+recording is available through this command.
+
+Only a separate recovery owner can bind a successful single-device preflight
+to its original report directory, helper, Desktop, status view, templates,
+plan, endpoint, scope and receipt revision. The [proof](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryProof.cs)
+is consumed once before dispatch. A failed attempt requires a fresh
+preflight and authorization. A full switching check still needs both receipts.
+
 For the saved-content check, first rehearse the
 [coded playback analysis](audio-clock.md#offline-coded-playback-analysis).
 

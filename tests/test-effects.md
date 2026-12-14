@@ -409,6 +409,12 @@ It reads device and display metadata and startup state, uses the isolated
 worker, temporary shortcuts and private storage, and opens no visible
 window. It takes no screen samples and plays no sounds.
 
+The [single-device recovery preflight](replay-output-demand.md#recovery-with-one-selected-playback-device)
+uses `--playback-switch-recovery-only-preflight` under the same veto and
+limits with one named receipt. Preview `--playback-switch-plan` first.
+The separate `--playback-switch-recovery-controls` uses synthetic metadata
+and private files only, up to 5 MB. It opens no worker, window or device.
+
 The [coded playback analysis](audio-clock.md#offline-coded-playback-analysis)
 uses Python and local, hash-checked FFmpeg tools. Preview with
 `python -I -B tests/playback_isolation.py plan`. Allow a fresh 40 MB under

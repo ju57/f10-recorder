@@ -8,15 +8,16 @@ internal static partial class ReplayCalibrationRun
     // previously validated key and re-read that exact receipt on every lookup.
     // The coordinator independently rejects requests for any other key.
     static int CheckNamedPrelaunch(StereoPlan plan, string sha, string digest, string root, string data,
-        string catalog, Settings settings, string other, string startup, CancellationToken token, bool recovery)
+        PlaybackCatalog receipts, Settings settings, string other, string startup, CancellationToken token, bool recovery)
     {
         var key = plan.Schedule.Key;
         var endpoint = plan.Endpoint;
         var controls = new AdmissionCases();
         var trace = new List<object>();
         var observed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        string file = Path.Combine(catalog, key.FileName);
-        var original = ReplayCalibrationCatalog.LoadPlaybackFrom(catalog, key);
+        bool namedOnly = receipts.Request.NamedOnly;
+        string file = Path.Combine(receipts.DirectoryPath, key.FileName);
+        var original = receipts.Read(key);
         string revision = original.Model?.Revision;
         controls.Check("bound-private-model", original.Model?.Playback?.FileHash == digest
             && original.Model.Scope == endpoint.Scope && !string.IsNullOrEmpty(revision));
@@ -29,7 +30,7 @@ internal static partial class ReplayCalibrationRun
         {
             if (minutes != key.Minutes) return new(null, "Wrong private duration.");
             Interlocked.Increment(ref reads);
-            var current = ReplayCalibrationCatalog.LoadPlaybackFrom(catalog, key);
+            var current = receipts.Read(key);
             return current.Model?.Playback?.FileHash == digest && current.Model.Revision == revision
                 ? current : new(null, "Private named receipt changed.");
         }
@@ -48,6 +49,9 @@ internal static partial class ReplayCalibrationRun
             wrong.PlaybackEndpointId = other;
             controls.Reject("coordinator-rejects-other-id", () => guard.RequireAdmission(cache, settings.OutputDirectory, wrong));
             wrong.PlaybackEndpointId = endpoint.Id;
+            // Off bypasses CandidateForChecks. Query this private test catalog
+            // directly so a measured account-level Off profile cannot affect it.
+            if (namedOnly) controls.Check("recovery-rejects-off", receipts.Read(VideoCell).Model == null);
             wrong.ReplayMinutes = 5;
             controls.Reject("private-duration-unavailable", () => guard.RequireAdmission(cache, settings.OutputDirectory, wrong));
             guard.RequireAdmission(cache, settings.OutputDirectory, settings);
@@ -106,7 +110,7 @@ internal static partial class ReplayCalibrationRun
             Write(Path.Combine(root, "prelaunch.json"), new { sha, digest, revision, endpoint.IdHash, endpoint.Scope,
                 plan.Schedule.Host, plan.Schedule.Exporter, helper = HashFile(typeof(ReplayCalibrationRun).Assembly.Location),
                 accountAvailable = baseline.Model != null, baseline.Reason, reads, starts, controls.Passed, trace,
-                failure, recovery, capture = false, activated = false });
+                failure, recovery, namedOnly, capture = false, activated = false });
         }
         Console.WriteLine("Named worker reached the prelaunch veto. Storage guard closed separately. No capture or activation.");
         return 0;
