@@ -97,6 +97,7 @@ internal static partial class ReplayCalibrationRun
         readonly List<object> trace;
         bool escape, close, clicked;
         internal GpuPacingSource Surface { get; private set; }
+        internal CoverTransition Startup => transition;
 
         internal PlaybackCover(string root, List<object> trace, CancellationToken token, bool warmup)
         {
@@ -303,6 +304,7 @@ internal static partial class ReplayCalibrationRun
         }
         CheckDisplayPolls(root);
         CheckCoverSchedules();
+        CheckIdleSchedules(root);
         CheckPlaybackWarmup(root);
         CheckPlaybackEvents(root);
         Write(Path.Combine(root, "controls.json"), new { observed, direct = true, delayed = true, focusedClick = true,
@@ -393,13 +395,7 @@ internal static partial class ReplayCalibrationRun
         var markers = new PlaybackMarkers(SignalTime(start), now, submit, schedule);
         try
         {
-            while (true)
-            {
-                pump();
-                long due = markers.Step(now());
-                if (markers.Cues.Count == 4 && markers.Settled) break;
-                pause(Math.Max(0, due - now()));
-            }
+            DriveCoverMarkers(markers, 4, now, pump, pause);
         }
         finally
         {
@@ -416,6 +412,17 @@ internal static partial class ReplayCalibrationRun
             trace.Add(new { black, visibleMs });
             Require(Math.Abs(offsetMs) <= 20 && visibleMs is >= (4000.0 / 60) and <= (8000.0 / 60),
                 "Marker timing outside the scoring window.");
+        }
+    }
+
+    static void DriveCoverMarkers(PlaybackMarkers markers, int count, Func<long> now, Action pump, Action<long> pause)
+    {
+        while (true)
+        {
+            pump();
+            long due = markers.Step(now());
+            if (markers.Cues.Count == count && markers.Settled) return;
+            pause(Math.Max(0, due - now()));
         }
     }
 

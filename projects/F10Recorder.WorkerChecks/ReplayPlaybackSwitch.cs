@@ -12,7 +12,12 @@ internal static partial class ReplayCalibrationRun
         if (args is ["--playback-switch-cover-plan"])
         {
             Console.WriteLine("--playback-switch-cover-controls <fresh-folder>. Offline focus and display checks " +
-                "with simulated queries, flushes and pauses. No window or devices. Allow 1 MB.");
+                "including both idle schedules with simulated queries, flushes and pauses. No window or devices. Allow 1 MB.");
+            Console.WriteLine("--playback-switch-cover-idle-check <fresh-folder> original|probes --display-once. " +
+                "One primary display check with four dark setup frames, black, five flashes and their clears. " +
+                "5.5 s to first flash, 26.4 s black before the fifth. Probes redraw black 500 ms before both groups. " +
+                "Click if prompted within 8 s. Escape or stop.request stops. Allow 45 s and 1 MB per schedule. " +
+                "No worker, audio, recording, event session or retry.");
             Console.WriteLine("--playback-switch-cover-check <fresh-folder>. Display only. Covers the primary monitor " +
                 "in black, may prompt for a focused click within eight seconds, verifies four small visual markers and exits. " +
                 "Escape stops. No worker, playback, audio observation or recording. Allow 12 seconds and 1 MB.");
@@ -26,6 +31,9 @@ internal static partial class ReplayCalibrationRun
                 "Allow 23 seconds total and 2 MB. No audio, worker, recording or automatic retry.");
             return 0;
         }
+        if (args is ["--playback-switch-cover-idle-check", var idleRoot, var mode, "--display-once"]
+            && mode is "original" or "probes")
+            return CheckIdleCover(Path.GetFullPath(idleRoot), mode == "probes");
         if (args is ["--playback-switch-cover-event-check", var eventRoot, var tool, "--observe-display-once"])
             return ComparePlaybackEvents(Path.GetFullPath(eventRoot), Path.GetFullPath(tool));
         if (args is ["--playback-switch-cover-check", var coverRoot])

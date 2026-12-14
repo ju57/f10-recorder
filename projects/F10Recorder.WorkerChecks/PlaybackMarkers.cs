@@ -10,7 +10,7 @@ internal sealed class PlaybackMarkers(long origin, Func<long> now, SubmitMarker 
     readonly Queue<(byte Id, long Start, PlaybackSchedule.Transition Row, Func<long?> Read)> pending = new(2);
     int issued;
     bool showing;
-    // Virtual diagnostic only. A black probe occupies its own presentation
+    // Diagnostic only. A black probe occupies its own presentation
     // slot without advancing the cue index or replacing a scheduled clear.
     internal bool ProbeBeforeGroups { get; init; }
     int nextGroup;

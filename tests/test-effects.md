@@ -468,6 +468,27 @@ Inspect `startup.Warmup` in `cover.json` for the setup submissions and
 statistics, including partial results on failure. None of the display
 checks starts audio, recording or a worker.
 
+### Standalone idle comparison
+
+Preview with `--playback-switch-cover-plan`. The offline
+`--playback-switch-cover-controls <fresh-folder>` command also writes
+`idle-controls.json` and simulated reports in `idle-original`, `idle-probes`
+and `idle-incomplete` within the same 1 MB budget. No window opens.
+
+The separately authorized display-only command is
+`--playback-switch-cover-idle-check <fresh-folder> original|probes --display-once`.
+Choose one schedule per invocation. Each uses a fresh primary cover, four
+dark setup frames, five flashes and their clears. The first flash targets
+5.5 seconds after confirmed black. Both [schedules](audio-clock.md#standalone-idle-comparison)
+include 26.4 seconds of black before the fifth flash. Only `probes` adds
+two black redraws. Allow 45 seconds and 1 MB per schedule. Click if
+prompted within eight seconds. Escape, loss of focus after admission or
+`stop.request` stops the check. Keep `cover.json`, `dxgi-present.csv`
+and `display-polls.json`, including partial results. No event session,
+audio, worker, recording, Save, automatic second schedule or retry.
+
+### Display event comparison
+
 The cover controls also exercise the event reader with simulated input.
 They never open an event session. Preview with `--playback-switch-cover-plan`.
 The separate `--playback-switch-cover-event-check <fresh-folder> <pinned-PresentMon> --observe-display-once`
@@ -482,6 +503,8 @@ the cover closes. On timeout only the child is terminated. Check the
 named session for residual tracing before any further trial if shutdown
 fails. Keep [the comparison](audio-clock.md#display-event-comparison)
 even on failure.
+
+### Single Save controller
 
 The [single Save controller](audio-clock.md#single-save-controller) preview
 is `--playback-switch-controller-plan`. Its two offline modes read endpoint,

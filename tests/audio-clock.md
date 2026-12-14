@@ -118,9 +118,9 @@ display timestamps and cutoff are simulated. No device or export is used.
 
 The same offline command writes `black-probes.json`. It compares the
 ordinary 24 transitions with an extra black frame 500 ms before each
-group, at 0.5, 28.5 and 56.5 seconds. Only the virtual comparison enables
-these three frames. The live take and standalone display routes keep their
-existing schedules.
+group, at 0.5, 28.5 and 56.5 seconds. The live take and existing display
+checks keep their original schedules. The separate [idle comparison](#standalone-idle-comparison)
+stops after the first flash of the second group.
 
 Each probe uses ID zero and needs its own presentation count and matching
 refresh strictly before 100 ms. Use `loopMs` and `probes` to distinguish it
@@ -132,6 +132,41 @@ overlap results against the ordinary schedule. They include a 96 ms wait,
 late or inconsistent evidence. An invalid case must stop before the simulated
 cutoff. This experiment cannot show whether Windows will report a new
 refresh after a long pause.
+
+#### Standalone idle comparison
+
+The [display controls](test-effects.md#standalone-idle-comparison) exercise
+both schedules with virtual time. The [standalone helper](../projects/F10Recorder.WorkerChecks/PlaybackIdleCover.cs)
+uses the same marker scheduler and one-query polling loop as the take.
+Each schedule starts with the four setup frames and a confirmed black cover.
+The first flash targets 5.5 seconds after that black refresh, within the
+five-to-six-second range observed with worker startup. The clock starts
+from the refresh even if confirmation arrives later.
+
+| Target after confirmed black | Original | Probes |
+| --- | --- | --- |
+| 5.0 s | Hold black | Redraw black |
+| 5.5, 6.0, 6.5 and 7.0 s | Flash 17–20 | Same |
+| 7.1 s | Clear flash 20 | Same |
+| 33.0 s | Hold black | Redraw black |
+| 33.5 s | Flash 21 | Same |
+| 33.6 s | Clear flash 21 | Same |
+
+Each flash has a scheduled clear 100 ms later. Both schedules hold black
+for 26.4 seconds between the clear of 20 and flash 21. Redrawing black
+interrupts inactivity on the graphics surface while keeping the image black.
+Require distinct presentation counts, advancing refreshes, the existing
+20 ms flash tolerance, strict 100 ms observation deadline and four-to-eight
+60 Hz frame periods of visibility per flash.
+
+Compare `comparison.frames` in the two `cover.json` reports by `kind`,
+`targetMs` and `Id`. Presentation counts differ between schedules.
+`blackMs` measures the confirmed black interval before a flash, including
+any redraw. `idleBeforeSubmitMs` runs from the preceding confirmed refresh
+to the next submission. `confirmationMs` measures submission to observation.
+Use `display-polls.json` for the last reading on failure. A stale probe
+ends its schedule before the next flash. Two passing display checks leave
+behaviour under capture load unresolved.
 
 ### Two simulated playback endpoints
 
