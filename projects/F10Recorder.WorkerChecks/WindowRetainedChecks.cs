@@ -1,0 +1,161 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace F10Recorder;
+
+// Only for private --window-privacy-checks and --window-av-checks samples.
+// Supplies a closed-input reservation in the test process, never a catalog.
+internal static class WindowRetainedChecks
+{
+    internal const string Plan = """
+        --window-retained-checks <fresh-root> <one-session> <csv-sha256,chunk0-sha256,...>
+        Stage a verified video-only 30 FPS H.264 sample and the pinned engine.
+        --window-retained-av-checks takes a closed 60 FPS sample with AAC instead.
+        One closed ReplayCache save and normal validation, possible NVENC use.
+        No acquisition, UI, playback, startup, settings, worker or catalog changes.
+        512 MiB output, stop at 384 MiB. Sibling scratch 64 MiB with 32 MiB for
+        shutdown. Keep 100 GiB free. 60 s controller plus producer cleanup.
+        Retain results and failures. Only verified private copies are disposable.
+        """;
+
+    static void Require(bool ok, string error)
+    {
+        if (!ok) throw new IOException(error);
+    }
+
+    internal static int Run(string root, string source, string digests, bool audio)
+    {
+        Require(!Path.Exists(root), "Use a fresh output directory.");
+        const long budget = 512L << 20, stop = 384L << 20, floor = 100L << 30;
+        var footprint = RecordingFootprint.Declare(root, budget, stop, floor);
+        using var disk = footprint.Begin(root, budget, stop, floor, budget);
+        TrustedStorage.CreatePrivateDirectory(root);
+        var copies = new TrialCopies(root);
+        var clock = Stopwatch.StartNew();
+        void Poll()
+        {
+            disk.PollOutput();
+            Require(clock.Elapsed.TotalSeconds < 60, "Window replay check timed out.");
+        }
+        try
+        {
+            var result = Export(root, source, digests.Split(','), audio, copies, Poll);
+            copies.Finish(true, Poll);
+            File.WriteAllText(Path.Combine(root, "verification.json"), JsonSerializer.Serialize(result));
+            disk.Completed = true;
+            Console.WriteLine(JsonSerializer.Serialize(result));
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            File.WriteAllText(Path.Combine(root, "failed.txt"), ex.ToString());
+            copies.Finish(false, Poll);
+            Console.Error.WriteLine(ex);
+            return 1;
+        }
+    }
+
+    static object Export(string root, string source, string[] hashes, bool audio, TrialCopies copies, Action poll)
+    {
+        string Dir(string name)
+        {
+            string path = Path.Combine(root, name);
+            TrustedStorage.CreatePrivateDirectory(path);
+            return path;
+        }
+        Log.DirectoryPath = root;
+        string buffer = Dir("buffer"), directory = Dir(Path.Combine("buffer", "session-window")), clips = Dir("clips");
+        MediaDependency.RootDirectory = Dir("media");
+        Directory.CreateDirectory(Path.GetDirectoryName(MediaDependency.ExecutablePath));
+        string engine = Path.Combine(AppContext.BaseDirectory, "engine", "ffmpeg-queue.exe");
+        using var pin = TrialCopies.OpenFixture(engine, MediaDependency.ExecutableSha256);
+        copies.Create(engine, MediaDependency.ExecutablePath, 0, pin.Length, poll);
+        MediaDependency.ResolveExecutable();
+        Require(hashes.Length is >= 3 and <= 11, "Expected the manifest and 2–10 closed segments.");
+        long total = 0;
+        for (int i = 0; i < hashes.Length; i++)
+        {
+            string name = i == 0 ? "segments.csv" : $"chunk-{i - 1:D9}.ts";
+            string path = Path.Combine(source, name);
+            using var input = TrialCopies.OpenFixture(path, hashes[i]);
+            total = checked(total + input.Length);
+            Require(total <= 16L << 20 && (i != 0 || input.Length <= 4096), "Oversized sample.");
+            copies.Create(path, Path.Combine(directory, name), 0, input.Length, poll);
+        }
+        var segments = ReplaySelection.Read(Path.Combine(directory, "segments.csv"), directory);
+        Require(segments.Count == hashes.Length - 1 && segments[^1].End <= 11 &&
+            segments.Select((s, i) => s.Path == Path.Combine(directory, $"chunk-{i:D9}.ts")
+                && s.Start == (i == 0 ? 0 : segments[i - 1].End)).All(v => v), "Invalid closed window fixture.");
+
+        // Simulate noticing loss 250 ms after the last complete segment.
+        // Never alter the timestamps or add frames to the actual retained files.
+        double end = segments[^1].End, frozen = end + .25;
+        using var session = CaptureSession.OpenRetainedWindowForChecks(directory, frozen, audio);
+        var ledger = new ReplayVolumeReservations(Dir("authority"), ReplayStorageSafety.MinimumBytes);
+        using var cache = new ReplayCache(cacheDirectory: buffer, volumeReservations: ledger);
+        var id = cache.RegisterSession(new ClosedWindow(session));
+        try
+        {
+            long loss = Stopwatch.GetTimestamp();
+            cache.StopWindowAcquisitionAsync(id, loss).GetAwaiter().GetResult();
+            Require(session.CaptureProducerAbsent, "Unexpected live producer.");
+            cache.ConfirmWindowLoss(id);
+            var save = cache.TrySave(id, Stopwatch.GetTimestamp(), clips);
+            Require(save.Accepted, save.Rejection);
+            try { while (!save.Completion.Wait(100)) poll(); }
+            catch { cache.Cancel(save.Request.RequestId); throw; }
+            var result = save.Completion.GetAwaiter().GetResult();
+            Require(result.Succeeded, result.Error);
+            Require(result.Interval.Start == segments[1].Start && result.Interval.End <= end &&
+                (audio || result.Interval.End == end) &&
+                result.Validation is { PublicationIdentityBound: true } &&
+                (result.Validation.Frames > 0 || result.Validation.CodedPictures > 0) &&
+                session.CaptureProducerAbsent && ((IReplaySessionSource)session).OutputProducerStopped,
+                "Invalid retained selection, publication identity or producer closure.");
+            cache.PreserveSession(id);
+            cache.RetireSessionAsync(id).GetAwaiter().GetResult();
+            Require(!cache.TrySave(id, Stopwatch.GetTimestamp(), clips).Accepted, "Retired window accepted another save.");
+            using var file = File.OpenRead(result.File);
+            return new { source = Path.GetFileName(source), hashes, frozen, result.Interval.Start, end, savedEnd = result.Interval.End,
+                audio, result.Validation.Frames, result.Validation.CodedPictures, result.Validation.AudioPackets,
+                result.Validation.PublicationIdentityBound, result.Validation.ExportRecipe,
+                file = Path.GetFileName(result.File), sha256 = Convert.ToHexString(SHA256.HashData(file)), bytes = file.Length };
+        }
+        finally { cache.PreserveSession(id); }
+    }
+
+    sealed class ClosedWindow(IReplaySessionSource session) : IReplaySessionSource
+    {
+        public ReplaySessionInfo ReplayInfo => session.ReplayInfo;
+        public bool Stopped => session.Stopped;
+        public bool SupportsOwnedExport => true;
+        public double InputPrerollSeconds => session.InputPrerollSeconds;
+        public ReplayProducerProof ProducerProof => session.ProducerProof;
+        public bool OutputProducerStopped => session.OutputProducerStopped;
+        public string Diagnostics => session.Diagnostics;
+        public string OutputDemandIdentity => ReplayReferenceModel.ExporterIdentity;
+        public ReplayOutputDemand EstimateOutput(ReplayOutputSelection s)
+        {
+            Require(Stopped && s.Closed && s.ExporterIdentity == OutputDemandIdentity && s.Inputs.Count is >= 1 and <= 9
+                && s.End <= 11 && s.Inputs.Sum(i => i.Extent.Length) <= 16L << 20, "Outside closed sample bounds.");
+            var target = ReplayStorage.ObserveCapacity(s.Destination);
+            // Reserve full scratch plus 64 MiB for this <=11 s, <=20 Mbps fixture
+            // (under 27 MiB nominal video), including finalization and rounding.
+            var work = ReplaySaveExport.WorkDemand(16L << 20, target.AllocationUnit);
+            return new(ReplayOutputEvidenceKind.SourceBound, "closed-window-check", s.Identity, OutputDemandIdentity,
+                target.Volume, target.AllocationUnit, work.Total + (64L << 20), false, null, Scratch: work);
+        }
+        public List<Segment> ReadSegments() => session.ReadSegments();
+        public void StopCapture() => session.StopCapture();
+        public void FreezeAt(long time) => session.FreezeAt(time);
+        public double SaveCutoffAt(long time) => session.SaveCutoffAt(time);
+        public void CheckCaptureHealth(double end) => session.CheckCaptureHealth(end);
+        public void Export(IReadOnlyList<string> args, string snapshot) => throw new NotSupportedException();
+        public void Export(ReplayExportRequest request, string snapshot, Action<ReplayProducerProof> changed, Action check)
+            => session.Export(request, snapshot, changed, check);
+        public ReplayValidation ValidateOutput(ReplayExportRequest request, Action<ReplayProducerProof> changed, Action check)
+            => session.ValidateOutput(request, changed, check);
+        public void Dispose() => session.Dispose();
+    }
+}

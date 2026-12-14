@@ -1,0 +1,55 @@
+using System.Runtime.InteropServices;
+
+namespace F10Recorder;
+
+// Only the per-session values are variable. The selected HWND remains mandatory
+// in the live graph, but neither a handle nor a user's endpoint goes in this binding.
+internal sealed record WindowReplayProfile(string ArgumentsHash, string EndpointHash)
+{
+    internal static bool Matches(Settings settings) => settings.CaptureMode == "window"
+        && !string.IsNullOrWhiteSpace(settings.WindowExecutable) && !string.IsNullOrWhiteSpace(settings.WindowClass)
+        && settings.SystemAudio && settings.VideoCodec == "h264_nvenc" && settings.FramesPerSecond == 60
+        && settings.BitrateMbps == 20 && ReplayReferenceModel.SupportedMinutes(settings.ReplayMinutes);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { internal int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")]
+    static extern bool GetClientRect(nint handle, out Rect bounds);
+    internal static bool ReferenceSize(WindowTargetSnapshot target) => target?.Available == true
+        && GetClientRect((nint)target.Handle, out var r) && r.Right - r.Left == 1920 && r.Bottom - r.Top == 1080;
+    internal const string SizeMessage = "Waiting for a 1920 × 1080 client area in the selected window.";
+    internal static WindowTargetSnapshot ForSession(WindowTargetSnapshot target, long? activeGeneration)
+    {
+        // A running session fits resizes into its fixed canvas. A new
+        // session waits with the same retained-save rules as a minimized one.
+        if (!target.Available || target.Generation == activeGeneration || ReferenceSize(target)) return target;
+        return new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = SizeMessage };
+    }
+
+    internal static void RequireSize(WindowTargetSnapshot target)
+    {
+        if (target?.Available == true && !ReferenceSize(target)) throw new IOException(SizeMessage);
+    }
+
+    internal static WindowReplayProfile Bind(string[] args, WindowTargetSnapshot target, string directory,
+        string clockFilter, string endpoint, int sampleRate, int channels, string format)
+    {
+        if (target?.Available != true || string.IsNullOrEmpty(clockFilter) || string.IsNullOrEmpty(directory)) return null;
+        string graph = CaptureSession.WindowVideoSource(target, 120, true) + "," + clockFilter + ",fps=fps=60:round=near";
+        string chunk = Path.Combine(directory, "chunk-%09d.ts");
+        const string pipe = @"\\.\pipe\F10Recorder-";
+        bool AudioPipe(string a) => a.StartsWith(pipe, StringComparison.Ordinal) && Guid.TryParseExact(a[pipe.Length..], "N", out _);
+        if (args.Count(a => a == graph) != 1 || args.Count(a => a == chunk) != 1 || args.Count(AudioPipe) != 1) return null;
+        string normalizedGraph = "gfxcapture=hwnd=<window>" + graph[graph.IndexOf(':')..].Replace(clockFilter, "<common-clock-filter>");
+        var normalized = args.Select(a => a == graph ? normalizedGraph : a == chunk ? "<session>/chunk-%09d.ts"
+            : AudioPipe(a) ? "<audio-pipe>" : a).ToArray();
+        var context = new ReplayQualificationContext(normalized, 1920, 1080, endpoint, sampleRate, channels, format);
+        return context.Valid ? new(ReplayReferenceModel.Hash(normalized), ReplayReferenceModel.Hash(endpoint)) : null;
+    }
+
+    internal string Scope(int minutes) => ReplayReferenceModel.Hash(new {
+        source = "selected-window-v1", ArgumentsHash, EndpointHash, width = 1920, height = 1080,
+        sampleRate = 48000, channels = 2, format = "f32le", exporter = ReplayReferenceModel.ExporterIdentity, minutes });
+}
+
+internal sealed record WindowReplayReceipt(WindowReplayProfile Profile, ReplayCalibrationReceipt Measurement);

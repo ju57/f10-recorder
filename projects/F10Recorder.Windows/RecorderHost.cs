@@ -202,13 +202,15 @@ internal sealed class RecorderHost : IWindowsRecorder
             if (Saving || ScreenshotInProgress) throw new IOException("Wait for the accepted replay or screenshot to finish saving.");
             engine?.RequireResumeReady();
             storage.RequireAdmission(ReplayCacheLocations.Current(Config, DataDirectory), Config.OutputDirectory, Config);
+            if (Config.CaptureMode == "window") WindowReplayProfile.RequireSize(windowTarget?.Read());
         }
         if (!value && held)
         {
             if (engine != null) engine.RequireStorageResume();
             else
             {
-                storage.RequireResume(ReplayCacheLocations.Current(Config, DataDirectory), Config.OutputDirectory);
+                storage.RequireResume(ReplayCacheLocations.Current(Config, DataDirectory), Config.OutputDirectory,
+                    Config.ReplayMinutes, Config.CaptureMode == "window");
             }
         }
         if (value) savedPauseIntent = true;
@@ -267,6 +269,12 @@ internal sealed class RecorderHost : IWindowsRecorder
         // Every subsequent process launch still verifies and leases the executable again.
         MediaDependency.ResolveExecutable();
         var pendingTarget = selection == null ? null : new WindowCaptureTarget(next, selection);
+        try
+        {
+            if (!Paused && next.CaptureMode == "window")
+                WindowReplayProfile.RequireSize((pendingTarget ?? windowTarget)?.Read());
+        }
+        catch { pendingTarget?.Dispose(); throw; }
         try { shortcuts.Register(next); }
         catch { pendingTarget?.Dispose(); Register(Config); throw; }
         Applying = true;

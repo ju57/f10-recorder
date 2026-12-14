@@ -359,6 +359,32 @@ start unmeasured profiles; a successful calibration and separately authorized
 activation are still required. This is an admission restriction, not proof of
 physical exhaustion safety or qualification of other profiles.
 
+### Selected-window evidence
+
+Selected-window capture looks only for `window-{minutes}m-v1.json` in the
+account-private calibration directory. Each 1, 5 or 30 minute cell requires
+its own complete v9 measurement with capture headroom. There is no transfer
+from monitor measurements, shared coverage or neighboring durations. No
+selected-window measurement or activation is supplied here.
+
+The window receipt wraps the original measurement and two SHA-256 digests
+binding the normalized arguments and audio endpoint. The measured scope also
+binds the source type, exporter, duration, fixed 1920×1080 canvas and 48 kHz
+stereo float input. Only the session path, pipe, clock epoch and selected handle
+vary between launches. The live encoder still receives the actual verified
+handle. Admission checks settings and volumes, then checks the prepared scope
+before launch. Capture monitoring and replay demand recheck that source's
+evidence. The [controlled window checks](../tests/window-capture.md) supply
+no empirical terms for production.
+
+The loader requires six distinct raw command hashes. These hashes cannot
+authenticate source provenance. Before issuing a receipt, independently verify
+each original command against its paired outputs, the selected window lifetime
+and decoded motion evidence. Recompute the same normalized profile from all
+six captures. Renaming or rehashing a monitor measurement is invalid.
+
+### Production reservations
+
 The production replay engine always joins the account-wide reservation ledger.
 An accepted save must have numeric output/finalization demand. An unfinished
 tail in the reference envelope reserves output at the full 1,000,000,000-byte

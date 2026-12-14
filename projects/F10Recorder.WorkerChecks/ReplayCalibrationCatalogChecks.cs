@@ -357,6 +357,7 @@ internal static partial class ReplayCalibrationCatalogChecks
         Write(catalog, fixture);
         Require(Load(catalog).Model?.CaptureHeadroom == headroom, "Qualified supplied capture terms must survive catalog loading.");
         cases.Add("capture-headroom-supplied-positive");
+        CheckWindowBinding(catalog, fixture, cases);
         // Keep the paired observations consistent and training limits intact.
         // A zero held-out growth sample must fail on the measurement itself.
         Reject("capture-zero-poll-growth-paired", r => Legacy(

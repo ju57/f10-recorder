@@ -42,6 +42,7 @@ internal static class ReplayOwnershipChecks
             OutputWriteMilliseconds, MaximumStorageIdleMilliseconds, MaximumStorageWorkMilliseconds };
         internal readonly TaskCompletionSource ExportEntered = Signal();
         internal readonly TaskCompletionSource StopEntered = Signal();
+        internal TaskCompletionSource StopRelease;
         internal readonly TaskCompletionSource DisposeEntered = Signal();
         internal TaskCompletionSource ExportRelease;
         internal string[] Arguments, Concat;
@@ -87,7 +88,12 @@ internal static class ReplayOwnershipChecks
         }
         public double SaveCutoffAt(long timestamp) => clock.PositionAt(timestamp);
         public void FreezeAt(long timestamp) => clock.StopAt(timestamp);
-        public void StopCapture() { Stopped = true; StopEntered.TrySetResult(); }
+        public void StopCapture()
+        {
+            StopEntered.TrySetResult();
+            StopRelease?.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
+            Stopped = true;
+        }
         public void CheckCaptureHealth(double end) { Require(!Disposed, "Maintenance reached a disposed source."); }
         void ObserveExportStorage()
         {
@@ -1599,6 +1605,97 @@ internal static class ReplayOwnershipChecks
                 await retiring.WaitAsync(Deadline);
                 Require(f.Source.Disposed && !f.Cache.Status.Saving, "Admission race leaked ownership.");
             }
+        });
+
+        await Check("window-loss-waits-for-confirmed-drain", async path =>
+        {
+            using var f = new Fixture(path);
+            f.Source.StopRelease = Signal();
+            var stop = f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
+            try
+            {
+                await f.Source.StopEntered.Task.WaitAsync(Deadline);
+                Require(!f.Save(5).Accepted && f.Cache.GetStatus(f.Id).BufferedSeconds == 0, "A draining source appeared savable.");
+            }
+            finally { f.Source.StopRelease.TrySetResult(); }
+            await stop.WaitAsync(Deadline);
+            Require(!f.Save(5).Accepted && f.Cache.GetStatus(f.Id).BufferedSeconds == 0,
+                "Process exit alone reopened Save before storage closure.");
+            f.Cache.ConfirmWindowLoss(f.Id);
+            Require(!f.Save(3.125).Accepted, "A delayed trigger lost its requested endpoint.");
+            Require(f.Cache.GetStatus(f.Id).BufferedSeconds == 3, "Closed history did not become available.");
+        });
+
+        await Check("window-loss-unreadable-final-manifest-stays-unavailable", async path =>
+        {
+            using var f = new Fixture(path);
+            await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
+            using (File.Open(f.Source.ReplayInfo.Manifest, FileMode.Open, FileAccess.Read, FileShare.None))
+                f.Cache.ConfirmWindowLoss(f.Id);
+            Require(!f.Save(5).Accepted && f.Cache.GetStatus(f.Id).BufferedSeconds == 0,
+                "A later read reopened unverified window footage.");
+        });
+
+        await Check("window-loss-after-encoder-exit-keeps-first-cutoff", async path =>
+        {
+            using var f = new Fixture(path);
+            f.Source.FreezeAt(f.Source.Trigger(2.5));
+            await f.Cache.StopAcquisitionAsync(f.Id);
+            await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(5));
+            f.Cache.ConfirmWindowLoss(f.Id);
+            Require((await Finish(f.Save(6))).Interval.End == 2.5, "Late loss moved an earlier frozen endpoint.");
+        });
+
+        await Check("window-loss-saves-only-the-completed-tail", async path =>
+        {
+            using var f = new Fixture(path, audio: true, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
+            f.Cache.ConfirmWindowLoss(f.Id);
+            var save = f.NewFootage(9);
+            Require(save.Accepted && save.Request.End == 3 && save.Interval.Start == 1 && save.Interval.End == 3,
+                $"After loss, expected the closed interval [1,3]. Actual end {save.Request?.End}. {save.Rejection}");
+            var result = await Finish(save);
+            Require(result.Succeeded && result.Interval.LimitedHistory, result.Error ?? "Expected a short retained save.");
+            Require(!f.NewFootage(10).Accepted && f.Cache.GetStatus(f.Id, true).BufferedSeconds == 0 &&
+                f.Cache.GetStatus(f.Id).BufferedSeconds == 2, "Retained footage availability ignored the saved endpoint.");
+            await f.Cache.RetireSessionAsync(f.Id);
+            Require(!f.Save(11).Accepted, "A retired window still accepted saves.");
+        });
+
+        await Check("window-loss-does-not-shorten-an-accepted-save", async path =>
+        {
+            var waiting = Signal(); var resume = Signal();
+            using var f = new Fixture(path, wait: () => { waiting.TrySetResult(); return resume.Task; });
+            var save = f.Save(3.125);
+            try
+            {
+                await waiting.Task.WaitAsync(Deadline);
+                await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
+                f.Cache.ConfirmWindowLoss(f.Id);
+                resume.SetResult();
+                var result = await Finish(save);
+                Require(!result.Succeeded && save.Request.End == 3.125 && f.Source.ExportCount == 0,
+                    "Loss silently changed an accepted endpoint.");
+                var later = await Finish(f.Save(5));
+                Require(later.Succeeded && later.Interval.End == 3, "New Save could not use completed history.");
+            }
+            finally { resume.TrySetResult(); }
+        });
+
+        await Check("window-loss-respects-preroll-and-frozen-time", async path =>
+        {
+            using var f = new Fixture(path, audio: true);
+            await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(2.5));
+            f.Cache.ConfirmWindowLoss(f.Id);
+            var saved = await Finish(f.Save(7));
+            Require(saved.Succeeded && saved.Interval.End == 2.5, "Post-loss output extended beyond the stop clock.");
+            Require((await Finish(f.Save(2))).Interval.End == 2, "Earlier trigger moved forward.");
+            using var shortBuffer = new Fixture(Path.Combine(path, "short"), audio: true);
+            await shortBuffer.Cache.StopWindowAcquisitionAsync(shortBuffer.Id, shortBuffer.Source.Trigger(1.75));
+            shortBuffer.Cache.ConfirmWindowLoss(shortBuffer.Id);
+            Require(shortBuffer.Cache.GetStatus(shortBuffer.Id).BufferedSeconds == 0.75 && !shortBuffer.Save(4).Accepted,
+                "Less than one usable second was reported or saved incorrectly.");
         });
 
         await Check("stale-trigger-and-first-stop", async path =>

@@ -8,12 +8,12 @@ with an isolated production worker and UI. Coordinate exclusive desktop ownershi
 and obtain capture authorization before the live mode. Neither mode changes
 startup. The live test closes only its owned fixture/UI/worker processes.
 
-**Storage prerequisite.** The current production admission check requires the
-measured reference monitor profile. It rejects a window profile on Resume,
-including the live worker route above. Keep that check in place. The isolated
-checks below exercise the paused worker and standalone acquisition separately.
-Worker replay export, retained saves and production recovery remain unverified
-until window capture has its own applicable [storage evidence](../docs/storage-admission.md).
+**Storage prerequisite.** The live worker needs separate [window storage
+evidence](../docs/storage-admission.md#selected-window-evidence). Monitor
+measurements cannot admit a window. No window measurements ship with F10.
+Without them Resume rejects capture, including the live worker route above.
+The isolated checks below cover paused worker behavior, standalone acquisition
+and export from closed inputs separately. Production recovery remains unverified.
 
 ## Source and lifecycle contract
 
@@ -37,7 +37,18 @@ until window capture has its own applicable [storage evidence](../docs/storage-a
   assume a cooperative window owner and cannot make an external encoder's
   window open atomic with validation.
 - Minimize/loss clears current readiness, stops acquisition and retains completed
-  footage for saving. Restoring the original starts a fresh buffer. Separate session
+  footage for saving. Save waits for producer and storage closure. A new press
+  after loss ends at the earliest of the frozen clock, the last closed segment
+  and the last complete video frame covered by the final AAC packet. The AAC
+  check uses the retained transport timestamps and the 33-bit wrap boundary.
+  If the final row cannot be verified, F10 checks just the preceding row.
+  Save stays unavailable when neither row can be verified or the segment list
+  was unreadable at closure. Each inspection reads up to 8 MiB from one
+  protected file with a five-second cancellation deadline.
+  An earlier accepted request keeps its original endpoint and can fail if the
+  source never reached it. At least one usable second must remain after warmup
+  and any Only New Footage exclusion.
+  Restoring the original starts a fresh buffer. Separate session
   timelines are never joined. Explicit pause/restart/apply retain their existing
   buffer-reset semantics. No desktop fallback, masking or hidden capture pause is
   used to omit UI. Legitimately static frames are not diagnosed as target failure.
@@ -71,6 +82,11 @@ python tests/window_privacy.py artifacts/window-video --ffmpeg (Get-Command ffmp
 
 The identity route shows moving windows, may change focus and runs the paused
 worker with private settings, temporary shortcuts and a fixture startup writer.
+Identity-only mode also checks the borderless fixture at 1920×1080 and after
+resize. Running sessions keep their canvas. A new session needs a matching
+client area. If the restored window is too small, completed history remains
+available while the worker waits. The opt-in live worker route requests
+one minute, 60 FPS, 20 Mbps H.264 and system audio on the borderless fixture.
 It removes one test marker on a live window while holding every other identifier
 constant. [Exact handle reuse](security.md) is a separate native test.
 The screenshot route also checks the worker before selection, after a failed
@@ -83,6 +99,43 @@ encoder on minimize and ambiguity. Timing includes controller work. Inspect
 the report, closed segments, timestamps, motion and source colors. Preserve
 any incomplete output separately from the closed segment count. These checks
 provide no system audio, game, exclusive fullscreen or worker save qualification.
+
+The separate `--window-av-checks` route requires explicit system audio and
+window recording authorization. Preview `--window-privacy-plan`. Run with
+`dotnet $checks --window-av-checks artifacts/window-av` only when the two
+short samples are needed. It verifies the actual window arguments, mix format
+and stable profile across restore, then records the borderless fixture and
+default system audio. The standalone controller observes minimize and ambiguity
+and stops acquisition. Check the exit diagnostics, manifest and unlisted
+files separately. Producer absence alone cannot establish graceful exit.
+This trial neither activates storage evidence nor exercises a live worker Save.
+
+## Retained replay from closed samples
+
+Reuse a previously decoded standalone video session with a trusted SHA-256
+inventory. Preview the plan. Supply the original digest of `segments.csv`
+followed by the digest of each closed chunk in manifest order, starting at
+chunk zero. Exclude any unlisted tail. Use one fresh root per session.
+
+```powershell
+dotnet $checks --window-retained-plan
+dotnet $checks --window-retained-checks artifacts/window-save $session ($digests -join ',')
+python tests/window_retained.py artifacts/window-save artifacts/window-video --ffmpeg (Get-Command ffmpeg.exe).Source --ffprobe (Get-Command ffprobe.exe).Source
+```
+
+For a session from `--window-av-checks`, substitute `--window-retained-av-checks`
+and use `artifacts/window-av` as the second decoder argument. The decoder
+checks AAC packet spacing, decodes stereo samples and derives the last usable
+picture independently. It rejects a saved track length difference above one
+video frame. This cannot establish content synchronization or audible sound.
+
+The check simulates loss 250 ms beyond the last closed segment. It stages
+private copies, uses a test-only reservation for the bounded sample, then
+exercises replay admission, export, validation and publication.
+The decoder checks every eligible frame against the source geometry, timing,
+background and moving marker. The first segment is warmup. Keep all originals,
+reports, published clips and failed attempts. This route cannot establish live
+loss timing, A/V sync, worker eligibility or measured storage headroom.
 
 ## Acquisition and output rates
 
