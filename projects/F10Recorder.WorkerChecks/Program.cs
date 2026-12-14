@@ -18,6 +18,7 @@ internal static class WorkerChecks
         label = args[2]; manual = args.Length == 4; return true;
     }
     static string data, desktop;
+    static RecordingFootprintSession soakDisk;
     static bool live;
     static bool gpuFixture;
     static int liveFps = 60;
@@ -226,6 +227,7 @@ internal static class WorkerChecks
         if (args.Length == 3 && args[0] == "--replay-acceptance-ui-run") return ReplayAcceptanceUiChecks.Run(Path.GetFullPath(args[1]), args[2]);
         if (args.Length == 11 && args[0] == "--replay-acceptance-batch-prepare") return ReplayAcceptanceBatch.Prepare(args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10]);
         if (args.Length == 3 && args[0] == "--replay-observer-gpu-fixture") return ReplayObserverGpuFixture.Run(args[1], args[2]);
+        if (args is ["--recording-footprint-checks", var footprintRoot]) return RecordingFootprintChecks.Run(footprintRoot);
         if (args.Length == 2 && args[0] == "--replay-worker-latency-pilot-fixture") return ReplayWorkerLatencyPilot.Fixture(Path.GetFullPath(args[1]));
         if(args is ["--replay-worker-duration-pilot-fixture",var durationFixtureRoot,var durationFixtureMinutes]
             && int.TryParse(durationFixtureMinutes,out int fixtureMinutes) && fixtureMinutes is 1 or 30)
@@ -494,8 +496,17 @@ internal static class WorkerChecks
         gpuFixture = args.Contains("--gpu-fixture");
         int fpsIndex = Array.IndexOf(args, "--fps"); if (fpsIndex >= 0) liveFps = int.Parse(args[fpsIndex + 1]);
         Require(!gpuFixture || live, "GPU fixture requires live desktop capture.");
+        int soakSeconds = int.Parse(args[2]);
+        Require(soakSeconds is >= 10 and <= 86400 && !Path.Exists(data), "Fresh bounded soak output required.");
+        // Include setup, restart and finalization, then one minute of media per scheduled save.
+        long budget = checked(4_000_000_000L + (1 + soakSeconds / (live ? 120 : 30)) * (live ? 256_000_000L : 80_000_000L));
+        var footprint = RecordingFootprint.Declare(data, budget, budget - 1_000_000_000, 60_000_000_000);
+        using var disk = footprint.Begin(data, budget, footprint.OutputBudget - footprint.OutputShutdown, footprint.MinimumFree, budget);
+        soakDisk = disk;
         startupBefore = ReadStartup(); report["startupEnabledBefore"] = startupBefore.Value != null;
         Directory.CreateDirectory(data); RecorderHost.Initialize(data);
+        using (var declaration = new FileStream(Path.Combine(data, "recording-footprint.json"), FileMode.CreateNew))
+            JsonSerializer.Serialize(declaration, footprint);
         var settings = new Settings { ReplayMinutes = 1, FramesPerSecond = 30, BitrateMbps = 5, OutputDirectory = Path.Combine(data, "clips"), ScreenshotDirectory = Path.Combine(data, "screenshots"), SaveKey = 121, SaveModifiers = 7, OverlayKey = 122, OverlayModifiers = 7, ScreenshotKey = 123, ScreenshotModifiers = 7 };
         if (args.Contains("--alternate-shortcuts")) { settings.SaveKey = 117; settings.OverlayKey = 118; settings.ScreenshotKey = 119; }
         if (live) { settings.FramesPerSecond = liveFps; settings.BitrateMbps = 20; }
@@ -504,13 +515,13 @@ internal static class WorkerChecks
         report["captureSource"] = live ? "Primary monitor native resolution, " + liveFps + "fps/20Mbps H264 NVENC; controlled " + (gpuFixture ? "DXGI flip-model GPU source" : "GDI animated borderless window") + " and real WASAPI default output (silence permitted); one-minute replay buffer" : "Synthetic 640x360/30 testsrc2 and 440Hz/48kHz tone; no desktop recording";
         try
         {
-            Check(int.Parse(args[2])).GetAwaiter().GetResult();
+            Check(soakSeconds).GetAwaiter().GetResult();
             if (gpuFixture)
             {
                 var analyses = new List<object>();
                 foreach (string clip in (string[])report["soakClips"])
                 {
-                    object analysis = FramePacingChecks.Analyze(data, clip, (string)report["mediaEngine"], liveFps, true);
+                    object analysis = FramePacingChecks.Analyze(data, clip, (string)report["mediaEngine"], liveFps, true, disk.PollOutput);
                     analyses.Add(new { clip, analysis }); report["pacingReports"] = analyses;
                     var measured = JsonSerializer.SerializeToElement(analysis);
                     Require(measured.GetProperty("acceptance").GetString() == "passed", "Soak clip failed pacing acceptance: " + clip + " " + measured);
@@ -520,7 +531,8 @@ internal static class WorkerChecks
         }
         catch (Exception ex) { report["result"] = "failed"; report["error"] = ex.ToString(); }
         File.WriteAllText(Path.Combine(data, "verification.json"), JsonSerializer.Serialize(report, WorkerProtocol.Json));
-        return (string)report["result"] == "passed" ? 0 : 1;
+        disk.Completed = (string)report["result"] == "passed";
+        return disk.Completed ? 0 : 1;
     }
     static Process Launch(string executable, params string[] args)
     {
@@ -555,6 +567,7 @@ internal static class WorkerChecks
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed.TotalSeconds < seconds)
         {
+            soakDisk.PollOutput();
             try
             {
                 var reply = await Call(); Require(reply.Error == null, reply.Error);
@@ -570,6 +583,7 @@ internal static class WorkerChecks
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed.TotalSeconds < 20)
         {
+            soakDisk.PollOutput();
             if (ui.HasExited) throw new Exception("Production UI exited unexpectedly.");
             try
             {
@@ -583,6 +597,7 @@ internal static class WorkerChecks
     }
     static async Task<WorkerEvent> Save(bool expected, bool hotkeyDispatch = false, Func<WorkerStatus, Task> afterAccepted = null)
     {
+        soakDisk.PollOutput();
         long sequence = (await Call()).Status.Sequence;
         if (hotkeyDispatch)
             Require(Native.PostMessage(Native.FindWindow(null, WorkerIdentity.ControlTitle(data)), 0x0312, new IntPtr(1), IntPtr.Zero), "Headless worker hotkey dispatch failed.");
@@ -594,6 +609,7 @@ internal static class WorkerChecks
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed.TotalSeconds < 20)
         {
+            soakDisk.PollOutput();
             var response = await Call(after: sequence);
             var completed = response.Status.Events.FirstOrDefault(e => e.Kind == "saved");
             if (completed != null)
@@ -735,6 +751,7 @@ internal static class WorkerChecks
             double previousProgress = -1;
             while (soak.Elapsed.TotalSeconds < soakSeconds)
             {
+                soakDisk.PollOutput();
                 if (live) Require(!fixture.HasExited, "Controlled fixture closed during desktop capture.");
                 var snapshot = (await Call()).Status;
                 Require(snapshot.Ready && snapshot.Metrics.CaptureProcessId != 0, "Soak capture stopped advancing.");
@@ -756,9 +773,15 @@ internal static class WorkerChecks
             report["soakSeconds"] = soak.Elapsed.TotalSeconds; report["cacheBoundBytes"] = bound;
             report["samples"] = samples; report["clips"] = clips; report["saves"] = saves;
             report["metricsMeaning"] = "CPU normalized across logical processors; drops/duplicates are FFmpeg progress counters; optional wrapper GPU counters cover the whole device; gaming FPS and perceptual sync are not measured";
-            var hashes = clips.ToDictionary(p => p, p => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p))));
-
             await Call("pause", true); await Until(s => s.Paused && s.Metrics.CaptureProcessId == 0, "Pause did not stop encoder.");
+            string ClipHash(string path)
+            {
+                soakDisk.PollOutput();
+                using var input = File.OpenRead(path);
+                return Convert.ToHexString(SHA256.HashData(input));
+            }
+            var hashes = clips.ToDictionary(p => p, ClipHash);
+            report["clipSha256"] = hashes;
             Require((await Call("quit")).Error == null, "Worker did not acknowledge explicit Quit.");
             await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
             await ui.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10)); ui.Dispose(); ui = null;
@@ -766,7 +789,7 @@ internal static class WorkerChecks
             worker = live ? Launch(desktop, "--recorder-worker", "--data-dir", data) : Launch(Environment.ProcessPath, "--worker", data, desktop);
             var restored = await Until(s => s.Paused, "Worker restart lost persisted pause.");
             Require(restored.Metrics.CaptureProcessId == 0, "Paused worker restart launched an encoder.");
-            Require(hashes.All(h => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(h.Key))) == h.Value), "Restart changed a saved clip.");
+            Require(hashes.All(h => ClipHash(h.Key) == h.Value), "Restart changed a saved clip.");
             report["pausePersistenceAndSavedClipPreservation"] = true;
             await Call("quit"); await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
         }

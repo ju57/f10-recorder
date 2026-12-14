@@ -47,17 +47,18 @@ internal static class ClosedQueueChecks
     internal static int Run(string root, string fixture, bool newFootage = false, bool cancellation = false)
     {
         Check(!Directory.Exists(root) && !File.Exists(root), "Fresh test root required.");
+        const long budget = 2_200_000_000, stop = 2_000_000_000, floor = 64_500_000_000;
+        var footprint = RecordingFootprint.Declare(root, budget, stop, floor);
+        using var disk = footprint.Begin(root, budget, stop, floor, budget);
         TrustedStorage.CreatePrivateDirectory(root);
         var copies = new TrialCopies(root);
         var watch = Stopwatch.StartNew();
         var trace = new List<object>();
         void Poll()
         {
+            disk.PollOutput();
             Check(watch.Elapsed < TimeSpan.FromSeconds(150)
-                && new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace > 64_500_000_000
-                && new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)).AvailableFreeSpace > 150_000_000_000
-                && Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-                    .Sum(p => { var f = new FileInfo(p); return f.Exists ? f.Length : 0L; }) < 2_000_000_000,
+                && new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)).AvailableFreeSpace > 150_000_000_000,
                 "Time or storage limit.");
         }
         void Report(string file, object value)
@@ -67,9 +68,13 @@ internal static class ClosedQueueChecks
         }
         try
         {
+            Report("recording-footprint.json", new { footprint, fixture = Fixture,
+                build = typeof(ClosedQueueChecks).Assembly.ManifestModule.ModuleVersionId,
+                disposable = "Only the verified staged engine copy after worker and decoder closure" });
             RunCase(root, fixture, copies, Poll, trace, newFootage, cancellation);
             copies.Finish(true, Poll);
             Report("passed.json", new { trace, fixture = Fixture, newFootage, cancellation, capture = false, calibration = false });
+            disk.Completed = true;
             return 0;
         }
         catch (Exception error)
@@ -111,6 +116,7 @@ internal static class ClosedQueueChecks
             TrustedStorage.CreatePrivateDirectory(directory);
             for (int i = 0; i < names.Length; i++)
             {
+                poll();
                 string output = Path.Combine(directory, names[i]);
                 using var input = TrialCopies.OpenFixture(Path.Combine(fixture, names[i]), hashes[i]);
                 using (var stream = File.Open(output, FileMode.CreateNew)) input.CopyTo(stream);

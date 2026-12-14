@@ -1,4 +1,5 @@
 try{
+ Assert-RecordingSpace $recordingStorage -Admission
  Bounds -Full
  $env:DOTNET_CLI_HOME=Join-Path $private cli;$env:TEMP=Join-Path $private tmp;$env:TMP=$env:TEMP;$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0';$env:DOTNET_GENERATE_ASPNET_CERTIFICATE='false';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1';$env:DOTNET_NOLOGO='1';[IO.Directory]::CreateDirectory($env:TEMP)|Out-Null
  $start=[Diagnostics.ProcessStartInfo]::new($runtime[0]);$start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
@@ -13,11 +14,13 @@ try{
   if(Test-Path -LiteralPath $a.stopFile){throw 'User requested safe stop of owned cohort'}
   $owned.Refresh();$peakRam=[Math]::Max($peakRam,$owned.WorkingSet64);$peakHandles=[Math]::Max($peakHandles,$owned.HandleCount)
   if($clock.Elapsed.TotalSeconds-ge($wholeLimitSeconds-25)-or$peakRam-gt805306368-or$peakHandles-gt$a.parentHandleBudget){throw 'Collector bound with25second terminal reserve inside original authorization'}
+  Assert-RecordingSpace $recordingStorage
   Bounds
   if($clock.Elapsed.TotalSeconds-$lastQuery-ge.5){$lastQuery=$clock.Elapsed.TotalSeconds;Observe-Children;Complete-Handoffs}
   if($clock.Elapsed.TotalSeconds-$lastPreparation-ge30){$lastPreparation=$clock.Elapsed.TotalSeconds;Bounds -Full}
  }
  $owned.WaitForExit();$exitCode=$owned.ExitCode;Resolve-PendingControlImages;Resolve-PendingCreatorImages;if($pendingControlImages.Count-or$pendingCreatorImages.Count){throw 'Unresolved closed creator/control proof prevents success'};if($exitCode-ne0){throw "Qualification failed:$exitCode; preserve all cases, no retry/refit"}
+ Assert-RecordingSpace $recordingStorage -Final
  Assert-ControllerCompleted;Assert-RecoveryWriterAndModel
 } catch{$failure=$_.ToString()+' at '+$_.ScriptStackTrace}
 finally{
@@ -49,6 +52,10 @@ finally{
  $terminal.postDisposal=$true
  $terminalSeconds=$clock.Elapsed.TotalSeconds
  if($terminalSeconds-ge$wholeLimitSeconds-or[DateTime]::UtcNow-ge$deadline-or[DateTime]::UtcNow-ge$purposeDeadline){$failure+=' Post-disposal whole deadline'}
+ try{Write-RecordingInventory $recordingStorage (-not $failure -and $exitCode -eq 0 -and $terminal.processHandlesDisposed) $hash}
+ catch{$failure+=" Storage inventory: $_"}
+ $terminalSeconds=$clock.Elapsed.TotalSeconds
+ if($terminalSeconds-ge$wholeLimitSeconds-or[DateTime]::UtcNow-ge$deadline-or[DateTime]::UtcNow-ge$purposeDeadline){$failure+=' Storage inventory exceeded whole deadline'}
  $terminal.error=$failure;$terminal.seconds=$terminalSeconds;$terminal.cumulativeElapsedSeconds=$p.RetainedElapsedSeconds+$a.priorFailedElapsedSeconds+$terminalSeconds
  try{Write-Terminal $terminal}catch{$failure+=" Final post-disposal receipt write:$_"}
 }

@@ -11,6 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'experiment-runtime.ps1')
+. (Join-Path $PSScriptRoot 'confirmation-controller/ProcessController.Storage.ps1')
 function Invoke-ExperimentContract([string[]]$Options) {
     $python = (Get-Command python -ErrorAction Stop).Source
     $result = & $python (Join-Path $PSScriptRoot 'experiment_contract.py') @Options
@@ -30,6 +31,12 @@ if ([IO.Path]::IsPathRooted($relativeData) -or $relativeData -eq '..' -or $relat
     throw 'Benchmark profiles must be isolated beneath this repository artifacts directory.'
 }
 $evidence = Split-Path -Parent $data
+if($evidence -eq $artifactsRoot){throw 'Use an isolated experiment directory containing the profile'}
+for($dir=$data;$dir;$dir=[IO.Path]::GetDirectoryName($dir)){
+    if((Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){
+        throw 'Linked experiment paths are unsupported.'
+    }
+}
 $env:DOTNET_ROOT = Join-Path $root '.tools\dotnet'
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -85,15 +92,66 @@ function Save-Replay {
     }
     throw 'Replay did not complete within 40 seconds.'
 }
+$gameScratch=Join-Path $data test-tmp
+$blocked=Join-Path $data 'recording-storage-blocked.json'
+function Check-GameStorage([switch]$VerifyWorker) {
+    if(Test-Path -LiteralPath $blocked){throw 'Prior storage or shutdown failure blocks further trials.'}
+    Assert-ExperimentStorage -Plan $plan -Root $evidence
+    if(-not [IO.Directory]::Exists($gameScratch) -or -not (Test-Path -LiteralPath (Join-Path $data recording-scratch.json))){throw 'Worker must start with bounded scratch'}
+    $identity=Get-Content (Join-Path $data recording-scratch.json) -Raw |ConvertFrom-Json
+    if($identity.path -cne $gameScratch -or ($VerifyWorker -and ($identity.workerPid -ne (Call-Worker).WorkerProcessId -or $identity.workerBirth -ne (Get-Process -Id $identity.workerPid).StartTime.ToUniversalTime().Ticks))){throw 'Worker scratch identity changed'}
+    $scratchBytes=0L
+    foreach($file in Get-RecordingFiles $gameScratch){$scratchBytes+=$file.Length}
+    if($scratchBytes -ge $plan.storage.scratch_budget_bytes-$plan.storage.scratch_shutdown_bytes){throw 'Game scratch write budget reached'}
+    if($VerifyWorker){
+        $profile=Get-Content -LiteralPath (Join-Path $data settings.json) -Raw | ConvertFrom-Json
+        if(-not $profile.OutputDirectory -or -not $profile.ScreenshotDirectory){throw 'Explicit experiment outputs required'}
+        foreach($outputPath in @($profile.OutputDirectory,$profile.ScreenshotDirectory,$profile.ReplayCacheDirectory)){
+            if(-not $outputPath){continue}
+            if(-not [IO.Path]::IsPathFullyQualified($outputPath) -or
+                -not [IO.Path]::GetFullPath($outputPath).StartsWith($evidence+'\',[StringComparison]::OrdinalIgnoreCase)){
+                throw 'Benchmark media and cache must stay inside the experiment.'
+            }
+        }
+        $capacity=Get-RecordingCapacity $evidence
+        $scratchVolume=Get-RecordingCapacity $gameScratch
+        if($capacity.id -ne $scratchVolume.id){throw 'Game scratch must be inside the budgeted experiment volume'}
+        $entry=$plan.storage.trial_reserve_bytes+$plan.storage.poll_growth_reserve_bytes+$plan.storage.finalization_reserve_bytes+($plan.storage.scratch_budget_bytes-$scratchBytes)
+        $used=0L
+        foreach($file in Get-RecordingFiles $evidence){$used+=$file.Length}
+        if($used+$entry -gt $plan.storage.budget_bytes -or $capacity.free -lt $plan.storage.minimum_free_bytes+$entry){throw 'Combined game output and scratch commitments exceeded'}
+    }
+
+}
+function Save-GameInventory([string]$name,[bool]$closed){
+    $rows=foreach($file in Get-RecordingFiles $evidence){
+        $relative=[IO.Path]::GetRelativePath($evidence,$file.FullName).Replace('\','/')
+        $match=$plan.retention|Where-Object path -ceq $relative|Select-Object -First 1
+        $class='protected';$reason='Unclassified recorder or experiment evidence'
+        if(-not $closed){$reason='Failed trial or unconfirmed capture shutdown'}
+        elseif($match){$class=$match.class;$reason=$match.needed_for}
+        [ordered]@{path=$relative;bytes=$file.Length;retention=$class;reason=$reason}
+    }
+    $report=Join-Path $evidence ($name+'-storage-inventory.json')
+    $stream=[IO.File]::Open($report,'CreateNew','Write','Read')
+    try{
+        $inventory=@{captureClosed=$closed;output=$evidence;scratch=$gameScratch;storage=$plan.storage;
+            build=$plan.identity_files;files=@($rows);releaseAfter='Experiment closure and evidence review'}
+        $stream.Write([Text.Encoding]::UTF8.GetBytes(($inventory|ConvertTo-Json -Depth 6)))
+        $stream.Flush($true)
+    }finally{$stream.Dispose()}
+}
 if ($Action -eq 'Start') {
     if (Test-Path -LiteralPath $data) { throw 'Use a fresh isolated data directory for Start.' }
     New-Item -ItemType Directory -Path $data -Force | Out-Null
     @{ReplayMinutes=1;FramesPerSecond=120;BitrateMbps=20;VideoCodec='h264_nvenc';SystemAudio=$true;DisplayIndex=-1;OutputDirectory=(Join-Path $data 'clips');ScreenshotDirectory=(Join-Path $data 'screenshots');SaveKey=117;SaveModifiers=7;OverlayKey=118;OverlayModifiers=7;ScreenshotKey=119;ScreenshotModifiers=7} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data 'settings.json') -Encoding UTF8
-    $launcher = Start-Process -FilePath (Join-Path $root 'bin\avalonia\F10Recorder.Desktop.exe') -ArgumentList @('--pause','--data-dir',('"'+$data+'"')) -WindowStyle Hidden -PassThru
+    $null=New-Item -ItemType Directory -Path $gameScratch
+    $launcher = Start-Process -Environment @{TEMP=$gameScratch;TMP=$gameScratch} -FilePath (Join-Path $root 'bin\avalonia\F10Recorder.Desktop.exe') -ArgumentList @('--pause','--data-dir',('"'+$data+'"')) -WindowStyle Hidden -PassThru
     try {
         if (-not $launcher.WaitForExit(20000) -or $launcher.ExitCode -ne 0) { throw 'Paused recorder launch failed.' }
         $state = Call-Worker
         if (-not $state.Paused -or $state.Metrics.CaptureProcessId -ne 0) { throw 'Recorder did not start paused.' }
+        @{workerPid=$state.WorkerProcessId;workerBirth=(Get-Process -Id $state.WorkerProcessId).StartTime.ToUniversalTime().Ticks;path=$gameScratch}|ConvertTo-Json|Set-Content (Join-Path $data recording-scratch.json)
         $state.WorkerProcessId | Set-Content -LiteralPath (Join-Path $evidence 'worker-pid.txt')
         $state | ConvertTo-Json -Depth 8
     } finally { $launcher.Dispose() }
@@ -102,8 +160,30 @@ if ($Action -eq 'Start') {
 if ($Action -eq 'Status') { Call-Worker | ConvertTo-Json -Depth 8; exit }
 if ($Action -eq 'Quit') { Call-Worker 'quit' | ConvertTo-Json -Depth 8; exit }
 if ($Action -eq 'Pause') { Call-Worker 'pause' $true | ConvertTo-Json -Depth 8; exit }
-if ($Action -eq 'Resume') { Call-Worker 'pause' $false | ConvertTo-Json -Depth 8; exit }
-if ($Action -eq 'Save') { Save-Replay; exit }
+if ($Action -in 'Resume','Save') {
+    if(-not $ExperimentPlan){throw 'A recording storage plan is required'}
+    $plan=Invoke-ExperimentContract @('verify-inputs',$ExperimentPlan)
+    Assert-ExperimentInputs -Plan $plan -Root $root -DataDirectory $data
+    Check-GameStorage -VerifyWorker
+    $success=$false
+    try {
+        if($Action -eq 'Save'){Save-Replay -Observe {Check-GameStorage}}
+        else{
+            $null=Call-Worker 'pause' $false
+            $watch=[Diagnostics.Stopwatch]::StartNew()
+            while($watch.Elapsed.TotalSeconds -lt $Seconds -and -not (Call-Worker).Paused){Check-GameStorage;Start-Sleep -Milliseconds 250}
+        }
+        $success=$true
+    }finally{
+        $closed=$false
+        try{Stop-ExperimentCapture -Pause {Call-Worker 'pause' $true} -ReadStatus {Call-Worker};$closed=$true}
+        finally{
+            if(-not $success -or -not $closed){@{action=$Action;closed=$closed}|ConvertTo-Json|Set-Content $blocked}
+            Save-GameInventory ($Action+'-'+[guid]::NewGuid().ToString('N')) ($closed -and $success)
+        }
+    }
+    return
+}
 if ($Label -notmatch '^[a-zA-Z0-9_-]+$') { throw 'Label must contain only letters, digits, hyphens or underscores.' }
 $csv = Join-Path $evidence ($Label+'-presentmon.csv')
 $sampleFile = Join-Path $evidence ($Label+'-samples.jsonl')
@@ -112,31 +192,25 @@ foreach ($previous in @($csv,$sampleFile,(Join-Path $evidence ($Label+'-worker.j
 }
 if (-not $ExperimentPlan) { throw 'Measurement collection requires -ExperimentPlan and a successful qualification before the batch.' }
 $plan = Invoke-ExperimentContract @('validate-plan',$ExperimentPlan)
-$settingsPath = Join-Path $data 'settings.json'
-$profile = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
 Assert-ExperimentInputs -Plan $plan -Root $root -DataDirectory $data
-foreach ($outputPath in @($profile.OutputDirectory,$profile.ScreenshotDirectory)) {
-    if (-not $outputPath -or -not [IO.Path]::IsPathRooted($outputPath)) { throw 'Use absolute task-isolated output paths.' }
-    $relativeOutput = [IO.Path]::GetRelativePath([IO.Path]::GetFullPath($evidence),[IO.Path]::GetFullPath($outputPath))
-    if ([IO.Path]::IsPathRooted($relativeOutput) -or $relativeOutput -eq '..' -or $relativeOutput.StartsWith('..'+[IO.Path]::DirectorySeparatorChar)) {
-        throw 'Benchmark media outputs must stay inside the budgeted experiment directory.'
-    }
-}
 $admission = @('admit',$ExperimentPlan,'--root',$evidence,'--label',$Label,'--mode',$Action,'--seconds',[string]$Seconds)
 if ($Qualification) { $admission += '--qualification' }
 $admitted = Invoke-ExperimentContract $admission
 $trace = $null
 $captureStopped = $false
+$trialError = $null
+$capture = $false
 $samples = [Collections.Generic.List[object]]::new()
 try {
-    $capture = $Action -eq 'On'
     $games = @(Get-Process | Where-Object { $_.ProcessName -eq 'cs2' })
     if ($games.Count -ne 1) { throw 'Expected exactly one running CS2 process.' }
+    Check-GameStorage -VerifyWorker
+    $capture = $Action -eq 'On'
     $null = Call-Worker 'pause' (-not $capture)
     $readyClock = [Diagnostics.Stopwatch]::StartNew()
     do {
         $state = Call-Worker
-        Assert-ExperimentStorage -Plan $plan -Root $evidence
+        Check-GameStorage
         if (($capture -and $state.Ready -and $state.Metrics.CaptureProgressSeconds -ge 5) -or (-not $capture -and $state.Paused -and $state.Metrics.CaptureProcessId -eq 0)) { break }
         if ($readyClock.Elapsed.TotalSeconds -gt 30) { throw ('Worker did not reach requested mode: '+$state.State) }
         Start-Sleep -Milliseconds 250
@@ -150,7 +224,7 @@ try {
         [pscustomobject]@{Label=$Label;Stage='armed';Mode=$Action;WorkerPid=$state.WorkerProcessId} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence ($Label+'-armed.json')) -Encoding UTF8
         $armClock = [Diagnostics.Stopwatch]::StartNew()
         while (-not (Test-Path -LiteralPath $resumeFile)) {
-            Assert-ExperimentStorage -Plan $plan -Root $evidence
+            Check-GameStorage
             if ($armClock.Elapsed.TotalSeconds -gt 180) {
                 if ($capture) { $null = Call-Worker 'pause' $true }
                 throw 'Timed out waiting for the game replay to resume.'
@@ -179,7 +253,7 @@ try {
         $samples.Add($sample)
         $sample | ConvertTo-Json -Depth 10 -Compress | Add-Content -LiteralPath $sampleFile
         Assert-ExperimentSample -Previous $previousSample -Sample $sample -Plan $plan -Mode $Action
-        Assert-ExperimentStorage -Plan $plan -Root $evidence
+        Check-GameStorage
     }
     while (-not $trace.HasExited -and $measurementClock.Elapsed.TotalSeconds -lt $Seconds+15) {
         $state = Call-Worker
@@ -205,6 +279,7 @@ try {
     Write-Output ('Completed '+$Label+'; sampled health valid, source/performance acceptance separate.')
 } catch {
     $trialError = $_.Exception.ToString()
+    @{label=$Label;error=$trialError}|ConvertTo-Json|Set-Content $blocked
     [pscustomobject]@{Mode=$Action;Label=$Label;Result='failed';Error=$_.Exception.ToString();Seconds=$Seconds;PresentMonCSV=$csv;SamplesFile=$sampleFile;Samples=$samples;ExperimentPlan=$plan;ExperimentPlanSha256=$admitted.plan_sha256} | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $evidence ($Label+'-failure.json')) -Encoding UTF8
     if (Test-Path -LiteralPath (Join-Path $evidence ('experiment-state/'+$Label+'.pending.json'))) {
         try { $null = Invoke-ExperimentContract @('finish',$ExperimentPlan,'--root',$evidence,'--label',$Label,'--error',$trialError) } catch { Write-Warning $_ }
@@ -216,4 +291,5 @@ try {
     if ($capture -and -not $captureStopped) {
         try { Stop-ExperimentCapture -Pause { Call-Worker 'pause' $true } -ReadStatus { Call-Worker } } catch { Write-Warning ('Could not pause task-owned capture during finalization: '+$_.Exception.Message) }
     }
+    Save-GameInventory $Label (-not $trialError -and (-not $capture -or $captureStopped))
 }

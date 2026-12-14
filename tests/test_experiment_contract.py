@@ -31,8 +31,8 @@ class ExperimentChecks(unittest.TestCase):
             "window_seconds": [2, 5], "sampling_interval_seconds": 1, "maximum_sample_gap_seconds": 1.5,
             "trial_seconds": 8, "qualification": {"label": "qualification", "mode": "On"},
             "trials": [{"label": "off-1", "mode": "Off"}, {"label": "on-1", "mode": "On"}],
-            "storage": {"expected_bytes": 100000, "budget_bytes": 1000000, "trial_reserve_bytes": 10000,
-                        "finalization_reserve_bytes": 10000, "poll_growth_reserve_bytes": 10000, "minimum_free_bytes": 0},
+            "storage": {"output_root":"experiment", "scratch_root":"profile/test-tmp", "scratch_budget_bytes":40000, "scratch_shutdown_bytes":1024, "expected_bytes": 100000, "budget_bytes": 1000000, "trial_reserve_bytes": 10000,
+                        "finalization_reserve_bytes": 10000, "poll_growth_reserve_bytes": 10000, "minimum_free_bytes": 1024},
             "retention": [{"path": "qualification.json", "class": "report", "needed_for": "setup proof"}]}
         self.plan["collection_inputs"] = {}
         for role in sorted(contract.COLLECTION_ROLES):
@@ -88,6 +88,10 @@ class ExperimentChecks(unittest.TestCase):
                        lambda p: p.update(sampling_interval_seconds=float("nan")),
                        lambda p: p["storage"].update(expected_bytes=1000001),
                        lambda p: p["storage"].update(poll_growth_reserve_bytes=0),
+                       lambda p: p["storage"].update(minimum_free_bytes=0),
+                       lambda p: p["storage"].update(scratch_budget_bytes=999999),
+                       lambda p: p["storage"].update(scratch_shutdown_bytes=10001),
+                       lambda p: p["storage"].update(scratch_root="../foreign"),
                        lambda p: p["trials"].append(p["trials"][0]),
                        lambda p: p["retention"][0].update(path="../escape")]:
             value = copy.deepcopy(self.plan)
@@ -172,6 +176,17 @@ class ExperimentChecks(unittest.TestCase):
         contract.admit(self.path, self.root, "off-1", "Off", 8)
         with self.assertRaisesRegex(ValueError, "incomplete"):
             contract.admit(self.path, self.root, "on-1", "On", 8)
+
+    def test_failed_trial_keeps_partial_digest_and_build(self):
+        contract.admit(self.path, self.root, "qualification", "On", 8, True)
+        partial = self.root / "incomplete.partial"
+        partial.write_bytes(b"unfinished")
+        with self.assertRaisesRegex(ValueError, "interrupted"):
+            contract.finish(self.path, self.root, "qualification", error="interrupted")
+        result = contract.read_json(self.root / "experiment-state/qualification.result.json")
+        self.assertEqual(result["plan"]["identity_files"], self.plan["identity_files"])
+        row = next(r for r in result["inventory"]["files"] if Path(r["path"]) == partial)
+        self.assertEqual(row["sha256"], contract.file_sha256(partial))
 
     def test_changed_build_rejected(self):
         self.identity.write_text("different-build")

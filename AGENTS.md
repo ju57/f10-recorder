@@ -26,6 +26,7 @@
 
 ## Test disk budget and artifact retention
 
+- Follow the [artifact lifecycle](tests/artifact-lifecycle.md). Name the recheck that needs each large retained file and the condition for releasing it. Prefer one verified immutable fixture shared by readers. At trial close, account for disposable copies and unresolved retention decisions across volumes. Moving bytes to another drive is not retirement.
 - Before any test that writes recordings or large artifacts, declare the task-owned output and scratch paths, a write budget and a minimum free-space reserve for each affected volume, and what evidence must be retained. Use an isolated run directory under `artifacts/`. Do not start if the run cannot fit while preserving the reserve.
 - Check free space and bytes written before each trial and periodically during long runs. If a budget or reserve is at risk, stop the test through its supported shutdown path before the limit is reached. Preserve partial evidence and do not start another trial until the space issue is resolved.
 - After every trial and before starting another, update the artifact manifest. Keep the report, logs, build identity, hashes and sizes, plus any media still needed for review, decoding, or reproduction. Keep failed and inconclusive results. Retire only task-owned media explicitly marked disposable by the retention plan, after all writers and readers have released it. Record what was removed and why.

@@ -175,6 +175,30 @@ def shape(template, operation, *, complete=False):
     return p
 
 
+def storage_profile(root, operation):
+    slot = SLOTS[operation]
+    return {
+        "version": 1,
+        "output": str(root / "live" / slot),
+        "scratch": str(root / "admissions" / slot),
+        "outputBudget": 30_000_000_000 if operation == "C00" else 13_000_000_000,
+        "scratchBudget": 1_000_000_000,
+        "minimumFree": 60_000_000_000,
+        "outputShutdown": 1_256_000_000,
+        "scratchShutdown": 64_000_000,
+        "retention": {"output": "protected", "privateTemp": "protected",
+                      "privateCli": "protected", "default": "protected"},
+    }
+
+
+def managed_footprint(plan):
+    return {"Output": plan["Root"], "Scratch": plan["Root"] + ".scratch",
+            "OutputBudget": plan["BudgetBytes"], "ScratchBudget": 64 << 20,
+            "MinimumFree": plan["FloorBytes"], "OutputShutdown": plan["BudgetBytes"] - plan["StopBytes"],
+            "ScratchShutdown": 32 << 20, "OutputRetention": "protect qualification and reproduction inputs",
+            "ScratchRetention": "protect until ownership and regeneration are verified"}
+
+
 def prepare(recipe_path, root):
     """Return fully verified metadata bytes keyed by final path; write nothing."""
     recipe_path = Path(recipe_path).resolve()
@@ -252,6 +276,11 @@ def prepare(recipe_path, root):
         else:
             require("originalPurposeDeadlineUtc" not in template, "Retained template has no C00 purpose clock")
         p["Root"] = str(root / "live" / slot)
+        put(root / "templates" / (slot + "-storage.json"), storage_profile(root, operation))
+        if operation == "C00":
+            budget, stop = p.get("BudgetBytes"), p.get("StopBytes")
+            require(type(budget) is int and type(stop) is int and 0 < stop < budget, "Missing managed output budget or shutdown reserve")
+            p["RecordingFootprint"] = managed_footprint(p)
         declared = recipe["bindings"][operation]
         require(isinstance(declared, list), "Operation bindings must be a list")
         current = {}
@@ -350,6 +379,9 @@ def verify(manifest_path, expected_sha256, *, generated=None):
     require(set(manifest.get("operations", {})) == set(OPERATIONS), "Exactly two fixed operations required")
     files = manifest.get("files")
     require(isinstance(files, dict) and files, "Static invariant bindings required")
+    for slot in SLOTS.values():
+        directory = root / "admissions" / slot
+        require(bool(generated) or directory.is_dir(), "Missing ordinary preparation directory")
     require(len({str(Path(path)).casefold() for path in files}) == len(files), "Case-insensitive static path collision")
     for path, expected in files.items():
         require(Path(path).is_absolute() and HASH.fullmatch(expected or ""), "Static bindings need absolute paths and uppercase SHA256")
@@ -360,6 +392,13 @@ def verify(manifest_path, expected_sha256, *, generated=None):
         require(slot["template"] in files, "Unpinned operation template")
         template = decode(raw(slot["template"], TEMPLATE_LIMIT), TEMPLATE_LIMIT, "prospective template")
         p = shape(template, operation, complete=True)
+        profile = root / "templates" / (SLOTS[operation] + "-storage.json")
+        if operation == "C00":
+            require(p.get("RecordingFootprint") == managed_footprint(p), "Missing managed recording footprint")
+        require(p["Files"].get(str(profile)) == files.get(str(profile)) and str(profile) in files,
+                "Missing sealed storage profile")
+        require(decode(raw(profile, 4096), 4096, "storage profile") == storage_profile(root, operation),
+                "Storage paths, budgets or retention differ from the recording profile")
         require(template.get("entryPath") == str(REPO / "tests/replay-confirmation-owner.ps1"), "Maintained owner entry path changed")
         require(template.get("stopFile") == str(Path(slot["path"]).parent / "STOP.REQUEST") and template.get("watchStatusFile") == str(Path(slot["path"]).parent / "NEXT-HANDOFF.json"), "Owner stop/watch paths changed")
         require(template.get("prospectivePlanPath") == slot["path"] and p.get("Root") == str(root / "live" / SLOTS[operation]), "Prospective operation paths changed")

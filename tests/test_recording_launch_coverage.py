@@ -1,0 +1,104 @@
+"""Inventory maintained direct recording boundaries; fixtures that never open a device are named explicitly."""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKER = ROOT / "projects/F10Recorder.WorkerChecks"
+SELECTORS = re.compile(r"(?:--replay-(?:worker-latency-pilot-run|calibration-run|calibration-startup)|--pacing)\b|Start-Process[^\n]*F10Recorder\.Desktop")
+DIRECT_CAPTURE = re.compile(r"new\s+CaptureSession\s*\(")
+LAUNCHERS = {
+    "replay-worker-latency-pilot.ps1": "managed ordinary worker",
+    "replay-acceptance-pair.ps1": "managed ordinary worker",
+    "replay-calibration.ps1": "managed calibration",
+    "replay-composite-calibration.ps1": "managed calibration",
+    "replay-confirmation-owner.ps1": "sealed outer controller and managed calibration",
+    "confirmation-controller/ProcessController.UnheldControls.ps1": "command-line identity matching only",
+    "frame-pacing.ps1": "managed controlled-source frame pacing",
+    "game-benchmark.ps1": "experiment contract and bounded guarded operator commands",
+}
+CAPTURE = {
+    "ReplayCalibrationRun.cs": "guarded calibration",
+    "ReplayCalibrationStartup.cs": "managed startup capture",
+    "FramePacingChecks.cs": "managed frame pacing",
+    "SecurityChecks.cs": "guarded live system audio; remaining security cases synthetic",
+    "ReplayManifestSoftwareChecks.cs": "software capture fixture",
+    "ReplayIntegrationChecks.cs": "software capture fixture",
+    "ReplayStorageRuntimeChecks.cs": "runtime storage fixtures",
+}
+
+
+def check_registered(files, pattern, registry):
+    actual = {name for name, source in files.items() if pattern.search(source)}
+    if actual != set(registry):
+        raise AssertionError(f"Unreviewed recording boundary or stale registration: {actual ^ set(registry)}")
+
+
+class RecordingBoundaryChecks(unittest.TestCase):
+    def test_inventory(self):
+        tests = ROOT / "tests"
+        check_registered({p.relative_to(tests).as_posix():p.read_text(encoding="utf-8-sig")
+                          for p in tests.rglob("*.ps1")}, SELECTORS, LAUNCHERS)
+        check_registered({p.name:p.read_text(encoding="utf-8-sig") for p in WORKER.glob("*.cs")}, DIRECT_CAPTURE, CAPTURE)
+
+    def test_unregistered_producer_is_rejected(self):
+        with self.assertRaisesRegex(AssertionError, "new-launcher"):
+            check_registered({"new-launcher":"--replay-calibration-run"}, SELECTORS, {})
+
+    def test_owner_checks_precede_launch_and_cover_wait(self):
+        source = (ROOT / "tests/confirmation-controller/ProcessController.Flow.ps1").read_text()
+        def verify(text):
+            start = text.index("Assert-RecordingSpace $recordingStorage -Admission")
+            launch = text.index("[Diagnostics.Process]::Start")
+            loop = text.index("while(-not(Join-ControllerProcess")
+            poll = text.index("Assert-RecordingSpace $recordingStorage\n", loop)
+            closed = text.index("$owned.WaitForExit();", loop)
+            self.assertTrue(start < launch < loop < poll < closed)
+            self.assertIn("Write-RecordingInventory $recordingStorage", text)
+        verify(source)
+        with self.assertRaises(ValueError):
+            verify(source.replace("Assert-RecordingSpace $recordingStorage\n",""))
+
+    def test_managed_capture_and_save_wait_paths(self):
+        pilot = (WORKER/"ReplayWorkerLatencyPilot.cs").read_text()
+        cal = (WORKER/"ReplayCalibrationRun.cs").read_text()
+        self.assertIn("RecordingFootprint.Declare(", pilot)
+        self.assertLess(pilot.index("using var disk=footprint.Begin"), pilot.index("Directory.CreateDirectory(root);"))
+        self.assertIn("disk.Poll();", pilot.split("void Guard(bool foreground = true)")[1].split("WorkerReply Call")[0])
+        self.assertIn("RecordingFootprint.Declare(", cal)
+        self.assertLess(cal.index("using var disk = footprint.Begin"), cal.index("using (var currentEndpoint = new LoopbackAudio())"))
+        self.assertIn("sampler.RecordingDisk=disk",cal)
+        for marker in ["while (!save.Completion.IsCompleted)", "while (!legacySave.Completion.IsCompleted)"]:
+            self.assertIn("sampler.Check()",cal.split(marker)[1][:200])
+
+    def test_pacing_and_startup(self):
+        pacing=(WORKER/"FramePacingChecks.cs").read_text()
+        self.assertLess(pacing.index("footprint.Begin"),pacing.index("new CaptureSession("))
+        self.assertIn("while (!save.Completion.IsCompleted) { disk.PollOutput();",pacing)
+        startup=(WORKER/"ReplayCalibrationStartup.cs").read_text()
+        self.assertLess(startup.index("footprint.Begin"),startup.index("new LoopbackAudio("))
+        self.assertIn("sampler.RecordingDisk=disk;",startup)
+
+    def test_game_admission_and_save_wait(self):
+        game=(ROOT/"tests/game-benchmark.ps1").read_text()
+        self.assertLess(game.rindex("Check-GameStorage -VerifyWorker"), game.index("$null = Call-Worker 'pause' (-not $capture)"))
+        self.assertIn("Save-Replay -Observe {Check-GameStorage}",game)
+        self.assertIn("Assert-ExperimentStorage -Plan $plan -Root $evidence",game)
+        self.assertIn("Save-GameInventory $Label",game)
+        self.assertIn("disk.PollOutput();", (WORKER/"SecurityChecks.cs").read_text())
+
+    def test_worker_and_closed_queue_use_guard_before_producers(self):
+        worker = (WORKER / "Program.cs").read_text()
+        self.assertLess(worker.index("footprint.Begin("), worker.index("Check(soakSeconds)"))
+        for marker in ("while (soak.Elapsed.TotalSeconds < soakSeconds)", "while (clock.Elapsed.TotalSeconds < 20)"):
+            for body in worker.split(marker)[1:]:
+                self.assertIn("soakDisk.PollOutput();", body[:100])
+        queue = (WORKER / "ClosedQueueChecks.cs").read_text()
+        self.assertLess(queue.index("footprint.Begin("), queue.index("RunCase(root,"))
+        self.assertLess(queue.index("RunCase(root,"), queue.index("copies.Finish(true"))
+        self.assertIn("disk.PollOutput();", queue)
+
+    def test_calibration_plan_writers_declare_storage(self):
+        for name in ("Issue14Calibration", "Issue14NativeContinuation", "ReplayProductionQualification"):
+            text = (WORKER / (name + ".cs")).read_text()
+            self.assertLess(text.index("RecordingFootprint.Declare("), text.index("Write(path, new { plan = p"))

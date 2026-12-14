@@ -40,7 +40,7 @@ def make_fixture(directory):
         retained = operation != "C00"
         p = {"FreshCandidateAdmission": "issue83-retained-same-C00-final-minute-v10" if retained else "issue83-C00-same-capture-reference-v10", "ReplayMinutes": 1 if retained else 5, "DeadlineSeconds": 900 if retained else 1800, "OfflineDeadlineSeconds": 600 if retained else 900, "MaximumChildren": 9 if retained else 16, "RetainedChildren": 0, "RetainedElapsedSeconds": 0, "RetainedOfflineSeconds": 0, "Order": ["H03"], "FloorBytes": 60000000000, "ReplayExporterRecipe": "replay-avc-aac-owned-completed-history-direct-avcc-with-reserved-staging-exact-fallback-v6", "EngineRoot": {"$inputPath": str(inputs)}, "CompositeQualification": not retained, "SelectedRetainedFiles": [], "Files": {}, "EvidenceRoles": {}, "Environment": "", "RetainedRoots": []}
         if not retained:
-            p.update(CompositeExplicitForegroundRelease=True, CompositeManualForegroundHandoff=True)
+            p.update(BudgetBytes=64000000000, StopBytes=62500000000, CompositeExplicitForegroundRelease=True, CompositeManualForegroundHandoff=True)
         template = {"operation": operation, "controllerKind": "issue83-two-confirmation-owner-v2", "Resources" if retained else "plan": p, "parentHandleBudget": 49152, "maximumSupportChildren": 1, "maximumOuterRoles": 1, "maximumManagedRoles": 9 if retained else 16, "controlCreatorEvidence": "prefixture-held-instance-control-receipt-v1", "creatorProofPolicy": "qualification-child-creator-v1", "creatorProofMilliseconds": 130000, "rawChildByteLimit": 4 * ((900 if retained else 1800) * 2 + 2) * 4096, "prospectiveSameCaptureRules": "generated fixture: genuine C00 final minute only"}
         if retained:
             template["Inputs"] = []
@@ -96,6 +96,30 @@ class PackageChecks(unittest.TestCase):
 
     def build(self):
         return PACKAGE.build(self.recipe, self.output)
+
+    @unittest.skipUnless(os.name == "nt", "Windows recording controller")
+    def test_generated_storage_profiles(self):
+        self.build()
+        profile = self.output / "templates/C00-storage.json"
+        subprocess.run(["pwsh", "-NoProfile", "-File", str(PACKAGE.REPO / "tests/recording-storage-checks.ps1"),
+                        str(profile)], check=True)
+        for key in ("outputBudget", "scratchBudget", "minimumFree", "outputShutdown", "scratchShutdown", "retention"):
+            original = json.loads(profile.read_bytes())
+            altered = original.copy()
+            del altered[key]
+            write_json(profile, altered)
+            with self.assertRaisesRegex(PACKAGE.PackageError, "Static invariant changed"):
+                self.verify()
+            profile.write_bytes(PACKAGE.encoded(original))
+
+    @unittest.skipUnless(os.name == "nt", "Windows recording controller")
+    def test_generated_owner_stops_synthetic_producer(self):
+        for scenario in ("prelaunch", "save-wait", "shutdown-unconfirmed", "success"):
+            with self.subTest(scenario=scenario):
+                root = self.root / scenario
+                PACKAGE.build(self.recipe, root)
+                subprocess.run(["pwsh", "-NoProfile", "-File", str(PACKAGE.REPO / "tests/recording-storage-flow-checks.ps1"),
+                                str(root / "templates/C00-storage.json"), scenario], check=True)
 
     def rejected_before_publication(self, pattern):
         with self.assertRaisesRegex(PACKAGE.PackageError, pattern):

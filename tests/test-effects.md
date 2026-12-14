@@ -312,6 +312,7 @@ plan](beta-qualification-plan.md) with the focused routes below.
 | Storage UI / problem notices | Offscreen controls versus explicitly owned visible passive notices | [Storage controls](storage-controls.md#launch-effects) |
 | `engine-trust.ps1`, `settings-validation.ps1`, security checks | Isolated trust/repair, generated media or hidden shortcuts as declared; settings validation does not launch an engine | [Engine trust](engine-trust.md#launch-effects), [security](security.md#launch-effects) |
 | Replay ownership / retirement | Tiny file/claim fixtures, controlled export outcomes and separately bounded nonmedia process-lifetime controls | [Replay ownership](replay-ownership.md#launch-effects) |
+| Development storage | Generated files, NTFS hard links and alternate streams, controlled process exits, no devices or live media | [Artifact lifecycle](artifact-lifecycle.md) |
 | Closed replay queue | Two private generated sources, worker pipe, attach-only process, real encoder and validation of five MP4s | [Closed worker checks](replay-ownership.md#closed-worker-checks) |
 | Closed Only new footage | Private worker and generated sources, policy changes, injected failure, Pause and Resume, real encoder and validation of nine MP4s | [Closed worker checks](replay-ownership.md#closed-worker-checks) |
 | Closed replay cancellation | Private worker and generated sources, queued and active cancellation, native rename races, real encoder and validation of nine surviving MP4s | [Closed worker checks](replay-ownership.md#closed-worker-checks) |

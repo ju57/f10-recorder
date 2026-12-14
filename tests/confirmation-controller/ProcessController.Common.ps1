@@ -252,7 +252,7 @@ function Bounds([switch]$Full,[switch]$Final){
  if($Full){
   $bytes=0L;foreach($file in Get-ChildItem -LiteralPath $phase -Recurse -File){if($file.Attributes-band[IO.FileAttributes]::ReparsePoint){throw 'Unexpected preparation reparse'};$bytes+=$file.Length}
   $script:phaseBytes=$bytes
-  if($bytes-gt$phaseByteLimit-or([IO.DriveInfo]::new('D:\')).AvailableFreeSpace-lt60000000000){throw 'Whole preparation byte/free60GB bound'}
+  if($bytes-gt$phaseByteLimit-or([IO.DriveInfo]::new([IO.Path]::GetPathRoot($phase))).AvailableFreeSpace-lt60000000000){throw 'Whole preparation byte/free60GB bound'}
  }
 }
 

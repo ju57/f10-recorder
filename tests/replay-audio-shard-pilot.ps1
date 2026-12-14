@@ -2,7 +2,7 @@ param([Parameter(Mandatory)][string]$PlanFile,[string]$ExpectedPlanSha256,[switc
 $ErrorActionPreference = 'Stop'
 if ($Plan -eq $Run) { throw 'Choose -Plan or -Run.' }
 $admission = Get-Content -LiteralPath $PlanFile -Raw | ConvertFrom-Json
-if ($admission.Kind -ne 'issue83-audio-shard-feasibility-v1') { throw 'Wrong audio pilot.' }
+if ($admission.Kind -ne 'issue83-audio-shard-feasibility-v2') { throw 'Prepare a fresh v2 plan with the lane-copy retention policy.' }
 if ($Plan) { return $admission | Select-Object Kind,Root,Bounds,Cases,RetainedBytes,Effects,Claim,ExpiresUtc }
 if ((Get-FileHash -LiteralPath $PlanFile).Hash -ne $ExpectedPlanSha256) { throw 'Frozen reviewed plan required.' }
 $taskRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../artifacts/issue83')) + '\'
