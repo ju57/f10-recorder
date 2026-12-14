@@ -4,10 +4,43 @@ namespace F10Recorder;
 
 internal static class RecordingFootprintChecks
 {
+    static void CheckRetirementDuringScan(string root)
+    {
+        var output = Directory.CreateDirectory(Path.Combine(root, "scan"));
+        var sibling = output.CreateSubdirectory("retained");
+        File.WriteAllBytes(Path.Combine(sibling.FullName, "clip"), [1, 2, 3]);
+        var work = output.CreateSubdirectory("work");
+        // Simulate both retirement windows without racing a second thread.
+        IEnumerable<FileSystemInfo> Scan(DirectoryInfo dir)
+        {
+            if (dir.FullName == output.FullName)
+                return [sibling, work, new DirectoryInfo(Path.Combine(output.FullName, "already-retired"))];
+            if (dir.FullName == work.FullName) throw new DirectoryNotFoundException();
+            return dir.EnumerateFileSystemInfos();
+        }
+        if (RecordingFootprintSession.MeasureOutput(output.FullName, Scan) != 3)
+            throw new IOException("Retired snapshot obscured a retained sibling.");
+        try
+        {
+            RecordingFootprintSession.MeasureOutput(Path.Combine(root, "missing-root"), Scan);
+            throw new IOException("Missing trial root accepted.");
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { }
+        try
+        {
+            RecordingFootprintSession.MeasureOutput(output.FullName, dir =>
+                dir.FullName == work.FullName ? throw new UnauthorizedAccessException() : Scan(dir));
+            throw new IOException("Unreadable descendant accepted.");
+        }
+        catch (UnauthorizedAccessException) { }
+        Console.WriteLine("Passed concurrent retirement, sibling accounting, missing root and access denial controls.");
+    }
+
     internal static int Run(string root)
     {
         if (Path.Exists(root)) throw new IOException("Fresh synthetic output required.");
         Directory.CreateDirectory(root);
+        CheckRetirementDuringScan(root);
         TrialCopyChecks.Run(Path.GetFullPath(root));
         string originalTemp = Environment.GetEnvironmentVariable("TEMP"), originalTmp = Environment.GetEnvironmentVariable("TMP");
         foreach (var scenario in new[] { "shared-low", "split", "low-before", "save-wait", "unconfirmed",

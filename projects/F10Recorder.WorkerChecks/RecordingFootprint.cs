@@ -53,25 +53,48 @@ internal sealed class RecordingFootprintSession : IDisposable
         if (scanClock.ElapsedMilliseconds < nextScan) return;
         guard.ObserveOutput(() =>
         {
-            var pending = new Stack<DirectoryInfo>();
-            pending.Push(new(profile.Output));
-            int count = 0;
-            long total = 0;
-            while (pending.TryPop(out var dir))
-            {
-                if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                    throw new IOException("Linked trial directory.");
-                foreach (var item in dir.EnumerateFileSystemInfos())
-                {
-                    if (++count > 8192 || item.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        throw new IOException("Trial output contains a link or exceeds entry limit");
-                    if (item is DirectoryInfo child) pending.Push(child);
-                    else total = checked(total + ((FileInfo)item).Length);
-                }
-            }
+            long total = MeasureOutput(profile.Output, dir => dir.EnumerateFileSystemInfos());
             if (total >= profile.OutputBudget - profile.OutputShutdown) throw new IOException("Trial output reached the stop threshold.");
         });
         nextScan = scanClock.ElapsedMilliseconds + 500;
+    }
+
+    internal static long MeasureOutput(string root, Func<DirectoryInfo, IEnumerable<FileSystemInfo>> enumerate)
+    {
+        static void CheckDirectory(DirectoryInfo dir)
+        {
+            // DirectoryInfo from an earlier enumeration can have stale attributes.
+            if (File.GetAttributes(dir.FullName).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Linked trial directory.");
+        }
+
+        var output = new DirectoryInfo(root);
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(output);
+        int count = 0;
+        long total = 0;
+        while (pending.TryPop(out var dir))
+        {
+            try
+            {
+                CheckDirectory(dir);
+                foreach (var item in enumerate(dir))
+                {
+                    if (++count > 8192) throw new IOException("Trial output exceeds entry limit.");
+                    // Validate directories at traversal, when they may already be gone.
+                    if (item is DirectoryInfo child) pending.Push(child);
+                    else if (item.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException("Linked trial file.");
+                    else total = checked(total + ((FileInfo)item).Length);
+                }
+            }
+            catch (Exception error) when (dir != output && error is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Replay retirement can remove a queued snapshot during a save.
+                // Losing the whole trial root must still fail the guard.
+                CheckDirectory(output);
+            }
+        }
+        return total;
     }
 
     public void Dispose()
