@@ -87,13 +87,13 @@ internal sealed class GpuPacingSource : IDisposable
     internal void PreparePlaybackCover(Action pump)
     {
         if (cover == null) throw new InvalidOperationException("Missing playback cover transition.");
-        cover.Displayed = PresentPlaybackMarker(0, pump, cover);
+        cover.Displayed = PresentPlaybackMarker(0, pump, cover, null);
         cover.Accepted = Stopwatch.GetTimestamp();
     }
-    internal long PresentPlaybackMarker(byte marker, PlaybackPresentation timing) =>
-        PresentPlaybackMarker(marker, null, timing);
+    internal long PresentPlaybackMarker(byte marker, PlaybackPresentation timing, PlaybackWait timer) =>
+        PresentPlaybackMarker(marker, null, timing, timer);
 
-    long PresentPlaybackMarker(byte marker, Action startupPump, PlaybackPresentation transition)
+    long PresentPlaybackMarker(byte marker, Action startupPump, PlaybackPresentation transition, PlaybackWait timer)
     {
         if (WaitForSingleObject(wait, 100) != 0) throw new IOException("Marker swap chain stalled.");
         clear(context, view, Black);
@@ -122,8 +122,12 @@ internal sealed class GpuPacingSource : IDisposable
                 trace.WriteLine($"{marker},{observed},{hr},{s.PresentCount},{s.PresentRefreshCount},{s.SyncRefreshCount},{s.SyncQpc}");
             return new(hr, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount, s.SyncQpc, observed);
         }
-        return AwaitDisplay(marker, expected, start, Read, DwmFlush,
-            startupPump, static () => Thread.Sleep(1), transition);
+        void Pause()
+        {
+            if (startupPump != null) Thread.Sleep(1);
+            else timer.PauseForDisplay(start);
+        }
+        return AwaitDisplay(marker, expected, start, Read, DwmFlush, startupPump, Pause, transition);
     }
 
     internal readonly record struct DisplaySample(int Hr, uint Count, uint Displayed, uint Sampled, long Sync, long Observed);
@@ -145,7 +149,7 @@ internal sealed class GpuPacingSource : IDisposable
             var s = polls == null ? read(flushes) : polls.Query(read, flushes);
             if (timing != null) timing.FirstQuery ??= s.Observed;
             double ms = Stopwatch.GetElapsedTime(start, s.Observed).TotalMilliseconds;
-            if (ms < (startup ? startupDeadlineMs : 100))
+            if (ms < (startup ? startupDeadlineMs : PlaybackWait.DisplayDeadlineMs))
             {
                 if (s.Hr == 0 && s.Count == expected)
                 {

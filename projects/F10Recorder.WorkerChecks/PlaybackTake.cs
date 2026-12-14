@@ -111,7 +111,7 @@ internal static partial class ReplayCalibrationRun
         long originQpc = Stopwatch.GetTimestamp();
         WorkerRequest request = null;
         var take = RunSignalTake(a, b, (id, other) => new PlaybackSignalPort(id, other),
-            () => SignalTime(Stopwatch.GetTimestamp()), (id, timing) => SignalTime(surface.PresentPlaybackMarker(id, timing)),
+            () => SignalTime(Stopwatch.GetTimestamp()), (id, timing) => SignalTime(surface.PresentPlaybackMarker(id, timing, timer)),
             Advance, Health, token,
             () => request = new WorkerRequest { Command = "save", AfterEvent = before.Sequence }.ForDispatch(), schedule);
         Health();

@@ -5,8 +5,70 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
+    static void CheckCoverSchedules()
+    {
+        int[] deadlines = [1000, 1100, 1500, 1600, 2000, 2100, 2500, 2600, 29000, 29100];
+        byte[] ids = [17, 0, 18, 0, 19, 0, 20, 0, 21, 0];
+        foreach (bool gap in new[] { false, true })
+        {
+            int due = 0, calls = 0;
+            long Present(byte id)
+            {
+                Require(id == ids[calls] && due == deadlines[calls], "Unexpected display-only transition.");
+                calls++;
+                return Stopwatch.Frequency * due / 1000;
+            }
+            RunCoverSequence(gap, 0, ms => due = ms, Present, new());
+            Require(calls == (gap ? 10 : 8), "Unexpected display-only sequence length.");
+        }
+    }
+
+    // Keep display time separate from the time that statistics become available.
+    // Simulate a delayed update in the gap between the last two coarse polls.
+    static void CheckTimedDisplayWait()
+    {
+        const long ms = TimeSpan.TicksPerMillisecond;
+        Require(PlaybackWait.DisplayPollDelay(0) == ms && PlaybackWait.DisplayPollDelay(100 * ms - 1) == 1 &&
+            PlaybackWait.DisplayPollDelay(100 * ms) == 0 && PlaybackWait.DisplayPollDelay(101 * ms) == 0,
+            "Display wait did not respect the remaining observation window.");
+
+        long At(long ticks) => Stopwatch.Frequency + ticks * Stopwatch.Frequency / TimeSpan.TicksPerSecond;
+        foreach (byte id in new byte[] { 21, 0 })
+        foreach (long available in new[] { 96 * ms, 100 * ms, long.MaxValue })
+        {
+            long elapsed = 0;
+            var row = new PlaybackPresentation { Submit = At(0), Expected = 10 };
+            row.Polls.Now = () => At(elapsed);
+            DisplaySample Read(int _) => elapsed >= available
+                ? new(0, 10, 43, 43, At(10 * ms), At(elapsed))
+                : new(0, 9, 42, 42, At(0) - 1, At(elapsed));
+            int Flush() { elapsed += 4 * ms + ms / 2; return 0; }
+            void Pause()
+            {
+                long delay = PlaybackWait.DisplayPollDelay(elapsed);
+                Require(delay > 0 && delay <= ms && delay <= 100 * ms - elapsed,
+                    "Display poll requested a spin or an excessive delay.");
+                elapsed += delay;
+            }
+            try
+            {
+                long displayed = AwaitDisplay(id, 10, At(0), Read, Flush, null, Pause, row);
+                Require(available == 96 * ms && elapsed == available && row.Matched == At(available) &&
+                    displayed == At(10 * ms), "Late statistics changed the displayed timestamp.");
+            }
+            catch (IOException e) when (available >= 100 * ms && e.Message.StartsWith($"Marker {id} expected present 10,"))
+            {
+                Require(elapsed == 100 * ms && row.Matched == null && row.Displayed == null,
+                    "Unconfirmed or expired statistics supplied a display time.");
+            }
+            Require(row.Polls.Flushes == 2 && row.Polls.LastQuery?.End == At(elapsed),
+                "Display polling changed the flush count or lost the final query.");
+        }
+    }
+
     static void CheckDisplayPolls(string root)
     {
+        CheckTimedDisplayWait();
         long start = Stopwatch.Frequency;
         long At(int ms) => start + ms * Stopwatch.Frequency / 1000;
         var rows = new List<(byte, PlaybackPresentation)>();

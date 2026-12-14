@@ -299,6 +299,7 @@ internal static partial class ReplayCalibrationRun
             transitions.Add(new { prompted, refreshes, surfaces, reads, matched, startup.PaintsAfterSubmit });
         }
         CheckDisplayPolls(root);
+        CheckCoverSchedules();
         Write(Path.Combine(root, "controls.json"), new { observed, direct = true, delayed = true, focusedClick = true,
             transientLoss = true, transitions, simulatedStartupMs = new[] { 36, 160, 275, 999 } });
         Console.WriteLine("Passed focus, stop conditions, simulated display startup and timed marker checks. No window opened.");
@@ -307,13 +308,13 @@ internal static partial class ReplayCalibrationRun
 
     // Display-only probe. No worker, media executable, calibration or audio
     // entry point is reachable here. Never chain a take on success.
-    static int CheckPlaybackCover(string root)
+    static int CheckPlaybackCover(string root, bool includeGap)
     {
         FreshPlaybackFolder(root);
         using var owner = TrustedStorage.Acquire(root);
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(includeGap ? 40 : 12));
         var trace = new List<object>();
-        var transitions = new List<(byte, PlaybackPresentation)>(8);
+        var transitions = new List<(byte, PlaybackPresentation)>(10);
         PlaybackPresentation Enter(byte id)
         {
             var timing = new PlaybackPresentation();
@@ -337,31 +338,39 @@ internal static partial class ReplayCalibrationRun
                 }
                 cover.Pump();
             }
-            // Same first group and timing limits as the full take. Never
-            // submit a second id if a presentation or focus check fails.
-            for (int i = 0; i < 4; ++i)
-            {
-                int due = PlaybackSignal.CueMs[i];
-                WaitUntil(due);
-                byte marker = PlaybackSignal.Marker(due * 10000L);
-                long first = cover.Surface.PresentPlaybackMarker(marker, Enter(marker));
-                double offsetMs = Stopwatch.GetElapsedTime(start, first).TotalMilliseconds - due;
-                trace.Add(new { marker, first, offsetMs });
-                Require(marker == 17 + i && Math.Abs(offsetMs) <= 20, "Marker outside the take timing window.");
-                WaitUntil(due + 100);
-                long black = cover.Surface.PresentPlaybackMarker(0, Enter(0));
-                double visibleMs = Stopwatch.GetElapsedTime(first, black).TotalMilliseconds;
-                trace.Add(new { black, visibleMs });
-                Require(visibleMs is >= (4000.0 / 60) and <= (8000.0 / 60), "Marker duration outside the scoring window.");
-            }
+            RunCoverSequence(includeGap, start, WaitUntil,
+                id => cover.Surface.PresentPlaybackMarker(id, Enter(id), timer), trace);
             cover.Pump();
             return 0;
         }
         catch (Exception e) { failure = e.ToString(); throw; }
         finally
         {
-            Write(Path.Combine(root, "cover.json"), new { trace, failure, capture = false, playback = false });
+            Write(Path.Combine(root, "cover.json"), new { trace, failure, includeGap, capture = false, playback = false });
             WriteDisplayPolls(root, transitions);
+        }
+    }
+
+    // The optional fifth cue follows the same idle interval as the full take.
+    // Keep pumping during the wait without presenting extra frames.
+    static void RunCoverSequence(bool includeGap, long start, Action<int> waitUntil,
+        Func<byte, long> present, List<object> trace)
+    {
+        int count = includeGap ? 5 : 4;
+        for (int i = 0; i < count; ++i)
+        {
+            int due = PlaybackSignal.CueMs[i];
+            waitUntil(due);
+            byte marker = PlaybackSignal.Marker(due * 10000L);
+            long first = present(marker);
+            double offsetMs = Stopwatch.GetElapsedTime(start, first).TotalMilliseconds - due;
+            trace.Add(new { marker, first, offsetMs });
+            Require(marker == 17 + i && Math.Abs(offsetMs) <= 20, "Marker outside the take timing window.");
+            waitUntil(due + 100);
+            long black = present(0);
+            double visibleMs = Stopwatch.GetElapsedTime(first, black).TotalMilliseconds;
+            trace.Add(new { black, visibleMs });
+            Require(visibleMs is >= (4000.0 / 60) and <= (8000.0 / 60), "Marker duration outside the scoring window.");
         }
     }
 }

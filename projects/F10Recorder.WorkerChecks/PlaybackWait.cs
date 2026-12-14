@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -8,6 +9,7 @@ namespace F10Recorder;
 // transitions and avoid spinning or changing the system timer resolution.
 internal sealed class PlaybackWait : IDisposable
 {
+    internal const int DisplayDeadlineMs = 100;
     const uint HighResolution = 2, SynchronizeAndModify = 0x00100002;
     readonly SafeWaitHandle timer = CreateWaitableTimerExW(IntPtr.Zero, IntPtr.Zero, HighResolution, SynchronizeAndModify);
 
@@ -26,6 +28,14 @@ internal sealed class PlaybackWait : IDisposable
     // and UI on every step, even inside the final 32 ms.
     internal static long? TimerDelay(long remaining100ns) =>
         remaining100ns > 320000 ? null : Math.Clamp(remaining100ns, 0, 20000);
+
+    // After both flushes, an ordinary 1 ms sleep can hide several refreshes.
+    // Recheck the budget from submission just before arming the same timer.
+    internal static long DisplayPollDelay(long elapsed100ns) =>
+        Math.Clamp(DisplayDeadlineMs * TimeSpan.TicksPerMillisecond - elapsed100ns, 0, TimeSpan.TicksPerMillisecond);
+
+    internal void PauseForDisplay(long submitted) =>
+        Pause(DisplayPollDelay(Stopwatch.GetElapsedTime(submitted).Ticks));
 
     internal void Pause(long remaining100ns)
     {

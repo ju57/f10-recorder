@@ -231,7 +231,12 @@ After the last flush the fixture keeps polling until the same deadline.
 It checks focus and stop requests between samples and logs each sample.
 It never resubmits the frame or accepts a late observation.
 Timed cues and returns to black retain the 100 ms observation deadline and
-two-flush limit. Only the matching refresh supplies the timestamp.
+two-flush limit. If statistics are still stale after both flushes, the take
+and standalone display check reuse their private high-resolution timer.
+Each pause requests the shorter of 1 ms and the time remaining until
+100 ms after submission. A late wake cannot extend the window. Only the
+matching refresh supplies the display timestamp. The initial cover keeps
+its separate startup polling schedule.
 Check for an observation between submission and acknowledgment. Both
 endpoint observers must start before playback. The controller timestamps
 the Save at the cue boundary, then checks the two observations before
