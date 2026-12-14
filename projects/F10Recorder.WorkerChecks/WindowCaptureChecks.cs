@@ -9,11 +9,13 @@ namespace F10Recorder;
 // No startup changes, game launch or vendor controls. Decode after process cleanup.
 internal static class WindowCaptureChecks
 {
-    internal static void Fixture(string data)
+    internal static void Fixture(string data, bool borderless)
     {
         Forms.Application.EnableVisualStyles();
-        using var form = new SourceWindow { Text = "F10 selected-window acceptance", Width = 1024, Height = 700, StartPosition = Forms.FormStartPosition.Manual, Left = 500, Top = 100 };
-        Forms.Form duplicate = null;
+        using var original = new SourceWindow { Text = "F10 selected-window acceptance", Width = 1024, Height = 700, StartPosition = Forms.FormStartPosition.Manual, Left = 500, Top = 100 };
+        if (borderless) original.FormBorderStyle = Forms.FormBorderStyle.None;
+        using var context = new Forms.ApplicationContext(original);
+        SourceWindow form = original, duplicate = null;
         string command = Path.Combine(data, "fixture-command.txt");
         using var timer = new Forms.Timer { Interval = 50 };
         timer.Tick += (_, _) =>
@@ -26,12 +28,20 @@ internal static class WindowCaptureChecks
                 case "minimize": form.WindowState = Forms.FormWindowState.Minimized; break;
                 case "restore": form.WindowState = Forms.FormWindowState.Normal; break;
                 case "resize": form.Size = new System.Drawing.Size(820, 540); break;
-                case "duplicate": duplicate = new SourceWindow { Text = "F10 ambiguous second source", Width = 600, Height = 400 }; duplicate.Show(); break;
+                case "reference":
+                    form.Location = System.Drawing.Point.Empty;
+                    form.ClientSize = new System.Drawing.Size(1920, 1080);
+                    File.WriteAllText(Path.Combine(data, "fixture-size.txt"), form.ClientSize.ToString());
+                    break;
+                case "duplicate": duplicate = new SourceWindow { Text = form.Text, Width = 600, Height = 400, BackColor = System.Drawing.Color.Maroon }; duplicate.Show(); break;
                 case "removeDuplicate": duplicate?.Close(); duplicate = null; break;
+                case "replace":
+                    context.MainForm = duplicate;
+                    form.Close(); form = duplicate; duplicate = null; break;
                 case "close": form.Close(); break;
             }
         };
-        timer.Start(); Forms.Application.Run(form); duplicate?.Dispose();
+        timer.Start(); Forms.Application.Run(context); duplicate?.Dispose();
     }
     sealed class SourceWindow : Forms.Form
     {
@@ -89,14 +99,34 @@ internal static class WindowCaptureChecks
         void Command(string action) => File.WriteAllText(Path.Combine(data, "fixture-command.txt"), action);
         async Task Check()
         {
-            fixture = Launch(Environment.ProcessPath, "--window-fixture", data);
+            fixture = Launch(Environment.ProcessPath, "--window-fixture", data, "--borderless");
             WindowCaptureChoice selected = null;
             for (int i = 0; i < 100 && selected == null; i++) { fixture.Refresh(); selected = WindowCaptureTarget.Inspect(fixture.MainWindowHandle); if (selected == null) await Task.Delay(100); }
             Require(selected != null, "Owned fixture did not appear."); report["target"] = new { selected.Executable, selected.ClassName, selected.Handle, selected.ProcessId, selected.ProcessStartedUtcTicks };
-            var settings = new Settings { CaptureMode = "window", WindowExecutable = selected.Executable, WindowClass = selected.ClassName, ReplayMinutes = 1, FramesPerSecond = 30, BitrateMbps = 5,
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = selected.Handle };
+            async Task ReferenceSize()
+            {
+                Command("reference");
+                for (int i = 0; i < 50 && !WindowReplayProfile.ReferenceSize(target); i++) await Task.Delay(100);
+                WindowReplayProfile.RequireSize(target);
+            }
+            await ReferenceSize();
+            var settings = new Settings { CaptureMode = "window", WindowExecutable = selected.Executable, WindowClass = selected.ClassName, ReplayMinutes = 1,
+                FramesPerSecond = 60, BitrateMbps = 20, SystemAudio = true, VideoCodec = "h264_nvenc",
                 OutputDirectory = Path.Combine(data, "clips"), ScreenshotDirectory = Path.Combine(data, "screenshots"), SaveKey = 114, SaveModifiers = 3, OverlayKey = 115, OverlayModifiers = 3, ScreenshotKey = 116, ScreenshotModifiers = 3 };
-            settings.Save(Path.Combine(data, "settings.json"));
+            RecordingProfile.Load(data).Commit(settings, true, false, false);
             worker = Launch(desktop, "--recorder-worker", "--data-dir", data);
+            await Until(s => s.Paused, "Window test must start paused.");
+            var proof = WindowCaptureTarget.Select(selected);
+            try
+            {
+                var applied = await WorkerProtocol.CallAsync(data, new WorkerRequest { Command = "apply",
+                    Settings = settings, WindowSelection = proof, Value = WindowsStartup.Enabled });
+                Require(applied.Error == null, applied.Error);
+            }
+            finally { WindowCaptureTarget.Release(proof); }
+            var resumed = await Call("pause", false);
+            Require(resumed.Error == null, resumed.Error);
             var initial = await Until(s => s.Ready && s.CanSave && s.Metrics.BufferedSeconds >= 4, "Selected-window worker did not become ready.");
             Require(initial.WorkerProcessId == worker.Id && initial.Phase == CapturePhase.Buffering, "Wrong worker/state.");
             report["initial"] = initial;
@@ -119,9 +149,12 @@ internal static class WindowCaptureChecks
             Command("restore");
             var restored = await Until(s => s.Ready && s.CanSave && s.Metrics.CaptureProcessId != initial.Metrics.CaptureProcessId && s.Metrics.BufferedSeconds >= 3, "Restore did not rebuild the selected-window buffer.");
             report["restored"] = restored;
-            Command("resize"); await Task.Delay(2000); await SaveClip();
+            Command("resize"); await Task.Delay(2000);
+            Require(!WindowReplayProfile.ReferenceSize(target), "Resize did not change client geometry.");
+            await SaveClip();
             Command("duplicate");
             report["ambiguous"] = await Until(s => s.Phase == CapturePhase.WaitingForTarget && !s.Ready && s.Metrics.CaptureProcessId == 0 && s.CanSave, "Ambiguous windows did not fail closed with retained footage.");
+            await ReferenceSize();
             Command("removeDuplicate");
             await Until(s => s.Ready && s.Metrics.BufferedSeconds >= 3, "Resolving ambiguity did not resume capture.");
             Command("close");

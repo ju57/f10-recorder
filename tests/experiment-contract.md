@@ -6,6 +6,9 @@ under ignored `artifacts/`. The controller still owns game/source setup, desktop
 authorization and restoration; these scripts do not launch a game or change
 NVIDIA settings.
 
+Use the [artifact lifecycle](artifact-lifecycle.md) for retained fixtures,
+disposable copies and recovery after an interrupted trial.
+
 ## Before new recordings
 
 For replay qualification and performance work, first map the unanswered acceptance
@@ -54,7 +57,7 @@ Other collectors retain their own declared plans and bounds.
 | `storage` | Explicit byte limits described below |
 | `retention` | Objects with experiment-relative `path`, `class` and `needed_for`; classes are `report`, `recording`, `build`, `worktree` |
 
-Declare all six storage fields: `expected_bytes`, `budget_bytes`,
+In addition to the [scratch settings](#recording-storage-declarations), declare `expected_bytes`, `budget_bytes`,
 `trial_reserve_bytes`, `finalization_reserve_bytes`, `poll_growth_reserve_bytes`
 and `minimum_free_bytes`. Expected storage covers qualification, the complete
 batch, pinned/copied inputs and planned derivatives. Trial reserve is a
@@ -159,3 +162,9 @@ process/recovery changes, boundary coverage, sampling gaps, storage limits,
 qualification, frozen order, interrupted/invalid batch stopping and closure.
 They run in Windows CI without capture or a GPU. Live gaming acceptance remains
 separate.
+
+## Recording storage declarations
+
+A game collection plan declares `storage.output_root` as `experiment` and `storage.scratch_root` as `profile/test-tmp`. The latter is the launched worker's private temporary directory inside the experiment. Declare positive `scratch_budget_bytes` and `scratch_shutdown_bytes` in addition to the existing trial, poll, finalization and free-space bounds. The scratch shutdown allowance must fit the shared finalization reserve. A fresh worker start records its PID, birth and scratch path. Existing workers without this binding require a new isolated start.
+
+Both batch and single measured trials check storage before resuming the worker and during sampling and save wait. Standalone Resume and Save also require the plan. Resume monitors for at most `-Seconds` before pausing. Each operation records file paths, sizes and retention reasons. Failed trials keep their partial files and block further collection. Human approval governs retirement.

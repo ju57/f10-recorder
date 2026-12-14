@@ -16,6 +16,7 @@ internal sealed class SettingsPanel : UserControl
     readonly ComboBox fps = new() { Name = "FramesPerSecond", ItemsSource = Settings.SupportedFrameRates }, codec = new() { Name = "VideoCodec", MinWidth = 260 };
     readonly ComboBox captureMode = new() { Name = "CaptureMode", ItemsSource = new[] { "Monitor", "Application window · experimental" } }, window = new() { Name = "CaptureWindow", HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 40, PlaceholderText = "Refresh windows to choose an application" };
     readonly StackPanel windowSelection = new() { Spacing = 8 };
+    readonly List<WindowPickerItem> windowChoices = [];
     readonly TextBlock resolution = Ui.Label("", 13, Ui.Muted), targetPolicy = Ui.Label("", 12, Ui.Muted), screenshotPolicy = Ui.Label("", 12, Ui.Muted);
     readonly Button quickSave, quickScreenshot;
     string selectedExecutable, selectedClass, codecDraft;
@@ -112,15 +113,17 @@ internal sealed class SettingsPanel : UserControl
         recording.PropertyChanged += (_, e) => { if (!updating && e.Property == ToggleButton.IsCheckedProperty && ProfileEntry.Describe(recorder).CanEdit && !recorder.Applying && recorder.ProfileStatus?.RequiresCorrection == false) recorder.Pause(recording.IsChecked != true); };
         minutes.PropertyChanged += (_, e) => { if (e.Property == NumericUpDown.ValueProperty) Estimate(); }; bitrate.PropertyChanged += (_, e) => { if (e.Property == NumericUpDown.ValueProperty) Estimate(); };
         audio.PropertyChanged += (_, e) => { if (e.Property == ToggleButton.IsCheckedProperty) UpdateAudioSummary(); };
-        captureMode.SelectionChanged += (_, _) => UpdateSourceSummary();
+        captureMode.SelectionChanged += (_, _) => { if (captureMode.SelectedIndex != 1) ClearWindowChoice(); UpdateSourceSummary(); };
         codec.SelectionChanged += (_, _) => { if (!probing && ProfileEntry.Describe(recorder).CanEdit && codec.SelectedItem is EncoderOption chosen) codecDraft = chosen.Codec; };
-        window.SelectionChanged += (_, _) => { if (window.SelectedItem is WindowCaptureChoice choice) { selectedExecutable = choice.Executable; selectedClass = choice.ClassName; UpdateSourceSummary(); } };
+        window.SelectionChanged += (_, _) => UpdateSourceSummary();
+        DetachedFromVisualTree += (_, _) => ClearWindowChoice();
         foreach (var field in new[] { clips, screenshots, cacheFolder, cacheBudget }) field.TextChanged += (_, _) => { if (!loadingStorage) { ClearStorageErrors(); Estimate(); UpdateState(); } };
         UpdateSourceSummary();
         SelectPage(0); UpdateAudioSummary(); UpdateState(); AttachedToVisualTree += async (_, _) => await EnterAsync();
     }
     void LoadDraft(Settings config)
     {
+        ClearWindowChoice();
         onlyNewFootage.IsChecked = config.OnlyNewFootage;
         minutes.Value = config.ReplayMinutes; bitrate.Value = config.BitrateMbps; display.Value = config.DisplayIndex; fps.SelectedItem = config.FramesPerSecond;
         selectedExecutable = config.WindowExecutable; selectedClass = config.WindowClass; captureMode.SelectedIndex = config.CaptureMode == "window" ? 1 : 0;
@@ -161,6 +164,7 @@ internal sealed class SettingsPanel : UserControl
         Row(body, "Video source", "Record a display or one application window.", captureMode);
         windowSelection.Children.Add(window);
         var refresh = Ui.Button("Refresh windows", RefreshWindows); refresh.HorizontalAlignment = HorizontalAlignment.Left; windowSelection.Children.Add(refresh);
+        targetPolicy.Name = "WindowCapturePolicy";
         windowSelection.Children.Add(targetPolicy); body.Children.Add(windowSelection);
         body.Children.Add(screenshotPolicy);
         Row(body, "Replay saves", "Start after the last replay saved in this recording session.", onlyNewFootage);
@@ -408,24 +412,35 @@ internal sealed class SettingsPanel : UserControl
         outputDemandStatus.Foreground = known && (!string.IsNullOrEmpty(metrics.ReplayStorageError)
             || metrics.ReplayStorageSafetyHeld || metrics.ReplayStorageSafetyWarning) ? Ui.Warning : Ui.Muted;
     }
+    internal void ClearWindowChoice()
+    {
+        window.ItemsSource = null;
+        foreach (var item in windowChoices) item.Dispose();
+        windowChoices.Clear();
+    }
+
+    internal void LoadWindowChoices(IEnumerable<WindowCaptureChoice> choices)
+    {
+        ClearWindowChoice();
+        foreach (var choice in choices) windowChoices.Add(new WindowPickerItem(choice));
+        window.ItemsSource = windowChoices;
+        UpdateSourceSummary();
+    }
+
     void RefreshWindows()
     {
         if (!ProfileEntry.Describe(recorder).CanEdit) return;
-        try
-        {
-            var choices = WindowCaptureTarget.List(); window.ItemsSource = choices;
-            window.SelectedItem = choices.FirstOrDefault(c => string.Equals(c.Executable, selectedExecutable, StringComparison.OrdinalIgnoreCase) && c.ClassName == selectedClass);
-            UpdateSourceSummary();
-        }
-        catch (Exception ex) { error.Text = "Windows could not be listed: " + ex.Message; }
+        try { LoadWindowChoices(WindowCaptureTarget.List()); }
+        catch (Exception ex) { ClearWindowChoice(); error.Text = "Windows could not be listed: " + ex.Message; }
     }
     void UpdateSourceSummary()
     {
         bool selectedWindow = captureMode.SelectedIndex == 1;
         display.IsEnabled = !selectedWindow; windowSelection.IsVisible = selectedWindow;
         resolution.Text = selectedWindow ? "Initial client area · fit on resize" : "Native · no resizing";
-        targetPolicy.Text = string.IsNullOrEmpty(selectedExecutable) ? "Select a window, then Apply. If it is unavailable, replay waits."
-            : "Selected: " + Path.GetFileNameWithoutExtension(selectedExecutable) + ". Reconnects only when one matching application window is open. A restored window starts a fresh buffer.";
+        targetPolicy.Text = window.SelectedItem is WindowPickerItem ? "Apply to record only this window. Restoring it starts a fresh buffer."
+            : string.IsNullOrEmpty(selectedExecutable) ? "Choose a window and apply changes. F10 will never switch to the desktop."
+            : "Saved app · " + Path.GetFileNameWithoutExtension(selectedExecutable) + ". Choose a window again after it closes or the recorder restarts.";
         screenshotPolicy.Text = selectedWindow ? "Experimental window capture. System audio includes all sound on the selected playback device."
             : "Monitor capture can interrupt NVIDIA Instant Replay when F10 controls are shown on this PC.";
     }
@@ -466,7 +481,20 @@ internal sealed class SettingsPanel : UserControl
             next.ReplayCacheBudgetBytes = budget;
             next.ReplayCacheDirectory = string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(cacheFolder.Text)), Path.TrimEndingDirectorySeparator(ReplayCacheLocations.Default(recorder.DataDirectory)), StringComparison.OrdinalIgnoreCase) ? "" : cacheFolder.Text;
             if ((minutes.Value ?? 5) * 60m * (bitrate.Value ?? 20) * 1_000_000 / 8 > budget) { budgetError.Text = "This budget cannot hold even the selected video history. Increase it or change replay length/bitrate."; throw new ArgumentException(budgetError.Text); }
-            next.Validate(); error.Text = ""; CaptureVisibility.Configure(null); await recorder.ApplyAsync(next, startup.IsChecked == true); CaptureVisibility.Configure(recorder.Config, recorder.CaptureModeKnown); Submitted = next; CloseRequested?.Invoke(); return true;
+            WindowSelection selection = null;
+            if (next.CaptureMode == "window" && window.SelectedItem is WindowPickerItem item)
+            {
+                selection = item.Selection;
+                next.WindowExecutable = item.Choice.Executable;
+                next.WindowClass = item.Choice.ClassName;
+            }
+            else if (next.CaptureMode == "window" && recorder.Config.CaptureMode != "window")
+                throw new IOException("Refresh windows and choose a window before applying.");
+            next.Validate(); error.Text = ""; CaptureVisibility.Configure(null);
+            await recorder.ApplyAsync(next, startup.IsChecked == true, selection);
+            CaptureVisibility.Configure(recorder.Config, recorder.CaptureModeKnown);
+            selectedExecutable = next.WindowExecutable; selectedClass = next.WindowClass;
+            ClearWindowChoice(); UpdateSourceSummary(); Submitted = next; CloseRequested?.Invoke(); return true;
         }
         catch (Exception ex) { CaptureVisibility.Configure(recorder.Config, recorder.CaptureModeKnown); error.Text = ex.Message; if (ex.Message.Contains("budget", StringComparison.OrdinalIgnoreCase)) budgetError.Text = ex.Message; else if (ex.Message.Contains("cache", StringComparison.OrdinalIgnoreCase)) folderErrors[cacheFolder].Text = ex.Message; return false; }
     }

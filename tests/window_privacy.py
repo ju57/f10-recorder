@@ -1,0 +1,79 @@
+"""Decode the two closed window samples and check the owned fixture's colors and motion."""
+import argparse
+import csv
+import json
+from pathlib import Path
+import subprocess
+
+
+def run(*args):
+    return subprocess.run(args, stdout=subprocess.PIPE, timeout=15, check=True).stdout
+
+
+def pixels(ffmpeg, path):
+    return run(ffmpeg, "-v", "error", "-xerror", "-nostdin", "-i", path, "-map", "0:v:0",
+               "-frames:v", "301", "-vf", "scale=256:160:flags=area", "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
+
+
+def check(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def review(root, ffmpeg, ffprobe):
+    report = json.loads((root / "verification.json").read_bytes())
+    check(report["Completed"], "Controller did not finish")
+    frame_size = 256 * 160 * 3
+    check(report["live"] or report.get("screenshots"), "No media requested")
+    images = sorted((root / "pictures").glob("*.png"))
+    check(len(images) == 2, "Expected only two authorized screenshots")
+    for image, expected in zip(images, [(32, 72, 52), (128, 0, 0)]):
+        frame = pixels(ffmpeg, image)
+        check(len(frame) == frame_size and tuple(frame[-900:-897]) == expected, "Wrong screenshot source")
+        print(image.name, "verified", expected)
+    sessions = sorted(root.glob("session-*"))
+    if not report["live"]:
+        check(not sessions, "Unexpected recording during screenshots")
+        return
+    check(len(sessions) == 2, "Expected two private window sessions")
+    for session in sessions:
+        previous = None
+        positions = []
+        segments = list(csv.reader((session / "segments.csv").read_text().splitlines()))
+        check(2 <= len(segments) <= 10, "Unexpected closed segment count")
+        for index, (name, start, end) in enumerate(segments):
+            check(name == f"chunk-{index:09d}.ts", "Unexpected segment path")
+            path = session / name
+            info = json.loads(run(ffprobe, "-v", "error", "-show_entries",
+                                  "stream=codec_type,width,height:packet=pts,dts,flags", "-of", "json", path))
+            stream, = info["streams"]
+            check(stream["codec_type"] == "video", "Expected video only")
+            packets = info["packets"]
+            check(0 < len(packets) <= 300, "Unexpected frame count")
+            check("K" in packets[0]["flags"], "Segment lacks an initial key frame")
+            frames = pixels(ffmpeg, path)
+            check(len(frames) == len(packets) * frame_size, "Decode count mismatch")
+            for n, packet in enumerate(packets):
+                stamp = int(packet["pts"])
+                check(stamp == int(packet["dts"]) and (previous is None or stamp - previous == 3000),
+                      "Timestamp discontinuity in 30 fps session")
+                previous = stamp
+                frame = frames[n*frame_size:(n+1)*frame_size]
+                r, g, b = frame[-900:-897]
+                check(g > r + 18 and g > b + 8, f"Unexpected background in {name} frame {n}: {r,g,b}")
+                columns = [i % 256 for i, green in enumerate(frame[1::3])
+                           if green > 160 and frame[3*i+2] > 160 and frame[3*i] < 100]
+                check(len(columns) > 20, f"Missing cyan marker in {name} frame {n}")
+                positions.append(round(sum(columns) / len(columns)))
+            print(session.name, name, stream, len(packets), "decoded frames", packets[0]["pts"], previous)
+        print("Motion:", len(set(positions)), "distinct marker positions in", len(positions), "pictures")
+        check(len(set(positions)) >= 15, "No sustained marker motion")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--ffmpeg", required=True, type=Path)
+    parser.add_argument("--ffprobe", required=True, type=Path)
+    args = parser.parse_args()
+    review(args.root, args.ffmpeg, args.ffprobe)

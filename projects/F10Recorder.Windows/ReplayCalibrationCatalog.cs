@@ -151,22 +151,29 @@ internal static partial class ReplayCalibrationCatalog
     internal static ReplayCalibrationAvailability Load(int replayMinutes) => CandidateForChecks?.Invoke(replayMinutes)
         ?? LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: replayMinutes);
 
-    internal static ReplayCalibrationAvailability LoadFrom(string protectedDirectory, string hostIdentity = null, int replayMinutes = 5)
+    internal static ReplayCalibrationAvailability LoadForSource(ReplayPlaybackKey key, bool window) => window
+        ? LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: key.Minutes, window: true)
+        : LoadPlayback(key);
+
+    internal static ReplayCalibrationAvailability LoadFrom(string protectedDirectory, string hostIdentity = null, int replayMinutes = 5,
+        bool window = false)
     {
         try
         {
             if (!Directory.Exists(protectedDirectory)) return new(null, "Reference calibration is absent.");
-            if (File.Exists(Path.Combine(protectedDirectory, PrivateFiveMinuteFile)))
+            if (window && !ReplayReferenceModel.SupportedMinutes(replayMinutes))
+                return new(null, "Selected-window replay duration is unmeasured.");
+            if (!window && File.Exists(Path.Combine(protectedDirectory, PrivateFiveMinuteFile)))
             {
                 Require(!HasSharedCoverage(protectedDirectory), "Conflicting private and shared coverage receipts.");
                 if (replayMinutes == 5) return LoadPrivateFiveMinute(protectedDirectory, hostIdentity ?? HostIdentity);
             }
-            if (File.Exists(Path.Combine(protectedDirectory, SameCaptureFileName)))
+            if (!window && File.Exists(Path.Combine(protectedDirectory, SameCaptureFileName)))
                 return LoadSameCaptureFrom(protectedDirectory, hostIdentity, replayMinutes);
-            if (File.Exists(Path.Combine(protectedDirectory, CoverageFileName)))
+            if (!window && File.Exists(Path.Combine(protectedDirectory, CoverageFileName)))
                 return LoadCoverageFrom(protectedDirectory, hostIdentity, replayMinutes);
             using var directory = TrustedStorage.Acquire(protectedDirectory);
-            string file = Path.Combine(protectedDirectory, FileNameFor(replayMinutes));
+            string file = Path.Combine(protectedDirectory, window ? $"window-{replayMinutes}m-v1.json" : FileNameFor(replayMinutes));
             // A read lease denies replacement, deletion and writers through validation.
             using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             TrustedStorage.ValidateFile(file);
@@ -175,9 +182,22 @@ internal static partial class ReplayCalibrationCatalog
             input.ReadExactly(bytes);
             using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 16 });
             UniqueProperties(document.RootElement);
-            var receipt = JsonSerializer.Deserialize<ReplayCalibrationReceipt>(bytes, Json);
+            var binding = window ? JsonSerializer.Deserialize<WindowReplayReceipt>(bytes, Json) : null;
+            var receipt = window ? binding?.Measurement : JsonSerializer.Deserialize<ReplayCalibrationReceipt>(bytes, Json);
             Validate(receipt, hostIdentity ?? HostIdentity);
             Require(receipt.Model.ReplayMinutes == replayMinutes, "Catalog duration differs from the requested profile.");
+            if (window)
+            {
+                var profile = binding.Profile;
+                Require(profile != null && Hash(profile.ArgumentsHash) && Hash(profile.EndpointHash)
+                    && receipt.Model.CaptureHeadroom != null && profile.Scope(replayMinutes) == receipt.Model.Scope,
+                    "Selected-window evidence does not match the capture profile.");
+                // Every acquisition has a new audio pipe and session path.
+                // The issuer must independently check the six original graphs.
+                Require(receipt.Sources.Select(s => s.CaptureArgumentsHash).Distinct().Count() == 6,
+                    "Selected-window evidence reuses a capture command.");
+                return new(receipt.Model with { WindowProfile = profile }, null);
+            }
             return new(receipt.Model, null);
         }
         catch (FileNotFoundException) { return new(null, "Reference calibration is absent."); }

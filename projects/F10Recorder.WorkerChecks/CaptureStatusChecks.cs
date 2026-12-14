@@ -17,6 +17,12 @@ internal static class CaptureStatusChecks
             try { body(); checks.Add(new { name, result = "passed" }); }
             catch (Exception ex) { failed++; checks.Add(new { name, result = "failed", error = ex.ToString() }); }
         }
+        Check("window-diagnostics-redact-source-handles", () =>
+        {
+            const string error = "gfxcapture=hwnd=123456:fps=30 failed (HWND = 0xffc)";
+            Require(WindowCaptureTarget.RedactHandle(error) == "gfxcapture=hwnd=[redacted]:fps=30 failed (hwnd=[redacted])",
+                "Capture diagnostics disclosed a window handle or lost the surrounding message.");
+        });
         Check("delayed-ready-after-pause", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace F10Recorder
 {
@@ -16,30 +17,92 @@ namespace F10Recorder
         public override string ToString() { return Path.GetFileNameWithoutExtension(Executable) + " · " + Title; }
     }
 
-    // Created/disposed on the worker message thread. Destroy events invalidate a
-    // lease even if Windows reuses its HWND within the same process.
+    // Sent only on Apply, never in the saved profile or a status response.
+    internal sealed record WindowSelection(long Handle, int ProcessId, long ProcessStartedUtcTicks, Guid Marker)
+    {
+        internal string Property => "F10.Window." + Marker.ToString("N");
+    }
+
+    // Stamp the row before displaying it. A click on a stale row must never
+    // create a fresh proof for whatever now occupies the original handle.
+    internal sealed class WindowPickerItem : IDisposable
+    {
+        internal WindowCaptureChoice Choice { get; }
+        readonly WindowSelection proof;
+
+        internal WindowPickerItem(WindowCaptureChoice choice)
+        {
+            Choice = choice;
+            if (choice.Handle == 0) return;
+            try { proof = WindowCaptureTarget.Select(choice); }
+            catch (IOException) { } // Inaccessible windows stay visible but cannot be applied.
+        }
+
+        internal WindowSelection Selection => proof != null && WindowCaptureTarget.Present(proof)
+            ? proof : throw new IOException("Application unavailable. Refresh windows or choose a window F10 can access.");
+        public override string ToString() => Choice + (proof == null ? " · unavailable" : "");
+        public void Dispose() => WindowCaptureTarget.Release(proof);
+    }
+
+    // Window properties disappear on destruction, even if the same process
+    // recycles its HWND before the worker can dispatch a destroy notification.
+    // As with screenshots, the window owner is inside the same-account trust boundary.
     internal sealed class WindowCaptureTarget : IDisposable
     {
         readonly Settings settings;
-        readonly WinEvent callback;
-        readonly IntPtr hook;
-        readonly object gate = new object();
-        WindowCaptureChoice bound;
-        long generation;
-        bool destroyed, disposed, hadTarget;
-        string screenshotProperty;
-        long screenshotWindow, screenshotTargetGeneration, screenshotGeneration;
-        internal WindowCaptureTarget(Settings config)
+        readonly object gate = new();
+        readonly WindowSelection bound;
+        bool lost, disposed, available;
+        long generation = 1;
+        internal string MarkerProperty => bound?.Property;
+
+        internal static string RedactHandle(string text) => text.Contains("hwnd", StringComparison.OrdinalIgnoreCase)
+            ? Regex.Replace(text, @"(?i)\bhwnd\s*=\s*(?:0x[0-9a-f]+|[+-]?\d+)", "hwnd=[redacted]") : text;
+
+        internal WindowCaptureTarget(Settings config, WindowSelection selection = null)
         {
-            settings = config; callback = Destroyed;
-            hook = SetWinEventHook(0x8001, 0x8001, IntPtr.Zero, callback, 0, 0, 0);
-            if (hook == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Cannot track window lifetime.");
+            settings = config;
+            if (selection == null) return;
+            var current = Inspect(new IntPtr(selection.Handle));
+            if (config.CaptureMode != "window" || !SameWindow(selection, current) ||
+                current.ClassName != config.WindowClass ||
+                !string.Equals(current.Executable, config.WindowExecutable, StringComparison.OrdinalIgnoreCase))
+                throw Changed();
+            // The UI can exit immediately after Apply. Establish an independent
+            // marker before checking the picker proof one last time.
+            bound = Select(current);
+            if (!Present(selection)) { Release(bound); throw Changed(); }
         }
-        void Destroyed(IntPtr ignored, uint kind, IntPtr window, int objectId, int childId, uint thread, uint time)
+
+        static IOException Changed() => new("Application unavailable. Refresh windows and select the window again.");
+        internal static bool Present(WindowSelection proof) => proof.Marker != Guid.Empty &&
+            GetProp(new IntPtr(proof.Handle), proof.Property) == new IntPtr(1);
+
+        internal static WindowSelection Select(WindowCaptureChoice choice)
         {
-            if (objectId != 0 || childId != 0) return;
-            lock (gate) if (bound != null && bound.Handle == window.ToInt64()) destroyed = true;
+            var proof = new WindowSelection(choice.Handle, choice.ProcessId, choice.ProcessStartedUtcTicks, Guid.NewGuid());
+            if (!SetProp(new IntPtr(choice.Handle), proof.Property, new IntPtr(1)))
+                throw new IOException("Cannot verify this window. Choose a window that F10 can access.");
+            try
+            {
+                var current = Inspect(new IntPtr(choice.Handle));
+                if (!SameWindow(proof, current) || current.Title != choice.Title ||
+                    current.Executable != choice.Executable || current.ClassName != choice.ClassName)
+                    throw Changed();
+                return proof;
+            }
+            catch { Release(proof); throw; }
         }
+
+        internal static void Release(WindowSelection proof)
+        {
+            if (proof != null && Present(proof)) RemoveProp(new IntPtr(proof.Handle), proof.Property);
+        }
+
+        static bool SameWindow(WindowSelection proof, WindowCaptureChoice current) =>
+            current != null && current.Handle == proof.Handle && current.ProcessId == proof.ProcessId &&
+            current.ProcessStartedUtcTicks == proof.ProcessStartedUtcTicks && Present(proof);
+
         internal static List<WindowCaptureChoice> List(string executable = null, string className = null)
         {
             var result = new List<WindowCaptureChoice>();
@@ -78,80 +141,53 @@ namespace F10Recorder
         {
             lock (gate)
             {
-                if (disposed) return Missing(CapturePhase.TargetClosed, "Window tracking has stopped.");
-                if (string.IsNullOrEmpty(settings.WindowExecutable) || string.IsNullOrEmpty(settings.WindowClass)) return Missing(CapturePhase.WaitingForTarget, "Choose an application window in Capture settings. The desktop will not be recorded.");
-                var candidates = List(settings.WindowExecutable, settings.WindowClass).ToArray();
-                if (candidates.Length != 1)
+                if (disposed || lost || (bound != null && !Present(bound)))
                 {
-                    ClearScreenshotIdentity();
-                    bound = null;
-                    return Missing(candidates.Length == 0 && hadTarget ? CapturePhase.TargetClosed : CapturePhase.WaitingForTarget,
-                        candidates.Length > 1 ? "Multiple matching windows are open. Close the extra windows before recording can resume." : "Open the selected application. Recording resumes only when one matching window is available.");
+                    lost = true;
+                    return Missing(CapturePhase.TargetClosed, "Application unavailable. Select another window to resume.");
                 }
-                var selected = candidates[0];
-                if (bound == null || destroyed || bound.Handle != selected.Handle || bound.ProcessId != selected.ProcessId || bound.ProcessStartedUtcTicks != selected.ProcessStartedUtcTicks)
-                { ClearScreenshotIdentity(); bound = selected; destroyed = false; generation++; hadTarget = true; }
-                bool minimized = IsIconic(new IntPtr(bound.Handle));
-                return new WindowTargetSnapshot { Handle = bound.Handle, ProcessId = bound.ProcessId, ProcessStartedUtcTicks = bound.ProcessStartedUtcTicks, Generation = generation,
-                    ApplicationName = Path.GetFileNameWithoutExtension(bound.Executable), Phase = minimized ? CapturePhase.TargetMinimized : CapturePhase.Starting,
-                    Reason = minimized ? "Restore the selected window to resume recording. The desktop will not be recorded." : "Preparing capture of " + bound.Title + "." };
+                if (bound == null)
+                    return Missing(CapturePhase.WaitingForTarget, "Select a window in Capture settings. The desktop will not be recorded.");
+                var candidates = List(settings.WindowExecutable, settings.WindowClass);
+                if (candidates.Count > 1)
+                    return Missing(CapturePhase.WaitingForTarget, "Multiple matching windows are open. Close the extra windows to resume.");
+                if (candidates.Count != 1 || !SameWindow(bound, candidates[0]))
+                    return Missing(CapturePhase.TargetClosed, "Application unavailable. Restore the original window or select another.");
+                if (IsIconic(new IntPtr(bound.Handle)))
+                    return Missing(CapturePhase.TargetMinimized, "Application unavailable. Restore the selected window to resume.");
+                if (!Present(bound)) return Missing(CapturePhase.TargetClosed, "Application unavailable. Select another window.");
+                available = true;
+                return new WindowTargetSnapshot { Handle = bound.Handle, ProcessId = bound.ProcessId,
+                    ProcessStartedUtcTicks = bound.ProcessStartedUtcTicks, Generation = generation,
+                    ApplicationName = Path.GetFileNameWithoutExtension(settings.WindowExecutable),
+                    Phase = CapturePhase.Starting, Reason = "Preparing capture of the selected window." };
             }
         }
-        // Screenshot continuity must not depend on when the owner thread receives
-        // an asynchronous destroy event. Properties belong to a window lifetime;
-        // a recycled HWND does not retain this private marker. This is not an
-        // authentication boundary against the trusted window owner itself.
-        internal WindowTargetSnapshot ReadForScreenshot()
+
+        internal WindowTargetSnapshot ReadForScreenshot() => Read();
+
+        WindowTargetSnapshot Missing(CapturePhase phase, string reason)
+        {
+            if (available) generation++;
+            available = false;
+            return new WindowTargetSnapshot { Phase = phase, Reason = reason, Generation = generation };
+        }
+
+        public void Dispose()
         {
             lock (gate)
             {
-                var snapshot = Read();
-                if (!snapshot.Available) { ClearScreenshotIdentity(); return snapshot; }
-                if (screenshotProperty != null && (screenshotWindow != snapshot.Handle || screenshotTargetGeneration != snapshot.Generation
-                    || GetProp(new IntPtr(snapshot.Handle), screenshotProperty) != new IntPtr(1))) ClearScreenshotIdentity();
-                if (screenshotProperty == null)
-                {
-                    string property = "F10Recorder.Screenshot." + Guid.NewGuid().ToString("N");
-                    IntPtr window = new IntPtr(snapshot.Handle);
-                    if (!SetProp(window, property, new IntPtr(1)))
-                        return Missing(CapturePhase.TargetClosed, "Cannot establish screenshot window identity (Windows error " + Marshal.GetLastWin32Error() + "). Windows may deny screenshots of an elevated application.");
-                    bool retained = false;
-                    try
-                    {
-                        // Establish the marker before exposing the screenshot
-                        // epoch, then validate application intent and continuity.
-                        var actual = Inspect(window);
-                        if (actual == null || actual.ProcessId != snapshot.ProcessId || actual.ProcessStartedUtcTicks != snapshot.ProcessStartedUtcTicks
-                            || !string.Equals(actual.Executable, settings.WindowExecutable, StringComparison.OrdinalIgnoreCase) || actual.ClassName != settings.WindowClass
-                            || GetProp(window, property) != new IntPtr(1))
-                            return Missing(CapturePhase.TargetClosed, "The selected window changed while establishing screenshot identity. No screenshot was saved.");
-                        screenshotProperty = property; screenshotWindow = snapshot.Handle; screenshotTargetGeneration = snapshot.Generation;
-                        screenshotGeneration++; retained = true;
-                    }
-                    finally { if (!retained && GetProp(window, property) == new IntPtr(1)) RemoveProp(window, property); }
-                }
-                // Read returns a fresh snapshot; recording keeps its own epoch.
-                snapshot.Generation = screenshotGeneration;
-                return snapshot;
+                if (disposed) return;
+                disposed = true;
+                Release(bound);
             }
         }
-        void ClearScreenshotIdentity()
-        {
-            if (screenshotProperty == null) return;
-            IntPtr window = new IntPtr(screenshotWindow);
-            if (GetProp(window, screenshotProperty) == new IntPtr(1)) RemoveProp(window, screenshotProperty);
-            screenshotProperty = null; screenshotWindow = 0; screenshotGeneration++;
-        }
-        WindowTargetSnapshot Missing(CapturePhase phase, string reason) { return new WindowTargetSnapshot { Phase = phase, Reason = reason, Generation = generation }; }
-        public void Dispose() { lock (gate) { disposed = true; ClearScreenshotIdentity(); bound = null; } if (hook != IntPtr.Zero) UnhookWinEvent(hook); }
+
         delegate bool EnumWindow(IntPtr window, IntPtr parameter);
-        delegate void WinEvent(IntPtr hook, uint kind, IntPtr window, int objectId, int childId, uint thread, uint time);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
         [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int maximum);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
-        [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEvent callback, uint process, uint thread, uint flags);
-        [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
         [DllImport("user32.dll", EntryPoint = "SetPropW", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetProp(IntPtr window, string name, IntPtr value);
         [DllImport("user32.dll", EntryPoint = "GetPropW", CharSet = CharSet.Unicode)] static extern IntPtr GetProp(IntPtr window, string name);
         [DllImport("user32.dll", EntryPoint = "RemovePropW", CharSet = CharSet.Unicode)] static extern IntPtr RemoveProp(IntPtr window, string name);

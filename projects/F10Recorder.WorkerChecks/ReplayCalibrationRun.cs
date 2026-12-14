@@ -23,7 +23,7 @@ internal sealed partial record CalibrationPlan(string Root, string EngineRoot, s
     bool CompositeQualification = false, bool CompositeManualForegroundHandoff = false, string CompositeTrainingRoot = null,
     bool CompositeExplicitForegroundRelease = false,
     long AdditionalHistoricalReserveBytes = 0, long CopyFallbackReserveBytes = 0,
-    string[] SelectedRetainedFiles = null);
+    string[] SelectedRetainedFiles = null, RecordingFootprint RecordingFootprint = null);
 
 // Purpose-specific controller. It never provisions tools, edits ordinary profiles,
 // runs games, changes NVIDIA/display/audio preferences or retries a failed batch.
@@ -215,7 +215,7 @@ internal static partial class ReplayCalibrationRun
             ValidationChildren = SameCaptureQualification(plan) ? 6 : ContextQualification(plan) ? 3 : compositeTrainingRoot == null ? 18 : capacityContinuation || durationContinuation ? 9 : 12, SourceComponentBytes = sourceBytes,
             CompositeTrainingRoot = compositeTrainingRoot == null ? null : Path.GetFullPath(compositeTrainingRoot),
             CompositeExplicitForegroundRelease = compositeExplicitForegroundRelease };
-        plan = plan with { EvidenceRoles = PreparedEvidenceRoles(admission, files) };
+        plan = plan with { EvidenceRoles = PreparedEvidenceRoles(admission, files), RecordingFootprint = RecordingFootprint.Declare(plan.Root,plan.BudgetBytes,plan.StopBytes,plan.FloorBytes) };
         ValidateResources(plan);
         using var resources = JsonDocument.Parse(File.ReadAllText(Path.Combine(admission, "resources.json")));
         Require(resources.RootElement.GetProperty("budgetBytes").GetInt64() == plan.BudgetBytes
@@ -449,6 +449,10 @@ internal static partial class ReplayCalibrationRun
             Require((attributes & (FileAttributes.Compressed | FileAttributes.SparseFile)) == 0, "Unsupported media allocation attributes.");
     }
 
+    static QualificationCommitments PlanCommitments(CalibrationPlan plan) =>
+        new(plan.Order, plan.SourceComponentBytes, plan.OutputComponentBytes, plan.CopyFallbackReserveBytes,
+                QualificationScratchBytes(plan),QualificationTraceBytes(plan),QualificationAliasNamespaceBytes(plan));
+
     internal sealed class Sampler : IDisposable
     {
         sealed class TimedFiles : ReplayInventoryReader
@@ -581,8 +585,7 @@ internal static partial class ReplayCalibrationRun
             plan = plan with { Root = Path.GetFullPath(plan.Root), RetainedRoots = plan.RetainedRoots.Select(Path.GetFullPath).ToArray(),
                 MetadataHandleRoots = plan.MetadataHandleRoots?.Select(Path.GetFullPath).ToArray() };
             this.plan = plan; root = plan.Root; rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            commitments = new(plan.Order, plan.SourceComponentBytes, plan.OutputComponentBytes, plan.CopyFallbackReserveBytes,
-                QualificationScratchBytes(plan),QualificationTraceBytes(plan),QualificationAliasNamespaceBytes(plan));
+            commitments = PlanCommitments(plan);
             Require(currentBudgetBytes == null || currentBudgetBytes > 0, "Current source byte ceiling must be positive.");
             this.currentBudgetBytes = currentBudgetBytes;
             retainedPrefixes = plan.RetainedRoots.Select(r => Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar)
@@ -978,10 +981,12 @@ internal static partial class ReplayCalibrationRun
                 offlineDeadline = 0; phase = "boundary";
             }
         }
+        internal RecordingFootprintSession RecordingDisk { get; set; }
         internal void Check(long next = 0)
         {
             try
             {
+            RecordingDisk?.Poll();
             // Controller-side liveness must not wait for Loop/Gate to return.
             // A late call still fails; no timestamp is renewed on this path.
             if (activeCoverage)
@@ -2414,6 +2419,11 @@ internal static partial class ReplayCalibrationRun
         using var documentOwner = document;
         try { RequireRecordingAuthorization(path, expectedPlanHash, document); }
         catch (Exception error) { return ReportStartupFailure(path, expectedPlanHash, "recording-authorization", error); }
+        var footprint=plan.RecordingFootprint ?? throw new IOException("Missing reviewed recording footprint");
+        long entryBytes = CapacityQualification(plan)
+            ? PlanCommitments(plan).InitialRequiredFreeBytes(QualificationPhysicalFloor(plan)) - plan.FloorBytes
+            : plan.BudgetBytes;
+        using var disk = footprint.Begin(plan.Root,plan.BudgetBytes,plan.StopBytes,plan.FloorBytes,entryBytes);
         try
         {
         using (var currentEndpoint = new LoopbackAudio())
@@ -2459,6 +2469,7 @@ internal static partial class ReplayCalibrationRun
             Console.Error.WriteLine(error.Message + " Evidence: " + plan.Root); return 1;
         }
         using var samplerOwner = sampler;
+        sampler.RecordingDisk=disk;
         if (Exact14(plan) || plan.CompositeQualification) { nativeChildRoot = plan.Root; nativeChildren = plan.RetainedChildren; nativeChildLimit = plan.MaximumChildren; AdmitNativeChild("collector"); }
         var samples = new List<Sample>(); var processes = new List<object>();
         var qualifications = new List<ReplayCalibrationSourceReceipt>();
@@ -2700,7 +2711,7 @@ internal static partial class ReplayCalibrationRun
             {
                 WriteFiveMinuteResult(plan, scoped, expectedPlanHash, observationHash, confirmationStarted,
                     qualifications.Single(), legacyQualifications.Single(), sameOracle);
-                return 0;
+                disk.Completed=true; return 0;
             }
             if (ContextQualification(plan))
             {
@@ -2736,7 +2747,7 @@ internal static partial class ReplayCalibrationRun
                 }
                 Write(Path.Combine(plan.Root, "result.json"), new { result = "passed-C00-frozen-union-no-refit-pending-independent-acceptance",
                     confirmation.ConfirmationHash, contextFreeze.FreezeHash, ordinarySavedSamples = 0, modelActivated = false, samples });
-                return 0;
+                disk.Completed=true; return 0;
             }
             var qualification = ReplayCalibrationCatalog.CreateReceipt(model, qualifications.ToArray(), maximumActive, observationHash, expectedPlanHash,
                 legacyOutputs: plan.CompositeQualification ? legacyQualifications.ToArray() : null);
@@ -2744,7 +2755,7 @@ internal static partial class ReplayCalibrationRun
             Write(Path.Combine(plan.Root, "result.json"), new { result = "passed-finite-reference-calibration", samples, model,
                 limits = "Empirical six-source cell; sampled peak is not a physical upper bound. Held-out captures/exports join a task-private production ledger; unfinished-tail acceptance reserves the complete input/output envelope. No account catalog activation, speed/A-V/game/release acceptance.",
                 sampler.Used, sampler.MaximumGap, sampler.MaximumActiveGap, sampler.MaximumOfflineGap, processes });
-            Console.WriteLine("Calibration passed: " + plan.Root); return 0;
+            Console.WriteLine("Calibration passed: " + plan.Root); disk.Completed=true; return 0;
         }
         catch (Exception ex)
         {

@@ -27,6 +27,8 @@ jobs:
         run: dotnet restore projects/F10Recorder.CoreChecks/F10Recorder.CoreChecks.csproj --locked-mode
       - name: Run portable core checks
         run: dotnet run --project projects/F10Recorder.CoreChecks/F10Recorder.CoreChecks.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true -- artifacts/core-checks-ci
+      - name: Check portable artifact accounting
+        run: python3 -m unittest discover -s tests -p 'test_artifact_*.py' -v
 
   windows-build:
     name: Windows build
@@ -47,6 +49,22 @@ jobs:
         run: dotnet restore projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj --locked-mode
       - name: Build worker checks
         run: dotnet build projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      - name: Check recording launcher coverage and storage breach handling
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_recording_launch_coverage.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p 'test_artifact_*.py' -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --recording-footprint-checks artifacts/recording-footprint-ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/review-trial-copies.py artifacts/recording-footprint-ci/pass --verify-source artifacts/recording-footprint-ci/fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/review-trial-copies.py artifacts/recording-footprint-ci/interrupted
+          if ($LASTEXITCODE -ne 1) { throw 'Expected an interrupted trial requiring review' }
+          python tests/review-trial-copies.py artifacts/recording-footprint-ci/partial --verify-source artifacts/recording-footprint-ci/fixture
+          if ($LASTEXITCODE -ne 1) { throw 'Expected partial retirement requiring review' }
+          exit 0
       - name: Verify static confirmation packages with generated metadata
         shell: pwsh
         timeout-minutes: 2

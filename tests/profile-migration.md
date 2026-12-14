@@ -197,9 +197,11 @@ Release with ContinuousIntegrationBuild, then runs only the early
 `--profile-entry-ui` route and its `--sensitivity-control` variant. Each CI
 invocation uses a fresh GUID output root with separate normal/sensitivity reports.
 `tests/verify-profile-entry-report.ps1` checks both process exit and JSON: normal
-requires exit 0, result passed, boolean sensitivityControl false and exactly 27
+requires exit 0, result passed, boolean sensitivityControl false and exactly 28
 passing checks; sensitivity requires exit 1, result failed, boolean true and
-exactly 27 checks with only `existing-context-fixture-sensitivity` failed.
+exactly 28 checks with only `existing-context-fixture-sensitivity` failed.
+The window picker check uses an inaccessible fixture row, verifies that matching
+saved settings and refresh never select it and renders the reselection advice.
 Missing/malformed reports, other failures and unexpected exits fail the job.
 The JSON root and each check must be objects; singleton arrays are rejected
 without relying on PowerShell's collection/member enumeration.
@@ -397,7 +399,7 @@ Snapshots, reports and bounded attention text renders are local artifacts.
 The Windows CI entry step builds MigrationTests but invokes only this early
 route, twice: normal and fixture sensitivity. Fresh per-invocation GUID output
 roots retain distinct reports. `verify-profile-entry-report.ps1` only reads the
-specified JSON and validates its exit/result/boolean flag and exact 27-check
+specified JSON and validates its exit/result/boolean flag and exact 28-check
 contract; it does not launch anything or modify the report. The sensitivity
 fixture must fail its sole named existing-context assertion. Hosted/offscreen
 checks do not establish native attachment, button geometry, media or release

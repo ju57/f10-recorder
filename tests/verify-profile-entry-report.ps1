@@ -17,8 +17,8 @@ if ($null -eq $report -or $report.GetType() -ne [System.Management.Automation.PS
 if ($report.result -isnot [string] -or $report.result -cne $expectedResult -or $report.sensitivityControl -isnot [bool] -or $report.sensitivityControl -ne $control) {
     throw "Profile entry $Mode report result or boolean sensitivity flag is invalid."
 }
-if ($report.checks -isnot [array] -or $report.checks.Count -ne 27) {
-    throw 'Profile entry report must contain exactly 27 checks.'
+if ($report.checks -isnot [array] -or $report.checks.Count -ne 28) {
+    throw 'Profile entry report must contain exactly 28 checks.'
 }
 foreach ($check in $report.checks) {
     if ($null -eq $check -or $check.GetType() -ne [System.Management.Automation.PSCustomObject]) { throw 'Each profile entry check must be a JSON object.' }

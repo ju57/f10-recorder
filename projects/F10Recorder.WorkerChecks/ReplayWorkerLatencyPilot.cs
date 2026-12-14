@@ -224,6 +224,7 @@ internal static class ReplayWorkerLatencyPilot
             cumulativeProcessesIncludingPreparationAndController = acceptance ? 15 : 14,
             consoleSupport = new { path = consoleImage, maximumDirectChildren = 1, maximumWorkingSetBytes = 67_108_864 },
             maximumAcquisitions = 1, captureSeconds = CaptureSeconds(replayMinutes), fixtureLifetimeSeconds = FixtureSeconds(replayMinutes), deadlineSeconds = WholeSeconds(replayMinutes),
+            recordingFootprint = RecordingFootprint.Declare(root,Budget(replayMinutes),EarlyStop(replayMinutes),Floor),
             saveDeadlineSeconds=SaveSeconds(replayMinutes), budgetBytes = Budget(replayMinutes), stopBytes = EarlyStop(replayMinutes), minimumFreeBytes = Floor, finalizationReserveBytes = 1_000_000_000,
             retainedBytes = 0, expectedForwardBytes = forward, maximumFiles = 8192, maximumDirectories = 512, sharedFiles,
             storageEnvelope = new { captureEnvelope, twoSnapshotEnvelopes = 2 * ReplayReferenceModel.SnapshotEnvelope(model.Model.AllocationUnit,replayMinutes),
@@ -292,6 +293,8 @@ internal static class ReplayWorkerLatencyPilot
             + 2 * qualified.Model.PeakBytes(qualified.Model.InputByteLimit) + ReportAllowance(replayMinutes,acceptance));
         Require(plan.GetProperty("retainedBytes").GetInt64() == 0 && plan.GetProperty("expectedForwardBytes").GetInt64() == forward
             && forward + 1_000_000_000 <= EarlyStop(replayMinutes), "Complete conservative qualified envelope and closure reserve required.");
+        var footprint=plan.GetProperty("recordingFootprint").Deserialize<RecordingFootprint>() ?? throw new IOException("Missing recording footprint");
+        using var disk=footprint.Begin(root,Budget(replayMinutes),EarlyStop(replayMinutes),Floor,checked(forward+1_000_000_000));
         Directory.CreateDirectory(root);
         Require(ReplayCalibrationCatalog.IsApplicableToDestination(qualified.Model, root), "Actual fresh output volume must still match qualification BEFORE fixture/capture.");
         File.Copy(planFile, Path.Combine(root, "admitted-plan.json"));
@@ -330,6 +333,7 @@ internal static class ReplayWorkerLatencyPilot
         }
         void Guard(bool foreground = true)
         {
+            disk.Poll();
             long now = Stopwatch.GetTimestamp();
             bool acquiring = capture != null && !capture.CaptureProducerAbsent;
             if (acquiring && previousObservation != 0)
@@ -686,6 +690,7 @@ internal static class ReplayWorkerLatencyPilot
                 RecorderRuntime.ExportArgumentObserver = null; ProfileOwnership.RootDirectory = previousAuthority; ReplayCalibrationCatalog.CandidateForChecks = null; }
             captureProcess?.Dispose();
         }
+        disk.Completed=failure == null;
         return failure == null ? 0 : 1;
     }
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();

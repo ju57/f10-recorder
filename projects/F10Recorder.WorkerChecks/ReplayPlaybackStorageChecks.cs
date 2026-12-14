@@ -214,6 +214,12 @@ internal static partial class ReplayCalibrationCatalogChecks
             applicable: Applicable, playbackCatalog: Read);
         coordinator.RequireAdmission(profile, root, settings);
         coordinator.RequireResume(profile, root, off);
+        Check("waiting-window-to-measured-video-only",
+            coordinator.RequirePlaybackModel(null, settings, waitingForWindow: true).Revision == model.Revision);
+        bool startingRejected = false;
+        try { coordinator.RequirePlaybackModel(null, settings, waitingForWindow: false); }
+        catch (IOException) { startingRejected = true; }
+        Check("starting-without-context-still-blocked", startingRejected);
         int stops = 0;
         void Begin(string revision, bool resume = false) => coordinator.BeginCapture(model.Scope, profile, root,
             () => Interlocked.Increment(ref stops), explicitResume: resume, replayMinutes: off.Minutes, playback: off, expectedRevision: revision);

@@ -24,6 +24,17 @@ internal static class ReplayHybridPlanChecks
                     "All selected source streams require one common-clock translation.");
             }
         const int rate = 60;
+        var tail = Input(146, 21, rate);
+        var early = tail with { Index = tail.Index with { Audio = [new(0, 240107, 1024)] } };
+        Require(ReplayHybridPlan.WindowAudioEnd(early, rate) == 161d / rate,
+            "Window loss included six pictures after audio ended.");
+        Require(ReplayHybridPlan.WindowAudioEnd(tail, rate) == tail.End,
+            "Window loss cut a complete final picture.");
+        var acrossWrap = Input(ReplayTransportReader.TimestampModulus / 1500 - 20, 60, rate);
+        Require(ReplayHybridPlan.WindowAudioEnd(acrossWrap, rate) == acrossWrap.End,
+            "Wrapped AAC timestamps shortened the retained window.");
+        Reject<IOException>(() => ReplayHybridPlan.WindowAudioEnd(tail with { Index = tail.Index with { Audio = [] } }, rate),
+            "Missing audio was treated as a complete window tail.");
         foreach (int fps in new[] { 24, 60, 120 })
         {
             var boundaries = Enumerable.Range(0, 7).Select(n => Input(n * (long)fps, fps, fps)).ToArray();

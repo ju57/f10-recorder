@@ -5,7 +5,7 @@ if($Plan-eq$Run){throw 'Choose Plan or Run'}
 if($Template-and-not$Plan){throw 'Template is a read-only prospective Plan preview only'}
 try {
 $shared=Join-Path $PSScriptRoot confirmation-controller
-foreach($leaf in @('Operations','CreatorProof','UnheldControls','Common','Arguments')){. (Join-Path $shared "ProcessController.$leaf.ps1")}
+foreach($leaf in @('Operations','CreatorProof','UnheldControls','Common','Arguments','Storage')){. (Join-Path $shared "ProcessController.$leaf.ps1")}
 $planPath=(Resolve-Path -LiteralPath $PlanFile).Path
 $raw=Read-Bounded $planPath 131072
 $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw))
@@ -57,6 +57,10 @@ foreach($manifest in @($a.runtimeManifest,$a.controllerRuntimeManifest)){
 if($a.PSObject.Properties.Name -contains 'fault'-or$a.PSObject.Properties.Name -contains 'lifecycleMode'){throw 'No injected operations in production owner'}
 $rawChildRowLimit=4*([int][Math]::Ceiling($whole/.5)+2);$rawChildRowBytes=4096;$rawChildByteLimit=[long]$rawChildRowLimit*$rawChildRowBytes
 if($a.rawChildByteLimit-ne$rawChildByteLimit){throw 'Exact finite raw observation reserve required'}
+$packageRoot=Split-Path (Split-Path $directory -Parent) -Parent
+$storagePath=Join-Path $packageRoot ("templates/"+(Split-Path $directory -Leaf)+"-storage.json")
+if($p.Files.PSObject.Properties.Name -cnotcontains $storagePath){throw 'Missing sealed storage profile'}
+$recordingStorage=Read-RecordingStorage $storagePath $p.Root $directory $retained
 if($Plan){[ordered]@{planSha256=$hash;operation=$a.operation;prospectiveTemplate=[bool]$Template;helperArguments=@($helper[0],$(if($retained){'--replay-coverage-retained-pair'}else{'--replay-calibration-run'}),$(if($Template){$a.prospectivePlanPath}else{$planPath}),$(if($Template){'conditional-final-raw-plan-sha256'}else{$hash}));
  captures=$captures;outputs=2;managedRoles=$roles;outer=1;consoleSupport=1;wholeSeconds=$whole;terminalReserveSeconds=25;parentRam=805306368;parentHandles=49152;childRam=2147483648;rawChildByteLimit=$rawChildByteLimit;
  effects='Plan reads bounded NONMEDIA plans/bindings/runtime members only. Run requires explicit conditional release, invokes media owner, and never accepts precise A/V without its independent oracle.'}|ConvertTo-Json -Depth 6;return}

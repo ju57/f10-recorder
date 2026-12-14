@@ -7,6 +7,8 @@ import math
 from pathlib import Path
 import shutil
 
+from artifact_inventory import inventory
+
 COLLECTION_ROLES = {"desktop_apphost", "desktop_assembly", "windows_assembly", "core_assembly",
                     "capture_engine", "presentmon", "profile"}
 
@@ -61,10 +63,19 @@ def load_plan(path):
                   "finalization_reserve_bytes", "poll_growth_reserve_bytes", "minimum_free_bytes"):
         finite(storage[field], field)
         require(type(storage[field]) is int, f"{field} must be integer bytes")
+    require(storage.get("output_root") == "experiment" and storage.get("scratch_root") == "profile/test-tmp",
+            "Game experiment output and scratch locations must be declared")
+    require(type(storage.get("scratch_budget_bytes")) == int and type(storage.get("scratch_shutdown_bytes")) == int
+            and 0 < storage["scratch_shutdown_bytes"] < storage["scratch_budget_bytes"] <= storage["budget_bytes"],
+            "Game scratch budget and shutdown reserve required")
+    require(storage["scratch_shutdown_bytes"] <= storage["finalization_reserve_bytes"],
+            "Shared-volume finalization reserve must include scratch shutdown")
     require(0 < storage["expected_bytes"] <= storage["budget_bytes"], "Expected storage exceeds budget")
     require(storage["trial_reserve_bytes"] > 0 and storage["finalization_reserve_bytes"] > 0
             and storage["poll_growth_reserve_bytes"] > 0, "Storage reserves must be positive")
-    require(sum(storage[k] for k in ("trial_reserve_bytes", "finalization_reserve_bytes", "poll_growth_reserve_bytes"))
+    require(storage["minimum_free_bytes"] > 0, "Positive free-space floor required")
+    require(sum(storage[k] for k in ("trial_reserve_bytes", "finalization_reserve_bytes", "poll_growth_reserve_bytes",
+                                     "scratch_budget_bytes"))
             <= storage["budget_bytes"], "Trial and stop reserves exceed budget")
     require(isinstance(plan["identity_files"], dict) and plan["identity_files"], "Build/configuration identity files required")
     for name, sha in plan["identity_files"].items():
@@ -116,7 +127,7 @@ def check_storage(plan, root, admission=False, free_bytes=None):
     used = storage_usage(root)
     reserve = storage["finalization_reserve_bytes"] + storage["poll_growth_reserve_bytes"]
     if admission:
-        reserve += storage["trial_reserve_bytes"]
+        reserve += storage["trial_reserve_bytes"] + storage["scratch_budget_bytes"]
     free = shutil.disk_usage(root).free if free_bytes is None else free_bytes
     require(used + reserve <= storage["budget_bytes"], "Experiment storage budget would be exceeded")
     require(free >= reserve + storage["minimum_free_bytes"], "Experiment free-space reserve would be violated")
@@ -254,6 +265,9 @@ def finish(plan_path, root, label, trace=None, error=None):
         result.update(health)
     except (ValueError, KeyError, TypeError, OSError) as failure:
         result["error"] = str(failure)
+    # Keep the pending record until even a failed trial has a reviewable
+    # inventory. The next admission refuses unfinished work.
+    result["inventory"] = inventory([root], hash_files=True)
     write_new(state / (label + ".result.json"), result)
     if result["result"] != "valid" and not (state / "blocked.json").exists():
         write_new(state / "blocked.json", {"label": label, "error": result["error"]})
@@ -286,7 +300,7 @@ def close(plan_path, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["validate-plan", "admit", "finish", "close"])
+    parser.add_argument("command", choices=["validate-plan", "verify-inputs", "admit", "finish", "close"])
     parser.add_argument("plan")
     parser.add_argument("--root")
     parser.add_argument("--label")
@@ -299,6 +313,9 @@ def main():
     try:
         if args.command == "validate-plan":
             result = load_plan(args.plan)
+        elif args.command == "verify-inputs":
+            result = load_plan(args.plan)
+            verify_identity(result, Path(__file__).resolve().parents[1])
         elif args.command == "admit":
             result = admit(args.plan, args.root, args.label, args.mode, args.seconds, args.qualification)
         elif args.command == "finish":

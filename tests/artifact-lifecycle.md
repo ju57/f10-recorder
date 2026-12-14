@@ -1,0 +1,141 @@
+# Development artifact lifecycle
+
+Use a fresh ignored run under `artifacts/` and apply the [experiment contract](experiment-contract.md)
+and [recording storage checks](replay-confirmation-package.md#recording-storage-checks).
+This workflow covers development tests. Runtime replay storage follows
+[storage admission](../docs/storage-admission.md).
+
+## Before a trial
+
+Declare all producer, decoder, observer and scratch paths. Combine commitments
+on each physical volume, reserve space for shutdown and retained evidence,
+and specify the monitored stop threshold. Recheck capacity before each trial
+and during capture, export and shutdown. Document the disposition of each
+large output in the plan.
+
+| Class | Keep until | Examples |
+| --- | --- | --- |
+| Audit record | Permanent | Plan, result, failed or inconclusive verdict, logs, build identity, hashes, sizes and deletion journal |
+| Active evidence | A named comparison, review or reproduction is complete and its retention decision is recorded | Published media, partial saves, traces, original A/V witnesses |
+| Shared fixture | Every dependent run releases it and a reviewed recovery path exists | A pinned generated audio or video source |
+| Disposable copy | Successful producer exit, reader closure and verified reproduction from retained bytes | An explicitly registered PCM lane input |
+
+Consume immutable input at its existing path with a pinned digest and a
+read lease for each consumer. Budget any private copies separately. Avoid
+copying every fixture into every rehearsal. A move between drives still
+counts against the total retained budget. Do not collect new media to test
+file management.
+
+## Inspect both roots
+
+Run `python tests/artifact_inventory.py <evidence-root> <repository-artifacts>`
+against quiescent directories. The command is read-only. It counts logical
+bytes once per volume and file ID across all roots. It charges shared objects
+to the first group encountered, lists skipped links and exits with an error
+on unreadable input. Sparse allocation, compression, other streams and links
+outside these roots can change the space recovered. Measure free space on
+each volume before and after maintenance. This report grants no deletion
+authority.
+
+After all writers close, run
+`python tests/artifact_inventory.py --hash-files <trial-root> <scratch-root>`.
+Save its JSON outside the scanned trees alongside the build identity, plan,
+trial result, logs and retention decisions before the next trial. Include
+failed and inconclusive runs. The command streams SHA-256 for each path,
+checks identity and metadata around each read and rejects links or changed
+files. Count hard links once in storage totals. Keep the full set of path
+records for recovery. A missing receipt, failed hash pass or moving file
+requires preserving the entire run for reconciliation. Never treat a partial
+inventory as permission to remove anything.
+
+## What the runners enforce
+
+The managed launcher uses a fresh sibling scratch directory by default.
+Set `F10_TEST_LAUNCHER_DISK_SCRATCH` before preparing the plan to use a
+different volume. The launcher checks volume identity, combines commitments
+on shared volumes and keeps 32 MiB of the 64 MiB scratch budget for shutdown
+and the inventory. Checks are sampled. They cannot enforce a filesystem quota.
+The scratch receipt `retention-inventory.json` records the helper build ID,
+paths, sizes, volume identities, closure and retention. Keep the separate
+post-run hashes with it so scanning large recordings stays outside timing.
+
+| Route | Guard and evidence |
+| --- | --- |
+| [Closed worker](replay-ownership.md#closed-worker-checks) | 2.2 GB output, stop at 2 GB. Keep 64.5 GB free on the output and scratch volumes and 150 GB on the system drive. Each MP4 has its own hash in the trace. |
+| [Worker soak](worker.md) | 4 GB plus 256 MB per live save slot or 80 MB per synthetic slot. One slot plus one per full 120 or 30 seconds respectively. Reserve 1 GB for closure and keep 60 GB free. |
+| [Pacing](frame-pacing.md) and explicit live audio | Output and scratch checks cover capture, save waits and decoding. Pacing defaults to 6 GB with 1 GB for closure. Live audio uses 256 MB with 32 MB for closure. Both default to a 60 GB free-space floor. |
+| Ordinary worker and calibration | Existing allocation and qualification rules remain in force alongside the [launcher checks](replay-confirmation-package.md#recording-storage-checks). Use newly prepared plans with matched helpers. |
+| [Game experiments](experiment-contract.md#recording-storage-declarations) | Each measured trial keeps its build inputs and hashed inventory in its result. An unresolved inventory keeps collection blocked. |
+
+Other routes, including standalone saved-clip reanalysis, window checks,
+migration and private or archived launchers, need their own reviewed storage
+controls. The Linux inventory supports ordinary files and hard links.
+Automatic retirement uses Windows handle checks and is unavailable on Linux.
+
+## Automatic retirement and recovery
+
+The closed worker registers only its staged engine copy for retirement.
+The generated segments remain shared, read-only inputs. Each session gets
+private writable cache files for pruning. The engine is eligible only after
+the worker exits and all decoder checks succeed.
+
+The [v2 offline audio shard pilot](replay-latency.md#testsreplay-audio-shard-pilotps1--planfile)
+uses [TrialCopies](../projects/F10Recorder.WorkerChecks/TrialCopies.cs).
+Its 14 partition inputs share the existing output budget. Each is created
+exclusively and registered by the writer. Once all 23 producers have exited
+and the three cases pass, the helper durably records the source byte ranges,
+identities, sizes and SHA-256 values in `trial-copies.json`. It rechecks the
+retained source and the actual copy, requires exclusive access and a single
+link and a single unnamed stream and removes only that verified file
+through its open handle. The
+original source, codec outputs, decodes, measurements and unknown files stay.
+Other runners keep their existing retention policies. Old frozen packages
+require their original helpers.
+
+Run `python tests/review-trial-copies.py <trial-root>` after shutdown.
+The default review compares the files with their recorded dispositions and
+terminal summary. Protected copies may remain. Inspect their reasons in the
+output. The default leaves `recoveryVerified` null and does not open recovery
+sources named in the journal.
+
+To check whether you can reproduce the copies, identify each retained source
+from the original plan and supply its path explicitly. For example, after
+the device-free check below, run
+
+```powershell
+python tests/review-trial-copies.py artifacts/recording-footprint-ci/pass --verify-source artifacts/recording-footprint-ci/fixture
+```
+
+Repeat `--verify-source` once per distinct file in a multi-source trial.
+Use direct paths. The review rejects a symbolic link or junction in the
+supplied path even when a later `..` would hide that component.
+Keep the sources quiescent. The tool streams each recorded range and checks
+its SHA-256 without recreating a copy. It reports `verified`, `missing`,
+`truncated` or `changed` per range. A match establishes only the recorded
+bytes. It cannot establish the integrity of unrelated bytes or resolve an
+interrupted cleanup.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Dispositions agree with the summary and any requested range checks passed. |
+| 1 | Preserve the run for review. Check both `reconciled` for the journal and `recoveryVerified` for the source bytes. |
+| 2 | Review could not complete, for example because the supplied sources differ from the recorded set, a path was redirected or a file changed during hashing. Preserve the run. |
+
+Both modes are read-only and can be repeated after interruption.
+
+If the terminal summary is missing, keep the entire remaining run. Reconcile
+each recorded range with its numbered disposition, current path, file ID,
+size and digest. An absent path without a disposition is unresolved.
+For recovery, read exactly `Bytes` from `Source` starting at `Offset` into a
+fresh isolated file and verify `Sha256`. This recovers content only.
+A changed or missing source, ambiguous ownership, a live reader or an
+incomplete run blocks disposal. Never replay a file list as a deletion script.
+
+For a device-free check, run the Release WorkerChecks assembly with
+`--recording-footprint-checks <fresh-artifacts-root>` (CI uses
+`artifacts/recording-footprint-ci`). This creates tiny
+fixtures, one NTFS hard link, an alternate stream and synthetic receipts.
+Verify `pass`, `interrupted` and `partial` with the review command above.
+Expected exit codes are 0, 1 and 1. The last case interrupts retirement
+after one disposition and preserves a replacement file at the original name.
+No capture, audio device or encoder is used.

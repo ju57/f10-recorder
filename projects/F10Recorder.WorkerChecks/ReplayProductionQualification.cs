@@ -293,6 +293,7 @@ internal static partial class ReplayCalibrationRun
         { bool failed = false; try { ValidateResources(bad); } catch (IOException) { failed = true; } Require(failed, "Changed production boundary passed."); rejected++; }
         Write(Path.Combine(controls, "resources.json"), new { result = "passed", rejected });
         files[Path.Combine(controls, "resources.json")] = HashFile(Path.Combine(controls, "resources.json"));
+        p = p with { RecordingFootprint = RecordingFootprint.Declare(p.Root, p.BudgetBytes, p.StopBytes, p.FloorBytes) };
         Write(path, new { plan = p, environment, nativePhase = new { startedUtc = phase.GetProperty("startedUtc").GetDateTime(),
                 absoluteDeadlineUtc = phase.GetProperty("absoluteDeadlineUtc").GetDateTime(), priorElapsedSeconds = ProductionPriorSeconds,
                 conservativeRemainingSeconds = ProductionReserve(p), trainingContinuationRoot = trainingRoot, historyFamily,
