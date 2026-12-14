@@ -132,7 +132,12 @@ namespace F10Recorder
                 while (!stopping)
                 {
                     try { CaptureEndpoint(buffer); }
-                    catch (COMException ex) when (DeviceLost(ex)) { }
+                    catch (COMException ex) when (DeviceLost(ex))
+                    {
+                        // A retry can lose the endpoint before reading its new mix.
+                        // The previous format mismatch no longer describes this failure.
+                        incompatible = false;
+                    }
                     if (stopping) break;
                     // Keep the original mux stream and common epoch through a known absence.
                     unavailable = true;
@@ -140,7 +145,7 @@ namespace F10Recorder
                     while (!stopping && Position() < retry)
                     {
                         buffer.Advance(Math.Max(0, Position() - SampleRate / 10));
-                        Thread.Sleep(10);
+                        WaitForAudio(10);
                     }
                 }
             }
@@ -211,7 +216,7 @@ namespace F10Recorder
                     }
 
                     buffer.Advance(Math.Max(0, Position() - cushion));
-                    Thread.Sleep(5);
+                    WaitForAudio(5);
                 }
             }
             finally
@@ -273,10 +278,6 @@ namespace F10Recorder
             return new MixFormat { Rate = rate, Channels = channels, BlockAlign = align, Format = raw };
         }
 
-        private static IMMDeviceEnumerator CreateEnumerator()
-        {
-            return (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
-        }
         private static IAudioClient Activate(IMMDevice device)
         {
             Guid id = typeof(IAudioClient).GUID;
@@ -290,9 +291,6 @@ namespace F10Recorder
             if (instance != null && Marshal.IsComObject(instance))
             { try { Marshal.ReleaseComObject(instance); } catch { } }
         }
-
-        [DllImport("kernel32.dll")]
-        private static extern bool QueryPerformanceCounter(out long value);
 
         // Method order and PreserveSig match the native COM vtables exactly.
         [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

@@ -2,10 +2,11 @@
 
 ## Playback device selection
 
-Use fresh isolated output folders under `artifacts/` and the [test effects](test-effects.md) guidance. The following two Release checks require no device access, worker process or live acquisition. Both run in Windows CI.
+Use fresh isolated output folders under `artifacts/` and the [test effects](test-effects.md) guidance. These three Release checks require no device access, worker process or live acquisition. All run in Windows CI.
 
 - `F10Recorder.MigrationTests <fresh-root> --playback-ui` exercises the offscreen Audio controls with a controlled device list and meter result. It checks same-name choices, default changes, Reset, Apply, disappearance, disabled audio, renaming and return. A controlled worker reply uses a real profile commit.
 - `F10Recorder.WorkerChecks --playback-packets <fresh-root>` sends settings and status through framed in-memory messages. It checks the render-only ID predicate and compares complete generated 48 kHz stereo PCM transports with the expected timeline. The two IDs differ only by case. Each file has a 440 or 880 Hz tone, one second of silence, then the original tone on a new client counter. The acquisition clock and save cutoff keep the same epoch.
+- `F10Recorder.LoopbackChecks <fresh-root>` runs the [loopback thread](../src/LoopbackAudio.cs) with a virtual render endpoint, clock and waits. It checks missing startup, a different ID, three device loss codes, a format mismatch followed by loss, compatible return with a reset counter, cancellation and hard failures. Expected PCM and timestamps cover the entire outage. The [Audio page checks](../projects/F10Recorder.MigrationTests/PlaybackChecks.cs) also verify that the format warning changes to unavailable after another disconnect and clears on recovery.
 
 The [held correction route](profile-migration.md#launch-effects) separately checks same-name ID changes through a real paused worker and reopen. A disabled input keeps its saved identity. Windows endpoint enumeration, real meter readings, physical routing and saved A/V require their own checks. Meter activity alone cannot establish captured content. A live check needs distinct coded signals on the selected and other endpoints, a worker save and independent decoding, with no Windows volume changes.
 

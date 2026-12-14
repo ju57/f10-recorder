@@ -63,23 +63,45 @@ internal static class PlaybackChecks
                 var enabled = Find<CheckBox>("SystemAudio");
                 var meter = Find<UniformGrid>("PlaybackMeter");
                 var policy = Find<TextBlock>("PlaybackDevicePolicy");
+                int Bars() => meter.Children.OfType<Border>().Count(x => x.Background != Ui.Border);
                 selector.Refresh([a,b]);
                 Require(picker.SelectedIndex == 0 && picker.Items[0].ToString() != picker.Items[1].ToString(), "Ambiguous selection.");
+                var newDefault = b with { IsDefault = true };
+                var previous = a with { IsDefault = false };
+                selector.Refresh([previous, newDefault]);
+                Require(picker.SelectedIndex == 0, "Followed a new Windows default.");
                 picker.SelectedIndex = 1;
                 selector.Refresh([b, a]);
                 Require(picker.SelectedIndex == 0, "Followed Windows default after reordering.");
+                selector.ShowPeak(0f);
+                Require(Bars() == 0 && policy.Text == "Playback level", "Idle signal misreported.");
+                selector.ShowPeak(null);
+                Require(Bars() == 0 && policy.Text == "Meter unavailable", "Failed meter reported as silence.");
                 selector.ShowPeak(.6f);
-                Require(meter.Children.OfType<Border>().Count(x => x.Background != Ui.Border) == 12, "Wrong peak.");
+                Require(Bars() == 12, "Wrong peak.");
                 Require(await panel.ApplyAsync(), panel.Error);
                 Require(client.Config.PlaybackEndpointId == b.Id && client.Config.PlaybackEndpointName == b.Name, "Apply lost identity.");
                 picker.SelectedIndex = 1;
                 Find<Button>("ResetStorageEdits").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Require(picker.SelectedIndex == 0 && applied == 1, "Reset lost device or wrote preferences.");
+                selector.ShowPeak(1f);
+                Require(Bars() == 20, "Selected device did not reach full scale.");
                 selector.Refresh([a]);
                 Require(picker.SelectedItem.ToString().Contains("unavailable") && policy.Text.Contains("silence") &&
-                    meter.Children.OfType<Border>().All(x => x.Background == Ui.Border), "Lost selection or stale reading.");
+                    Bars() == 0, "Lost selection or stale reading.");
+                selector.Refresh([]);
+                Require(!picker.IsEnabled, "An empty device list remained editable.");
+                Require(await panel.ApplyAsync(), panel.Error);
+                var absent = RecordingProfile.Load(root).Settings;
+                Require(absent.SystemAudio && absent.PlaybackEndpointId == b.Id && absent.PlaybackEndpointName == b.Name,
+                    "Empty inventory lost the saved playback choice.");
+                selector.Load(absent);
+                selector.Refresh([a]);
+                Require(picker.SelectedItem.ToString().Contains("unavailable"), "Reopen substituted the same-name default.");
+                CheckRecoveryWarnings(panel, client);
                 enabled.IsChecked = false;
-                Require(!picker.IsEnabled && policy.Text.Contains("Not used"), "Off still active.");
+                selector.ShowPeak(1f);
+                Require(!picker.IsEnabled && policy.Text.Contains("Not used") && Bars() == 0, "Off still active.");
                 Require(await panel.ApplyAsync(), panel.Error);
                 Require(!client.Config.SystemAudio && client.Config.PlaybackEndpointId == b.Id, "Off forgot selected device.");
                 enabled.IsChecked = true;
@@ -87,7 +109,7 @@ internal static class PlaybackChecks
                 Require(picker.SelectedIndex == 1 && picker.SelectedItem.ToString() == "Headphones", "Same ID did not return.");
                 selector.ShowPeak(.6f);
                 Render(panel, root);
-                Require(applied == 2, "Unexpected Apply count.");
+                Require(applied == 3, "Unexpected Apply count.");
                 error = null;
             }
             catch (Exception ex) { error = ex.ToString(); }
@@ -97,6 +119,23 @@ internal static class PlaybackChecks
         File.WriteAllText(Path.Combine(root,"verification.json"),JsonSerializer.Serialize(new { applied, error,
             result = error == null ? "passed" : "failed", effects = "Offscreen UI, controlled playback list/peak and worker transport, real profile commit." }));
         return error == null ? 0 : 1;
+    }
+
+    static void CheckRecoveryWarnings(SettingsPanel panel, WorkerRecorder client)
+    {
+        bool Shows(string text) => panel.GetLogicalDescendants().OfType<TextBlock>()
+            .Any(x => x.Text?.Contains(text) == true);
+        const string missing = "Playback device unavailable.", mismatch = "Playback format incompatible.";
+        client.Metrics.PlaybackUnavailable = true;
+        client.Metrics.PlaybackFormatMismatch = true;
+        panel.UpdateState();
+        Require(Shows(mismatch) && !Shows(missing), "Missing incompatible format warning.");
+        client.Metrics.PlaybackFormatMismatch = false;
+        panel.UpdateState();
+        Require(Shows(missing) && !Shows(mismatch), "Stale format warning after device loss.");
+        client.Metrics.PlaybackUnavailable = false;
+        panel.UpdateState();
+        Require(!Shows(missing) && !Shows(mismatch), "Stale warning after recovery.");
     }
 
     static void Render(SettingsPanel panel, string root)

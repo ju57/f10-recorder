@@ -417,6 +417,13 @@ and runs simulated observers. The second uses local FFmpeg tools and
 writes two synthetic MP4s and a report. Retain the hashes and trial logs.
 Neither command opens a device, launches the recorder or changes settings.
 
+The [offline loopback recovery check](audio-clock.md#playback-device-selection)
+uses `dotnet run --project projects/F10Recorder.LoopbackChecks -c Release -- <fresh-folder>`
+on Windows. It runs eight cases with generated samples in memory. Only the
+test executable substitutes the Windows device factory, clock and waits.
+Allow 1 MB for the case reports and log in a fresh folder under `artifacts/`.
+It opens no device, display, recorder session or media tool.
+
 Preview the separate [audio-only startup probe](audio-clock.md#audio-only-startup-probe)
 with `--playback-audio-probe-plan`. The `--playback-audio-probe-check` simulation
 opens no devices. The [startup check](audio-clock.md#stabilization-before-the-first-cue)

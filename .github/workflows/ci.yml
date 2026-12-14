@@ -191,6 +191,8 @@ jobs:
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --capture-status artifacts/capture-status-ci
       - name: Verify selected playback timestamps with generated audio
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --playback-packets artifacts/playback-packets-ci
+      - name: Verify loopback loss and return with virtual endpoints
+        run: dotnet run --project projects/F10Recorder.LoopbackChecks/F10Recorder.LoopbackChecks.csproj -c Release -p:ContinuousIntegrationBuild=true -- artifacts/loopback-recovery-ci
       - name: Verify bounded profile status without native recorder or GPU
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --profile-status-transport artifacts/profile-status-transport-ci
       - name: Verify settings acknowledgements without native recorder or GPU
