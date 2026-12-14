@@ -93,10 +93,33 @@ Other runners keep their existing retention policies. Old frozen packages
 require their original helpers.
 
 Run `python tests/review-trial-copies.py <trial-root>` after shutdown.
-Exit 0 means the observed copy dispositions agree with the terminal record.
-Protected copies may remain. Inspect their reasons in the output.
-Exit 1 requires review. Exit 2 means the inventory could not be verified.
-This command never deletes anything. It can be repeated after interruption.
+The default review compares the files with their recorded dispositions and
+terminal summary. Protected copies may remain. Inspect their reasons in the
+output. The default leaves `recoveryVerified` null and does not open recovery
+sources named in the journal.
+
+To check whether you can reproduce the copies, identify each retained source
+from the original plan and supply its path explicitly. For example, after
+the device-free check below, run
+
+```powershell
+python tests/review-trial-copies.py artifacts/recording-footprint-ci/pass --verify-source artifacts/recording-footprint-ci/fixture
+```
+
+Repeat `--verify-source` once per distinct file in a multi-source trial.
+Keep the sources quiescent. The tool streams each recorded range and checks
+its SHA-256 without recreating a copy. It reports `verified`, `missing`,
+`truncated` or `changed` per range. A match establishes only the recorded
+bytes. It cannot establish the integrity of unrelated bytes or resolve an
+interrupted cleanup.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Dispositions agree with the summary and any requested range checks passed. |
+| 1 | Preserve the run for review. Check both `reconciled` for the journal and `recoveryVerified` for the source bytes. |
+| 2 | Review could not complete, for example because the supplied sources differ from the recorded set, a path was redirected or a file changed during hashing. Preserve the run. |
+
+Both modes are read-only and can be repeated after interruption.
 
 If the terminal summary is missing, keep the entire remaining run. Reconcile
 each recorded range with its numbered disposition, current path, file ID,
@@ -107,7 +130,8 @@ A changed or missing source, ambiguous ownership, a live reader or an
 incomplete run blocks disposal. Never replay a file list as a deletion script.
 
 For a device-free check, run the Release WorkerChecks assembly with
-`--recording-footprint-checks <fresh-artifacts-root>`. This creates tiny
+`--recording-footprint-checks <fresh-artifacts-root>` (CI uses
+`artifacts/recording-footprint-ci`). This creates tiny
 fixtures, one NTFS hard link, an alternate stream and synthetic receipts.
 Verify `pass`, `interrupted` and `partial` with the review command above.
 Expected exit codes are 0, 1 and 1. The last case interrupts retirement
