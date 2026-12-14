@@ -46,16 +46,19 @@ class RecoveryTests(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_exact_ranges_across_shared_and_distinct_sources(self):
+        def snapshot():
+            return {p: p.read_bytes() for p in self.root.parent.rglob("*") if p.is_file()}
+
         other = self.root / "second"
         other.write_bytes(b"abcd")
         self.journal((self.source, 1, b"123"), (self.source, 3, b"345"), (other, 2, b"cd"))
         self.review(2, self.source)
         self.review(2, self.source, other, self.root / "unrelated")
-        before = {p: p.read_bytes() for p in self.root.parent.rglob("*") if p.is_file()}
+        before = snapshot()
         result = self.review(0, other, self.source)
         self.assertTrue(result["recoveryVerified"])
         self.assertEqual([r["recovery"] for r in result["files"]], ["verified"] * 3)
-        self.assertEqual(before, {p: p.read_bytes() for p in self.root.parent.rglob("*") if p.is_file()})
+        self.assertEqual(before, snapshot())
 
     def test_good_journal_does_not_imply_recoverable_content(self):
         missing = self.root.parent / "missing"
@@ -74,11 +77,32 @@ class RecoveryTests(unittest.TestCase):
         result = self.review(1, self.source)
         self.assertFalse(result["reconciled"])
         self.assertTrue(result["recoveryVerified"])
+        self.assertIn("preserve", result["action"])
+
+    def test_ordinary_parent_reference_still_verifies(self):
+        self.journal((self.source, 0, b"01"))
+        result = self.review(0, self.root / ".." / self.source.name)
+        self.assertTrue(result["recoveryVerified"])
+        self.assertEqual(result["action"], "keep remaining evidence")
 
     def test_rejects_directory_or_stream(self):
         for path in (self.root, Path(str(self.source) + ":extra")):
             self.journal((path, 0, b"0"))
             self.review(2, path)
+
+    @unittest.skipIf(os.name == "nt", "Symlink creation requires optional Windows privileges")
+    def test_parent_traversal_cannot_hide_a_redirected_source(self):
+        nested = self.root / "subdir"
+        nested.mkdir()
+        (self.root / "fixture").write_bytes(b"other")
+        link = self.root.parent / "link"
+        link.symlink_to(nested, target_is_directory=True)
+        supplied = link / ".." / "fixture"
+        self.assertEqual(supplied.read_bytes(), b"other")
+        self.journal((self.source, 0, b"01"))
+        self.review(2, supplied)
+        self.review(2, self.source, supplied)
+        self.review(2, self.root.parent / "missing" / ".." / "fixture")
 
     @unittest.skipIf(os.name == "nt", "Symlink creation requires optional Windows privileges")
     def test_linked_source_or_parent_is_rejected(self):

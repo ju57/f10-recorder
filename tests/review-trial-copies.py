@@ -6,14 +6,28 @@ from pathlib import Path
 import re
 import stat
 
-from artifact_inventory import stable_hash
+from artifact_inventory import redirected, stable_hash
 
 
 def plain(path):
-    if path.is_symlink() or getattr(os.path, "isjunction", lambda _: False)(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        if path.name == "..":
+            raise ValueError(f"Unresolved parent: {path}")
+        return
+    if redirected(info):
         raise ValueError(f"Redirected path: {path}")
-    if path.exists() and getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise ValueError(f"Reparse point: {path}")
+
+
+def checked_path(path):
+    # Check the supplied components before abspath can erase a link followed by "..".
+    supplied = Path(path).absolute()
+    if any(":" in part for part in supplied.parts[1:]):
+        raise ValueError("Unexpected stream")
+    for entry in [*reversed(supplied.parents), supplied]:
+        plain(entry)
+    return Path(os.path.abspath(supplied))
 
 
 def receipt(path):
@@ -26,14 +40,10 @@ def receipt(path):
 def verify_ranges(rows, sources):
     # Only open paths supplied by the operator. A receipt can name a file
     # outside the trial (e.g. the shared engine) but cannot authorize a read.
-    approved = {Path(os.path.abspath(source)) for source in sources}
+    approved = {checked_path(source) for source in sources}
     if approved != {Path(row["recoverySource"]) for row in rows}:
         raise ValueError("Supply --verify-source for exactly the distinct recorded sources")
     for source in approved:
-        if any(":" in part for part in source.parts[1:]):
-            raise ValueError("Unexpected source stream")
-        for entry in [*reversed(source.parents), source]:
-            plain(entry)
         matches = [row for row in rows if Path(row["recoverySource"]) == source]
         try:
             info = source.lstat()
@@ -53,9 +63,7 @@ def verify_ranges(rows, sources):
 
 
 def review(root, sources=()):
-    root = Path(os.path.abspath(root))
-    for entry in [*reversed(root.parents), root]:
-        plain(entry)
+    root = checked_path(root)
     manifest = receipt(root / "trial-copies.json")
     if not isinstance(manifest["copies"], list) or len(manifest["copies"]) > 14:
         raise ValueError("Invalid copy count")
@@ -111,10 +119,8 @@ def review(root, sources=()):
                               (row["observed"] == "absent" if row["recorded"] == "removed"
                                else row["observed"] == "present") for row in rows))
     verified = verify_ranges(rows, sources) if sources else None
-    ok = consistent and verified is not False
     return dict(build=manifest["build"], reason=manifest["reason"], reconciled=consistent,
-                recoveryVerified=verified, files=rows,
-                action="keep remaining evidence" if ok else "preserve entire run for review")
+                recoveryVerified=verified, files=rows)
 
 
 if __name__ == "__main__":
@@ -127,5 +133,7 @@ if __name__ == "__main__":
         result = review(args.root, args.verify_source)
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
         parser.exit(2, f"Preserve run. Cannot reconcile: {error}\n")
+    ok = result["reconciled"] and result["recoveryVerified"] is not False
+    result["action"] = "keep remaining evidence" if ok else "preserve entire run for review"
     print(json.dumps(result, indent=2))
-    raise SystemExit(0 if result["reconciled"] and result["recoveryVerified"] is not False else 1)
+    raise SystemExit(0 if ok else 1)

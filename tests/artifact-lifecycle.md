@@ -107,6 +107,8 @@ python tests/review-trial-copies.py artifacts/recording-footprint-ci/pass --veri
 ```
 
 Repeat `--verify-source` once per distinct file in a multi-source trial.
+Use direct paths. The review rejects a symbolic link or junction in the
+supplied path even when a later `..` would hide that component.
 Keep the sources quiescent. The tool streams each recorded range and checks
 its SHA-256 without recreating a copy. It reports `verified`, `missing`,
 `truncated` or `changed` per range. A match establishes only the recorded
