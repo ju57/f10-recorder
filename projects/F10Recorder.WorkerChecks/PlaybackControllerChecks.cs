@@ -70,7 +70,7 @@ internal static partial class ReplayCalibrationRun
         }
         var take = RunSignalTake(selected, competitor, Open, () => now,
             (_, _) => GpuPacingSource.MarkerTimestamp(1, 1, 2, 2, now, now, now),
-            () => now += 100000, token.ThrowIfCancellationRequested, token, atCutoff);
+            _ => now += 100000, token.ThrowIfCancellationRequested, token, atCutoff);
         Require(now == signals.cutoff && take.Timeline.SequenceEqual(signals.timeline) &&
             take.A.SequenceEqual(signals.observedA) && take.B.SequenceEqual(signals.observedB)
             && trace.SequenceEqual(["A-observe", "B-observe", "A-play", "B-play", "B-dispose", "A-dispose"]),

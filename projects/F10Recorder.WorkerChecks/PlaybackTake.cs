@@ -11,7 +11,7 @@ internal static partial class ReplayCalibrationRun
     // Time and packet delivery are injected together, so exercising this loop
     // with a virtual clock never needs a display or an initialized audio client.
     static SignalTake RunSignalTake(string a, string b, Func<string, bool, IPlaybackSignalPort> open,
-        Func<long> now100ns, Func<byte, PlaybackPresentation, long> present, Action advance, Action check,
+        Func<long> now100ns, Func<byte, PlaybackPresentation, long> present, Action<long> advance, Action check,
         CancellationToken token, Action atCutoff = null, PlaybackSchedule schedule = null)
     {
         long origin = 0, last = 0, nextCheck = 0;
@@ -40,6 +40,11 @@ internal static partial class ReplayCalibrationRun
                 first.Check(now);
                 second.Check(now);
             }
+            // A late wake can skip even the entire visible interval. Do not
+            // submit a different marker or prepare a Save for a missed cue.
+            if (cues.Count < PlaybackSignal.CueMs.Length &&
+                now - origin > PlaybackSignal.CueMs[cues.Count] * 10000L + PlaybackSignal.CueTolerance)
+                throw new IOException("Missing, late or reordered visual cue.");
             if (now - origin >= 600000000)
             {
                 if (schedule != null) schedule.Cutoff100ns = now;
@@ -59,10 +64,17 @@ internal static partial class ReplayCalibrationRun
                 long observed = present(next, transition);
                 if (transition != null) transition.Observed100ns = observed;
                 Require(observed >= now && observed <= now100ns(), "Invalid display observation.");
-                if (next != 0) cues.Add(new(next, observed));
+                if (next != 0)
+                {
+                    var cue = new PlaybackSignal.Presentation(next, observed);
+                    PlaybackSignal.CheckCue(origin, cues.Count, cue);
+                    cues.Add(cue);
+                }
                 visible = next;
             }
-            advance();
+            long due = visible != 0 ? PlaybackSignal.CueMs[cues.Count - 1] * 10000L + PlaybackSignal.MarkerDuration
+                : cues.Count < PlaybackSignal.CueMs.Length ? PlaybackSignal.CueMs[cues.Count] * 10000L : 600000000;
+            advance(origin + due);
             return true;
         }
         try
@@ -91,7 +103,9 @@ internal static partial class ReplayCalibrationRun
             Require(current.Ready && current.Metrics.CaptureProcessId > 0 && !current.Saving, "Capture lost readiness.");
         }
         void Health() => schedule.Health(pump, check, ValidateStatus);
-        void Advance() => schedule.Wait(pump, static () => Thread.Sleep(2));
+        using var timer = new PlaybackWait();
+        Action<long> pause = timer.Pause;
+        void Advance(long deadline) => schedule.Wait(pump, deadline, pause);
         var before = status();
         controller.CheckStatus(before);
         long originQpc = Stopwatch.GetTimestamp();

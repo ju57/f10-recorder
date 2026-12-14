@@ -104,10 +104,11 @@ by 500 ms on the shared clock. A 150 ms stall after admission and before
 the first cue stops the take. Scoring windows and Save timing are unchanged.
 
 Use `--playback-audio-probe-replay <fresh-folder>` for virtual controls.
-The same command runs 24 simulated schedules with varied loop and status
-latencies. It saves the comparison in `schedule.json`, one full success in
-`status.json` and partial traces for late display, mismatched refresh, lost
-readiness and a stalled controller. These cases use generated data only.
+The same command runs 24 fixed-step schedules and 12 schedules with simulated
+coarse sleeps of 14.8–15.9 ms, 1 ms of additional timer latency and varied
+status costs. It saves the comparison in `schedule.json`, one full success in
+`status.json` and partial traces for late or skipped cues, mismatched refresh,
+lost readiness and a stalled controller. These cases use generated data only.
 Optionally append `<probe.json> <SHA256>` for a completed 3.2-second trace
 with 480-frame packets. The check feeds the saved packet metadata and
 generated PCM into the same take loop. Delivery cadence, remaining packets,
@@ -246,6 +247,21 @@ Each numbered marker is due on a 250 ms boundary and returns to black
 slot. Late loop iterations do not shift subsequent deadlines. The actual
 display timestamp must still be within 20 ms of each numbered target.
 
+The take and standalone display check use a private high-resolution waitable
+timer in the last 32 ms before a transition. The take also uses it before
+cutoff. After pumping the UI, request at most 2 ms or the remaining time,
+whichever is shorter. Skip the wait if the deadline has arrived. Outside the
+32 ms window the loop can sleep normally. No spin loop, global timer change
+or retry is needed. A timer failure stops the check.
+
+Reject an overdue or skipped numbered cue as soon as the loop detects it.
+Check the matching refresh immediately after presentation. A failure ends
+the take before another cue or Save. Keep the final timeline checks as well.
+The 20 ms check validates the timing of the generated test signal. The audio
+observers and the publication check already use the measured display timestamp
+to assess alignment. Neither a scheduled time nor the time of the statistics
+query substitutes for that timestamp.
+
 On a live attempt, `worker-take.json` includes the in-memory `schedule`
 when the worker exits, including handled failures. It contains at most
 242 checks and 24 transitions. Controller times use 100 ns units. Subtract
@@ -255,7 +271,8 @@ when the worker exits, including handled failures. It contains at most
   the UI pump, safety checks and worker status round trip with validation.
   `Failed` timestamps the exception when a step throws.
 - In `Transitions`, compare the previous UI pump and wake times in
-  `PreviousAdvance` with `Loop100ns` and `Entry100ns`. Audio servicing occurs
+  `PreviousAdvance` with its `Deadline`, `Loop100ns` and `Entry100ns`.
+  `Deadline` is the next scheduled transition or cutoff. Audio servicing occurs
   between wake and the next loop. ID zero identifies a return to black.
 - Display fields `Submit`, `PresentReturn`, `FirstQuery`, `Displayed` and
   `Matched` use **raw stopwatch ticks**. Divide differences by `Frequency`

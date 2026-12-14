@@ -316,11 +316,17 @@ internal static partial class ReplayCalibrationRun
         try
         {
             using var cover = new PlaybackCover(root, trace, limit.Token);
+            using var timer = new PlaybackWait();
             long start = Stopwatch.GetTimestamp();
             trace.Add(new { start, Stopwatch.Frequency });
             void WaitUntil(int ms)
             {
-                while (Stopwatch.GetElapsedTime(start).TotalMilliseconds < ms) { cover.Pump(); Thread.Sleep(2); }
+                long due = SignalTime(start) + ms * 10000L;
+                while (SignalTime(Stopwatch.GetTimestamp()) < due)
+                {
+                    cover.Pump();
+                    timer.Pause(due - SignalTime(Stopwatch.GetTimestamp()));
+                }
                 cover.Pump();
             }
             // Same first group and timing limits as the full take. Never

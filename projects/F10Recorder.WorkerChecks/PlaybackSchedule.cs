@@ -30,7 +30,7 @@ internal sealed class PlaybackSchedule(Func<long> now)
         public long? Failed { get; set; }
     }
 
-    internal readonly record struct Advance(long Start, long? Pumped, long? Awake);
+    internal readonly record struct Advance(long Start, long Deadline, long? Pumped, long? Awake);
 
     internal sealed class Transition(byte id, long loop, Advance? previous, long entry) : PlaybackPresentation
     {
@@ -68,14 +68,15 @@ internal sealed class PlaybackSchedule(Func<long> now)
         }
     }
 
-    internal void Wait(Action pump, Action pause)
+    internal void Wait(Action pump, long deadline, Action<long> pause)
     {
-        var step = new Advance(now(), null, null);
+        var step = new Advance(now(), deadline, null, null);
         LastAdvance = step;
         pump();
-        step = step with { Pumped = now() };
+        long pumped = now();
+        step = step with { Pumped = pumped };
         LastAdvance = step;
-        pause();
+        pause(deadline - pumped);
         LastAdvance = step with { Awake = now() };
     }
 
