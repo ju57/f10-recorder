@@ -29,7 +29,7 @@ internal static partial class ReplayCalibrationRun
 
     sealed class IdleSchedule(bool probes, Func<long> now)
     {
-        internal PlaybackSchedule Schedule { get; } = new(now);
+        internal PlaybackSchedule Schedule { get; } = new(now) { ProbeBeforeGroups = probes };
         const long ms = TimeSpan.TicksPerMillisecond;
         long? black;
         // Targets relative to the confirmed startup refresh, independent of
@@ -54,7 +54,7 @@ internal static partial class ReplayCalibrationRun
             // so a slow initial query cannot move the test.
             long origin = SignalTime(black.Value) + 4500 * ms;
             Schedule.Origin100ns = origin;
-            var markers = new PlaybackMarkers(origin, now, submit, Schedule) { ProbeBeforeGroups = probes };
+            var markers = new PlaybackMarkers(origin, now, submit, Schedule);
             DriveCoverMarkers(markers, 5, now, pump, pause);
 
             var rows = Schedule.Transitions;

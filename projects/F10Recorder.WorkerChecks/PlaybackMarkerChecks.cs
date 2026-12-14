@@ -1,10 +1,37 @@
 using System.Diagnostics;
+using System.Text.Json;
 using static F10Recorder.GpuPacingSource;
 
 namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
+    // Parse the actual command shapes, without dispatching a worker or
+    // touching a preflight file. Only the schedule differs between receipts.
+    static TakeBinding CheckTakeMode(bool probes)
+    {
+        string preflight = probes ? "--playback-switch-black-probe-preflight" : "--playback-switch-controller-preflight";
+        string command = probes ? "--playback-switch-black-probe-take" : "--playback-switch-take";
+        string[] inputs = ["plan", "hash", "named", "video", "digest", "root", "pair", "pairHash"];
+        string[] unarmed = [command, .. inputs, "preflight.json", "receiptHash"];
+        var preview = TakeRequest.Parse([preflight, .. inputs]);
+        var take = TakeRequest.Parse([.. unarmed, "--record-primary-and-monitor-both-named-mixes-once"]);
+        Require(preview is { Preflight: null, PreflightHash: null } && preview.ProbeBeforeGroups == probes &&
+            take is { Preflight: not null, PreflightHash: "receiptHash" } && take.ProbeBeforeGroups == probes &&
+            preview.Pair == take.Pair && preview.PairHash == take.PairHash && TakeRequest.Parse(unarmed) == null &&
+            TakeRequest.Parse([.. unarmed, "--display-once"]) == null && TakeRequest.Parse([preflight, .. inputs, "extra"]) == null,
+            "Unexpected take mode or missing acknowledgment.");
+        var binding = new TakeBinding("plan", "receipt", "revision", preview.PairHash, "helper",
+            "host", "exporter", "volume", "selected", "other", preview.ProbeBeforeGroups);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(binding);
+        var requested = binding with { ProbeBeforeGroups = take.ProbeBeforeGroups };
+        requested.CheckReceipt(bytes);
+        var other = requested with { ProbeBeforeGroups = !probes };
+        try { other.CheckReceipt(bytes); }
+        catch (IOException e) when (e.Message == "Preflight does not match this take.") { return requested; }
+        throw new IOException("A preflight authorized the wrong schedule.");
+    }
+
     // Exercise the signal loop, including audio pumping, with a reader that
     // returns at most one observation per iteration. No native surface.
     static void CheckDeferredMarkers(string root)
@@ -12,6 +39,8 @@ internal static partial class ReplayCalibrationRun
         const long origin = 10000000, ms = TimeSpan.TicksPerMillisecond;
         var results = new List<object>();
         var comparisons = new List<object>();
+        var ordinary = CheckTakeMode(false);
+        var diagnostic = CheckTakeMode(true);
         SignalTake baseline = null;
         int[] probes = [500, 28500, 56500];
         void CompareSignal(SignalTake take, List<PlaybackSchedule.Transition> frames, bool probing)
@@ -20,6 +49,8 @@ internal static partial class ReplayCalibrationRun
                 new[] { (due * ms, 17 + i), ((due + 100) * ms, 0) });
             if (probing) required = required.Concat(probes.Select(due => (due * ms, 0))).OrderBy(x => x.Item1);
             Require(frames.Select(f => (f.Loop100ns - origin, (int)f.Id)).SequenceEqual(required)
+                && frames.Where(f => f.Probe).Select(f => f.Loop100ns - origin)
+                    .SequenceEqual(probing ? probes.Select(t => t * ms) : [])
                 && frames.Select((f, i) => f.Expected == i + 6 && f.Matched != null &&
                     f.Observed100ns == f.Loop100ns + 4 * ms).All(x => x),
                 "A probe, flash or return to black moved or lost its own confirmation.");
@@ -35,7 +66,7 @@ internal static partial class ReplayCalibrationRun
             long clock = origin;
             long Now() => clock;
             long Raw(long ticks) => (long)((Int128)ticks * Stopwatch.Frequency / TimeSpan.TicksPerSecond);
-            var schedule = new PlaybackSchedule(Now);
+            var schedule = (probing ? diagnostic : ordinary).CreateSchedule(Now);
             int cutoffs = 0, checks = 0;
             uint count = 5;
             Func<long?> Submit(byte id, PlaybackPresentation row)
@@ -90,7 +121,7 @@ internal static partial class ReplayCalibrationRun
             {
                 take = RunSignalTake("A", "B", (id, other) => new ScheduledPort(id, other, origin, Now),
                     Now, Submit, deadline => clock = Math.Min(deadline, clock + 2 * ms), Health,
-                    CancellationToken.None, () => cutoffs++, schedule, probeBeforeGroups: probing);
+                    CancellationToken.None, () => cutoffs++, schedule);
                 PlaybackSignal.CheckTimeline(origin, take.Timeline, clock);
             }
             catch (IOException e) { failure = e.Message; }
@@ -116,7 +147,7 @@ internal static partial class ReplayCalibrationRun
                         (target == 0 || frames[^1].Id == 0 && frames[^1].Loop100ns == hit.Loop100ns + 100 * ms),
                         "A stale observation was credited or delayed the clear.");
                 comparisons.Add(new { mode, probing, whenMs, failure, cutoffs, checks, frames = frames.Select(f => new {
-                    loopMs = (f.Loop100ns - origin) / ms, f.Id, f.Expected, f.Submit, f.Displayed, f.Matched, f.Polls.Queries
+                    loopMs = (f.Loop100ns - origin) / ms, f.Id, f.Probe, f.Expected, f.Submit, f.Displayed, f.Matched, f.Polls.Queries
                 }) });
                 return;
             }
@@ -179,6 +210,8 @@ internal static partial class ReplayCalibrationRun
         Run("foreign", 0, "do not identify", 500);
         Run("mixed", 0, "do not identify", 500);
         Run("duplicate", 17, "Marker 17 expected present", 1000);
+        Run("duplicate", 21, "Marker 21 expected present", 29000);
+        Run("duplicate", 25, "Marker 25 expected present", 57000);
         Run("missing", 17, "Marker 17 expected present", 1000);
         Run("missing", 0, "Marker 0 expected present", 1100);
         Run("missing", 0, "Marker 0 expected present", 58600);

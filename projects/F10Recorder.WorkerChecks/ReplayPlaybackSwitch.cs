@@ -58,21 +58,15 @@ internal static partial class ReplayCalibrationRun
                 "After focus (click if prompted), four dark frames and black must pass the shared one-second startup check " +
                 "before the worker starts. The take includes primary desktop capture, playback and observation of both " +
                 "named mixes. One minute, one Save. Allow 8 GB, 90 s to request, 60 s to outcome, 30 s shutdown.");
+            Console.WriteLine("--playback-switch-black-probe-preflight and --playback-switch-black-probe-take " +
+                "use the ordinary preflight and take arguments and limits. Separate matching receipt required. " +
+                "Only the acknowledged take redraws black 500 ms before each group. No retry.");
             return 0;
         }
         ControllerInputs inputs = null;
-        TakeRequest take = null;
-        if (args is ["--playback-switch-controller-preflight", _, _, _, _, _, _, var pair, var pairHash])
-        {
-            take = new(Path.GetFullPath(pair), pairHash, null, null);
+        var take = TakeRequest.Parse(args);
+        if (take != null)
             args = ["--playback-switch-check", .. args[1..7]];
-        }
-        if (args is ["--playback-switch-take", _, _, _, _, _, _, var boundPair, var boundHash,
-            var preflight, var preflightHash, "--record-primary-and-monitor-both-named-mixes-once"])
-        {
-            take = new(Path.GetFullPath(boundPair), boundHash, Path.GetFullPath(preflight), preflightHash);
-            args = ["--playback-switch-check", .. args[1..7]];
-        }
         if (args is ["--playback-switch-controller", _, _, _, _, _, _, var history, var digest, var simulation, var hash])
         {
             inputs = new(Path.GetFullPath(history), digest, Path.GetFullPath(simulation), hash);

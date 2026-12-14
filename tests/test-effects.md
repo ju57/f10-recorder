@@ -426,6 +426,8 @@ reports, including simulated failures. `deferred.json` covers pending
 markers 17 and 21, the last return to black, late and mismatched readings,
 and the Save cutoff. [Black frame comparisons](audio-clock.md#black-frames-before-cue-groups)
 write `black-probes.json` using virtual time and generated packets only.
+They check controller arguments and reject preflight receipts from the
+other schedule in memory.
 The same 3 MB limit applies. No
 devices, media tools or worker session are opened.
 The explicitly acknowledged live command plays brief tones
@@ -514,6 +516,13 @@ Ctrl+Alt+Shift+F4–F6 and a private pipe. Allow 600 MB for the closed Save,
 plus 30 seconds for shutdown. Closed input may use the offline exporter
 and decoder. Preflight vetoes launch. Neither mode opens the display
 cover, plays sound or captures media.
+
+The [black frame diagnostic](audio-clock.md#black-frames-before-cue-groups)
+uses `--playback-switch-black-probe-preflight` with the same launch veto.
+Its separately authorized `--playback-switch-black-probe-take` adds three
+black redraws 500 ms before the cue groups. Both commands have the same
+effects and limits as their ordinary counterparts. Each schedule requires
+its own matching preflight.
 
 The separately authorized single take first runs the same four dark
 setup frames and black confirmation as the warm-up check above. Failure

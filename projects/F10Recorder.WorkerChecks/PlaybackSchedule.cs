@@ -22,6 +22,8 @@ internal class PlaybackPresentation
 // exceptional exits. All controller timestamps use the common 100 ns clock.
 internal sealed class PlaybackSchedule(Func<long> now)
 {
+    internal bool ProbeBeforeGroups { get; init; }
+
     internal sealed class HealthCheck(long start)
     {
         public long Start { get; } = start;
@@ -36,6 +38,8 @@ internal sealed class PlaybackSchedule(Func<long> now)
     internal sealed class Transition(byte id, long loop, Advance? previous, long entry) : PlaybackPresentation
     {
         public byte Id { get; } = id;
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Probe { get; init; }
         public long Loop100ns { get; } = loop;
         public Advance? PreviousAdvance { get; } = previous;
         public long Entry100ns { get; } = entry;
@@ -47,7 +51,7 @@ internal sealed class PlaybackSchedule(Func<long> now)
     public long? Cutoff100ns { get; set; }
     public Advance? LastAdvance { get; private set; }
     public List<HealthCheck> Checks { get; } = new(242);
-    public List<Transition> Transitions { get; } = new(24);
+    public List<Transition> Transitions { get; } = new(27);
 
     internal void Health(Action pump, Action safety, Action validate)
     {
@@ -81,9 +85,9 @@ internal sealed class PlaybackSchedule(Func<long> now)
         LastAdvance = step with { Awake = now() };
     }
 
-    internal Transition Enter(byte id, long loop)
+    internal Transition Enter(byte id, long loop, bool probe)
     {
-        var row = new Transition(id, loop, LastAdvance, now());
+        var row = new Transition(id, loop, LastAdvance, now()) { Probe = probe };
         Transitions.Add(row);
         return row;
     }

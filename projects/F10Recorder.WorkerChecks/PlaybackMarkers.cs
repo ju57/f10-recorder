@@ -12,9 +12,8 @@ internal sealed class PlaybackMarkers(long origin, Func<long> now, SubmitMarker 
     bool showing;
     // Diagnostic only. A black probe occupies its own presentation
     // slot without advancing the cue index or replacing a scheduled clear.
-    internal bool ProbeBeforeGroups { get; init; }
     int nextGroup;
-    bool ProbeDue => ProbeBeforeGroups && !showing && issued == nextGroup && issued < PlaybackSignal.CueMs.Length;
+    bool ProbeDue => schedule?.ProbeBeforeGroups == true && !showing && issued == nextGroup && issued < PlaybackSignal.CueMs.Length;
     internal List<PlaybackSignal.Presentation> Cues { get; } = new(PlaybackSignal.CueMs.Length);
     internal bool Settled => !showing && pending.Count == 0 && Cues.Count == issued;
     internal bool Complete => Settled && issued == PlaybackSignal.CueMs.Length;
@@ -37,7 +36,7 @@ internal sealed class PlaybackMarkers(long origin, Func<long> now, SubmitMarker 
         byte id = showing || probe ? (byte)0 : PlaybackSignal.Marker(clock - origin);
         if (!showing && !probe && id != 17 + issued)
             throw new IOException("Missing, late or reordered visual cue.");
-        var row = schedule?.Enter(id, clock);
+        var row = schedule?.Enter(id, clock, probe);
         var read = submit(id, row);
         pending.Enqueue((id, clock, row, read));
         if (probe) nextGroup += 4;

@@ -118,12 +118,13 @@ display timestamps and cutoff are simulated. No device or export is used.
 
 The same offline command writes `black-probes.json`. It compares the
 ordinary 24 transitions with an extra black frame 500 ms before each
-group, at 0.5, 28.5 and 56.5 seconds. The live take and existing display
-checks keep their original schedules. The separate [idle comparison](#standalone-idle-comparison)
+group, at 0.5, 28.5 and 56.5 seconds from the signal origin. It parses both
+controller modes and checks that neither accepts the other's preflight.
+The separate [idle comparison](#standalone-idle-comparison)
 stops after the first flash of the second group.
 
 Each probe uses ID zero and needs its own presentation count and matching
-refresh strictly before 100 ms. Use `loopMs` and `probes` to distinguish it
+refresh strictly before 100 ms. Use `loopMs` and `Probe` to distinguish it
 from a required return to black. `Submit`, `Displayed` and `Matched` use the
 reported stopwatch frequency. The [checks](../projects/F10Recorder.WorkerChecks/PlaybackMarkerChecks.cs)
 compare all 12 flash timestamps, 12 clears, both audio observations and
@@ -244,8 +245,8 @@ separately. Neither result qualifies a physical acquisition clock.
 
 Preflight checks the actual named worker recipe and throws before launching
 the producer or starting loopback. Keep the generated `preflight.json` and
-its manifest hash. A different helper, receipt, pair, host, volume, exporter
-or endpoint selection requires a new preflight. No catalog is installed.
+its manifest hash. A different helper, receipt, pair, host, volume, exporter,
+schedule or endpoint selection requires a new preflight. No catalog is installed.
 
 **Separate authorization required for a take.** Only after consent for the
 primary display and both named mixes, use `--playback-switch-take` with the
@@ -253,6 +254,17 @@ same first six inputs in a fresh directory, the pair and hash, matching
 preflight file and hash, and the explicit
 `--record-primary-and-monitor-both-named-mixes-once` acknowledgment.
 The controller marks the preflight spent before launch. No retry.
+
+For the [black frame diagnostic](#black-frames-before-cue-groups), use
+`--playback-switch-black-probe-preflight` and, only with separate take
+authorization, `--playback-switch-black-probe-take`. Each uses the arguments
+of its ordinary counterpart, including a fresh folder for each command and
+the same final acknowledgment for the take. The receipt binds
+`ProbeBeforeGroups` to true for this pair and false for the ordinary pair.
+The diagnostic redraws black 500 ms before flashes 17, 21 and 25. Each
+redraw must be confirmed independently. The following flash still needs
+its own count, matching refresh and original timing. The ordinary take
+keeps its original schedule.
 
 The full-screen black DXGI surface must be foreground before acquisition,
 with an unlocked local desktop. Initial activation can settle for 300 ms.
@@ -315,7 +327,8 @@ frame is still pending. Its confirmation must retain the original count,
 refresh pair and timestamp bounds. A newer count cannot stand in for
 an older one. A marker and its clear can both be pending, but no new
 numbered cue may follow an unconfirmed clear. Require all twelve cues
-and their twelve clears before stamping a Save request.
+and their twelve clears before stamping a Save request. The diagnostic
+also requires all three redraws.
 
 Check for an observation between submission and acknowledgment. Both
 endpoint observers must start before playback. The controller timestamps
@@ -351,7 +364,8 @@ query substitutes for that timestamp.
 
 On a live attempt, `worker-take.json` includes the in-memory `schedule`
 when the worker exits, including handled failures. It contains at most
-242 checks and 24 transitions. Controller times use 100 ns units. Subtract
+242 checks and 24 transitions, or 27 transitions for the diagnostic.
+Controller times use 100 ns units. Subtract
 `Origin100ns` and divide by 10,000 for elapsed milliseconds.
 
 - In `Checks`, compare `Start`, `Pumped`, `Safe` and `Validated` to separate
@@ -360,7 +374,8 @@ when the worker exits, including handled failures. It contains at most
 - In `Transitions`, compare the previous UI pump and wake times in
   `PreviousAdvance` with its `Deadline`, `Loop100ns` and `Entry100ns`.
   `Deadline` is the next scheduled transition or cutoff. Audio servicing occurs
-  between wake and the next loop. ID zero identifies a return to black.
+  between wake and the next loop. ID zero identifies black. Only an extra
+  redraw has `Probe: true`. All other ID zero entries are required clears.
 - Display fields `Submit`, `PresentReturn`, `FirstQuery`, `Displayed` and
   `Matched` use **raw stopwatch ticks**. Divide differences by `Frequency`
   for seconds. Only a validated refresh supplies `Displayed` and its converted

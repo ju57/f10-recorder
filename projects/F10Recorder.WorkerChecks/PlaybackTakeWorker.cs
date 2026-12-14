@@ -5,9 +5,31 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    sealed record TakeRequest(string Pair, string PairHash, string Preflight, string PreflightHash);
+    sealed record TakeRequest(string Pair, string PairHash, string Preflight, string PreflightHash, bool ProbeBeforeGroups)
+    {
+        internal static TakeRequest Parse(string[] args) => args switch
+        {
+            ["--playback-switch-controller-preflight" or "--playback-switch-black-probe-preflight",
+                _, _, _, _, _, _, var pair, var hash] =>
+                new(Path.GetFullPath(pair), hash, null, null, args[0] == "--playback-switch-black-probe-preflight"),
+            ["--playback-switch-take" or "--playback-switch-black-probe-take",
+                _, _, _, _, _, _, var pair, var hash, var preflight, var digest,
+                "--record-primary-and-monitor-both-named-mixes-once"] =>
+                new(Path.GetFullPath(pair), hash, Path.GetFullPath(preflight), digest,
+                    args[0] == "--playback-switch-black-probe-take"),
+            _ => null
+        };
+    }
+
     sealed record TakeBinding(string Plan, string Receipt, string Revision, string Pair, string Helper,
-        string Host, string Exporter, string Volume, string Selected, string Competitor);
+        string Host, string Exporter, string Volume, string Selected, string Competitor,
+        [property: System.Text.Json.Serialization.JsonRequired] bool ProbeBeforeGroups)
+    {
+        internal PlaybackSchedule CreateSchedule(Func<long> now) => new(now) { ProbeBeforeGroups = ProbeBeforeGroups };
+
+        internal void CheckReceipt(byte[] bytes) =>
+            Require(JsonSerializer.Deserialize<TakeBinding>(bytes) == this, "Preflight does not match this take.");
+    }
 
     static int RunPlaybackTake(TakeRequest request, StereoPlan plan, string sha, string digest,
         string root, string data, Settings settings, string startup,
@@ -24,9 +46,9 @@ internal static partial class ReplayCalibrationRun
             "Expected the measured private receipt and a clean helper.");
         var binding = new TakeBinding(sha, digest, model.Revision, request.PairHash,
             HashFile(typeof(ReplayCalibrationRun).Assembly.Location), plan.Schedule.Host, plan.Schedule.Exporter,
-            plan.Schedule.Volume, signals.a, signals.b);
+            plan.Schedule.Volume, signals.a, signals.b, request.ProbeBeforeGroups);
         var trace = new List<object>();
-        var schedule = live ? new PlaybackSchedule(() => SignalTime(Stopwatch.GetTimestamp())) : null;
+        var schedule = live ? binding.CreateSchedule(() => SignalTime(Stopwatch.GetTimestamp())) : null;
         var launch = new TaskCompletionSource<CaptureSession>(TaskCreationOptions.RunContinuationsAsynchronously);
         int attempts = 0;
         long launched = Stopwatch.GetTimestamp();
@@ -60,8 +82,7 @@ internal static partial class ReplayCalibrationRun
                 StringComparison.OrdinalIgnoreCase) && Path.GetFileName(request.Preflight) == "preflight.json", "Private preflight required.");
             using var owner = TrustedStorage.Acquire(Path.GetDirectoryName(request.Preflight));
             TrustedStorage.ValidateFile(request.Preflight);
-            Require(JsonSerializer.Deserialize<TakeBinding>(AdmissionInput(request.Preflight, request.PreflightHash, 16384)) == binding,
-                "Preflight does not match this take.");
+            binding.CheckReceipt(AdmissionInput(request.Preflight, request.PreflightHash, 16384));
             // Consumed even on failure. No automatic retry.
             using var spent = File.Open(request.Preflight + ".spent", FileMode.CreateNew, FileAccess.Write);
             JsonSerializer.Serialize(spent, new { root, request.PreflightHash });
