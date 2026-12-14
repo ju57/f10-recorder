@@ -118,10 +118,11 @@ internal static partial class ReplayCalibrationRun
                 long end = Qpc();
                 bool unmatched = id == 23 && mode == "unmatched";
                 if (unmatched) injected = true;
+                row.Polls.Now = () => row.FirstQuery == null ? start : end;
                 long displayed = GpuPacingSource.AwaitDisplay(id, 1, start, flushes => flushes == 0
                     ? new(0, 0, 0, 0, 0, start)
                     : new(0, 1, 42, unmatched ? 43u : 42u, end, end),
-                    () => { }, null, () => { }, row);
+                    () => 0, null, () => { }, row);
                 Require(displayed == end && row.FirstQuery == start && row.Matched == end,
                     "First and matching queries were conflated.");
                 return clock;

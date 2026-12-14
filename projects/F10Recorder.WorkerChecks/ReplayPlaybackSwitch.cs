@@ -11,6 +11,8 @@ internal static partial class ReplayCalibrationRun
     {
         if (args is ["--playback-switch-cover-plan"])
         {
+            Console.WriteLine("--playback-switch-cover-controls <fresh-folder>. Offline focus and display checks " +
+                "with simulated queries, flushes and pauses. No window or devices. Allow 1 MB.");
             Console.WriteLine("--playback-switch-cover-check <fresh-folder>. Display only. Covers the primary monitor " +
                 "in black, may prompt for a focused click within eight seconds, verifies four small visual markers and exits. " +
                 "Escape stops. No worker, playback, audio observation or recording. Allow 12 seconds and 1 MB.");

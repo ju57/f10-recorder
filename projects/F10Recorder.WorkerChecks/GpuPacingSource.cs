@@ -90,7 +90,7 @@ internal sealed class GpuPacingSource : IDisposable
         cover.Displayed = PresentPlaybackMarker(0, pump, cover);
         cover.Accepted = Stopwatch.GetTimestamp();
     }
-    internal long PresentPlaybackMarker(byte marker, PlaybackPresentation timing = null) =>
+    internal long PresentPlaybackMarker(byte marker, PlaybackPresentation timing) =>
         PresentPlaybackMarker(marker, null, timing);
 
     long PresentPlaybackMarker(byte marker, Action startupPump, PlaybackPresentation transition)
@@ -122,7 +122,7 @@ internal sealed class GpuPacingSource : IDisposable
                 trace.WriteLine($"{marker},{observed},{hr},{s.PresentCount},{s.PresentRefreshCount},{s.SyncRefreshCount},{s.SyncQpc}");
             return new(hr, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount, s.SyncQpc, observed);
         }
-        return AwaitDisplay(marker, expected, start, Read, () => Marshal.ThrowExceptionForHR(DwmFlush()),
+        return AwaitDisplay(marker, expected, start, Read, DwmFlush,
             startupPump, static () => Thread.Sleep(1), transition);
     }
 
@@ -131,9 +131,10 @@ internal sealed class GpuPacingSource : IDisposable
     // Only the initial cover precedes acquisition. A timed return to black
     // has the same deadline as a numbered cue. Never resubmit the frame.
     internal static long AwaitDisplay(byte marker, uint expected, long start, Func<int, DisplaySample> read,
-        Action flush, Action startupPump, Action pause, PlaybackPresentation timing = null)
+        Func<int> flush, Action startupPump, Action pause, PlaybackPresentation timing = null)
     {
         bool startup = marker == 0 && startupPump != null;
+        var polls = startup ? null : timing?.Polls;
         const int startupFlushLimit = 60;
         const double startupDeadlineMs = 1000;
         double nextFlushMs = 0;
@@ -141,7 +142,7 @@ internal sealed class GpuPacingSource : IDisposable
         while (true)
         {
             startupPump?.Invoke();
-            var s = read(flushes);
+            var s = polls == null ? read(flushes) : polls.Query(read, flushes);
             if (timing != null) timing.FirstQuery ??= s.Observed;
             double ms = Stopwatch.GetElapsedTime(start, s.Observed).TotalMilliseconds;
             if (ms < (startup ? startupDeadlineMs : 100))
@@ -163,10 +164,12 @@ internal sealed class GpuPacingSource : IDisposable
                 if (flushes < 2 || (startup && flushes < startupFlushLimit && ms >= nextFlushMs))
                 {
                     nextFlushMs = ms + startupDeadlineMs / startupFlushLimit;
-                    flush();
+                    if (polls == null) Marshal.ThrowExceptionForHR(flush());
+                    else polls.Flush(flush);
                     flushes++;
                 }
-                else pause();
+                else if (polls == null) pause();
+                else polls.Pause(pause);
                 continue;
             }
             throw new IOException($"Marker {marker} expected present {expected}, last count {s.Count}, " +

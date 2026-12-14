@@ -155,6 +155,7 @@ internal static partial class ReplayCalibrationRun
             ReplayCalibrationCatalog.CandidateForChecks = null;
             string takeHash = saved != null && File.Exists(Path.Combine(root, "take.json")) ? HashFile(Path.Combine(root, "take.json")) : null;
             Write(Path.Combine(root, "worker-take.json"), new { binding, live, trace, attempts, saved, takeHash, failure, schedule });
+            if (live) WriteDisplayPolls(root, schedule.Transitions.Select(t => (t.Id, (PlaybackPresentation)t)));
         }
         if (!live) Write(Path.Combine(root, "preflight.json"), binding);
         Console.WriteLine(live ? "One worker Save completed. Decode and evidence checks still required."

@@ -280,6 +280,26 @@ when the worker exits, including handled failures. It contains at most
   `Observed100ns`. Nulls indicate stages that were not reached or completed.
   `Cutoff100ns` records the loop boundary and cannot establish a Save.
 
+After a display-only check or live take, inspect `display-polls.json` beside
+the main report. The helper collects timed markers and returns to black in
+memory and writes this separate diagnostic at shutdown, including handled
+failures. The initial cover still uses the startup trace. Match entries by
+order, marker ID and submission tick. All times here use raw stopwatch ticks.
+
+- `Polls` counts queries, flushes and pauses. `Steps` retains the first 32
+  operations per transition. `Omitted` counts later operations. Each step
+  has a kind, begin and end ticks and a result (HRESULT for queries and
+  flushes, null for a completed pause). Query samples include both refresh
+  counters, the present count and sync timestamp.
+- Compare `LargestQueryGapTicks` between consecutive query results with
+  `Longest`, the longest measured operation. A long gap alone cannot identify
+  a blocked call. Scheduling delays can also occur between operations.
+  `Last` and `LastQuery` preserve the final operation and last returned
+  sample even after overflow or a failed flush. For milliseconds, multiply
+  tick differences by 1,000 and divide by `Frequency`.
+- Use these fields for diagnosis only. A stale query, timeout or failed
+  refresh check cannot supply a display timestamp.
+
 Use the manifest hash of the final `controller.json` for closed work or
 `worker-take.json` for a live result. The Python publication check binds
 the one-minute MP4 and `take.json` hashes, decodes the selected audio and

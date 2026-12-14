@@ -437,7 +437,9 @@ conditions and [display timing](audio-clock.md#single-save-controller)
 without opening a window. It crosses automatic and prompted focus with
 matching and missing DXGI statistics and simulates a paint after submission.
 Virtual samples exercise fast refresh, polling after the last flush, startup
-timeout and the separate timed marker limits.
+timeout and the separate timed marker limits. Allow 1 MB for the offline
+controls, including `display-polls.json`. These checks distinguish a delayed
+flush from repeated stale queries and cover a failed flush and trace overflow.
 With the user present,
 `--playback-switch-cover-check <fresh-folder>` briefly covers the primary
 display in black and measures the first four markers. Allow 12 seconds

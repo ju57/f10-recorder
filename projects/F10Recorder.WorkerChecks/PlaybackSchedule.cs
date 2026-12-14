@@ -6,6 +6,7 @@ namespace F10Recorder;
 // A missing value means the corresponding stage did not complete.
 internal class PlaybackPresentation
 {
+    internal DisplayPollTrace Polls { get; } = new();
     public long Frequency => Stopwatch.Frequency;
     public long? Submit { get; set; }
     public long? PresentReturn { get; set; }

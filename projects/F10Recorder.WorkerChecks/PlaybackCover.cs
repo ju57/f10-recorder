@@ -211,7 +211,7 @@ internal static partial class ReplayCalibrationRun
             flushed = pumped = pauses = 0;
             int next = 0;
             return GpuPacingSource.AwaitDisplay(marker, 1, start, _ => samples[next++],
-                () => flushed++, startup ? () => pumped++ : null, () => pauses++);
+                () => { flushed++; return 0; }, startup ? () => pumped++ : null, () => pauses++);
         }
         Require(Replay(0, true, disjoint, Stale(10), Match(36)) == At(31) && flushed == 2 && pumped == 3,
             "Typical startup statistics failed.");
@@ -237,8 +237,8 @@ internal static partial class ReplayCalibrationRun
         Reject("startup-future", () => Replay(0, true, Match(999) with { Sync = At(1000) }));
         int polls = 0;
         Reject("startup-stop", () => GpuPacingSource.AwaitDisplay(0, 1, start, _ => Match(36),
-            () => flushed++, () => throw new OperationCanceledException("Startup interrupted."), () => pauses++));
-        Reject("late-stop", () => GpuPacingSource.AwaitDisplay(0, 1, start, _ => Stale(polls), () => { },
+            () => 0, () => throw new OperationCanceledException("Startup interrupted."), () => pauses++));
+        Reject("late-stop", () => GpuPacingSource.AwaitDisplay(0, 1, start, _ => Stale(polls), () => 0,
             () => { if (++polls == 990) throw new OperationCanceledException("Stop during polling."); }, () => { }));
         Require(polls == 990, "Late stop was not reached.");
         foreach (byte marker in new byte[] { 0, 17 })
@@ -290,7 +290,7 @@ internal static partial class ReplayCalibrationRun
                 {
                     if (++reads == 1) return new(0, 0, 0, 0, 0, submit);
                     return matched ? new(0, 1, 42, 42, sync, sync + 1) : new(0, 0, 0, 0, 0, submit + Stopwatch.Frequency);
-                }, () => { }, () => { if (reads == 1) startup.Painted(false); }, () => { });
+                }, () => 0, () => { if (reads == 1) startup.Painted(false); }, () => { });
             }
             if (matched) Acknowledge();
             else Reject(prompted ? "prompt-zero" : "auto-zero", Acknowledge);
@@ -298,6 +298,7 @@ internal static partial class ReplayCalibrationRun
                 startup.Displayed == (matched ? sync : (long?)null), "Paint supplied display evidence.");
             transitions.Add(new { prompted, refreshes, surfaces, reads, matched, startup.PaintsAfterSubmit });
         }
+        CheckDisplayPolls(root);
         Write(Path.Combine(root, "controls.json"), new { observed, direct = true, delayed = true, focusedClick = true,
             transientLoss = true, transitions, simulatedStartupMs = new[] { 36, 160, 275, 999 } });
         Console.WriteLine("Passed focus, stop conditions, simulated display startup and timed marker checks. No window opened.");
@@ -312,6 +313,13 @@ internal static partial class ReplayCalibrationRun
         using var owner = TrustedStorage.Acquire(root);
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         var trace = new List<object>();
+        var transitions = new List<(byte, PlaybackPresentation)>(8);
+        PlaybackPresentation Enter(byte id)
+        {
+            var timing = new PlaybackPresentation();
+            transitions.Add((id, timing));
+            return timing;
+        }
         string failure = null;
         try
         {
@@ -336,12 +344,12 @@ internal static partial class ReplayCalibrationRun
                 int due = PlaybackSignal.CueMs[i];
                 WaitUntil(due);
                 byte marker = PlaybackSignal.Marker(due * 10000L);
-                long first = cover.Surface.PresentPlaybackMarker(marker);
+                long first = cover.Surface.PresentPlaybackMarker(marker, Enter(marker));
                 double offsetMs = Stopwatch.GetElapsedTime(start, first).TotalMilliseconds - due;
                 trace.Add(new { marker, first, offsetMs });
                 Require(marker == 17 + i && Math.Abs(offsetMs) <= 20, "Marker outside the take timing window.");
                 WaitUntil(due + 100);
-                long black = cover.Surface.PresentPlaybackMarker(0);
+                long black = cover.Surface.PresentPlaybackMarker(0, Enter(0));
                 double visibleMs = Stopwatch.GetElapsedTime(first, black).TotalMilliseconds;
                 trace.Add(new { black, visibleMs });
                 Require(visibleMs is >= (4000.0 / 60) and <= (8000.0 / 60), "Marker duration outside the scoring window.");
@@ -353,6 +361,7 @@ internal static partial class ReplayCalibrationRun
         finally
         {
             Write(Path.Combine(root, "cover.json"), new { trace, failure, capture = false, playback = false });
+            WriteDisplayPolls(root, transitions);
         }
     }
 }
