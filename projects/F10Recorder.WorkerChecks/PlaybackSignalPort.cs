@@ -58,14 +58,18 @@ internal sealed class PlaybackSignalPort : IPlaybackSignalPort
     readonly string observedId;
     readonly uint capacity;
     readonly float[] scratch;
+    readonly ReadOnlyMemory<float> recovery;
     IAudioClient output, input;
     IAudioRenderClient writer;
     IAudioCaptureClient reader;
     int submitted;
     bool observing, playing;
 
-    internal PlaybackSignalPort(string id, bool competitor)
+    internal PlaybackSignalPort(string id, bool competitor, ReadOnlyMemory<float> recovery = default)
     {
+        if (!recovery.IsEmpty && (competitor || recovery.Length != 96000))
+            throw new InvalidDataException("Expected one second on the selected endpoint");
+        this.recovery = recovery;
         this.competitor = competitor;
         try
         {
@@ -105,12 +109,24 @@ internal sealed class PlaybackSignalPort : IPlaybackSignalPort
         uint count = checked(capacity - queued);
         if (count == 0) return;
         int length = (int)count * 2;
-        PlaybackSignal.Fill(competitor, submitted, scratch.AsSpan(0, length));
+        if (recovery.IsEmpty) PlaybackSignal.Fill(competitor, submitted, scratch.AsSpan(0, length));
+        else FillRecovery(recovery.Span, submitted, scratch.AsSpan(0, length));
         Check(writer.GetBuffer(count, out IntPtr target));
         bool filled = false;
         try { Marshal.Copy(scratch, 0, target, length); filled = true; }
         finally { Check(writer.ReleaseBuffer(count, filled ? 0u : 2u)); }
         submitted = checked(submitted + (int)count);
+    }
+
+    internal static void FillRecovery(ReadOnlySpan<float> samples, int firstFrame, Span<float> target)
+    {
+        // Two hundred milliseconds of silence for the independent loopback
+        // clock to stabilize. Keep the existing 2 ms packet tolerance.
+        int offset = checked((firstFrame - 9600) * 2);
+        target.Clear();
+        int start = Math.Max(0, offset), skip = Math.Max(0, -offset);
+        if (start < samples.Length && skip < target.Length)
+            samples.Slice(start, Math.Min(target.Length - skip, samples.Length - start)).CopyTo(target[skip..]);
     }
 
     public void Pump(IPlaybackPacketSink witness)

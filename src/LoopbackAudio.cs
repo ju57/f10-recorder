@@ -118,27 +118,31 @@ namespace F10Recorder
             if (join != null && join != Thread.CurrentThread) join.Join(1500);
         }
 
-        private long Position()
+        private static long Counter()
         {
             if (!QueryPerformanceCounter(out long ticks)) throw new IOException("Audio clock unavailable.");
-            return mediaClock.SamplesAtQpc(ticks, SampleRate);
+            return ticks;
         }
+
+        private long Position() => mediaClock.SamplesAtQpc(Counter(), SampleRate);
 
         private void Run()
         {
             try
             {
                 var buffer = new AudioPacketBuffer(destination, SampleRate, Channels, FfmpegFormat, Math.Max(0, Position()));
+                bool retrying = false;
                 while (!stopping)
                 {
-                    try { CaptureEndpoint(buffer); }
+                    try { CaptureEndpoint(buffer, retrying); }
                     catch (COMException ex) when (DeviceLost(ex))
                     {
                         // A retry can lose the endpoint before reading its new mix.
                         // The previous format mismatch no longer describes this failure.
                         incompatible = false;
                     }
-                    if (stopping) break;
+                    if (stopping || failure != null) break;
+                    retrying = true;
                     // Keep the original mux stream and common epoch through a known absence.
                     unavailable = true;
                     long retry = Position() + SampleRate;
@@ -149,10 +153,51 @@ namespace F10Recorder
                     }
                 }
             }
-            catch (Exception error) { if (!stopping) failure = error; }
+            catch (Exception error) { if (!stopping) failure ??= error; }
         }
 
-        private void CaptureEndpoint(AudioPacketBuffer buffer)
+        // During a retry, the WASAPI thread may block in device setup. FFmpeg
+        // still needs PCM to keep polling video. This thread exclusively owns
+        // the buffer until the worker joins it, including on failed opens.
+        private sealed class ReopenDelivery : IDisposable
+        {
+            readonly ManualResetEventSlim finished = new(false);
+            readonly Thread writer;
+            long limit = long.MaxValue;
+
+            internal ReopenDelivery(LoopbackAudio owner, AudioPacketBuffer buffer)
+            {
+                writer = new Thread(() =>
+                {
+                    try
+                    {
+                        while (!owner.stopping && !finished.IsSet)
+                        {
+                            long target = Math.Max(0, owner.Position() - owner.SampleRate / 10);
+                            buffer.Advance(Math.Min(target, Volatile.Read(ref limit)));
+                            if (finished.Wait(10)) break;
+                        }
+                    }
+                    catch (Exception error) { if (!owner.stopping) owner.failure = error; }
+                }) { IsBackground = true, Name = "F10 playback recovery" };
+                writer.Start();
+            }
+
+            // Start can deliver a backlog. Never mark time after its call
+            // boundary silent before the new client has been drained.
+            internal void BeforeStart(long sample) => Volatile.Write(ref limit, sample);
+
+            public void Dispose()
+            {
+                finished.Set();
+                // The worker stays a live producer until this join completes.
+                // Owner.Dispose closes the output to interrupt a blocked write.
+                writer.Join();
+                finished.Dispose();
+            }
+        }
+
+        private void CaptureEndpoint(AudioPacketBuffer buffer, bool retrying)
         {
             IMMDeviceEnumerator enumerator = null;
             IMMDevice device = null;
@@ -162,28 +207,38 @@ namespace F10Recorder
             bool started = false;
             try
             {
-                enumerator = CreateEnumerator();
-                device = OpenRenderDevice(enumerator, EndpointId);
-                if (device == null) { incompatible = false; return; }
-                client = Activate(device);
-                Check(client.GetMixFormat(out format));
-                MixFormat mix;
-                try { mix = ReadFormat(format); }
-                catch (NotSupportedException) { incompatible = true; return; }
-                incompatible = !MatchesStream(mix.Rate, mix.Channels, mix.BlockAlign, mix.Format);
-                if (incompatible) return; // Do not change the open stream or restart healthy video.
-                Guid session = Guid.Empty;
-                Check(client.Initialize(0, Loopback, 1000000, 0, format, ref session));
-                Guid captureId = typeof(IAudioCaptureClient).GUID;
-                object service;
-                Check(client.GetService(ref captureId, out service));
-                capture = (IAudioCaptureClient)service;
+                long opening = retrying ? Counter() : 0;
+                using (var delivery = retrying ? new ReopenDelivery(this, buffer) : null)
+                {
+                    enumerator = CreateEnumerator();
+                    device = OpenRenderDevice(enumerator, EndpointId);
+                    if (device == null) { incompatible = false; return; }
+                    client = Activate(device);
+                    Check(client.GetMixFormat(out format));
+                    MixFormat mix;
+                    try { mix = ReadFormat(format); }
+                    catch (NotSupportedException) { incompatible = true; return; }
+                    incompatible = !MatchesStream(mix.Rate, mix.Channels, mix.BlockAlign, mix.Format);
+                    if (incompatible) return; // Do not change the open stream or restart healthy video.
+                    Guid session = Guid.Empty;
+                    Check(client.Initialize(0, Loopback, 1000000, 0, format, ref session));
+                    if (stopping || failure != null) return;
+                    Guid captureId = typeof(IAudioCaptureClient).GUID;
+                    object service;
+                    Check(client.GetService(ref captureId, out service));
+                    capture = (IAudioCaptureClient)service;
 
-                if (!QueryPerformanceCounter(out long start)) throw new IOException("Audio clock unavailable.");
-                Log.Write("Audio clock: session QPC=" + mediaClock.QpcEpoch + "; client start QPC=" + start
-                    + "; sample offset=" + mediaClock.SamplesAtQpc(start, SampleRate) + "; delivery cushion=100ms");
-                Check(client.Start());
-                started = true;
+                    if (stopping || failure != null) return;
+                    long start = Counter();
+                    long sample = mediaClock.SamplesAtQpc(start, SampleRate);
+                    delivery?.BeforeStart(sample);
+                    Check(client.Start());
+                    started = true;
+                    string timing = retrying ? "; retry begin QPC=" + opening + "; start returned QPC=" + Counter() : "";
+                    Log.Write("Audio clock: session QPC=" + mediaClock.QpcEpoch + "; client start QPC=" + start
+                        + "; sample offset=" + sample + "; delivery cushion=100ms" + timing);
+                }
+                if (stopping || failure != null) return;
                 unavailable = false;
                 var packets = new PlaybackPackets(buffer, mediaClock, SampleRate);
                 // Hold output 100 ms behind capture so packet jitter does not erase real sound.

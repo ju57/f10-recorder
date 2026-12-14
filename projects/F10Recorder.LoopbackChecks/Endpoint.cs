@@ -15,9 +15,15 @@ public sealed partial class LoopbackAudio
         internal readonly List<State> States = [];
         internal LoopbackAudio Owner;
         internal int Stops;
-        int ms, activated, last = -1;
+        internal int WriterReads;
+        volatile int ms;
+        int activated, last = -1;
+        internal Action<Endpoint> Opening, Starting;
+        internal int ReturnAt = 4000;
+        internal bool Late;
+        internal void Elapse(int delay) => ms += delay;
         IntPtr data;
-        int End => scenario == Scenario.Missing ? 4000 : 5000;
+        int End => scenario == Scenario.Missing ? 4000 : ReturnAt + 1000;
         internal long Qpc => Epoch + ms * 10000L;
 
         internal void Advance(int delay)
@@ -81,10 +87,17 @@ public sealed partial class LoopbackAudio
         public int Initialize(int mode, uint flags, long duration, long periodicity, IntPtr format, ref Guid session)
         {
             Require(flags == Loopback && Marshal.ReadInt32(format, 4) == 48000, "Incompatible format admitted.");
+            if (ms == 4000) Opening?.Invoke(this);
             return 0;
         }
         public int GetService(ref Guid id, out object service) { service = this; return 0; }
-        public int Start() { Starts.Add(ms); activated = ms; return 0; }
+        public int Start()
+        {
+            Starts.Add(ms);
+            activated = ms;
+            if (ms >= 4000) Starting?.Invoke(this);
+            return 0;
+        }
         public int Stop() { Stops++; return 0; }
 
         public int GetNextPacketSize(out uint frames)
@@ -97,11 +110,12 @@ public sealed partial class LoopbackAudio
         public int GetBuffer(out IntPtr ptr, out uint frames, out uint flags, out ulong position, out ulong qpc)
         {
             Require(data == IntPtr.Zero, "Unreleased packet.");
-            last = ms;
+            // A blocked Start can return a backlog beginning at the original start time.
+            last = Starting != null && activated == 4000 ? Math.Max(activated, last + 10) : ms;
             frames = 480;
-            position = (ulong)(ms - activated) * 48;
+            position = (ulong)(last - activated) * 48;
             flags = scenario == Scenario.BadTimestamp && activated > 0 ? TimestampError : 0;
-            qpc = flags == 0 ? (ulong)Qpc : 0;
+            qpc = flags == 0 ? (ulong)(Epoch + (last - (Late && activated > 0 ? 200 : 0)) * 10000L) : 0;
             data = ptr = Marshal.AllocCoTaskMem(3840);
             Marshal.Copy(Enumerable.Repeat(ms < 1000 ? .25f : -.5f, 960).ToArray(), 0, ptr, 960);
             return 0;

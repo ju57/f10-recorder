@@ -16,6 +16,8 @@ public sealed partial class LoopbackAudio
     static bool QueryPerformanceCounter(out long value)
     {
         value = endpoint.Qpc;
+        if (Thread.CurrentThread != endpoint.Owner.worker)
+            Interlocked.Increment(ref endpoint.WriterReads);
         return true;
     }
     static void WaitForAudio(int milliseconds) => endpoint.Advance(milliseconds);
@@ -35,7 +37,8 @@ public sealed partial class LoopbackAudio
         CheckRecovery(Scenario.BadTimestamp);
         CheckRecovery(Scenario.Fatal, unchecked((int)0x80004005));
         CheckRecovery(Scenario.Stop);
-        Console.WriteLine("Passed eight virtual loopback checks. No devices opened.");
+        CheckReopen(path);
+        Console.WriteLine("Passed virtual loopback and delayed reopen checks. No devices opened.");
         return 0;
     }
 
@@ -92,14 +95,14 @@ public sealed partial class LoopbackAudio
     // Use absolute sample positions, independent of the client clock which
     // restarts at zero. The last 100 ms of silence drains at the 5 ms poll
     // cadence once the new client opens. Retry waits advance by 10 ms.
-    static void CheckTransport(byte[] actual, int resumeMs)
+    static void CheckTransport(byte[] actual, int resumeMs, bool backlogged = false)
     {
         using var expected = new MemoryStream();
         var writer = new TimestampedAudio(expected, 48000, 2, "f32le");
         for (int ms = 0; ms < resumeMs + 1000;)
         {
-            int step = ms >= resumeMs - 100 && ms < resumeMs ? 5 : 10;
-            float sample = ms >= resumeMs ? -.5f : resumeMs == 4000 && ms < 1000 ? .25f : 0;
+            int step = !backlogged && ms >= resumeMs - 100 && ms < resumeMs ? 5 : 10;
+            float sample = ms >= resumeMs ? -.5f : resumeMs >= 4000 && ms < 1000 ? .25f : 0;
             byte[] pcm = new byte[step * 48 * 8];
             MemoryMarshal.Cast<byte, float>(pcm.AsSpan()).Fill(sample);
             writer.Write(pcm, 0, pcm.Length, ms * 48);

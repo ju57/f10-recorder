@@ -2,15 +2,136 @@
 
 ## Playback device selection
 
-Use fresh isolated output folders under `artifacts/` and the [test effects](test-effects.md) guidance. These three Release checks require no device access, worker process or live acquisition. All run in Windows CI.
+Use fresh isolated output folders under `artifacts/` and the [test effects](test-effects.md) guidance. These Release checks require no device access, worker process or live acquisition. All run in Windows CI.
 
 - `F10Recorder.MigrationTests <fresh-root> --playback-ui` exercises the offscreen Audio controls with a controlled device list and meter result. It checks same-name choices, default changes, Reset, Apply, disappearance, disabled audio, renaming and return. A controlled worker reply uses a real profile commit.
 - `F10Recorder.WorkerChecks --playback-packets <fresh-root>` sends settings and status through framed in-memory messages. It checks the render-only ID predicate and compares complete generated 48 kHz stereo PCM transports with the expected timeline. The two IDs differ only by case. Each file has a 440 or 880 Hz tone, one second of silence, then the original tone on a new client counter. The acquisition clock and save cutoff keep the same epoch.
-- `F10Recorder.LoopbackChecks <fresh-root>` runs the [loopback thread](../src/LoopbackAudio.cs) with a virtual render endpoint, clock and waits. It checks missing startup, a different ID, three device loss codes, a format mismatch followed by loss, compatible return with a reset counter, cancellation and hard failures. Expected PCM and timestamps cover the entire outage. The [Audio page checks](../projects/F10Recorder.MigrationTests/PlaybackChecks.cs) also verify that the format warning changes to unavailable after another disconnect and clears on recovery.
+- `F10Recorder.LoopbackChecks <fresh-root>` runs the [loopback thread](../src/LoopbackAudio.cs) with a virtual render endpoint and clock. It checks missing startup, a different ID, three device loss codes, a format mismatch followed by loss, compatible return with a reset counter, cancellation and hard failures. Expected PCM and timestamps cover the entire outage. The [delayed reopen checks](../projects/F10Recorder.LoopbackChecks/ReopenChecks.cs) also observe writes while setup is blocked, force a writer pass during a slow client start, and exercise a late first packet, concurrent writer and endpoint failures, cancellation and shutdown with a blocked writer. The [Audio page checks](../projects/F10Recorder.MigrationTests/PlaybackChecks.cs) also verify that the format warning changes to unavailable after another disconnect and clears on recovery.
+- `F10Recorder.WorkerChecks --playback-recovery-check <fresh-root>` rehearses one bounded interruption using simulated worker snapshots. It compares the production PCM transport with expected timestamped packets, including the complete silent interval and the returning client's reset frame counter. See [offline recovery](#offline-recovery) for the optional video check.
 
 The [held correction route](profile-migration.md#launch-effects) separately checks same-name ID changes through a real paused worker and reopen. A disabled input keeps its saved identity. Windows endpoint enumeration, real meter readings, physical routing and saved A/V require their own checks. Meter activity alone cannot establish captured content. A live check needs distinct coded signals on the selected and other endpoints, a worker save and independent decoding, with no Windows volume changes.
 
 [Storage admission](../docs/storage-admission.md#playback-specific-measurements) requires matching capture headroom for the exact playback endpoint and format, or a separate video-only measurement. An active switch without matching evidence must fail before tearing down replay. [Offline checks](replay-output-demand.md#playback-storage-checks) exercise both layouts without opening a device.
+
+### Offline recovery
+
+Preview `F10Recorder.WorkerChecks --playback-recovery-plan`. The [controller](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryController.cs) starts at simulated readiness. Allow two seconds of healthy audio before the disconnect prompt. The operator has up to 12 seconds for Windows to report absence. After two seconds of confirmed absence and warning, the operator has up to 16 seconds for Windows to rediscover the same ID. Require at least two seconds of stable recovery. Stop on the first failure or at 40 seconds.
+
+The [response limits](../docs/beta-spec.md#accepted-numerical-gates) are independent of operator time. Require a visible warning within two seconds of loss and healthy capture within ten seconds of return. Measure conservatively from the last poll before either Windows or the recorder first signals the change. The offline fixture simulates visibility and media health. Live evidence would require observing the actual UI and capture. The fixture checks both event orders at the inclusive limits and one millisecond late.
+
+Session, capture process, epoch, playback selection and the owner's active capture model revision must remain fixed. A missing heartbeat over 400 ms, stalled picture or time counters over 1.5 seconds, storage warning or hold, unexpected stop or second loss rejects the attempt. This check issues no Save. A fresh worker has no output selection, so its output demand is `Unmeasured` with no revision. The controller separately requires safe capture status and a matching owner observation on every poll. It never authorizes a recording or export.
+
+The [rehearsal](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryChecks.cs) optionally accepts two extra operands after the fresh folder, a retained audio-only poll log and its uppercase SHA-256. It uses presence and availability observations only. Worker state and video progress are simulated throughout. Gaps during stable baseline and recovery cues of up to 1.5 seconds can receive additional simulated polls counted in the report. The controller itself never interpolates. Audio changes use the first 10 ms packet boundary at or after the observed transition. The report is ineligible for live admission.
+
+Run `F10Recorder.WorkerChecks --playback-recovery-monitor-check <fresh-folder>` for the
+[elapsed-time rehearsal](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryMonitorChecks.cs).
+It exercises the [monitor](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryMonitor.cs)
+with simulated worker, endpoint, screen and media observations. Two dedicated STA
+threads run sequentially, each generating an in-memory chirp and waiting for
+1,182 or 1,174 ms. Polls continue on the owner thread. Inspect `polls.jsonl`
+for the scenario, poll intervals, phase changes, prompt delivery, cue thread
+times, joins and failures. The monitor never fills gaps. Every consecutive
+pair must fit within 400 ms from the first read's start through the second
+read's completion. The previous read's start also bounds the response clocks.
+An advancing counter after a stall still fails the 1.5 second limit.
+
+The adapter expects an already admitted capture, with retention set before
+session registration, and the GUID from its capture directory. The cache's
+internal session ID is separate. Its owner must provide bounded, cancelable
+worker and safety calls, timely prompts, independent evidence of a readable
+Settings panel and a compatible selected endpoint, and an independent health
+signal available before the return chirp. A worker warning flag alone cannot
+prove visibility. The owner must join the worker and confirm producer exit
+before inspecting preserved closed segments for picture and audio continuity.
+No live command is exposed by this rehearsal.
+
+### Offline operator sequence
+
+Preview `F10Recorder.WorkerChecks --playback-recovery-plan`. Run
+`--playback-recovery-stimulus-check <fresh-folder> <one-digit-cards> <two-digit-cards>`
+with the retained [card fixtures](#recovery-inputs-and-closed-media).
+The [software rehearsal](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryStimulusChecks.cs)
+uses the elapsed-time monitor. It simulates foreground ownership, the operator,
+Windows discovery, capture health and the named audio sink. No window opens.
+The [stimulus](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryStimulus.cs)
+waits up to eight seconds for its own unobscured foreground window before
+readiness. It never clicks, activates another process or treats launch order
+as evidence. Once ready, deactivation or a hidden surface ends the check.
+The separate capture-excluded Settings card must remain nonactivating.
+
+The renderer targets 60 Hz with a private timer. It decodes a 192 × 64
+counter and complement from each generated bitmap. Inspect `sequence.jsonl`
+for picture times, late slots, the two instructions and their replacements,
+polls, cue hashes and joins. Hold replaces the disconnect prompt. The return
+chirp waits for the restored instruction. The monitor continues sampling
+through both simulated playback calls. A software receipt establishes
+rendering only. Actual presentation times, observable warning and independently
+decoded media still require evidence from the same admitted session.
+
+For the [whole-frame readback check](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryFrameChecks.cs),
+use the same preview followed by `--playback-recovery-frame-check <fresh-folder>`.
+The Windows software rasterizer (WARP) receives the prepared 1000 × 180
+panel. The check copies it back, compares the full panel, verifies every
+counter row and checks the instruction against the requested phase. It
+injects mixed counters, a stale label, cancellation and synthetic display
+observations. No window or swap chain is created.
+
+The [flip path](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryFrame.cs)
+for a separately authorized test owner uses an opaque black back buffer
+and submits each checked panel once. Acknowledgment needs the next present
+count, the matching refresh and its timestamp, with advancing refresh
+and acquisition-clock readings. After the first numbered frame, a display
+gap over 50 ms fails. Keep the 100 ms observation deadline and separately
+check the original recorded-picture timing and audio limits. A software
+readback supplies no evidence of display timing or recorder behavior.
+
+The monitor check also withdraws a picture after preparation and before
+submission. The [signal port](../projects/F10Recorder.WorkerChecks/PlaybackSignalPort.cs)
+can supply one stereo chirp on the selected endpoint with 200 ms of leading
+silence and silence after the last sample. The check verifies exact boundaries
+across uneven buffer sizes in memory. The two-output isolation sequence uses
+its original generator. A live observer must independently confirm stabilization,
+packet timestamps, content and the return deadline in the retained recording.
+
+Run `python tests/playback_recovery.py` for the software check plan. Add `--check <fixture-root> <fresh-output>` to [encode and independently decode](playback_recovery.py) numbered pictures with the generated audio. This local companion requires Python 3.11+ and FFmpeg with libx264 and ffprobe on PATH. It checks every picture number, timestamps, stereo tone, decoded silence and return. Negative controls cover a repeated picture with advancing timestamps, a missing picture, a shifted timestamp, unexpected sound, late audio and missing audio. No camera, microphone, system audio, recorder or real storage model participates. A live worker run still needs independent admission, an owner and shutdown path, a moving source and decoded evidence from that session.
+
+### Recovery inputs and closed media
+
+The [input check](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryInputChecks.cs)
+uses a synthetic 16-second recovery fixture from the preceding section. Keep
+its original `recovery.json`, movie directory and tool versions together.
+Preview `python -I -B tests/playback_recovery_segments.py plan` and
+`F10Recorder.WorkerChecks --playback-recovery-plan`. Run these steps with
+fresh outputs under `artifacts/`.
+
+1. Use the [segment check](playback_recovery_segments.py) with
+   `prepare <movie-directory> <recovery.json> <fresh-segments>`. It preserves
+   the original AAC and encodes one-second closed H.264 groups in MPEG-TS.
+2. Run `--playback-recovery-input-check <fresh-check> <one-digit-cards> <two-digit-cards> <segments>`.
+   Supply trusted software renders of the actual Settings status card at
+   824 logical pixels and 1× scale. Each folder contains `before-824.png`,
+   `absent-824.png`, `waiting-824.png` and `restored-824.png`. Use a healthy
+   buffer counter with one digit in the first set and two digits in the
+   second. The warning must persist when the picker lists the endpoint
+   before loopback has recovered. The [observer](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryInputs.cs)
+   checks the heading and detail region, ignoring the changing seconds
+   digits. Reject unsupported geometry or unknown pixels. A supplied
+   bitmap and a simulated visibility flag cannot establish live visibility.
+3. Use the Python check with `verify <movie-directory> <recovery.json> <check>`.
+   It binds the transition times and final file hashes before checking all
+   picture numbers, independent segment decode, AAC timing, stereo cues
+   and silence. The synthetic clock starts at zero and includes one AAC
+   priming packet. A single initial group can cross the MPEG-TS 33-bit
+   timestamp boundary. The normalized packet times must still match exactly.
+
+For a separately verified, stopped native session use
+`--playback-recovery-retained-check <fresh-check> <segments.csv> <SHA256>`.
+This reads the first 16 closed files after the deliberately excluded startup
+chunk. Compare the [inventory](../projects/F10Recorder.WorkerChecks/PlaybackRecoverySegments.cs)
+with the original retained hashes. This check covers a native prefix only.
+Use actual native manifest times and the acquisition epoch for live media.
+Never apply the synthetic first timestamp, priming or duration assumptions
+to a native run.
 
 ### Offline coded playback analysis
 
@@ -495,6 +616,17 @@ PCM pipe preserves those positions at microsecond resolution while retaining the
 100 ms audio delivery cushion. Video uses a one-time UTC bridge into the same
 epoch, then retains ddagrab's timestamp intervals. Separate bounded input queues
 still share FFmpeg's scheduler; delayed audio can throttle video acquisition.
+During a retry the WASAPI thread lends exclusive ownership of the audio
+buffer to a temporary writer while it opens the selected endpoint. The writer
+drains queued packets and advances silence to the usual 100 ms cushion.
+It stops at the sample position just before `IAudioClient.Start` so that a
+backlog from the returning client can still be placed on the original clock.
+If Start itself blocks for longer than the cushion, delivery can stall at
+that boundary. A packet overlapping emitted silence still fails capture.
+The worker joins the writer before processing packets or retrying. Successful
+retries log the retry begin, client start and start return QPC readings.
+Generated tests cannot establish the Windows device or desktop timing.
+
 The existing `fps`
 filter supplies CFR pictures; a second output CFR conversion must not fabricate
 frames before the first acquisition.

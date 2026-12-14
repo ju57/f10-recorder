@@ -558,6 +558,16 @@ reservation without a producer and checks the ledger, output and worker cache.
 Neither check establishes live supervision, readiness, or access from a
 standalone Desktop installation. No account catalog is changed.
 
+The recovery variant `--playback-switch-recovery-preflight` takes the same
+arguments, private inputs and bounds. It binds the recovery adapter to the
+prepared directory GUID, common clock, measured scope, original selected ID
+and storage revision. It requests session retention before registration,
+reads a fresh status over the current-user pipe without attaching another
+UI, and checks the named 48 kHz stereo float mix. The same mandatory launch
+veto applies. Expect one start, zero capture PID, normal Quit and no remaining
+claims. `prelaunch.json` is diagnostic evidence only. It cannot authorize or
+launch the interruption test. See [offline media checks](audio-clock.md#recovery-inputs-and-closed-media).
+
 For the saved-content check, first rehearse the
 [coded playback analysis](audio-clock.md#offline-coded-playback-analysis).
 
@@ -1131,10 +1141,15 @@ and a shared-lock Busy sensitivity. Both start no engine, capture or audio.
 ### --replay-storage-prelaunch
 
 `--replay-storage-prelaunch <fresh-root> <existing-private-engine>` reads and
-verifies an existing approved engine but rejects in the actual CaptureSession
-constructor callback before StartProcess. Synthetic settings avoid WASAPI metadata
-and acquisition. It creates native process-job handles and tiny task-owned
-profiles/guards, hashes the engine before/after, and starts no media producer.
+verifies an existing approved engine. The first two capture checks use synthetic
+inputs and a test storage scope. The final stereo check prepares a real monitor
+session. It queries the default Windows playback device and its WASAPI mix
+format, reads display metadata and prepares a private audio pipe before the
+callback cancels launch. Skip this command if device access is on hold.
+The [prelaunch checks](../projects/F10Recorder.WorkerChecks/ReplayStorageRuntimeChecks.cs)
+create native process-job handles and small task-owned profiles and guards,
+hash the engine before and after the checks, and start no media producer or
+loopback stream.
 
 ### --replay-storage-resume-worker
 

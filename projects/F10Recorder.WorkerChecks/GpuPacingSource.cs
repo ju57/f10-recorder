@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace F10Recorder;
 
 // Test-only, GPU-rendered flip-model source. No capture or product code uses this.
-internal sealed class GpuPacingSource : IDisposable
+internal sealed partial class GpuPacingSource : IDisposable
 {
     IntPtr swap, swap2, device, context, context1, view, wait;
     internal ulong PlaybackSwapAddress => (ulong)swap.ToInt64();

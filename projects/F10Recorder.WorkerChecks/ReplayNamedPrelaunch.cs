@@ -8,7 +8,7 @@ internal static partial class ReplayCalibrationRun
     // previously validated key and re-read that exact receipt on every lookup.
     // The coordinator independently rejects requests for any other key.
     static int CheckNamedPrelaunch(StereoPlan plan, string sha, string digest, string root, string data,
-        string catalog, Settings settings, string other, string startup, CancellationToken token)
+        string catalog, Settings settings, string other, string startup, CancellationToken token, bool recovery)
     {
         var key = plan.Schedule.Key;
         var endpoint = plan.Endpoint;
@@ -24,6 +24,7 @@ internal static partial class ReplayCalibrationRun
             && RecorderRuntime.CaptureArgumentProbe == null);
         var baseline = ReplayCalibrationCatalog.LoadPlayback(key);
         int starts = 0, reads = 0;
+        PlaybackRecoveryInputs inputs = null;
         ReplayCalibrationAvailability Candidate(int minutes)
         {
             if (minutes != key.Minutes) return new(null, "Wrong private duration.");
@@ -54,7 +55,18 @@ internal static partial class ReplayCalibrationRun
             RunSwitchWorker(data, null, token, trace, call =>
             {
                 string scope = observed.Task.WaitAsync(TimeSpan.FromSeconds(10), token).GetAwaiter().GetResult();
-                CheckSwitchState(call(new()).Status, data, settings, true, false);
+                var status = call(new()).Status;
+                CheckSwitchState(status, data, settings, true, false);
+                if (recovery)
+                {
+                    using var poll = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    poll.CancelAfter(400);
+                    var fresh = PlaybackRecoveryInputs.Status(data, poll.Token);
+                    controls.Check("recovery-status", fresh.Instance == status.Instance && fresh.Revision > status.Revision
+                        && fresh.Metrics.WorkerProcessId == Environment.ProcessId);
+                    trace.Add(inputs.CheckVeto(fresh));
+                    poll.Token.ThrowIfCancellationRequested();
+                }
                 controls.Check("actual-worker-recipe", scope == endpoint.Scope && reads >= beforeWorker + 2);
             }, source =>
             {
@@ -65,6 +77,7 @@ internal static partial class ReplayCalibrationRun
                         && source.ReferenceContext?.Endpoint == endpoint.Id && source.ReferenceScope == endpoint.Scope
                         && source.OutputCalibration?.Playback?.FileHash == digest && source.OutputCalibration.Revision == revision,
                         "Worker did not select the measured recipe before acquisition.");
+                    if (recovery) inputs = new(source, endpoint.Id, digest, revision);
                     observed.TrySetResult(source.ReferenceScope);
                 }
                 catch (Exception e) { observed.TrySetException(e); }
@@ -93,7 +106,7 @@ internal static partial class ReplayCalibrationRun
             Write(Path.Combine(root, "prelaunch.json"), new { sha, digest, revision, endpoint.IdHash, endpoint.Scope,
                 plan.Schedule.Host, plan.Schedule.Exporter, helper = HashFile(typeof(ReplayCalibrationRun).Assembly.Location),
                 accountAvailable = baseline.Model != null, baseline.Reason, reads, starts, controls.Passed, trace,
-                failure, capture = false, activated = false });
+                failure, recovery, capture = false, activated = false });
         }
         Console.WriteLine("Named worker reached the prelaunch veto. Storage guard closed separately. No capture or activation.");
         return 0;

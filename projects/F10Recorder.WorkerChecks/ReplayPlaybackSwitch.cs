@@ -7,8 +7,16 @@ namespace F10Recorder;
 // modes veto capture. The single-take command needs a separate bound preflight.
 internal static partial class ReplayCalibrationRun
 {
-    internal static int PlaybackSwitchCommand(string[] args)
+    internal static int PlaybackSwitchCommand(string[] args) => PlaybackSwitchCommand(args, null);
+
+    // A staged, same-assembly test owner can reuse the validated private
+    // profile. The ordinary commands and the prelaunch veto never supply it.
+    delegate int RecoveryOwner(StereoPlan plan, string sha, string digest, string root, string data,
+        Settings settings, string startup, Func<ReplayPlaybackKey, ReplayCalibrationAvailability> read, CancellationToken token);
+
+    static int PlaybackSwitchCommand(string[] args, RecoveryOwner recoveryOwner)
     {
+        if (recoveryOwner != null && args is not ["--playback-switch-check", _, _, _, _, _, _]) return 2;
         if (args is ["--playback-switch-cover-plan"])
         {
             Console.WriteLine("--playback-switch-cover-controls <fresh-folder>. Offline focus and display checks " +
@@ -80,11 +88,13 @@ internal static partial class ReplayCalibrationRun
                 "Reads endpoint metadata and startup state. Hashes the engine without running it. " +
                 "The switch check uses closed inputs. --playback-switch-prelaunch takes the same arguments " +
                 "and checks one named worker startup, aborting before process launch and loopback start. " +
+                "--playback-switch-recovery-preflight also binds the recovery observer, checks its status pipe, " +
+                "session, retention, clock and selected mix under that same veto. No screen sample or cue. " +
                 "No account install, volume change, playback or live capture. " +
                 "Allow 25 MB, 90 seconds plus shutdown.");
             return 0;
         }
-        if (args is not ["--playback-switch-check" or "--playback-switch-prelaunch",
+        if (args is not ["--playback-switch-check" or "--playback-switch-prelaunch" or "--playback-switch-recovery-preflight",
             var file, var sha, var audioHash, var video, var videoHash, var folder])
             return 2;
 
@@ -169,10 +179,13 @@ internal static partial class ReplayCalibrationRun
         CaptureSession.StartingForChecks = _ => throw new IOException("Playback switch test forbids acquisition.");
         using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
         RecordingProfile.Load(data).Commit(settings, false, false, false);
+        if (recoveryOwner != null)
+            return recoveryOwner(plan, sha, audioHash, root, data, settings, startup, Read, deadline.Token);
         if (take != null)
             return RunPlaybackTake(take, plan, sha, audioHash, root, data, settings, startup, Read, deadline.Token);
-        if (args[0] == "--playback-switch-prelaunch")
-            return CheckNamedPrelaunch(plan, sha, audioHash, root, data, catalog, settings, other, startup, deadline.Token);
+        if (args[0] is "--playback-switch-prelaunch" or "--playback-switch-recovery-preflight")
+            return CheckNamedPrelaunch(plan, sha, audioHash, root, data, catalog, settings, other, startup, deadline.Token,
+                args[0] == "--playback-switch-recovery-preflight");
 
         RecorderRuntime.CaptureArgumentProbe = _ => throw new IOException("Playback switch test forbids capture.");
         if (inputs != null)

@@ -400,6 +400,12 @@ prepares a private audio pipe and the real session arguments, then throws
 before the producer or loopback starts. It also exercises reservation and
 release in a separate private coordinator with no producer.
 
+The same preview and limits apply to `--playback-switch-recovery-preflight`.
+It also checks an independent passive status request and the selected mix.
+It reads device and display metadata and startup state, uses the isolated
+worker, temporary shortcuts and private storage, and opens no visible
+window. It takes no screen samples and plays no sounds.
+
 The [coded playback analysis](audio-clock.md#offline-coded-playback-analysis)
 uses Python and local, hash-checked FFmpeg tools. Preview with
 `python -I -B tests/playback_isolation.py plan`. Allow a fresh 40 MB under
@@ -419,10 +425,51 @@ Neither command opens a device, launches the recorder or changes settings.
 
 The [offline loopback recovery check](audio-clock.md#playback-device-selection)
 uses `dotnet run --project projects/F10Recorder.LoopbackChecks -c Release -- <fresh-folder>`
-on Windows. It runs eight cases with generated samples in memory. Only the
-test executable substitutes the Windows device factory, clock and waits.
+on Windows. It runs fourteen cases with generated samples in memory. Only the
+test executable substitutes the Windows device factory, clock and capture waits.
+Delayed setup and shutdown checks use real background threads and bounded
+waits, including one deliberately blocked write through the disposal deadline.
 Allow 1 MB for the case reports and log in a fresh folder under `artifacts/`.
 It opens no device, display, recorder session or media tool.
+
+Preview [offline recovery](audio-clock.md#offline-recovery) with WorkerChecks
+`--playback-recovery-plan`. Reserve 20 MB under a fresh artifact folder for
+`--playback-recovery-check` (generated PCM and JSON). The optional
+`tests/playback_recovery.py --check` needs a separate fresh folder under
+`artifacts/`, 15 MB, and at least 72.5 GB free on the output volume after
+that allowance. Keep the fixture, preview, commands, hashes, software MP4,
+report and any partial evidence. The software decoder runs locally. Neither
+command opens a device, launches a worker or installs a catalog.
+
+The same preview covers `--playback-recovery-monitor-check <fresh-folder>`.
+Allow 2 MB under `artifacts/` above the 72.5 GB reserve. Keep the incremental
+`polls.jsonl` trace, including failed cases. The elapsed-time test generates
+in-memory chirps on short-lived threads with simulated observations. It
+opens no audio device, display, worker, catalog or media process.
+
+The same preview covers the [offline operator sequence](audio-clock.md#offline-operator-sequence)
+with `--playback-recovery-stimulus-check <fresh-folder> <one-digit-cards> <two-digit-cards>`.
+Allow 3 MB under `artifacts/` above the 72.5 GB reserve. Keep the incremental
+`sequence.jsonl`, logs and input hashes. The check reads retained status cards,
+draws to memory and uses a private timer. It sends no input and starts no
+window, audio device, recorder or media process. The monitor check also runs
+the simulated focus, instruction and cue rejection cases.
+
+The same preview covers `--playback-recovery-frame-check <fresh-folder>`.
+It creates offscreen D3D11 WARP textures with generated images and uses
+simulated presentation receipts. It never falls back to hardware. No
+window, presentation, capture, audio or worker. Allow 1 MB above the
+72.5 GB reserve for `frames.json` and logs. Keep failure evidence.
+
+For the [recovery inputs](audio-clock.md#recovery-inputs-and-closed-media)
+preview `--playback-recovery-plan` and the Python segment plan. Reserve
+25 MB per synthetic preparation or input check and 1 MB per retained
+inventory above the 72.5 GB reserve. The Python commands use local
+FFmpeg and ffprobe for file-only processing. WorkerChecks uses retained
+renderings and simulated status messages. The retained inventory command
+reads an existing closed session without changing it. Keep the inputs,
+segment manifest, hashes, reports and partial results. None of these
+offline commands starts a recorder, samples the screen or opens a device.
 
 Preview the separate [audio-only startup probe](audio-clock.md#audio-only-startup-probe)
 with `--playback-audio-probe-plan`. The `--playback-audio-probe-check` simulation

@@ -31,6 +31,11 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0].StartsWith("--playback-recovery", StringComparison.Ordinal))
+        {
+            try { return PlaybackRecoveryChecks.Run(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         if (args is ["--playback-acquisition-rehearse", var planFile22, var digest22, var source22, var hash22, var output22])
             return ReplayCalibrationRun.RehearsePlaybackMinute(Path.GetFullPath(planFile22), digest22,
                 Path.GetFullPath(source22), hash22, Path.GetFullPath(output22));
