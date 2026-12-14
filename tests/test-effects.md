@@ -424,7 +424,9 @@ uses `--playback-audio-probe-replay <fresh-folder> [<probe.json> <SHA256>]`.
 It reads optional saved timing metadata and writes startup and scheduling
 reports, including simulated failures. `deferred.json` covers pending
 markers 17 and 21, the last return to black, late and mismatched readings,
-and the Save cutoff. The same 3 MB limit applies. No
+and the Save cutoff. [Black frame comparisons](audio-clock.md#black-frames-before-cue-groups)
+write `black-probes.json` using virtual time and generated packets only.
+The same 3 MB limit applies. No
 devices, media tools or worker session are opened.
 The explicitly acknowledged live command plays brief tones
 on both named outputs and observes both system mixes, including other apps,

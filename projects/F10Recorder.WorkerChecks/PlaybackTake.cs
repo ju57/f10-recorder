@@ -12,7 +12,8 @@ internal static partial class ReplayCalibrationRun
     // with a virtual clock never needs a display or an initialized audio client.
     static SignalTake RunSignalTake(string a, string b, Func<string, bool, IPlaybackSignalPort> open,
         Func<long> now100ns, SubmitMarker submit, Action<long> advance, Action check,
-        CancellationToken token, Action atCutoff = null, PlaybackSchedule schedule = null)
+        CancellationToken token, Action atCutoff = null, PlaybackSchedule schedule = null,
+        bool probeBeforeGroups = false)
     {
         long origin = 0, last = 0, nextCheck = 0;
         PlaybackMarkers markers = null;
@@ -21,7 +22,7 @@ internal static partial class ReplayCalibrationRun
         {
             check();
             origin = now100ns();
-            markers = new(origin, now100ns, submit, schedule);
+            markers = new(origin, now100ns, submit, schedule) { ProbeBeforeGroups = probeBeforeGroups };
             // Cues start on 250 ms boundaries and return to black 100 ms
             // later. Place health checks midway through the remaining gap.
             nextCheck = origin + 1750000;

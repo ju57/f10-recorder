@@ -114,6 +114,25 @@ with 480-frame packets. The check feeds the saved packet metadata and
 generated PCM into the same take loop. Delivery cadence, remaining packets,
 display timestamps and cutoff are simulated. No device or export is used.
 
+#### Black frames before cue groups
+
+The same offline command writes `black-probes.json`. It compares the
+ordinary 24 transitions with an extra black frame 500 ms before each
+group, at 0.5, 28.5 and 56.5 seconds. Only the virtual comparison enables
+these three frames. The live take and standalone display routes keep their
+existing schedules.
+
+Each probe uses ID zero and needs its own presentation count and matching
+refresh strictly before 100 ms. Use `loopMs` and `probes` to distinguish it
+from a required return to black. `Submit`, `Displayed` and `Matched` use the
+reported stopwatch frequency. The [checks](../projects/F10Recorder.WorkerChecks/PlaybackMarkerChecks.cs)
+compare all 12 flash timestamps, 12 clears, both audio observations and
+overlap results against the ordinary schedule. They include a 96 ms wait,
+24 ms simulated status checks, and failures for missing, repeated, skipped,
+late or inconsistent evidence. An invalid case must stop before the simulated
+cutoff. This experiment cannot show whether Windows will report a new
+refresh after a long pause.
+
 ### Two simulated playback endpoints
 
 Start with the retained [named stereo plan](replay-output-demand.md#one-minute-named-stereo-calibration)

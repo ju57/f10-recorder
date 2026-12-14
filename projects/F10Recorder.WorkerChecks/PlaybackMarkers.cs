@@ -10,24 +10,37 @@ internal sealed class PlaybackMarkers(long origin, Func<long> now, SubmitMarker 
     readonly Queue<(byte Id, long Start, PlaybackSchedule.Transition Row, Func<long?> Read)> pending = new(2);
     int issued;
     bool showing;
+    // Virtual diagnostic only. A black probe occupies its own presentation
+    // slot without advancing the cue index or replacing a scheduled clear.
+    internal bool ProbeBeforeGroups { get; init; }
+    int nextGroup;
+    bool ProbeDue => ProbeBeforeGroups && !showing && issued == nextGroup && issued < PlaybackSignal.CueMs.Length;
     internal List<PlaybackSignal.Presentation> Cues { get; } = new(PlaybackSignal.CueMs.Length);
     internal bool Settled => !showing && pending.Count == 0 && Cues.Count == issued;
     internal bool Complete => Settled && issued == PlaybackSignal.CueMs.Length;
 
-    long Due => origin + (showing
-        ? PlaybackSignal.CueMs[issued - 1] * 10000L + PlaybackSignal.MarkerDuration
-        : issued < PlaybackSignal.CueMs.Length ? PlaybackSignal.CueMs[issued] * 10000L : 600000000);
+    long Due
+    {
+        get
+        {
+            if (showing) return origin + PlaybackSignal.CueMs[issued - 1] * 10000L + PlaybackSignal.MarkerDuration;
+            if (issued == PlaybackSignal.CueMs.Length) return origin + 600000000;
+            return origin + (PlaybackSignal.CueMs[issued] - (ProbeDue ? 500 : 0)) * TimeSpan.TicksPerMillisecond;
+        }
+    }
 
     void Send(long clock)
     {
         if (!showing && pending.Count != 0)
             throw new IOException("Previous return to black was not confirmed.");
-        byte id = showing ? (byte)0 : PlaybackSignal.Marker(clock - origin);
-        if (!showing && id != 17 + issued)
+        bool probe = ProbeDue;
+        byte id = showing || probe ? (byte)0 : PlaybackSignal.Marker(clock - origin);
+        if (!showing && !probe && id != 17 + issued)
             throw new IOException("Missing, late or reordered visual cue.");
         var row = schedule?.Enter(id, clock);
         var read = submit(id, row);
         pending.Enqueue((id, clock, row, read));
+        if (probe) nextGroup += 4;
         showing = id != 0;
         if (showing) issued++;
     }

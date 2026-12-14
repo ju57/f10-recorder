@@ -11,18 +11,38 @@ internal static partial class ReplayCalibrationRun
     {
         const long origin = 10000000, ms = TimeSpan.TicksPerMillisecond;
         var results = new List<object>();
-        void Run(string mode, byte target, string error)
+        var comparisons = new List<object>();
+        SignalTake baseline = null;
+        int[] probes = [500, 28500, 56500];
+        void CompareSignal(SignalTake take, List<PlaybackSchedule.Transition> frames, bool probing)
         {
+            var required = PlaybackSignal.CueMs.SelectMany((due, i) =>
+                new[] { (due * ms, 17 + i), ((due + 100) * ms, 0) });
+            if (probing) required = required.Concat(probes.Select(due => (due * ms, 0))).OrderBy(x => x.Item1);
+            Require(frames.Select(f => (f.Loop100ns - origin, (int)f.Id)).SequenceEqual(required)
+                && frames.Select((f, i) => f.Expected == i + 6 && f.Matched != null &&
+                    f.Observed100ns == f.Loop100ns + 4 * ms).All(x => x),
+                "A probe, flash or return to black moved or lost its own confirmation.");
+            if (!probing) baseline = take;
+            Require(baseline != null && take.Timeline.SequenceEqual(baseline.Timeline) &&
+                take.A.SequenceEqual(baseline.A) && take.B.SequenceEqual(baseline.B) &&
+                take.SpreadMs.SequenceEqual(baseline.SpreadMs), "Black probe changed the scored signal.");
+        }
+
+        void Run(string mode, byte target, string error, int? atMs = null)
+        {
+            bool probing = atMs.HasValue && mode != "baseline";
             long clock = origin;
             long Now() => clock;
             long Raw(long ticks) => (long)((Int128)ticks * Stopwatch.Frequency / TimeSpan.TicksPerSecond);
             var schedule = new PlaybackSchedule(Now);
-            int cutoffs = 0;
+            int cutoffs = 0, checks = 0;
             uint count = 5;
             Func<long?> Submit(byte id, PlaybackPresentation row)
             {
                 uint expected = ++count;
-                bool inject = id == target && (id != 0 || count == 29);
+                bool inject = id == target && (atMs is int due ? clock == origin + due * ms : id != 0 || count == 29);
+                var previous = inject && mode == "duplicate" ? schedule.Transitions[^2] : null;
                 // A late submission leaves a short overlap with the next
                 // scheduled frame, without extending either deadline.
                 if (inject && mode == "overlap") clock += 5 * ms;
@@ -44,6 +64,12 @@ internal static partial class ReplayCalibrationRun
                         _ => 5 * ms
                     };
                     uint refresh = 100 + expected;
+                    if (previous != null)
+                    {
+                        // The first flash keeps seeing the preceding black probe.
+                        return new(0, previous.Expected.Value, previous.Refresh.Value, previous.Refresh.Value,
+                            previous.Displayed.Value, Raw(Now()));
+                    }
                     if (elapsed < available)
                         return new(0, expected - 1, refresh - 1, refresh - 1, Raw(start - ms), Raw(Now()));
                     bool Fault(string kind) => inject && mode == kind;
@@ -53,19 +79,47 @@ internal static partial class ReplayCalibrationRun
                 return () => PollMarker(id, row, Read) is long qpc ? SignalTime(qpc) : null;
             }
 
+            void Health()
+            {
+                checks++;
+                if (mode == "busy" && checks > 1) clock += 24 * ms;
+            }
             string failure = null;
+            SignalTake take = null;
             try
             {
-                var take = RunSignalTake("A", "B", (id, other) => new ScheduledPort(id, other, origin, Now),
-                    Now, Submit, deadline => clock = Math.Min(deadline, clock + 2 * ms), () => { },
-                    CancellationToken.None, () => cutoffs++, schedule);
+                take = RunSignalTake("A", "B", (id, other) => new ScheduledPort(id, other, origin, Now),
+                    Now, Submit, deadline => clock = Math.Min(deadline, clock + 2 * ms), Health,
+                    CancellationToken.None, () => cutoffs++, schedule, probeBeforeGroups: probing);
                 PlaybackSignal.CheckTimeline(origin, take.Timeline, clock);
             }
             catch (IOException e) { failure = e.Message; }
             var frames = schedule.Transitions;
-            Require(error == null ? failure == null && cutoffs == 1 && frames.Count == 24 :
+            Require(error == null ? failure == null && cutoffs == 1 && frames.Count == (probing ? 27 : 24) :
                 failure?.Contains(error) == true && cutoffs == 0 && schedule.Cutoff100ns == null,
-                $"Unexpected deferred {target} {mode} outcome: {failure}");
+                $"Unexpected deferred {target} {mode} outcome with {frames.Count} submissions: {failure}");
+            if (atMs is int whenMs)
+            {
+                if (error == null)
+                {
+                    Require(checks == 241 && clock == origin + 60000 * ms, "Changed worker checks or cutoff.");
+                    CompareSignal(take, frames, probing);
+                }
+                var hit = frames.Single(f => f.Id == target && f.Loop100ns == origin + whenMs * ms);
+                if (mode == "delayed")
+                    Require(hit.Matched == Raw(hit.Loop100ns + 96 * ms), "Wrong delayed confirmation.");
+                if (error != null)
+                    Require(!frames.Any(f => f.Loop100ns > hit.Loop100ns && f.Id != 0),
+                        "A failed observation admitted another flash.");
+                if (mode is "missing" or "expired" or "duplicate")
+                    Require(hit.Matched == null && hit.Observed100ns == null &&
+                        (target == 0 || frames[^1].Id == 0 && frames[^1].Loop100ns == hit.Loop100ns + 100 * ms),
+                        "A stale observation was credited or delayed the clear.");
+                comparisons.Add(new { mode, probing, whenMs, failure, cutoffs, checks, frames = frames.Select(f => new {
+                    loopMs = (f.Loop100ns - origin) / ms, f.Id, f.Expected, f.Submit, f.Displayed, f.Matched, f.Polls.Queries
+                }) });
+                return;
+            }
             var row = target == 0 ? frames[^1] : frames.Single(t => t.Id == target);
             if (mode is "missing" or "crossing" or "expired")
             {
@@ -115,5 +169,21 @@ internal static partial class ReplayCalibrationRun
         Run("foreign", 17, "do not identify");
         Run("mixed", 17, "do not identify");
         Write(Path.Combine(root, "deferred.json"), new { simulated = true, results });
+
+        Run("baseline", 17, null, 1000);
+        Run("probes", 0, null, 500);
+        Run("busy", 0, null, 56500);
+        Run("delayed", 0, null, 28500);
+        foreach (int due in probes) Run("missing", 0, "Marker 0 expected present", due);
+        Run("expired", 0, "Marker 0 expected present", 500);
+        Run("foreign", 0, "do not identify", 500);
+        Run("mixed", 0, "do not identify", 500);
+        Run("duplicate", 17, "Marker 17 expected present", 1000);
+        Run("missing", 17, "Marker 17 expected present", 1000);
+        Run("missing", 0, "Marker 0 expected present", 1100);
+        Run("missing", 0, "Marker 0 expected present", 58600);
+        Run("late", 21, "late or reordered visual cue", 29000);
+        Write(Path.Combine(root, "black-probes.json"), new { simulated = true, Stopwatch.Frequency, probes, comparisons });
+        Console.WriteLine("Passed virtual 500 ms black probe comparisons and rejections.");
     }
 }
