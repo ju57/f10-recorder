@@ -8,6 +8,8 @@ namespace F10Recorder;
 // receives a matching display timestamp. These observations never admit a frame.
 internal sealed class CoverTransition : PlaybackPresentation
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PlaybackWarmup Warmup { get; set; }
     public long? FirstPromptPaint { get; private set; }
     public long? Click { get; set; }
     public long? FocusAdmitted { get; private set; }
@@ -96,8 +98,9 @@ internal static partial class ReplayCalibrationRun
         bool escape, close, clicked;
         internal GpuPacingSource Surface { get; private set; }
 
-        internal PlaybackCover(string root, List<object> trace, CancellationToken token)
+        internal PlaybackCover(string root, List<object> trace, CancellationToken token, bool warmup = false)
         {
+            if (warmup) transition.Warmup = new();
             this.root = root;
             this.trace = trace;
             this.token = token;
@@ -300,6 +303,7 @@ internal static partial class ReplayCalibrationRun
         }
         CheckDisplayPolls(root);
         CheckCoverSchedules();
+        CheckPlaybackWarmup(root);
         Write(Path.Combine(root, "controls.json"), new { observed, direct = true, delayed = true, focusedClick = true,
             transientLoss = true, transitions, simulatedStartupMs = new[] { 36, 160, 275, 999 } });
         Console.WriteLine("Passed focus, stop conditions, simulated display startup and timed marker checks. No window opened.");
@@ -308,7 +312,7 @@ internal static partial class ReplayCalibrationRun
 
     // Display-only probe. No worker, media executable, calibration or audio
     // entry point is reachable here. Never chain a take on success.
-    static int CheckPlaybackCover(string root, bool includeGap)
+    static int CheckPlaybackCover(string root, bool includeGap, bool warmup = false)
     {
         FreshPlaybackFolder(root);
         using var owner = TrustedStorage.Acquire(root);
@@ -324,7 +328,7 @@ internal static partial class ReplayCalibrationRun
         string failure = null;
         try
         {
-            using var cover = new PlaybackCover(root, trace, limit.Token);
+            using var cover = new PlaybackCover(root, trace, limit.Token, warmup);
             using var timer = new PlaybackWait();
             long start = Stopwatch.GetTimestamp();
             trace.Add(new { start, Stopwatch.Frequency });

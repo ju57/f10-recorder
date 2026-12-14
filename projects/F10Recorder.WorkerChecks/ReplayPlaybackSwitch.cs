@@ -18,12 +18,17 @@ internal static partial class ReplayCalibrationRun
                 "Escape stops. No worker, playback, audio observation or recording. Allow 12 seconds and 1 MB.");
             Console.WriteLine("--playback-switch-cover-gap-check <fresh-folder>. Same display-only effects, " +
                 "plus 26.4 seconds of black before marker 21. Allow 40 seconds and 1 MB. Escape stops.");
+            Console.WriteLine("--playback-switch-cover-warmup-check <fresh-folder>. Display only. Same focus prompt " +
+                "and four markers, with four dark setup frames before black. One second from the first setup submission " +
+                "to confirm black. Escape stops. No audio, recording or worker. Allow 12 seconds and 1 MB.");
             return 0;
         }
         if (args is ["--playback-switch-cover-check", var coverRoot])
             return CheckPlaybackCover(Path.GetFullPath(coverRoot), includeGap: false);
         if (args is ["--playback-switch-cover-gap-check", var gapRoot])
             return CheckPlaybackCover(Path.GetFullPath(gapRoot), includeGap: true);
+        if (args is ["--playback-switch-cover-warmup-check", var warmupRoot])
+            return CheckPlaybackCover(Path.GetFullPath(warmupRoot), includeGap: false, warmup: true);
         if (args is ["--playback-switch-cover-controls", var controlRoot])
             return CheckCoverGate(Path.GetFullPath(controlRoot));
         if (args is ["--playback-switch-controller-plan"])

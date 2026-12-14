@@ -230,6 +230,18 @@ flushes are spaced by at least 1/60 second, up to 60 calls in total.
 After the last flush the fixture keeps polling until the same deadline.
 It checks focus and stop requests between samples and logs each sample.
 It never resubmits the frame or accepts a late observation.
+
+Only the [optional display warm-up check](test-effects.md) samples the fresh
+surface before submitting four unscored dark frames at sync interval 2.
+It samples after each submission and after waiting for the next slot.
+At least two distinct setup counts must have matching refresh pairs and
+timestamps within their own submission and observation bounds. Counts,
+refreshes and timestamps must advance together. Repeated identical
+readings add no evidence. The single black frame at interval 1 must then
+confirm count 5 with its own later refresh and timestamp. The one-second
+window starts at the **first setup submission** and includes the final
+focus and stop check. No take or ordinary cover check uses this sequence.
+
 Timed cues and returns to black retain the 100 ms observation deadline and
 two-flush limit. If statistics are still stale after both flushes, the take
 and standalone display check reuse their private high-resolution timer.

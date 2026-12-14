@@ -443,6 +443,9 @@ flush from repeated stale queries and cover a failed flush and trace overflow.
 For timed markers and returns to black, the virtual clock also checks a
 delayed statistics update at 96 ms, expiry at 100 ms and persistent stale
 readings. Both display-only schedules run against a virtual clock here.
+The same controls write `warmup.json` with a simulated startup sequence
+and rejections for stale, invalid, interrupted or late presentations.
+
 With the user present,
 `--playback-switch-cover-check <fresh-folder>` briefly covers the primary
 display in black and measures the first four markers. Allow 12 seconds
@@ -451,7 +454,14 @@ display check. For a separately authorized check of the first long idle
 interval, `--playback-switch-cover-gap-check <fresh-folder>` follows the
 same four markers, holds black from 2.6 to 29 seconds, then measures marker
 21 and its return to black. Allow 40 seconds and 1 MB. The same focus and
-stop controls apply. Neither display check starts audio, recording or a worker.
+stop controls apply.
+
+The separate `--playback-switch-cover-warmup-check <fresh-folder>` briefly
+shows four dark gray shades before black and the first four markers.
+Allow 12 seconds and 1 MB. The same focus and stop controls apply.
+Inspect `startup.Warmup` in `cover.json` for the setup submissions and
+statistics, including partial results on failure. None of the display
+checks starts audio, recording or a worker.
 
 The [single Save controller](audio-clock.md#single-save-controller) preview
 is `--playback-switch-controller-plan`. Its two offline modes read endpoint,

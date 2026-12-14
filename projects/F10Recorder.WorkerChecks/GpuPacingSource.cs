@@ -88,14 +88,41 @@ internal sealed class GpuPacingSource : IDisposable
     {
         if (cover == null) throw new InvalidOperationException("Missing playback cover transition.");
         cover.Displayed = PresentPlaybackMarker(0, pump, cover, null);
-        cover.Accepted = Stopwatch.GetTimestamp();
+        if (cover.Warmup != null) pump();
+        long accepted = Stopwatch.GetTimestamp();
+        cover.Warmup?.CheckTime(accepted);
+        cover.Accepted = accepted;
     }
+    void WaitForMarkerSlot()
+    {
+        if (WaitForSingleObject(wait, 100) != 0) throw new IOException("Marker swap chain stalled.");
+    }
+
+    uint LastPresentCount()
+    {
+        Marshal.ThrowExceptionForHR(Method<LastPresent>(swap, 17)(swap, out uint count));
+        return count;
+    }
+
+    DisplaySample SampleDisplay()
+    {
+        int hr = statistics(swap, out var s);
+        return new(hr, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount, s.SyncQpc, Stopwatch.GetTimestamp());
+    }
+
     internal long PresentPlaybackMarker(byte marker, PlaybackPresentation timing, PlaybackWait timer) =>
         PresentPlaybackMarker(marker, null, timing, timer);
 
     long PresentPlaybackMarker(byte marker, Action startupPump, PlaybackPresentation transition, PlaybackWait timer)
     {
-        if (WaitForSingleObject(wait, 100) != 0) throw new IOException("Marker swap chain stalled.");
+        var warmup = (transition as CoverTransition)?.Warmup;
+        if (warmup == null) WaitForMarkerSlot();
+        else
+        {
+            warmup.Run(startupPump, WaitForMarkerSlot, shade => clear(context, view, [shade, shade, shade, 1]),
+                () => present(swap, PlaybackWarmup.Interval, 0), LastPresentCount, SampleDisplay, Stopwatch.GetTimestamp);
+            startupPump();
+        }
         clear(context, view, Black);
         for (int i = 0; i < 5; ++i)
         {
@@ -104,6 +131,7 @@ internal sealed class GpuPacingSource : IDisposable
             clearRect(context1, view, White, ref cell, 1);
         }
         long start = Stopwatch.GetTimestamp();
+        warmup?.CheckTime(start);
         if (transition != null) transition.Submit = start;
         int result = present(swap, 1, 0);
         if (transition != null)
@@ -112,15 +140,14 @@ internal sealed class GpuPacingSource : IDisposable
             transition.PresentResult = result;
         }
         if (result != 0) throw new IOException("Marker presentation unavailable.");
-        Marshal.ThrowExceptionForHR(Method<LastPresent>(swap, 17)(swap, out uint expected));
+        uint expected = LastPresentCount();
         if (transition != null) transition.Expected = expected;
         DisplaySample Read(int flushes)
         {
-            int hr = statistics(swap, out var s);
-            long observed = Stopwatch.GetTimestamp();
-            if (startupPump != null || flushes < 2 || hr == 0 && s.PresentCount == expected)
-                trace.WriteLine($"{marker},{observed},{hr},{s.PresentCount},{s.PresentRefreshCount},{s.SyncRefreshCount},{s.SyncQpc}");
-            return new(hr, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount, s.SyncQpc, observed);
+            var s = SampleDisplay();
+            if (startupPump != null || flushes < 2 || s.Hr == 0 && s.Count == expected)
+                trace.WriteLine($"{marker},{s.Observed},{s.Hr},{s.Count},{s.Displayed},{s.Sampled},{s.Sync}");
+            return s;
         }
         void Pause()
         {
@@ -138,6 +165,8 @@ internal sealed class GpuPacingSource : IDisposable
         Func<int> flush, Action startupPump, Action pause, PlaybackPresentation timing = null)
     {
         bool startup = marker == 0 && startupPump != null;
+        var warmup = startup ? (timing as CoverTransition)?.Warmup : null;
+        warmup?.RequireCover(expected, start);
         var polls = startup ? null : timing?.Polls;
         const int startupFlushLimit = 60;
         const double startupDeadlineMs = 1000;
@@ -148,12 +177,13 @@ internal sealed class GpuPacingSource : IDisposable
             startupPump?.Invoke();
             var s = polls == null ? read(flushes) : polls.Query(read, flushes);
             if (timing != null) timing.FirstQuery ??= s.Observed;
-            double ms = Stopwatch.GetElapsedTime(start, s.Observed).TotalMilliseconds;
+            double ms = Stopwatch.GetElapsedTime(warmup?.Origin ?? start, s.Observed).TotalMilliseconds;
             if (ms < (startup ? startupDeadlineMs : PlaybackWait.DisplayDeadlineMs))
             {
                 if (s.Hr == 0 && s.Count == expected)
                 {
                     long displayed = MarkerTimestamp(expected, s.Count, s.Displayed, s.Sampled, start, s.Sync, s.Observed);
+                    warmup?.RequireAdvance(s);
                     if (timing != null)
                     {
                         timing.Refresh = s.Displayed;
