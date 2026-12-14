@@ -35,6 +35,32 @@ internal static class ProfileEntryChecks
             }
             try
             {
+                await Check("window-refresh-never-selects-a-replacement", async () =>
+                {
+                    var status = Fixture("existing");
+                    status.Config.CaptureMode = "window";
+                    status.Config.WindowExecutable = Path.Combine(data, "example.exe");
+                    status.Config.WindowClass = "Fixture";
+                    int commands = 0;
+                    using var recorder = new WorkerRecorder(status, _ => { commands++; return Task.FromResult(CapabilityReply(status)); });
+                    var panel = new SettingsPanel(recorder);
+                    await panel.EnterAsync();
+                    var picker = Find<ComboBox>(panel, "CaptureWindow");
+                    var choice = new WindowCaptureChoice { Executable = status.Config.WindowExecutable, ClassName = "Fixture", Title = "Example" };
+                    panel.LoadWindowChoices([choice]);
+                    Require(picker.ItemCount == 1 && picker.SelectedIndex == -1, "Saved preferences selected a window.");
+                    picker.SelectedIndex = 0;
+                    int initial = commands;
+                    Require(!await panel.ApplyAsync() && commands == initial, "An unverifiable window reached the worker.");
+                    panel.LoadWindowChoices([choice]);
+                    Require(picker.SelectedIndex == -1, "Refresh selected a matching window.");
+                    var policy = Find<TextBlock>(panel, "WindowCapturePolicy");
+                    Require(policy.Text.Contains("example") && policy.Text.Contains("again"), "Missing reselection advice.");
+                    policy.Measure(new Size(450, 200)); policy.Arrange(new Rect(0, 0, 450, policy.DesiredSize.Height));
+                    using var bitmap = new RenderTargetBitmap(new PixelSize(450, 80));
+                    bitmap.Render(policy); bitmap.Save(Path.Combine(data, "window-policy.png"), PngBitmapEncoderOptions.Default);
+                    panel.ClearWindowChoice();
+                });
                 await Check("incompatible-profile-rejects-explicit-engine-check-without-command", async () =>
                 {
                     int commands = 0;

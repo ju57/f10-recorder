@@ -18,6 +18,7 @@ LAUNCHERS = {
     "game-benchmark.ps1": "experiment contract and bounded guarded operator commands",
 }
 CAPTURE = {
+    "WindowPrivacyChecks.cs": "guarded owned-window video only, no desktop or audio",
     "ReplayCalibrationRun.cs": "guarded calibration",
     "ReplayCalibrationStartup.cs": "managed startup capture",
     "FramePacingChecks.cs": "managed frame pacing",
@@ -78,6 +79,14 @@ class RecordingBoundaryChecks(unittest.TestCase):
         startup=(WORKER/"ReplayCalibrationStartup.cs").read_text()
         self.assertLess(startup.index("footprint.Begin"),startup.index("new LoopbackAudio("))
         self.assertIn("sampler.RecordingDisk=disk;",startup)
+
+    def test_game_worker_protocol_matches_both_directions(self):
+        source = (ROOT / "projects/F10Recorder.Windows/WorkerProtocol.cs").read_text()
+        version = re.search(r"internal const int Version = (\d+);", source).group(1)
+        game = (ROOT / "tests/game-benchmark.ps1").read_text()
+        self.assertIn(f"$protocolVersion = {version}\n", game)
+        self.assertIn("Version=$protocolVersion;", game)
+        self.assertIn("$reply.Version -ne $protocolVersion", game)
 
     def test_game_admission_and_save_wait(self):
         game=(ROOT/"tests/game-benchmark.ps1").read_text()

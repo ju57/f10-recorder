@@ -40,8 +40,8 @@ namespace F10Recorder
                 switch (phase)
                 {
                     case CapturePhase.WaitingForTarget: result.Heading = "Waiting for a window"; break;
-                    case CapturePhase.TargetMinimized: result.Heading = "Selected window minimized"; break;
-                    case CapturePhase.TargetClosed: result.Heading = "Selected window unavailable"; break;
+                    case CapturePhase.TargetMinimized: result.Heading = "Application unavailable · minimized"; break;
+                    case CapturePhase.TargetClosed: result.Heading = "Application unavailable"; break;
                     case CapturePhase.Recovering: result.Heading = "Recording is recovering"; break;
                     case CapturePhase.Stopped: result.Heading = "Recorder stopped"; result.CanSave = false; break;
                     default: result.Heading = "Starting replay recording"; break;

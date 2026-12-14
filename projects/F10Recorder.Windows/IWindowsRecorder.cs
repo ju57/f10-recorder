@@ -32,7 +32,7 @@ internal interface IWindowsRecorder : IDisposable
     void SaveReplay();
     void Pause(bool value);
     void Restart();
-    Task ApplyAsync(Settings next, bool startup);
+    Task ApplyAsync(Settings next, bool startup, WindowSelection selection = null);
     Task RepairMediaAsync();
     Task<RecordingEngineCapabilities> ProbeMediaAsync();
     void TakeScreenshot();

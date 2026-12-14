@@ -305,6 +305,7 @@ plan](beta-qualification-plan.md) with the focused routes below.
 | `migration.ps1` | Full suite opens UI, injects input, probes codecs and captures desktop/system audio; `-FocusOnly` is a separate paused UI route | [Application migration](migration.md) |
 | `worker.ps1` | Synthetic mode uses NVENC and capture-excluded UI that can stop NVIDIA Replay; live modes capture pixels/audio | [Worker lifecycle and soak](worker.md) |
 | `window-capture.ps1` | Default generated/headless NVENC versus real-window pixel capture | [Window capture](window-capture.md) |
+| WorkerChecks `--window-privacy-plan` | Visible owned windows and paused worker, optional owned PNGs or bounded NVENC window video without sound | [Window identity checks](window-capture.md#isolated-window-identity-checks) |
 | `frame-pacing.ps1` | Visible controlled source, desktop/system-audio acquisition, GPU encoding and temporary awake/timer requests | [Controlled pacing](frame-pacing.md) |
 | `audio-clock.ps1` | Generated PCM/timestamp checks and declared engine work; live content-sync evidence is separate | [Audio clock](audio-clock.md) |
 | Game benchmark / lineage | Actual game/controller, capture and sampling effects; expensive batches require prospective admission | [Benchmark](game-benchmark.md), [frame lineage](frame-lineage.md), [admission](experiment-contract.md) |

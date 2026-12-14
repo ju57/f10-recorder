@@ -56,7 +56,7 @@ internal sealed class SettingsWindow : Window
     }
     internal void Dismiss()
     {
-        if (!OverlayVisible) { Hide(); VisibilityChanged?.Invoke(); return; }
+        if (!OverlayVisible) { Panel.ClearWindowChoice(); Hide(); VisibilityChanged?.Invoke(); return; }
         var current = Native.GetForegroundWindow(); var handle = overlay.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         bool restoreFocus = current == handle || current == backdrop?.TryGetPlatformHandle()?.Handle;
         var closing = overlay; overlay = null; closing.Content = null;
@@ -77,7 +77,7 @@ internal sealed class SettingsWindow : Window
     {
         if (OverlayVisible) Dismiss();
         // A previously visible Settings window is also excluded from the screenshot.
-        if (IsVisible) Hide(); VisibilityChanged?.Invoke();
+        if (IsVisible) { Panel.ClearWindowChoice(); Hide(); } VisibilityChanged?.Invoke();
     }
-    internal void PrepareExit() { exiting = true; wasVisible = false; Dismiss(); }
+    internal void PrepareExit() { exiting = true; wasVisible = false; Panel.ClearWindowChoice(); Dismiss(); }
 }

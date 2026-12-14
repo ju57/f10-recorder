@@ -240,7 +240,6 @@ namespace F10Recorder
                         audio.EndpointId, audio.SampleRate, audio.Channels, audio.FfmpegFormat)
                         .Scope(ReplayReferenceModel.ExporterIdentity, settings.ReplayMinutes);
                 }
-                if (!synthetic && settings.CaptureMode == "window") Log.Write("Experimental window capture arguments: " + string.Join(" ", args.Select(Quote)));
                 if (ReferenceScope != null)
                 {
                     var qualification = delayedCalibration ?? ReplayCalibrationCatalog.Load(settings.ReplayMinutes);
@@ -254,6 +253,7 @@ namespace F10Recorder
                 lock (producerGate)
                 {
                     if (stopped || cancelled?.Invoke() == true) throw new OperationCanceledException("Capture was cancelled before acquisition.");
+                    if (sourceStillValid != null && !sourceStillValid()) throw new OperationCanceledException("The selected window changed during capture admission.");
                     // Unknown creation outcomes retain the guard and growth claim.
                     captureProducerAbsent = false;
                     process = StartProcess(executable, args, directory);
@@ -294,7 +294,8 @@ namespace F10Recorder
                         Log.Write("Video first-frame RTC microseconds=" + bridge.ToString("F0", CultureInfo.InvariantCulture) + (settings.CaptureMode == "window" ? "; experimental delivery anchor offset ms=" : "; acquisition offset ms=") + ((bridge - mediaClock.UnixMicroseconds) / 1000).ToString("F3", CultureInfo.InvariantCulture));
                         return;
                     }
-                    lock (gate) { ErrorTail = (ErrorTail + "\n" + e.Data); if (ErrorTail.Length > 3000) ErrorTail = ErrorTail.Substring(ErrorTail.Length - 3000); }
+                    var message = WindowCaptureTarget.RedactHandle(e.Data);
+                    lock (gate) { ErrorTail = (ErrorTail + "\n" + message); if (ErrorTail.Length > 3000) ErrorTail = ErrorTail.Substring(ErrorTail.Length - 3000); }
                 };
                 process.BeginOutputReadLine(); stdoutStarted = true; process.BeginErrorReadLine(); stderrStarted = true;
                 if (pipe != null)
