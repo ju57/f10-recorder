@@ -422,7 +422,9 @@ with `--playback-audio-probe-plan`. The `--playback-audio-probe-check` simulatio
 opens no devices. The [startup check](audio-clock.md#stabilization-before-the-first-cue)
 uses `--playback-audio-probe-replay <fresh-folder> [<probe.json> <SHA256>]`.
 It reads optional saved timing metadata and writes startup and scheduling
-reports, including simulated failures. The same 3 MB limit applies. No
+reports, including simulated failures. `deferred.json` covers pending
+markers 17 and 21, the last return to black, late and mismatched readings,
+and the Save cutoff. The same 3 MB limit applies. No
 devices, media tools or worker session are opened.
 The explicitly acknowledged live command plays brief tones
 on both named outputs and observes both system mixes, including other apps,
@@ -458,6 +460,7 @@ stop controls apply.
 
 The separate `--playback-switch-cover-warmup-check <fresh-folder>` briefly
 shows four dark gray shades before black and the first four markers.
+It uses the single take's marker schedule and single-query polling loop.
 Allow 12 seconds and 1 MB. The same focus and stop controls apply.
 Inspect `startup.Warmup` in `cover.json` for the setup submissions and
 statistics, including partial results on failure. None of the display

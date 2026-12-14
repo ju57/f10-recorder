@@ -47,7 +47,7 @@ internal static partial class ReplayCalibrationRun
         try
         {
             RunSignalTake("A", "B", (id, other) => new ScheduledPort(id, other, origin, Now), Now,
-                (_, _) => clock += 68101, Advance, () => { }, CancellationToken.None, () => cutoffs++, schedule);
+                (_, _) => () => clock += 68101, Advance, () => { }, CancellationToken.None, () => cutoffs++, schedule);
         }
         catch (IOException e) when (e.Message == "Missing, late or reordered visual cue.")
         {
@@ -64,6 +64,7 @@ internal static partial class ReplayCalibrationRun
 
     static void CheckPlaybackSchedule(string root)
     {
+        CheckDeferredMarkers(root);
         CheckEarlyRejection(root, false);
         CheckEarlyRejection(root, true);
         const long origin = 100000000000, ms = 10000;
@@ -131,7 +132,7 @@ internal static partial class ReplayCalibrationRun
             try
             {
                 RunSignalTake("A", "B", (id, other) => new ScheduledPort(id, other, origin, Now), Now,
-                    Present, deadline => schedule.Wait(() => { }, deadline, Pause), Health,
+                    (id, row) => () => Present(id, row), deadline => schedule.Wait(() => { }, deadline, Pause), Health,
                     CancellationToken.None, () => cutoffs++, schedule);
                 Health();
             }

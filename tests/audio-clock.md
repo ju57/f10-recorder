@@ -222,7 +222,7 @@ fixture continues to report actual Present return times under that name.
 Only a matching `sync_qpc` supplies `Displayed`. A marker
 requires matching present counts and display and sampling refresh counts
 from [DXGI frame statistics](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics).
-On stale statistics, the fixture calls [DwmFlush](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getframestatistics)
+On stale statistics for the initial cover, the fixture calls [DwmFlush](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getframestatistics)
 and checks the exact present again. Before the worker starts, the initial
 black frame must be acknowledged within one second. For the ordinary
 and long-gap display checks the window starts at the black frame submission.
@@ -246,13 +246,23 @@ Inspect `startup.Warmup` in `worker-take.json` or `cover.json`. The setup
 frames precede capture. Timed marker IDs still start at 17. Preflight
 opens no display surface and cannot verify this sequence.
 
-Timed cues and returns to black retain the 100 ms observation deadline and
-two-flush limit. If statistics are still stale after both flushes, the take
-and standalone display check reuse their private high-resolution timer.
-Each pause requests the shorter of 1 ms and the time remaining until
-100 ms after submission. A late wake cannot extend the window. Only the
-matching refresh supplies the display timestamp. The initial cover keeps
-its separate startup polling schedule.
+Every timed cue and return to black requires its own matching refresh
+observed strictly before 100 ms from submission. The ordinary and long-gap
+display checks retain the synchronous two-flush comparison. The take and
+warm-up check instead [schedule changes independently of confirmation](../projects/F10Recorder.WorkerChecks/PlaybackMarkers.cs).
+They sample the oldest pending presentation once per iteration without a
+compositor flush. While evidence is pending, the loop requests another
+iteration within 1 ms or at the next change, whichever comes first.
+The take continues servicing both audio ports. Native calls and wake-ups
+can still run late. A late observation cannot extend the window.
+
+At the scheduled end of a marker, submit black even when the numbered
+frame is still pending. Its confirmation must retain the original count,
+refresh pair and timestamp bounds. A newer count cannot stand in for
+an older one. A marker and its clear can both be pending, but no new
+numbered cue may follow an unconfirmed clear. Require all twelve cues
+and their twelve clears before stamping a Save request.
+
 Check for an observation between submission and acknowledgment. Both
 endpoint observers must start before playback. The controller timestamps
 the Save at the cue boundary, then checks the two observations before
@@ -276,8 +286,10 @@ whichever is shorter. Skip the wait if the deadline has arrived. Outside the
 or retry is needed. A timer failure stops the check.
 
 Reject an overdue or skipped numbered cue as soon as the loop detects it.
-Check the matching refresh immediately after presentation. A failure ends
-the take before another cue or Save. Keep the final timeline checks as well.
+Check the matching refresh as soon as it arrives. A failure ends the take
+before another numbered cue or Save. If a failed query crossed the clear
+deadline, request black before propagating the error. This request alone
+supplies no display evidence. Keep the final timeline checks as well.
 The 20 ms check validates the timing of the generated test signal. The audio
 observers and the publication check already use the measured display timestamp
 to assess alignment. Neither a scheduled time nor the time of the statistics
@@ -307,7 +319,9 @@ memory and writes this separate diagnostic at shutdown, including handled
 failures. The initial cover still uses the startup trace. Match entries by
 order, marker ID and submission tick. All times here use raw stopwatch ticks.
 
-- `Polls` counts queries, flushes and pauses. `Steps` retains the first 32
+- `Polls` counts queries, flushes and pauses. For the take and warm-up
+  check the timed entries contain queries only. The outer loop owns
+  the waits. `Steps` retains the first 32
   operations per transition. `Omitted` counts later operations. Each step
   has a kind, begin and end ticks and a result (HRESULT for queries and
   flushes, null for a completed pause). Query samples include both refresh

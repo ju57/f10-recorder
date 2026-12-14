@@ -342,7 +342,12 @@ internal static partial class ReplayCalibrationRun
                 }
                 cover.Pump();
             }
-            RunCoverSequence(includeGap, start, WaitUntil,
+            if (warmup)
+            {
+                long Now() => SignalTime(Stopwatch.GetTimestamp());
+                RunWarmupMarkers(start, Now, TimedMarkers(cover.Surface), cover.Pump, timer.Pause, transitions, trace);
+            }
+            else RunCoverSequence(includeGap, start, WaitUntil,
                 id => cover.Surface.PresentPlaybackMarker(id, Enter(id), timer), trace);
             cover.Pump();
             return 0;
@@ -352,6 +357,41 @@ internal static partial class ReplayCalibrationRun
         {
             Write(Path.Combine(root, "cover.json"), new { trace, failure, includeGap, capture = false, playback = false });
             WriteDisplayPolls(root, transitions);
+        }
+    }
+
+    // Exercise the same submission and observation loop as the take without
+    // opening either audio endpoint. Keep partial polls even on a failed cue.
+    static void RunWarmupMarkers(long start, Func<long> now, SubmitMarker submit, Action pump, Action<long> pause,
+        List<(byte, PlaybackPresentation)> transitions, List<object> trace)
+    {
+        var schedule = new PlaybackSchedule(now);
+        var markers = new PlaybackMarkers(SignalTime(start), now, submit, schedule);
+        try
+        {
+            while (true)
+            {
+                pump();
+                long due = markers.Step(now());
+                if (markers.Cues.Count == 4 && markers.Settled) break;
+                pause(Math.Max(0, due - now()));
+            }
+        }
+        finally
+        {
+            foreach (var row in schedule.Transitions) transitions.Add((row.Id, row));
+        }
+        for (int i = 0; i < 4; i++)
+        {
+            var cue = schedule.Transitions[2 * i];
+            long first = cue.Displayed.Value;
+            long black = schedule.Transitions[2 * i + 1].Displayed.Value;
+            double offsetMs = Stopwatch.GetElapsedTime(start, first).TotalMilliseconds - PlaybackSignal.CueMs[i];
+            double visibleMs = Stopwatch.GetElapsedTime(first, black).TotalMilliseconds;
+            trace.Add(new { marker = cue.Id, first, offsetMs });
+            trace.Add(new { black, visibleMs });
+            Require(Math.Abs(offsetMs) <= 20 && visibleMs is >= (4000.0 / 60) and <= (8000.0 / 60),
+                "Marker timing outside the scoring window.");
         }
     }
 

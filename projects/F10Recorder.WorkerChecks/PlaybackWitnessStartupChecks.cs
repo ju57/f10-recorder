@@ -44,7 +44,7 @@ internal static partial class ReplayCalibrationRun
             cutoffs = markers = 0;
             var result = RunSignalTake("A", "B", (id, other) =>
                 new StartupPort(id, other, other ? b : a, other ? stopB : 6000),
-                () => now, (marker, _) => { if (marker != 0) markers++; return now; },
+                () => now, (marker, _) => { if (marker != 0) markers++; return () => now; },
                 _ => now += 100000, () => { }, CancellationToken.None, () => cutoffs++);
             Require(result.Origin == start && now == start + 600000000 && cutoffs == 1 && markers == 12 &&
                 result.A.Length == 24 && result.B.Length == 24, "Startup altered the cue schedule.");

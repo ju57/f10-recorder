@@ -113,7 +113,7 @@ internal sealed class GpuPacingSource : IDisposable
     internal long PresentPlaybackMarker(byte marker, PlaybackPresentation timing, PlaybackWait timer) =>
         PresentPlaybackMarker(marker, null, timing, timer);
 
-    long PresentPlaybackMarker(byte marker, Action startupPump, PlaybackPresentation transition, PlaybackWait timer)
+    void SubmitMarker(byte marker, Action startupPump, PlaybackPresentation transition)
     {
         var warmup = (transition as CoverTransition)?.Warmup;
         if (warmup == null) WaitForMarkerSlot();
@@ -132,23 +132,54 @@ internal sealed class GpuPacingSource : IDisposable
         }
         long start = Stopwatch.GetTimestamp();
         warmup?.CheckTime(start);
-        if (transition != null) transition.Submit = start;
+        transition.Submit = start;
         int result = present(swap, 1, 0);
-        if (transition != null)
-        {
-            transition.PresentReturn = Stopwatch.GetTimestamp();
-            transition.PresentResult = result;
-        }
+        transition.PresentReturn = Stopwatch.GetTimestamp();
+        transition.PresentResult = result;
         if (result != 0) throw new IOException("Marker presentation unavailable.");
-        uint expected = LastPresentCount();
-        if (transition != null) transition.Expected = expected;
-        DisplaySample Read(int flushes)
-        {
-            var s = SampleDisplay();
-            if (startupPump != null || flushes < 2 || s.Hr == 0 && s.Count == expected)
-                trace.WriteLine($"{marker},{s.Observed},{s.Hr},{s.Count},{s.Displayed},{s.Sampled},{s.Sync}");
-            return s;
-        }
+        transition.Expected = LastPresentCount();
+    }
+
+    DisplaySample ReadMarker(byte marker, uint expected, bool log)
+    {
+        var s = SampleDisplay();
+        if (log || s.Hr == 0 && s.Count == expected)
+            trace.WriteLine($"{marker},{s.Observed},{s.Hr},{s.Count},{s.Displayed},{s.Sampled},{s.Sync}");
+        return s;
+    }
+
+    // The take samples once per loop, without a synchronous compositor flush.
+    uint? previousTimedCount;
+    internal Func<long?> SubmitTimedMarker(byte marker, PlaybackPresentation timing)
+    {
+        SubmitMarker(marker, null, timing);
+        if (timing.Expected != (previousTimedCount ?? cover.Expected) + 1)
+            throw new IOException("Missing or repeated presentation identity.");
+        previousTimedCount = timing.Expected;
+        DisplaySample Read(int _) => ReadMarker(marker, timing.Expected.Value, timing.Polls.Queries <= 2);
+        return () => PollMarker(marker, timing, Read);
+    }
+
+    internal static long? PollMarker(byte marker, PlaybackPresentation timing, Func<int, DisplaySample> read)
+    {
+        var s = timing.Polls.Query(read, 0);
+        timing.FirstQuery ??= s.Observed;
+        long start = timing.Submit.Value;
+        uint expected = timing.Expected.Value;
+        double ms = Stopwatch.GetElapsedTime(start, s.Observed).TotalMilliseconds;
+        if (ms < 0 || ms >= PlaybackWait.DisplayDeadlineMs)
+            throw new IOException($"Marker {marker} expected present {expected}, last count {s.Count}, " +
+                $"refresh {s.Displayed}/{s.Sampled}, HRESULT 0x{s.Hr:X8} after {ms:F1} ms.");
+        if (s.Hr != 0 || s.Count < expected) return null;
+        return ConfirmMarker(timing, expected, start, s);
+    }
+
+    long PresentPlaybackMarker(byte marker, Action startupPump, PlaybackPresentation transition, PlaybackWait timer)
+    {
+        SubmitMarker(marker, startupPump, transition);
+        long start = transition.Submit.Value;
+        uint expected = transition.Expected.Value;
+        DisplaySample Read(int flushes) => ReadMarker(marker, expected, startupPump != null || flushes < 2);
         void Pause()
         {
             if (startupPump != null) Thread.Sleep(1);
@@ -182,15 +213,8 @@ internal sealed class GpuPacingSource : IDisposable
             {
                 if (s.Hr == 0 && s.Count == expected)
                 {
-                    long displayed = MarkerTimestamp(expected, s.Count, s.Displayed, s.Sampled, start, s.Sync, s.Observed);
                     warmup?.RequireAdvance(s);
-                    if (timing != null)
-                    {
-                        timing.Refresh = s.Displayed;
-                        timing.Displayed = displayed;
-                        timing.Matched = s.Observed;
-                    }
-                    return displayed;
+                    return ConfirmMarker(timing, expected, start, s);
                 }
                 // Fast refreshes can exhaust 60 flushes in a fraction of a
                 // second. Pace extra startup flushes and keep polling even
@@ -209,6 +233,18 @@ internal sealed class GpuPacingSource : IDisposable
             throw new IOException($"Marker {marker} expected present {expected}, last count {s.Count}, " +
                 $"refresh {s.Displayed}/{s.Sampled}, HRESULT 0x{s.Hr:X8} after {flushes} flushes and {ms:F1} ms.");
         }
+    }
+
+    static long ConfirmMarker(PlaybackPresentation timing, uint expected, long start, DisplaySample s)
+    {
+        long displayed = MarkerTimestamp(expected, s.Count, s.Displayed, s.Sampled, start, s.Sync, s.Observed);
+        if (timing != null)
+        {
+            timing.Refresh = s.Displayed;
+            timing.Displayed = displayed;
+            timing.Matched = s.Observed;
+        }
+        return displayed;
     }
 
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
