@@ -28,6 +28,12 @@ public sealed partial class LoopbackAudio
 
         internal void Advance(int delay)
         {
+            if (pipeline != null)
+            {
+                ms += 10;
+                pipeline.Step(ms);
+                return;
+            }
             if (ms % 1000 == 0)
             {
                 Require(!Owner.Incompatible || Owner.Unavailable, "Incompatible client reported active.");
@@ -93,6 +99,7 @@ public sealed partial class LoopbackAudio
         public int GetService(ref Guid id, out object service) { service = this; return 0; }
         public int Start()
         {
+            if (pipeline != null) pipeline.Ready();
             Starts.Add(ms);
             activated = ms;
             if (ms >= 4000) Starting?.Invoke(this);
@@ -103,6 +110,11 @@ public sealed partial class LoopbackAudio
         public int GetNextPacketSize(out uint frames)
         {
             frames = 0;
+            if (pipeline != null)
+            {
+                if (ms != last && ms < 11000 && ms is not (>= 8000 and < 10000)) frames = 480;
+                return 0;
+            }
             if (ms == 1000 && scenario != Scenario.Missing) return loss;
             if (last != ms && ms % 10 == 0 && ms < End) frames = 480;
             return 0;
@@ -117,7 +129,12 @@ public sealed partial class LoopbackAudio
             flags = scenario == Scenario.BadTimestamp && activated > 0 ? TimestampError : 0;
             qpc = flags == 0 ? (ulong)(Epoch + (last - (Late && activated > 0 ? 200 : 0)) * 10000L) : 0;
             data = ptr = Marshal.AllocCoTaskMem(3840);
-            Marshal.Copy(Enumerable.Repeat(ms < 1000 ? .25f : -.5f, 960).ToArray(), 0, ptr, 960);
+            if (pipeline != null)
+            {
+                qpc = (ulong)(30_000_000 + ms * 10000L);
+                Marshal.Copy(Pipeline.Tones(ms, 440, 660), 0, ptr, 960);
+            }
+            else Marshal.Copy(Enumerable.Repeat(ms < 1000 ? .25f : -.5f, 960).ToArray(), 0, ptr, 960);
             return 0;
         }
         public int ReleaseBuffer(uint frames)

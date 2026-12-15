@@ -20,7 +20,7 @@ public sealed partial class LoopbackAudio
         internal Action DuringStart, DuringRelease;
         internal readonly Queue<(int TimeMs, ulong Position, int Frames, float Value, uint Flags)> Packets = new();
         IntPtr memory;
-        readonly Thread owner = Thread.CurrentThread;
+        Thread owner;
 
         public int EnumAudioEndpoints(int f, uint mask, out IMMDeviceCollection list)
         {
@@ -53,6 +53,7 @@ public sealed partial class LoopbackAudio
         }
         public int Activate(ref Guid iid, uint context, IntPtr activation, out object result)
         {
+            owner ??= Thread.CurrentThread;
             Require(iid == typeof(IAudioClient).GUID && Thread.CurrentThread == owner, "wrong activation");
             Activations++;
             result = this;
@@ -99,7 +100,9 @@ public sealed partial class LoopbackAudio
             if ((flags & Silent) == 0 && Fail != "null")
             {
                 data = memory = Marshal.AllocCoTaskMem(p.Frames * 4);
-                Marshal.Copy(Enumerable.Repeat(p.Value, p.Frames).ToArray(), 0, data, p.Frames);
+                var samples = pipeline != null ? Pipeline.Tones(p.TimeMs, 997) :
+                    Enumerable.Repeat(p.Value, p.Frames).ToArray();
+                Marshal.Copy(samples, 0, data, p.Frames);
             }
             return 0;
         }

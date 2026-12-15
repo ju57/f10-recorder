@@ -55,7 +55,7 @@ public sealed partial class LoopbackAudio
 
     // Poll and Dispose belong to one input thread. The mixer can run concurrently.
     // No OS calls or waiting for the next packet under the sample lock.
-    internal sealed class MicrophoneCapture(WorkerMicrophone control, MediaClock clock) : IDisposable
+    internal sealed class MicrophoneCapture(WorkerMicrophone control, MediaClock clock, Func<bool> stopping = null) : IDisposable
     {
         const int Rate = 48000, MaxFrames = Rate / 10;
         const uint ConvertPcm = 0x80000000, HighQuality = 0x08000000;
@@ -73,13 +73,13 @@ public sealed partial class LoopbackAudio
         bool started, disposed;
         internal InputFault Fault { get; private set; }
 
-        bool Current() => control.TryAcquire(out var now, out _) && now == lease;
+        bool Current() => stopping?.Invoke() != true && control.TryAcquire(out var now, out _) && now == lease;
 
         internal void Poll()
         {
             RequireOwner();
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (!control.TryAcquire(out var now, out string id))
+            if (stopping?.Invoke() == true || !control.TryAcquire(out var now, out string id))
             {
                 Close();
                 return;

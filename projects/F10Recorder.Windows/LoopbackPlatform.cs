@@ -13,4 +13,5 @@ public sealed partial class LoopbackAudio
     static extern bool QueryPerformanceCounter(out long value);
 
     static void WaitForAudio(int milliseconds) => Thread.Sleep(milliseconds);
+    static void WaitForMicrophone() => Thread.Sleep(5);
 }

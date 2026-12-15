@@ -10,12 +10,35 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     MicrophoneInput input;
     long frame;
     bool closed;
+    bool attached;
     volatile bool pending;
     Action<MicrophoneChoice> persist;
     internal MicrophoneDevice[] Devices { get; private set; } = [];
     internal MicrophoneState State { get { lock (gate) return input.State; } }
     string saveError, inputError;
     internal string Error => saveError ?? inputError;
+
+    internal bool Attach()
+    {
+        lock (gate)
+        {
+            if (closed || attached) return false;
+            attached = true;
+            frame = 0;
+            input.ResetTimeline();
+            return true;
+        }
+    }
+
+    internal void Detach()
+    {
+        lock (gate)
+        {
+            attached = false;
+            frame = 0;
+            input.ResetTimeline();
+        }
+    }
 
     // State is also visible while the worker is saving a preference. Only this
     // snapshot authorizes a client to acquire samples for that revision.
@@ -56,7 +79,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         input = new MicrophoneInput(choice);
         input.Observe(Devices, 0);
         // Never create a profile from a poll of the setup screen.
-        if (profile.Status.ExistingProfile && profile.Status.CanWrite && !profile.Status.RequiresCorrection &&
+        if (profile.Status.Outcome == "current" && profile.Status.ExistingProfile && profile.Status.CanWrite &&
             profile.Settings.MicrophoneMode != choice.Mode) Save();
     }
 

@@ -42,7 +42,12 @@ internal static class MicrophoneWorkerChecks
             PersistenceChecks(root);
             Dispatcher.UIThread.Post(async () =>
             {
-                try { await Exercise(root, timeout.Token); error = null; }
+                try
+                {
+                    await SetupChecks(root, timeout.Token);
+                    await Exercise(root, timeout.Token);
+                    error = null;
+                }
                 catch (Exception ex) { error = ex.ToString(); }
                 finally { timeout.Cancel(); }
             });
@@ -56,6 +61,25 @@ internal static class MicrophoneWorkerChecks
 
     static void PersistenceChecks(string root)
     {
+        var legacy = Directory.CreateDirectory(Path.Combine(root, "legacy-mic")).FullName;
+        var settings = Path.Combine(legacy, "settings.json");
+        var state = Path.Combine(legacy, "worker-state.json");
+        const string old = """{"MicrophoneEndpointId":"input-A","MicrophoneEndpointName":"Studio microphone","MicrophoneMode":"enabled"}""";
+        const string unpaused = """{"SchemaVersion":1,"ActivationRequired":false}""";
+        File.WriteAllText(settings, old);
+        File.WriteAllText(state, unpaused);
+        var legacyInput = new WorkerMicrophone(() => [A]);
+        using (var host = new RecorderHost(legacy, action => action(), true, "F10.LegacyMic." + Guid.NewGuid().ToString("N"),
+            syntheticSource: true, virtualInput: legacyInput))
+        {
+            Check(host.Paused && !host.SaveRegistered && !legacyInput.State.Audible &&
+                host.ProfileStatus.Outcome == "migration-required", "Migration unexpectedly granted access.");
+            legacyInput.Change(new(legacyInput.State.Revision, MicrophoneAction.Enable), Stopwatch.GetTimestamp(), default);
+            legacyInput.Change(new(legacyInput.State.Revision, MicrophoneAction.Mute), Stopwatch.GetTimestamp(), default);
+        }
+        Check(File.ReadAllBytes(settings).SequenceEqual(System.Text.Encoding.UTF8.GetBytes(old)) &&
+            File.ReadAllBytes(state).SequenceEqual(System.Text.Encoding.UTF8.GetBytes(unpaused)) &&
+            RecordingProfile.Load(legacy).Status.ActivationRequired, "Microphone edits migrated a held profile.");
         var path = Directory.CreateDirectory(Path.Combine(root, "persistence")).FullName;
         var profile = RecordingProfile.Load(path);
         new MicrophoneChoice(A.Id, A.Name, "enabled").Store(profile.Settings);
@@ -99,6 +123,60 @@ internal static class MicrophoneWorkerChecks
                 "Unexpected open during " + fault);
             source.Stop();
         }
+    }
+
+    static async Task SetupChecks(string root, CancellationToken token)
+    {
+        var path = Directory.CreateDirectory(Path.Combine(root, "setup-mic")).FullName;
+        var profile = RecordingProfile.Load(path);
+        var config = profile.Settings;
+        config.OutputDirectory = Directory.CreateDirectory(Path.Combine(path, "video")).FullName;
+        config.ScreenshotDirectory = Directory.CreateDirectory(Path.Combine(path, "pictures")).FullName;
+        var source = new WorkerMicrophone(() => [A, B]);
+        source.Start(profile, c => c.Store(config));
+        source.State.Choice.Store(config);
+        long revision = 0;
+        WorkerStatus Snapshot(string completed = null) => new WorkerStatus
+        {
+            Instance = "setup", Revision = ++revision, ProfileStatus = profile.Status, Config = config,
+            Paused = true, Phase = CapturePhase.Paused, Microphone = source.State, MicrophoneDevices = source.Devices,
+            MicrophoneError = source.Error, CompletedApply = completed, Metrics = new()
+        }.ForClient();
+        using var client = new WorkerRecorder(Snapshot(), request =>
+        {
+            Check(request.Command == "apply" && request.Settings.PlaybackEndpointId == "render-A", "Missing playback default.");
+            RecorderHost.PrepareMicrophoneSelection(source, config, request, RecorderHost.StageMicrophone(profile.Status), token);
+            Check(request.Settings.MicrophoneEndpointId == B.Id && request.Settings.MicrophoneMode == "disabled" &&
+                !File.Exists(Path.Combine(path, "settings.json")), "Selection committed too soon or carried consent.");
+            profile.Commit(request.Settings, true, false, true);
+            config = profile.Settings;
+            return Task.FromResult(new WorkerReply { Status = Snapshot(request.OperationId) });
+        }, path);
+        var panel = new SettingsPanel(client);
+        client.Changed += panel.UpdateState;
+        T Find<T>(string name) where T : Control => panel.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        var codec = new EncoderOption { Codec = config.VideoCodec, Name = "Fixture" };
+        var codecs = Find<ComboBox>("VideoCodec");
+        codecs.ItemsSource = new[] {codec}; codecs.SelectedItem = codec;
+        panel.SelectPage(1);
+        var playback = panel.GetLogicalDescendants().OfType<PlaybackSelector>().Single();
+        playback.Refresh([new PlaybackDevice("render-A", "Studio playback", true)]);
+        var audio = Find<CheckBox>("SystemAudio");
+        audio.IsChecked = false;
+        Check(Find<TextBlock>("AudioFormat").Text == "Off · no audio track", "Incorrect video-only summary.");
+        audio.IsChecked = true;
+        source.Lost(source.State.Revision, A.Id, MicrophoneAccess.Missing, "Select another input.");
+        source.Refresh();
+        client.Update(Snapshot());
+        var picker = Find<ComboBox>("MicrophoneEndpoint");
+        Check(picker.IsEffectivelyEnabled && !Find<Button>("MicrophoneAction").IsEffectivelyEnabled,
+            "Recovery selector blocked or failed input enabled.");
+        picker.SelectedIndex = 1;
+        Check(await panel.ApplyAsync(), "Setup selection failed. " + panel.Error);
+        var saved = RecordingProfile.Load(path);
+        Check(saved.Settings.MicrophoneEndpointId == B.Id && saved.Settings.PlaybackEndpointId == "render-A" &&
+            saved.Status.ActivationRequired && saved.Settings.MicrophoneMode == "disabled", "Wrong setup outcome.");
+        source.Stop();
     }
 
     static async Task Exercise(string root, CancellationToken token)

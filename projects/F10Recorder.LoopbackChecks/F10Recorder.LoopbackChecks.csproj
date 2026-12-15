@@ -10,6 +10,7 @@
     <Compile Include="../../src/LoopbackAudio.cs" Link="LoopbackAudio.cs" />
     <Compile Include="../F10Recorder.Windows/PlaybackDevices.cs" Link="PlaybackDevices.cs" />
     <Compile Include="../F10Recorder.Windows/MicrophoneCapture.cs" Link="MicrophoneCapture.cs" />
+    <Compile Include="../F10Recorder.Windows/MicrophoneTrack.cs" Link="MicrophoneTrack.cs" />
     <Compile Include="../F10Recorder.Windows/WorkerMicrophone.cs" Link="WorkerMicrophone.cs" />
     <Compile Include="../F10Recorder.Windows/WorkerDeadline.cs" Link="WorkerDeadline.cs" />
   </ItemGroup>

@@ -72,10 +72,18 @@ def main():
     target = args.output / "mixed.mp4"
     raw = run("ffmpeg", "-nostdin", "-xerror", "-i", source, "-f", "f32le", "-")
     verify(raw, True)
+    filters = []
+    pipeline = args.fixture / "pipeline.json"
+    if pipeline.exists():
+        # Use the recorder's fixed correction settings for the acquisition
+        # fixture. Do not pass an arbitrary filter graph from disk to FFmpeg.
+        correction = "aresample=async=100:min_comp=0.001:min_hard_comp=0.1:comp_duration=1:flags=res"
+        require(json.loads(pipeline.read_text())["ResamplerFilter"] == correction, "resampler changed")
+        filters = ["-af", correction, "-ac", "2", "-ar", "48000"]
     run("ffmpeg", "-nostdin", "-n", "-xerror", "-f", "lavfi", "-i",
         "testsrc2=size=320x180:rate=30:duration=11", "-i", source,
         "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast",
-        "-threads", "2", "-c:a", "aac", "-b:a", "192k", "-t", "11", target)
+        "-threads", "2", *filters, "-c:a", "aac", "-b:a", "192k", "-t", "11", target)
     video, audio = json.loads(run("ffprobe", "-show_streams", "-of", "json", target))["streams"]
     require(video["codec_name"] == "h264" and audio["codec_name"] == "aac" and
             int(audio["sample_rate"]) == RATE and audio["channels"] == 2, "stream schema")
@@ -92,7 +100,7 @@ def main():
     decoded = run("ffmpeg", "-nostdin", "-xerror", "-i", target, "-map", "0:a", "-t", "11", "-f", "f32le", "-")
     results = verify(decoded, False)
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (source, target)}
-    report = dict(sha256=hashes, stereo_frames=len(decoded) // 8, video_frames=330,
+    report = dict(sha256=hashes, stereo_frames=len(decoded) // 8, video_frames=330, audio_filters=filters,
                   decoded_amplitudes=results, scope="Generated video and virtual inputs only")
     (args.output / "decode.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("Passed 11 stereo intervals, PCM and AAC, and 330 generated video frames.")

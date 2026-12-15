@@ -106,6 +106,15 @@ internal sealed class MicrophoneInput
     // are not authorized by the later confirmation.
     internal void ConfirmOpen(long frame) => Transition(choice, access, frame);
 
+    // Sample positions belong to a capture epoch. Preferences belong to the
+    // worker and survive a pause, source change or supervised restart.
+    internal void ResetTimeline()
+    {
+        allowedFrom = nextFrame = 0;
+        peak = null;
+        revision++;
+    }
+
     void Transition(MicrophoneChoice next, MicrophoneAccess availability, long frame)
     {
         if (frame < 0) throw new ArgumentOutOfRangeException(nameof(frame));

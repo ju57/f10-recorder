@@ -20,11 +20,22 @@ status, microphone actions, isolated selection changes and quit. No hotkeys
 are registered and no recording device or external recorder is started.
 The harness requests quit and checks worker exit. A restricted token can
 prevent access to the private pipe. Preserve that attempt as inconclusive.
+The same check exercises a held legacy profile on a paused synthetic host
+and a fresh setup draft with a simulated worker reply. Both use separate
+task-owned profile folders. No startup or installed settings are changed.
 
 The [Windows input adapter checks](audio-clock.md#windows-microphone-adapter-with-virtual-endpoints)
 run with LoopbackChecks as described below. They use generated buffers and a
-virtual permission provider. The concurrent mute check uses bounded waits.
-The only additional output is a small JSON list in the same trial directory.
+virtual permission provider. The concurrent mute and blocked-start checks
+use bounded waits. Allow 10 MB for the whole LoopbackChecks trial including
+the generated PCM in `mix.mka` and JSON reports. The independent Python
+verification uses a separate fresh directory with another 10 MB budget.
+
+The ordinary desktop worker is a different route. It reads microphone
+metadata and permission status, including while paused. An admitted session
+with system audio and a permitted enabled microphone can open that input.
+Check the isolated profile and the authorized sources before live execution.
+Use the virtual checks above for device-free engineering.
 
 ## Static confirmation tooling and pure CI regressions
 
@@ -465,7 +476,7 @@ with generated samples in memory. Only the test executable substitutes the
 Windows device factory, permission provider, clock and capture waits.
 Delayed setup and shutdown checks use real background threads and bounded
 waits, including one deliberately blocked write through the disposal deadline.
-Allow 1 MB for the case reports and log in a fresh folder under `artifacts/`.
+Allow 10 MB for the generated mixed PCM, reports and log in a fresh folder under `artifacts/`.
 It opens no device, display, recorder session or media tool.
 
 Preview [offline recovery](audio-clock.md#offline-recovery) with WorkerChecks

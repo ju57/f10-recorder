@@ -12,6 +12,7 @@ namespace F10Recorder
         readonly Queue<Packet> packets = new Queue<Packet>();
         readonly AudioPacketClock clock;
         readonly TimestampedAudio transport;
+        readonly Action<byte[], int, int, long> mix;
         readonly int rate, align;
         readonly long initial;
         readonly byte[] silence;
@@ -19,8 +20,10 @@ namespace F10Recorder
         long written, idleEnd;
         bool emittedIdle;
 
-        internal AudioPacketBuffer(Stream output, int sampleRate, int channels, string format, long initialSample)
+        internal AudioPacketBuffer(Stream output, int sampleRate, int channels, string format, long initialSample,
+            Action<byte[], int, int, long> mix = null)
         {
+            this.mix = mix;
             rate = sampleRate;
             int bytes = format == "u8" ? 1 : format == "s16le" ? 2 : format == "s24le" ? 3 : 4;
             align = checked(bytes * channels);
@@ -57,6 +60,7 @@ namespace F10Recorder
                 long start = packet.Start + offset;
                 if (start < idleEnd) throw new IOException("Native audio arrived after its idle range was emitted; capture must restart.");
                 if (packet.Boundary) WriteSilence(start);
+                mix?.Invoke(packet.Data, offset * align, (frames - offset) * align, start);
                 transport.WriteAcquired(packet.Data, offset * align, (frames - offset) * align, start);
                 written = start + frames - offset;
             }
@@ -76,6 +80,13 @@ namespace F10Recorder
             while (written < end)
             {
                 int count = (int)Math.Min(end - written, silence.Length / align);
+                if (mix != null)
+                {
+                    // This scratch block is reused, including immediately after mute.
+                    Array.Clear(silence, 0, count * align);
+                    if (unsigned) FillSilence(silence);
+                    mix(silence, 0, count * align, written);
+                }
                 transport.WriteAcquired(silence, 0, count * align, written);
                 written += count;
             }

@@ -6,7 +6,8 @@ Run the Release MigrationTests executable with `<fresh-root> --microphone-ui`
 on Windows. See [test effects](test-effects.md#virtual-microphone). This
 offscreen check uses the desktop microphone selector, WorkerRecorder client,
 worker message framing in memory, a simulated worker and a private profile.
-The installed recorder does not expose this control yet.
+The desktop worker now supplies these controls in source builds. This check
+does not launch or change an installed recorder.
 
 The fixture emits 48 kHz float stereo PCM in 480-frame blocks on one sample
 timeline. The generated system channels carry 440 and 660 Hz. A virtual
@@ -78,10 +79,36 @@ Read `microphone.json` for the scenarios completed before exit.
   release, and persist denial even when a mute write is in flight. Bound
   queue growth and retries when the OS still lists an invalidated endpoint.
 
-These are separate checks from the private worker pipe fixture. They do
-not open Windows devices, call Windows microphone privacy APIs, register
-Alt+F2 or route a microphone into an ordinary recording. Real driver format
-conversion, privacy behavior, clock drift and exported content remain unverified.
+### Mixed recording transport
+
+The same LoopbackChecks invocation runs the [threaded pipeline check](../projects/F10Recorder.LoopbackChecks/PipelineChecks.cs).
+It drives both capture threads with virtual endpoints and a common 3 MHz
+clock. The [microphone owner](../projects/F10Recorder.Windows/MicrophoneTrack.cs)
+is scoped to a recording clock, so a playback retry keeps the microphone
+and a capture restart resets its samples and meter. The writer mixes
+before timestamped PCM delivery, including during idle playback. It keeps
+the original playback packet boundaries and timestamps through clock corrections.
+
+CI compares the complete generated `mix.mka` against the eleven intervals
+above. It also checks overlapping playback times, packets over 100 ms,
+restart at sample zero and shutdown during blocked microphone startup.
+`pipeline.json` records client lifetimes and the resampler. For a separate
+media verification run `python -I -B tests/microphone_mix.py <loopback-root> <fresh-output>`.
+The verifier checks every PCM frame and applies the recorder's fixed
+resampling and AAC settings to generated video, then decodes and scores
+each MP4 channel. See [effects](test-effects.md#virtual-microphone).
+
+The desktop worker passes the microphone to monitor and window capture
+only on the existing stereo 48 kHz float playback path. The current
+[video-only storage profile](../docs/storage-admission.md#playback-specific-measurements)
+requires zero audio streams. With system audio off no microphone client
+is started. With system audio on, missing playback can still supply silence
+under the microphone. The new binaries require their own storage admission.
+
+The private worker check and the threaded endpoint check are separate.
+Neither opens a physical endpoint, calls the Windows microphone privacy
+API, registers Alt+F2 or saves a replay. The full UI-to-Save path, native
+conversion, privacy behavior, A/V timing and performance still need proof.
 
 ## Playback device selection
 

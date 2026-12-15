@@ -164,7 +164,7 @@ namespace F10Recorder
             stopped = true; stoppedPosition = end; producerLaunchSealed = true; RetainEvidence = true;
             ReferenceScope = originalScope; ObserveOutputDemand = true;
         }
-        internal CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled, WindowTargetSnapshot target, Func<bool> sourceStillValid = null, Action<CaptureSession> beforeLaunch = null, Action<CaptureSession> afterLaunch = null, bool qualifyDesktopTiming = false, bool playbackPreselected = false)
+        internal CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled, WindowTargetSnapshot target, Func<bool> sourceStillValid = null, Action<CaptureSession> beforeLaunch = null, Action<CaptureSession> afterLaunch = null, bool qualifyDesktopTiming = false, bool playbackPreselected = false, WorkerMicrophone microphone = null)
         {
             settings = config;
             recordAudio = synthetic || settings.SystemAudio;
@@ -304,7 +304,7 @@ namespace F10Recorder
                     lock (producerGate)
                     {
                         if (stopped || CancelAudio()) throw new OperationCanceledException("Capture was cancelled before audio acquisition.");
-                        audio.Start(pipe, mediaClock);
+                        audio.Start(pipe, mediaClock, microphone);
                     }
                 }
                 producerLaunchSealed = true;
@@ -724,6 +724,7 @@ namespace F10Recorder
         internal bool Paused => capture.Paused;
         internal event Action<string> StorageWarning;
         readonly ReplaySaveNotifications saveNotifications = new ReplaySaveNotifications();
+        readonly WorkerMicrophone microphone;
         ReplaySessionId? sessionId;
         int recoveries;
         internal void SetSavePreferences(Settings next)
@@ -783,8 +784,9 @@ namespace F10Recorder
         internal event Action SaveQueued;
         public ReplayEngine(Settings config, string dataDirectory, bool startPaused = false) : this(config, dataDirectory, startPaused, false) { }
         internal ReplayEngine(Settings config, string dataDirectory, bool startPaused, bool syntheticSource) : this(config, dataDirectory, startPaused, syntheticSource, null) { }
-        internal ReplayEngine(Settings config, string dataDirectory, bool startPaused, bool syntheticSource, Func<WindowTargetSnapshot> targetProvider, ReplayStorageCoordinator storageCoordinator = null, bool explicitStorageResume = false, ClosedReplayCheck closed = null)
+        internal ReplayEngine(Settings config, string dataDirectory, bool startPaused, bool syntheticSource, Func<WindowTargetSnapshot> targetProvider, ReplayStorageCoordinator storageCoordinator = null, bool explicitStorageResume = false, ClosedReplayCheck closed = null, WorkerMicrophone microphone = null)
         {
+            this.microphone = !syntheticSource && closed == null && config.SystemAudio ? microphone : null;
             windowTarget = targetProvider;
             storage = storageCoordinator ?? new ReplayStorageCoordinator(new ReplayStorageStopLatch(dataDirectory),
                 new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes));
@@ -936,7 +938,7 @@ namespace F10Recorder
                 try
                 {
                     settings.Validate();
-                    current = new CaptureSession(settings, cache, synthetic, () => !capture.IsCurrent(attempt), null, beforeLaunch: BeforeCaptureLaunch, afterLaunch: AfterCaptureLaunch, playbackPreselected: true);
+                    current = new CaptureSession(settings, cache, synthetic, () => !capture.IsCurrent(attempt), null, beforeLaunch: BeforeCaptureLaunch, afterLaunch: AfterCaptureLaunch, playbackPreselected: true, microphone: microphone);
                     currentReplay = replays.RegisterSession(current);
                     PreserveStorageSession(currentReplay);
                     var observed = current;
@@ -1028,7 +1030,7 @@ namespace F10Recorder
                             var expected = target;
                             var starting = attempt;
                             current = new CaptureSession(settings, cache, false, () => !capture.IsCurrent(starting), target,
-                                delegate { var latest = windowTarget(); return latest.Available && latest.Generation == expected.Generation; }, BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true);
+                                delegate { var latest = windowTarget(); return latest.Available && latest.Generation == expected.Generation; }, BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone);
                             currentReplay = replays.RegisterSession(current);
                             PreserveStorageSession(currentReplay);
                             var verified = windowTarget();

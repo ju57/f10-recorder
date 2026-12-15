@@ -43,6 +43,7 @@ internal sealed class SettingsPanel : UserControl
     readonly PlaybackSelector playback = new();
     readonly MicrophoneSelector microphone;
     bool microphoneBusy;
+    string microphoneError;
     readonly Button apply;
     readonly Button repairEngine = Ui.Button("Repair recording engine"), recheckEngine = Ui.Button("Check engine again");
     readonly TextBlock engineStatus = Ui.Label("Recording engine not checked.", 12, Ui.Muted);
@@ -140,10 +141,12 @@ internal sealed class SettingsPanel : UserControl
     {
         if (microphone == null || recorder is not WorkerRecorder worker) return;
         microphone.IsEnabled = !microphoneBusy && !worker.Applying && worker.Microphone != null &&
-            worker.Phase is not (CapturePhase.Reconnecting or CapturePhase.Unknown) && worker.MicrophoneError == null;
+            worker.Phase is not (CapturePhase.Reconnecting or CapturePhase.Unknown);
         if (worker.Microphone != null)
             microphone.Load(worker.Microphone, worker.MicrophoneDevices ?? [], reset);
-        if (worker.MicrophoneError != null) error.Text = worker.MicrophoneError;
+        if (microphoneError != null && error.Text == microphoneError) error.Text = "";
+        microphoneError = worker.MicrophoneError;
+        if (microphoneError != null) error.Text = microphoneError;
     }
 
     void LoadDraft(Settings config)
@@ -212,7 +215,7 @@ internal sealed class SettingsPanel : UserControl
             Row(body, "Microphone", "Apply the device selection before enabling it.", microphone);
         Row(body, "Saved audio", microphone == null
             ? "Fixed output format when system audio is enabled. Microphone capture is not available."
-            : "One mixed audio track.", audioFormat);
+            : "Turn on system audio to include the microphone in the same track.", audioFormat);
         return body;
     }
     StackPanel ControlsPage()
@@ -479,13 +482,13 @@ internal sealed class SettingsPanel : UserControl
     void UpdateAudioSummary()
     {
         bool enabled = audio.IsChecked == true;
-        audioFormat.Text = enabled || microphone != null ? "AAC · stereo · 48 kHz · 192 kbps" : "Off · no audio track";
+        audioFormat.Text = enabled ? "AAC · stereo · 48 kHz · 192 kbps" : "Off · no audio track";
         playback.Enable(enabled);
         Estimate();
     }
     void Estimate()
     {
-        decimal audioMbps = audio.IsChecked == true || microphone != null ? 0.192m : 0;
+        decimal audioMbps = audio.IsChecked == true ? 0.192m : 0;
         decimal megabytes = ((minutes.Value ?? 5) * 60 + 10) * ((bitrate.Value ?? 20) + audioMbps) / 8;
         estimate.Text = "Estimated cache ≈ " + megabytes.ToString("0") + " MB";
     }
