@@ -18,6 +18,21 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
     internal static bool ReferenceSize(WindowTargetSnapshot target) => target?.Available == true
         && GetClientRect((nint)target.Handle, out var r) && r.Right - r.Left == 1920 && r.Bottom - r.Top == 1080;
     internal const string SizeMessage = "Waiting for a 1920 × 1080 client area in the selected window.";
+    // A live HWND alone cannot restart a stalled session. WindowCaptureTarget
+    // changes generation after observing loss and validating the original again.
+    internal static WindowTargetSnapshot CheckDelivery(WindowTargetSnapshot target,
+        ref long? interruptedGeneration, bool interrupted)
+    {
+        if (target.Generation != interruptedGeneration) interruptedGeneration = null;
+        if (!target.Available) return target;
+        if (interrupted) interruptedGeneration = target.Generation;
+        return interruptedGeneration == null ? target : new WindowTargetSnapshot
+        {
+            Generation = target.Generation, Phase = CapturePhase.WaitingForTarget,
+            Reason = "Application unavailable. Video stopped. Minimize and restore the window or select it again."
+        };
+    }
+
     internal static WindowTargetSnapshot ForSession(WindowTargetSnapshot target, long? activeGeneration)
     {
         // A running session fits resizes into its fixed canvas. A new

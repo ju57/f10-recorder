@@ -109,7 +109,7 @@ internal static partial class ReplayCalibrationRun
         var h03 = DurationPreview(WindowRecoveryAdmission, 30) with
         {
             Order = ["H03"], RetainedChildren = 41, ValidationChildren = 3,
-            RetainedElapsedSeconds = 12770.7995279, RetainedOfflineSeconds = 1107.8088404999976,
+            RetainedElapsedSeconds = 13000, RetainedOfflineSeconds = 1200,
             RetainedRoots = [@"C:\retained"], MetadataHandleRoots = [@"C:\retained"], RetainedBudgetBytes = 90_000_000_000L
         };
         Check(!DurationEnvelopeValid(h03));
@@ -119,6 +119,8 @@ internal static partial class ReplayCalibrationRun
         foreach (var invalid in new[] { h03 with { ReplayMinutes = 5 }, h03 with { Order = Order },
             h03 with { Order = ["H02"] }, h03 with { RetainedChildren = 40 }, h03 with { ValidationChildren = 18 },
             h03 with { RetainedElapsedSeconds = 0 }, h03 with { RetainedOfflineSeconds = 0 },
+            h03 with { RetainedElapsedSeconds = 30000 }, h03 with { RetainedElapsedSeconds = 500 },
+            h03 with { RetainedOfflineSeconds = 12000 },
             h03 with { RetainedBudgetBytes = 8_000_000_000L }, h03 with { FreshCandidateAdmission = WindowAdmission },
             h03 with { CompositeTrainingRoot = @"C:\other" }, h03 with { MetadataHandleRoots = [] },
             h03 with { CompositeExplicitForegroundRelease = false }, h03 with { RetainedRoots = [] } })

@@ -13,7 +13,9 @@ internal static partial class ReplayCalibrationRun
     static bool WindowRecoveryEnvelope(CalibrationPlan p) => p.ReplayMinutes == 30
         && p.RetainedRoots is [var prior] && CanonicalOwnedPath(prior)
         && p.MetadataHandleRoots is [var lease] && lease == prior
-        && p.RetainedElapsedSeconds == 12770.7995279 && p.RetainedOfflineSeconds == 1107.8088404999976
+        && p.RetainedElapsedSeconds > 0 && p.RetainedElapsedSeconds < p.DeadlineSeconds
+        && p.RetainedOfflineSeconds is > 0 && p.RetainedOfflineSeconds < p.OfflineDeadlineSeconds
+        && p.RetainedOfflineSeconds <= p.RetainedElapsedSeconds
         && p.EvidenceRoles?.ContainsKey(WindowRecoveryRole) == true;
 
     // One reviewed failure, one destination. A normal build has no recovery authority.
@@ -42,9 +44,14 @@ internal static partial class ReplayCalibrationRun
             && descriptor.GetProperty("kind").GetString() == WindowRecoveryAdmission, "Wrong recovery attempt.");
         var inventory = RecoveryJson(descriptor.GetProperty("inventory").GetString(),
             descriptor.GetProperty("inventorySha256").GetString(), 16_777_216);
+        // The build pin authenticates the exact inventory digest. Check the
+        // physical limits separately from those trial-specific observations.
+        long bytes = inventory.GetProperty("uniqueBytes").GetInt64();
+        int fileCount = inventory.GetProperty("files").GetArrayLength();
         Require(inventory.GetProperty("skippedLinks").GetArrayLength() == 0
-            && inventory.GetProperty("uniqueBytes").GetInt64() == 69_169_399_175
-            && inventory.GetProperty("files").GetArrayLength() == 18606, "Incomplete original inventory.");
+            && bytes > 0 && bytes <= plan.RetainedBudgetBytes
+            && fileCount > 0 && fileCount <= plan.FileLimit - QualificationFileForecast(plan),
+            "Original inventory is incomplete or exceeds the admitted bounds.");
         var bound = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in inventory.GetProperty("files").EnumerateArray())
         {

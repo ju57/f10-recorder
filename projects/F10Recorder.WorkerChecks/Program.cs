@@ -33,6 +33,11 @@ internal static class WorkerChecks
     internal static int Main(string[] args)
     {
         if (args is ["--window-measure-plan"]) { Console.WriteLine(WindowMeasurement.Plan); return 0; }
+        if (args is ["--window-measure-plan", var plannedRoot, "close" or "restore" or "minute"])
+        {
+            Console.WriteLine(WindowMeasurement.Preview(Path.GetFullPath(plannedRoot), args[2]));
+            return 0;
+        }
         if (args is ["--window-storage-plan"]) return ReplayCalibrationRun.WindowStoragePlan();
         if (args is ["--window-signal-fixture", var visualRoot]) return WindowMeasurement.Fixture(Path.GetFullPath(visualRoot));
         if (args is ["--window-measure", var measureRoot, "close" or "restore" or "minute"])

@@ -95,7 +95,7 @@ internal static class WindowRetainedChecks
         using var session = CaptureSession.OpenRetainedWindowForChecks(directory, frozen, audio);
         var ledger = new ReplayVolumeReservations(Dir("authority"), ReplayStorageSafety.MinimumBytes);
         using var cache = new ReplayCache(cacheDirectory: buffer, volumeReservations: ledger);
-        var id = cache.RegisterSession(new ClosedWindow(session, (audio ? 32L : 16L) << 20));
+        var id = cache.RegisterSession(new ClosedWindow(session, audio ? SampleLimits.ShortAudio : SampleLimits.VideoOnly));
         try
         {
             long loss = Stopwatch.GetTimestamp();
@@ -127,7 +127,25 @@ internal static class WindowRetainedChecks
         finally { cache.PreserveSession(id); }
     }
 
-    internal sealed class ClosedWindow(IReplaySessionSource session, long inputLimit = 16L << 20) : IReplaySessionSource
+    internal sealed record SampleLimits
+    {
+        internal static readonly SampleLimits VideoOnly = new(16, 9, 11, 64);
+        internal static readonly SampleLimits ShortAudio = new(32, 9, 11, 64);
+        internal static readonly SampleLimits Minute = new(192, 65, 68, 256);
+
+        internal readonly long InputBytes, FinalizationBytes;
+        internal readonly int Segments, Seconds;
+
+        SampleLimits(int inputMiB, int segments, int seconds, int finalizationMiB)
+        {
+            InputBytes = (long)inputMiB << 20;
+            FinalizationBytes = (long)finalizationMiB << 20;
+            Segments = segments;
+            Seconds = seconds;
+        }
+    }
+
+    internal sealed class ClosedWindow(IReplaySessionSource session, SampleLimits limits) : IReplaySessionSource
     {
         public ReplaySessionInfo ReplayInfo => session.ReplayInfo;
         public bool Stopped => session.Stopped;
@@ -139,18 +157,16 @@ internal static class WindowRetainedChecks
         public string OutputDemandIdentity => ReplayReferenceModel.ExporterIdentity;
         public ReplayOutputDemand EstimateOutput(ReplayOutputSelection s)
         {
-            bool minute = inputLimit == (192L << 20);
             Require(Stopped && s.Closed && s.ExporterIdentity == OutputDemandIdentity &&
-                s.Inputs.Count >= 1 && s.Inputs.Count <= (minute ? 65 : 9) &&
-                (minute || inputLimit is 16777216 or 33554432) &&
-                s.End <= (minute ? 68 : 11) && s.Inputs.Sum(i => i.Extent.Length) <= inputLimit,
+                s.Inputs.Count >= 1 && s.Inputs.Count <= limits.Segments &&
+                s.End <= limits.Seconds && s.Inputs.Sum(i => i.Extent.Length) <= limits.InputBytes,
                 "Outside closed sample bounds.");
             var target = ReplayStorage.ObserveCapacity(s.Destination);
             // Full scratch plus finalization and rounding above nominal
             // 20 Mbps video (under 27 MiB short or 144 MiB for one minute).
-            var work = ReplaySaveExport.WorkDemand(inputLimit, target.AllocationUnit);
+            var work = ReplaySaveExport.WorkDemand(limits.InputBytes, target.AllocationUnit);
             return new(ReplayOutputEvidenceKind.SourceBound, "closed-window-check", s.Identity, OutputDemandIdentity,
-                target.Volume, target.AllocationUnit, work.Total + ((minute ? 256L : 64L) << 20), false, null, Scratch: work);
+                target.Volume, target.AllocationUnit, work.Total + limits.FinalizationBytes, false, null, Scratch: work);
         }
         public List<Segment> ReadSegments() => session.ReadSegments();
         public void StopCapture() => session.StopCapture();

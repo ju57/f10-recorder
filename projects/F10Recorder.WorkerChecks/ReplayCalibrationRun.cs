@@ -1583,8 +1583,10 @@ internal static partial class ReplayCalibrationRun
                 "Fixture lifetime/barcode contract differs from the admitted helper.");
             IntPtr hwnd = (IntPtr)ready.RootElement.GetProperty("hwnd").GetInt64();
             long lastAudioCheck = 0;
-            void CheckT01Source(bool health = false)
+            void CheckTrialSource(bool health = false)
             {
+                if (windowProfile != null && capture != null)
+                    Require(capture.ContinuousPlayback, "Selected-window playback was interrupted or changed format.");
                 if (diagnostic == null) return;
                 if (diagnostic.Schedule.Key.Audio && capture != null &&
                     (health || Stopwatch.GetElapsedTime(lastAudioCheck).TotalMilliseconds >= 250))
@@ -1692,12 +1694,12 @@ internal static partial class ReplayCalibrationRun
                     if (diagnostic != null)
                     {
                         sampler.Check();
-                        CheckT01Source();
+                        CheckTrialSource();
                         Require(source.PlaybackKey == diagnostic.Schedule.Key && source.ReferenceScope == diagnostic.Schedule.Context.Scope(diagnostic.Schedule.Exporter, 1)
                             && Native.PrimaryOutputIndex() == diagnostic.Schedule.DisplayOutput, "T01 actual capture profile changed.");
                     }
                     if (window != null)
-                        Require(source.WindowProfile == windowProfile && source.ReferenceScope == windowProfile.Scope(plan.ReplayMinutes),
+                        Require(source.ContinuousPlayback && source.WindowProfile == windowProfile && source.ReferenceScope == windowProfile.Scope(plan.ReplayMinutes),
                             "Selected-window source, duration or audio endpoint changed before launch.");
                     if (ContextQualification(plan))
                         Require(source.ReferenceScope == (FiveMinuteStorage(plan) ? ReadFiveMinuteContract(plan).Context : ReadContextFreeze(plan).Context).Scope(ReplayReferenceModel.ExporterIdentity, 5),
@@ -1718,7 +1720,7 @@ internal static partial class ReplayCalibrationRun
             }
             var bootstrapClock = Stopwatch.StartNew();
             while (!create.IsCompleted) { sampler.Check();
-                CheckT01Source();
+                CheckTrialSource();
                 IntPtr actualForeground = GetForegroundWindow();
                 if (actualForeground != hwnd || fixture.HasExited || !SourceValid())
                 {
@@ -1804,6 +1806,7 @@ internal static partial class ReplayCalibrationRun
             }
             void StopSource()
             {
+                if (windowProfile != null) CheckTrialSource();
                 if (workerCase != null) workerCase.StopCapture(); else cache.StopAcquisitionAsync(id).GetAwaiter().GetResult();
                 if (captureStorage != null && !captureClaimClosed)
                 {
@@ -1818,11 +1821,11 @@ internal static partial class ReplayCalibrationRun
             while (((IReplaySessionSource)capture).ReadSegments().Count < 2)
             {
                 sampler.Check();
-                CheckT01Source();
+                CheckTrialSource();
                 Require(SourceValid() && total.Elapsed.TotalSeconds < 35, "Initial source unavailable or history timeout.");
                 Thread.Sleep(50);
             }
-            CheckT01Source(true);
+            CheckTrialSource(true);
             double availableStart = ((IReplaySessionSource)capture).ReadSegments().Where(s => !Path.GetFileName(s.Path).StartsWith("chunk-000000000.")).First().Start;
             double triggerAt = Exact14(plan) || plan.CompositeQualification ? availableStart + ReferenceSeconds(plan) + PlaybackTriggerOffset(label, diagnostic != null)
                 : label is "T01" or "H01" ? 304 : label is "T02" or "H03" ? 302.25 : 302.75;
@@ -1833,7 +1836,7 @@ internal static partial class ReplayCalibrationRun
                 if (cadence == null || cadence.ObservationDue)
                 {
                 IntPtr foreground = GetForegroundWindow();
-                CheckT01Source();
+                CheckTrialSource();
                 if (fixture.HasExited || foreground != hwnd || !SourceValid())
                 {
                     GetWindowThreadProcessId(foreground, out uint foregroundOwner);
@@ -1868,7 +1871,7 @@ internal static partial class ReplayCalibrationRun
             }
             sampler.RequireTime(ExportControllerLimit(plan));
             long? pressSourceChecked = null;
-            CheckT01Source(true);
+            CheckTrialSource(true);
             CaptureHealthSnapshot healthAtPress = independentPresentation!=null ? capture.ReadHealth() : null;
             if (cadence != null)
             {
@@ -1918,7 +1921,7 @@ internal static partial class ReplayCalibrationRun
             while (!save.Completion.IsCompleted)
             {
                 sampler.Check(); Require(saveClock.Elapsed.TotalSeconds < ExportControllerLimit(plan), "Export controller deadline.");
-                CheckT01Source(true);
+                CheckTrialSource(true);
                 if(independentPresentation!=null && (cadence==null || cadence.ObservationDue))
                     CalibrationReferencePhase.CheckRecordingDuringSave(((IReplaySessionSource)capture).Stopped,capture.ReadHealth());
                 if (!plan.CompositeQualification && !((IReplaySessionSource)capture).Stopped
@@ -1938,11 +1941,12 @@ internal static partial class ReplayCalibrationRun
                 Thread.Sleep(cadence != null && !((IReplaySessionSource)capture).Stopped ? cadence.DelayMilliseconds : 100);
             }
             var result = save.Completion.GetAwaiter().GetResult();
-            CheckT01Source(true);
+            CheckTrialSource(true);
             CaptureHealthSnapshot healthAtPublication = independentPresentation!=null ? capture.ReadHealth() : null;
             if(independentPresentation!=null && result.Succeeded)
                 CalibrationReferencePhase.CheckRecordingAtPublication(((IReplaySessionSource)capture).Stopped,healthAtPress,healthAtPublication,result.Interval.End);
             sampler.MarkCaptureStop(label); StopSource();
+            if (windowProfile != null) Require(capture.ContinuousPlayback, "Selected-window playback changed before capture stopped.");
             Require(SourceValid(), "Selected fixture changed before capture stopped.");
             Require(capture.HasExited && capture.CaptureExitCode == 0 && string.IsNullOrWhiteSpace(capture.ErrorTail),
                 "Capture did not exit normally with empty diagnostics; source is not eligible.");

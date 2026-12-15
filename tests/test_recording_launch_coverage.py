@@ -12,6 +12,7 @@ LAUNCHERS = {
     "replay-acceptance-pair.ps1": "managed ordinary worker",
     "replay-calibration.ps1": "managed calibration",
     "replay-composite-calibration.ps1": "managed calibration",
+    "window-storage-owner.ps1": "bound selected-window controller with explicit foreground release",
     "replay-confirmation-owner.ps1": "sealed outer controller and managed calibration",
     "confirmation-controller/ProcessController.UnheldControls.ps1": "command-line identity matching only",
     "frame-pacing.ps1": "managed controlled-source frame pacing",
@@ -57,6 +58,16 @@ class RecordingBoundaryChecks(unittest.TestCase):
     def test_unregistered_producer_is_rejected(self):
         with self.assertRaisesRegex(AssertionError, "new-launcher"):
             check_registered({"new-launcher":"--replay-calibration-run"}, SELECTORS, {})
+
+    def test_window_owner_binds_one_or_six_before_launch(self):
+        owner = (ROOT / "tests/window-storage-owner.ps1").read_text()
+        launch = owner.index("--replay-calibration-run")
+        for guard in ("$Plan -eq $Run", "$hash -cne $ExpectedPlanSha256",
+                      "$a.effects.realPrimaryMonitor -ne $false", "!$a.effects.selectedFixtureWindow",
+                      "$a.effects.fixture.foregroundHandoffs -ne $captures",
+                      "$grant.approvedCaptures -ne $captures", "$grant.approvedPlanSha256 -cne $hash"):
+            self.assertLess(owner.index(guard), launch)
+        self.assertIn("ProcessController.Flow.ps1", owner[launch:])
 
     def test_owner_checks_precede_launch_and_cover_wait(self):
         source = (ROOT / "tests/confirmation-controller/ProcessController.Flow.ps1").read_text()

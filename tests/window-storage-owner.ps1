@@ -27,7 +27,9 @@ $captures = if ($recovery) { 1 } else { 6 }
 if ($recovery) {
     if ($p.ReplayMinutes -ne 30 -or ($p.Order -join ',') -cne 'H03' -or $p.RetainedChildren -ne 41 -or
         $p.ValidationChildren -ne 3 -or $p.RetainedBudgetBytes -ne 90000000000L -or
-        $p.RetainedElapsedSeconds -ne 12770.7995279 -or $p.RetainedOfflineSeconds -ne 1107.8088404999976 -or
+        $p.RetainedElapsedSeconds -le 0 -or $p.RetainedElapsedSeconds -ge $whole -or
+        $p.RetainedOfflineSeconds -le 0 -or $p.RetainedOfflineSeconds -ge $p.OfflineDeadlineSeconds -or
+        $p.RetainedOfflineSeconds -gt $p.RetainedElapsedSeconds -or
         $p.EvidenceRoles.'window-recovery' -cne (Join-Path $directory 'window-recovery.json')) { throw 'Incorrect H03 recovery accounting.' }
 } elseif ($p.FreshCandidateAdmission -cne 'issue19-selected-window-fresh-v1' -or
     ($p.Order -join ',') -cne 'T01,T02,T03,H02,H01,H03' -or $p.RetainedChildren -ne 0 -or

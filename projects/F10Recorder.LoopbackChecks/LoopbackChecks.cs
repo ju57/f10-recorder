@@ -55,7 +55,7 @@ public sealed partial class LoopbackAudio
         endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
         using var audio = new LoopbackAudio(Selected);
         endpoint.Owner = audio;
-        Require(audio.Unavailable == (scenario is Scenario.Missing or Scenario.Stop)
+        Require(audio.ContinuousPlayback == !audio.Unavailable && audio.Unavailable == (scenario is Scenario.Missing or Scenario.Stop)
             && audio.MatchesStream(48000, 2, 8, "f32le"), "Unexpected startup availability or stream format.");
         using var stream = new MemoryStream();
         audio.Start(stream, endpoint.Clock);
@@ -89,6 +89,7 @@ public sealed partial class LoopbackAudio
         Require(endpoint.Lookups.SequenceEqual(missing ? new[] { 0, 0, 1000, 2000, 3000 } : new[] { 0, 0, 2000, 3000, 4000 }),
             "Unexpected retry schedule.");
         Require(endpoint.Starts.SequenceEqual(missing ? new[] { 3000 } : new[] { 0, 4000 }), "Unexpected stream activation.");
+        Require(!audio.ContinuousPlayback, "Reconnection hid the playback interruption from qualification.");
         State[] expected = scenario switch
         {
             Scenario.Missing => [State.Missing, State.Missing, State.Incompatible, State.Active, State.Active],

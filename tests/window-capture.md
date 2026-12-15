@@ -15,6 +15,22 @@ Without them Resume rejects capture, including the live worker route above.
 The isolated checks below cover paused worker behavior, standalone acquisition
 and export from closed inputs separately. Production recovery remains unverified.
 
+## Loss and recovery
+
+The worker checks the selected window and its encoded frame count. Once video
+has started, 1.5 seconds without an increase triggers the loss path at the next
+supervisor check. An encoder exit takes priority over a simultaneous audio pipe
+failure. Save from the stopped session requires confirmed producer and storage
+closure. An automatic display reset must recheck the window after shutdown
+before retiring footage. An explicit restart or pause still resets the buffer.
+
+A window that remains open after a video stall must be minimized and restored
+or selected again. An advancing frame counter alone cannot distinguish stale
+pixels from a stationary scene. The offline fixture analyzer checks decoded
+picture numbers against actual paints, including between audio markers.
+These controls do not establish live response time or exclusive fullscreen
+support on a new build.
+
 ## Selected-window storage preview
 
 Run these commands with the Release WorkerChecks DLL. Both are offline. They
@@ -47,7 +63,9 @@ Each of the six sources requires a separate foreground handoff within
 window before release. The collector independently verifies foreground.
 The recorder captures only its window plus the Windows default system audio.
 Window loss, a changed identity or dimensions, or a different audio profile
-invalidates the trial. A failed trial stays in the evidence set.
+invalidates the trial. The collector checks the selected playback endpoint
+before launch and through export. A disconnect or incompatible format remains
+a failure even after a successful reconnect. A failed trial stays in the evidence set.
 
 The preview supplies no launch authority. Use [the window owner](window-storage-owner.ps1)
 with the exact final plan and SHA-256. Its `-Plan` mode verifies bound inputs
@@ -139,7 +157,7 @@ These commands only build and preview test effects.
 dotnet build projects/F10Recorder.WorkerChecks -c Release "-p:F10QueueEnginePath=$engine"
 $checks = 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10Recorder.WorkerChecks.dll'
 dotnet $checks --window-privacy-plan
-dotnet $checks --window-measure-plan
+dotnet $checks --window-measure-plan artifacts/window-close close
 ```
 
 The engine digest participates in calibration identity. Keep existing
@@ -286,7 +304,7 @@ the default stereo 48 kHz float endpoint. Other sounds can enter the recording.
 The test leaves device and volume settings alone.
 
 ```powershell
-dotnet $checks --window-measure-plan
+dotnet $checks --window-measure-plan artifacts/window-close close
 dotnet $checks --window-measure artifacts/window-close close
 python tests/window_measurement.py artifacts/window-close
 ```
@@ -297,8 +315,11 @@ the same window, then records a fresh session and exits. Both modes allow
 512 MiB of output and stop at 384 MiB. `minute` exits after 63 segments
 and requires a complete 60-second save. It plays six markers across the
 minute and allows 1536 MiB of output with a stop at 1152 MiB. Each run
-uses a separate 64 MiB sibling scratch directory with 32 MiB for shutdown
-and a 100 GiB free floor. Keep all media, hashes, reports and failed runs
+uses a separate 64 MiB scratch directory with 32 MiB for shutdown.
+The preview resolves the sibling default or the configured
+`F10_TEST_LAUNCHER_DISK_SCRATCH` override. Use the same root, mode and
+environment for execution. Combine the two budgets on a shared volume
+and leave 100 GiB free on each affected volume. Keep all media, hashes, reports and failed runs
 private. No automatic retry.
 
 The controller checks for producer exit and no automatic MP4 before it
@@ -311,7 +332,11 @@ sampled values and can miss transient work. These are separate from disk
 write throughput, total machine usage and production admission.
 
 The offline checker uses FFmpeg and ffprobe. It matches numbered pictures,
-checks media clocks and compares coded audio against presentation brackets
+checks every decoded source picture against the next completed fixture
+paint and rejects pictures that remain stale for two seconds after that
+publication. It allows one frame of rounding and clock uncertainty.
+A repeated picture alone does not establish a stall when the fixture
+has stopped painting. The checker also compares coded audio against presentation brackets
 and the render clock. Negative offsets mean audio leads video. Each observed
 offset plus timing uncertainty must stay below 50 ms. For a failed short
 session with a later hash-bound retained export, supply the original root

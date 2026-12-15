@@ -6,10 +6,27 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from window_measurement import allocation, check_audio_tail, check_picture_clock, marker
+from window_measurement import allocation, check_audio_tail, check_freshness, check_picture_clock, marker
 
 
 class WindowMeasurementTests(unittest.TestCase):
+    def test_stalled_picture_between_markers(self):
+        paints = {i: (10000 + i * 10, 10005 + i * 10) for i in range(1, 302)}
+        with self.assertRaisesRegex(ValueError, "stale"):
+            check_freshness([(Fraction(i, 60), 1) for i in range(181)], paints, 10000, 1000, 1)
+
+    def test_static_source_and_uncertain_boundary(self):
+        pictures = [(Fraction(0), 1), (Fraction(3), 1)]
+        self.assertEqual(check_freshness(pictures, {1: (1, 5)}, 0, 1000, 0), 0)
+        paints = {1: (1, 5), 2: (800, 980)}
+        self.assertLess(check_freshness(pictures, paints, 0, 1000, 4), 2000)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            check_freshness(pictures, paints, 0, 1000, 0)
+
+    def test_missing_publication_evidence(self):
+        with self.assertRaisesRegex(ValueError, "bracket"):
+            check_freshness([(Fraction(0), 1)], {1: (0, 1), 3: (3, 5)}, 0, 60, 0)
+
     def test_audio_tail_after_last_marker(self):
         video = dict(start_pts=0, time_base="1/48000", duration_ts=2880000)
         check_audio_tail(video, video, 0, 60 + Fraction(512, 48000), 3600)

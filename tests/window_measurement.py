@@ -33,6 +33,25 @@ def check_picture_clock(first, pts, index, mp4):
     require(error <= (Fraction(1, 48000) if mp4 else 0), "Video gap or overlap")
 
 
+def check_freshness(pictures, paints, epoch, frequency, uncertainty):
+    """Measure stale output only after a newer fixture paint definitely finished."""
+    require(frequency > 0 and uncertainty >= 0 and pictures and paints, "Missing publication clock")
+    last_id = max(paints)
+    worst = 0
+    for pts, identity in pictures:
+        require(identity in paints, "Picture did not have a source publication")
+        if identity == last_id:
+            continue
+        newer = paints.get(identity + 1)
+        require(newer and paints[identity][1] <= newer[0] <= newer[1], "Missing or reversed paint bracket")
+        # Use the later edge of the next publication and allow the uncertain
+        # clock bridge plus an entire output tick before counting lost time.
+        age = pts - Fraction(newer[1] - epoch + uncertainty, frequency) - Fraction(1, 60)
+        worst = max(worst, age)
+    require(worst < 2, "Fixture advanced while the selected recording stayed stale for two seconds")
+    return round(float(worst * 1000), 3)
+
+
 def check_audio_tail(video, audio, first, end, frames):
     # Track durations reflect MP4 edits. The decoder may return up to one
     # additional padded AAC frame. Neither can hide a missing audio tail.
@@ -183,7 +202,7 @@ def analyze(folder, args, paints):
     require([n for _,n in expected] == [n for _,n in output], "Picture lineage or count mismatch")
     require(all(abs(float(p)-begin-float(q)) < .000025 for (p,_),(q,_) in zip(expected,output)),
             "Changed output timestamp")
-    require(all(i in paints for _,i in original), "Picture did not have a source publication")
+    stale_ms = check_freshness(original, paints, epoch, freq, source["BridgeUncertaintyTicks"])
     render = list(csv.reader((folder/"source-render-clock.csv").read_text().splitlines()))[1:]
     clock = [(int(r[1])/int(r[2]), relative(int(r[3])*freq/1e7)) for r in render if int(r[1])]
     require(all(int(r[6]) == 0 and int(r[4]) - 1 <= int(r[3])*freq/1e7 <= int(r[5])+1
@@ -225,7 +244,7 @@ def analyze(folder, args, paints):
         exit_code=close["CaptureExitCode"],
         loss_observed_ms=round((close["lost"]-close["requested"])*1000/freq,3),
         drain_ms=round((close["absent"]-close["lost"])*1000/freq,3), saved_seconds=finish-begin,
-        frames=len(output), max_repeat=repeated, markers=markers, storage=stats,
+        frames=len(output), max_repeat=repeated, max_stale_ms=stale_ms, markers=markers, storage=stats,
         max_mux_ticks=float(max(abs(p-output[0][0]-Fraction(i,60))*48000 for i,(p,_) in enumerate(output))),
         clip_sha256=sha256(clip.read_bytes()).hexdigest())
 

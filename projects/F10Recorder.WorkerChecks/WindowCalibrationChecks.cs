@@ -34,6 +34,14 @@ internal static partial class ReplayCalibrationRun
         check(rejected(() => CheckWindowPlan(plan, reviewed, host)));
         plan.Files.Add(WindowFixtureHost, "controlled");
         CheckWindowPlan(plan, reviewed, host);
+        foreach (string mode in new[] { "close", "restore", "minute" })
+        {
+            using var preview = JsonDocument.Parse(WindowMeasurement.Preview(root, mode));
+            var footprint = preview.RootElement.GetProperty("footprint").Deserialize<RecordingFootprint>();
+            check(footprint == WindowMeasurement.Footprint(root, mode) && footprint.Output == root);
+            check(footprint.OutputBudget == (mode == "minute" ? 1536L : 512L) << 20
+                && preview.RootElement.GetProperty("sharedVolumeCommitment").GetInt64() == footprint.OutputBudget + (64L << 20));
+        }
         var settings = new Settings { SystemAudio = true, ReplayMinutes = 5 };
         check(rejected(() => BindWindowPlayback(settings, "", binding)));
         check(rejected(() => BindWindowPlayback(settings, "other", binding)));

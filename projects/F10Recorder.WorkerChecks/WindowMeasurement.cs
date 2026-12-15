@@ -9,19 +9,37 @@ namespace F10Recorder;
 internal static class WindowMeasurement
 {
     internal const string Plan = """
-        dotnet WorkerChecks.dll --window-measure <fresh-root> close|restore|minute
+        Preview with --window-measure-plan <fresh-root> close|restore|minute before --window-measure.
         Owned visible borderless 1920x1080 fixture and default loopback. May take focus.
         Quiet coded WASAPI playback, 60 FPS NVENC, no system volume or device changes.
         Close runs one session. Restore minimizes, saves, restores and closes in a second session.
         7 closed rows per session, up to 12 s wait plus initialization and shutdown.
         Actual post-loss ReplayCache Save on a private ledger, 32 MiB input cap per export.
-        90 s controller plus cleanup, D: 512 MiB output stop 384 MiB, sibling 64 MiB
-        scratch stop 32 MiB, keep 100 GiB free. Preserve all recordings and reports.
+        90 s controller plus cleanup, 512 MiB output stop 384 MiB, 64 MiB
+        scratch stop 32 MiB, keep 100 GiB free on each affected volume. Preserve all recordings and reports.
         Minute instead runs one close after 63 rows, 72 s capture wait, 120 s total plus cleanup.
         Sparse playback at 6, 8, 30, 32, 56 and 58 s, capped at 78 s. Closed input limit 192 MiB.
-        Minute output budget 1536 MiB stop at 1152 MiB. Same sibling scratch and free floor.
+        Minute output budget 1536 MiB stop at 1152 MiB. Same scratch budget and free floor.
         No games, desktop capture, vendor settings, startup, installation or activation.
         """;
+    internal static RecordingFootprint Footprint(string root, string mode)
+    {
+        bool minute = mode == "minute";
+        return RecordingFootprint.Declare(root, (minute ? 1536L : 512L) << 20,
+            (minute ? 1152L : 384L) << 20, 100L << 30);
+    }
+
+    internal static string Preview(string root, string mode)
+    {
+        var footprint = Footprint(root, mode);
+        return JsonSerializer.Serialize(new
+        {
+            mode, effects = Plan, footprint, captureStarted = false,
+            sharedVolumeCommitment = footprint.OutputBudget + footprint.ScratchBudget,
+            policy = "Combine commitments on a shared volume. Keep the free floor on each affected volume."
+        });
+    }
+
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
 
     sealed class CounterWindow : Forms.Form
@@ -86,9 +104,8 @@ internal static class WindowMeasurement
         Require(Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
             && !Path.Exists(root), "Use dotnet and a fresh private root.");
         bool minute = mode == "minute";
-        long budget = (minute ? 1536L : 512L) << 20, stop = (minute ? 1152L : 384L) << 20;
-        const long floor = 100L << 30;
-        var footprint = RecordingFootprint.Declare(root, budget, stop, floor);
+        var footprint = Footprint(root, mode);
+        long budget = footprint.OutputBudget, stop = budget - footprint.OutputShutdown, floor = footprint.MinimumFree;
         using var disk = footprint.Begin(root, budget, stop, floor, budget);
         TrustedStorage.CreatePrivateDirectory(root);
         RecorderHost.Initialize(root);
@@ -176,7 +193,8 @@ internal static class WindowMeasurement
                 using var cache = new ReplayCache(cacheDirectory: buffer,
                     volumeReservations: new ReplayVolumeReservations(authority, ReplayStorageSafety.MinimumBytes));
                 var source = (IReplaySessionSource)session;
-                var id = cache.RegisterSession(new WindowRetainedChecks.ClosedWindow(source, (minute ? 192L : 32L) << 20));
+                var id = cache.RegisterSession(new WindowRetainedChecks.ClosedWindow(source, minute
+                    ? WindowRetainedChecks.SampleLimits.Minute : WindowRetainedChecks.SampleLimits.ShortAudio));
                 cache.PreserveSession(id);
                 Until(() =>
                 {
@@ -255,7 +273,8 @@ internal static class WindowMeasurement
         internal string Endpoint => render.Endpoint;
         internal WindowTones(string run, bool minute)
         {
-            render = new CalibrationSourceReference(run, windowMinute: minute);
+            render = new CalibrationSourceReference(run, mode: minute
+                ? CalibrationSourceReference.PlaybackMode.WindowMinute : CalibrationSourceReference.PlaybackMode.WindowShort);
             lifetime = Task.Factory.StartNew(() =>
             {
                 bool stopped = finish.Wait(TimeSpan.FromSeconds(minute ? 78 : 16));
