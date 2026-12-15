@@ -423,6 +423,10 @@ It never resubmits the frame or accepts a late observation.
 The single take and its [display-only warm-up check](test-effects.md) sample
 the fresh surface before submitting four unscored dark frames at sync
 interval 2. They sample after each submission and after waiting for the next slot.
+If the final slot opens before two setup counts are confirmed, the helper
+continues reading statistics while a later setup count is still possible.
+It checks focus and cancellation between polls, keeps the slot for black
+and uses the original deadline. There are no extra submissions.
 At least two distinct setup counts must have matching refresh pairs and
 timestamps within their own submission and observation bounds. Counts,
 refreshes and timestamps must advance together. Repeated identical

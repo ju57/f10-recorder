@@ -34,12 +34,18 @@ internal static partial class ReplayCalibrationRun
                 time = reading.Observed;
                 return reading;
             }, () => time);
-            if (waits != 5 || presented != 4 || reads != 9 || setup.Advances != 2 || setup.Origin != At(0))
+            if (waits != 5 || presented != 4 || reads != readings.Length || setup.Advances != 2 || setup.Origin != At(0))
                 throw new InvalidOperationException("Incorrect warm-up sequence or progress count.");
             return setup;
         }
 
         var valid = Setup(samples);
+        // The last slot can open while DXGI still reports only the third frame.
+        // A later read can confirm the fourth without another wait or submission.
+        DisplaySample[] delayed = [samples[0], Zero(1), Zero(9), Zero(11), Zero(19),
+            Zero(21), Zero(29), Zero(31), Exact(3, 35, 39)];
+        var recovered = Setup([.. delayed, Exact(3, 35, 41), Exact(4, 43, 46)]);
+        recovered.RequireCover(5, At(47));
         long Confirm(uint expected, DisplaySample final)
         {
             var timing = new CoverTransition { Warmup = valid };
@@ -70,8 +76,18 @@ internal static partial class ReplayCalibrationRun
             changed[index] = value;
             Reject(name, () => Setup(changed));
         }
-        Reject("empty", () => Setup(samples.Select(s => s with { Count = 0 }).ToArray()));
-        Replace("duplicates-only", 8, Exact(1, 15, 39));
+        Reject("empty", () => Setup([.. samples.Select(s => s with { Count = 0 }), Zero(1000)]));
+        Reject("duplicates-only", () => Setup([.. samples[..8], Exact(1, 15, 39), Exact(1, 15, 1000)]));
+        Reject("only-final-frame", () => Setup([.. delayed[..8], Exact(4, 35, 39)]));
+        Reject("late-fourth", () => Setup([.. delayed, Exact(4, 45, 1000)]));
+        Reject("delayed-regression", () => Setup([.. delayed, Exact(2, 32, 45)]));
+        Reject("delayed-conflict", () => Setup([.. delayed, Exact(3, 36, 45)]));
+        int checksAfterFourth = 0;
+        Reject("stop-during-poll", () => Setup(delayed, n =>
+        {
+            if (n == 4 && ++checksAfterFourth == 3) throw new OperationCanceledException("Stopped during delayed observation.");
+        }));
+        Reject("delayed-stale-refresh", () => Setup([.. delayed, Exact(4, 43, 46) with { Displayed = 43, Sampled = 43 }]));
         Replace("conflicting-duplicate", 5, Exact(1, 16, 21));
         Replace("regression", 4, Exact(2, 15, 19));
         Replace("unsubmitted", 2, Exact(2, 5, 9));
@@ -88,6 +104,7 @@ internal static partial class ReplayCalibrationRun
         Reject("black-refresh-reused", () => Confirm(5, Exact(5, 45, 50) with { Displayed = 43, Sampled = 43 }));
         Reject("shared-deadline", () => Confirm(5, Exact(5, 45, 1000)));
         Reject("late-acceptance", () => valid.CheckTime(At(1000)));
-        Write(Path.Combine(root, "warmup.json"), new { valid, rejected });
+        Reject("delayed-shared-deadline", () => recovered.CheckTime(At(1000)));
+        Write(Path.Combine(root, "warmup.json"), new { valid, recovered, rejected });
     }
 }

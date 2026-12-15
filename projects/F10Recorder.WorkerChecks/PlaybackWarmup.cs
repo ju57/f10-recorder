@@ -57,6 +57,17 @@ internal sealed class PlaybackWarmup
             CheckTime(now());
             Observe(read());
         }
+        // The last slot is already ours. Display statistics can lag that
+        // signal, so poll outstanding submissions without consuming the
+        // black frame's slot or resetting the shared startup deadline.
+        while (Advances < 2 && last.Count < Frames)
+        {
+            CheckTime(now());
+            Thread.Sleep(1);
+            pump();
+            CheckTime(now());
+            Observe(read());
+        }
         if (Advances < 2) throw new IOException("Two advancing setup presentations were not observed.");
     }
 
