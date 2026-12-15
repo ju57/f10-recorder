@@ -124,6 +124,83 @@ function Test-WindowExitObservation([string]$Scenario) {
 foreach($scenario in 'blank','populated','monitor','already-proved','different-image','wrong-parent','no-release','no-held-image'){
  Test-WindowExitObservation $scenario
 }
+# Exercise the real pending-proof resolver with generated files in memory.
+function Test-CaptureProofScenario([string]$Scenario) {
+ $stamp=$birth.AddSeconds(5)
+ $key="42/$($stamp.Ticks)"
+ $owned=[pscustomobject]@{Id=77}
+ $held=@{pid=42;birth=$stamp.AddTicks(4);process=@{HasExited=$true;ExitCode=0}}
+ $tracked=@{};$tracked[$key]=$held
+ $children=@{};$children[$key]=[ordered]@{heldImageObserved=$true;path=$engine[0];creatorReceiptVerified=$false}
+ $a=[pscustomobject]@{controllerKind='issue19-window-cohort-v1';creatorProofMilliseconds=1200000}
+ $released=@('H01')
+ $handoffs=[Collections.Generic.List[object]]::new()
+ $handoffs.Add([ordered]@{label='H01';releaseStartedUtc=$stamp.AddSeconds(-1);releasedUtc=$stamp.AddSeconds(1);ack=@{Hwnd=1234}})
+ $cell=Join-Path $p.Root H01
+ $session=Join-Path $cell 'buffer\session-12345678123456781234567812345678'
+ $closure=@{pid=42;startedUtc=$held.birth;exited=$true;producersAbsent=$true;exit=0;sessionDirectory=$session}
+ $command=@('-hide_banner','gfxcapture=hwnd=1234:capture_cursor=1',(Join-Path $session 'chunk-%09d.ts'))
+ $line='"'+((@($engine[0])+$command) -join '" "')+'"'
+ $rawChildren=@([pscustomobject]@{pid=42;parentPid=77;name='ffmpeg.exe';path=$engine[0];arguments=$line;birth=$stamp;bornAfterHeldParent=$true})
+ $blank=$rawChildren[0].PSObject.Copy();$blank.arguments=$null;$blank.path=$null
+ $rawChildren+=$blank
+ $fact=@{Name='ffmpeg.exe';ProcessId=42;ParentProcessId=77;CommandLine=$null;CreationDate=$stamp}
+ $pendingCreatorImages=@{}
+ $pendingCreatorImages[$key]=@{label='H01';fact=$fact;unheld=$false;started=0}
+ $admission=@{ordinal=35;role='capture:H01';utc=$stamp}
+ $same=$retained=$false
+ function Get-ControllerPolicyMilliseconds { 1000 }
+ function Test-Path { !($args -join ' ' -like '*controls*') }
+ function Get-Item { @{Attributes=0} }
+ function Get-ChildItem {}
+ function Read-ControllerProofBytes([string]$Path) {
+  $json=if($Path.EndsWith('capture-exit.json')){$closure|ConvertTo-Json}else{$command|ConvertTo-Json}
+  return ,[Text.Encoding]::UTF8.GetBytes($json)
+ }
+ function Read-Bounded([string]$Path) {
+  if($Path.EndsWith('child-admissions.jsonl')){
+   $text=($admission|ConvertTo-Json -Compress)+"`n"+$tail
+   return ,[Text.Encoding]::UTF8.GetBytes($text)
+  }
+  Read-ControllerProofBytes $Path
+ }
+ switch($Scenario){
+  'partial' {$tail='{'}
+  'unheld' {$pendingCreatorImages[$key].unheld=$true}
+  'no-image' {$children[$key].heldImageObserved=$false}
+  'wrong-owner' {$fact.ParentProcessId=99}
+  'different-window' {$handoffs[0].ack.Hwnd=987}
+  'missing-command' {$rawChildren=@($blank)}
+  'changed-command' {$rawChildren[0].arguments+=' -extra'}
+  'changed-birth' {$closure.startedUtc=$held.birth.AddTicks(1)}
+  'not-closed' {$closure.producersAbsent=$false}
+  'bad-exit' {$closure.exit=1}
+  'wrong-session' {$closure.sessionDirectory=Join-Path $cell other}
+  'wrong-role' {$admission.role='export:H01'}
+  'late-admission' {$admission.utc=$stamp.AddSeconds(1)}
+  'monitor' {$a.controllerKind='monitor'}
+ }
+ Resolve-PendingCreatorImages
+ if($Scenario -eq 'valid'){
+  Need (!$pendingCreatorImages.Count -and $children[$key].captureProof.ordinal -eq 35 -and !$children[$key].creatorReceiptVerified) 'capture-verified-before-next-handoff'
+  Assert-ObservedArgumentEvidence
+  $tail='{"role":"export:H01","ordinal":36}'+"`n"
+  Assert-ObservedArgumentEvidence
+  $admission.ordinal=24
+  Need (Rejected {Assert-ObservedArgumentEvidence}) 'capture-reject-changed-admission'
+  $admission.ordinal=35
+  $command[0]='-changed'
+  Need (Rejected {Assert-ObservedArgumentEvidence}) 'capture-reject-changed-arguments'
+  $command[0]='-hide_banner'
+  $closure.exit=1
+  Need (Rejected {Assert-ObservedArgumentEvidence}) 'capture-reject-changed-closure'
+ }else{
+  Need ($pendingCreatorImages.Count -eq 1 -and !$children[$key].captureProof) "capture-remains-pending-$Scenario"
+ }
+}
+foreach($scenario in 'valid','partial','unheld','no-image','wrong-owner','different-window','missing-command','changed-command','changed-birth','not-closed','bad-exit','wrong-session','wrong-role','late-admission','monitor'){
+ Test-CaptureProofScenario $scenario
+}
 Need ($watch.Elapsed.TotalSeconds-lt30) 'pure-check-time-bound'
 $result=[ordered]@{result='passed';count=$passed.Count;passed=$passed.ToArray();seconds=$watch.Elapsed.TotalSeconds;processesLaunched=0;mediaRead=$false}
 $bytes=[Text.Encoding]::UTF8.GetBytes(($result|ConvertTo-Json -Depth 5));if($bytes.Length-gt1048576){throw 'Report1MiB bound'}

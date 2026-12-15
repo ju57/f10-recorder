@@ -40,6 +40,18 @@ function Assert-ObservedArgumentEvidence {
   $key="$($row.pid)/$($row.birth.Ticks)"
   $image=if($children.ContainsKey($key)){$children[$key].path}else{$row.path}
   if([string]::IsNullOrEmpty($row.arguments)){
+   $captureProof=$children[$key].captureProof
+   if($a.controllerKind -ceq 'issue19-window-cohort-v1' -and $captureProof){
+    $entry=Get-WindowCaptureAdmission $captureProof.label
+    if(!$entry -or $entry.ordinal -ne $captureProof.ordinal -or $entry.utc -ne $captureProof.admittedUtc){throw 'Capture admission changed'}
+    $cell=Join-Path $p.Root $captureProof.label
+    foreach($part in 'exit','arguments'){
+     $bytes=Read-Bounded (Join-Path $cell "capture-$part.json") 65536
+     $expected=if($part -eq 'exit'){$captureProof.sha256}else{$captureProof.argumentsSha256}
+     if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $expected){throw 'Window capture proof changed'}
+    }
+    continue
+   }
    if(-not$children.ContainsKey($key)-or$children[$key].creatorReceiptVerified-ne$true){throw 'Blank child command line needs exact closed creator proof'}
    continue
   }

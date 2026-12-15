@@ -214,7 +214,7 @@ function Observe-Children {
          $fact.Name -ceq 'ffmpeg.exe' -and $fact.ParentProcessId -eq $owned.Id -and
          [string]::IsNullOrEmpty($fact.CommandLine) -and $image -ieq $engine[0] -and
          $tracked[$key].process.HasExited -and $children[$key].heldImageObserved -and
-         $children[$key].creatorReceiptVerified -ne $true -and (Get-CreatorCase)){
+         $children[$key].creatorReceiptVerified -ne $true -and !$children[$key].captureProof -and (Get-CreatorCase)){
    Add-PendingCreatorImage $key $fact $false
   }
   if($current-gt4-or$media-gt3-or$support-gt1-or$mediaTotal-gt([int]$p.MaximumChildren-[int]$p.RetainedChildren-1)-or$supportTotal-gt1-or
@@ -243,8 +243,9 @@ function Complete-Handoffs {
   $temporary=Join-Path $case ('.release-'+[Guid]::NewGuid().ToString('N')+'.tmp')
   $writer=[IO.FileStream]::new($temporary,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
   try{$writer.Write([Text.Encoding]::UTF8.GetBytes(($r|ConvertTo-Json -Compress)));$writer.Flush($true)}finally{$writer.Dispose()}
+  $releaseStartedUtc=[DateTime]::UtcNow.ToString('o')
   [IO.File]::Move($temporary,(Join-Path $case foreground-handoff-release.json))
-  $handoffs.Add([ordered]@{label=$label;ack=$ack;releasedUtc=[DateTime]::UtcNow.ToString('o')});$null=$released.Add($label)
+  $handoffs.Add([ordered]@{label=$label;ack=$ack;releaseStartedUtc=$releaseStartedUtc;releasedUtc=[DateTime]::UtcNow.ToString('o')});$null=$released.Add($label)
  }
 }
 
