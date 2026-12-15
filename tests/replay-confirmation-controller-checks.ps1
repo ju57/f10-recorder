@@ -201,6 +201,38 @@ function Test-CaptureProofScenario([string]$Scenario) {
 foreach($scenario in 'valid','partial','unheld','no-image','wrong-owner','different-window','missing-command','changed-command','changed-birth','not-closed','bad-exit','wrong-session','wrong-role','late-admission','monitor'){
  Test-CaptureProofScenario $scenario
 }
+function Test-WindowCompletion {
+ . (Join-Path $PSScriptRoot 'confirmation-controller/ProcessController.Result.ps1')
+ function Assert-ObservedArgumentEvidence {}
+ function Read-Bounded($file,$limit) {
+  $record=if([IO.Path]::GetFileName($file) -eq 'result.json'){$outcome}else{$candidate}
+  return ,([Text.Encoding]::UTF8.GetBytes(($record|ConvertTo-Json -Compress -Depth 6)))
+ }
+ $a=@{controllerKind='issue19-window-cohort-v1'}
+ $p=@{Root=$PSScriptRoot;FreshCandidateAdmission='issue19-selected-window-h03-recovery-v1'}
+ $pendingControlImages=@{};$pendingCreatorImages=@{}
+ $outcome=@{result='window-measurements-pending-independent-review';samples=@(1..6)}
+ $candidate=@{status='pending-independent-command-lifetime-and-motion-review';candidate=@{Sources=@(1..6);LegacyOutputs=@(1..6)}}
+ $released=@('H03');$handoffs=@([pscustomobject]@{label='H03'})
+ Assert-ControllerCompleted
+ Need ($true) 'recovery-single-release-six-pairs'
+ $candidate.candidate.LegacyOutputs=@(1..5)
+ Need (Rejected {Assert-ControllerCompleted}) 'recovery-requires-six-legacy'
+ $candidate.candidate.LegacyOutputs=@(1..6)
+ $outcome.samples=@(1)
+ Need (Rejected {Assert-ControllerCompleted}) 'recovery-requires-all-samples'
+ $outcome.samples=@(1..6)
+ $handoffs=@([pscustomobject]@{label='H02'})
+ Need (Rejected {Assert-ControllerCompleted}) 'recovery-wrong-release'
+ $handoffs=@([pscustomobject]@{label='H03'})
+ $p.FreshCandidateAdmission='issue19-selected-window-fresh-v1'
+ Need (Rejected {Assert-ControllerCompleted}) 'fresh-still-needs-six-releases'
+ $released=@('T01','T02','T03','H02','H01','H03')
+ $handoffs=@($released|ForEach-Object {[pscustomobject]@{label=$_}})
+ Assert-ControllerCompleted
+ Need ($true) 'fresh-all-six-pairs'
+}
+Test-WindowCompletion
 Need ($watch.Elapsed.TotalSeconds-lt30) 'pure-check-time-bound'
 $result=[ordered]@{result='passed';count=$passed.Count;passed=$passed.ToArray();seconds=$watch.Elapsed.TotalSeconds;processesLaunched=0;mediaRead=$false}
 $bytes=[Text.Encoding]::UTF8.GetBytes(($result|ConvertTo-Json -Depth 5));if($bytes.Length-gt1048576){throw 'Report1MiB bound'}

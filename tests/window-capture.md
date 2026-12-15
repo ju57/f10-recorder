@@ -80,6 +80,29 @@ all six original commands, the window lifetimes and decoded motion against
 both exports from each selection. Follow the [window evidence rules](../docs/storage-admission.md#selected-window-evidence)
 before issuing a receipt. The collector does not install or activate one.
 
+### One-time recovery of the final thirty-minute case
+
+The reviewed exception `issue19-selected-window-h03-recovery-v1` applies
+only to the interrupted selected-window run on C. H03 reached fixture
+readiness without a release. The original controller failure stays recorded.
+Offline proof of H01's clean exit cannot establish its live deadline.
+
+A local WorkerChecks build pins the private recovery descriptor through
+`F10.WindowRecovery` assembly metadata. The descriptor identifies the prior
+plan, inventory, proof, model and one fresh destination. A standard build
+rejects this route. Keep the original trial directory unchanged. Preflight
+checks the metadata and media lengths. Before controls, the collector holds
+read leases and hashes every retained file. It checks all five pairs against
+the same product, engine, volume and window profile. Only T01–T03 determine
+the model. H02 and H01 remain held out. Neither can change its allowances.
+
+Charge 41 prior roles, the recorded wall and offline times and a 90 GB
+retained allowance against the original limits. The new collector starts
+at ordinal 42. A new exact-plan grant covers one H03 handoff and two
+exports. Preserve both traces, their largest active gap, and all prior
+receipts. A successful collection still requires six complete pairs and
+independent command, lifetime and motion review. Stop on any failure.
+
 ## Window shutdown build
 
 A minimized window can stay alive without delivering another picture. In the
