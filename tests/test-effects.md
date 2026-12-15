@@ -42,6 +42,16 @@ registration and event delivery and use no real key.
 Check the isolated profile and the authorized sources before live execution.
 Use the virtual checks above for device-free engineering.
 
+The [attended shortcut check](audio-clock.md#attended-windows-shortcut-check)
+temporarily registers only Alt+F2 on a hidden Windows message window for
+up to 150 seconds. Preview the plan and obtain permission before registration.
+Use one fresh folder under `artifacts/` and allow 1 MB for the paused profile,
+readiness, events and result. Keep failed attempts. It opens no real audio
+device, plays no sound, starts no recorder and injects no keys. Create
+`stop.request` inside the trial folder to abort. It stops after two
+toggles, a session, power or display change, failure or timeout. Confirm
+window disposal and process exit before leaving the trial. No automatic retry.
+
 ## Static confirmation tooling and pure CI regressions
 
 [Package preparation and verification](replay-confirmation-package.md) builds

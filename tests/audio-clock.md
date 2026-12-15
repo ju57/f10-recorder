@@ -133,6 +133,26 @@ the private worker does not claim the shortcut. These checks inject no
 keyboard input and do not test physical Windows delivery. Configurable
 shortcut editing is tracked in [#38](https://github.com/ju57/f10-recorder/issues/38).
 
+#### Attended Windows shortcut check
+
+Run WorkerChecks with `--microphone-shortcut-plan` first. With permission to
+register the global shortcut, use a fresh private output directory and run
+`--microphone-shortcut-attended artifacts/<fresh-folder> --register-alt-f2`.
+See [effects and shutdown](test-effects.md#virtual-microphone). The
+[helper](../projects/F10Recorder.WorkerChecks/MicrophoneShortcutCheck.cs)
+uses the Windows message loop, a paused profile and a simulated input.
+
+Wait for `READY Alt+F2` or verify that `ready.json` matches the running
+process and no result exists. Only then press and release Alt+F2 twice,
+about two seconds apart. A pass requires successful exit and two accepted
+events in `result.json` with increasing revisions, the same selected input
+and persisted transitions from enabled to muted and back to enabled.
+Check the event log and window shutdown. A registration failure ends the
+attempt before any key press. Inspect `registrationStatus` and the optional
+Windows error in `registrationError`. The final `status` reflects disposal.
+A busy shortcut leaves physical delivery unverified. Keep the existing
+owner's binding intact. This check provides no recorded audio evidence.
+
 ## Playback device selection
 
 Use fresh isolated output folders under `artifacts/` and the [test effects](test-effects.md) guidance. These Release checks require no device access, worker process or live acquisition. All run in Windows CI.
