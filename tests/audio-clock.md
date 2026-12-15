@@ -59,6 +59,30 @@ samples are zero. No live playback setting or replay stream schema changes.
 The test covers the worker controls and mixer, leaving production capture,
 device clocks and export outside its scope.
 
+### Windows microphone adapter with virtual endpoints
+
+The Windows [LoopbackChecks](../projects/F10Recorder.LoopbackChecks/MicrophoneChecks.cs)
+route also compiles the [input adapter](../projects/F10Recorder.Windows/MicrophoneCapture.cs)
+and worker controls against Core. The test executable substitutes a controlled
+endpoint factory, permission check and QPC. See [effects](test-effects.md#virtual-microphone).
+Read `microphone.json` for the scenarios completed before exit.
+
+- Verify capture direction, active state and exact ID before activation.
+  Request shared 48 kHz mono float conversion and keep normal playback
+  samples unchanged on absent, unsupported or invalid microphone data.
+- Drain packets on one owner thread. Preserve tails across stereo blocks,
+  handle silent buffers and device resets, and correct small timing errors
+  without cutting continuous PCM. The virtual 3 MHz counter and 100 ns
+  packet timestamps share an epoch. Test both signs of a 1 ms clock error.
+- Reject pre-open audio and stale revisions, including mute during packet
+  release, and persist denial even when a mute write is in flight. Bound
+  queue growth and retries when the OS still lists an invalidated endpoint.
+
+These are separate checks from the private worker pipe fixture. They do
+not open Windows devices, call Windows microphone privacy APIs, register
+Alt+F2 or route a microphone into an ordinary recording. Real driver format
+conversion, privacy behavior, clock drift and exported content remain unverified.
+
 ## Playback device selection
 
 Use fresh isolated output folders under `artifacts/` and the [test effects](test-effects.md) guidance. These Release checks require no device access, worker process or live acquisition. All run in Windows CI.

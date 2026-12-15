@@ -21,6 +21,11 @@ are registered and no recording device or external recorder is started.
 The harness requests quit and checks worker exit. A restricted token can
 prevent access to the private pipe. Preserve that attempt as inconclusive.
 
+The [Windows input adapter checks](audio-clock.md#windows-microphone-adapter-with-virtual-endpoints)
+run with LoopbackChecks as described below. They use generated buffers and a
+virtual permission provider. The concurrent mute check uses bounded waits.
+The only additional output is a small JSON list in the same trial directory.
+
 ## Static confirmation tooling and pure CI regressions
 
 [Package preparation and verification](replay-confirmation-package.md) builds
@@ -455,8 +460,9 @@ Neither command opens a device, launches the recorder or changes settings.
 
 The [offline loopback recovery check](audio-clock.md#playback-device-selection)
 uses `dotnet run --project projects/F10Recorder.LoopbackChecks -c Release -- <fresh-folder>`
-on Windows. It runs fourteen cases with generated samples in memory. Only the
-test executable substitutes the Windows device factory, clock and capture waits.
+on Windows. It runs fourteen playback cases and the microphone adapter cases
+with generated samples in memory. Only the test executable substitutes the
+Windows device factory, permission provider, clock and capture waits.
 Delayed setup and shutdown checks use real background threads and bounded
 waits, including one deliberately blocked write through the disposal deadline.
 Allow 1 MB for the case reports and log in a fresh folder under `artifacts/`.

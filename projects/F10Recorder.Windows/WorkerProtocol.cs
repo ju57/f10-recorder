@@ -159,10 +159,9 @@ internal sealed class WorkerReply
 }
 internal sealed class WorkerProtocolMismatchException(string message) : IOException(message);
 
-internal static class WorkerProtocol
+internal static partial class WorkerProtocol
 {
     internal const int Version = 9;
-    internal static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(5);
     internal static bool WasStopped(string data)
     {
         try { var profile = RecordingProfile.Load(data); return profile.State.UserStopped || !profile.Status.CanWrite; }
