@@ -24,6 +24,42 @@ amendments identify the requirement and approval and link back from affected doc
 For multiline content, write the exact text to a temporary file and use
 `--body-file`. Use `docs/agents/triage-labels.md` for triage label names.
 
+## Review before merge
+
+Every pull request into `main` needs both reviews, regardless of size or file type.
+
+1. Have an independent local reviewer check the diff against the criteria,
+   failure paths and user-visible behavior. When the issue requires naming a
+   reviewer before implementation and tests, do so. Record the reviewer,
+   evidence and limits in the PR. Address findings and recheck fixes locally.
+2. With publication authorized, mark the draft ready for [GitHub Codex code
+   review](https://learn.chatgpt.com/docs/third-party/github). Check the Codex
+   Review Summary for the current PR head. If review does not start or a push
+   makes the result stale, request `@codex review` on the PR with permission.
+   Wait for completion. An emoji, a security review or passing builds alone
+   cannot establish a completed code review.
+3. Investigate every finding. Fix confirmed issues, document the evidence for
+   any disagreement and resolve conversations only after verification. Recheck
+   changed code locally and obtain a fresh GitHub review after every push.
+4. Immediately before an authorized merge, verify the current head, both
+   reviews, no unresolved findings or threads, and all required checks. Pin the
+   merge to the verified SHA. A new commit restarts this check.
+
+The [review workflow](../../.github/workflows/codex-review.yml) publishes
+**Codex PR review** on the PR head. The [verifier](../../.github/scripts/codex_review.py)
+reads the GitHub app's versioned code review summary. Drafts, absent or
+unrecognized results, other commits and unresolved findings block merge.
+The workflow never checks out PR code or requests a review. Keep automatic
+review enabled for all PRs in Codex repository settings. GitHub commit statuses
+are shared by SHA. If multiple open PRs into `main` use the same head, give each
+a distinct commit or close the duplicate, then recheck.
+
+If delivery is delayed, run **Verify Codex review** from Actions on `main`
+with the PR number. This rereads the existing result. If the app or summary
+format changes, verify the new contract and update the parser and tests.
+Keep the required check in place. GitHub enforces the hosted check. Local
+review and maintainer authorization remain separate responsibilities.
+
 ## PR and issue closeout
 
 An issue records its accepted deliverable. Release gates and parent epics have
