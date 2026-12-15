@@ -98,6 +98,53 @@ all six original commands, the window lifetimes and decoded motion against
 both exports from each selection. Follow the [window evidence rules](../docs/storage-admission.md#selected-window-evidence)
 before issuing a receipt. The collector does not install or activate one.
 
+### Comparing an integrated exporter with a retained window selection
+
+Use this offline procedure to answer a narrow question after the product
+assemblies change. Can the integrated exporter reproduce both MP4s
+from the same completed inputs? Keep the original
+receipt unchanged. The [window catalog rules](../docs/storage-admission.md#selected-window-evidence)
+still require a matching exporter for live admission.
+
+1. **Freeze the comparison.** Record both product identities, engine digest,
+   policy, host, volume and duration. Verify the original receipt with its
+   measured build. Check the target loader independently. Recompute the
+   window profile from the original commands, endpoint and target preflight.
+   Compare the storage limits on the original observations without refitting
+   any coefficient. Keep historical allocation measurements even if closed
+   files now occupy fewer blocks.
+2. **Choose the case before export.** Start with one moving, held-out
+   five-minute pair. Bind its selection and identify both original outputs. Declare
+   paths, deadlines, child count, sampling interval, per-volume limits and
+   retention in a private [trial plan](artifact-lifecycle.md). Preview the
+   plan without launching media tools. Stop at the first discrepancy.
+3. **Protect the inputs.** Check the ordered selection identity with
+   `ReplayPairedSelectionLease.Identity` using the original interval, scope,
+   stream settings and file extents. Verify any snapshot aliases. Hold the
+   original objects open for reading. If the safe concat list needs numbered
+   copies, budget a single private set, compare each SHA-256 with its source
+   and pin the copies for both exports. Preserve the mapping.
+4. **Exercise both constructions.** Bind the offline helper to the exact
+   integrated DLLs with `QualificationProductDirectory`. Use
+   `ReplaySaveExport.Run` for the packet and exact variants and
+   `ReplayExportProcess.Run` for the verified engine children. Check the
+   selected recipe, producer closure, working files, free space and peak
+   allocation throughout. For packet output, check the frozen integrity
+   fingerprint, coded pictures and audio packets with `ReplayOutputIntegrity`.
+5. **Validate and report.** Fully decode both MP4s, check frame count,
+   timestamps, stereo signal and the original sampled marker IDs and image
+   hashes. Compare the SHA-256 of each MP4 with that of its original. An independent
+   read-only pass should rehash both sides and verify the inventory, process
+   receipts and limits. Retain the report, scripts, manifests and any failed
+   attempts. Keep host-specific inputs and measurements under ignored
+   `artifacts/`.
+
+A match establishes export equivalence for that selection only. It cannot
+establish live capture or stop growth, simultaneous worker writes, save
+latency, source-loss recovery, audio sync or another duration. It produces
+no catalog entry. Follow the [evidence review](experiment-contract.md#before-new-recordings)
+before proposing another trial.
+
 ### One-time recovery of the final thirty-minute case
 
 The reviewed exception `issue19-selected-window-h03-recovery-v1` applies
