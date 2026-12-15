@@ -200,14 +200,28 @@ and a capture restart resets its samples and meter. The writer mixes
 before timestamped PCM delivery, including during idle playback. It keeps
 the original playback packet boundaries and timestamps through clock corrections.
 
-CI compares the complete generated `mix.mka` against the eleven intervals
-above. It also checks overlapping playback times, packets over 100 ms,
+CI compares the complete generated `mix.mka` and `separate.mka` against
+the eleven intervals above. It also checks overlapping playback times, packets over 100 ms,
 restart at sample zero and shutdown during blocked microphone startup.
-`pipeline.json` records client lifetimes and the resampler. For a separate
-media verification run `python -I -B tests/microphone_mix.py <loopback-root> <fresh-output>`.
+`pipeline.json` and `separate.json` record client lifetimes and the resampler.
+Run `python -I -B tests/microphone_mix.py <loopback-root> <fresh-output>`
+for the mix. Repeat with a different output directory and `--separate`
+for system audio first and microphone second. Each pair of PCM blocks
+shares an acquisition timestamp, including when either input is silent.
 The verifier checks every PCM frame and applies the recorder's fixed
 resampling and AAC settings to generated video, then decodes and scores
-each MP4 channel. See [effects](test-effects.md#virtual-microphone).
+each MP4 channel independently. With `--separate` it also remuxes three
+invalid MP4s (missing, extra and swapped tracks) and substitutes decoded
+samples to check mute leakage, truncation and nonfinite silence.
+The separate layout is exercised at the transport boundary only.
+This check creates its own MP4 and does not
+exercise recorder settings or replay Save. See [effects](test-effects.md#virtual-microphone).
+
+The [Core transport checks](../projects/F10Recorder.CoreChecks/ReplayTransportChecks.cs)
+exercise the separate replay reader with generated MPEG-TS packets. Each
+AAC stream has its own packet boundaries. Both must have the same continuous
+sample coverage and valid 48 kHz stereo AAC headers. The mixed reader
+continues to reject an extra stream. These checks cover indexing only.
 
 The desktop worker passes the microphone to monitor and window capture
 only on the existing stereo 48 kHz float playback path. The current

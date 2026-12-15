@@ -85,7 +85,7 @@ def check_gain_controls(rows):
             raise ValueError(f"accepted {fault}")
 
 
-def verify(pcm, exact, seconds):
+def verify(pcm, exact, seconds, role="mix"):
     samples = array.array("f", pcm)
     if sys.byteorder != "little":
         samples.byteswap()
@@ -104,9 +104,9 @@ def verify(pcm, exact, seconds):
 
     def score(block, second, ch):
         hz = (440, 660)[ch]
-        system = .15 if rehearsal or second in SYSTEM else 0
+        system = .15 if role != "microphone" and (rehearsal or second in SYSTEM) else 0
         audible = STAGES[second // 12][1] == "enabled" if rehearsal else second in MIC
-        mic = .25 if audible else 0
+        mic = .25 if role != "system" and audible else 0
         if exact:
             error = max(abs(x - system * waves[hz][i] - mic * waves[997][i])
                         for i, x in enumerate(block))
@@ -123,7 +123,7 @@ def verify(pcm, exact, seconds):
             require(abs(level - target) < (.02 if target else .002),
                     f"wrong {freq} Hz amplitude {level} at {second}s channel {ch}")
             levels[freq] = level
-        if not rehearsal and second == 9:
+        if not system and not mic:
             require(max(map(abs, block[start:end])) < 1e-5, "unexpected signal in silent interval")
         return levels
 
@@ -150,25 +150,96 @@ def verify(pcm, exact, seconds):
     return rows, rejected
 
 
+def check_streams(path, roles, seconds, raw=False):
+    streams = json.loads(run("ffprobe", "-show_streams", "-of", "json", path))["streams"]
+    audio = streams if raw else streams[1:]
+    require(len(audio) == len(roles), "wrong audio track count")
+    require(all(s["codec_name"] == ("pcm_f32le" if raw else "aac") and
+                int(s["sample_rate"]) == RATE and s["channels"] == 2 for s in audio), "audio schema")
+    if not raw:
+        require(streams[0]["codec_name"] == "h264", "video schema")
+        require(all(float(s["duration"]) == seconds and float(s["start_time"]) == 0
+                    for s in streams), "stream timing")
+    frames = json.loads(run("ffprobe", "-show_frames", "-show_entries",
+                            "frame=stream_index,pts", "-of", "json", path))["frames"]
+    for stream in streams:
+        if raw:
+            interval = Fraction(1, 100)  # Ten millisecond virtual endpoint packets
+        elif stream["codec_type"] == "video":
+            interval = Fraction(1, 30)
+        else:
+            interval = Fraction(1024, RATE)
+        step = interval / Fraction(stream["time_base"])
+        pts = [f["pts"] for f in frames if f["stream_index"] == stream["index"]]
+        require(pts == [i * step for i in range(math.ceil(seconds / interval))], "non-contiguous timestamps")
+
+
+def decode(path, index, seconds=None):
+    limit = ["-t", str(seconds)] if seconds else []
+    return run("ffmpeg", "-nostdin", "-xerror", "-i", path, "-map", f"0:a:{index}", *limit, "-f", "f32le", "-")
+
+
+def check_separate_faults(target, roles, seconds):
+    """Prove that a playable file can still have the wrong tracks or content."""
+    rejected = []
+
+    def reject(fault, expected, check, *args):
+        try:
+            check(*args)
+        except ValueError as exc:
+            require(str(exc).startswith(expected), f"unexpected rejection for {fault}: {exc}")
+            rejected.append(fault)
+        else:
+            raise ValueError(f"accepted {fault}")
+
+    for name, mapping in (("missing", [0]), ("extra", [0, 1, 0]), ("swapped", [1, 0])):
+        altered = target.with_name(name + ".mp4")
+        maps = [arg for index in mapping for arg in ("-map", f"0:a:{index}")]
+        run("ffmpeg", "-nostdin", "-n", "-xerror", "-i", target, "-map", "0:v:0",
+            *maps, "-c", "copy", altered)
+        if name == "swapped":
+            check_streams(altered, roles, seconds)
+            reject(name, "wrong 440 Hz amplitude", verify, decode(altered, 0, seconds), False, seconds, "system")
+        else:
+            reject(name, "wrong audio track count", check_streams, altered, roles, seconds)
+
+    mic = decode(target, 1, seconds)
+    stride = RATE * 8
+    leaked = mic[:2 * stride] + mic[:stride] + mic[3 * stride:]
+    reject("muted leak", "wrong 997 Hz amplitude", verify, leaked, False, seconds, "microphone")
+    reject("truncated mic", "wrong decoded duration", verify, mic[:-8], False, seconds, "microphone")
+    corrupt = bytearray(mic)
+    corrupt[2 * stride:2 * stride + 4] = bytes.fromhex("0000c07f")  # float NaN in muted PCM
+    reject("corrupt silence", "invalid PCM", verify, corrupt, False, seconds, "microphone")
+    return rejected
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--rehearsal", action="store_true", help="Check the one-minute paused worker schedule")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--rehearsal", action="store_true", help="Check the one-minute paused worker schedule")
+    mode.add_argument("--separate", action="store_true", help="Check ordered system and microphone tracks")
     args = parser.parse_args()
-    source = (args.fixture / "mix.mka").resolve(strict=True)
+    roles = ("system", "microphone") if args.separate else ("mix",)
+    source = (args.fixture / ("separate.mka" if args.separate else "mix.mka")).resolve(strict=True)
     seconds = 60 if args.rehearsal else 11
-    require(source.is_file() and source.stat().st_size < (25_000_000 if args.rehearsal else 5_000_000),
+    require(source.is_file() and source.stat().st_size < (25_000_000 if args.rehearsal else 5_000_000 * len(roles)),
             "unexpected source")
     if args.rehearsal:
         check_rehearsal(args.fixture, source)
     args.output.mkdir()
-    target = args.output / "mixed.mp4"
-    raw = run("ffmpeg", "-nostdin", "-xerror", "-i", source, "-f", "f32le", "-")
-    verify(raw, True, seconds)
+    target = args.output / ("separate.mp4" if args.separate else "mixed.mp4")
+    if args.separate:
+        check_streams(source, roles, seconds, raw=True)
+    for i, role in enumerate(roles):
+        verify(decode(source, i), True, seconds, role)
     filters = []
     pipeline = args.fixture / ("result.json" if args.rehearsal else "pipeline.json")
-    if args.rehearsal or pipeline.exists():
+    if args.separate:
+        pipeline = args.fixture / "separate.json"
+    if args.rehearsal or args.separate or pipeline.exists():
         # Use the recorder's fixed correction settings for the acquisition
         # fixture. Do not pass an arbitrary filter graph from disk to FFmpeg.
         correction = "aresample=async=100:min_comp=0.001:min_hard_comp=0.1:comp_duration=1:flags=res"
@@ -178,21 +249,17 @@ def main():
         f"testsrc2=size=320x180:rate=30:duration={seconds}", "-i", source,
         "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast",
         "-threads", "2", *filters, "-c:a", "aac", "-b:a", "192k", "-t", str(seconds), target)
-    video, audio = json.loads(run("ffprobe", "-show_streams", "-of", "json", target))["streams"]
-    require(video["codec_name"] == "h264" and audio["codec_name"] == "aac" and
-            int(audio["sample_rate"]) == RATE and audio["channels"] == 2, "stream schema")
-    require(all(float(s["duration"]) == seconds and float(s["start_time"]) == 0
-                for s in (video, audio)), "stream timing")
-    frames = json.loads(run("ffprobe", "-show_frames", "-show_entries",
-                            "frame=media_type,pts", "-of", "json", target))["frames"]
-    for stream, interval, count in ((video, Fraction(1, 30), seconds * 30),
-                                    (audio, Fraction(1024, RATE), math.ceil(RATE * seconds / 1024))):
-        step = interval / Fraction(stream["time_base"])
-        pts = [f["pts"] for f in frames if f["media_type"] == stream["codec_type"]]
-        require(pts == [i * step for i in range(count)], "non-contiguous timestamps")
+    check_streams(target, roles, seconds)
     run("ffmpeg", "-nostdin", "-xerror", "-i", target, "-map", "0:v", "-f", "null", "-")
-    decoded = run("ffmpeg", "-nostdin", "-xerror", "-i", target, "-map", "0:a", "-t", str(seconds), "-f", "f32le", "-")
-    results, rejected = verify(decoded, False, seconds)
+    tracks = {}
+    rejected = []
+    for i, role in enumerate(roles):
+        decoded = decode(target, i, seconds)
+        tracks[role], faults = verify(decoded, False, seconds, role)
+        rejected.extend(faults)
+    results = tracks if args.separate else tracks["mix"]
+    if args.separate:
+        rejected.extend(check_separate_faults(target, roles, seconds))
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (source, target)}
     report = dict(sha256=hashes, stereo_frames=len(decoded) // 8, video_frames=seconds * 30, audio_filters=filters,
                   decoded_amplitudes=results, rejected_faults=rejected, scope="Generated video and virtual inputs only")
@@ -201,7 +268,7 @@ def main():
         check_gain_controls(results)
         report["rejected_faults"].extend(["weak pickup", "relative leak"])
     (args.output / "decode.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(f"Passed {seconds} stereo intervals, PCM and AAC, and {seconds * 30} generated video frames.")
+    print(f"Passed {seconds} stereo intervals per track ({', '.join(roles)}), PCM and AAC, and {seconds * 30} generated video frames.")
 
 
 if __name__ == "__main__":

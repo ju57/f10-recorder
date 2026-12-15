@@ -36,9 +36,9 @@ physical Save review. This route never arms the worker or registers keys.
 The [Windows input adapter checks](audio-clock.md#windows-microphone-adapter-with-virtual-endpoints)
 run with LoopbackChecks as described below. They use generated buffers and a
 virtual permission provider. The concurrent mute and blocked-start checks
-use bounded waits. Allow 10 MB for the whole LoopbackChecks trial including
-the generated PCM in `mix.mka` and JSON reports. The independent Python
-verification uses a separate fresh directory with another 10 MB budget.
+use bounded waits. Allow 25 MB for the whole LoopbackChecks trial including
+the generated PCM in `mix.mka` and `separate.mka` and JSON reports. Each
+independent Python verification uses a fresh directory with a 15 MB budget.
 
 The ordinary desktop worker is a different route. It reads microphone
 metadata and permission status, including while paused. An admitted session
@@ -531,7 +531,7 @@ with generated samples in memory. Only the test executable substitutes the
 Windows device factory, permission provider, clock and capture waits.
 Delayed setup and shutdown checks use real background threads and bounded
 waits, including one deliberately blocked write through the disposal deadline.
-Allow 10 MB for the generated mixed PCM, reports and log in a fresh folder under `artifacts/`.
+Allow 25 MB for the mixed and separate PCM, reports and log in a fresh folder under `artifacts/`.
 It opens no device, display, recorder session or media tool.
 
 Preview [offline recovery](audio-clock.md#offline-recovery) with WorkerChecks

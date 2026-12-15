@@ -21,6 +21,7 @@ namespace F10Recorder
         private bool disposed;
         private MediaClock mediaClock;
         private WorkerMicrophone microphone;
+        private AudioTrackLayout trackLayout;
 
         public int SampleRate { get; private set; }
         public int Channels { get; private set; }
@@ -82,11 +83,15 @@ namespace F10Recorder
         {
             Start(output, MediaClock.Capture());
         }
-        internal void Start(Stream output, MediaClock clock, WorkerMicrophone input = null)
+        internal void Start(Stream output, MediaClock clock, WorkerMicrophone input = null,
+            AudioTrackLayout layout = AudioTrackLayout.Mixed)
         {
             if (output == null) throw new ArgumentNullException("output");
             if (clock == null) throw new ArgumentNullException("clock");
             if (!output.CanWrite) throw new ArgumentException("Audio output must be writable.", "output");
+            if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
+            if (layout == AudioTrackLayout.Separate && (input == null || !MatchesStream(48000, 2, 8, "f32le")))
+                throw new NotSupportedException("Separate tracks require a microphone controller and 48 kHz stereo float playback.");
             lock (gate)
             {
                 if (disposed) throw new ObjectDisposedException("LoopbackAudio");
@@ -94,6 +99,7 @@ namespace F10Recorder
                 destination = output;
                 mediaClock = clock;
                 microphone = input;
+                trackLayout = layout;
                 worker = new Thread(Run);
                 worker.IsBackground = true;
                 worker.Name = "F10 WASAPI loopback";
@@ -134,7 +140,7 @@ namespace F10Recorder
             {
                 using var track = MicrophoneTrack.Start(this, microphone);
                 var buffer = new AudioPacketBuffer(destination, SampleRate, Channels, FfmpegFormat,
-                    Math.Max(0, Position()), track?.Mixer);
+                    Math.Max(0, Position()), track?.Mixer, trackLayout);
                 bool retrying = false;
                 while (!stopping)
                 {
