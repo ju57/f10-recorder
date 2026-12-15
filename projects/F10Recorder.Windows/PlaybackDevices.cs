@@ -76,12 +76,12 @@ public sealed partial class LoopbackAudio
 
     static bool ValidId(string id) => !string.IsNullOrWhiteSpace(id) && id.Length <= 2048 && !id.Any(char.IsControl);
 
-    static string DefaultId(IMMDeviceEnumerator enumerator)
+    static string DefaultId(IMMDeviceEnumerator enumerator, int flow = 0)
     {
         IMMDevice device = null;
         try
         {
-            int hr = enumerator.GetDefaultAudioEndpoint(0, 0, out device);
+            int hr = enumerator.GetDefaultAudioEndpoint(flow, 0, out device);
             if (hr == unchecked((int)0x80070490)) return "";
             Check(hr);
             Check(device.GetId(out string id));
@@ -114,7 +114,7 @@ public sealed partial class LoopbackAudio
     internal static bool SelectedRender(string expected, string actual, uint state, int flow) =>
         state == 1 && flow == 0 && ValidId(expected) && string.Equals(expected, actual, StringComparison.Ordinal);
 
-    static string FriendlyName(IMMDevice device)
+    static string FriendlyName(IMMDevice device, string fallback = "Playback device")
     {
         IPropertyStore properties = null;
         var key = new PropertyKey { Format = new("A45C254E-DF1C-4EFD-8020-67D146A850E0"), Id = 14 };
@@ -125,7 +125,7 @@ public sealed partial class LoopbackAudio
             Check(properties.GetValue(ref key, out value));
             string name = value.Type == 31 ? Marshal.PtrToStringUni(value.Text) : null;
             return !string.IsNullOrWhiteSpace(name) && name.Length <= 512 && !name.Any(char.IsControl)
-                ? name : "Playback device";
+                ? name : fallback;
         }
         finally { PropVariantClear(ref value); Release(properties); }
     }

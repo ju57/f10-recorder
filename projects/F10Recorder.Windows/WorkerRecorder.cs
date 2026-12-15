@@ -30,6 +30,24 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         status = initial; send = transport; post = action => action(); DataDirectory = dataDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
     }
     public Settings Config => status.Config;
+    internal MicrophoneState Microphone => status.Microphone;
+    internal MicrophoneDevice[] MicrophoneDevices => status.MicrophoneDevices;
+    internal string MicrophoneError => status.MicrophoneError;
+    internal MicrophoneShortcutStatus MicrophoneShortcut => status.MicrophoneShortcut;
+    internal async Task SetMicrophoneAsync(MicrophoneCommand request)
+    {
+        if (request == null || disposed || stopping || Applying || status.Stopping || Microphone == null ||
+            Microphone.Revision != request.Expected || status.Phase is CapturePhase.Unknown or CapturePhase.Reconnecting)
+            throw new InvalidOperationException("Refresh microphone status before changing it.");
+        var id = Microphone.Choice.Id;
+        var expected = request.TargetMode ?? throw new InvalidOperationException("Unknown microphone action.");
+        await Command(new WorkerRequest { Command = "microphone", Microphone = request,
+            MicrophoneIssued = System.Diagnostics.Stopwatch.GetTimestamp() });
+        if (Microphone == null || Microphone.Revision.Session != request.Expected.Session ||
+            Microphone.Revision.Number <= request.Expected.Number || Microphone.Choice.Id != id ||
+            Microphone.Choice.Mode != expected || expected == "enabled" && !Microphone.Audible)
+            throw new InvalidOperationException("The microphone change was not confirmed.");
+    }
     public ProfileStatus ProfileStatus => status.ProfileStatus;
     public string DataDirectory { get; }
     public bool Paused => status.Paused;
@@ -173,6 +191,13 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public async Task ApplyAsync(Settings next, bool startup, WindowSelection selection = null)
     {
         await ApplyCommand(new WorkerRequest { Command = "apply", Settings = next, Value = startup, WindowSelection = selection });
+    }
+    internal async Task ApplyMicrophoneAsync(Settings next, bool startup, MicrophoneRevision expected)
+    {
+        await ApplyCommand(new WorkerRequest { Command = "apply", Settings = next, Value = startup,
+            SelectMicrophone = expected, MicrophoneIssued = System.Diagnostics.Stopwatch.GetTimestamp() });
+        if (Microphone?.Choice.Id != next.MicrophoneEndpointId || Microphone.Choice.Mode != "disabled")
+            throw new IOException("The recorder did not confirm the selected microphone.");
     }
     public Task RepairMediaAsync() => ApplyCommand(new WorkerRequest { Command = "repairMedia" });
     public async Task<RecordingEngineCapabilities> ProbeMediaAsync()

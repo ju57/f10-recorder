@@ -20,6 +20,7 @@ namespace F10Recorder
         private Thread worker;
         private bool disposed;
         private MediaClock mediaClock;
+        private WorkerMicrophone microphone;
 
         public int SampleRate { get; private set; }
         public int Channels { get; private set; }
@@ -81,7 +82,7 @@ namespace F10Recorder
         {
             Start(output, MediaClock.Capture());
         }
-        internal void Start(Stream output, MediaClock clock)
+        internal void Start(Stream output, MediaClock clock, WorkerMicrophone input = null)
         {
             if (output == null) throw new ArgumentNullException("output");
             if (clock == null) throw new ArgumentNullException("clock");
@@ -92,6 +93,7 @@ namespace F10Recorder
                 if (worker != null) throw new InvalidOperationException("Loopback audio has already started.");
                 destination = output;
                 mediaClock = clock;
+                microphone = input;
                 worker = new Thread(Run);
                 worker.IsBackground = true;
                 worker.Name = "F10 WASAPI loopback";
@@ -130,7 +132,9 @@ namespace F10Recorder
         {
             try
             {
-                var buffer = new AudioPacketBuffer(destination, SampleRate, Channels, FfmpegFormat, Math.Max(0, Position()));
+                using var track = MicrophoneTrack.Start(this, microphone);
+                var buffer = new AudioPacketBuffer(destination, SampleRate, Channels, FfmpegFormat,
+                    Math.Max(0, Position()), track?.Mixer);
                 bool retrying = false;
                 while (!stopping)
                 {

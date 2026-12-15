@@ -49,6 +49,10 @@ preferences.Validate();
 Require(preferences.OutputDirectory == Path.GetFullPath(Path.Combine(data, "clips")), "Preference validation must normalize paths without an engine or platform initialization.");
 foreach (var invalid in new[] {
     new Settings { FramesPerSecond = 999 },
+    new Settings { MicrophoneMode = "enabled" },
+    new Settings { MicrophoneMode = "enable-on-return", MicrophoneEndpointId = "mic" },
+    new Settings { MicrophoneEndpointId = "bad\nid" },
+    new Settings { MicrophoneEndpointName = new string('x', 513) },
     new Settings { SaveKey = 120, SaveModifiers = 6, OverlayKey = 120, OverlayModifiers = 6 },
     new Settings { CaptureMode = "unsupported" },
     new Settings { CaptureMode = "window", WindowExecutable = "relative.exe" },

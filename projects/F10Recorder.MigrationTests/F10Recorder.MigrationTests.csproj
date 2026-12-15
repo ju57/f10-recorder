@@ -7,6 +7,16 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj" GlobalPropertiesToRemove="NuGetLockFilePath" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(QualificationProductDirectory)' == ''">
     <ProjectReference Include="../F10Recorder.Desktop/F10Recorder.Desktop.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(QualificationProductDirectory)' != ''">
+    <Reference Include="F10Recorder.Desktop"><HintPath>$(QualificationProductDirectory)/F10Recorder.Desktop.dll</HintPath></Reference>
+    <Reference Include="F10Recorder.Windows"><HintPath>$(QualificationProductDirectory)/F10Recorder.Windows.dll</HintPath></Reference>
+    <Reference Include="F10Recorder.Core"><HintPath>$(QualificationProductDirectory)/F10Recorder.Core.dll</HintPath></Reference>
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
   </ItemGroup>
 </Project>

@@ -12,15 +12,19 @@ public sealed partial class LoopbackAudio
     const int Invalidated = unchecked((int)0x88890004);
     static Endpoint endpoint;
 
-    static IMMDeviceEnumerator CreateEnumerator() => endpoint;
+    static IMMDeviceEnumerator CreateEnumerator() =>
+        pipeline != null && Thread.CurrentThread == endpoint.Owner.worker ? endpoint : (IMMDeviceEnumerator)mic ?? endpoint;
+    static bool MicrophoneAllowed() => mic.Allowed;
     static bool QueryPerformanceCounter(out long value)
     {
+        if (mic != null) { value = mic.Now; return true; }
         value = endpoint.Qpc;
         if (Thread.CurrentThread != endpoint.Owner.worker)
             Interlocked.Increment(ref endpoint.WriterReads);
         return true;
     }
     static void WaitForAudio(int milliseconds) => endpoint.Advance(milliseconds);
+    static void WaitForMicrophone() => pipeline.WaitForStep();
 
     enum Scenario { Missing, Loss, LostAfterMismatch, BadTimestamp, Fatal, Stop }
     enum State { Active, Missing, Incompatible }
@@ -38,7 +42,10 @@ public sealed partial class LoopbackAudio
         CheckRecovery(Scenario.Fatal, unchecked((int)0x80004005));
         CheckRecovery(Scenario.Stop);
         CheckReopen(path);
-        Console.WriteLine("Passed virtual loopback and delayed reopen checks. No devices opened.");
+        CheckMicrophone(path);
+        CheckShortcut(path);
+        CheckPipeline(path);
+        Console.WriteLine("Passed virtual loopback, delayed reopen and microphone checks. No devices opened.");
         return 0;
     }
 

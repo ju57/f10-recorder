@@ -1,0 +1,244 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+
+namespace F10Recorder;
+
+public sealed partial class LoopbackAudio
+{
+    static Pipeline pipeline;
+
+    // Real capture threads and transport. Only the device calls and passage
+    // of time are simulated. The barrier makes each virtual 10 ms repeatable.
+    sealed class Pipeline : IDisposable
+    {
+        readonly WorkerMicrophone control;
+        readonly MicrophoneShortcut shortcut;
+        readonly Settings settings = new();
+        int now;
+        internal Pipeline(WorkerMicrophone control)
+        {
+            this.control = control;
+            shortcut = new(control, (id, flags, key) => id == 4 && flags == 0x4001 && key == 113,
+                id => id == 4, () => now);
+        }
+        readonly AutoResetEvent advance = new(false), polled = new(false);
+        internal Action StopDuringStart;
+        internal void Release() => advance.Set();
+        internal void WaitForStep()
+        {
+            polled.Set();
+            Require(advance.WaitOne(3000), "Virtual input was not advanced.");
+        }
+        internal void Ready()
+        {
+            if (StopDuringStart == null) Require(polled.WaitOne(3000), "Input owner did not poll.");
+        }
+
+        internal static float[] Tones(int ms, params int[] hz)
+        {
+            var values = new float[480 * hz.Length];
+            for (int i = 0; i < 480; i++)
+                for (int c = 0; c < hz.Length; c++)
+                    values[i * hz.Length + c] = (float)((hz.Length == 1 ? .25 : .15) *
+                        Math.Sin(Math.Tau * hz[c] * (ms * 48 + i) / 48000));
+            return values;
+        }
+
+        internal void Step(int ms)
+        {
+            if (StopDuringStart != null) { StopDuringStart(); return; }
+            if (ms == 11100)
+            {
+                endpoint.Owner.Dispose();
+                advance.Set();
+                return;
+            }
+            mic.Now = Origin + ms * Frequency / 1000;
+            now = ms;
+            shortcut.Sync(settings, true);
+            void Change(MicrophoneAction action) =>
+                control.Change(new(control.State.Revision, action), Stopwatch.GetTimestamp(), default);
+
+            // Playback has a 100 ms cushion. Revoke before the next delivered
+            // block. On opening, the acquisition timestamp is the lower bound.
+            switch (ms)
+            {
+                case 1100:
+                case 4000:
+                    Require(shortcut.Dispatch(4, 0x710001, (uint)ms), "Simulated Alt+F2 rejected.");
+                    break;
+                case 5100: mic.Fail = "read"; break;
+                case 6000:
+                    mic.Fail = null;
+                    control.Refresh();
+                    Require(control.State.Action == MicrophoneAction.Enable, "Restoration enabled the microphone.");
+                    Require(!shortcut.Dispatch(4, 0x710001, (uint)ms), "Shortcut enabled restored input.");
+                    break;
+                case 7000: Change(MicrophoneAction.Enable); break;
+                // Idle padding writes up to the target, whereas a queued
+                // playback packet is written when its start reaches the target.
+                // At 9100 the writer still owes the final 8990–9000 block.
+                case 9110: Change(MicrophoneAction.Disable); break;
+            }
+            if (control.State.Audible) mic.Packets.Enqueue((ms, (ulong)ms * 48, 480, 0, 0));
+            advance.Set();
+            Ready();
+        }
+
+        public void Dispose()
+        {
+            shortcut.Dispose();
+            advance.Dispose();
+            polled.Dispose();
+        }
+    }
+
+    static WorkerMicrophone PipelineControl(string path)
+    {
+        var control = new WorkerMicrophone(() => [new("capture-A", "Studio input", MicrophoneAccess.Available, true)]);
+        control.Start(RecordingProfile.Load(Path.Combine(path, "fresh")), _ => { });
+        return control;
+    }
+
+    static void CheckPipeline(string path)
+    {
+        var control = PipelineControl(path);
+        endpoint = new Endpoint(Scenario.Loss, Invalidated);
+        using var audio = new LoopbackAudio(Selected);
+        endpoint.Owner = audio;
+        mic = new();
+        mic.Packets.Enqueue((0, 0, 480, 0, 0));
+        using var steps = pipeline = new Pipeline(control);
+        using var stream = File.Create(Path.Combine(path, "mix.mka"));
+        audio.Start(stream, new MediaClock(Origin, Frequency, 0, 0), control);
+        Require(audio.worker.Join(15000) && audio.ProducerAbsent, "Audio producer did not exit.");
+        if (audio.Failure != null) throw new IOException("Mixed capture failed.", audio.Failure);
+        Require(endpoint.Starts.Count == 1 && endpoint.Stops == 1 && mic.Starts == 3 && mic.Stops == 3 &&
+            mic.Reads == mic.Releases + 1 && control.State.Peak == null, "Incorrect mixed client lifetime.");
+        // CI needs no codec installation. Check the exact PCM transport,
+        // including every transition and the reused playback-silence buffer.
+        using var expected = new MemoryStream();
+        var writer = new TimestampedAudio(expected, 48000, 2, "f32le");
+        for (int ms = 0; ms < 11000; ms += 10)
+        {
+            var stereo = ms is >= 8000 and < 10000 ? new float[960] : Pipeline.Tones(ms, 440, 660);
+            if (ms / 1000 is 0 or 4 or 7 or 8)
+            {
+                var mono = Pipeline.Tones(ms, 997);
+                for (int i = 0; i < stereo.Length; i++) stereo[i] += mono[i / 2];
+            }
+            var bytes = MemoryMarshal.AsBytes(stereo.AsSpan()).ToArray();
+            writer.Write(bytes, 0, bytes.Length, ms * 48);
+        }
+        Require(File.ReadAllBytes(Path.Combine(path, "mix.mka")).AsSpan().SequenceEqual(
+            expected.GetBuffer().AsSpan(0, (int)expected.Length)), "Mixed PCM or packet timestamps changed.");
+        File.WriteAllText(Path.Combine(path, "pipeline.json"), JsonSerializer.Serialize(new
+        {
+            playbackStarts = endpoint.Starts.Count, playbackStops = endpoint.Stops, mic.Starts, mic.Stops,
+            mic.Reads, mic.Releases, deniedReads = 1, audio.ProducerAbsent, AudioPacketClock.ResamplerFilter
+        }));
+        pipeline = null;
+        mic = null;
+        control.Stop();
+        CheckClockRestart(path);
+        CheckBlockedInput(path);
+        Console.WriteLine("Passed threaded microphone and playback transport.");
+    }
+
+    static void CheckClockRestart(string path)
+    {
+        var control = PipelineControl(path);
+        using var shortcut = new MicrophoneShortcut(control, (_, _, _) => true, _ => true, () => 10);
+        var settings = new Settings();
+        for (int pass = 0; pass < 2; pass++)
+        {
+            endpoint = new Endpoint(Scenario.Loss, Invalidated);
+            using var audio = new LoopbackAudio(Selected);
+            endpoint.Owner = audio;
+            audio.mediaClock = new MediaClock(Origin, Frequency, 0, 0);
+            if (pass == 0) audio.SampleRate = 44100;
+            else audio.Channels = 6;
+            shortcut.Sync(settings, true);
+            Require(shortcut.Status == MicrophoneShortcutStatus.Ready, "Missing initial shortcut.");
+            using (var restricted = MicrophoneTrack.Start(audio, control))
+            {
+                Require(restricted != null && restricted.Mixer == null, "Mixed an unqualified playback format.");
+                control.Refresh();
+                shortcut.Sync(settings, true);
+                var blocked = control.State;
+                Require(blocked.UnsupportedPlayback && blocked.Access == MicrophoneAccess.Available &&
+                    blocked.Choice.Mode == "enabled" && !blocked.Audible && blocked.Peak == null &&
+                    !control.TryAcquire(out _, out _) && shortcut.Status == MicrophoneShortcutStatus.Inactive,
+                    "Unsupported playback left the microphone active.");
+            }
+            Require(!control.State.UnsupportedPlayback && control.State.Peak == null,
+                "Ended playback left a format warning on the paused worker.");
+            audio.SampleRate = 48000;
+            audio.Channels = 2;
+            mic = new();
+            using var steps = pipeline = new Pipeline(control);
+            for (int i = 0; i < 13; i++) mic.Packets.Enqueue((10 * i, (ulong)i * 480, 480, 0, 0));
+            var before = control.State.Revision;
+            using (var track = MicrophoneTrack.Start(audio, control))
+            {
+                try
+                {
+                    steps.Ready();
+                    shortcut.Sync(settings, true);
+                    Require(track.Mixer != null && control.State.Audible && !control.State.UnsupportedPlayback &&
+                        shortcut.Status == MicrophoneShortcutStatus.Ready, "Compatible playback did not restore input.");
+                    Require(control.State.Revision != before && control.State.Peak == null &&
+                        MicrophoneTrack.Start(audio, control) == null, "Timeline ownership or stale meter.");
+                    var block = new byte[5280 * 8];
+                    track.Mix(block, 0, block.Length, 0);
+                    var samples = MemoryMarshal.Cast<byte, float>(block.AsSpan());
+                    Require(samples[2] != 0 && samples[9602] != 0, "Large packet truncated or old epoch retained.");
+                    var tail = new byte[480 * 8];
+                    track.Mix(tail, 0, tail.Length, 5280 - 5);
+                    Require(tail.AsSpan(0, 5 * 8).IndexOfAnyExcept((byte)0) < 0 &&
+                        tail.AsSpan(6 * 8).IndexOfAnyExcept((byte)0) >= 0, "Replayed microphone frames on negative correction.");
+                    Array.Clear(tail);
+                    track.Mix(tail, 0, tail.Length, 5760);
+                    Require(control.State.Peak > 0 && tail.AsSpan().IndexOfAnyExcept((byte)0) >= 0,
+                        "Positive correction lost microphone stream.");
+                }
+                finally { audio.stopping = true; steps.Release(); }
+            }
+            Require(control.State.Peak == null && control.State.Audible && mic.Stops == 1, "Timeline did not detach.");
+            pipeline = null;
+            mic = null;
+        }
+        control.Stop();
+        Console.WriteLine("Passed 44.1 kHz and surround restrictions, compatible restart, overlapping PTS and large playback packets.");
+    }
+
+    static void CheckBlockedInput(string path)
+    {
+        var control = PipelineControl(path);
+        endpoint = new Endpoint(Scenario.Loss, Invalidated);
+        using var audio = new LoopbackAudio(Selected);
+        endpoint.Owner = audio;
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var stopping = new ManualResetEventSlim();
+        mic = new() { DuringStart = () => { entered.Set(); Require(release.Wait(5000), "Start release timed out."); } };
+        using var steps = pipeline = new Pipeline(control);
+        steps.StopDuringStart = () =>
+        {
+            Require(entered.Wait(3000), "Input start was never reached.");
+            audio.Dispose();
+            stopping.Set();
+        };
+        using var output = new MemoryStream();
+        audio.Start(output, new MediaClock(Origin, Frequency, 0, 0), control);
+        try { Require(stopping.Wait(4000) && !audio.ProducerAbsent, "Input owner disappeared during blocked Start."); }
+        finally { release.Set(); }
+        Require(audio.worker.Join(3000) && audio.Failure == null && audio.ProducerAbsent &&
+            mic.Starts == 1 && mic.Stops == 1 && mic.Reads == 0, "Input read or leaked during shutdown.");
+        pipeline = null;
+        mic = null;
+        control.Stop();
+        Console.WriteLine("Passed producer shutdown during blocked microphone Start.");
+    }
+}

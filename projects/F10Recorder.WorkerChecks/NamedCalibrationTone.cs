@@ -8,7 +8,9 @@ internal sealed class NamedCalibrationTone : IDisposable
 {
     internal const string Recipe = "GDI texture320x180-nearest-scale barcode25000 named-WASAPI-stereo-f32-48k-chirp220-440-1200peak-v1";
     const int Rate = 48000;
-    readonly float[] samples = Chirp();
+    const string StereoRecipe = "microphone-witness-left440-right660-1200peak-v1";
+    readonly float[] samples;
+    readonly string recipe;
     readonly string file, endpointHash;
     IAudioClient client;
     IAudioRenderClient render;
@@ -29,16 +31,30 @@ internal sealed class NamedCalibrationTone : IDisposable
         return wave;
     }
 
-    NamedCalibrationTone(string root, string id)
+    internal static float[] StereoMarkers()
     {
+        var wave = new float[Rate * 2];
+        for (int i = 0; i < Rate; ++i)
+        {
+            double phase = 2 * Math.PI * i / Rate;
+            wave[2 * i] = (float)(1200.0 / 32768 * Math.Sin(440 * phase));
+            wave[2 * i + 1] = (float)(1200.0 / 32768 * Math.Sin(660 * phase));
+        }
+        return wave;
+    }
+
+    NamedCalibrationTone(string root, string id, bool stereoMarkers)
+    {
+        samples = stereoMarkers ? StereoMarkers() : Chirp();
+        recipe = stereoMarkers ? StereoRecipe : Recipe;
         file = Path.Combine(root, "named-tone.json");
         endpointHash = ReplayReferenceModel.Hash(id);
     }
 
-    internal static NamedCalibrationTone Start(string root, string id)
+    internal static NamedCalibrationTone Start(string root, string id, bool stereoMarkers = false)
     {
         if (string.IsNullOrWhiteSpace(id)) throw new IOException("An explicit render endpoint is required.");
-        var tone = new NamedCalibrationTone(root, id);
+        var tone = new NamedCalibrationTone(root, id, stereoMarkers);
         try { tone.Open(id); return tone; }
         catch { tone.Dispose(); throw; }
     }
@@ -140,18 +156,19 @@ internal sealed class NamedCalibrationTone : IDisposable
             Marshal.ReleaseComObject(client);
             client = null;
             using var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
-            JsonSerializer.Serialize(output, new Closure(Recipe, endpointHash, frames, queued, underruns, stopped));
+            JsonSerializer.Serialize(output, new Closure(recipe, endpointHash, frames, queued, underruns, stopped));
         }
     }
 
-    internal static void VerifyClosure(string root, string id)
+    internal static void VerifyClosure(string root, string id, bool stereoMarkers = false)
     {
         string path = Path.Combine(root, "named-tone.json");
         using var file = File.OpenRead(path);
         if (file.Length > 4096) throw new IOException("Oversized tone record.");
         var result = JsonSerializer.Deserialize<Closure>(file);
         if (result?.Stopped != true || result.EndpointHash != ReplayReferenceModel.Hash(id)
-            || result.Recipe != Recipe || result.Frames < 60 * Rate + (long)result.Queued)
+            || result.Recipe != (stereoMarkers ? StereoRecipe : Recipe) || (stereoMarkers && result.Underruns != 0)
+            || result.Frames < 60 * Rate + (long)result.Queued)
             throw new IOException("No complete selected-endpoint playback record.");
     }
 

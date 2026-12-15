@@ -37,7 +37,10 @@ internal static class PlaybackChecks
             {
                 var a = new PlaybackDevice("opaque-A", "Studio speakers", true);
                 var b = new PlaybackDevice("opaque-B", "Studio speakers", false);
-                var status = new WorkerStatus { Instance = "playback", Revision = 1, Config = new Settings(),
+                var remembered = new MicrophoneChoice("input-A", "Studio microphone", "muted");
+                var config = new Settings();
+                remembered.Store(config);
+                var status = new WorkerStatus { Instance = "playback", Revision = 1, Config = config,
                     ProfileStatus = new ProfileStatus { ExistingProfile = true, ActivationRequired = true },
                     Paused = true, Phase = CapturePhase.Paused, Metrics = new RecorderMetrics() };
                 using var client = new WorkerRecorder(status.ForClient(), request =>
@@ -81,6 +84,7 @@ internal static class PlaybackChecks
                 Require(Bars() == 12, "Wrong peak.");
                 Require(await panel.ApplyAsync(), panel.Error);
                 Require(client.Config.PlaybackEndpointId == b.Id && client.Config.PlaybackEndpointName == b.Name, "Apply lost identity.");
+                Require(MicrophoneChoice.From(client.Config) == remembered, "Playback Apply changed microphone consent.");
                 picker.SelectedIndex = 1;
                 Find<Button>("ResetStorageEdits").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Require(picker.SelectedIndex == 0 && applied == 1, "Reset lost device or wrote preferences.");
@@ -138,10 +142,15 @@ internal static class PlaybackChecks
         Require(!Shows(missing) && !Shows(mismatch), "Stale warning after recovery.");
     }
 
-    static void Render(SettingsPanel panel, string root)
+    internal static void Render(SettingsPanel panel, string root)
     {
-        var window = new Window { Content = panel, ShowInTaskbar = false };
         var body = (Control)panel.GetLogicalDescendants().OfType<ContentControl>().Single(c=>c.Name=="ProfileEditor").Content;
+        RenderControl(panel, body, Path.Combine(root,"audio.png"), 650, 480);
+    }
+
+    internal static void RenderControl(Control content, Control body, string path, int width, int height)
+    {
+        var window = new Window { Content = content, ShowInTaskbar = false };
         static void Prepare(Control control)
         {
             control.ApplyStyling(); control.ApplyTemplate();
@@ -149,9 +158,9 @@ internal static class PlaybackChecks
             foreach(var child in control.GetVisualChildren().OfType<Control>()) Prepare(child);
         }
         Prepare(window); Prepare(body);
-        body.Measure(new Size(650,420)); body.Arrange(new Rect(0,0,650,420));
-        using var bitmap = new RenderTargetBitmap(new PixelSize(650,420));
-        bitmap.Render(body); bitmap.Save(Path.Combine(root,"audio.png"),PngBitmapEncoderOptions.Default);
+        body.Measure(new Size(width,height)); body.Arrange(new Rect(0,0,width,height));
+        using var bitmap = new RenderTargetBitmap(new PixelSize(width,height));
+        bitmap.Render(body); bitmap.Save(path,PngBitmapEncoderOptions.Default);
         window.Content = null; window.Close();
     }
 

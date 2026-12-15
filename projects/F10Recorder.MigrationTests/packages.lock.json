@@ -202,6 +202,12 @@
         "dependencies": {
           "F10Recorder.Core": "[1.0.0, )"
         }
+      },
+      "f10recorder.workerchecks": {
+        "type": "Project",
+        "dependencies": {
+          "F10Recorder.Windows": "[1.0.0, )"
+        }
       }
     }
   }

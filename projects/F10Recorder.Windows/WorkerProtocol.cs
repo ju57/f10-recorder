@@ -39,6 +39,12 @@ internal sealed class WorkerRequest
     public string OperationId;
     public long ReplayTriggerQpc;
     public Guid? ReplayRequestId;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MicrophoneCommand Microphone { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long MicrophoneIssued { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MicrophoneRevision? SelectMicrophone { get; set; }
     public Settings Settings;
     public WindowSelection WindowSelection;
     public bool Value;
@@ -98,6 +104,14 @@ internal sealed class WorkerStatus
     public int WorkerProcessId;
     public long Sequence;
     public RecorderMetrics Metrics;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MicrophoneState Microphone { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MicrophoneDevice[] MicrophoneDevices { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string MicrophoneError { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public MicrophoneShortcutStatus MicrophoneShortcut { get; set; }
     public WorkerEvent[] Events = [];
     public ReplayRequestStatus[] ReplayRequests = [];
 
@@ -147,10 +161,9 @@ internal sealed class WorkerReply
 }
 internal sealed class WorkerProtocolMismatchException(string message) : IOException(message);
 
-internal static class WorkerProtocol
+internal static partial class WorkerProtocol
 {
     internal const int Version = 9;
-    internal static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(5);
     internal static bool WasStopped(string data)
     {
         try { var profile = RecordingProfile.Load(data); return profile.State.UserStopped || !profile.Status.CanWrite; }

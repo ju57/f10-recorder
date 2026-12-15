@@ -1,5 +1,97 @@
 # Verification launch effects
 
+## Virtual microphone
+
+The [microphone fixture and verifier](audio-clock.md#virtual-microphone-and-one-mixed-track)
+use a fresh directory under `artifacts/` per command. Allow 10 MB for isolated
+profile documents, offscreen renders and generated PCM, then 10 MB for the
+generated MP4 and verification report. Budget builds separately. The optional
+Python check runs FFmpeg and ffprobe with a 30-second limit per child.
+Preserve the reports, hashes and failed cases. Retain generated media until
+the independent mix and transition checks are complete. No recording devices,
+playback, desktop acquisition, real shortcuts or worker processes are used.
+
+The [worker variation](audio-clock.md#audio-page-and-worker-pipe) uses a separate
+fresh root with the same budget. It runs a paused worker on an STA thread
+in the test process for up to 35 seconds. It uses a private profile and
+ownership directory, a hidden message window, normal foreground metadata
+sampling, startup status reads and the current-user named pipe. It accepts
+status, microphone actions, isolated selection changes and quit. No hotkeys
+are registered and no recording device or external recorder is started.
+The harness requests quit and checks worker exit. A restricted token can
+prevent access to the private pipe. Preserve that attempt as inconclusive.
+The same check exercises a held legacy profile on a paused synthetic host
+and a fresh setup draft with a simulated worker reply. Both use separate
+task-owned profile folders. No startup or installed settings are changed.
+
+The [one-minute rehearsal](audio-clock.md#one-minute-microphone-rehearsal)
+uses the same paused virtual worker with detached Audio controls, private
+receipt checks, host and storage metadata reads and no real endpoints.
+Allow 45 seconds plus shutdown, 35 MB for the private profile, receipt copy,
+logs and PCM, and 25 MB separately for generated video and decoding evidence.
+Use fresh directories. The verifier runs FFmpeg and ffprobe with a 30-second
+timeout per child. Keep failures and the generated comparison until the
+physical Save review. This route never arms the worker or registers keys.
+
+The [Windows input adapter checks](audio-clock.md#windows-microphone-adapter-with-virtual-endpoints)
+run with LoopbackChecks as described below. They use generated buffers and a
+virtual permission provider. The concurrent mute and blocked-start checks
+use bounded waits. Allow 10 MB for the whole LoopbackChecks trial including
+the generated PCM in `mix.mka` and JSON reports. The independent Python
+verification uses a separate fresh directory with another 10 MB budget.
+
+The ordinary desktop worker is a different route. It reads microphone
+metadata and permission status, including while paused. An admitted session
+with system audio and a permitted enabled microphone can open that input.
+An activated profile with system audio and an available enabled or muted
+microphone may also register Alt+F2, including while paused. Keep this
+shortcut in the effects budget of any such worker test. The
+[offline shortcut checks](audio-clock.md#microphone-mute-shortcut) substitute
+registration and event delivery and use no real key.
+Check the isolated profile and the authorized sources before live execution.
+Use the virtual checks above for device-free engineering.
+
+The [attended shortcut check](audio-clock.md#attended-windows-shortcut-check)
+temporarily registers only Alt+F2 on a hidden Windows message window for
+up to 150 seconds. Preview the plan and obtain permission before registration.
+Use one fresh folder under `artifacts/` and allow 1 MB for the paused profile,
+readiness, events and result. Keep failed attempts. It opens no real audio
+device, plays no sound, starts no recorder and injects no keys. Create
+`stop.request` inside the trial folder to abort. It stops after two
+toggles, a session, power or display change, failure or timeout. Confirm
+window disposal and process exit before leaving the trial. No automatic retry.
+
+## Microphone controller
+
+The [one-Save controller](audio-clock.md#microphone-controller) has separate
+commands. The plan prints text. The check uses a detached panel, generated
+states, a temporary profile, startup metadata and simulated transport.
+The inputs command reads Windows microphone names, IDs and permission
+status without opening a stream. Allow 5 MB each.
+
+Preflight reads the host, display, two endpoint identities, format and
+startup metadata, verifies the engine and uses a private profile, catalog,
+current-user pipe and hidden worker window. It temporarily registers
+Ctrl+Alt+Shift+F4 through F6. The native microphone remains disabled and
+Alt+F2 inactive. A veto before process creation blocks capture and audio
+startup through worker shutdown. A separate storage guard runs without
+a producer. No recording, sound, test screen, account install or change to
+user settings. Allow 25 MB, 90 seconds plus shutdown.
+
+Only the separate, explicitly authorized take covers the primary display,
+records it and all selected playback, plays stereo tones, opens the selected
+microphone in enabled intervals and temporarily registers Alt+F2 while
+enabled or muted. Keep private content hidden and other audio quiet.
+Click the cover within eight seconds if prompted. Escape or `stop.request`
+under the take root aborts. Stop on lost focus, changed devices, uncertain
+state, storage risk or failed acquisition. No automatic retry.
+Allow one Save, 90 seconds to request it, 60 seconds for publication and
+180 seconds overall plus shutdown. Budget 8 GB on the output volume, stop
+at 7.5 GB and preserve 100 GB. Allow 100 MB incidental on the system drive
+and preserve 150 GB. Keep the isolated recording, source segments, reports,
+hashes and partial evidence until decoding and review. Confirm producer
+exit, normal Quit and empty reservations before any further trial.
+
 ## Static confirmation tooling and pure CI regressions
 
 [Package preparation and verification](replay-confirmation-package.md) builds
@@ -434,11 +526,12 @@ Neither command opens a device, launches the recorder or changes settings.
 
 The [offline loopback recovery check](audio-clock.md#playback-device-selection)
 uses `dotnet run --project projects/F10Recorder.LoopbackChecks -c Release -- <fresh-folder>`
-on Windows. It runs fourteen cases with generated samples in memory. Only the
-test executable substitutes the Windows device factory, clock and capture waits.
+on Windows. It runs fourteen playback cases and the microphone adapter cases
+with generated samples in memory. Only the test executable substitutes the
+Windows device factory, permission provider, clock and capture waits.
 Delayed setup and shutdown checks use real background threads and bounded
 waits, including one deliberately blocked write through the disposal deadline.
-Allow 1 MB for the case reports and log in a fresh folder under `artifacts/`.
+Allow 10 MB for the generated mixed PCM, reports and log in a fresh folder under `artifacts/`.
 It opens no device, display, recorder session or media tool.
 
 Preview [offline recovery](audio-clock.md#offline-recovery) with WorkerChecks

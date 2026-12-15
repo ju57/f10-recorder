@@ -14,7 +14,7 @@ internal static partial class ReplayCalibrationRun
     delegate int RecoveryOwner(StereoPlan plan, string sha, string digest, string root, string data,
         Settings settings, string startup, Func<ReplayPlaybackKey, ReplayCalibrationAvailability> read, CancellationToken token);
 
-    static int PlaybackSwitchCommand(string[] args, RecoveryOwner recoveryOwner)
+    static int PlaybackSwitchCommand(string[] args, RecoveryOwner recoveryOwner, bool microphoneTake = false)
     {
         if (recoveryOwner != null && PlaybackRequest.Parse(args, true) == null) return 2;
         if (args is ["--playback-switch-recovery-controls", var controlsRoot])
@@ -130,7 +130,7 @@ internal static partial class ReplayCalibrationRun
         string output = Private("output"), pictures = Private("screenshots");
         string cache = Path.Combine(data, "buffer");
         Directory.CreateDirectory(cache);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(take?.Preflight == null ? 90 : 150));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(microphoneTake ? 180 : take?.Preflight == null ? 90 : 150));
         var trace = new List<object>();
         var receipts = new PlaybackCatalog(request, key, catalog, null, p.Exporter, p.DisplayOutput, p.Volume,
             p.AllocationUnit, cache, output);

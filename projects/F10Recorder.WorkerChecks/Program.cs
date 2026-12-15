@@ -32,6 +32,11 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0].StartsWith("--microphone-shortcut-", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.MicrophoneShortcutCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         if (args.Length > 0 && args[0].StartsWith("--playback-recovery", StringComparison.Ordinal))
         {
             try { return PlaybackRecoveryChecks.Run(args); }

@@ -28,6 +28,7 @@ public sealed class RecordingProfile
     public Settings Settings { get; private set; }
     public RecordingProfileState State { get; private set; }
     public ProfileStatus Status { get; private set; }
+    internal bool IsFirstSetup { get; private set; }
     RecordingProfile(string directory) { this.directory = Path.GetFullPath(directory); }
     public static RecordingProfile Load(string directory)
     {
@@ -45,6 +46,7 @@ public sealed class RecordingProfile
             ActivationRequired = migration || !settings.Exists || !state.Exists || state.Value.ActivationRequired || issues.Length > 0,
             Outcome = interrupted ? "interrupted" : !settings.CanWrite || !state.CanWrite ? "incompatible" : issues.Length > 0 ? "correction-required" : !settings.Exists ? "new-profile" : migration ? "migration-required" : "current"
         };
+        profile.IsFirstSetup = !settings.Exists && !state.Exists && !interrupted && profile.Status.CanWrite && issues.Length == 0;
         return profile;
     }
     public void Commit(Settings settings, bool paused, bool userStopped, bool activationRequired)
@@ -67,6 +69,7 @@ public sealed class RecordingProfile
         ProfileDocuments.WriteState(statePath, state, true);
         File.Delete(journal);
         var committed = Load(directory); Settings = committed.Settings; State = committed.State; Status = committed.Status;
+        IsFirstSetup = committed.IsFirstSetup;
     }
     public void PersistState(bool paused, bool userStopped)
     {

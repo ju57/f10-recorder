@@ -1,5 +1,278 @@
 # Audio/video acquisition clock
 
+## Virtual microphone and one mixed track
+
+Run the Release MigrationTests executable with `<fresh-root> --microphone-ui`
+on Windows. See [test effects](test-effects.md#virtual-microphone). This
+offscreen check uses the desktop microphone selector, WorkerRecorder client,
+worker message framing in memory, a simulated worker and a private profile.
+The desktop worker now supplies these controls in source builds. This check
+does not launch or change an installed recorder.
+
+The fixture emits 48 kHz float stereo PCM in 480-frame blocks on one sample
+timeline. The generated system channels carry 440 and 660 Hz. A virtual
+microphone supplies 997 Hz even while the gate is closed. Delayed input from
+an earlier revision must never pass through a later unmute. The microphone
+must remain disabled after denial, including after reload. The shortcut
+check invokes the mute action directly without registering a Windows key.
+
+| Seconds | Expected output |
+| --- | --- |
+| 0–1 | Both sources |
+| 1–4 | Playback through mute, disappearance and muted return |
+| 4–5 | Both sources after unmute and two shortcut toggles |
+| 5–7 | Playback during denial and after permission restoration |
+| 7–8 | Both sources after explicit Enable |
+| 8–9 | Microphone only |
+| 9–10 | Digital silence |
+| 10–11 | Playback only |
+
+With FFmpeg and ffprobe on PATH, run
+`python -I -B tests/microphone_mix.py <fixture-root> <fresh-output>`.
+The verifier checks every PCM sample, encodes the mix with generated pictures,
+decodes the MP4, checks advancing timestamps and scores each channel independently.
+AAC scoring excludes 100 ms at each transition to avoid codec overlap. The raw
+PCM comparison includes those edges. This tests already normalized blocks.
+It cannot establish native microphone timing, permission detection, clock
+normalization, replay storage admission, hardware hotkeys or a production Save.
+
+### Audio page and worker pipe
+
+Run the Release MigrationTests executable with `<fresh-root> --microphone-worker`
+on Windows. Read [worker check effects](test-effects.md#virtual-microphone)
+first. Unlike the component check above, this connects SettingsPanel and
+WorkerRecorder to a paused RecorderWorker using the private pipe. Only an
+in-process adapter can supply the simulated devices. The ordinary desktop
+starts its worker with the native microphone adapter.
+
+This case starts from a committed, paused profile. It tests stale and expired
+requests, simulated default changes, selection through Apply and Reset, keeping
+Mute available while another selection is pending, and
+preserving disabled intent after permission restoration. Controlled persistence
+callbacks exercise denial at startup, cancellation during a write, loss of access
+during a write, and a failed write. A pending grant cannot authorize samples.
+
+The offscreen setup cases use a simulated worker reply, the worker's selection
+logic and real profile commits. Disconnect the pending input before Apply,
+either during a device refresh with playback off or on the worker's final
+inventory check. Finish must retain the selected identity disabled. Reconnection
+requires explicit Enable. Unknown identities, stale revisions and missing
+selections outside first setup must still fail.
+
+The same Python verifier accepts the resulting `mix.mka`. The timing table
+above applies, with Unmute alone at 4 s and an explicit Disable at 9 s. The test
+feeds synthetic stereo and microphone blocks to the worker-owned mixer and
+writes the mix through TimestampedAudio. At 8–10 s the simulated playback
+samples are zero. No live playback setting or replay stream schema changes.
+The test covers the worker controls and mixer, leaving production capture,
+device clocks and export outside its scope.
+
+### One-minute microphone rehearsal
+
+Use the [offscreen worker](#audio-page-and-worker-pipe) and a previously
+verified [named playback receipt](replay-output-demand.md#one-minute-named-stereo-calibration).
+Read the [effects and budgets](test-effects.md#virtual-microphone) first.
+The [rehearsal](../projects/F10Recorder.MigrationTests/MicrophoneRehearsal.cs)
+has no live mode. It asks a separate production storage guard to admit and
+resume the one-minute profile using a private copy. The worker stays paused.
+
+1. Build Release MigrationTests for Windows. To reuse a measured desktop
+   build, stage the projects in a private checkout under `artifacts/` and
+   pass `-p:QualificationProductDirectory=<absolute-desktop-bin>` on both
+   restore and build. Keep each project's qualification lock separate from
+   its normal checked-in lock. Use the same Windows runtime for both steps.
+   Compare the SHA-256 of Core, Windows and Desktop in both folders.
+2. From the repository root preview `--microphone-rehearsal-plan`, then use
+   `--microphone-rehearsal <fresh-root> <private-receipt> <file-SHA256>`.
+   Both paths must be under `artifacts/`. Use the uppercase file digest.
+   The receipt must match the measured endpoint, host, volume and exporter.
+3. Use `python -I -B tests/microphone_mix.py <fresh-root> <fresh-output> --rehearsal`
+   to check the saved worker transitions and the generated media independently.
+
+The selected input starts disabled. System playback carries 440 Hz left and
+660 Hz right. The virtual microphone supplies 997 Hz continuously, even
+when the worker must discard it. Time is counted in generated sample frames.
+
+| Seconds | Control | Expected microphone contribution |
+| --- | --- | --- |
+| 0–12 | Enable icon | Both channels |
+| 12–24 | Mute icon | None |
+| 24–36 | Unmute icon | Both channels |
+| 36–48 | Disable via WorkerRecorder | None |
+| 48–60 | Enable icon | Both channels |
+
+Check `result.json` for worker exit, revisions, persistence, meter and source
+hash. The verifier checks every PCM sample, the fixed capture resampler,
+AAC channel amplitudes, H.264 decode and continuous timestamps. It excludes
+100 ms at the ends of each AAC stage. Its negative controls substitute decoded
+blocks to expose leaks, missing sources and channel swaps. Separate gain
+controls attenuate the measured microphone levels. Within each central eight
+seconds the weakest neighboring positive reference must reach 0.005 linear
+amplitude. The closed peak must be below both 0.002 and 5% of that reference.
+These are diagnostic bounds for the stimulus. An inadequate source is
+inconclusive. They do not relax any recording or timing acceptance criteria.
+
+For an attended comparison, first bind the real worker to the same private
+receipt, check its prelaunch veto and confirm the exact microphone and
+playback IDs. Keep the 997 Hz stimulus independent of recorded playback
+and continuous across both closed intervals. Align observed revisions and
+acquisition time to the actual Save cutoff before comparing steady windows.
+Require the matching Saved event and decode that exact file. The generated
+fixture alone cannot verify hardware pickup, native timing or a replay Save.
+
+### Microphone controller
+
+Use the same frozen Release MigrationTests build throughout. Read
+[effects and shutdown](test-effects.md#microphone-controller) first.
+All output directories must be fresh and under `artifacts/`. Keep device
+identity, plans, receipt hashes and logs private. Use uppercase SHA-256.
+
+1. Preview `--microphone-controller-plan`. Run
+   `--microphone-controller-check <fresh-root>` for the
+   [offscreen controls](../projects/F10Recorder.WorkerChecks/MicrophoneControllerChecks.cs).
+   They exercise the actual detached Audio button, typed client Disable,
+   simulated acknowledgements, Save cutoff, early release, wrong and spent
+   preflights and stereo markers. Nothing is rendered to an audio device.
+2. With device metadata access use
+   `--microphone-controller-inputs <fresh-root>`. Choose an available
+   capture device explicitly from `inputs.json`. Its identifier differs
+   from the measured playback identifier. Do not select by label alone.
+3. Use `--microphone-controller-preflight <stereo.json> <plan-hash> <receipt-file-hash> <input-hash> <fresh-root>`.
+   The [controller](../projects/F10Recorder.WorkerChecks/MicrophoneController.cs)
+   uses the named one-minute recipe. A virtual panel warms up separately.
+   The real worker starts with the selected input committed disabled.
+   It must match the measured scope before the launch veto. Confirm
+   zero capture PID, no microphone peak, inactive microphone shortcut,
+   normal Quit, producer-free storage guard release, empty cache and
+   output, and unchanged startup state in `controller.json` and the
+   private profile. Keep the unspent `mic-preflight.json` and its hash.
+
+**Only with separate live recording and playback authorization**, replace
+the preflight verb with `--microphone-controller-take`, use a new root
+and append `<mic-preflight.json> <preflight-hash> --record-primary-hyperx-and-selected-microphone-once`.
+The original preflight is consumed before attempting capture. Changed
+receipts, worker or driver, Desktop, Core, Windows, scope, microphone,
+playback, host, startup or volume invalidate the binding.
+
+Use the [five intervals](#one-minute-microphone-rehearsal) with an
+independent, continuous 997 Hz acoustic source near the microphone.
+Keep that signal off the named system mix. The controller plays 440 Hz
+left and 660 Hz right. Keep the primary cover focused. The
+[cycle](../projects/F10Recorder.WorkerChecks/MicrophoneCycle.cs) checks
+the worker revision and persisted mode at each action, watches the
+meter and binds all transitions to the single Save request. It stops
+the stimulus and requests microphone Disable after the admission reply
+or on failure, before waiting for publication or settling a lost reply.
+
+Inspect `controller.json`, `named-tone.json`, `publication.json` and
+the actual Saved MP4 after shutdown. The controller checks publication
+identity, clock and file hash. Independently decode the saved file,
+align measured intervals to the actual trigger and verify both stereo
+markers and acoustic pickup. The synthetic verifier expects exact
+generated levels and frame counts. It cannot certify a hardware recording.
+
+### Windows microphone adapter with virtual endpoints
+
+The Windows [LoopbackChecks](../projects/F10Recorder.LoopbackChecks/MicrophoneChecks.cs)
+route also compiles the [input adapter](../projects/F10Recorder.Windows/MicrophoneCapture.cs)
+and worker controls against Core. The test executable substitutes a controlled
+endpoint factory, permission check and QPC. See [effects](test-effects.md#virtual-microphone).
+Read `microphone.json` for the scenarios completed before exit.
+
+- Verify capture direction, active state and exact ID before activation.
+  Request shared 48 kHz mono float conversion and keep normal playback
+  samples unchanged on absent, unsupported or invalid microphone data.
+- Drain packets on one owner thread. Preserve tails across stereo blocks,
+  handle silent buffers and device resets, and correct small timing errors
+  without cutting continuous PCM. The virtual 3 MHz counter and 100 ns
+  packet timestamps share an epoch. Test both signs of a 1 ms clock error.
+- Reject pre-open audio and stale revisions, including mute during packet
+  release, and persist denial even when a mute write is in flight. Bound
+  queue growth and retries when the OS still lists an invalidated endpoint.
+
+### Mixed recording transport
+
+The same LoopbackChecks invocation runs the [threaded pipeline check](../projects/F10Recorder.LoopbackChecks/PipelineChecks.cs).
+It drives both capture threads with virtual endpoints and a common 3 MHz
+clock. The [microphone owner](../projects/F10Recorder.Windows/MicrophoneTrack.cs)
+is scoped to a recording clock, so a playback retry keeps the microphone
+and a capture restart resets its samples and meter. The writer mixes
+before timestamped PCM delivery, including during idle playback. It keeps
+the original playback packet boundaries and timestamps through clock corrections.
+
+CI compares the complete generated `mix.mka` against the eleven intervals
+above. It also checks overlapping playback times, packets over 100 ms,
+restart at sample zero and shutdown during blocked microphone startup.
+`pipeline.json` records client lifetimes and the resampler. For a separate
+media verification run `python -I -B tests/microphone_mix.py <loopback-root> <fresh-output>`.
+The verifier checks every PCM frame and applies the recorder's fixed
+resampling and AAC settings to generated video, then decodes and scores
+each MP4 channel. See [effects](test-effects.md#virtual-microphone).
+
+The desktop worker passes the microphone to monitor and window capture
+only on the existing stereo 48 kHz float playback path. The current
+[video-only storage profile](../docs/storage-admission.md#playback-specific-measurements)
+requires zero audio streams. With system audio off no microphone client
+is started. With system audio on, missing playback can still supply silence
+under the microphone. The new binaries require their own storage admission.
+
+The virtual 44.1 kHz and surround cases start a playback stream without a
+microphone thread or mixer. The worker reports the format restriction separately
+from access, clears the meter and releases Alt+F2. The Audio page explains
+when a previously enabled microphone will resume and still allows Mute.
+Enable and Unmute are blocked until the restriction clears. Ending the stream
+clears the warning. Compatible playback respects a saved mute, disabled input
+or intervening permission denial. The offscreen check also verifies that a
+stale status cannot restore the green icon.
+
+The [Alt+F2 checks](#microphone-mute-shortcut) drive mute and unmute
+in the threaded test. The private worker and endpoint checks are separate.
+Neither opens a physical endpoint, calls the Windows microphone privacy
+API, registers Alt+F2 or saves a replay. The full UI-to-Save path, native
+conversion, privacy behavior, A/V timing and performance still need proof.
+
+### Microphone mute shortcut
+
+The Windows [worker shortcut](../projects/F10Recorder.Windows/MicrophoneShortcut.cs)
+uses Alt+F2 with key repeat suppressed. It is active for a writable,
+activated profile with system audio on and an available microphone in
+enabled or muted mode. An existing replay, overlay or screenshot shortcut
+keeps its binding. Controls shows conflicts or unavailable registration.
+Use the Audio button to enable a disabled microphone, including after
+Windows restores permission. Toggling mute does not restart the engine.
+
+Run [LoopbackChecks](#playback-device-selection) for the
+[simulated registration and dispatch checks](../projects/F10Recorder.LoopbackChecks/MicrophoneShortcutChecks.cs).
+They check the chord, registration and release counts, conflicts, failed
+preference writes, stale or duplicate presses, timer wrap, disappearance,
+denial, restoration and shutdown. Inspect `shortcut.json` and the
+[mixed output](#mixed-recording-transport) for state and audio evidence.
+The [offscreen worker check](#audio-page-and-worker-pipe) verifies the
+Controls row and Audio tooltip using simulated status, and verifies that
+the private worker does not claim the shortcut. These checks inject no
+keyboard input and do not test physical Windows delivery. Configurable
+shortcut editing is tracked in [#38](https://github.com/ju57/f10-recorder/issues/38).
+
+#### Attended Windows shortcut check
+
+Run WorkerChecks with `--microphone-shortcut-plan` first. With permission to
+register the global shortcut, use a fresh private output directory and run
+`--microphone-shortcut-attended artifacts/<fresh-folder> --register-alt-f2`.
+See [effects and shutdown](test-effects.md#virtual-microphone). The
+[helper](../projects/F10Recorder.WorkerChecks/MicrophoneShortcutCheck.cs)
+uses the Windows message loop, a paused profile and a simulated input.
+
+Wait for `READY Alt+F2` or verify that `ready.json` matches the running
+process and no result exists. Only then press and release Alt+F2 twice,
+about two seconds apart. A pass requires successful exit and two accepted
+events in `result.json` with increasing revisions, the same selected input
+and persisted transitions from enabled to muted and back to enabled.
+Check the event log and window shutdown. A registration failure ends the
+attempt before any key press. Inspect `registrationStatus` and the optional
+Windows error in `registrationError`. The final `status` reflects disposal.
+A busy shortcut leaves physical delivery unverified. Keep the existing
+owner's binding intact. This check provides no recorded audio evidence.
+
 ## Playback device selection
 
 Use fresh isolated output folders under `artifacts/` and the [test effects](test-effects.md) guidance. These Release checks require no device access, worker process or live acquisition. All run in Windows CI.
