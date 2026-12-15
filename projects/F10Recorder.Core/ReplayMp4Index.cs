@@ -34,19 +34,23 @@ internal static class ReplayMp4Reader
     readonly record struct Box(string Kind, long Data, long End);
 
     internal static ReplayMp4Index Read(Stream stream, long expectedBytes, ReplayInterval interval,
-        int fps, bool audio, Action check = null, ReplayMp4ReadTiming timing = null, bool includeVideoPayloadDigest = true, ReplayPacketReadWork packetWork = null)
+        int fps, bool audio, Action check = null, ReplayMp4ReadTiming timing = null, bool includeVideoPayloadDigest = true,
+        ReplayPacketReadWork packetWork = null, AudioTrackLayout layout = AudioTrackLayout.Mixed)
     {
+        if (!Enum.IsDefined(layout) || !audio && layout == AudioTrackLayout.Separate)
+            throw new IOException("Invalid MP4 audio layout.");
+        int tracks = !audio ? 0 : layout == AudioTrackLayout.Separate ? 2 : 1;
         if (!stream.CanRead || !stream.CanSeek || expectedBytes <= 0 || expectedBytes > 64L * 1024 * 1024 * 1024
             || stream.Length != expectedBytes || fps is < 1 or > 120 || interval == null
             || !double.IsFinite(interval.Seconds) || interval.Seconds < 1 - 1e-9 || interval.Seconds > 1800.000001)
             throw new IOException("Invalid bounded closed MP4 inspection.");
-        if(packetWork!=null&&Math.Ceiling(interval.Seconds*fps)+1+(audio?Math.Ceiling((Math.Round(interval.Seconds*48000)+8192)/1024):0)>32768)packetWork=null;
-        try { return new Reader(stream, expectedBytes, interval, fps, audio, check, timing, includeVideoPayloadDigest, packetWork).Read(); }
+        if(packetWork!=null&&(tracks == 2 || Math.Ceiling(interval.Seconds*fps)+1+(audio?Math.Ceiling((Math.Round(interval.Seconds*48000)+8192)/1024):0)>32768))packetWork=null;
+        try { return new Reader(stream, expectedBytes, interval, fps, tracks, check, timing, includeVideoPayloadDigest, packetWork).Read(); }
         catch (Exception ex) when (ex is OverflowException or ArgumentException or IndexOutOfRangeException)
         { throw new IOException("Invalid MP4 table or extent.", ex); }
     }
 
-    sealed class Reader(Stream stream, long length, ReplayInterval interval, int fps, bool audio, Action check, ReplayMp4ReadTiming timing, bool includeVideoPayloadDigest, ReplayPacketReadWork packetWork)
+    sealed class Reader(Stream stream, long length, ReplayInterval interval, int fps, int audioTracks, Action check, ReplayMp4ReadTiming timing, bool includeVideoPayloadDigest, ReplayPacketReadWork packetWork)
     {
         sealed record Deferred(ReplayMp4Track Track,ReplayMp4Sample[] Samples,ReplayAvcPictureLayout Layout,byte[][] Headers);
         readonly List<Deferred> deferred=[];
@@ -218,9 +222,9 @@ internal static class ReplayMp4Reader
                 throw new IOException("Invalid MP4 movie presentation header.");
             IdentityMatrix(movieHeader, 36 + movieShift);
             var tracks = children.Where(b => b.Kind == "trak").ToArray();
-            if (tracks.Length != (audio ? 2 : 1)) throw new IOException("MP4 enabled-track count mismatch.");
+            if (tracks.Length != audioTracks + 1) throw new IOException("MP4 enabled-track count mismatch.");
             var result = tracks.Select(t => Track(t, clock.Scale, data)).ToArray();
-            if (result.Count(t => t.Kind == "vide") != 1 || result.Count(t => t.Kind == "soun") != (audio ? 1 : 0))
+            if (result.Count(t => t.Kind == "vide") != 1 || result.Count(t => t.Kind == "soun") != audioTracks)
                 throw new IOException("MP4 enabled-track kind mismatch.");
             if (result.Select(t => t.Id).Distinct().Count() != tracks.Length || clock.Duration != result.Max(t => t.MovieDuration)
                 || U32(movieHeader, movieHeader.Length - 4) <= result.Max(t => t.Id))
@@ -238,7 +242,7 @@ internal static class ReplayMp4Reader
                     // No IO workers started. Drop deferred evidence before the
                     // conservative parse; its allocations remain in Save costs.
                     deferred.Clear();jobs=[];result=[];extents=[];
-                    return new Reader(stream,length,interval,fps,audio,check,timing,includeVideoPayloadDigest,null).Read();
+                    return new Reader(stream,length,interval,fps,audioTracks,check,timing,includeVideoPayloadDigest,null).Read();
                 }
                 // Structural coverage above is checked BEFORE parallel reads.
                 // Guard dispatch always calls the real owner callback; the

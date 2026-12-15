@@ -8,7 +8,8 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
 {
     internal static bool Matches(Settings settings) => settings.CaptureMode == "window"
         && !string.IsNullOrWhiteSpace(settings.WindowExecutable) && !string.IsNullOrWhiteSpace(settings.WindowClass)
-        && settings.SystemAudio && settings.VideoCodec == "h264_nvenc" && settings.FramesPerSecond == 60
+        && settings.SystemAudio && settings.AppliedAudioLayout == AudioTrackLayout.Mixed
+        && settings.VideoCodec == "h264_nvenc" && settings.FramesPerSecond == 60
         && settings.BitrateMbps == 20 && ReplayReferenceModel.SupportedMinutes(settings.ReplayMinutes);
 
     [StructLayout(LayoutKind.Sequential)]

@@ -118,6 +118,11 @@ internal static class ReplaySaveExport
         Construction construction)
     {
         _ = RecipeFor(construction);
+        bool separate = request.Info.SeparateAudio;
+        if (!Enum.IsDefined(request.Info.TrackLayout) || separate &&
+            (!request.Info.RecordAudio || request.Info.Codec != "h264_nvenc" || request.Info.Extension != ".ts" ||
+             request.PreparedInputs != null || request.Preparation != null))
+            throw new IOException("Separate audio requires protected H.264 TS sources and a fresh two-track index.");
         request.Timing.ExportConstruction = construction.ToString();
         bool cancellableIndex = construction == Construction.PacketCopyBatchCancellable;
         long inputBytes = request.Inputs.Sum(i => i.Extent.Length);
@@ -179,7 +184,20 @@ internal static class ReplaySaveExport
         bool fallbackSourcesChecked=false;
         void CheckFallbackSources()
         {
-            if(request.PreparedInputs==null || fallbackSourcesChecked)return;
+            if (separate)
+            {
+                // Exact export can be selected before any packet planning.
+                // Never let an unvalidated or incomplete second stream through.
+                if (indices.Count == streams.Count && indices.All(i => i.Microphone != null)) return;
+                foreach (var stream in streams) stream.Position = 0;
+                ReplayTransportBatchIndex.Read(streams.Select((s,n) => new ReplayTransportSource(s, request.Inputs[n].Extent.Length)).ToArray(),
+                    request.Info.FramesPerSecond, true, 4, checkStorage, new(), cancellableReads: cancellableIndex,
+                    lifetime: request.FallbackIndexReaders, layout: request.Info.TrackLayout);
+                return;
+            }
+            bool mixedTs = request.Info.RecordAudio && request.Info.Codec == "h264_nvenc" && request.Info.Extension == ".ts";
+            if (fallbackSourcesChecked || request.PreparedInputs == null &&
+                (!mixedTs || request.IndexBatch?.Joined == true)) return;
             foreach(var stream in streams)stream.Position=0;
             try
             {
@@ -228,7 +246,7 @@ internal static class ReplaySaveExport
             }
             request.SelectRecipe(ReplayExactExport.Recipe);
             if (construction == Construction.ExactFallback || !Supports(request.Info)) { RunFallback(); return; }
-            ReplayHybridPlan plan; ReplayAacCopyPlan audio = null;
+            ReplayHybridPlan plan; ReplayAacCopyPlan audio = null, microphone = null;
             int preparedInput = -1;
             ReplayTransportIndex preparedIndex = null;
             NotSupportedException preparedUnsupported = null;
@@ -261,7 +279,8 @@ internal static class ReplaySaveExport
                     var sources=streams.Select((s,n)=>new ReplayTransportSource(s,request.Inputs[n].Extent.Length)).ToArray();
                     if(request.PreparedInputs==null)
                         indices.AddRange(ReplayTransportBatchIndex.Read(sources,request.Info.FramesPerSecond,request.Info.RecordAudio,4,
-                            checkStorage,request.IndexBatch,cancellableReads:cancellableIndex,readDeadline:TimeSpan.FromSeconds(30),lifetime:request.IndexReaders));
+                            checkStorage,request.IndexBatch,cancellableReads:cancellableIndex,readDeadline:TimeSpan.FromSeconds(30),lifetime:request.IndexReaders,
+                            layout:request.Info.TrackLayout));
                     else
                         indices.AddRange(request.PreparedAcquisition.Read(sources,request.Inputs.Select(i=>request.PreparedInputs.Index(i.Path)).ToArray(),
                             request.Info.FramesPerSecond,request.Info.RecordAudio,checkStorage,request.IndexBatch,request.IndexReaders));
@@ -281,6 +300,12 @@ internal static class ReplaySaveExport
                     var planning = new ReplayPlanningGuard(checkStorage);
                     planning.CheckNow();
                     audio = ReplayAacCopyPlan.Create(indexed, plan, request.Interval, planning.Check);
+                    if (separate)
+                    {
+                        microphone = ReplayAacCopyPlan.Create(indexed, plan, request.Interval, planning.Check, microphone: true);
+                        if (microphone.PrimingSamples != audio.PrimingSamples || microphone.LogicalSamples != audio.LogicalSamples)
+                            throw new IOException("Replay audio tracks have different edit boundaries.");
+                    }
                     planning.CheckNow();
                 }
                 request.Timing.IndexCompleted = Stopwatch.GetTimestamp();
@@ -330,10 +355,10 @@ internal static class ReplaySaveExport
                 boundaries.Add(part.Input, (path, index));
             }
             request.Timing.BoundaryCompleted = Stopwatch.GetTimestamp();
-            FreezeProof(request, plan, indices, boundaries, audio, checkStorage);
+            FreezeProof(request, plan, indices, boundaries, audio, microphone, checkStorage);
             request.Timing.MuxStarted = Stopwatch.GetTimestamp();
             request.Closure.BeginPacketMux();
-            ReplayPacketMuxExport.Run(request, streams, indices, plan, boundaries, audio, CheckWorkspace);
+            ReplayPacketMuxExport.Run(request, streams, indices, plan, boundaries, audio, CheckWorkspace, microphone);
             request.Timing.MuxCompleted = Stopwatch.GetTimestamp();
         }
         catch (Exception error) { primaryFailure = error; throw; }
@@ -404,7 +429,8 @@ internal static class ReplaySaveExport
         }
     }
     static void FreezeProof(ReplayExportRequest request, ReplayHybridPlan plan, IReadOnlyList<ReplayTransportIndex> indices,
-        IReadOnlyDictionary<int, (string Path, ReplayTransportIndex Index)> boundaries, ReplayAacCopyPlan audio, Action checkStorage)
+        IReadOnlyDictionary<int, (string Path, ReplayTransportIndex Index)> boundaries, ReplayAacCopyPlan audio,
+        ReplayAacCopyPlan microphone, Action checkStorage)
     {
             request.Timing.ProofStarted = Stopwatch.GetTimestamp();
             var planning = new ReplayPlanningGuard(checkStorage);
@@ -419,7 +445,7 @@ internal static class ReplaySaveExport
             if (expected.Count != plan.EndFrame - plan.FirstFrame) throw new IOException("Replay source proof lost physical pictures.");
             request.FreezeIntegrity(new ReplayMp4Expectation(request.Info.FramesPerSecond,
                 plan.FirstFrame / (double)request.Info.FramesPerSecond - request.Interval.Start,
-                indices[0].Sps.Span, indices[0].Pps.Span, expected, audio?.PrimingSamples ?? 0, audio?.Expected));
+                indices[0].Sps.Span, indices[0].Pps.Span, expected, audio?.PrimingSamples ?? 0, audio?.Expected, microphone?.Expected));
             planning.CheckNow();
             request.Timing.ProofCompleted = Stopwatch.GetTimestamp();
     }

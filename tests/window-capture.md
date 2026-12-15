@@ -60,7 +60,7 @@ and export from closed inputs separately. Production recovery remains unverified
   follow the selected executable, independently of foreground F10 controls.
 - Window-mode UI uses ordinary affinity-zero surfaces. Monitor mode retains its
   experimental exclusion policy and unresolved NVIDIA coexistence gate. The app
-  never changes NVIDIA settings as a workaround. Protocol version 9 rejects older
+  never changes NVIDIA settings as a workaround. Protocol version 10 rejects older
   peers. Stop an older build before reusing the same profile. Existing profile
   ownership and current-user pipe restrictions remain.
 

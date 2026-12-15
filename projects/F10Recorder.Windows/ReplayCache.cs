@@ -13,7 +13,14 @@ internal sealed class ReplayMaintenanceTiming
     public string Error, FailedPhase;
 }
 internal sealed record ReplaySessionInfo(string Directory, string Manifest, int ReplaySeconds,
-    int BitrateMbps, int FramesPerSecond, string Codec, string Extension, bool ExcludeInitialSegment, bool RecordAudio);
+    int BitrateMbps, int FramesPerSecond, string Codec, string Extension, bool ExcludeInitialSegment, bool RecordAudio)
+{
+    // Include the separate layout in selection identity without changing
+    // existing serialized mixed and video-only session identities.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public AudioTrackLayout TrackLayout { get; init; } = AudioTrackLayout.Mixed;
+    internal bool SeparateAudio => TrackLayout == AudioTrackLayout.Separate;
+}
 
 // This seam supplies capture state and process lifetime, not save ordering.
 internal interface IReplaySessionSource : IDisposable
@@ -263,7 +270,7 @@ internal sealed partial class ReplayCache : IDisposable
             nativeNamespaceChanged?.Invoke();
             bool preserve = source.PreserveEvidence;
             var session = new Session(source) { PreserveEvidence = preserve, PreserveAllSnapshots = preserve };
-            if(useOwnedProductionFiles && source.SupportsOwnedExport && ReplaySaveExport.Supports(session.Info))
+            if(useOwnedProductionFiles && source.SupportsOwnedExport && !session.Info.SeparateAudio && ReplaySaveExport.Supports(session.Info))
                 session.History=new(session.Info);
             sessions.Add(id,session);
             if (!saving && pendingOutput == null) outputDemand = source.OutputDemandStatus;
@@ -1315,7 +1322,7 @@ internal sealed partial class ReplayCache : IDisposable
         {
             job.CheckCancellation();
             Segment candidate = null;
-            if (useOwnedProductionFiles && session.Source.SupportsOwnedExport && session.Source.SupportsStagedPreparation)
+            if (useOwnedProductionFiles && !session.Info.SeparateAudio && session.Source.SupportsOwnedExport && session.Source.SupportsStagedPreparation)
             {
                 lock (gate)
                 {

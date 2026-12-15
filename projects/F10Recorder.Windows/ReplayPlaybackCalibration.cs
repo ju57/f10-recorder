@@ -7,10 +7,14 @@ namespace F10Recorder;
 // the capture recipe. An empty enabled ID still needs initial selection.
 internal readonly record struct ReplayPlaybackKey(int Minutes, bool Audio, string Endpoint)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public AudioTrackLayout TrackLayout { get; init; }
     internal static ReplayPlaybackKey From(Settings settings) =>
-        new(settings.ReplayMinutes, settings.SystemAudio, settings.SystemAudio ? settings.PlaybackEndpointId : "");
+        new(settings.ReplayMinutes, settings.SystemAudio, settings.SystemAudio ? settings.PlaybackEndpointId : "")
+        { TrackLayout = settings.AppliedAudioLayout };
     internal static ReplayPlaybackKey Legacy(int minutes) => new(minutes, true, "");
-    internal string FileName => $"playback-{Minutes}m-{(Audio ? ReplayReferenceModel.Hash(Endpoint) : "video-only")}-v1.json";
+    internal string FileName => $"playback-{Minutes}m-{(Audio ? ReplayReferenceModel.Hash(Endpoint) : "video-only")}"
+        + (TrackLayout == AudioTrackLayout.Separate ? "-separate-v1.json" : "-v1.json");
 }
 
 internal sealed record ReplayPlaybackBinding(string Directory, ReplayPlaybackKey Key, string FileHash);
@@ -50,7 +54,7 @@ internal static partial class ReplayCalibrationCatalog
 
     internal static ReplayCalibrationAvailability LoadPlayback(ReplayPlaybackKey key)
     {
-        if (key.Audio && CandidateForChecks is { } candidate) return candidate(key.Minutes);
+        if (key.Audio && key.TrackLayout == AudioTrackLayout.Mixed && CandidateForChecks is { } candidate) return candidate(key.Minutes);
         return LoadPlaybackFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), key);
     }
 
@@ -81,6 +85,8 @@ internal static partial class ReplayCalibrationCatalog
 
         ReplayCalibrationAvailability Missing()
         {
+            if (key.TrackLayout == AudioTrackLayout.Separate)
+                return new(null, "Separate audio tracks require a matching two-track storage measurement.");
             if (!key.Audio) return new(null, "Video-only capture requires a matching storage measurement.");
             var legacy = LoadFrom(directory, host, key.Minutes);
             if (legacy.Model is not { } model || string.IsNullOrEmpty(key.Endpoint)) return legacy;
@@ -128,14 +134,17 @@ internal static partial class ReplayCalibrationCatalog
     sealed record StreamEntry(int index, string codec_type, string codec_name);
     sealed record ProbeReport(StreamEntry[] streams, JsonElement[] programs = null, JsonElement[] stream_groups = null);
 
-    internal static void ValidatePlaybackStreams(byte[] bytes, bool audio)
+    internal static void ValidatePlaybackStreams(byte[] bytes, bool audio, AudioTrackLayout layout = AudioTrackLayout.Mixed)
     {
+        bool separate = layout == AudioTrackLayout.Separate;
+        Require(Enum.IsDefined(layout) && (!separate || audio), "Invalid playback stream layout.");
         Require(bytes is { Length: > 0 and <= 2048 }, "Missing or oversized stream inventory.");
         var report = ReadEvidence<ProbeReport>(bytes);
         Require(report.programs is null or [] && report.stream_groups is null or []
-            && report.streams?.Length == (audio ? 2 : 1)
+            && report.streams?.Length == (separate ? 3 : audio ? 2 : 1)
             && report.streams[0] is { index: 0, codec_type: "video", codec_name: "h264" }
-            && (!audio || report.streams[1] is { index: 1, codec_type: "audio", codec_name: "aac" }),
+            && (!audio || report.streams[1] is { index: 1, codec_type: "audio", codec_name: "aac" })
+            && (!separate || report.streams[2] is { index: 2, codec_type: "audio", codec_name: "aac" }),
             "The complete stream inventory differs from the capture profile.");
     }
 
@@ -156,6 +165,9 @@ internal static partial class ReplayCalibrationCatalog
 
     static void ValidatePlayback(ReplayPlaybackReceipt receipt, ReplayPlaybackKey key, string host)
     {
+        // V1 attests staged, pipelined packet heldouts and at most one
+        // independently decoded audio track. Serial dual export needs new evidence.
+        Require(key.TrackLayout == AudioTrackLayout.Mixed, "Playback v1 cannot qualify separate audio tracks.");
         Require(ReplayReferenceModel.SupportedMinutes(key.Minutes) && key.Audio == !string.IsNullOrEmpty(key.Endpoint));
         Require(receipt?.Revision == PlaybackRevision && receipt.ReceiptHash == ReplayReferenceModel.Hash(receipt with { ReceiptHash = null }),
             "The playback receipt changed.");
@@ -187,7 +199,7 @@ internal static partial class ReplayCalibrationCatalog
         {
             var output = outputs[i];
             var inventory = receipt.Inventories[i];
-            ValidatePlaybackStreams(inventory?.Probe, key.Audio);
+            ValidatePlaybackStreams(inventory?.Probe, key.Audio, key.TrackLayout);
             Require(inventory.SampleHash == output.SampleHash && inventory.DecodeHash == output.Decode.EvidenceHash
                 && inventory.InventoryHash == PlaybackInventory(output, inventory.Probe).InventoryHash,
                 "Substituted output stream evidence.");

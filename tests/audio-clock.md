@@ -213,9 +213,8 @@ resampling and AAC settings to generated video, then decodes and scores
 each MP4 channel independently. With `--separate` it also remuxes three
 invalid MP4s (missing, extra and swapped tracks) and substitutes decoded
 samples to check mute leakage, truncation and nonfinite silence.
-The separate layout is exercised at the transport boundary only.
-This check creates its own MP4 and does not
-exercise recorder settings or replay Save. See [effects](test-effects.md#virtual-microphone).
+This transport check creates its own MP4. Use it as the source for the
+[generated replay check](#generated-audio-track-replays).
 
 The [Core transport checks](../projects/F10Recorder.CoreChecks/ReplayTransportChecks.cs)
 exercise the separate replay reader with generated MPEG-TS packets. Each
@@ -244,6 +243,52 @@ in the threaded test. The private worker and endpoint checks are separate.
 Neither opens a physical endpoint, calls the Windows microphone privacy
 API, registers Alt+F2 or saves a replay. The full UI-to-Save path, native
 conversion, privacy behavior, A/V timing and performance still need proof.
+
+### Generated audio track replays
+
+Read [test effects](test-effects.md#generated-audio-track-replays) first.
+Use only a verified eleven-second `mixed.mp4` or `separate.mp4` from the
+[virtual loopback test](#mixed-recording-transport). In PowerShell, set
+`$source` to that file and `$chunks` to a new empty directory. Keep both
+AAC streams in their original order when present.
+
+```powershell
+ffmpeg -v error -xerror -n -nostdin -i $source -map 0:v:0 -map 0:a -t 11 -vf fps=60 -c:v libx264 -preset veryfast -threads 2 -g 60 -bf 0 -force_key_frames 'expr:gte(t,n_forced*1)' -flags +cgop -c:a copy -f segment -segment_time 1 -segment_format mpegts -reset_timestamps 0 -avoid_negative_ts disabled -segment_format_options 'mpegts_copyts=1:avoid_negative_ts=disabled' "$chunks/%06d.ts"
+if ($LASTEXITCODE) { throw 'Fixture conversion failed.' }
+0..10 | ForEach-Object {
+    "file '$($_.ToString('D6')).ts'"
+    "duration 1.000000"
+    "inpoint $_.000000"
+} | Set-Content "$chunks/concat.txt" -Encoding ascii
+```
+
+Run Release WorkerChecks with `--audio-tracks-plan`, then
+`--audio-tracks-check <chunks> <fresh-output> mixed|separate`. It checks
+profile scopes, mismatched source rejection, packet construction and
+publication through ReplayCache using a closed generated source and private
+test demand. Compare the SHA-256 of `packet.mp4` to the file at `published`
+in `result.json`. Run
+`python -I -B tests/microphone_mix.py <published-file> <fresh-score> --replay mixed|separate`
+with the matching layout. Expect the interval [1, 11), 600 pictures and
+480,000 decoded stereo frames per track. The independent scorer checks
+the system channels and microphone tone against their expected intervals.
+
+The `command` and `decode` arrays are plans for exact fallback. The focused
+check does not start either process. For an offline software comparison
+substitute libx264 for the video encoder and its hardware-specific options,
+preserve the audio graph and use a fresh destination. Check both exit codes.
+For separate audio only, save the decoder's stdout and stderr separately
+as `progress.txt` and `decode.txt`. WorkerChecks `--audio-tracks-decode <folder>`
+exercises just the receipt parser. A third audio stream or a missing AAC
+packet with a timestamp gap must fail. Score the exact file independently
+as above. This cannot qualify NVENC, live capture or storage.
+
+The offscreen MigrationTests `<fresh-root> --playback-ui` checks the draft,
+Apply, reset and persisted choice with simulated worker replies. The
+[private worker](#audio-page-and-worker-pipe) checks the selected layout on
+the pipe, refusal of legacy Apply, and preservation across a device change.
+Its separate mixer fixture still tests a single mix independently of the
+paused profile. Neither test starts recording.
 
 ### Microphone mute shortcut
 

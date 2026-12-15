@@ -1,5 +1,20 @@
 # Verification launch effects
 
+## Generated audio track replays
+
+The [offline replay procedure](audio-clock.md#generated-audio-track-replays)
+reads generated media only. WorkerChecks `--audio-tracks-plan` previews
+the check. Use isolated roots for eleven TS chunks (8 MB input limit),
+the cache, reservation ledger, snapshots, MP4s, logs and scores. Allow
+60 MiB per layout with these fixtures, separate from builds. Check capacity
+before and after each command. The packet check uses a cooperative 30 s
+deadline and needs normal Windows file permissions for local publication.
+The optional FFmpeg and Python steps run separately. Retain reports and
+hashes, failures, and media through independent decoding and review.
+No live input, installed catalog, hotkeys or external worker are used.
+The offscreen `--playback-ui` route uses simulated playback and worker
+responses, a private profile and a PNG. Allow 10 MB and 20 seconds.
+
 ## Virtual microphone
 
 The [microphone fixture and verifier](audio-clock.md#virtual-microphone-and-one-mixed-track)

@@ -13,6 +13,21 @@ audio it is the uppercase SHA-256 of the UTF-8 JSON string for the exact
 opaque endpoint ID, using `ReplayReferenceModel.Hash`. The display name and
 Windows default do not identify a measurement.
 
+Audio settings default to one mixed track. Separate audio fixes system
+audio first and microphone second for the session. Muting the microphone
+keeps its track silent. Switching system audio off remembers the layout
+but selects video only. Protocol 10 rejects older peers before Apply.
+
+The separate layout uses a distinct capture map and reserves the lookup
+name `playback-{minutes}m-{endpoint-hash}-separate-v1.json`. It cannot
+use a mixed, legacy, video-only or selected-window receipt. **No v1 receipt
+can admit separate recording.** Its packet writer currently runs serially
+without prepared inputs. The existing policy requires a pipelined writer
+and staged held-out exports. Admission needs a matching export policy,
+independent evidence for both decoded tracks and measured storage bounds.
+The [generated replay check](../tests/audio-clock.md#generated-audio-track-replays)
+uses isolated test demand only.
+
 The `reference-playback-v1` envelope contains one independent direct 1-, 5-
 or 30-minute measurement, the display output index, the normalized capture
 context and twelve stream inventories. Use the actual capture arguments and

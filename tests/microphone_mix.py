@@ -85,7 +85,7 @@ def check_gain_controls(rows):
             raise ValueError(f"accepted {fault}")
 
 
-def verify(pcm, exact, seconds, role="mix"):
+def verify(pcm, exact, seconds, role="mix", source_start=0):
     samples = array.array("f", pcm)
     if sys.byteorder != "little":
         samples.byteswap()
@@ -104,8 +104,9 @@ def verify(pcm, exact, seconds, role="mix"):
 
     def score(block, second, ch):
         hz = (440, 660)[ch]
-        system = .15 if role != "microphone" and (rehearsal or second in SYSTEM) else 0
-        audible = STAGES[second // 12][1] == "enabled" if rehearsal else second in MIC
+        source_second = second + source_start
+        system = .15 if role != "microphone" and (rehearsal or source_second in SYSTEM) else 0
+        audible = STAGES[second // 12][1] == "enabled" if rehearsal else source_second in MIC
         mic = .25 if role != "system" and audible else 0
         if exact:
             error = max(abs(x - system * waves[hz][i] - mic * waves[997][i])
@@ -150,7 +151,7 @@ def verify(pcm, exact, seconds, role="mix"):
     return rows, rejected
 
 
-def check_streams(path, roles, seconds, raw=False):
+def check_streams(path, roles, seconds, raw=False, replay=False):
     streams = json.loads(run("ffprobe", "-show_streams", "-of", "json", path))["streams"]
     audio = streams if raw else streams[1:]
     require(len(audio) == len(roles), "wrong audio track count")
@@ -161,12 +162,22 @@ def check_streams(path, roles, seconds, raw=False):
         require(all(float(s["duration"]) == seconds and float(s["start_time"]) == 0
                     for s in streams), "stream timing")
     frames = json.loads(run("ffprobe", "-show_frames", "-show_entries",
-                            "frame=stream_index,pts", "-of", "json", path))["frames"]
+                            "frame=stream_index,pts,nb_samples", "-of", "json", path))["frames"]
     for stream in streams:
         if raw:
             interval = Fraction(1, 100)  # Ten millisecond virtual endpoint packets
         elif stream["codec_type"] == "video":
-            interval = Fraction(1, 30)
+            interval = Fraction(1, 60 if replay else 30)
+        elif replay:
+            # A copy edit can start part-way through an AAC access unit.
+            cursor = 0
+            for frame in frames:
+                if frame["stream_index"] == stream["index"]:
+                    require(frame["pts"] * Fraction(stream["time_base"]) * RATE == cursor and
+                            0 < frame["nb_samples"] <= 1024, "decoded replay audio gap or overlap")
+                    cursor += frame["nb_samples"]
+            require(seconds * RATE <= cursor < seconds * RATE + 1024, "replay audio coverage")
+            continue
         else:
             interval = Fraction(1024, RATE)
         step = interval / Fraction(stream["time_base"])
@@ -221,7 +232,22 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--rehearsal", action="store_true", help="Check the one-minute paused worker schedule")
     mode.add_argument("--separate", action="store_true", help="Check ordered system and microphone tracks")
+    mode.add_argument("--replay", choices=("mixed", "separate"), help="Decode a generated 1–11 s replay MP4")
     args = parser.parse_args()
+    if args.replay:
+        target = args.fixture.resolve(strict=True)
+        require(target.is_file() and target.stat().st_size < 16_000_000, "unexpected replay")
+        roles = ("system", "microphone") if args.replay == "separate" else ("mix",)
+        check_streams(target, roles, 10, replay=True)
+        run("ffmpeg", "-nostdin", "-xerror", "-i", target, "-map", "0:v", "-f", "null", "-")
+        scores = {role: verify(decode(target, i, 10), False, 10, role, source_start=1)[0]
+                  for i, role in enumerate(roles)}
+        args.output.mkdir()
+        report = dict(sha256=hashlib.sha256(target.read_bytes()).hexdigest(), video_frames=600,
+                      stereo_frames=10 * RATE, decoded_amplitudes=scores, scope="Generated replay only")
+        (args.output / "decode.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(f"Passed 600 replay pictures and 480000 stereo frames per track ({', '.join(roles)}).")
+        return
     roles = ("system", "microphone") if args.separate else ("mix",)
     source = (args.fixture / ("separate.mka" if args.separate else "mix.mka")).resolve(strict=True)
     seconds = 60 if args.rehearsal else 11

@@ -11,6 +11,21 @@ internal static class ReplayTransportPacketSampleChecks
     { try { action(); } catch (IOException) { return; } throw new Exception(why); }
     internal static void Run()
     {
+        var pair = ReplayTransportChecks.Fixture(separate: true, audioBlocks: 2);
+        var pairedIndex = ReplayTransportReader.ReadSeparate(new ShortReads(pair), pair.Length, 60).ForPacketExport();
+        int systemCount = 0, microphoneCount = 0;
+        ReplayTransportPacketSamples.Read(new ShortReads(pair), pairedIndex, null, (frame, bytes) =>
+        {
+            Require(frame == pairedIndex.AudioFrames[systemCount++] &&
+                Convert.ToHexString(SHA256.HashData(bytes)) == frame.PayloadSha256, "System packet crossed audio tracks.");
+        }, microphone: (frame, bytes) =>
+        {
+            Require(frame == pairedIndex.Microphone.Frames[microphoneCount++] &&
+                Convert.ToHexString(SHA256.HashData(bytes)) == frame.PayloadSha256, "Microphone packet crossed audio tracks.");
+        });
+        Require(systemCount == 4 && microphoneCount == 4, "Missing two-track samples.");
+        Reject(() => ReplayTransportPacketSamples.Read(new ShortReads(pair), pairedIndex, null, (_, _) => { }),
+            "Single-track consumer silently discarded the microphone.");
         foreach (bool crc in new[] { false, true })
         foreach (int blocks in new[] { 1, 2 })
         {

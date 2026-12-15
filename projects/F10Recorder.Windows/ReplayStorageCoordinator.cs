@@ -54,8 +54,12 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     }
     ReplayCalibrationAvailability Qualification(ReplayPlaybackKey key, bool window)
     {
+        if (window && key.TrackLayout == AudioTrackLayout.Separate)
+            return new(null, "Window recording has no separate audio storage measurement.");
         var result = catalog?.Invoke(key) ?? ReplayCalibrationCatalog.LoadForSource(key, window);
         if (result.Model is not { } model) return result;
+        if (key.TrackLayout == AudioTrackLayout.Separate && model.Playback?.Key != key)
+            return new(null, "Separate audio requires a matching two-track storage measurement.");
         if ((model.WindowProfile != null) != window)
             return new(null, "Capture evidence belongs to a different source.");
         if (model.ReplayMinutes != key.Minutes
@@ -85,7 +89,8 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         bool window = settings?.CaptureMode == "window";
         var qualification = Qualification(key, window);
         var model = qualification.Model;
-        if (!key.Audio && model == null) throw new IOException("Capture requires qualified capture headroom. " + qualification.Reason);
+        if ((!key.Audio || key.TrackLayout == AudioTrackLayout.Separate) && model == null)
+            throw new IOException("Capture requires qualified capture headroom. " + qualification.Reason);
         if (model?.CaptureHeadroom == null || settings != null
             && !(window ? WindowReplayProfile.Matches(settings) : ReplayReferenceModel.ReferenceVideoSettings(settings)))
             throw new IOException("Capture requires qualified capture headroom; this recording profile is unmeasured.");

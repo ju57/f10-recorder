@@ -151,7 +151,8 @@ internal static partial class ReplayCalibrationCatalog
     internal static ReplayCalibrationAvailability Load(int replayMinutes) => CandidateForChecks?.Invoke(replayMinutes)
         ?? LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: replayMinutes);
 
-    internal static ReplayCalibrationAvailability LoadForSource(ReplayPlaybackKey key, bool window) => window
+    internal static ReplayCalibrationAvailability LoadForSource(ReplayPlaybackKey key, bool window) =>
+        window && key.TrackLayout == AudioTrackLayout.Separate ? new(null, "Window recording has no separate audio storage measurement.") : window
         ? LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: key.Minutes, window: true)
         : LoadPlayback(key);
 

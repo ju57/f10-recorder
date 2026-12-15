@@ -24,8 +24,11 @@ internal sealed class ReplayTransportBatchTiming
 internal static class ReplayTransportBatchIndex
 {
     internal static ReplayTransportIndex[] Read(IReadOnlyList<ReplayTransportSource> inputs, int fps, bool audio,
-        int workers, Action check, ReplayTransportBatchTiming timing, bool cancellableReads = false, TimeSpan? readDeadline = null, ReplayWorkerLifetime lifetime = null)
+        int workers, Action check, ReplayTransportBatchTiming timing, bool cancellableReads = false, TimeSpan? readDeadline = null,
+        ReplayWorkerLifetime lifetime = null, AudioTrackLayout layout = AudioTrackLayout.Mixed)
     {
+        if (!Enum.IsDefined(layout) || !audio && layout == AudioTrackLayout.Separate)
+            throw new IOException("Invalid replay input track layout.");
         ArgumentNullException.ThrowIfNull(inputs); ArgumentNullException.ThrowIfNull(timing);
         double deadlineMs = (readDeadline ?? TimeSpan.FromSeconds(30)).TotalMilliseconds;
         if (!double.IsFinite(deadlineMs) || deadlineMs is <= 0 or > 120000) throw new ArgumentOutOfRangeException(nameof(readDeadline));
@@ -71,12 +74,11 @@ internal static class ReplayTransportBatchIndex
                     while (Interlocked.CompareExchange(ref timing.PeakActive, current, peak) != peak);
                     try
                     {
-                        if (cancellableReads)
-                        {
-                            using var access = new CancellableReadStream(sources[n].Stream, token);
-                            results[n] = ReplayTransportReader.Read(access, sources[n].Bytes, fps, audio, token.ThrowIfCancellationRequested);
-                        }
-                        else results[n] = ReplayTransportReader.Read(sources[n].Stream, sources[n].Bytes, fps, audio, token.ThrowIfCancellationRequested);
+                        using var access = cancellableReads ? new CancellableReadStream(sources[n].Stream, token) : null;
+                        Stream stream = (Stream)access ?? sources[n].Stream;
+                        results[n] = layout == AudioTrackLayout.Separate
+                            ? ReplayTransportReader.ReadSeparate(stream, sources[n].Bytes, fps, token.ThrowIfCancellationRequested).ForPacketExport()
+                            : ReplayTransportReader.Read(stream, sources[n].Bytes, fps, audio, token.ThrowIfCancellationRequested);
                     }
                     catch (OperationCanceledException error) when (token.IsCancellationRequested && error.CancellationToken == token) { }
                     catch (NotSupportedException error)

@@ -158,7 +158,7 @@ namespace F10Recorder
         CaptureSession(ReplaySessionInfo info, string originalScope, double end)
         {
             settings = new Settings { ReplayMinutes = 1, FramesPerSecond = info.FramesPerSecond, BitrateMbps = info.BitrateMbps,
-                VideoCodec = info.Codec, SystemAudio = info.RecordAudio };
+                VideoCodec = info.Codec, SystemAudio = info.RecordAudio, AudioTracks = info.SeparateAudio ? "separate" : "mixed" };
             directory = info.Directory; manifest = info.Manifest; replayInfo = info; recordAudio = info.RecordAudio;
             manifestStream = new ReplayManifestStream(directory, ".ts", 65); manifestStream.Complete();
             stopped = true; stoppedPosition = end; producerLaunchSealed = true; RetainEvidence = true;
@@ -176,7 +176,8 @@ namespace F10Recorder
             manifest = Path.Combine(directory, "segments.csv");
             manifestStream = new ReplayManifestStream(directory, settings.SegmentExtension, settings.ReplayMinutes * 60 + 20);
             replayInfo = new ReplaySessionInfo(directory, manifest, settings.ReplayMinutes * 60, settings.BitrateMbps,
-                settings.FramesPerSecond, settings.VideoCodec, settings.SegmentExtension, !synthetic, recordAudio);
+                settings.FramesPerSecond, settings.VideoCodec, settings.SegmentExtension, !synthetic, recordAudio)
+                { TrackLayout = settings.AppliedAudioLayout };
             try
             {
                 // Resolve/validate the engine and audio format before taking the
@@ -304,7 +305,7 @@ namespace F10Recorder
                     lock (producerGate)
                     {
                         if (stopped || CancelAudio()) throw new OperationCanceledException("Capture was cancelled before audio acquisition.");
-                        audio.Start(pipe, mediaClock, microphone);
+                        audio.Start(pipe, mediaClock, microphone, replayInfo.TrackLayout);
                     }
                 }
                 producerLaunchSealed = true;
@@ -318,7 +319,8 @@ namespace F10Recorder
         // and segment writer. Only session-specific operands are normalized.
         internal static ReplayQualificationContext ReferenceRecipe(ReplayPlaybackKey key, int output)
         {
-            var profile = new Settings { ReplayMinutes = key.Minutes, SystemAudio = key.Audio };
+            var profile = new Settings { ReplayMinutes = key.Minutes, SystemAudio = key.Audio,
+                AudioTracks = key.TrackLayout == AudioTrackLayout.Separate ? "separate" : "mixed" };
             string index = output.ToString(CultureInfo.InvariantCulture);
             string graph = MediaDependency.SupportsDelayedDesktop
                 ? DelayedDesktopGraph(index, "<qpc-epoch>", "<utc-us>", true)
@@ -331,6 +333,7 @@ namespace F10Recorder
         // A preflight has no live HWND. Only the actual launch can bind a verified target.
         internal static ReplayQualificationContext WindowReferenceRecipe(ReplayPlaybackKey key)
         {
+            if (key.TrackLayout != AudioTrackLayout.Mixed) throw new IOException("Window recording requires mixed audio.");
             if (!key.Audio || string.IsNullOrEmpty(key.Endpoint)) throw new IOException("A measured window requires a playback endpoint.");
             var profile = new Settings { CaptureMode = "window", ReplayMinutes = key.Minutes, SystemAudio = true };
             string graph = WindowVideoSource("<window>", 120, true) + ",<common-clock-filter>,fps=fps=60:round=near";
@@ -366,7 +369,18 @@ namespace F10Recorder
                 args.AddRange(new[] { "-thread_queue_size", "32", "-f", "lavfi", "-i", videoGraph });
             }
             args.AddRange(new[] { "-map", synthetic ? "0:v:0" : !settings.SystemAudio ? "[video]" : "1:v:0" });
-            if (synthetic || settings.SystemAudio) args.AddRange(new[] { "-map", synthetic ? "1:a:0" : "0:a:0", "-af", synthetic ? "aresample=async=1:first_pts=0" : AudioPacketClock.ResamplerFilter, "-ac", "2", "-ar", "48000", "-c:a", "aac", "-b:a", "192k" });
+            if (synthetic || settings.SystemAudio)
+            {
+                args.AddRange(["-map", synthetic ? "1:a:0" : "0:a:0"]);
+                if (settings.AppliedAudioLayout == AudioTrackLayout.Separate)
+                {
+                    if (synthetic || channels != 2 || settings.VideoCodec != "h264_nvenc")
+                        throw new IOException("Separate audio requires stereo playback and H.264 recording.");
+                    args.AddRange(["-map", "0:a:1"]);
+                }
+                args.AddRange(["-af", synthetic ? "aresample=async=1:first_pts=0" : AudioPacketClock.ResamplerFilter,
+                    "-ac", "2", "-ar", "48000", "-c:a", "aac", "-b:a", "192k"]);
+            }
             else args.Add("-an");
             if (!synthetic) args.AddRange(new[] { "-fps_mode", "passthrough" });
             args.AddRange(new[] { "-c:v", settings.VideoCodec, "-preset", "p3", "-tune", "ll", "-rc", "cbr", "-b:v", settings.BitrateMbps + "M", "-maxrate", settings.BitrateMbps + "M", "-bufsize", (settings.BitrateMbps * 2) + "M", "-g", settings.FramesPerSecond.ToString(), "-bf", "0", "-forced-idr", "1", "-force_key_frames", "expr:gte(t,n_forced*1)", "-flags", "+cgop", "-f", "segment", "-segment_time", "1", "-segment_format", settings.SegmentFormat, "-reset_timestamps", "0" });
@@ -596,10 +610,12 @@ namespace F10Recorder
             try
             {
                 input.BindObservation(request);
-                Export(ReplayExactExport.DecodeArguments(path, recordAudio, settings.FramesPerSecond), Path.GetDirectoryName(path), producerChanged, checkStorage,
+                var info = request?.Info ?? replayInfo;
+                bool separate = info.SeparateAudio;
+                Export(ReplayExactExport.DecodeArguments(path, info.RecordAudio, info.FramesPerSecond, separate ? interval : null), Path.GetDirectoryName(path), producerChanged, checkStorage,
                     ReplayExactExport.Deadline(interval), validation: true, inputLease: input);
                 if (!exportLifetime.ChildrenAbsent) throw new IOException("Full decoder closure is unconfirmed; its input remains pinned.");
-                var result = ReplayExactExport.ReadValidation(LastValidation, interval, settings.FramesPerSecond);
+                var result = ReplayExactExport.ReadValidation(LastValidation, interval, info.FramesPerSecond, separate);
                 input.VerifyUnchanged(); checkStorage?.Invoke();
                 var checkedOutput = input.CheckedIdentity;
                 if (request != null) input.TransferTo(request);

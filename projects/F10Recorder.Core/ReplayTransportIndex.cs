@@ -13,7 +13,11 @@ internal sealed record ReplayTransportTiming(long Offset, long Value, bool Pcr);
 internal sealed record ReplayTransportIndex(long Bytes, string Sha256,
     IReadOnlyList<ReplayTransportPicture> Pictures, IReadOnlyList<ReplayTransportAudio> Audio,
     IReadOnlyList<ReplayTransportTiming> Timing, ReadOnlyMemory<byte> Sps, ReadOnlyMemory<byte> Pps,
-    IReadOnlyList<ReplayTransportAudioFrame> AudioFrames = null);
+    IReadOnlyList<ReplayTransportAudioFrame> AudioFrames = null)
+{
+    // Only the explicit dual-track batch route can supply this lane.
+    internal ReplayTransportAudioTrack Microphone { get; init; }
+}
 
 // Keep this distinct from ReplayTransportIndex. An exporter expecting a mix
 // must never consume the first stream of a two-track source by accident.
@@ -22,7 +26,12 @@ internal sealed record ReplayTransportAudioTrack(IReadOnlyList<ReplayTransportAu
 internal sealed record ReplaySeparateTransportIndex(long Bytes, string Sha256,
     IReadOnlyList<ReplayTransportPicture> Pictures, ReplayTransportAudioTrack SystemAudio,
     ReplayTransportAudioTrack Microphone, IReadOnlyList<ReplayTransportTiming> Timing,
-    ReadOnlyMemory<byte> Sps, ReadOnlyMemory<byte> Pps);
+    ReadOnlyMemory<byte> Sps, ReadOnlyMemory<byte> Pps)
+{
+    internal ReplayTransportIndex ForPacketExport() =>
+        new(Bytes, Sha256, Pictures, SystemAudio.Packets, Timing, Sps, Pps, SystemAudio.Frames)
+        { Microphone = this.Microphone };
+}
 
 // This never certifies decoded pictures/samples or permits publication. VCL
 // hashes bind coded source bytes for the proposed closed-output integrity gate;

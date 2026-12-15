@@ -16,8 +16,10 @@ internal static class ReplayPacketMuxExport
     internal static Action<ReplayExportRequest, IReadOnlyList<ReplayTransportIndex>> CompletedInputProofForChecks;
     internal static void Run(ReplayExportRequest request, IReadOnlyList<FileStream> originals, IReadOnlyList<ReplayTransportIndex> indices,
         ReplayHybridPlan plan, IReadOnlyDictionary<int, (string Path, ReplayTransportIndex Index)> boundaries,
-        ReplayAacCopyPlan audio, Action check)
+        ReplayAacCopyPlan audio, Action check, ReplayAacCopyPlan microphone = null)
     {
+        if (request.Info.SeparateAudio != (microphone != null) || microphone != null && audio == null)
+            throw new IOException("Frozen AAC plans disagree with the replay session.");
         long started = Stopwatch.GetTimestamp(); using var parent = Process.GetCurrentProcess();
         double initialCpu = parent.TotalProcessorTime.TotalMilliseconds;
         long initialAllocation = GC.GetAllocatedBytesForCurrentThread();
@@ -37,7 +39,7 @@ internal static class ReplayPacketMuxExport
         void Check(){servicePending?.Invoke();BaseCheck();}
         // Freeze bounded eligibility before creating main. Unknown/custom
         // ownership and large samples keep the existing serial packet path.
-        bool pipeline=request.PacketPipelineForChecks != false && request.NativeFiles?.Eligible==true
+        bool pipeline=microphone == null && request.PacketPipelineForChecks != false && request.NativeFiles?.Eligible==true
             &&(request.IndexReaders.Started || request.PreparedAcquisition.Complete)&&request.IndexReaders.Joined&&request.FallbackIndexReaders.Joined
             &&plan.Parts.Count is >0 and <=4096
             &&plan.Parts.All(p=>originals[p.Input].IsAsync&&ReplayPreparedPackets.Eligible(indices[p.Input]))
@@ -53,18 +55,24 @@ internal static class ReplayPacketMuxExport
             if (pipeline) guardedOutput = new(output, Check);
             writer = new((Stream)guardedOutput ?? output, request.Info.FramesPerSecond, plan.FirstFrame / (double)request.Info.FramesPerSecond - request.Interval.Start,
                 indices[0].Sps.Span, indices[0].Pps.Span, checked((int)(plan.EndFrame - plan.FirstFrame)),
-                audio?.PrimingSamples ?? 0, audio?.LogicalSamples ?? 0, audio?.Expected, Check, writing);
-            void Audio(ReplayTransportAudioFrame frame, ReadOnlySpan<byte> payload)
+                audio?.PrimingSamples ?? 0, audio?.LogicalSamples ?? 0, audio?.Expected, Check, writing, request.Info.TrackLayout);
+            int nextMic = 0;
+            void Audio(ReplayTransportAudioFrame frame, ReadOnlySpan<byte> payload) =>
+                CopyAudio(audio, ref nextAudio, frame, payload, false);
+            void Microphone(ReplayTransportAudioFrame frame, ReadOnlySpan<byte> payload) =>
+                CopyAudio(microphone, ref nextMic, frame, payload, true);
+            void CopyAudio(ReplayAacCopyPlan lane, ref int next, ReplayTransportAudioFrame frame, ReadOnlySpan<byte> payload, bool mic)
             {
-                if (audio == null) throw new IOException("Unexpected source audio in packet mux.");
+                if (lane == null) throw new IOException("Unexpected source audio in packet mux.");
                 long pts = (frame.Pts + plan.ClockShift) % ReplayTransportReader.TimestampModulus;
                 if (pts < 0) pts += ReplayTransportReader.TimestampModulus;
                 long position = checked((long)Math.Round(pts * 48000d / 90000) - ReplayHybridPlan.OutputEpoch * 48000L / 90000);
-                if (position < audio.Frames[0].StartSamples || position >= audio.LogicalSamples) return;
-                if (nextAudio >= audio.Frames.Count || position != audio.Frames[nextAudio].StartSamples
-                    || frame.PayloadSha256 != audio.Frames[nextAudio].PayloadSha256 || payload.Length != audio.Frames[nextAudio].Bytes)
+                if (position < lane.Frames[0].StartSamples || position >= lane.LogicalSamples) return;
+                if (next >= lane.Frames.Count || position != lane.Frames[next].StartSamples
+                    || frame.PayloadSha256 != lane.Frames[next].PayloadSha256 || payload.Length != lane.Frames[next].Bytes)
                     throw new IOException("Packet mux changed the frozen source AAC sequence.");
-                writer.Audio(payload); nextAudio++;
+                if (mic) writer.Microphone(payload); else writer.Audio(payload);
+                next++;
             }
             if(pipeline)
             {
@@ -130,7 +138,8 @@ internal static class ReplayPacketMuxExport
                 int pictureOrdinal = 0; var source = originals[part.Input]; source.Position = 0;
                 ReplayTransportPacketSamples.Read(source, indices[part.Input], part.First == 0 && part.Count > 0
                     ? (picture, payload) => { if (pictureOrdinal++ < part.Count) writer.Video(payload, picture.Idr); } : null,
-                    part.Audio ? Audio : null, Check, samples, extraction);
+                    part.Audio ? Audio : null, Check, samples, extraction,
+                    microphone: part.Audio && microphone != null ? Microphone : null);
                 sources++; bytes = checked(bytes + indices[part.Input].Bytes);
             }
             }
@@ -147,7 +156,8 @@ internal static class ReplayPacketMuxExport
                         sources++;bytes=checked(bytes+indices[n].Bytes);
                     }
             }
-            if (nextAudio != (audio?.Frames.Count ?? 0)) throw new IOException("Packet mux omitted frozen source AAC frames.");
+            if (nextAudio != (audio?.Frames.Count ?? 0) || nextMic != (microphone?.Frames.Count ?? 0))
+                throw new IOException("Packet mux omitted frozen source AAC frames.");
             inputComplete = true; writer.Complete();
         }
         catch (Exception error) { failure = error; writer?.Abort(); }
