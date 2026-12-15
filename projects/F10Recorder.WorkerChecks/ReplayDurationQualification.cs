@@ -12,7 +12,7 @@ internal static partial class ReplayCalibrationRun
     internal const string DurationAdmission = "issue83-duration-reference-fresh-v1";
     internal const string DurationTrainingAdmission = "issue83-duration-30m-three-fresh-heldouts-v1";
     internal const string DurationRetainedHistoryAdmission = "issue83-duration-1m-5m-fresh-retained-history-v1";
-    static bool DurationAdmissionKind(string kind) => kind is DurationAdmission or WindowAdmission or DurationTrainingAdmission or DurationRetainedHistoryAdmission or ContextConfirmationAdmission or SameCaptureContextAdmission or FiveMinuteStorageAdmission;
+    static bool DurationAdmissionKind(string kind) => kind is DurationAdmission or WindowAdmission or WindowRecoveryAdmission or DurationTrainingAdmission or DurationRetainedHistoryAdmission or ContextConfirmationAdmission or SameCaptureContextAdmission or FiveMinuteStorageAdmission;
     static bool DurationTrainingContinuation(CalibrationPlan p) => p?.FreshCandidateAdmission == DurationTrainingAdmission;
     static bool DurationRetainedHistory(CalibrationPlan p) => p?.FreshCandidateAdmission == DurationRetainedHistoryAdmission;
     static bool DurationQualification(CalibrationPlan p) => DurationAdmissionKind(p?.FreshCandidateAdmission);
@@ -20,6 +20,7 @@ internal static partial class ReplayCalibrationRun
     static DurationPreparationShape? DurationPreparation(string kind, int minutes)
     {
         if (!DurationAdmissionKind(kind)) return null;
+        Require(kind != WindowRecoveryAdmission || minutes == 30, "Only the 30-minute H03 can be recovered.");
         Require(kind != FiveMinuteStorageAdmission || minutes == 5, "Five-minute experiment duration changed.");
         Require(ReplayReferenceModel.SupportedMinutes(minutes) && (kind != DurationRetainedHistoryAdmission || minutes is 1 or 5),
             "Unsupported duration preparation cell.");
@@ -64,16 +65,16 @@ internal static partial class ReplayCalibrationRun
         && (DurationTrainingContinuation(p) ? p.ReplayMinutes == 30 && CanonicalOwnedPath(p.CompositeTrainingRoot) : p.CompositeTrainingRoot == null)
         && !p.ProductionQualification && p.ProductionTrainingRoot == null
         && p.ExactContinuationRoot == null && p.ExactHeldoutContinuationRoot == null
-        && p.Order != null && p.Order.SequenceEqual(DurationTrainingContinuation(p) ? Order.Skip(3) : Order)
-        && p.RetainedChildren == (DurationTrainingContinuation(p) ? 29 : 0) && p.MaximumChildren == 61
-        && p.ValidationChildren == (DurationTrainingContinuation(p) ? 9 : 18)
-        && (DurationTrainingContinuation(p) ? p.RetainedElapsedSeconds == 9786.7313576
+        && p.Order != null && p.Order.SequenceEqual(WindowRecovery(p) ? ["H03"] : DurationTrainingContinuation(p) ? Order.Skip(3) : Order)
+        && p.RetainedChildren == (WindowRecovery(p) ? 41 : DurationTrainingContinuation(p) ? 29 : 0) && p.MaximumChildren == 61
+        && p.ValidationChildren == (WindowRecovery(p) ? 3 : DurationTrainingContinuation(p) ? 9 : 18)
+        && (WindowRecovery(p) ? WindowRecoveryEnvelope(p) : DurationTrainingContinuation(p) ? p.RetainedElapsedSeconds == 9786.7313576
             && p.RetainedOfflineSeconds == 749.5707710000011 : p.RetainedElapsedSeconds == 0 && p.RetainedOfflineSeconds == 0)
         && p.DeadlineSeconds == (p.ReplayMinutes == 30 ? 30000 : 7200)
         && p.OfflineDeadlineSeconds == (p.ReplayMinutes == 30 ? 12000 : 1800)
         && p.StopBytes == (DurationRetainedHistory(p) ? 130_000_000_000L : DurationStopBytes(p.ReplayMinutes))
         && p.BudgetBytes == p.StopBytes + 1_000_000_000L
-        && p.FloorBytes == 60_000_000_000L && p.RetainedBudgetBytes == (DurationTrainingContinuation(p) ? 60_000_000_000L
+        && p.FloorBytes == 60_000_000_000L && p.RetainedBudgetBytes == (WindowRecovery(p) ? 90_000_000_000L : DurationTrainingContinuation(p) ? 60_000_000_000L
             : DurationRetainedHistory(p) ? 106_000_000_000L : 8_000_000_000L)
         && p.OutsideBuildAllowanceBytes == 2_000_000_000L
         && p.AdditionalHistoricalReserveBytes == 0 && p.CopyFallbackReserveBytes == DurationCopyBytes(p.ReplayMinutes)
@@ -104,6 +105,24 @@ internal static partial class ReplayCalibrationRun
         Check(Rejected(() => DurationPreparation(DurationRetainedHistoryAdmission,30)));
         Check(Rejected(() => DurationPreparation(DurationRetainedHistoryAdmission,2)));
         CheckWindowAdmission(Check, Rejected);
+        Check(Rejected(() => DurationPreparation(WindowRecoveryAdmission, 5)));
+        var h03 = DurationPreview(WindowRecoveryAdmission, 30) with
+        {
+            Order = ["H03"], RetainedChildren = 41, ValidationChildren = 3,
+            RetainedElapsedSeconds = 12770.7995279, RetainedOfflineSeconds = 1107.8088404999976,
+            RetainedRoots = [@"C:\retained"], MetadataHandleRoots = [@"C:\retained"], RetainedBudgetBytes = 90_000_000_000L
+        };
+        Check(!DurationEnvelopeValid(h03));
+        h03.EvidenceRoles.Add(WindowRecoveryRole, "unqueried-binding");
+        Check(WindowQualification(h03) && DurationEnvelopeValid(h03) && CapacityEnvelopeValid(h03));
+        Check(NewCohortBytes(h03) == 30_320_736_768L && QualificationFileForecast(h03) == 7330);
+        foreach (var invalid in new[] { h03 with { ReplayMinutes = 5 }, h03 with { Order = Order },
+            h03 with { Order = ["H02"] }, h03 with { RetainedChildren = 40 }, h03 with { ValidationChildren = 18 },
+            h03 with { RetainedElapsedSeconds = 0 }, h03 with { RetainedOfflineSeconds = 0 },
+            h03 with { RetainedBudgetBytes = 8_000_000_000L }, h03 with { FreshCandidateAdmission = WindowAdmission },
+            h03 with { CompositeTrainingRoot = @"C:\other" }, h03 with { MetadataHandleRoots = [] },
+            h03 with { CompositeExplicitForegroundRelease = false }, h03 with { RetainedRoots = [] } })
+            Check(!DurationEnvelopeValid(invalid));
         // The actual retained-pair reader must carry its duration into the
         // shipping index guard. These are the failed audit's realT01 counts.
         var retainedIndex = new ReplayCalibrationIndexReceipt(ReplaySaveExport.BoundedPacketConstruction,1802,4,4,529,0,

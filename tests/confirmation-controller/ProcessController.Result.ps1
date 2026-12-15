@@ -2,7 +2,8 @@ function Assert-ControllerCompleted {
  Assert-ObservedArgumentEvidence
  if($pendingControlImages.Count-or$pendingCreatorImages.Count){throw 'Unresolved creator proof prevents completion'}
  if($a.controllerKind -ceq 'issue19-window-cohort-v1'){
-  if($released.Count -ne 6 -or $handoffs.Count -ne 6 -or ($handoffs.label -join ',') -cne 'T01,T02,T03,H02,H01,H03'){throw 'Incomplete window handoffs'}
+  $expectedLabels = if ($p.FreshCandidateAdmission -ceq 'issue19-selected-window-h03-recovery-v1') { 'H03' } else { 'T01,T02,T03,H02,H01,H03' }
+  if($released.Count -ne $expectedLabels.Split(',').Length -or $handoffs.Count -ne $released.Count -or ($handoffs.label -join ',') -cne $expectedLabels){throw 'Incomplete window handoffs'}
   $result=[Text.Encoding]::UTF8.GetString((Read-Bounded (Join-Path $p.Root result.json) 131072))|ConvertFrom-Json
   $review=[Text.Encoding]::UTF8.GetString((Read-Bounded (Join-Path $p.Root window-review.json) 131072))|ConvertFrom-Json
   if($result.result -cne 'window-measurements-pending-independent-review' -or $result.samples.Count -ne 6 -or

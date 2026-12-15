@@ -34,7 +34,7 @@ internal static partial class ReplayCalibrationRun
         }
         catch { pin.Dispose(); throw; }
     }
-    static bool WindowQualification(CalibrationPlan plan) => plan?.FreshCandidateAdmission == WindowAdmission;
+    static bool WindowQualification(CalibrationPlan plan) => plan?.FreshCandidateAdmission is WindowAdmission or WindowRecoveryAdmission;
 
     // The controller runs under dotnet. A separate, bound apphost lets the
     // production picker exclude its own image without excluding the fixture.

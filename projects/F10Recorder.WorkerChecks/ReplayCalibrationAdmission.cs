@@ -17,7 +17,7 @@ internal static partial class ReplayCalibrationRun
     static Dictionary<string, string> PreparedEvidenceRoles(string admission, Dictionary<string, string> files)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string role in CommonAdmissionRoles.Concat(OutsideAdmissionRoles).Concat(["composite-training-bindings","prior-failed-attempt","duration-failure-disposition","coverage-freeze",FiveMinuteContractRole,PresentationMethod.Role]))
+        foreach (string role in CommonAdmissionRoles.Concat(OutsideAdmissionRoles).Concat([WindowRecoveryRole,"composite-training-bindings","prior-failed-attempt","duration-failure-disposition","coverage-freeze",FiveMinuteContractRole,PresentationMethod.Role]))
         {
             string path = Path.Combine(admission, role == "run-instructions" ? "RUN.md" : role + ".json");
             if (files.ContainsKey(path)) result.Add(role, path);
@@ -135,6 +135,8 @@ internal static partial class ReplayCalibrationRun
             Require(plan.Files.Keys.Count(file => Path.GetFileName(file) == image) == 1, "Final executable role is ambiguous: " + image);
         Require(plan.Files.Keys.Contains(Path.Combine(Environment.SystemDirectory, "conhost.exe"), StringComparer.OrdinalIgnoreCase), "Console image is unbound.");
         if (plan.CompositeQualification) ValidateCompositeOutsideBaseline(plan);
+        if (WindowRecovery(plan))
+            _ = ReadWindowRecovery(plan, WindowBinding(root.GetProperty("environment").GetProperty("EndpointId").GetString()), null);
         if (CapacityTrainingContinuation(plan)) _ = ReadCompleteCapacityTraining(plan);
         var environment = root.GetProperty("environment");
         Require(environment.GetProperty("os").GetString() == Environment.OSVersion.VersionString

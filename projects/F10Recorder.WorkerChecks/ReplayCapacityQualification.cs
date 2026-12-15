@@ -81,8 +81,8 @@ internal static partial class ReplayCalibrationRun
             && (!DurationQualification(p) || e.GetProperty("replayMinutes").GetInt32() == p.ReplayMinutes)
             && e.GetProperty("newCohortBytes").GetInt64() == NewCohortBytes(p)
             && e.GetProperty("newCohortFiles").GetInt32() == QualificationFileForecast(p)
-            && e.GetProperty("importHistoricalSamplesOrModel").GetBoolean() == (CapacityTrainingContinuation(p) || DurationTrainingContinuation(p))
-            && (!(CapacityTrainingContinuation(p) || DurationTrainingContinuation(p)) || e.GetProperty("reuseCompletedCurrentTraining").GetBoolean())
+            && e.GetProperty("importHistoricalSamplesOrModel").GetBoolean() == (WindowRecovery(p) || CapacityTrainingContinuation(p) || DurationTrainingContinuation(p))
+            && (!(WindowRecovery(p) || CapacityTrainingContinuation(p) || DurationTrainingContinuation(p)) || e.GetProperty("reuseCompletedCurrentTraining").GetBoolean())
             && e.GetProperty("retainedRoots").EnumerateArray().Select(v => v.GetString()).SequenceEqual(p.RetainedRoots),
             "Capacity cohort identity, horizon or no-import contract changed.");
         DateTime created = e.GetProperty("createdUtc").GetDateTime(), expires = e.GetProperty("expiresUtc").GetDateTime();

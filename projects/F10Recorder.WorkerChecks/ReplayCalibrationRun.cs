@@ -132,7 +132,7 @@ internal static partial class ReplayCalibrationRun
             && candidateKind.GetString() == CapacityContinuationAdmission;
         bool durationContinuation = candidateKind.ValueKind == JsonValueKind.String && candidateKind.GetString() == DurationTrainingAdmission;
         string durationKind = candidateKind.ValueKind == JsonValueKind.String ? candidateKind.GetString() : null;
-        if (durationKind == WindowAdmission)
+        if (durationKind is WindowAdmission or WindowRecoveryAdmission)
         {
             Require(composite && compositeExplicitForegroundRelease, "Window measurements require explicit foreground release.");
             foreach (var file in WindowControllerFiles().Append(WindowFixtureHost))
@@ -154,7 +154,7 @@ internal static partial class ReplayCalibrationRun
         long scratchBytes = durationShape?.Scratch ?? 1_256_000_000L;
         long traceBytes = durationShape?.Trace ?? 67_108_864L;
         bool capacityCohort = durationCohort || capacityContinuation || candidateKind.ValueKind == JsonValueKind.String && candidateKind.GetString() is CapacityAdmission or OwnedHistoryAdmission or OwnedHistoryRepairAdmission;
-        string[] admittedOrder = durationKind is ContextConfirmationAdmission or SameCaptureContextAdmission or FiveMinuteStorageAdmission ? ["H03"] : compositeTrainingRoot == null ? Order : Order.Skip(capacityContinuation || durationContinuation ? 3 : 2).ToArray();
+        string[] admittedOrder = durationKind is WindowRecoveryAdmission or ContextConfirmationAdmission or SameCaptureContextAdmission or FiveMinuteStorageAdmission ? ["H03"] : compositeTrainingRoot == null ? Order : Order.Skip(capacityContinuation || durationContinuation ? 3 : 2).ToArray();
         long namespaceBytes = DurationAliasNamespaceBytes(durationKind, replayMinutes, admittedOrder.Length);
         long requiredFree = capacityCohort ? new QualificationCommitments(admittedOrder, sourceBytes, outputBytes, copyBytes, scratchBytes,traceBytes,namespaceBytes).InitialRequiredFreeBytes(60_000_000_000L+(durationCohort || candidateKind.GetString() is OwnedHistoryAdmission or OwnedHistoryRepairAdmission?OwnedHistoryOutsideFuture:0))
             : checked(resourceRecord.RootElement.GetProperty("budgetBytes").GetInt64() + 60_000_000_000L);
@@ -184,6 +184,11 @@ internal static partial class ReplayCalibrationRun
             ReplayMinutes = replayMinutes,
             StopBytes = resourceRecord.RootElement.GetProperty("stopBytes").GetInt64(), DeadlineSeconds = resourceRecord.RootElement.GetProperty("deadlineSeconds").GetInt32(),
             FreshCandidateAdmission = resourceRecord.RootElement.TryGetProperty("freshCandidateAdmission", out var admissionKind) ? admissionKind.GetString() : null };
+        if (WindowRecovery(plan))
+        {
+            string descriptor = Path.Combine(admission, WindowRecoveryRole + ".json");
+            files.Add(descriptor, HashFile(descriptor));
+        }
         if (plan.FreshCandidateAdmission != null)
             foreach (string name in new[] { "fresh-candidate-qualification.json", "outside-forward-envelope.json", "outside-outstanding-writes.json" })
             {
@@ -218,7 +223,7 @@ internal static partial class ReplayCalibrationRun
         Require(!compositeExplicitForegroundRelease || composite && compositeManualForegroundHandoff,
             "Explicit controller release requires the composite pre-capture handoff.");
         if (composite) plan = plan with { CompositeQualification = true, CompositeManualForegroundHandoff = compositeManualForegroundHandoff, ReplayExporterRecipe = ReplaySaveExport.PolicyIdentity,
-            ValidationChildren = SameCaptureQualification(plan) ? 6 : ContextQualification(plan) ? 3 : compositeTrainingRoot == null ? 18 : capacityContinuation || durationContinuation ? 9 : 12, SourceComponentBytes = sourceBytes,
+            ValidationChildren = SameCaptureQualification(plan) ? 6 : ContextQualification(plan) || WindowRecovery(plan) ? 3 : compositeTrainingRoot == null ? 18 : capacityContinuation || durationContinuation ? 9 : 12, SourceComponentBytes = sourceBytes,
             CompositeTrainingRoot = compositeTrainingRoot == null ? null : Path.GetFullPath(compositeTrainingRoot),
             CompositeExplicitForegroundRelease = compositeExplicitForegroundRelease };
         plan = plan with { EvidenceRoles = PreparedEvidenceRoles(admission, files), RecordingFootprint = RecordingFootprint.Declare(plan.Root,plan.BudgetBytes,plan.StopBytes,plan.FloorBytes) };
@@ -388,9 +393,9 @@ internal static partial class ReplayCalibrationRun
             archive = ArchiveSeconds, engineControls = 40 },
         componentBytes = new { retainedCap = plan.RetainedBudgetBytes,
             additionalHistoricalReserve = plan.AdditionalHistoricalReserveBytes,
-            sources = checked((ExactFinalWorker14(plan) ? 1 : ExactContinuation14(plan) ? 3 : 6) * plan.SourceComponentBytes),
+            sources = checked((WindowRecovery(plan) || ExactFinalWorker14(plan) ? 1 : ExactContinuation14(plan) ? 3 : 6) * plan.SourceComponentBytes),
             copyFallback = plan.CompositeQualification ? plan.CopyFallbackReserveBytes : Exact14(plan) ? 1_010_000_000L : 6_000_000_000L,
-            outputs = checked((ExactFinalWorker14(plan) ? 1 : ExactContinuation14(plan) ? 3 : 6) * plan.OutputComponentBytes),
+            outputs = checked((WindowRecovery(plan) || ExactFinalWorker14(plan) ? 1 : ExactContinuation14(plan) ? 3 : 6) * plan.OutputComponentBytes),
             snapshotArchives = Exact14(plan) || plan.CompositeQualification ? 0 : 6_000_000_000L,
             controls = 64_000_000L, builds = plan.OutsideBuildAllowanceBytes, evidence = 256_000_000L,
             boundedTrace = QualificationTraceBytes(plan), scratchAndClosure = QualificationScratchBytes(plan),
@@ -2441,6 +2446,15 @@ internal static partial class ReplayCalibrationRun
         }
         try
         {
+            if (WindowRecovery(plan))
+            {
+                var history = ReadWindowRecovery(plan, windowProfile, () => sampler.Check());
+                samples.AddRange(history.Samples);
+                qualifications.AddRange(history.Primary);
+                legacyQualifications.AddRange(history.Legacy);
+                model = history.Model;
+                File.Copy(Path.Combine(WindowRecoveryRoot(plan), "frozen-training-model.json"), Path.Combine(plan.Root, "frozen-training-model.json"));
+            }
                 if (plan.ProductionQualification || ExactContinuation14(plan) || Exact14(plan) && (plan.MaximumChildren == 97 && plan.RetainedChildren == 60 || plan.MaximumChildren == 105 && plan.RetainedChildren == 68))
                     ReuseIssue14EngineControls(plan);
                 else
@@ -2622,7 +2636,7 @@ internal static partial class ReplayCalibrationRun
                 sampler.Used, sampler.PeakUsed, sampler.MaximumFiles, sampler.MaximumDirectories,
                 metadataOperations = sampler.MetadataOperationTimings, offlineSeconds = sampler.OfflineSeconds });
             double maximumActive = Math.Max(sampler.MaximumActiveGap, qualifications.Max(q => q.MaximumActiveGapMs));
-            string partialTrainingRoot = plan.CompositeTrainingRoot ?? plan.ProductionTrainingRoot;
+            string partialTrainingRoot = WindowRecovery(plan) ? WindowRecoveryRoot(plan) : plan.CompositeTrainingRoot ?? plan.ProductionTrainingRoot;
             if (partialTrainingRoot != null && !CapacityTrainingContinuation(plan) && !DurationTrainingContinuation(plan))
             {
                 using var retainedFailure = JsonDocument.Parse(File.ReadAllText(Path.Combine(partialTrainingRoot, "failure.json")));

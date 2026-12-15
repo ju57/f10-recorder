@@ -22,19 +22,29 @@ $a = [Text.Encoding]::UTF8.GetString($raw) | ConvertFrom-Json
 if ($Run -and $a.previewOnly) { throw 'A preview cannot authorize capture.' }
 $p = $a.plan
 $whole = if ($p.ReplayMinutes -eq 30) { 30000 } else { 7200 }
+$recovery = $p.FreshCandidateAdmission -ceq 'issue19-selected-window-h03-recovery-v1'
+$captures = if ($recovery) { 1 } else { 6 }
+if ($recovery) {
+    if ($p.ReplayMinutes -ne 30 -or ($p.Order -join ',') -cne 'H03' -or $p.RetainedChildren -ne 41 -or
+        $p.ValidationChildren -ne 3 -or $p.RetainedBudgetBytes -ne 90000000000L -or
+        $p.RetainedElapsedSeconds -ne 12770.7995279 -or $p.RetainedOfflineSeconds -ne 1107.8088404999976 -or
+        $p.EvidenceRoles.'window-recovery' -cne (Join-Path $directory 'window-recovery.json')) { throw 'Incorrect H03 recovery accounting.' }
+} elseif ($p.FreshCandidateAdmission -cne 'issue19-selected-window-fresh-v1' -or
+    ($p.Order -join ',') -cne 'T01,T02,T03,H02,H01,H03' -or $p.RetainedChildren -ne 0 -or
+    $p.RetainedElapsedSeconds -ne 0 -or $p.RetainedOfflineSeconds -ne 0) { throw 'Expected six fresh releases.' }
+$remaining = [Math]::Floor($whole - $p.RetainedElapsedSeconds)
 $seconds = 120 + 60 * $p.ReplayMinutes
 $proofMs = if ($p.ReplayMinutes -eq 30) { 1200000 } else { 130000 }
 $budget = switch ($p.ReplayMinutes) { 1 {19000000000L} 5 {33000000000L} 30 {131000000000L} default {throw 'Unsupported window duration.'} }
 if ($a.controllerKind -cne 'issue19-window-cohort-v1' -or $a.operation -cne 'selected-window-storage' -or
-    $p.FreshCandidateAdmission -cne 'issue19-selected-window-fresh-v1' -or $p.DeadlineSeconds -ne $whole -or
-    ($p.Order -join ',') -cne 'T01,T02,T03,H02,H01,H03' -or $p.CompositeTrainingRoot -or $p.RetainedChildren -ne 0 -or
+    $p.DeadlineSeconds -ne $whole -or $p.CompositeTrainingRoot -or $a.effects.sources -ne $captures -or
     !$p.CompositeQualification -or !$p.CompositeExplicitForegroundRelease -or !$p.CompositeManualForegroundHandoff -or
     $a.effects.realPrimaryMonitor -ne $false -or !$a.effects.selectedFixtureWindow -or !$a.effects.realDefaultSystemAudio -or
-    $a.effects.fixture.foregroundHandoffs -ne 6 -or $a.effects.fixture.lifetimeSecondsPerSource -ne ($seconds + 195) -or
+    $a.effects.fixture.foregroundHandoffs -ne $captures -or $a.effects.fixture.lifetimeSecondsPerSource -ne ($seconds + 195) -or
     $a.creatorProofPolicy -cne 'qualification-child-creator-v1' -or $a.creatorProofMilliseconds -ne $proofMs -or
     $p.MaximumChildren -ne 61 -or $a.maximumManagedRoles -ne 61 -or $a.maximumOuterRoles -ne 1 -or $a.maximumSupportChildren -ne 1 -or
     $a.PSObject.Properties.Name -contains 'fault' -or $a.PSObject.Properties.Name -contains 'lifecycleMode') {
-    throw 'Expected a fresh selected-window cohort with six explicit releases.'
+    throw 'Expected the exact selected-window cohort with explicit releases.'
 }
 $artifactPrefix = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../artifacts')) + '\'
 $footprint = $p.RecordingFootprint
@@ -101,7 +111,7 @@ $recordingStorage = @{profile=@{output=$p.Root; scratch=$directory; outputBudget
     minimumFree=60000000000L; outputShutdown=1000000000L; scratchShutdown=64000000L}
     volumes=@{}; lastScan=$null; failure=$null; windowCohort=$true}
 if ($Plan) {
-    [ordered]@{planSha256=$hash; effects=$a.effects; captures=6; outputs=12; wholeSeconds=$whole
+    [ordered]@{planSha256=$hash; effects=$a.effects; captures=$captures; outputs=(2*$captures); wholeSeconds=$remaining; cumulativeSeconds=$whole
         owner=$recordingStorage.profile; helper=$footprint; rawChildByteLimit=$rawChildByteLimit; rawPreviewLimit=$rawPreviewLimit; ownerMetadataLimit=500000000L
         terminalReserveSeconds=25; captureStarted=$false} | ConvertTo-Json -Depth 8
     return
@@ -113,12 +123,12 @@ if ((Get-ChildItem -LiteralPath $directory -File -Recurse -Force | Measure-Objec
 }
 $deadline = ([DateTimeOffset]$a.expiresUtc).UtcDateTime
 $purposeDeadline = ([DateTimeOffset]$a.originalPurposeDeadlineUtc).UtcDateTime
-$wholeLimitSeconds = [Math]::Min([double]$whole,($purposeDeadline-$entryUtc).TotalSeconds)
-if ($wholeLimitSeconds -lt 3600 -or $entryUtc.AddSeconds($whole) -ge $deadline) { throw 'Review window expired or too short.' }
+$wholeLimitSeconds = [Math]::Min([double]$remaining,($purposeDeadline-$entryUtc).TotalSeconds)
+if ($wholeLimitSeconds -lt 3600 -or $entryUtc.AddSeconds($remaining) -ge $deadline) { throw 'Review window expired or too short.' }
 $preflight = [Text.Encoding]::UTF8.GetString((Read-Bounded (Join-Path $directory PREFLIGHT.json) 8192)) | ConvertFrom-Json
 $grant = [Text.Encoding]::UTF8.GetString((Read-Bounded (Join-Path $directory current-authorization.json) 8192)) | ConvertFrom-Json
 if ($preflight.planSha256 -cne $hash -or $preflight.result -cne 'passed' -or $grant.approvedPlanSha256 -cne $hash -or
-    $grant.approvedCaptures -ne 6 -or !$grant.questionItemId) { throw 'Matching preflight and recording authorization required.' }
+    $grant.approvedCaptures -ne $captures -or !$grant.questionItemId) { throw 'Matching preflight and recording authorization required.' }
 # The managed collector checks the complete signed-off inputs again before any fixture.
 $stdout = Join-Path $directory stdout.txt
 $stderr = Join-Path $directory stderr.txt
@@ -132,7 +142,7 @@ $old = @{}
 foreach ($name in $envNames) { $old[$name] = [Environment]::GetEnvironmentVariable($name) }
 $retained = $same = $false
 $controllerArguments = @($helper[0],'--replay-calibration-run',$planPath,$hash)
-$a | Add-Member -NotePropertyMembers @{priorFailedManagedRoles=0;retainedManagedRoles=0;cumulativeManagedRoleCeiling=61} -Force
+$a | Add-Member -NotePropertyMembers @{priorFailedManagedRoles=0;retainedManagedRoles=$p.RetainedChildren;cumulativeManagedRoleCeiling=61} -Force
 . (Join-Path $shared 'ProcessController.State.ps1')
 . (Join-Path $shared 'ProcessController.Result.ps1')
 . (Join-Path $shared 'ProcessController.Flow.ps1')
