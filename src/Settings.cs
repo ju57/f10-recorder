@@ -21,6 +21,11 @@ namespace F10Recorder
         public int BitrateMbps = 20;
         public string VideoCodec = "h264_nvenc";
         public bool SystemAudio = true;
+        // Empty on profiles created before playback selection. The label is display-only.
+        public string PlaybackEndpointId = "", PlaybackEndpointName = "";
+        // Existing profiles have no microphone consent. Only new setup can opt in by default.
+        public string MicrophoneEndpointId = "", MicrophoneEndpointName = "";
+        public string MicrophoneMode = "disabled";
         public int DisplayIndex = -1;
         // Missing in older profiles means monitor capture. Never persist an HWND.
         public string CaptureMode = "monitor";
@@ -37,6 +42,8 @@ namespace F10Recorder
         public void Validate()
         {
             foreach (var field in StoredFields) { string issue = FieldIssue(field.Name); if (issue != null) throw new ArgumentException(issue); }
+            if (MicrophoneMode != "disabled" && MicrophoneEndpointId.Length == 0)
+                throw new ArgumentException("Choose a microphone before enabling it.");
             // A necessary video-only lower bound, not calibrated admission headroom.
             long videoBytes = ReplayMinutes * 60L * BitrateMbps * 1_000_000 / 8;
             if (videoBytes > ReplayCacheBudgetBytes) throw new ArgumentException("Replay-cache budget cannot hold even the nominal video history. Increase the budget or explicitly change replay length/bitrate. Audio, container and burst margins remain uncalibrated.");
@@ -52,6 +59,15 @@ namespace F10Recorder
             switch (field)
             {
                 case nameof(SchemaVersion): return SchemaVersion == 1 ? null : "Unsupported settings schema version.";
+                case nameof(MicrophoneEndpointId): return MicrophoneEndpointId is { Length: <= 2048 } && !MicrophoneEndpointId.Any(char.IsControl)
+                    && (MicrophoneEndpointId.Length == 0 || !string.IsNullOrWhiteSpace(MicrophoneEndpointId)) ? null : "Choose a valid microphone.";
+                case nameof(MicrophoneEndpointName): return MicrophoneEndpointName is { Length: <= 512 } && !MicrophoneEndpointName.Any(char.IsControl)
+                    ? null : "Choose a valid microphone name.";
+                case nameof(MicrophoneMode): return MicrophoneMode is "disabled" or "muted" or "enabled" ? null : "Invalid microphone mode.";
+                case nameof(PlaybackEndpointId): return PlaybackEndpointId is { Length: <= 2048 } && !PlaybackEndpointId.Any(char.IsControl)
+                    && (PlaybackEndpointId.Length == 0 || !string.IsNullOrWhiteSpace(PlaybackEndpointId)) ? null : "Choose a valid playback device.";
+                case nameof(PlaybackEndpointName): return PlaybackEndpointName is { Length: <= 512 } && !PlaybackEndpointName.Any(char.IsControl)
+                    ? null : "Choose a valid playback device name.";
                 case nameof(ReplayMinutes): return ReplayMinutes >= 1 && ReplayMinutes <= 30 ? null : "Replay length must be 1–30 minutes.";
                 case nameof(ReplayCacheBudgetBytes): return ReplayCacheBudgetBytes > 0 ? null : "Replay-cache budget must be a positive number of decimal bytes.";
                 case nameof(ReplayCacheDirectory):

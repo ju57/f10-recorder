@@ -21,5 +21,6 @@
     <InternalsVisibleTo Include="F10Recorder.MigrationTests" />
     <InternalsVisibleTo Include="F10Recorder.WorkerChecks" />
     <InternalsVisibleTo Include="F10Recorder.CoreChecks" />
+    <InternalsVisibleTo Include="F10Recorder.LoopbackChecks" />
   </ItemGroup>
 </Project>

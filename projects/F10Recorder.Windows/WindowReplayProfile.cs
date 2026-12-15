@@ -31,7 +31,7 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         if (target?.Available == true && !ReferenceSize(target)) throw new IOException(SizeMessage);
     }
 
-    internal static WindowReplayProfile Bind(string[] args, WindowTargetSnapshot target, string directory,
+    internal static ReplayQualificationContext BindContext(string[] args, WindowTargetSnapshot target, string directory,
         string clockFilter, string endpoint, int sampleRate, int channels, string format)
     {
         if (target?.Available != true || string.IsNullOrEmpty(clockFilter) || string.IsNullOrEmpty(directory)) return null;
@@ -44,8 +44,15 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         var normalized = args.Select(a => a == graph ? normalizedGraph : a == chunk ? "<session>/chunk-%09d.ts"
             : AudioPipe(a) ? "<audio-pipe>" : a).ToArray();
         var context = new ReplayQualificationContext(normalized, 1920, 1080, endpoint, sampleRate, channels, format);
-        return context.Valid ? new(ReplayReferenceModel.Hash(normalized), ReplayReferenceModel.Hash(endpoint)) : null;
+        return context.Valid ? context : null;
     }
+
+    internal static WindowReplayProfile FromContext(ReplayQualificationContext context) => context?.Valid == true
+        ? new(ReplayReferenceModel.Hash(context.Arguments), ReplayReferenceModel.Hash(context.Endpoint)) : null;
+
+    internal static WindowReplayProfile Bind(string[] args, WindowTargetSnapshot target, string directory,
+        string clockFilter, string endpoint, int sampleRate, int channels, string format) =>
+        FromContext(BindContext(args, target, directory, clockFilter, endpoint, sampleRate, channels, format));
 
     internal string Scope(int minutes) => ReplayReferenceModel.Hash(new {
         source = "selected-window-v1", ArgumentsHash, EndpointHash, width = 1920, height = 1080,

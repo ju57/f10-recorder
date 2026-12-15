@@ -17,7 +17,7 @@ internal static class Program
         if (args.Contains("--ensure-media")) return MediaDependency.Install(data, !args.Contains("--no-download"));
         if (args.Contains("--recorder-worker"))
         {
-            try { return RecorderWorker.Run(data, args.Contains("--paused")); }
+            try { return RecorderWorker.Run(data, args.Contains("--paused"), nativeMicrophone: true); }
             catch (Exception ex) { Log.Write(ex.ToString()); return 1; }
         }
         string suffix = !string.Equals(data, defaultData, StringComparison.OrdinalIgnoreCase) ? "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToUpperInvariant())))[..16] : "";

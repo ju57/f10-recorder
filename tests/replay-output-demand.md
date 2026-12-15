@@ -138,6 +138,466 @@ unexpected addition. On failure original files and partial/full archives remain.
 tamper, changed-original and owned-path controls. Archives preserve evidence;
 they do not alter the exported video or establish calibration acceptance.
 
+## Single video-only T01 diagnostic
+
+Use WorkerChecks `--playback-t01-plan` first. The diagnostic exercises the
+recorder's capture and paired export path once. It cannot fit a model,
+activate a catalog entry, qualify a release or launch T02.
+
+1. Prepare and validate the [capture-disabled schedule](#capture-disabled-playback-acquisition-plan).
+   Use `--playback-t01-prepare <plan.json> <SHA256>` to write the separate
+   `t01.json` beside it. Both hashes are uppercase SHA-256. Changes to
+   the helper, engine, host, volume or schedule invalidate the binding.
+2. Use `--playback-t01-check <t01.json> <SHA256> <fresh-folder>` under
+   private artifacts. This checks creator identity, controller bounds,
+   argument normalization, the native sampler and stop controls. It renders
+   the waiting screen to a private 1920×1080 PNG offline and checks that
+   a focused click clears the instructions before release. Allow
+   50 MB. Neither preparation nor checking launches a child or captures media.
+3. Only after separate authorization for this exact desktop recording, use
+   `--playback-t01-run <t01.json> <SHA256> --record-primary-video-once`.
+   The silent, topmost 1920×1080 test keeps the display awake. Click anywhere
+   on the F10 replay test screen within three minutes. The instructions
+   clear before capture. Leave the pattern in front until it closes. The primary desktop can
+   include notifications and the cursor. No system audio is opened.
+   Escape requests shutdown while the pattern is visible. An operator can
+   also create `stop.request` inside the new sibling `diagnostic-t01/`.
+   Keep failed evidence and never retry automatically.
+
+The handoff and acquisition each allow 180 s. The fixture expires at 375 s.
+Capture continues through the primary save. The controller checks producer
+exit and closes the fixture before exporting the exact fallback from the
+same protected selection. Training disables early boundary preparation.
+Both outputs retain their original publication leases through inventory and
+decode. Each export allows 130 s and each inspection allows 80 s. The
+controller allows 900 s overall, including 200 s offline and 12 processes
+including itself. Shutdown and evidence preservation take priority on failure.
+
+Use the fresh diagnostic root for buffer, scratch and evidence. Stop at
+5 GB and allow 6 GB including closure. Preserve 64.5 GB on the output drive
+and 150 GB on the system drive, using the higher reserve when shared.
+Admission also revalidates the full schedule's initial free-space checks.
+Retain logs, hashes, summaries, exports and surviving source material for
+review. The six-pair `acquisition/` directory remains unused.
+
+## Reviewing an existing T01 pair
+
+Preview `WorkerChecks --playback-t01-reuse-plan`. Run
+`--playback-t01-reuse-check <t01.json> <trial-manifest> <manifest-SHA256> <fresh-folder>`
+with the **original** contract and an independently reviewed uppercase SHA-256
+of its successful trial manifest. The bounded JSON reader accepts manifests
+up to 512 KiB. Keep the original plans, process receipts, trace, source
+objects and both inspected files in place. Allow 6 GB of diagnostic input
+and 10 MB in separate private scratch under `artifacts/`. The command reads
+display and volume metadata and verifies the managed executables. It starts
+no media children, opens no window and leaves the original files untouched.
+
+The review binds the original and reviewing helpers separately. The Windows
+and Core assembly hashes, encoder, probe, profile, host, volume, capture
+arguments, fixture and full schedule must still match. The sequence accepts
+the inspected packet and exact receipts once through its usual pair checks.
+The review creates an empty T02 directory **only in scratch** to exercise
+admission with the prior time, bytes, file counts and processes charged.
+The original publication and decode evidence stays authoritative.
+
+The resulting `review.json` is an eligibility report. A live continuation
+must reverify the original manifest and current bindings, account for the
+new controller and preflight, supervise retained storage and preserve both
+admission and observation histories. Carry forward the original maximum
+gaps and add elapsed and offline usage once. Keep the full order T01, T02,
+T03, H02, H01, H03. Freeze only after T03. The report grants no capture,
+training model or ordinary storage admission. Controlled acquisition checks
+exercise the resumed sequence through final receipt validation separately
+from genuine recordings.
+
+## Continuing after a verified T01
+
+Use the same measured Core, Windows and media binaries. The new WorkerChecks
+helper may differ from the original T01 helper. Keep both identities and the
+original trial manifest with its independently reviewed SHA-256. Use absolute
+paths and uppercase digests. All three offline modes leave capture disabled.
+
+1. Preview effects and limits with `--playback-continuation-plan`.
+2. Run `--playback-continuation-prepare <t01.json> <trial-manifest> <manifest-sha256> <fresh-folder>`.
+   This pins and verifies the retained pair and its plans and writes a private
+   `continuation.json` under `artifacts/`. Review its digest, history, target,
+   host, helper, exporter, display, profile and [limits](#prospective-limits-for-a-single-video-only-cell).
+3. Run `--playback-continuation-check <continuation.json> <sha256> <fresh-scratch>`
+   outside both plan directories. Allow 25 MB in scratch and up to 6 GB of
+   retained input. The check admits the real pair through T02 scheduling
+   with the real sampler. A separate controlled host uses six synthetic pairs
+   to check the remaining sequence, private training freeze, storage guards,
+   process accounting and final loader. Simulated admissions start no tools.
+   The reserved `continuation/` directory must remain absent.
+
+Only with separate permission to record the primary monitor, use
+`--playback-continuation-run <continuation.json> <sha256> --record-five-primary-video-cases`.
+It verifies both plans and the retained inputs again, charges the original
+time, storage and child counts once, and creates the reserved directory
+exclusively. A spent root, changed binding or failed case ends the attempt.
+There is no retry or automatic resume.
+
+Click the silent, full-screen pattern once per case within 180 seconds.
+Keep it in front until it closes. Notifications and other visible desktop
+content can appear in the recording. Escape in the pattern or a
+`continuation/stop.request` file requests shutdown. T02 and T03 finish
+training. H02, H01 and H03 use the private frozen model and must exercise
+staged boundary encoding. The video-only H01 press targets a half-second
+offset to keep the first segment partial. Each case produces one packet
+save and one exact fallback from the same protected minute, two independent
+inventories and two full decodes. Reserve up to 60 offline seconds per case
+for indexing and another 60 for finalization within the overall limits.
+
+Keep the original T01 evidence, five case manifests, sources, outputs,
+process logs, admission and storage traces and any partial or failed runs.
+Only a successful terminal report with private readback counts as a
+completed measurement. The launcher never installs the resulting receipt
+in the account catalog or qualifies the ordinary recorder.
+
+## Capture-disabled playback acquisition plan
+
+The first #22 plan covers **one minute, primary 1920×1080 at 60 fps, H.264
+NVENC at 20 Mbps, system audio off**. This isolates the previously missing
+video-only storage measurement. The stereo collector and ordinary worker
+remain separate. No plan in this section launches desktop acquisition.
+
+Run these WorkerChecks modes in order, using fresh private directories below
+`artifacts/` and the SDK pinned by the repository.
+
+1. `--playback-acquisition-plan` prints the effects and ceilings without
+   checking the host or starting a child.
+2. `--playback-acquisition-checks <fresh-folder>` exercises the schedule
+   with controlled metadata and 60 small placeholder files per acquisition.
+   The existing literal receipt fixture needs 4096-byte NTFS allocation units.
+   Real private guards, claims, file reads and capacity checks apply.
+   The supplied child counts, input identities and output records are simulated.
+3. `--playback-acquisition-prepare <fresh-folder> <approved-engine-root>`
+   verifies the managed executables and records the actual helper, exporter,
+   host, primary output, volume, recipe and budgets in `plan.json`.
+4. `--playback-acquisition-validate <plan.json> <uppercase-sha256>` checks
+   reviewed bytes and recomputes those facts. The reserved `acquisition/`
+   directory must remain absent. A rebuild or changed host needs fresh review.
+5. Optional `--playback-acquisition-rehearse <plan.json> <plan-sha256> <generated-mp4> <source-sha256> <fresh-folder>`
+   takes the one-second T01 video-only fixture from the
+   [collector check](#playback-evidence-collection). Use uppercase hashes.
+   It repeats the encoded stream 60 times with the approved engine, holds the
+   checked object through publication, inventories every track and checks all
+   3,600 frame times plus three source markers. Allow three serial children,
+   15 seconds for stream copy plus closure, 80 seconds for inspection and
+   10 MB in a separate directory. Keep all evidence, including failures.
+
+Planning and controlled checks use at most 4 MB of file contents each.
+Allow extra NTFS allocation for placeholder files. Preparation and validation
+read host and display metadata. No route opens a playback device, changes a
+preference, installs a tool, activates a model or grants recording permission.
+
+### Prospective limits for a single video-only cell
+
+| Item | Bound |
+|---|---|
+| Independent acquisitions | T01, T02, T03, H02, H01, H03 in order |
+| Paired outputs | One packet export and one exact fallback per acquisition |
+| Controller and offline work | 7,440 s overall, including at most 2,040 s offline |
+| Per case | 180 s foreground handoff, 180 s acquisition, 375 s fixture, 130 s per export |
+| Per output | 80 s including a 10 s inventory, 50 s decode and closure allowance |
+| Process budget | 73 total including the controller, 30 validation children including 12 probes |
+| Storage | 18 GB stop, 19 GB ceiling, 49,152 files and 4,096 directories |
+| Minimum free before entry | 83.5 GB on output, 152 GB on separate system volume, 169 GB if shared |
+
+The limits cover all six cases, including any reused T01.
+Keep 64.5 GB free on the output volume and 150 GB on the system volume.
+The [ordinary admission rules](../docs/storage-admission.md#playback-specific-measurements)
+still apply. The private training file is frozen after T03. Only the three
+held-out directories can use it with the matching in-memory binding. It
+cannot be deserialized into an ordinary admission. A missing, changed or
+write-open freeze invalidates the estimate. A failed stage ends the sequence.
+
+Before any recording, a separate reviewed launch route must enforce these
+bounds using real process and sampling observations and the retained packet
+and exact output handoffs. Keep the fixture silent and check the actual
+capture context before launch. The rehearsal grants no live qualification.
+Named-device routing needs separate evidence with distinguishable signals.
+
+## Playback evidence collection
+
+Preview the generated-media check with `WorkerChecks --playback-collector-plan`.
+Run `WorkerChecks --playback-collector-checks <fresh-artifacts-root> <approved-engine-root>`
+on Windows with the pinned managed FFmpeg and FFprobe already available.
+The check generates three one-second, 1080p60 H.264 files containing synthetic
+source markers. One has a stereo tone, one has no audio and one has a silent
+stereo track. The check holds the original file across publication, rejects
+a different file before launching a child, and tests both silent-track
+rejections. It verifies all 60 frame timestamps and three source markers.
+No live input, playback, hardware encoding, installation or activation occurs.
+
+Allow 10 serial tool children, at most 15 seconds per child plus cleanup,
+60 seconds of work and 50 MB under a fresh directory in `artifacts/`.
+Keep 64.5 GB free on the output volume and 150 GB on a separate system volume.
+Retain all generated files, receipts and failures. The generated examples
+establish inspection behavior only.
+
+For a future acquisition, pass the normally checked publication owner and
+its expected identity to `CollectPlaybackOutput`. Both children borrow the
+same immutable reader and pinned pathname. The unfiltered inventory must
+match the profile before full decode. Keep each `.playback.json` sidecar,
+arguments, raw streams, child exits and source evidence. Pass the inspection
+to `QualificationSource` to bind the inventory to the original sample, final
+object and decoder. This yields a `playback-output.json` for each variant.
+Do not reopen previously released files to establish continuous ownership.
+
+The offline assembler takes one reviewed `ReplayCalibrationRun.PlaybackEvidence`
+JSON file, limited to 512 KiB. Include the playback key, display output, actual
+context, host facts, T03 model, six `Packet` and six `Exact` output records
+in T01/T02/T03/H02/H01/H03 order, maximum active gap in milliseconds,
+observation hash and admission hash. Record the frozen model before H02.
+Review the original sidecars, probe and decoder logs and the timing of the
+freeze independently. A digest identifies the supplied bytes and cannot
+establish their provenance or when the model was frozen.
+
+`WorkerChecks --playback-assemble <evidence.json> <uppercase-sha256> <fresh-artifacts-root>`
+checks the supplied data against host metadata and the current build,
+recomputes the training model, checks the held-outs without refitting and
+reads the new receipt back through the protected loader. It writes one
+receipt and `assembly.json` in the fresh folder, under 256 KiB combined.
+It opens no media and never modifies the account catalog. Existing live
+plans exclude the additional probes. Review child, time and storage bounds
+and obtain recording authorization separately before any acquisition.
+
+## Playback storage checks
+
+Run `F10Recorder.WorkerChecks --playback-storage <fresh-root>` on a fixed
+local NTFS volume with a 4096-byte allocation unit. Optionally append two
+existing stream inventory JSON paths in stereo then video-only order to test
+real probe reports against both expected layouts. See the
+[measurement format](../docs/storage-admission.md#playback-specific-measurements).
+
+This Windows check writes controlled receipts, a one-byte placeholder,
+private reservation and hold state and a case report beneath the fresh root.
+It exercises the production reader, capacity queries, admission, explicit
+Resume, prelaunch replacement, monitoring and output demand. The observer
+wait is capped at five seconds. No engine, device, capture, account catalog,
+installation or startup changes are involved. Keep the tree for review.
+The synthetic host, process and allocation records cannot qualify hardware.
+
+### Admission with a completed video-only measurement
+
+Use the measured Windows and Core assemblies. Preview the effects with
+`--playback-admission-plan`. Run
+`--playback-admission-check <completed-continuation> <receipt-sha256> <H03-manifest-sha256> <fresh-scratch>`
+after a successful [continuation](#continuing-after-a-verified-t01).
+Use the root containing `private-readback/` and `H03/`. Supply the reviewed
+uppercase **file** digests for `private-readback/playback-1m-video-only-v1.json`
+and `H03-manifest.json`. The receipt's internal hash identifies a different
+serialization. Keep the original H03 inputs, native identities and paths.
+
+Use a separate fresh directory under `artifacts/` on the measured volume.
+Allow 10 MB in scratch and up to 200 MB of retained segment reads. The
+check reads the primary display, host, volume and account video-only lookup.
+It records the account admission result separately. A temporary copy of
+the measurement then supplies the production catalog reader. All cache,
+output, guard, reservation and hold state stays under scratch. No recorder,
+media child, endpoint access, capture, account installation or startup change.
+
+The check reconstructs the H03 press and closed selection and compares both
+storage estimates. Binding the reviewed bytes to the playback key gives the
+runtime model its own revision and readiness identity. The measured limits
+must remain unchanged. The check arms the storage guard without a producer,
+withdraws only the test copy, waits up to five seconds for the expected hold,
+restores the copy and tests explicit Resume. Retain the full scratch directory
+and `admission.json`. Passing this check does not activate the receipt or
+verify an audio device.
+
+### Offline named playback admission
+
+Run `--playback-named-plan` first. Use the same Windows and Core assemblies
+for all steps. Keep the metadata and device IDs private. Allow 25 MB per
+check on the measured NTFS volume under `artifacts/`. The controlled fixture
+requires 4096-byte allocation units. Use fresh sibling directories.
+
+1. `--playback-named-prepare <fresh-folder>` inventories up to 16 active
+   Windows render devices and writes `named.json`. The one-minute reference
+   uses the primary 1920×1080 display, 60 fps, H.264 NVENC at 20 Mbps and
+   stereo 48 kHz float32 with 8-byte block alignment. The helper queries
+   the mix format for each exact ID without initializing or starting streams.
+   The silence fallback cannot establish device availability. The plan
+   records unsupported formats and fails if there is no eligible device.
+2. `--playback-named-check <named.json> <plan-sha256> <fresh-scratch>`
+   rechecks the helper, exporter, host, display, volume and eligible device
+   formats. For each device, inspect `account.json` for the read-only account
+   baseline and `checks.json` for isolated test results. A missing account
+   measurement is a reported outcome. Controlled receipts must be rejected
+   by the real host. The private checks cover the recorder's storage
+   admission, Apply preflight, Resume, wrong endpoint, wrong filename,
+   video-only and duration isolation, placeholder demand, receipt withdrawal,
+   durable stop and explicit recovery. The observer wait is bounded to five
+   seconds per endpoint. No coded signal is generated.
+3. After an independent measurement exists, use
+   `--playback-named-verify <named.json> <plan-sha256> <id-hash> <private-receipt> <file-sha256> <fresh-scratch>`.
+   Use the full `IdHash` and corresponding `FileName` in the reviewed plan.
+   Supply uppercase SHA-256 digests of the actual files. This route requires
+   a valid [named measurement](../docs/storage-admission.md#playback-specific-measurements)
+   for that exact ID under the real host. It checks a private copy and never
+   installs it. A synthetic receipt cannot complete this step.
+
+All modes leave the Windows default, device volumes, user settings and account
+catalog unchanged. No mode opens a meter, plays sound, starts a worker or
+records audio or video. Keep the reports, hashes and failed attempts. A
+successful rehearsal does not prove signal routing or qualify a measurement.
+
+### One-minute named stereo calibration
+
+This procedure measures storage for **one exact render ID**. The loader
+needs three training sources and three independent held-out sources. Each
+source supplies a packet save and an exact fallback from the same protected
+minute. Video-only captures, recordings from another device and repeated
+exports from a single source cannot fill a missing source.
+
+Use WorkerChecks from the repository root with the measured Core and
+Windows assemblies. Keep the helper and all paths, hashes and endpoint
+metadata private. Start with the [reviewed endpoint plan](#offline-named-playback-admission).
+
+1. Preview with `--playback-stereo-plan`. Reserve fresh sibling folders under
+   `artifacts/` on the measured NTFS volume. Allow 25 MB per offline check.
+2. Use `--playback-stereo-prepare <named.json> <SHA256> <ID-hash> <engine-root> <fresh-folder>`.
+   Select the exact eligible device by full ID hash. Keep the printed SHA-256
+   of `stereo.json`. This binds the source plan, controller, engine, probe,
+   host, primary output, volume, recipe and future `named-acquisition/` root.
+3. Use `--playback-stereo-check <stereo.json> <SHA256> <fresh-scratch>`.
+   The helper checks metadata, generates samples in memory, paints the
+   prompt offscreen and simulates all six pairs through a private loader.
+   There is no live window, sound, recording, native media child or account
+   write. Leave the reserved acquisition directory absent.
+4. **Only after separate permission to record and play sound**, use
+   `--playback-stereo-run <stereo.json> <SHA256> --record-six-primary-and-play-selected-audio`.
+   Review the endpoint, silence unrelated apps and hide private content.
+   The fixture keeps the display awake. Click once in each focused test
+   window within 180 seconds. Keep the pattern in front until it closes.
+   Escape in the window or `named-acquisition/stop.request` requests shutdown.
+   A failed or spent run cannot be retried in that root.
+
+After each click, the fixture plays a quiet repeating 220–440 Hz chirp
+using [Windows shared-mode rendering](https://learn.microsoft.com/en-us/windows/win32/coreaudio/rendering-a-stream)
+on the selected ID. The recorder captures the primary 1080p60 display
+(20 Mbps H.264 NVENC) and **all** playback on that ID, including any
+notifications. It uses no microphone and changes no defaults or volume.
+The tone record includes submitted frames, remaining padding and underruns.
+Storage evidence requires non-silent stereo AAC at 48 kHz and full decode
+of each output. This does not establish uninterrupted playback or isolation
+from a competing endpoint.
+
+Run T01, T02 and T03, freeze training once, then use that same model for
+H02, H01 and H03. Allow 180 seconds per acquisition, 375 seconds per fixture
+including handoff, 130 seconds per export and 80 per inspection. Allow 60
+seconds per case index and 60 for finalization. The batch ceiling is 7,440
+seconds including 2,040 offline, 73 processes including the controller and
+30 validation children including 12 inventory probes.
+
+Keep buffers, scratch, manifests, traces, retained media and failures
+under the owned root. Stop at 18 GB within 19 GB total. With separate
+drives require 83.5 GB free on the output drive and 152 GB on the system
+drive at entry. Preserve 64.5 GB and 150 GB respectively. On a shared
+drive require 169 GB at entry. Preserve all partial evidence. No retries.
+After a successful run, use the original metadata helper and its
+`--playback-named-verify` command with the endpoint's exact file under
+`named-acquisition/private-readback/`. No command installs the receipt.
+
+### Offline playback switching with two measured receipts
+
+Use this after [named stereo calibration](#one-minute-named-stereo-calibration)
+and the [video-only continuation](#continuing-after-a-verified-t01). Run
+WorkerChecks against the measured Core and Windows binaries on the reference
+host. Compare both SHA-256 values with the target Desktop output first.
+The check uses the worker implementation from the Windows assembly in
+the helper process. It never launches the Desktop executable.
+
+1. Preview with `--playback-switch-plan`. Reserve 25 MB for a fresh private
+   check directory under `artifacts/` on the measured volume. Allow 90 seconds
+   plus shutdown. Use a separate directory from all original evidence.
+2. Run `--playback-switch-check <stereo.json> <plan-SHA256> <named-receipt-SHA256> <video-receipt> <video-receipt-SHA256> <fresh-folder>`.
+   The named file comes from the original stereo plan's private readback.
+   Supply uppercase SHA-256 values from the reviewed manifests. The selected
+   render device must match its original ID and format. The inventory must
+   also contain a different eligible ID for the rejection control.
+3. Check `switch.json`, the worker log and reservation ledger. Expect two
+   normal exits, three retired sessions and no outstanding claims. Preserve
+   all logs and trial manifests, including failures.
+
+Both real-host receipts must load in one private catalog. The coordinator
+checks the proposed playback change in each direction using endpoint metadata.
+The closed-source worker checks admission separately because closed sessions
+skip the live metadata preflight. It handles real Apply requests, rejects a
+change during a pending Save, cancels that nonmedia request and rejects an
+unmeasured ID with the same display label. Disabling audio must retain the
+selected ID. Re-enabling it must restore the named profile. A fresh worker
+must respect the persisted stop and report that selection.
+
+No live source is opened. The worker starts no encoder, and the placeholder
+inputs contain only text. The check uses a current-user pipe, a hidden message
+window and temporary Ctrl+Alt+Shift+F4 through F6 shortcuts. It reads startup
+state and uses a test callback in place of startup writes. The ordinary
+worker still uses its own account catalog. A pass establishes offline
+admission and persistence. Hardware routing and live readiness after Apply
+require separate evidence.
+
+### Named worker prelaunch
+
+Use the [same preview, inputs and limits](#offline-playback-switching-with-two-measured-receipts)
+with `--playback-switch-prelaunch` and a new folder. The same worker code now
+constructs the ordinary monitor capture session inside WorkerChecks. A
+process-local test callback supplies one named audio receipt from the private
+copy and rechecks its digest and revision on each lookup. The coordinator
+must reject a different ID and an unavailable duration. The callback cannot
+supply video-only admission for a live off/on transition.
+
+The worker prepares arguments and a private audio pipe. Its mandatory
+`StartingForChecks` exception stops the constructor before the launch guard,
+producer and loopback start. Expect one attempt, recovery and a normal Quit.
+Inspect `prelaunch.json` for the worker identity, endpoint hash, scope, revision, receipt
+hash and account availability. A separate storage check arms and releases a
+reservation without a producer and checks the ledger, output and worker cache.
+Neither check establishes live supervision, readiness, or access from a
+standalone Desktop installation. No account catalog is changed.
+
+The recovery variant `--playback-switch-recovery-preflight` takes the same
+arguments, private inputs and bounds. It binds the recovery adapter to the
+prepared directory GUID, common clock, measured scope, original selected ID
+and storage revision. It requests session retention before registration,
+reads a fresh status over the current-user pipe without attaching another
+UI, and checks the named 48 kHz stereo float mix. The same mandatory launch
+veto applies. Expect one start, zero capture PID, normal Quit and no remaining
+claims. `prelaunch.json` is diagnostic evidence only. It cannot authorize or
+launch the interruption test. See [offline media checks](audio-clock.md#recovery-inputs-and-closed-media).
+
+### Recovery with one selected playback device
+
+Disconnecting a receiver leaves the same playback ID selected. The recorder
+supplies silence until that device returns. A switch to Off changes the
+recording profile and still requires its own measurements.
+
+Preview `--playback-switch-plan`. Run `--playback-switch-recovery-controls <fresh-folder>`
+under `artifacts/` for the [offline checks](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryCatalogChecks.cs).
+Allow 5 MB. They generate controlled private receipts and synthetic preflight
+reports without a worker, display, audio device or recording.
+
+For a separately authorized capture-disabled worker check, use
+`--playback-switch-recovery-only-preflight <stereo.json> <plan-SHA256> <named-receipt-SHA256> <fresh-folder>`.
+The [catalog](../projects/F10Recorder.WorkerChecks/ReplayPlaybackCatalog.cs)
+copies only the selected one-minute measurement. It checks the original
+host, display, build, volume, allocation unit, recipe and both destinations.
+Other IDs, durations and Off cannot use this private measurement. The
+worker, temporary hotkeys, launch veto, 25 MB and 90 seconds plus shutdown
+are the same as for the named prelaunch above. No switch, Save or attended
+recording is available through this command.
+
+Only a separate recovery owner can bind a successful single-device preflight
+to its original report directory, helper, Desktop, status view, templates,
+plan, endpoint, scope and receipt revision. The [proof](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryProof.cs)
+is consumed once before dispatch. A failed attempt requires a fresh
+preflight and authorization. A full switching check still needs both receipts.
+
+For the saved-content check, first rehearse the
+[coded playback analysis](audio-clock.md#offline-coded-playback-analysis).
+
 ## Ordinary model catalog and shared volume claims
 
 The read-only catalog uses the current user's protected
@@ -708,10 +1168,15 @@ and a shared-lock Busy sensitivity. Both start no engine, capture or audio.
 ### --replay-storage-prelaunch
 
 `--replay-storage-prelaunch <fresh-root> <existing-private-engine>` reads and
-verifies an existing approved engine but rejects in the actual CaptureSession
-constructor callback before StartProcess. Synthetic settings avoid WASAPI metadata
-and acquisition. It creates native process-job handles and tiny task-owned
-profiles/guards, hashes the engine before/after, and starts no media producer.
+verifies an existing approved engine. The first two capture checks use synthetic
+inputs and a test storage scope. The final stereo check prepares a real monitor
+session. It queries the default Windows playback device and its WASAPI mix
+format, reads display metadata and prepares a private audio pipe before the
+callback cancels launch. Skip this command if device access is on hold.
+The [prelaunch checks](../projects/F10Recorder.WorkerChecks/ReplayStorageRuntimeChecks.cs)
+create native process-job handles and small task-owned profiles and guards,
+hash the engine before and after the checks, and start no media producer or
+loopback stream.
 
 ### --replay-storage-resume-worker
 

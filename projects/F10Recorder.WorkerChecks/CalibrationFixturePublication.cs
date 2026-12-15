@@ -10,7 +10,11 @@ internal static class CalibrationFixturePublication
     internal const string ReadyName = "fixture-ready.json", PendingName = ".fixture-ready.pending";
     internal const int MaximumBytes = 4096;
     internal static bool IsVolatile(string path) => CalibrationPresentationReference.IsVolatile(path)||Path.GetFileName(path).Equals(ReadyName, StringComparison.OrdinalIgnoreCase)
-        || Path.GetFileName(path).Equals(PendingName, StringComparison.OrdinalIgnoreCase);
+        || Path.GetFileName(path).Equals(PendingName, StringComparison.OrdinalIgnoreCase)
+        || Path.GetFileName(path).Equals("foreground-handoff-ready.json.tmp", StringComparison.OrdinalIgnoreCase)
+        || Path.GetFileName(path).Equals(CalibrationForegroundRelease.FileName + ".tmp", StringComparison.OrdinalIgnoreCase)
+        || (Path.GetFileName(path).StartsWith(".creator-exit-", StringComparison.OrdinalIgnoreCase)
+            && path.EndsWith(".json.tmp", StringComparison.OrdinalIgnoreCase));
     internal static void Publish(string root, object value, Action<string> duringWrite = null)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(value);

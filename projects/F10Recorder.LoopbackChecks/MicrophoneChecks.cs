@@ -1,0 +1,259 @@
+using System.Diagnostics;
+using System.Text.Json;
+
+namespace F10Recorder;
+
+public sealed partial class LoopbackAudio
+{
+    static void CheckMicrophone(string path)
+    {
+        var clock = new MediaClock(Origin, Frequency, 0, 0);
+        var results = new List<string>();
+        WorkerMicrophone control = null;
+        MicrophoneChoice saved = null;
+        Action saving = null;
+        void Run(string name, Action<MicrophoneCapture> test, bool allowed = true)
+        {
+            mic = new() { Allowed = allowed };
+            saved = null;
+            saving = null;
+            control = new WorkerMicrophone(MicrophoneDevices);
+            control.Start(RecordingProfile.Load(Path.Combine(path, "fresh")), choice => { saved = choice; saving?.Invoke(); });
+            Require(mic.Activations == 0 && control.Devices is [{ Id: "capture-A", Name: "Studio input", Default: true }],
+                name + " discovery");
+            using (var capture = new MicrophoneCapture(control, clock)) test(capture);
+            control.Stop();
+            Require(mic.Starts == mic.Stops + (mic.Fail == "start" ? 1 : 0), name + " leaked client");
+            results.Add(name);
+            File.WriteAllText(Path.Combine(path, "microphone.json"), JsonSerializer.Serialize(results));
+            mic = null;
+        }
+        void Change(MicrophoneAction action) =>
+            control.Change(new(control.State.Revision, action), Stopwatch.GetTimestamp(), default);
+        static void Block(MicrophoneCapture capture, long start, float expected, int frames = 480)
+        {
+            var stereo = Enumerable.Repeat(0.125f, frames * 2).ToArray();
+            capture.Mix(stereo, start);
+            Require(stereo.All(s => s == expected + 0.125f), "incorrect microphone block at " + start);
+        }
+
+        Run("permission at setup", capture =>
+        {
+            Require(control.State.Access == MicrophoneAccess.Denied && !control.State.Audible, "denied setup");
+            mic.Allowed = true;
+            control.Refresh();
+            capture.Poll();
+            Require(mic.Activations == 0, "passive permission restoration opened microphone");
+            saving = () => { capture.Poll(); Require(mic.Activations == 0, "opened while persisting"); };
+            Change(MicrophoneAction.Enable);
+            saving = null;
+            capture.Poll();
+            Require(mic.Starts == 1, "explicit enable");
+        }, false);
+
+        foreach (var mismatch in new[] { "identity", "render", "inactive" })
+            Run(mismatch, capture =>
+            {
+                if (mismatch == "identity") mic.Id = "capture-B";
+                if (mismatch == "render") mic.Flow = 0;
+                if (mismatch == "inactive") mic.Active = 2;
+                capture.Poll();
+                Require(mic.Activations == 0 && capture.Fault == InputFault.Disconnected, mismatch);
+            });
+
+        Run("common clock, split packets, silent packet and counter reset", capture =>
+        {
+            mic.Default = false;
+            control.Refresh();
+            mic.Packets.Enqueue((10, 73, 720, .25f, 0));
+            mic.Packets.Enqueue((25, 793, 240, 1, Silent));
+            mic.Packets.Enqueue((40, 0, 480, .5f, 1));
+            capture.Poll();
+            Block(capture, 0, 0);
+            Block(capture, 480, .25f);
+            Block(capture, 960, .25f, 240);
+            Block(capture, 1200, 0, 240);
+            Require(control.State.Peak == 0, "silent packet did not report zero");
+            Block(capture, 1440, 0);
+            Block(capture, 1920, .5f);
+            Require(control.State.Peak == .5f && mic.Releases == 3, "packet count or peak");
+        });
+
+        foreach (int drift in new[] { -1, 1 })
+            Run("continuous PCM across clock correction " + drift, capture =>
+            {
+                for (int i = 0; i <= 120; i++)
+                {
+                    mic.Packets.Enqueue((10 * i + (i >= 100 ? drift : 0), (ulong)i * 480, 480, .5f, 0));
+                    capture.Poll();
+                    if (i > 0) Block(capture, (i - 1) * 480, .5f);
+                }
+                // 1 ms of phase error slews five samples by packet 105.
+                int remaining = 480 + drift * 5;
+                Block(capture, 120 * 480, .5f, remaining);
+                Block(capture, 120 * 480 + remaining, 0);
+            });
+
+        Run("permission revoked with buffered audio", capture =>
+        {
+            mic.Packets.Enqueue((0, 0, 480, 1, 0));
+            capture.Poll();
+            mic.Allowed = false;
+            mic.Now += Frequency / 4;
+            capture.Poll();
+            Require(mic.Stops == 1 && capture.Fault == InputFault.Denied, "permission not rechecked");
+            Block(capture, 0, 0);
+            control.Stop();
+            Require(saved?.Mode == "disabled", "shutdown lost denial");
+        });
+
+        Run("delayed drain across mute and unmute", capture =>
+        {
+            mic.Packets.Enqueue((0, 0, 960, .5f, 0));
+            capture.Poll();
+            Change(MicrophoneAction.Mute);
+            Block(capture, 0, 0);
+            capture.Poll();
+            mic.Now += Frequency / 20;
+            Change(MicrophoneAction.Unmute);
+            mic.Packets.Enqueue((30, 0, 480, .75f, 0));
+            mic.Packets.Enqueue((40, 480, 960, .25f, 0));
+            capture.Poll();
+            Block(capture, 480, 0, 1920);
+            Block(capture, 2400, .25f);
+            Require(mic.Starts == 2, "stale capture lease");
+        });
+
+        Run("stop during Start", capture =>
+        {
+            mic.DuringStart = control.Stop;
+            mic.Packets.Enqueue((0, 0, 480, 1, 0));
+            capture.Poll();
+            Require(mic.Reads == 0 && mic.Stops == 1, "read after stop");
+        });
+        Run("mute during release", capture =>
+        {
+            mic.DuringRelease = () => Change(MicrophoneAction.Mute);
+            mic.Packets.Enqueue((0, 0, 480, 1, 0));
+            capture.Poll();
+            Block(capture, 0, 0);
+            Require(mic.Releases == 1 && mic.Stops == 1, "stale release");
+        });
+
+        foreach (var stage in new[] { "preopen", "activate", "init", "start", "read", "release" })
+            Run("denial at " + stage, capture =>
+            {
+                mic.Fail = stage;
+                mic.Allowed = stage != "preopen";
+                mic.Packets.Enqueue((0, 0, 480, 1, 0));
+                capture.Poll();
+                Require(control.State.Access == MicrophoneAccess.Denied && capture.Fault == InputFault.Denied, stage);
+                mic.Allowed = true;
+                control.Refresh();
+                capture.Poll();
+                Block(capture, 0, 0);
+                Require(saved?.Mode == "disabled" && !control.State.Audible && mic.Activations <= 1, stage + " revoked");
+            });
+
+        Run("denial after mute", capture =>
+        {
+            mic.Fail = "release";
+            mic.DuringRelease = () => Change(MicrophoneAction.Mute);
+            mic.Packets.Enqueue((0, 0, 480, 1, 0));
+            capture.Poll();
+            control.Refresh();
+            Require(saved?.Mode == "disabled" && control.State.Action == MicrophoneAction.Enable, "mute hid permission loss");
+        });
+
+        Run("denial while writing mute", capture =>
+        {
+            using var writing = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            Task mute = null;
+            saving = () =>
+            {
+                writing.Set();
+                Require(release.Wait(3000), "worker blocked by native thread");
+            };
+            mic.DuringRelease = () =>
+            {
+                mute = Task.Run(() => Change(MicrophoneAction.Mute));
+                Require(writing.Wait(3000), "mute did not begin");
+            };
+            mic.Fail = "release";
+            mic.Packets.Enqueue((0, 0, 480, 1, 0));
+            try { capture.Poll(); }
+            finally { release.Set(); }
+            Require(mute.Wait(3000) && saved?.Mode == "disabled", "mute write overwrote permission loss");
+            control.Refresh();
+            Require(control.State.Action == MicrophoneAction.Enable, "unmute after denial");
+        });
+
+        Run("persistent invalidation of an active endpoint", capture =>
+        {
+            mic.Fail = "lost";
+            for (int i = 0; i < 200; i++)
+            {
+                mic.Now = Origin + i * (Frequency / 100);
+                control.Refresh();
+                capture.Poll();
+            }
+            Require(mic.Activations == 2 && mic.Stops == 2, "rapid retry after invalidation");
+            mic.Now = Origin + 2 * Frequency;
+            mic.Fail = null;
+            mic.Packets.Enqueue((2000, 0, 480, .5f, 0));
+            control.Refresh();
+            capture.Poll();
+            Block(capture, 96000, .5f);
+            Require(mic.Activations == 3 && capture.Fault == InputFault.None, "retry did not recover");
+        });
+
+        Run("loss and format drift on return", capture =>
+        {
+            mic.Fail = "lost";
+            capture.Poll();
+            Require(control.State.Access == MicrophoneAccess.Missing && control.State.Choice.Mode == "enabled", "loss");
+            mic.Fail = "format";
+            mic.Now += Frequency;
+            control.Refresh();
+            capture.Poll();
+            Require(capture.Fault == InputFault.UnsupportedFormat && mic.Starts == 1, "format drift");
+            Block(capture, 0, 0);
+            for (int i = 0; i < 10; i++) { control.Refresh(); capture.Poll(); }
+            Require(mic.Activations == 2 && control.Error?.Contains("format") == true && !control.State.Audible,
+                "status reopened unsupported client");
+            mic.Active = 2;
+            control.Refresh();
+            mic.Active = 1;
+            mic.Fail = null;
+            control.Refresh();
+            mic.Packets.Enqueue((1000, 0, 480, .5f, 0));
+            capture.Poll();
+            Block(capture, 48000, .5f);
+            Require(mic.Starts == 2 && control.Error == null, "same device did not recover");
+        });
+
+        foreach (var fault in new[] { "timestamp", "oversize", "nonfinite", "null", "empty" })
+            Run(fault, capture =>
+            {
+                mic.Fail = fault;
+                mic.Packets.Enqueue((0, 0, fault == "oversize" ? 4801 : 480,
+                    fault == "nonfinite" ? float.NaN : 1, fault == "timestamp" ? TimestampError : 0));
+                capture.Poll();
+                Block(capture, 0, 0);
+                Require(fault == "empty" ? mic.Releases == 0 && capture.Fault == InputFault.None :
+                    mic.Releases == 1 && capture.Fault == InputFault.InvalidPacket, fault);
+            });
+
+        Run("bounded drain and queue", capture =>
+        {
+            for (int i = 0; i < 80; i++) mic.Packets.Enqueue((10 * i, (ulong)i * 480, 480, .5f, 0));
+            capture.Poll();
+            Require(mic.Reads == 16, "unbounded poll");
+            for (int i = 0; i < 4; i++) capture.Poll();
+            Require(mic.Reads == 51 && mic.Releases == 51 && capture.Fault == InputFault.InvalidPacket, "unbounded queue");
+            Block(capture, 0, 0);
+        });
+        Console.WriteLine("Passed " + results.Count + " virtual microphone scenarios.");
+    }
+}

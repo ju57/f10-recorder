@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../F10Recorder.Core/F10Recorder.Core.csproj" />
+    <!-- Compile the recorder loop without the Windows factory, clock and waits. -->
+    <Compile Include="../../src/LoopbackAudio.cs" Link="LoopbackAudio.cs" />
+    <Compile Include="../F10Recorder.Windows/PlaybackDevices.cs" Link="PlaybackDevices.cs" />
+    <Compile Include="../F10Recorder.Windows/MicrophoneCapture.cs" Link="MicrophoneCapture.cs" />
+    <Compile Include="../F10Recorder.Windows/MicrophoneTrack.cs" Link="MicrophoneTrack.cs" />
+    <Compile Include="../F10Recorder.Windows/WorkerMicrophone.cs" Link="WorkerMicrophone.cs" />
+    <Compile Include="../F10Recorder.Windows/MicrophoneShortcut.cs" Link="MicrophoneShortcut.cs" />
+    <Compile Include="../F10Recorder.Windows/WorkerDeadline.cs" Link="WorkerDeadline.cs" />
+  </ItemGroup>
+</Project>

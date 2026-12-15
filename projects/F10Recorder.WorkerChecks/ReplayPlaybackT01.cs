@@ -1,0 +1,282 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace F10Recorder;
+
+internal sealed partial record CalibrationPlan
+{
+    // Only the internal video-only controllers can select these limits. Historical
+    // serialized plans cannot opt into the new path.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool PlaybackDiagnostic { get; init; }
+}
+
+internal static partial class ReplayCalibrationRun
+{
+    const string T01Challenge = "F10_T01_PATTERN";
+    const string T01Effects = "One silent topmost pattern on the primary desktop. Click the F10 replay test screen to start capture. " +
+        "Keep foreground until it closes. Escape requests stop. One primary monitor recording (notifications may appear), " +
+        "no sound or endpoint, one 60s packet save and its exact fallback from the same protected history, " +
+        "two probes and two full decodes. Retain private evidence. No retries, training freeze, activation or qualification.";
+
+    sealed record T01Contract(string ScheduleHash, string Helper, string Root, string Effects, PlaybackLimits Limits);
+    sealed record PlaybackContext(PlaybackPlan Schedule, PlaybackSequence Sequence, Settings Settings);
+
+    internal static int T01Preview()
+    {
+        Console.WriteLine("Capture disabled for --playback-t01-prepare <plan.json> <SHA256> and " +
+            "--playback-t01-check <t01.json> <SHA256> <fresh-folder>. Host, display, binary and disk checks, " +
+            "private sampler, offscreen waiting-page PNG and stop controls only. No children. Separate permission required for " +
+            "--playback-t01-run <t01.json> <SHA256> --record-primary-video-once. " + T01Effects);
+        Console.WriteLine(JsonSerializer.Serialize(T01Limits(PlaybackBounds())));
+        return 0;
+    }
+
+    static PlaybackLimits T01Limits(PlaybackLimits l) => l with {
+        WholeSeconds = 900, OfflineSeconds = 200, Children = 12, ValidationChildren = 5, Probes = 2,
+        TraceBytes = (900 * 10L + 2) * 8192, ProbeEvidenceBytes = 2_000_000, ExistingBytes = 0, BuildBytes = 0,
+        StopBytes = 5_000_000_000, BudgetBytes = 6_000_000_000, RequiredFree = l.OutputReserve + 6_000_000_000
+    };
+
+    static T01Contract ContractFor(PlaybackPlan p, string digest) =>
+        new(digest, p.Helper, Path.Combine(Path.GetDirectoryName(p.Root), "diagnostic-t01"), T01Effects, T01Limits(p.Limits));
+
+    internal static int T01Prepare(string file, string sha)
+    {
+        Require(Path.GetFileName(file) == "plan.json", "Expected the reviewed plan.json.");
+        var contract = ContractFor(ReadPlaybackPlan(file, sha), sha);
+        string path = Path.Combine(Path.GetDirectoryName(file), "t01.json");
+        Write(path, contract);
+        Console.WriteLine("Prepared one diagnostic, disarmed. SHA256 " + HashFile(path));
+        return 0;
+    }
+
+    static PlaybackPlan ReadT01(string file, string sha, out T01Contract contract)
+    {
+        using var stream = File.OpenRead(file);
+        Require(Path.GetFileName(file) == "t01.json" && stream.Length is > 0 and <= 16384, "Unexpected diagnostic contract.");
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        Require(Convert.ToHexString(SHA256.HashData(bytes)) == sha, "T01 contract bytes changed.");
+        var c = contract = ReplayCalibrationCatalog.ReadEvidence<T01Contract>(bytes);
+        var plan = ReadPlaybackPlan(Path.Combine(Path.GetDirectoryName(file), "plan.json"), c.ScheduleHash);
+        Require(c == ContractFor(plan, c.ScheduleHash) && !Directory.Exists(c.Root) && !File.Exists(c.Root),
+            "T01 contract mismatch or previously attempted diagnostic.");
+        return plan with { Root = c.Root, Labels = ["T01"], Limits = c.Limits };
+    }
+
+    static CalibrationPlan T01Controller(PlaybackPlan p)
+    {
+        var l = p.Limits;
+        string previous = MediaDependency.RootDirectory;
+        string engine;
+        try
+        {
+            MediaDependency.RootDirectory = p.EngineRoot;
+            engine = MediaDependency.ResolveExecutable();
+        }
+        finally { MediaDependency.RootDirectory = previous; }
+        return new(p.Root, p.EngineRoot, "issue22-video-only-t01", new() { [engine] = p.EngineHash.ToUpperInvariant() }, ["T01"], [], 0, 0,
+            MaximumChildren: l.Children, BudgetBytes: l.BudgetBytes, StopBytes: l.StopBytes, FloorBytes: l.OutputReserve,
+            DeadlineSeconds: l.WholeSeconds, RetainedOfflineSeconds: 0, ReuseCurrentMetadataHandles: true,
+            DirectoryLimit: l.Directories, OutputComponentBytes: l.PairedOutputBytes, RetainedBudgetBytes: 0,
+            FileLimit: l.Files, OfflineDeadlineSeconds: l.OfflineSeconds, OutsideBuildAllowanceBytes: 0,
+            ReplayExporterRecipe: ReplaySaveExport.PolicyIdentity, ValidationChildren: l.ValidationChildren,
+            SourceComponentBytes: l.SourceBytes, CompositeQualification: true, CompositeManualForegroundHandoff: true,
+            CompositeExplicitForegroundRelease: true, CopyFallbackReserveBytes: l.SnapshotBytes)
+            { ReplayMinutes = 1, PlaybackDiagnostic = true };
+    }
+
+    static void BindT01Creator(CalibrationPlan plan, T01Contract contract, string sha, bool rehearsal)
+    {
+        var engine = plan.Files.Single();
+        Require(engine.Value == HashFile(engine.Key) && (rehearsal || contract.Root == plan.Root),
+            "T01 creator engine or output changed.");
+        Write(Path.Combine(plan.Root, "admitted-plan.json"), new {
+            planHash = sha, contract, rehearsal, diagnosticOnly = true, stagedPreparation = false,
+            authorization = "Separate external permission required for desktop recording."
+        });
+        Require(CreatorPlanHash(plan) == sha, "T01 creator evidence lost its contract binding.");
+    }
+
+    static void CheckT01Stop(string root)
+    {
+        Require(!File.Exists(Path.Combine(root, "stop.request")), "T01 stop requested.");
+        Require(new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)).AvailableFreeSpace >= SystemFloor,
+            "T01 system drive reserve at risk.");
+    }
+
+    static void CheckT01Settings(Settings settings, string root, ReplayPlaybackKey? requested = null) =>
+        Require(ReplayPlaybackKey.From(settings) == (requested ?? VideoCell) && settings.PlaybackEndpointId == (requested ?? VideoCell).Endpoint
+            && settings.OutputDirectory == root && ReplayReferenceModel.ReferenceVideoSettings(settings),
+            "Expected the scheduled one-minute profile at the private destination.");
+
+    static void CheckT01Arguments(PlaybackPlan plan, string[] normalized) =>
+        Require(normalized.Select(s => s.Replace("<clock>", "<common-clock-filter>")).SequenceEqual(plan.Context.Arguments),
+            "Capture arguments differ from the T01 reference.");
+
+    static PlaybackContext BeginT01(PlaybackPlan p, Sampler sampler, int children)
+    {
+        var capacity = ReplayStorage.ObserveCapacity(p.Root);
+        var system = ReplayStorage.ObserveCapacity(Environment.SystemDirectory);
+        Require(capacity.Volume == p.Volume && capacity.AllocationUnit == p.AllocationUnit &&
+            capacity.AvailableBytes >= p.Limits.RequiredFree && system.Volume == p.SystemVolume, "T01 volume or capacity changed.");
+        var sequence = new PlaybackSequence(p, ReplayCalibrationCatalog.CaptureHostFacts());
+        var settings = sequence.Begin("T01", sampler.Used, capacity.AvailableBytes, system.AvailableBytes, children,
+            sampler.MaximumFiles, sampler.MaximumDirectories, sampler.ElapsedSeconds, sampler.OfflineSeconds);
+        CheckT01Settings(settings, Path.Combine(p.Root, "T01"));
+        return new(p, sequence, settings);
+    }
+
+    internal static int T01Fixture(string root, string challenge)
+    {
+        if (Environment.GetEnvironmentVariable(T01Challenge) != challenge || !Guid.TryParseExact(challenge, "N", out _)
+            || !root.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || Path.GetFileName(root) != "T01" || Path.GetFileName(Path.GetDirectoryName(root)) != "diagnostic-t01") return 2;
+        return CalibrationPattern.Run(root, "T01", manualHandoff: true,
+            lifetimeSeconds: PlaybackBounds().FixtureSeconds, videoOnly: true);
+    }
+
+    static void CheckT01Handoff(string root, bool audio = false)
+    {
+        var handoff = new CalibrationPattern.VideoHandoff(audio);
+        using var bitmap = new System.Drawing.Bitmap(1920, 1080);
+        using var graphics = System.Drawing.Graphics.FromImage(bitmap);
+        var bounds = new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height);
+        Require(handoff.DrawPrompt(graphics, bounds), "Missing initial instructions.");
+        bitmap.Save(Path.Combine(root, "waiting.png"), System.Drawing.Imaging.ImageFormat.Png);
+        var release = CalibrationForegroundRelease.Create("T01", 123, 456);
+        Write(Path.Combine(root, "foreground-handoff-ready.json"), new { release });
+        void Unexpected() => throw new IOException("T01 prompt dismissed without a focused click.");
+        handoff.TryRelease(root, "T01", 123, 456, () => true, Unexpected, Unexpected);
+        handoff.Clicked = true;
+        handoff.TryRelease(root, "T01", 123, 457, () => true, Unexpected);
+        bool focus = true;
+        handoff.TryRelease(root, "T01", 123, 456, () => focus, () => focus = false, Unexpected);
+        Require(handoff.Waiting && !handoff.Clicked && !release.IsReleased(root), "Focus loss left a pending T01 release.");
+        handoff.Clicked = true;
+        bool cleared = false, started = false;
+        handoff.TryRelease(root, "T01", 123, 456, () => true, () => {
+            cleared = !handoff.DrawPrompt(graphics, bounds) && !release.IsReleased(root);
+        }, audio ? () => started = cleared && !release.IsReleased(root) : null);
+        Require(started == audio && cleared && release.IsReleased(root) && !handoff.Waiting, "Release must follow the clean pattern repaint.");
+    }
+
+    internal static int T01Check(string file, string sha, string scratch)
+    {
+        var schedule = ReadT01(file, sha, out var contract);
+        CheckRehearsalPath(schedule, scratch);
+        CheckRehearsalPath(schedule with { Root = Path.Combine(Path.GetDirectoryName(file), "acquisition") }, scratch);
+        var p = schedule with { Root = scratch };
+        var controller = T01Controller(p);
+        var cases = new List<string>();
+        void Reject(string name, Action operation)
+        {
+            try { operation(); }
+            catch (IOException) { cases.Add(name); return; }
+            throw new IOException("Unexpected T01 admission: " + name);
+        }
+        Reject("changed contract digest", () => ReadT01(file, "wrong", out _));
+        Require(controller.Order.SequenceEqual(["T01"]) && AcquisitionSeconds(controller) == p.Limits.AcquisitionSeconds
+            && FixtureSeconds(controller) == p.Limits.FixtureSeconds && QualificationTraceBytes(controller) == p.Limits.TraceBytes
+            && QualificationScratchBytes(controller) == p.Limits.ScratchBytes && ExportControllerLimit(controller) == p.Limits.ExportSeconds
+            && !JsonSerializer.Deserialize<CalibrationPlan>(JsonSerializer.Serialize(controller)).PlaybackDiagnostic,
+            "T01 limits or serialization boundary changed.");
+        using var root = PilotStorageObservation.Create(p.Root);
+        BindT01Creator(controller, contract, sha, rehearsal: true);
+        CheckT01Handoff(p.Root);
+        cases.Add("prompt clears before release");
+        using var sampler = new Sampler(controller, active: false);
+        var context = BeginT01(p, sampler, 1);
+        Reject("second case", () => BeginT01(p, sampler, 1));
+        string cell = context.Settings.OutputDirectory;
+        string[] command = p.Context.Arguments.Select(s => s.Replace("<common-clock-filter>", "setpts='PTS'")
+            .Replace("<session>", Path.Combine(cell, "buffer", "controlled"))).ToArray();
+        CheckT01Arguments(p, ReplayCalibrationStartup.NormalizeCaptureArguments(command, cell));
+        Reject("extra capture input", () => CheckT01Arguments(p, [.. p.Context.Arguments, "-i", "other"]));
+        context.Settings.SystemAudio = true;
+        Reject("audio enabled", () => CheckT01Settings(context.Settings, cell));
+        sampler.BeginActive();
+        sampler.Check(p.Limits.SourceBytes + p.Limits.PairedOutputBytes + p.Limits.ScratchBytes);
+        sampler.EndActive();
+        sampler.BeginOffline("inspection", 32_000_000, p.Limits.InspectionSeconds);
+        sampler.EndOffline();
+        sampler.StopAndCheck();
+        sampler.Dispose();
+        File.WriteAllText(Path.Combine(p.Root, "stop.request"), "controlled");
+        Reject("operator stop", () => CheckT01Stop(p.Root));
+        Write(Path.Combine(p.Root, "checks.json"), new { sha, cases, capture = false, sampler.PeakUsed, sampler.MaximumCapacityGap });
+        Console.WriteLine("T01 sampler and one-pair schedule checked, no windows, tool children or capture. Controls: " + string.Join(", ", cases));
+        return 0;
+    }
+
+    static void CollectPlaybackPair(CalibrationPlan controller, string label, PlaybackContext context, Sampler sampler,
+        List<object> processes, Dictionary<string, ReplayPublicationLease> held)
+    {
+        var p = context.Schedule;
+        string cell = context.Settings.OutputDirectory;
+        sampler.BeginActive();
+        var primary = Collect(controller, label, sampler, context.Sequence.HeldOut, processes, qualificationOutputs: held, diagnostic: context);
+        sampler.EndActive();
+        var growth = sampler.CaptureMetrics(label);
+        Write(Path.Combine(cell, "capture-growth.json"), new { growth.PollGrowth, growth.StopGrowth, growth.Volume,
+            sampler.MaximumActiveGap, sampler.MaximumCapacityGap, ObservationMilliseconds = ReplayCapacityPolicy.CoverageMilliseconds });
+        context.Sequence.InspectPair((legacy, beforeChild) => {
+            var sample = legacy ? primary.LegacyOutput : primary;
+            string folder = legacy ? Path.Combine(cell, "legacy") : cell;
+            sampler.BeginOffline(legacy ? "legacy-inspection" : "inspection", 32_000_000, p.Limits.InspectionSeconds);
+            Require(sample?.NormalValidation is { PublicationIdentityBound: true }, "Missing original publication identity.");
+            if (!held.Remove(sample.File, out var owner)) throw new IOException("Missing original publication lease.");
+            var inspection = CollectPlaybackOutput(folder, sample.File, label, sample.ExportSeconds, p.Key.Audio,
+                sample.NormalValidation.CheckedOutput, owner, p.Limits.DecodeSeconds, () => { sampler.Check(); beforeChild(); });
+            sampler.EndOffline();
+            return PlaybackOutput.Bind(QualificationSource(sample, inspection, folder, sampler), inspection.Playback.Probe);
+        }, nativeChildren);
+        Require(held.Count == 0, "Both original playback owners must have transferred to inspection.");
+    }
+
+    internal static int T01Run(string file, string sha)
+    {
+        var p = ReadT01(file, sha, out var contract);
+        var controller = T01Controller(p);
+        CalibrationDesktop.RequireLocalDesktop();
+        using var root = PilotStorageObservation.Create(p.Root);
+        var previous = (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit);
+        var held = new Dictionary<string, ReplayPublicationLease>(StringComparer.OrdinalIgnoreCase);
+        var processes = new List<object>();
+        try
+        {
+            MediaDependency.RootDirectory = p.EngineRoot;
+            Log.DirectoryPath = p.Root;
+            using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
+            using var probe = MediaDependency.OpenVerifiedExecutable(Path.Combine(Path.GetDirectoryName(MediaDependency.ExecutablePath), "ffprobe.exe"));
+            BindT01Creator(controller, contract, sha, rehearsal: false);
+            (nativeChildRoot, nativeChildren, nativeChildLimit) = (p.Root, 0, p.Limits.Children);
+            AdmitNativeChild("collector");
+            Write(Path.Combine(p.Root, "attempt.json"), new { sha, p.Helper, p.Key, p.Limits, started = DateTime.UtcNow });
+            using var sampler = new Sampler(controller, active: false);
+            var context = BeginT01(p, sampler, nativeChildren);
+            CollectPlaybackPair(controller, "T01", context, sampler, processes, held);
+            Require(held.Count == 0 && context.Sequence.Current == null && context.Sequence.HeldOut == null,
+                "T01 must end with both publication owners consumed and no training freeze.");
+            sampler.SealClosedCase("T01");
+            sampler.StopAndCheck();
+            sampler.Dispose();
+            Write(Path.Combine(p.Root, "result.json"), new { result = "diagnostic-only", sha, processes, nativeChildren,
+                sampler.PeakUsed, sampler.MaximumActiveGap, sampler.MaximumCapacityGap, sampler.ElapsedSeconds, sampler.OfflineSeconds });
+            Console.WriteLine("One T01 pair independently inspected. Diagnostic only.");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            WriteFailure(p.Root, error, new { result = "failed-no-retry", sha, error = error.ToString(), processes, nativeChildren });
+            Console.Error.WriteLine(error);
+            return 1;
+        }
+        finally
+        {
+            (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit) = previous;
+            foreach (var lease in held.Values) lease.Dispose();
+        }
+    }
+}

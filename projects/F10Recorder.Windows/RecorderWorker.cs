@@ -7,7 +7,7 @@ namespace F10Recorder;
 
 internal static class RecorderWorker
 {
-    internal static int Run(string data, bool paused, string uiExecutable = null, bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null, ClosedReplayCheck closed = null)
+    internal static int Run(string data, bool paused, string uiExecutable = null, bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null, bool nativeMicrophone = false)
     {
         data = WorkerIdentity.DataPath(data); RecorderHost.Initialize(data);
         Log.FileName = "worker.log";
@@ -20,7 +20,7 @@ internal static class RecorderWorker
         }
         using var profileLifetime = profileOwnership;
         var loop = new WorkerLoop();
-        using var host = new RecorderHost(data, loop.Post, paused, WorkerIdentity.ControlTitle(data), synthetic, setStartup, screenshotSource, repairEngine, closed);
+        using var host = new RecorderHost(data, loop.Post, paused, WorkerIdentity.ControlTitle(data), synthetic, setStartup, screenshotSource, repairEngine, closed, virtualInput, nativeMicrophone);
         using var lifetime = new CancellationTokenSource();
         var events = new Queue<WorkerEvent>();
         long sequence = 0;
@@ -68,6 +68,8 @@ internal static class RecorderWorker
         }
         WorkerStatus Snapshot(long after = -1)
         {
+            host.Microphone?.Refresh();
+            host.SyncMicrophoneShortcut();
             var metrics = host.Metrics;
             metrics.WorkerProcessId = Environment.ProcessId;
             double now = metricsClock.Elapsed.TotalSeconds;
@@ -98,6 +100,9 @@ internal static class RecorderWorker
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             }
             return new WorkerStatus { ReplayRequests = host.ReplayRequests, Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext, Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused, Ready = host.Ready && metrics.CaptureProcessId != 0, Phase = host.Phase, CanSave = host.CanSave, Applying = host.Applying, Saving = host.Saving, ScreenshotInProgress = host.ScreenshotInProgress,
+                Microphone = host.Microphone?.State, MicrophoneDevices = host.Microphone?.Devices,
+                MicrophoneError = host.Microphone?.Error,
+                MicrophoneShortcut = host.MicrophoneShortcutState,
                 SaveRegistered = host.SaveRegistered, OverlayRegistered = host.OverlayRegistered, ScreenshotRegistered = host.ScreenshotRegistered,
                 State = host.State, LastScreenshot = host.LastScreenshot, ApplicationName = host.ApplicationName, WorkerProcessId = Environment.ProcessId,
                 Sequence = sequence, Metrics = metrics, Stopping = stopping, Events = after < 0 ? [] : events.Where(e => e.Sequence > after).Take(16).ToArray() }.ForClient();
@@ -121,7 +126,7 @@ internal static class RecorderWorker
             try { await screenshotPrepared.Task.WaitAsync(TimeSpan.FromSeconds(3)); }
             finally { screenshotPrepared = null; }
         };
-        async Task<WorkerReply> Handle(WorkerRequest request, int clientPid)
+        async Task<WorkerReply> Handle(WorkerRequest request, int clientPid, CancellationToken token)
         {
             string error = null;
             RecordingEngineCapabilities capabilities = null;
@@ -129,6 +134,9 @@ internal static class RecorderWorker
             try
             {
                 if (request.Version != WorkerProtocol.Version) throw new InvalidDataException("Unsupported recorder protocol version.");
+                if (virtualInput != null && (request.AttachUi || request.Command is not ("status" or "microphone" or "quit" or "apply")
+                    || request.Command == "apply" && request.SelectMicrophone == null))
+                    throw new InvalidOperationException("The virtual input worker only accepts microphone checks.");
                 if (request.AttachUi)
                 {
                     if (attachedUi == null || attachedUi.Id != clientPid || !UiAlive())
@@ -139,10 +147,15 @@ internal static class RecorderWorker
                     }
                 }
                 if (stopping && request.Command != "status") throw new InvalidOperationException("Recorder is stopping.");
-                if (host.Applying && request.Command is "save" or "pause" or "restart" or "apply" or "repairMedia" or "probeMedia" or "screenshot" or "quit") throw new InvalidOperationException("Wait for the current settings change.");
+                if (host.Applying && request.Command is "save" or "pause" or "restart" or "apply" or "repairMedia" or "probeMedia" or "screenshot" or "quit" or "microphone") throw new InvalidOperationException("Wait for the current settings change.");
                 switch (request.Command)
                 {
                     case "status": break;
+                    case "microphone":
+                        if (host.Microphone == null) throw new InvalidOperationException("Microphone capture is unavailable.");
+                        host.Microphone.Change(request.Microphone, request.MicrophoneIssued, token);
+                        break;
+                    case "apply" when request.SelectMicrophone != null: await host.SelectMicrophoneAsync(request, token); break;
                     case "save": replay = host.SubmitReplay(request.ReadReplayTrigger()); break;
                     case "cancelReplay": error = host.CancelReplay(request.ReplayRequestId ?? Guid.Empty); break;
                     case "pause": host.Pause(request.Value); PersistPause(); break;
@@ -185,7 +198,8 @@ internal static class RecorderWorker
                     if (request.Command is "apply" or "quit" or "probeMedia") deadline.CancelAfter(TimeSpan.FromSeconds(40));
                     if (request.Command == "repairMedia") deadline.CancelAfter(TimeSpan.FromSeconds(180));
                     if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out uint pid)) throw new IOException("Recorder client identity unavailable.");
-                    var reply = await loop.InvokeAsync(() => Handle(request, checked((int)pid))).WaitAsync(deadline.Token).ConfigureAwait(false);
+                    var token = deadline.Token;
+                    var reply = await loop.InvokeAsync(() => Handle(request, checked((int)pid), token)).WaitAsync(token).ConfigureAwait(false);
                     stopAfterReply = request.Command == "quit" && reply.Error == null;
                     await WorkerProtocol.WriteAsync(pipe, reply, deadline.Token).ConfigureAwait(false);
                 }

@@ -26,7 +26,17 @@ internal static class MigrationChecks
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Any(a => a.StartsWith("--microphone-controller", StringComparison.OrdinalIgnoreCase)))
+        {
+            try { return ReplayCalibrationRun.MicrophoneController(args, MicrophonePanelDriver.Change); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args.Any(a => a.StartsWith("--microphone-rehears", StringComparison.OrdinalIgnoreCase)))
+            return MicrophoneRehearsal.Command(args);
         data = args[0];
+        if (args.Length == 2 && args[1] == "--microphone-worker") return MicrophoneWorkerChecks.Run(Path.GetFullPath(data));
+        if (args.Length == 2 && args[1] == "--microphone-ui") return MicrophoneChecks.Run(Path.GetFullPath(data));
+        if (args.Length == 2 && args[1] == "--playback-ui") return PlaybackChecks.Run(Path.GetFullPath(data));
         if (args.Length == 2 && args[1] == "--replay-action-checks") return ReplayActionChecks.Run(Path.GetFullPath(data));
         if (args.Any(a => a.StartsWith("--replay-notice-ui", StringComparison.OrdinalIgnoreCase)))
             return args.Length == 2 && args[1] == "--replay-notice-ui" ? ReplayNoticeChecks.Run(Path.GetFullPath(data)) : 2;

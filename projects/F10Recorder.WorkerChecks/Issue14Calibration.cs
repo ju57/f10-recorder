@@ -17,6 +17,7 @@ internal static partial class ReplayCalibrationRun
         lock (nativeChildGate)
         {
             Require(nativeChildren < nativeChildLimit, "Authorized native child ceiling reached before launch.");
+            playbackAdmissions?.Admit(role);
             int ordinal = ++nativeChildren;
             File.AppendAllText(Path.Combine(nativeChildRoot, "child-admissions.jsonl"), JsonSerializer.Serialize(new { ordinal, role, utc = DateTime.UtcNow }) + "\n");
         }

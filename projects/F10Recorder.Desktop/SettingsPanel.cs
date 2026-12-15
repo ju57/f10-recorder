@@ -39,7 +39,12 @@ internal sealed class SettingsPanel : UserControl
     readonly TextBlock profileHeading = Ui.Label("", 14, new SolidColorBrush(Color.Parse("#F2F2F2")), FontWeight.SemiBold);
     readonly Border profileCard = new() { Name = "ProfileEntryPresentation", Background = new SolidColorBrush(Color.Parse("#1E1E1E")), BorderBrush = new SolidColorBrush(Color.Parse("#3D3D3D")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16) };
     readonly Button reviewPreferences = Ui.Button("Review preferences");
-    readonly TextBlock audioFormat = Ui.Label("", 13, Ui.Muted), playbackDevice = Ui.Label("Windows default · automatic", 13, Ui.Muted);
+    readonly TextBlock audioFormat = Ui.Label("", 13, Ui.Muted);
+    readonly TextBlock microphoneShortcut = Ui.Label("", 14);
+    readonly PlaybackSelector playback = new();
+    readonly MicrophoneSelector microphone;
+    bool microphoneBusy;
+    string microphoneError;
     readonly Button apply;
     readonly Button repairEngine = Ui.Button("Repair recording engine"), recheckEngine = Ui.Button("Check engine again");
     readonly TextBlock engineStatus = Ui.Label("Recording engine not checked.", 12, Ui.Muted);
@@ -61,8 +66,21 @@ internal sealed class SettingsPanel : UserControl
     {
         Background = Ui.Background;
         recorder = session; selectFolder = folderPicker ?? PickFolderAsync; hasProfileDraft = ProfileEntry.Describe(session).CanEdit;
+        if (session is WorkerRecorder { Microphone: not null } worker)
+        {
+            microphone = new();
+            microphone.Requested += async command =>
+            {
+                if (microphoneBusy) return;
+                microphoneBusy = true;
+                microphone.IsEnabled = false;
+                try { await worker.SetMicrophoneAsync(command); }
+                catch (Exception ex) { error.Text = ex.Message; }
+                finally { microphoneBusy = false; RefreshMicrophone(); }
+            };
+        }
         LoadDraft(ProfileEntry.HasUsableConfig(session.Config) ? session.Config : new Settings()); startup.IsChecked = WindowsStartup.Enabled;
-        estimate.Name = "RollingCacheEstimate"; audioFormat.Name = "AudioFormat"; playbackDevice.Name = "PlaybackDevicePolicy";
+        estimate.Name = "RollingCacheEstimate"; audioFormat.Name = "AudioFormat";
         ToolTip.SetTip(estimate, "Estimate from the selected duration and bitrates, including 10 seconds of cache headroom. Actual disk usage varies.");
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Margin = new Thickness(28, 24) };
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 22) };
@@ -120,6 +138,35 @@ internal sealed class SettingsPanel : UserControl
         UpdateSourceSummary();
         SelectPage(0); UpdateAudioSummary(); UpdateState(); AttachedToVisualTree += async (_, _) => await EnterAsync();
     }
+    void RefreshMicrophone(bool reset = false)
+    {
+        if (microphone == null || recorder is not WorkerRecorder worker) return;
+        microphone.IsEnabled = !microphoneBusy && !worker.Applying && worker.Microphone != null &&
+            worker.Phase is not (CapturePhase.Reconnecting or CapturePhase.Unknown);
+        var shortcut = worker.Phase is CapturePhase.Reconnecting or CapturePhase.Unknown || worker.Applying
+            ? MicrophoneShortcutStatus.Inactive : worker.MicrophoneShortcut;
+        microphoneShortcut.Text = shortcut switch
+        {
+            MicrophoneShortcutStatus.Ready => "Alt+F2",
+            MicrophoneShortcutStatus.Conflict => "Alt+F2 is assigned to another F10 action.",
+            MicrophoneShortcutStatus.Unavailable => "Alt+F2 unavailable. Use the microphone button in Audio.",
+            _ => "Alt+F2 · inactive"
+        };
+        microphoneShortcut.Foreground = shortcut switch
+        {
+            MicrophoneShortcutStatus.Ready => Ui.Text,
+            MicrophoneShortcutStatus.Inactive => Ui.Muted,
+            _ => Ui.Warning
+        };
+        AutomationProperties.SetHelpText(microphoneShortcut, microphoneShortcut.Text);
+        microphone.ShortcutReady = shortcut == MicrophoneShortcutStatus.Ready;
+        if (worker.Microphone != null)
+            microphone.Load(worker.Microphone, worker.MicrophoneDevices ?? [], reset);
+        if (microphoneError != null && error.Text == microphoneError) error.Text = "";
+        microphoneError = worker.MicrophoneError;
+        if (microphoneError != null) error.Text = microphoneError;
+    }
+
     void LoadDraft(Settings config)
     {
         ClearWindowChoice();
@@ -127,6 +174,8 @@ internal sealed class SettingsPanel : UserControl
         minutes.Value = config.ReplayMinutes; bitrate.Value = config.BitrateMbps; display.Value = config.DisplayIndex; fps.SelectedItem = config.FramesPerSecond;
         selectedExecutable = config.WindowExecutable; selectedClass = config.WindowClass; captureMode.SelectedIndex = config.CaptureMode == "window" ? 1 : 0;
         codecDraft = config.VideoCodec;
+        playback.Load(config);
+        RefreshMicrophone(reset: true);
         audio.IsChecked = config.SystemAudio; clips.Text = config.OutputDirectory; screenshots.Text = config.ScreenshotDirectory;
         loadingStorage = true;
         cacheFolder.Text = config.ReplayCacheDirectory.Length == 0 ? ReplayCacheLocations.Default(recorder.DataDirectory) : config.ReplayCacheDirectory;
@@ -177,10 +226,15 @@ internal sealed class SettingsPanel : UserControl
     }
     StackPanel AudioPage()
     {
-        var body = Page("Audio", "Include the sound playing on your PC. Apply changes to update recording.");
-        Row(body, "System audio", "Includes continuous silence when nothing is playing.", audio);
-        Row(body, "Playback device", "Automatically follows Windows' default output; choose that device in Windows.", playbackDevice);
-        Row(body, "Saved audio", "Fixed output format when system audio is enabled. Microphone capture is not available.", audioFormat); return body;
+        var body = Page("Audio", "Apply changes to update recording.");
+        Row(body, "System audio", "Record sound from one playback device.", audio);
+        Row(body, "Playback device", "F10 keeps this device when the Windows default changes.", playback);
+        if (microphone != null)
+            Row(body, "Microphone", "Apply the device selection before enabling it.", microphone);
+        Row(body, "Saved audio", microphone == null
+            ? "Fixed output format when system audio is enabled. Microphone capture is not available."
+            : "Turn on system audio to include the microphone in the same track.", audioFormat);
+        return body;
     }
     StackPanel ControlsPage()
     {
@@ -188,6 +242,11 @@ internal sealed class SettingsPanel : UserControl
         Row(body, "Save replay", "Save the buffered footage as an MP4.", saveShortcut);
         Row(body, "Open overlay", "Open replay controls over desktop or borderless fullscreen apps.", overlayShortcut);
         Row(body, "Take screenshot", "Save a PNG of the applied capture source. Window mode needs a visible, unambiguous target.", screenshotShortcut);
+        if (microphone != null)
+        {
+            microphoneShortcut.Name = "MicrophoneShortcut";
+            Row(body, "Mute or unmute microphone", "Enable the microphone in Audio first.", microphoneShortcut);
+        }
         body.Children.Add(startup); startup.Margin = new Thickness(0, 24, 0, 0); return body;
     }
     StackPanel StoragePage()
@@ -311,6 +370,7 @@ internal sealed class SettingsPanel : UserControl
     }
     public void UpdateState()
     {
+        RefreshMicrophone();
         if (probing && (!ProfileEntry.Describe(recorder).CanEdit || recorder.Applying || recorder.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown)) probeInvalidated = true;
         if (!probing && capabilityContext != null && (capabilityContext != recorder.EngineCapabilityContext || recorder.Applying || recorder.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown))
         {
@@ -330,6 +390,10 @@ internal sealed class SettingsPanel : UserControl
         state.Text = entry.CanEdit ? status.Heading : "Recording status unavailable";
         state.Foreground = entry.CanEdit && status.Healthy && recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
         stateDetail.Text = entry.CanEdit ? status.Detail : "Recording readiness cannot be confirmed while this profile needs attention.";
+        if (entry.CanEdit && recorder.Metrics?.PlaybackFormatMismatch == true)
+            stateDetail.Text += " Playback format incompatible. Recording uses silence. Choose another device or restart with a supported format.";
+        else if (entry.CanEdit && recorder.Metrics?.PlaybackUnavailable == true)
+            stateDetail.Text += " Playback device unavailable. Recording continues with silence.";
         var requests = recorder.ReplayRequests;
         if (!requests.SequenceEqual(shownRequests))
         {
@@ -435,14 +499,14 @@ internal sealed class SettingsPanel : UserControl
         targetPolicy.Text = window.SelectedItem is WindowPickerItem ? "Apply to record only this window. Restoring it starts a fresh buffer."
             : string.IsNullOrEmpty(selectedExecutable) ? "Choose a window and apply changes. F10 will never switch to the desktop."
             : "Saved app · " + Path.GetFileNameWithoutExtension(selectedExecutable) + ". Choose a window again after it closes or the recorder restarts.";
-        screenshotPolicy.Text = selectedWindow ? "Experimental window capture. System audio includes all PC sound; check audio sync before relying on clips."
+        screenshotPolicy.Text = selectedWindow ? "Experimental window capture. System audio includes all sound on the selected playback device."
             : "Monitor capture can interrupt NVIDIA Instant Replay when F10 controls are shown on this PC.";
     }
     void UpdateAudioSummary()
     {
         bool enabled = audio.IsChecked == true;
         audioFormat.Text = enabled ? "AAC · stereo · 48 kHz · 192 kbps" : "Off · no audio track";
-        playbackDevice.Text = enabled ? "Windows default · automatic" : "Not used · system audio is off";
+        playback.Enable(enabled);
         Estimate();
     }
     void Estimate()
@@ -471,6 +535,8 @@ internal sealed class SettingsPanel : UserControl
             long budget;
             try { budget = StorageBudget(); } catch (Exception ex) { budgetError.Text = ex.Message; throw; }
             var next = new Settings { CaptureMode = captureMode.SelectedIndex == 1 ? "window" : "monitor", WindowExecutable = selectedExecutable, WindowClass = selectedClass, ReplayMinutes = (int)(minutes.Value ?? 5), OnlyNewFootage = onlyNewFootage.IsChecked == true, BitrateMbps = (int)(bitrate.Value ?? 20), DisplayIndex = (int)(display.Value ?? -1), FramesPerSecond = (int)fps.SelectedItem, VideoCodec = chosen.Codec, SystemAudio = audio.IsChecked == true, OutputDirectory = clips.Text, ScreenshotDirectory = screenshots.Text, SaveKey = saveShortcut.Key, SaveModifiers = saveShortcut.Modifiers, OverlayKey = overlayShortcut.Key, OverlayModifiers = overlayShortcut.Modifiers, ScreenshotKey = screenshotShortcut.Key, ScreenshotModifiers = screenshotShortcut.Modifiers };
+            playback.Store(next);
+            MicrophoneChoice.From(recorder.Config, recorder.ProfileStatus.RequiresCorrection).Store(next);
             next.ReplayCacheBudgetBytes = budget;
             next.ReplayCacheDirectory = string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(cacheFolder.Text)), Path.TrimEndingDirectorySeparator(ReplayCacheLocations.Default(recorder.DataDirectory)), StringComparison.OrdinalIgnoreCase) ? "" : cacheFolder.Text;
             if ((minutes.Value ?? 5) * 60m * (bitrate.Value ?? 20) * 1_000_000 / 8 > budget) { budgetError.Text = "This budget cannot hold even the selected video history. Increase it or change replay length/bitrate."; throw new ArgumentException(budgetError.Text); }
@@ -484,7 +550,16 @@ internal sealed class SettingsPanel : UserControl
             else if (next.CaptureMode == "window" && recorder.Config.CaptureMode != "window")
                 throw new IOException("Refresh windows and choose a window before applying.");
             next.Validate(); error.Text = ""; CaptureVisibility.Configure(null);
-            await recorder.ApplyAsync(next, startup.IsChecked == true, selection);
+            if (microphone?.Pending == true && recorder is WorkerRecorder worker)
+            {
+                if (microphoneBusy || !microphone.IsEnabled || selection != null)
+                    throw new InvalidOperationException("Check the microphone selection before applying.");
+                next.MicrophoneEndpointId = microphone.SelectedId;
+                await worker.ApplyMicrophoneAsync(next, startup.IsChecked == true, microphone.Revision);
+                MicrophoneChoice.From(worker.Config).Store(next);
+                RefreshMicrophone(reset: true);
+            }
+            else await recorder.ApplyAsync(next, startup.IsChecked == true, selection);
             CaptureVisibility.Configure(recorder.Config, recorder.CaptureModeKnown);
             selectedExecutable = next.WindowExecutable; selectedClass = next.WindowClass;
             ClearWindowChoice(); UpdateSourceSummary(); Submitted = next; CloseRequested?.Invoke(); return true;
