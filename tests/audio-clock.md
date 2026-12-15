@@ -1,5 +1,40 @@
 # Audio/video acquisition clock
 
+## Virtual microphone and one mixed track
+
+Run the Release MigrationTests executable with `<fresh-root> --microphone-ui`
+on Windows. See [test effects](test-effects.md#virtual-microphone). This
+offscreen check uses the desktop microphone selector, WorkerRecorder client,
+worker message framing in memory, a simulated worker and a private profile.
+The installed recorder does not expose this control yet.
+
+The fixture emits 48 kHz float stereo PCM in 480-frame blocks on one sample
+timeline. The generated system channels carry 440 and 660 Hz. A virtual
+microphone supplies 997 Hz even while the gate is closed. Delayed input from
+an earlier revision must never pass through a later unmute. The microphone
+must remain disabled after denial, including after reload. The shortcut
+check invokes the mute action directly without registering a Windows key.
+
+| Seconds | Expected output |
+| --- | --- |
+| 0–1 | Both sources |
+| 1–4 | Playback through mute, disappearance and muted return |
+| 4–5 | Both sources after unmute and two shortcut toggles |
+| 5–7 | Playback during denial and after permission restoration |
+| 7–8 | Both sources after explicit Enable |
+| 8–9 | Microphone only |
+| 9–10 | Digital silence |
+| 10–11 | Playback only |
+
+With FFmpeg and ffprobe on PATH, run
+`python -I -B tests/microphone_mix.py <fixture-root> <fresh-output>`.
+The verifier checks every PCM sample, encodes the mix with generated pictures,
+decodes the MP4, checks advancing timestamps and scores each channel independently.
+AAC scoring excludes 100 ms at each transition to avoid codec overlap. The raw
+PCM comparison includes those edges. This tests already normalized blocks.
+It cannot establish native microphone timing, permission detection, clock
+normalization, replay storage admission, hardware hotkeys or a production Save.
+
 ## Playback device selection
 
 Use fresh isolated output folders under `artifacts/` and the [test effects](test-effects.md) guidance. These Release checks require no device access, worker process or live acquisition. All run in Windows CI.

@@ -262,6 +262,8 @@ internal sealed class RecorderHost : IWindowsRecorder
         if (Applying || disposed) throw new InvalidOperationException("Wait for the current settings change.");
         if (ScreenshotInProgress) throw new InvalidOperationException("Wait for the screenshot to finish saving.");
         if (!ProfileStatus.CanWrite) throw new InvalidOperationException(ProfileStatus.Message);
+        // A stale settings draft cannot change microphone consent.
+        MicrophoneChoice.From(Config, ProfileStatus.RequiresCorrection).Store(next);
         next.Validate();
         if (selection == null && !ProfileStatus.ActivationRequired && !ProfileStatus.RequiresCorrection && startup == WindowsStartup.Enabled
             && Settings.StoredFields.Where(f => f.Name is not (nameof(Settings.OnlyNewFootage) or nameof(Settings.OutputDirectory) or nameof(Settings.PlaybackEndpointName)))

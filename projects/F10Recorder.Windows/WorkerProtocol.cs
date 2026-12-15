@@ -39,6 +39,8 @@ internal sealed class WorkerRequest
     public string OperationId;
     public long ReplayTriggerQpc;
     public Guid? ReplayRequestId;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MicrophoneCommand Microphone { get; set; }
     public Settings Settings;
     public WindowSelection WindowSelection;
     public bool Value;
@@ -98,6 +100,8 @@ internal sealed class WorkerStatus
     public int WorkerProcessId;
     public long Sequence;
     public RecorderMetrics Metrics;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MicrophoneState Microphone { get; set; }
     public WorkerEvent[] Events = [];
     public ReplayRequestStatus[] ReplayRequests = [];
 

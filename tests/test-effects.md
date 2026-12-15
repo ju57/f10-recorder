@@ -1,5 +1,16 @@
 # Verification launch effects
 
+## Virtual microphone
+
+The [microphone fixture and verifier](audio-clock.md#virtual-microphone-and-one-mixed-track)
+use a fresh directory under `artifacts/` per command. Allow 10 MB for isolated
+profile documents, offscreen renders and generated PCM, then 10 MB for the
+generated MP4 and verification report. Budget builds separately. The optional
+Python check runs FFmpeg and ffprobe with a 30-second limit per child.
+Preserve the reports, hashes and failed cases. Retain generated media until
+the independent mix and transition checks are complete. No recording devices,
+playback, desktop acquisition, real shortcuts or worker processes are used.
+
 ## Static confirmation tooling and pure CI regressions
 
 [Package preparation and verification](replay-confirmation-package.md) builds
