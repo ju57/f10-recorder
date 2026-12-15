@@ -98,6 +98,12 @@ function Write-RecordingInventory($State,[bool]$Clean,[string]$PlanSha256){
  $bytes=[Text.Encoding]::UTF8.GetBytes((@{closureConfirmed=$Clean;files=@($rows);profile=$p;
    planSha256=$PlanSha256;volumes=$State.volumes;storageFailure=$State.failure;
    releaseAfter='Review of the final hashed inventory and all dependent trials'}|ConvertTo-Json -Depth 6))
+ if($State.windowCohort){
+  $used=0L
+  foreach($entry in Get-RecordingFiles $p.scratch 16384){$used+=$entry.Length}
+  # Include the inventory itself and allow one more terminal receipt.
+  Assert-WindowMetadataSpace $used $bytes.Length 262144L
+ }
  $s=[IO.File]::Open($report,'CreateNew','Write','Read')
  try{$s.Write($bytes);$s.Flush($true)}finally{$s.Dispose()}
 }

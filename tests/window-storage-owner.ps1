@@ -88,6 +88,13 @@ $rawChildRowBytes = 4096
 $rawChildByteLimit = [Math]::Min(768MB,[long]$rawChildRowLimit * $rawChildRowBytes)
 $script:pendingRawBytes = 0L
 if ($a.rawChildByteLimit -ne $rawChildByteLimit) { throw 'Unexpected child observation reserve.' }
+$rawPreviewLimit=$rawChildByteLimit
+$forecastPath=$p.EvidenceRoles.'outside-outstanding-writes'
+if($forecastPath -cne (Join-Path $directory 'outside-outstanding-writes.json')){throw 'Wrong owner metadata forecast'}
+$forecastBytes=Read-Bounded $forecastPath 65536
+if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($forecastBytes)) -cne $p.Files.$forecastPath){throw 'Unbound owner metadata forecast'}
+$forecast=[Text.Encoding]::UTF8.GetString($forecastBytes) | ConvertFrom-Json
+$rawChildByteLimit=Get-WindowObservationLimit $forecast $directory $rawPreviewLimit
 $phase = $directory
 $phaseByteLimit = 1000000000L
 $recordingStorage = @{profile=@{output=$p.Root; scratch=$directory; outputBudget=$budget; scratchBudget=$phaseByteLimit
@@ -95,7 +102,7 @@ $recordingStorage = @{profile=@{output=$p.Root; scratch=$directory; outputBudget
     volumes=@{}; lastScan=$null; failure=$null; windowCohort=$true}
 if ($Plan) {
     [ordered]@{planSha256=$hash; effects=$a.effects; captures=6; outputs=12; wholeSeconds=$whole
-        owner=$recordingStorage.profile; helper=$footprint; rawChildByteLimit=$rawChildByteLimit
+        owner=$recordingStorage.profile; helper=$footprint; rawChildByteLimit=$rawChildByteLimit; rawPreviewLimit=$rawPreviewLimit; ownerMetadataLimit=500000000L
         terminalReserveSeconds=25; captureStarted=$false} | ConvertTo-Json -Depth 8
     return
 }

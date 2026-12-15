@@ -56,7 +56,11 @@ and controller `issue19-window-cohort-v1`. The admission directory and
 recording root must be separate, on the same volume, with private parents
 for admission, output and scratch. The owner reserves 1 GB on the output
 volume. Its preparation files may use up to 120 MB. It caps raw observations
-at 768 MiB or the per-duration row bound, whichever is smaller.
+at the smaller of the per-duration row bound and 300 MB. The latter keeps
+the report inside the 500 MB forecast for owner metadata after allowing
+120 MB for preparation, 16 MB for continuing writes and 64 MB for shutdown.
+The managed preview's 768 MiB ceiling remains an upper bound. The owner
+shows the effective limit in its plan and reserves the full 1 GB on disk.
 
 The authorized operator follows `NEXT-HANDOFF.json` and verifies the active
 case's `foreground-handoff-ready.json`. Finish all UI operations on the

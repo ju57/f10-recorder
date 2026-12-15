@@ -10,6 +10,17 @@ $runtime=@('D:\dummy\dotnet.exe');$engine=@('D:\dummy\ffmpeg.exe');$consoleImage
 $passed=[Collections.Generic.List[string]]::new()
 function Need([bool]$Value,[string]$Name){if(-not$Value){throw $Name};$passed.Add($Name)}
 function Rejected([scriptblock]$Action){try{&$Action|Out-Null;return $false}catch{return $true}}
+$outside=[pscustomobject]@{kind='owned-history-outside-future-v1';charges=@([pscustomobject]@{name='window-owner-metadata';root='C:\fixture';maximumBytes=500000000L})}
+Need ((Get-WindowObservationLimit $outside 'C:\fixture' 768MB) -eq 300000000L) 'window-30m-observation-limit'
+Need ((Get-WindowObservationLimit $outside 'C:\fixture' 235962368L) -eq 235962368L) 'window-shorter-row-limit'
+Need (Rejected {Get-WindowObservationLimit $outside 'C:\other' 768MB}) 'window-foreign-writer-charge'
+$outside.charges[0].maximumBytes=500000001L
+Need (Rejected {Get-WindowObservationLimit $outside 'C:\fixture' 768MB}) 'window-inflated-writer-charge'
+Assert-WindowMetadataSpace 136000000 300000000
+Need (Rejected {Assert-WindowMetadataSpace 136000001 300000000}) 'window-preserve-shutdown'
+Need (Rejected {Assert-WindowMetadataSpace 436000000 1}) 'window-count-pending-raw'
+Need (Rejected {Assert-WindowMetadataSpace 500000000 0 1}) 'window-count-final-inventory'
+Assert-WindowMetadataSpace 500000000 0 0
 $birth=[DateTime]::SpecifyKind([DateTime]'2026-11-14T12:00:00',[DateTimeKind]::Utc)
 $fact=[pscustomobject]@{ProcessId=42;CreationDate=$birth.AddMilliseconds(1);ExecutablePath=$engine[0]}
 Need (Test-LookupAbsenceSnapshot $fact $birth $true 'Process.GetProcessById(Int32)' 'System.ArgumentException') 'typed-local-lookup-absence-accepted'

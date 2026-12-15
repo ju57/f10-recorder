@@ -264,12 +264,31 @@ function Bounds([switch]$Full,[switch]$Final){
   if([int]$p.RetainedChildren+[int]$a.priorFailedManagedRoles+$count-gt$a.cumulativeManagedRoleCeiling){throw 'Global retained/prior/current managed role ceiling'}
  }
  if($Full){
-  $bytes=0L;foreach($file in Get-ChildItem -LiteralPath $phase -Recurse -File){if($file.Attributes-band[IO.FileAttributes]::ReparsePoint){throw 'Unexpected preparation reparse'};$bytes+=$file.Length}
+  $bytes=0L;foreach($file in Get-ChildItem -LiteralPath $phase -Recurse -Force -File){if($file.Attributes-band[IO.FileAttributes]::ReparsePoint){throw 'Unexpected preparation reparse'};$bytes+=$file.Length}
   $script:phaseBytes=$bytes
+  if($a.controllerKind -ceq 'issue19-window-cohort-v1'){
+   Assert-WindowMetadataSpace $bytes ([Math]::Max(0L,($script:pendingRawBytes-$rawBytes)))
+  }
   if($bytes-gt$phaseByteLimit-or([IO.DriveInfo]::new([IO.Path]::GetPathRoot($phase))).AvailableFreeSpace-lt60000000000){throw 'Whole preparation byte/free60GB bound'}
  }
 }
 
+
+# Fit raw observations inside the admitted owner metadata charge. The
+# recording footprint still reserves the full 1 GB on the output volume.
+function Get-WindowObservationLimit($Forecast,[string]$Directory,[long]$RowBound) {
+ $charges=@($Forecast.charges)
+ if($Forecast.kind -cne 'owned-history-outside-future-v1' -or $charges.Count -ne 1 -or
+    $charges[0].root -cne $Directory -or
+    $charges[0].maximumBytes -ne 500000000L){throw 'Expected the reviewed window owner metadata charge'}
+ # Preparation, ongoing logs/private files and final inventory/shutdown.
+ $room=[long]$charges[0].maximumBytes-120000000L-16000000L-64000000L
+ return [Math]::Min($RowBound,$room)
+}
+function Assert-WindowMetadataSpace([long]$OnDisk,[long]$Pending,[long]$Reserve=64000000L) {
+ if($OnDisk -lt 0 -or $Pending -lt 0 -or $Reserve -lt 0 -or
+    $OnDisk -gt 500000000L-$Reserve-$Pending){throw 'Window owner metadata would exceed its 500 MB charge'}
+}
 
 function Add-ControllerRawObservation($Fact,[DateTime]$Created){
  if($rawChildren.Count-ge$rawChildRowLimit){throw 'Finite raw child observation row bound'}
@@ -278,6 +297,7 @@ function Add-ControllerRawObservation($Fact,[DateTime]$Created){
  if($serialized-gt$rawChildRowBytes){throw 'Finite raw child observation row byte bound'}
  if($a.controllerKind -ceq 'issue19-window-cohort-v1'){
   if($script:pendingRawBytes+$serialized -gt $rawChildByteLimit){throw 'Window controller observation reserve exhausted'}
+  Assert-WindowMetadataSpace $phaseBytes ($script:pendingRawBytes+$serialized)
   $script:pendingRawBytes+=$serialized
  }
  $rawChildren.Add($row)
