@@ -149,15 +149,33 @@ public sealed partial class LoopbackAudio
     static void CheckClockRestart(string path)
     {
         var control = PipelineControl(path);
+        using var shortcut = new MicrophoneShortcut(control, (_, _, _) => true, _ => true, () => 10);
+        var settings = new Settings();
         for (int pass = 0; pass < 2; pass++)
         {
             endpoint = new Endpoint(Scenario.Loss, Invalidated);
             using var audio = new LoopbackAudio(Selected);
             endpoint.Owner = audio;
             audio.mediaClock = new MediaClock(Origin, Frequency, 0, 0);
-            audio.SampleRate = 44100;
-            Require(MicrophoneTrack.Start(audio, control) == null, "Mixed an unqualified playback format.");
+            if (pass == 0) audio.SampleRate = 44100;
+            else audio.Channels = 6;
+            shortcut.Sync(settings, true);
+            Require(shortcut.Status == MicrophoneShortcutStatus.Ready, "Missing initial shortcut.");
+            using (var restricted = MicrophoneTrack.Start(audio, control))
+            {
+                Require(restricted != null && restricted.Mixer == null, "Mixed an unqualified playback format.");
+                control.Refresh();
+                shortcut.Sync(settings, true);
+                var blocked = control.State;
+                Require(blocked.UnsupportedPlayback && blocked.Access == MicrophoneAccess.Available &&
+                    blocked.Choice.Mode == "enabled" && !blocked.Audible && blocked.Peak == null &&
+                    !control.TryAcquire(out _, out _) && shortcut.Status == MicrophoneShortcutStatus.Inactive,
+                    "Unsupported playback left the microphone active.");
+            }
+            Require(!control.State.UnsupportedPlayback && control.State.Peak == null,
+                "Ended playback left a format warning on the paused worker.");
             audio.SampleRate = 48000;
+            audio.Channels = 2;
             mic = new();
             using var steps = pipeline = new Pipeline(control);
             for (int i = 0; i < 13; i++) mic.Packets.Enqueue((10 * i, (ulong)i * 480, 480, 0, 0));
@@ -167,6 +185,9 @@ public sealed partial class LoopbackAudio
                 try
                 {
                     steps.Ready();
+                    shortcut.Sync(settings, true);
+                    Require(track.Mixer != null && control.State.Audible && !control.State.UnsupportedPlayback &&
+                        shortcut.Status == MicrophoneShortcutStatus.Ready, "Compatible playback did not restore input.");
                     Require(control.State.Revision != before && control.State.Peak == null &&
                         MicrophoneTrack.Start(audio, control) == null, "Timeline ownership or stale meter.");
                     var block = new byte[5280 * 8];
@@ -189,7 +210,7 @@ public sealed partial class LoopbackAudio
             mic = null;
         }
         control.Stop();
-        Console.WriteLine("Passed same-worker clock restart, overlapping PTS and large playback packets.");
+        Console.WriteLine("Passed 44.1 kHz and surround restrictions, compatible restart, overlapping PTS and large playback packets.");
     }
 
     static void CheckBlockedInput(string path)

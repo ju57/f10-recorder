@@ -20,14 +20,16 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     string saveError, inputError;
     internal string Error => saveError ?? inputError;
 
-    internal bool Attach()
+    internal bool Attach(bool playbackSupported)
     {
         lock (gate)
         {
             if (closed || attached) return false;
-            attached = true;
+            // Report the stream format even when no microphone thread will run.
+            // Keep this separate from access and the user's saved preference.
             frame = 0;
-            input.ResetTimeline();
+            input.ResetTimeline(unsupportedPlayback: !playbackSupported);
+            attached = true;
             return true;
         }
     }
@@ -197,6 +199,8 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         RequireReady(issued, token);
         lock (gate)
         {
+            if (input.State.UnsupportedPlayback && command?.TargetMode == "enabled")
+                throw new InvalidOperationException(MicrophoneState.PlaybackRequirement);
             if (!input.Apply(command, frame)) throw new InvalidOperationException("Microphone state changed. Check the current device.");
             pending = true;
         }

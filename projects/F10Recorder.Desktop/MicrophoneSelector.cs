@@ -26,6 +26,7 @@ internal sealed class MicrophoneSelector : StackPanel
     readonly UniformGrid meter = new() { Name = "MicrophoneMeter", Rows = 1, Columns = 20,
         Height = 8, VerticalAlignment = VerticalAlignment.Center };
     readonly Button button = Ui.Button("");
+    readonly TextBlock formatWarning = Ui.Label(MicrophoneState.PlaybackRequirement, 12, Ui.Warning);
     readonly PathIcon icon = new() { Width = 20, Height = 20 };
     MicrophoneState current;
     MicrophoneDevice[] inventory = [];
@@ -59,6 +60,9 @@ internal sealed class MicrophoneSelector : StackPanel
         line.Children.Add(meter);
         Children.Add(picker);
         Children.Add(line);
+        formatWarning.Name = "MicrophonePlaybackWarning";
+        formatWarning.IsVisible = false;
+        Children.Add(formatWarning);
     }
 
     // Only a committed device can be enabled. A pending selection requires Apply.
@@ -119,19 +123,25 @@ internal sealed class MicrophoneSelector : StackPanel
         if (current == null) return;
         bool selected = SelectedId == current.Choice.Id;
         // A pending device change must not hide an open mic or remove Mute.
-        bool available = (selected || current.Audible) && current.Access == MicrophoneAccess.Available;
+        bool available = current.CanMute || selected && current.CanMix;
+        formatWarning.IsVisible = current.UnsupportedPlayback;
+        formatWarning.Text = current.CanMute
+            ? "Microphone paused. It will resume with 48 kHz stereo float playback unless muted."
+            : MicrophoneState.PlaybackRequirement;
         button.IsEnabled = available;
         string action = current.Action + " microphone";
-        string tip = !selected && current.Audible ? "Mute current microphone · " + current.Choice.Name :
+        string tip = !selected && current.CanMute ? "Mute current microphone · " + current.Choice.Name :
             !selected && SelectedId != null ? "Apply the microphone selection first" :
             current.Access == MicrophoneAccess.Denied ? "Allow microphone access in Windows" :
+            current.UnsupportedPlayback && !available && current.Access == MicrophoneAccess.Available ? formatWarning.Text :
             !available ? "Microphone unavailable" : action;
         AutomationProperties.SetName(button, tip);
-        ToolTip.SetTip(button, ShortcutReady && available && current.Action != MicrophoneAction.Enable
+        AutomationProperties.SetHelpText(button, current.UnsupportedPlayback ? formatWarning.Text : "");
+        ToolTip.SetTip(button, ShortcutReady && current.CanMix && available && current.Action != MicrophoneAction.Enable
             ? tip + " · Alt+F2" : tip);
         ToolTip.SetTip(picker, picker.SelectedItem?.ToString());
         bool active = available && current.Audible;
-        icon.Data = active ? On : Slash;
+        icon.Data = current.CanMute ? On : Slash;
         icon.Foreground = active ? Active : available && current.Choice.Mode == "muted" ? Muted : Ui.Muted;
         float? level = active ? current.Peak : null;
         int bars = (int)Math.Ceiling((level ?? 0) * meter.Columns);

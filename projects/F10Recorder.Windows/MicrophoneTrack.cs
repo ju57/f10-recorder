@@ -17,9 +17,12 @@ public sealed partial class LoopbackAudio
 
         internal static MicrophoneTrack Start(LoopbackAudio playback, WorkerMicrophone control)
         {
-            if (control == null || !playback.MatchesStream(48000, 2, 8, "f32le") || !control.Attach())
-                return null;
+            if (control == null) return null;
+            bool supported = playback.MatchesStream(48000, 2, 8, "f32le");
+            if (!control.Attach(supported)) return null;
             var track = new MicrophoneTrack(playback, control);
+            // An unsupported stream owns only the warning for its lifetime.
+            if (!supported) return track;
             try
             {
                 track.owner = new Thread(track.Run) { IsBackground = true, Name = "F10 WASAPI microphone" };
@@ -57,6 +60,8 @@ public sealed partial class LoopbackAudio
             finally { capture = null; }
         }
 
+        internal Action<byte[], int, int, long> Mixer => owner == null ? null : Mix;
+
         internal void Mix(byte[] data, int offset, int count, long start)
         {
             var input = capture;
@@ -80,7 +85,7 @@ public sealed partial class LoopbackAudio
         {
             finished = true;
             // Keep the playback producer observable until both owners have left.
-            owner.Join();
+            owner?.Join();
             control.Detach();
         }
     }

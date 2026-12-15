@@ -31,7 +31,7 @@ internal sealed class MicrophoneShortcut(WorkerMicrophone input, Func<int, uint,
         if (disposed) return;
         var state = input.State;
         bool conflict = Assigned(settings);
-        if (!active || !settings.SystemAudio || conflict || state.Access != MicrophoneAccess.Available ||
+        if (!active || !settings.SystemAudio || conflict || !state.CanMix ||
             state.Choice.Mode is not ("enabled" or "muted"))
         {
             Release();
@@ -59,7 +59,7 @@ internal sealed class MicrophoneShortcut(WorkerMicrophone input, Func<int, uint,
         uint age = unchecked((uint)now - messageTime);
         if (age >= WorkerProtocol.CommandTimeout.TotalMilliseconds || now - age <= since) return false;
         var state = input.State;
-        if (revision != state.Revision || state.Access != MicrophoneAccess.Available ||
+        if (revision != state.Revision || !state.CanMix ||
             state.Choice.Mode is not ("enabled" or "muted")) return false;
         var action = state.Choice.Mode == "enabled" ? MicrophoneAction.Mute : MicrophoneAction.Unmute;
         long issued = Stopwatch.GetTimestamp() - age * Stopwatch.Frequency / 1000;

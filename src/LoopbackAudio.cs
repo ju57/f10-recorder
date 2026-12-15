@@ -134,7 +134,7 @@ namespace F10Recorder
             {
                 using var track = MicrophoneTrack.Start(this, microphone);
                 var buffer = new AudioPacketBuffer(destination, SampleRate, Channels, FfmpegFormat,
-                    Math.Max(0, Position()), track == null ? null : track.Mix);
+                    Math.Max(0, Position()), track?.Mixer);
                 bool retrying = false;
                 while (!stopping)
                 {

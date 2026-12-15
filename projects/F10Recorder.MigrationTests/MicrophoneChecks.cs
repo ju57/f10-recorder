@@ -212,8 +212,27 @@ internal static class MicrophoneChecks
             if (image != null) PlaybackChecks.RenderControl(body, body, Path.Combine(root, image + ".png"), 400, 126);
         }
         Second("mixed", true, true, "mixed");
+        var warning = control.GetLogicalDescendants().OfType<TextBlock>().Single(x => x.Name == "MicrophonePlaybackWarning");
+        var icon = (PathIcon)button.Content;
+        var enabled = worker.State;
+        worker.ResetTimeline(unsupportedPlayback: true);
+        client.Update(Transfer(Snapshot()));
+        control.Load(client.Microphone, devices, reset: false);
+        control.Update(enabled);
+        Check(warning.IsVisible && warning.Text.Contains("48 kHz") && warning.Text.Contains("resume") &&
+            AutomationProperties.GetHelpText(button) == warning.Text && icon.Foreground == Ui.Muted && Bars() == 0 &&
+            !client.Microphone.Audible && client.Microphone.Choice == enabled.Choice,
+            "Playback restriction was hidden or stale status revived the microphone.");
+        PlaybackChecks.RenderControl(body, body, Path.Combine(root, "unsupported.png"), 400, 170);
         var stale = worker.State;
         Click("Mute");
+        Check(warning.IsVisible && !button.IsEnabled && !client.Microphone.Audible &&
+            client.Microphone.Choice.Mode == "muted", "Could not mute before playback recovery.");
+        worker.ResetTimeline();
+        client.Update(Transfer(Snapshot()));
+        control.Update(client.Microphone);
+        Check(!warning.IsVisible && button.IsEnabled && !client.Microphone.Audible && Bars() == 0,
+            "Compatible playback lost mute or retained a stale meter.");
         try
         {
             client.SetMicrophoneAsync(new(stale.Revision, MicrophoneAction.Mute)).GetAwaiter().GetResult();

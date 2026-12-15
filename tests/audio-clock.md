@@ -216,6 +216,15 @@ requires zero audio streams. With system audio off no microphone client
 is started. With system audio on, missing playback can still supply silence
 under the microphone. The new binaries require their own storage admission.
 
+The virtual 44.1 kHz and surround cases start a playback stream without a
+microphone thread or mixer. The worker reports the format restriction separately
+from access, clears the meter and releases Alt+F2. The Audio page explains
+when a previously enabled microphone will resume and still allows Mute.
+Enable and Unmute are blocked until the restriction clears. Ending the stream
+clears the warning. Compatible playback respects a saved mute, disabled input
+or intervening permission denial. The offscreen check also verifies that a
+stale status cannot restore the green icon.
+
 The [Alt+F2 checks](#microphone-mute-shortcut) drive mute and unmute
 in the threaded test. The private worker and endpoint checks are separate.
 Neither opens a physical endpoint, calls the Windows microphone privacy

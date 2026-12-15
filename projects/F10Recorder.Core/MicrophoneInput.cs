@@ -45,9 +45,12 @@ internal sealed record MicrophoneCommand(MicrophoneRevision Expected, Microphone
     };
 }
 internal sealed record MicrophoneState(MicrophoneRevision Revision, MicrophoneChoice Choice,
-    MicrophoneAccess Access, float? Peak)
+    MicrophoneAccess Access, float? Peak, bool UnsupportedPlayback = false)
 {
-    internal bool Audible => Access == MicrophoneAccess.Available && Choice.Mode == "enabled";
+    internal const string PlaybackRequirement = "Microphone mixing requires 48 kHz stereo float playback.";
+    internal bool CanMix => !UnsupportedPlayback && Access == MicrophoneAccess.Available;
+    internal bool CanMute => Access == MicrophoneAccess.Available && Choice.Mode == "enabled";
+    internal bool Audible => CanMix && Choice.Mode == "enabled";
     internal MicrophoneAction Action => Choice.Mode switch
     {
         "enabled" => MicrophoneAction.Mute,
@@ -65,10 +68,11 @@ internal sealed class MicrophoneInput
     long revision, allowedFrom, nextFrame;
     MicrophoneChoice choice;
     MicrophoneAccess access;
+    bool unsupportedPlayback;
     float? peak;
 
     internal MicrophoneInput(MicrophoneChoice saved) => choice = saved;
-    internal MicrophoneState State => new(new(session, revision), choice, access, peak);
+    internal MicrophoneState State => new(new(session, revision), choice, access, peak, unsupportedPlayback);
 
     internal bool Select(MicrophoneRevision expected, string id, IReadOnlyList<MicrophoneDevice> devices, long frame)
     {
@@ -91,9 +95,10 @@ internal sealed class MicrophoneInput
 
     internal bool Apply(MicrophoneCommand command, long frame)
     {
-        if (command?.TargetMode == null || command.Expected != State.Revision) return false;
+        var state = State;
+        if (command?.TargetMode == null || command.Expected != state.Revision) return false;
         if (command.Action != MicrophoneAction.Disable &&
-            (access != MicrophoneAccess.Available || command.Action != State.Action)) return false;
+            (command.Action != state.Action || !(state.CanMix || state.CanMute))) return false;
         if (choice.Mode == command.TargetMode) return false;
         Transition(choice with { Mode = command.TargetMode }, access, frame);
         return true;
@@ -108,8 +113,9 @@ internal sealed class MicrophoneInput
 
     // Sample positions belong to a capture epoch. Preferences belong to the
     // worker and survive a pause, source change or supervised restart.
-    internal void ResetTimeline()
+    internal void ResetTimeline(bool unsupportedPlayback = false)
     {
+        this.unsupportedPlayback = unsupportedPlayback;
         allowedFrom = nextFrame = 0;
         peak = null;
         revision++;
@@ -135,7 +141,7 @@ internal sealed class MicrophoneInput
             throw new ArgumentException("Expected an advancing stereo block.");
         nextFrame = checked(start + stereo.Length / 2);
         peak = null;
-        if (lease.Session != session || lease.Number != revision || access != MicrophoneAccess.Available ||
+        if (unsupportedPlayback || lease.Session != session || lease.Number != revision || access != MicrophoneAccess.Available ||
             choice.Mode != "enabled" || mono.IsEmpty || acquiredAt < 0 || acquiredAt >= nextFrame) return;
 
         long first = Math.Max(Math.Max(start, allowedFrom), acquiredAt);

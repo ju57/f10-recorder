@@ -45,6 +45,36 @@ public sealed partial class LoopbackAudio
         hotkey.Sync(settings, false);
         hotkey.Sync(new Settings { SystemAudio = false }, true);
         Require(registrations == 0 && !Press(), "Inactive input claimed a shortcut.");
+        foreach (var action in new[] { MicrophoneAction.Mute, MicrophoneAction.Disable })
+        {
+            Require(input.Attach(playbackSupported: false), "Could not report unsupported stream.");
+            Change(action);
+            var choice = input.State.Choice;
+            Refresh();
+            try
+            {
+                Change(input.State.Action);
+                throw new InvalidDataException("Enabled microphone on unsupported playback.");
+            }
+            catch (InvalidOperationException ex) when (ex.Message == MicrophoneState.PlaybackRequirement) { }
+            input.Detach();
+            Require(input.Attach(playbackSupported: true) && input.State.Choice == choice && !input.State.Audible &&
+                registrations == 0, "Restoring playback changed microphone consent.");
+            input.Detach();
+            Change(input.State.Action);
+        }
+        Require(input.Attach(playbackSupported: false), "Could not simulate permission loss during format mismatch.");
+        devices = [device with { Access = MicrophoneAccess.Denied }];
+        Refresh();
+        Require(input.State.Access == MicrophoneAccess.Denied && saved.Last() == "disabled",
+            "Playback restriction hid permission revocation.");
+        input.Detach();
+        devices = [device];
+        Refresh();
+        Require(!input.State.Audible && input.State.Action == MicrophoneAction.Enable,
+            "Permission restoration bypassed explicit Enable.");
+        Change(MicrophoneAction.Enable);
+        saved.Clear();
         foreach (var legacy in new[] {
             new Settings { SaveModifiers = 1, SaveKey = 113 }, new Settings { OverlayKey = 113 },
             new Settings { ScreenshotKey = 113 } })
