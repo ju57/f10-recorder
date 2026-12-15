@@ -8,6 +8,7 @@
 ## Work on the issue
 
 - Use a feature branch and follow the [PR workflow](README.md#contributing).
+- Every PR needs independent local review and GitHub Codex code review. Have a separate read-only reviewer check the diff, fixes and evidence. Follow the [merge checks](docs/agents/issue-tracker.md#review-before-merge) on the latest commit, including for documentation and workflow changes. Never merge while review is pending or findings remain unresolved.
 - Deliver the issue's agreed criteria through implementation, integration, verification and review fixes. Exercise the application path early and repair failures. Keep supporting changes with the complete, testable behavior they enable; justify separate prerequisite PRs.
 - Resolve routine choices within existing authorization; if blocked, identify the missing decision or evidence and continue independent work. Report delivered behavior, verification and gaps; keep release qualification separate unless included in the issue.
 - Carry existing task authorization forward. Implementation or a local commit alone does not authorize pushing, merging, installing or publishing.

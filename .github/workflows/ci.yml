@@ -29,6 +29,8 @@ jobs:
         run: dotnet run --project projects/F10Recorder.CoreChecks/F10Recorder.CoreChecks.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true -- artifacts/core-checks-ci
       - name: Check portable artifact accounting
         run: python3 -m unittest discover -s tests -p 'test_artifact_*.py' -v
+      - name: Check Codex review decisions without GitHub access
+        run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_codex_review.py' -v
 
   windows-build:
     name: Windows build
