@@ -105,10 +105,33 @@ requires zero audio streams. With system audio off no microphone client
 is started. With system audio on, missing playback can still supply silence
 under the microphone. The new binaries require their own storage admission.
 
-The private worker check and the threaded endpoint check are separate.
+The [Alt+F2 checks](#microphone-mute-shortcut) drive mute and unmute
+in the threaded test. The private worker and endpoint checks are separate.
 Neither opens a physical endpoint, calls the Windows microphone privacy
 API, registers Alt+F2 or saves a replay. The full UI-to-Save path, native
 conversion, privacy behavior, A/V timing and performance still need proof.
+
+### Microphone mute shortcut
+
+The Windows [worker shortcut](../projects/F10Recorder.Windows/MicrophoneShortcut.cs)
+uses Alt+F2 with key repeat suppressed. It is active for a writable,
+activated profile with system audio on and an available microphone in
+enabled or muted mode. An existing replay, overlay or screenshot shortcut
+keeps its binding. Controls shows conflicts or unavailable registration.
+Use the Audio button to enable a disabled microphone, including after
+Windows restores permission. Toggling mute does not restart the engine.
+
+Run [LoopbackChecks](#playback-device-selection) for the
+[simulated registration and dispatch checks](../projects/F10Recorder.LoopbackChecks/MicrophoneShortcutChecks.cs).
+They check the chord, registration and release counts, conflicts, failed
+preference writes, stale or duplicate presses, timer wrap, disappearance,
+denial, restoration and shutdown. Inspect `shortcut.json` and the
+[mixed output](#mixed-recording-transport) for state and audio evidence.
+The [offscreen worker check](#audio-page-and-worker-pipe) verifies the
+Controls row and Audio tooltip using simulated status, and verifies that
+the private worker does not claim the shortcut. These checks inject no
+keyboard input and do not test physical Windows delivery. Configurable
+shortcut editing is tracked in [#38](https://github.com/ju57/f10-recorder/issues/38).
 
 ## Playback device selection
 

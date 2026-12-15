@@ -33,6 +33,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     internal MicrophoneState Microphone => status.Microphone;
     internal MicrophoneDevice[] MicrophoneDevices => status.MicrophoneDevices;
     internal string MicrophoneError => status.MicrophoneError;
+    internal MicrophoneShortcutStatus MicrophoneShortcut => status.MicrophoneShortcut;
     internal async Task SetMicrophoneAsync(MicrophoneCommand request)
     {
         if (request == null || disposed || stopping || Applying || status.Stopping || Microphone == null ||

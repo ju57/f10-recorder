@@ -40,6 +40,7 @@ internal sealed class SettingsPanel : UserControl
     readonly Border profileCard = new() { Name = "ProfileEntryPresentation", Background = new SolidColorBrush(Color.Parse("#1E1E1E")), BorderBrush = new SolidColorBrush(Color.Parse("#3D3D3D")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16) };
     readonly Button reviewPreferences = Ui.Button("Review preferences");
     readonly TextBlock audioFormat = Ui.Label("", 13, Ui.Muted);
+    readonly TextBlock microphoneShortcut = Ui.Label("", 14);
     readonly PlaybackSelector playback = new();
     readonly MicrophoneSelector microphone;
     bool microphoneBusy;
@@ -142,6 +143,23 @@ internal sealed class SettingsPanel : UserControl
         if (microphone == null || recorder is not WorkerRecorder worker) return;
         microphone.IsEnabled = !microphoneBusy && !worker.Applying && worker.Microphone != null &&
             worker.Phase is not (CapturePhase.Reconnecting or CapturePhase.Unknown);
+        var shortcut = worker.Phase is CapturePhase.Reconnecting or CapturePhase.Unknown || worker.Applying
+            ? MicrophoneShortcutStatus.Inactive : worker.MicrophoneShortcut;
+        microphoneShortcut.Text = shortcut switch
+        {
+            MicrophoneShortcutStatus.Ready => "Alt+F2",
+            MicrophoneShortcutStatus.Conflict => "Alt+F2 is assigned to another F10 action.",
+            MicrophoneShortcutStatus.Unavailable => "Alt+F2 unavailable. Use the microphone button in Audio.",
+            _ => "Alt+F2 · inactive"
+        };
+        microphoneShortcut.Foreground = shortcut switch
+        {
+            MicrophoneShortcutStatus.Ready => Ui.Text,
+            MicrophoneShortcutStatus.Inactive => Ui.Muted,
+            _ => Ui.Warning
+        };
+        AutomationProperties.SetHelpText(microphoneShortcut, microphoneShortcut.Text);
+        microphone.ShortcutReady = shortcut == MicrophoneShortcutStatus.Ready;
         if (worker.Microphone != null)
             microphone.Load(worker.Microphone, worker.MicrophoneDevices ?? [], reset);
         if (microphoneError != null && error.Text == microphoneError) error.Text = "";
@@ -224,6 +242,11 @@ internal sealed class SettingsPanel : UserControl
         Row(body, "Save replay", "Save the buffered footage as an MP4.", saveShortcut);
         Row(body, "Open overlay", "Open replay controls over desktop or borderless fullscreen apps.", overlayShortcut);
         Row(body, "Take screenshot", "Save a PNG of the applied capture source. Window mode needs a visible, unambiguous target.", screenshotShortcut);
+        if (microphone != null)
+        {
+            microphoneShortcut.Name = "MicrophoneShortcut";
+            Row(body, "Mute or unmute microphone", "Enable the microphone in Audio first.", microphoneShortcut);
+        }
         body.Children.Add(startup); startup.Margin = new Thickness(0, 24, 0, 0); return body;
     }
     StackPanel StoragePage()

@@ -69,6 +69,7 @@ internal static class RecorderWorker
         WorkerStatus Snapshot(long after = -1)
         {
             host.Microphone?.Refresh();
+            host.SyncMicrophoneShortcut();
             var metrics = host.Metrics;
             metrics.WorkerProcessId = Environment.ProcessId;
             double now = metricsClock.Elapsed.TotalSeconds;
@@ -101,6 +102,7 @@ internal static class RecorderWorker
             return new WorkerStatus { ReplayRequests = host.ReplayRequests, Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext, Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused, Ready = host.Ready && metrics.CaptureProcessId != 0, Phase = host.Phase, CanSave = host.CanSave, Applying = host.Applying, Saving = host.Saving, ScreenshotInProgress = host.ScreenshotInProgress,
                 Microphone = host.Microphone?.State, MicrophoneDevices = host.Microphone?.Devices,
                 MicrophoneError = host.Microphone?.Error,
+                MicrophoneShortcut = host.MicrophoneShortcutState,
                 SaveRegistered = host.SaveRegistered, OverlayRegistered = host.OverlayRegistered, ScreenshotRegistered = host.ScreenshotRegistered,
                 State = host.State, LastScreenshot = host.LastScreenshot, ApplicationName = host.ApplicationName, WorkerProcessId = Environment.ProcessId,
                 Sequence = sequence, Metrics = metrics, Stopping = stopping, Events = after < 0 ? [] : events.Where(e => e.Sequence > after).Take(16).ToArray() }.ForClient();

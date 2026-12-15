@@ -110,6 +110,8 @@ internal sealed class WorkerStatus
     public MicrophoneDevice[] MicrophoneDevices { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string MicrophoneError { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public MicrophoneShortcutStatus MicrophoneShortcut { get; set; }
     public WorkerEvent[] Events = [];
     public ReplayRequestStatus[] ReplayRequests = [];
 

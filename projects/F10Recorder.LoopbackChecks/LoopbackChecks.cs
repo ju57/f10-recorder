@@ -43,6 +43,7 @@ public sealed partial class LoopbackAudio
         CheckRecovery(Scenario.Stop);
         CheckReopen(path);
         CheckMicrophone(path);
+        CheckShortcut(path);
         CheckPipeline(path);
         Console.WriteLine("Passed virtual loopback, delayed reopen and microphone checks. No devices opened.");
         return 0;

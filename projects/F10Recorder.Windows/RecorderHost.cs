@@ -25,6 +25,8 @@ internal sealed class RecorderHost : IWindowsRecorder
     readonly RecorderNotifications notices;
     readonly ReplayStorageCoordinator storage;
     internal WorkerMicrophone Microphone { get; }
+    internal MicrophoneShortcutStatus MicrophoneShortcutState =>
+        shortcuts.Microphone?.Status ?? MicrophoneShortcutStatus.Inactive;
     readonly bool virtualMicrophone;
     ReplayEngine engine;
     RecordingProfile profile;
@@ -96,6 +98,19 @@ internal sealed class RecorderHost : IWindowsRecorder
         savedPauseIntent = paused || profile.State.Paused;
         repairMedia = repairEngine ?? (() => MediaDependency.Install(DataDirectory, true));
         shortcuts = new HotkeyWindow(controlTitle); foreground = new ForegroundApplicationTracker();
+        if (nativeMicrophone)
+        {
+            shortcuts.BindMicrophone(Microphone);
+            shortcuts.MicrophonePressed += (time, payload) => ShortcutAction(() =>
+            {
+                if (Applying || disposed) return;
+                try
+                {
+                    if (shortcuts.Microphone.Dispatch(MicrophoneShortcut.Id, payload, time)) Changed?.Invoke();
+                }
+                finally { SyncMicrophoneShortcut(); }
+            });
+        }
         notices = new RecorderNotifications((title, message, kind, duration) => Notification?.Invoke(title, message, kind, duration));
         shortcuts.Pressed += () => ShortcutAction(SaveReplay); shortcuts.OverlayPressed += () => OverlayRequested?.Invoke(); shortcuts.ScreenshotPressed += TakeScreenshot;
         shortcuts.EnvironmentChanged += Restart;
@@ -158,6 +173,14 @@ internal sealed class RecorderHost : IWindowsRecorder
     {
         try { shortcuts.Register(settings); }
         catch (Exception ex) { State = ex.Message; Log.Write(ex.Message); }
+        SyncMicrophoneShortcut(retry: true);
+    }
+
+    internal void SyncMicrophoneShortcut(bool retry = false)
+    {
+        if (!Applying && !disposed)
+            shortcuts.Microphone?.Sync(Config, ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection &&
+                !ProfileStatus.ActivationRequired, retry);
     }
     void StartEngine(bool explicitStorageResume = false)
     {

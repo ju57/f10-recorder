@@ -136,11 +136,12 @@ internal static class MicrophoneWorkerChecks
         source.Start(profile, c => c.Store(config));
         source.State.Choice.Store(config);
         long revision = 0;
+        var shortcut = MicrophoneShortcutStatus.Inactive;
         WorkerStatus Snapshot(string completed = null) => new WorkerStatus
         {
             Instance = "setup", Revision = ++revision, ProfileStatus = profile.Status, Config = config,
             Paused = true, Phase = CapturePhase.Paused, Microphone = source.State, MicrophoneDevices = source.Devices,
-            MicrophoneError = source.Error, CompletedApply = completed, Metrics = new()
+            MicrophoneError = source.Error, MicrophoneShortcut = shortcut, CompletedApply = completed, Metrics = new()
         }.ForClient();
         using var client = new WorkerRecorder(Snapshot(), request =>
         {
@@ -162,6 +163,26 @@ internal static class MicrophoneWorkerChecks
         var playback = panel.GetLogicalDescendants().OfType<PlaybackSelector>().Single();
         playback.Refresh([new PlaybackDevice("render-A", "Studio playback", true)]);
         var audio = Find<CheckBox>("SystemAudio");
+        var button = Find<Button>("MicrophoneAction");
+        shortcut = MicrophoneShortcutStatus.Ready;
+        client.Update(Snapshot());
+        Check(ToolTip.GetTip(button)?.ToString()?.Contains("Alt+F2") == true, "Missing shortcut hint.");
+        panel.SelectPage(2);
+        var hint = Find<TextBlock>("MicrophoneShortcut");
+        Check(hint.Text == "Alt+F2", "Wrong shortcut label.");
+        shortcut = MicrophoneShortcutStatus.Conflict;
+        client.Update(Snapshot());
+        Check(hint.Text.Contains("another F10 action"), "Binding conflict not shown.");
+        shortcut = MicrophoneShortcutStatus.Unavailable;
+        client.Update(Snapshot());
+        Check(hint.Text.Contains("unavailable"), "Unowned shortcut presented as active.");
+        var editor = Find<ContentControl>("ProfileEditor");
+        PlaybackChecks.RenderControl(panel, (Control)editor.Content, Path.Combine(root, "shortcut.png"), 650, 610);
+        panel.SelectPage(1);
+        Check(ToolTip.GetTip(button)?.ToString()?.Contains("Alt+F2") == false && button.IsEffectivelyEnabled,
+            "Shortcut conflict hid the button or retained its hint.");
+        shortcut = MicrophoneShortcutStatus.Inactive;
+        client.Update(Snapshot());
         audio.IsChecked = false;
         Check(Find<TextBlock>("AudioFormat").Text == "Off · no audio track", "Incorrect video-only summary.");
         audio.IsChecked = true;
@@ -215,7 +236,8 @@ internal static class MicrophoneWorkerChecks
             var first = await Send(new());
             connected = true;
             Check(first.Error == null && first.Status.Microphone.Audible && first.Status.Paused &&
-                !first.Status.SaveRegistered && first.Status.Metrics.CaptureProcessId == 0, "Unsafe worker startup.");
+                !first.Status.SaveRegistered && first.Status.MicrophoneShortcut == MicrophoneShortcutStatus.Inactive &&
+                first.Status.Metrics.CaptureProcessId == 0, "Unsafe worker startup.");
             using var client = new WorkerRecorder(first.Status, Send, path);
             var panel = new SettingsPanel(client);
             client.Changed += panel.UpdateState;

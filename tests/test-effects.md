@@ -34,6 +34,11 @@ verification uses a separate fresh directory with another 10 MB budget.
 The ordinary desktop worker is a different route. It reads microphone
 metadata and permission status, including while paused. An admitted session
 with system audio and a permitted enabled microphone can open that input.
+An activated profile with system audio and an available enabled or muted
+microphone may also register Alt+F2, including while paused. Keep this
+shortcut in the effects budget of any such worker test. The
+[offline shortcut checks](audio-clock.md#microphone-mute-shortcut) substitute
+registration and event delivery and use no real key.
 Check the isolated profile and the authorized sources before live execution.
 Use the virtual checks above for device-free engineering.
 

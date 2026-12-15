@@ -12,6 +12,7 @@
     <Compile Include="../F10Recorder.Windows/MicrophoneCapture.cs" Link="MicrophoneCapture.cs" />
     <Compile Include="../F10Recorder.Windows/MicrophoneTrack.cs" Link="MicrophoneTrack.cs" />
     <Compile Include="../F10Recorder.Windows/WorkerMicrophone.cs" Link="WorkerMicrophone.cs" />
+    <Compile Include="../F10Recorder.Windows/MicrophoneShortcut.cs" Link="MicrophoneShortcut.cs" />
     <Compile Include="../F10Recorder.Windows/WorkerDeadline.cs" Link="WorkerDeadline.cs" />
   </ItemGroup>
 </Project>

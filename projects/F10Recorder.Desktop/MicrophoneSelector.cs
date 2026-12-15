@@ -32,6 +32,7 @@ internal sealed class MicrophoneSelector : StackPanel
     bool updating;
 
     internal event Action<MicrophoneCommand> Requested;
+    internal bool ShortcutReady { get; set; }
     internal string SelectedId => (picker.SelectedItem as Item)?.Id;
     internal bool Pending => current != null && SelectedId != null && SelectedId != current.Choice.Id;
     internal MicrophoneRevision Revision => current.Revision;
@@ -126,7 +127,8 @@ internal sealed class MicrophoneSelector : StackPanel
             current.Access == MicrophoneAccess.Denied ? "Allow microphone access in Windows" :
             !available ? "Microphone unavailable" : action;
         AutomationProperties.SetName(button, tip);
-        ToolTip.SetTip(button, tip);
+        ToolTip.SetTip(button, ShortcutReady && available && current.Action != MicrophoneAction.Enable
+            ? tip + " · Alt+F2" : tip);
         ToolTip.SetTip(picker, picker.SelectedItem?.ToString());
         bool active = available && current.Audible;
         icon.Data = active ? On : Slash;

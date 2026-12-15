@@ -10,8 +10,18 @@ public sealed partial class LoopbackAudio
 
     // Real capture threads and transport. Only the device calls and passage
     // of time are simulated. The barrier makes each virtual 10 ms repeatable.
-    sealed class Pipeline(WorkerMicrophone control) : IDisposable
+    sealed class Pipeline : IDisposable
     {
+        readonly WorkerMicrophone control;
+        readonly MicrophoneShortcut shortcut;
+        readonly Settings settings = new();
+        int now;
+        internal Pipeline(WorkerMicrophone control)
+        {
+            this.control = control;
+            shortcut = new(control, (id, flags, key) => id == 4 && flags == 0x4001 && key == 113,
+                id => id == 4, () => now);
+        }
         readonly AutoResetEvent advance = new(false), polled = new(false);
         internal Action StopDuringStart;
         internal void Release() => advance.Set();
@@ -45,6 +55,8 @@ public sealed partial class LoopbackAudio
                 return;
             }
             mic.Now = Origin + ms * Frequency / 1000;
+            now = ms;
+            shortcut.Sync(settings, true);
             void Change(MicrophoneAction action) =>
                 control.Change(new(control.State.Revision, action), Stopwatch.GetTimestamp(), default);
 
@@ -52,13 +64,16 @@ public sealed partial class LoopbackAudio
             // block. On opening, the acquisition timestamp is the lower bound.
             switch (ms)
             {
-                case 1100: Change(MicrophoneAction.Mute); break;
-                case 4000: Change(MicrophoneAction.Unmute); break;
+                case 1100:
+                case 4000:
+                    Require(shortcut.Dispatch(4, 0x710001, (uint)ms), "Simulated Alt+F2 rejected.");
+                    break;
                 case 5100: mic.Fail = "read"; break;
                 case 6000:
                     mic.Fail = null;
                     control.Refresh();
                     Require(control.State.Action == MicrophoneAction.Enable, "Restoration enabled the microphone.");
+                    Require(!shortcut.Dispatch(4, 0x710001, (uint)ms), "Shortcut enabled restored input.");
                     break;
                 case 7000: Change(MicrophoneAction.Enable); break;
                 // Idle padding writes up to the target, whereas a queued
@@ -73,6 +88,7 @@ public sealed partial class LoopbackAudio
 
         public void Dispose()
         {
+            shortcut.Dispose();
             advance.Dispose();
             polled.Dispose();
         }

@@ -8,6 +8,7 @@ internal sealed class HotkeyWindow : IDisposable
     internal const string ControlTitle = "F10Recorder.ControlWindow";
     internal const uint CommandMessage = 0x8001;
     public event Action Pressed, OverlayPressed, ScreenshotPressed;
+    internal event Action<uint, nint> MicrophonePressed;
     public event Action EnvironmentChanged;
     public event Action<int> CommandRequested;
     public bool SaveRegistered { get; private set; }
@@ -17,6 +18,11 @@ internal sealed class HotkeyWindow : IDisposable
     readonly string className = "F10Recorder.Shortcuts." + Guid.NewGuid().ToString("N");
     readonly IntPtr module;
     IntPtr window;
+    internal MicrophoneShortcut Microphone { get; private set; }
+
+    internal void BindMicrophone(WorkerMicrophone control) =>
+        Microphone = new(control, (id, flags, key) => Native.RegisterHotKey(window, id, flags, key),
+            id => Native.UnregisterHotKey(window, id), GetTickCount64);
     public HotkeyWindow(string title = ControlTitle)
     {
         module = GetModuleHandle(null); procedure = Dispatch;
@@ -31,7 +37,19 @@ internal sealed class HotkeyWindow : IDisposable
         // Exceptions must never unwind across a native window procedure.
         try
         {
-            if (message == 0x0312) { switch (wParam.ToInt32()) { case 1: Pressed?.Invoke(); break; case 2: OverlayPressed?.Invoke(); break; case 3: ScreenshotPressed?.Invoke(); break; } return IntPtr.Zero; }
+            if (message == 0x0312)
+            {
+                switch (wParam.ToInt64())
+                {
+                    case 1: Pressed?.Invoke(); break;
+                    case 2: OverlayPressed?.Invoke(); break;
+                    case 3: ScreenshotPressed?.Invoke(); break;
+                    case MicrophoneShortcut.Id when !InSendMessage():
+                        MicrophonePressed?.Invoke(GetMessageTime(), lParam);
+                        break;
+                }
+                return IntPtr.Zero;
+            }
             if (message == CommandMessage) { CommandRequested?.Invoke(wParam.ToInt32()); return IntPtr.Zero; }
             if (message == 0x007E || message == 0x02B1 && (wParam.ToInt32() == 7 || wParam.ToInt32() == 8) || message == 0x0218 && (wParam.ToInt32() == 4 || wParam.ToInt32() == 7 || wParam.ToInt32() == 18)) { EnvironmentChanged?.Invoke(); return new IntPtr(1); }
         }
@@ -40,6 +58,7 @@ internal sealed class HotkeyWindow : IDisposable
     }
     public void Register(Settings settings)
     {
+        Microphone?.Validate(settings);
         Native.UnregisterHotKey(window, 1); Native.UnregisterHotKey(window, 2); Native.UnregisterHotKey(window, 3);
         SaveRegistered = Native.RegisterHotKey(window, 1, (uint)settings.SaveModifiers | 0x4000, (uint)settings.SaveKey);
         OverlayRegistered = Native.RegisterHotKey(window, 2, (uint)settings.OverlayModifiers | 0x4000, (uint)settings.OverlayKey);
@@ -50,6 +69,7 @@ internal sealed class HotkeyWindow : IDisposable
     public void Dispose()
     {
         if (window == IntPtr.Zero) return;
+        Microphone?.Dispose();
         Native.UnregisterHotKey(window, 1); Native.UnregisterHotKey(window, 2); Native.UnregisterHotKey(window, 3);
         UnregisterSessionNotifications(window);
         DestroyWindow(window); window = IntPtr.Zero; UnregisterClass(className, module); GC.KeepAlive(procedure);
@@ -61,6 +81,9 @@ internal sealed class HotkeyWindow : IDisposable
         public IntPtr Instance, Icon, Cursor, Background; public string MenuName, ClassName; public IntPtr SmallIcon;
     }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+    [DllImport("kernel32.dll")] static extern long GetTickCount64();
+    [DllImport("user32.dll")] static extern uint GetMessageTime();
+    [DllImport("user32.dll")] static extern bool InSendMessage();
     [DllImport("user32.dll", EntryPoint = "RegisterClassExW", CharSet = CharSet.Unicode, SetLastError = true)] static extern ushort RegisterClass(ref WindowClass definition);
     [DllImport("user32.dll", EntryPoint = "UnregisterClassW", CharSet = CharSet.Unicode)] static extern bool UnregisterClass(string name, IntPtr instance);
     [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateWindow(uint extended, string className, string title, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr parameter);
