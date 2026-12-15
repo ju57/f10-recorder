@@ -27,6 +27,7 @@ internal static class MigrationChecks
     static int Main(string[] args)
     {
         data = args[0];
+        if (args.Length == 2 && args[1] == "--playback-ui") return PlaybackChecks.Run(Path.GetFullPath(data));
         if (args.Length == 2 && args[1] == "--replay-action-checks") return ReplayActionChecks.Run(Path.GetFullPath(data));
         if (args.Any(a => a.StartsWith("--replay-notice-ui", StringComparison.OrdinalIgnoreCase)))
             return args.Length == 2 && args[1] == "--replay-notice-ui" ? ReplayNoticeChecks.Run(Path.GetFullPath(data)) : 2;

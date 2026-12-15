@@ -370,6 +370,238 @@ Each retains its specific effects and evidence applicability.
 
 ## Replay storage delivery checks
 
+For #22, preview [the single video-only T01 diagnostic](replay-output-demand.md#single-video-only-t01-diagnostic).
+Only its explicitly authorized run opens a full-screen pattern and records
+the primary monitor. The plan and check modes leave capture disabled.
+The [retained T01 review](replay-output-demand.md#reviewing-an-existing-t01-pair)
+reads the earlier trial and exercises T02 admission in separate scratch
+without opening the recorder or activating a model.
+The [five-case continuation](replay-output-demand.md#continuing-after-a-verified-t01)
+has separate offline plan, preparation and check modes. Only the explicitly
+authorized run records the primary desktop. It requires five focused clicks,
+retains ten new outputs and stops on the first failure. No account activation.
+The [capture-disabled admission check](replay-output-demand.md#admission-with-a-completed-video-only-measurement)
+reads the account's video-only lookup and retained H03 segments. It exercises
+the storage guard with a private catalog copy. No worker or media process starts.
+The [offline named route](replay-output-demand.md#offline-named-playback-admission)
+queries Windows render IDs, names and mix formats without initializing an
+audio stream. It separates account lookup from controlled receipt checks
+and from verification of an independently measured private receipt.
+The [one-minute named stereo procedure](replay-output-demand.md#one-minute-named-stereo-calibration)
+has a separate live command. Only that run starts six full-screen tests with
+focused clicks, plays a repeating chirp through the selected endpoint and
+records the primary display and all playback on that endpoint. No microphone,
+default-device change or catalog activation. Stop on the first failure.
+The [offline switching check](replay-output-demand.md#offline-playback-switching-with-two-measured-receipts)
+loads private copies of both receipts. It reads endpoint metadata and startup
+state and uses a closed-source worker, temporary Ctrl+Alt+Shift+F4–F6
+shortcuts and a private control pipe. No capture, playback, media child,
+account activation or startup write.
+
+The [named prelaunch variant](replay-output-demand.md#named-worker-prelaunch)
+prepares a private audio pipe and the real session arguments, then throws
+before the producer or loopback starts. It also exercises reservation and
+release in a separate private coordinator with no producer.
+
+The same preview and limits apply to `--playback-switch-recovery-preflight`.
+It also checks an independent passive status request and the selected mix.
+It reads device and display metadata and startup state, uses the isolated
+worker, temporary shortcuts and private storage, and opens no visible
+window. It takes no screen samples and plays no sounds.
+
+The [single-device recovery preflight](replay-output-demand.md#recovery-with-one-selected-playback-device)
+uses `--playback-switch-recovery-only-preflight` under the same veto and
+limits with one named receipt. Preview `--playback-switch-plan` first.
+The separate `--playback-switch-recovery-controls` uses synthetic metadata
+and private files only, up to 5 MB. It opens no worker, window or device.
+
+The [coded playback analysis](audio-clock.md#offline-coded-playback-analysis)
+uses Python and local, hash-checked FFmpeg tools. Preview with
+`python -I -B tests/playback_isolation.py plan`. Allow a fresh 40 MB under
+`artifacts/` above the 64.5 GB reserve. The rehearsal writes three generated
+MP4s and a report. Analysis reads one specified artifact and writes a report.
+No device, playback, worker or network access. Keep the report, input hashes,
+generated controls and failures with the trial manifest.
+
+For [two simulated playback endpoints](audio-clock.md#two-simulated-playback-endpoints),
+preview WorkerChecks with `--playback-signals-plan`. Reserve 80 MB for a
+fresh simulation folder and 40 MB separately for the Python `pair` check
+above the same free-space floor. The first command reads retained ID and
+format metadata, creates compressed generated PCM, marker cells and JSON,
+and runs simulated observers. The second uses local FFmpeg tools and
+writes two synthetic MP4s and a report. Retain the hashes and trial logs.
+Neither command opens a device, launches the recorder or changes settings.
+
+The [offline loopback recovery check](audio-clock.md#playback-device-selection)
+uses `dotnet run --project projects/F10Recorder.LoopbackChecks -c Release -- <fresh-folder>`
+on Windows. It runs fourteen cases with generated samples in memory. Only the
+test executable substitutes the Windows device factory, clock and capture waits.
+Delayed setup and shutdown checks use real background threads and bounded
+waits, including one deliberately blocked write through the disposal deadline.
+Allow 1 MB for the case reports and log in a fresh folder under `artifacts/`.
+It opens no device, display, recorder session or media tool.
+
+Preview [offline recovery](audio-clock.md#offline-recovery) with WorkerChecks
+`--playback-recovery-plan`. Reserve 20 MB under a fresh artifact folder for
+`--playback-recovery-check` (generated PCM and JSON). The optional
+`tests/playback_recovery.py --check` needs a separate fresh folder under
+`artifacts/`, 15 MB, and at least 72.5 GB free on the output volume after
+that allowance. Keep the fixture, preview, commands, hashes, software MP4,
+report and any partial evidence. The software decoder runs locally. Neither
+command opens a device, launches a worker or installs a catalog.
+
+The same preview covers `--playback-recovery-monitor-check <fresh-folder>`.
+Allow 2 MB under `artifacts/` above the 72.5 GB reserve. Keep the incremental
+`polls.jsonl` trace, including failed cases. The elapsed-time test generates
+in-memory chirps on short-lived threads with simulated observations. It
+opens no audio device, display, worker, catalog or media process.
+
+The same preview covers the [offline operator sequence](audio-clock.md#offline-operator-sequence)
+with `--playback-recovery-stimulus-check <fresh-folder> <one-digit-cards> <two-digit-cards>`.
+Allow 3 MB under `artifacts/` above the 72.5 GB reserve. Keep the incremental
+`sequence.jsonl`, logs and input hashes. The check reads retained status cards,
+draws to memory and uses a private timer. It sends no input and starts no
+window, audio device, recorder or media process. The monitor check also runs
+the simulated focus, instruction and cue rejection cases.
+
+The same preview covers `--playback-recovery-frame-check <fresh-folder>`.
+It creates offscreen D3D11 WARP textures with generated images and uses
+simulated presentation receipts. It never falls back to hardware. No
+window, presentation, capture, audio or worker. Allow 1 MB above the
+72.5 GB reserve for `frames.json` and logs. Keep failure evidence.
+
+For the [recovery inputs](audio-clock.md#recovery-inputs-and-closed-media)
+preview `--playback-recovery-plan` and the Python segment plan. Reserve
+25 MB per synthetic preparation or input check and 1 MB per retained
+inventory above the 72.5 GB reserve. The Python commands use local
+FFmpeg and ffprobe for file-only processing. WorkerChecks uses retained
+renderings and simulated status messages. The retained inventory command
+reads an existing closed session without changing it. Keep the inputs,
+segment manifest, hashes, reports and partial results. None of these
+offline commands starts a recorder, samples the screen or opens a device.
+
+Preview the separate [audio-only startup probe](audio-clock.md#audio-only-startup-probe)
+with `--playback-audio-probe-plan`. The `--playback-audio-probe-check` simulation
+opens no devices. The [startup check](audio-clock.md#stabilization-before-the-first-cue)
+uses `--playback-audio-probe-replay <fresh-folder> [<probe.json> <SHA256>]`.
+It reads optional saved timing metadata and writes startup and scheduling
+reports, including simulated failures. `deferred.json` covers pending
+markers 17 and 21, the last return to black, late and mismatched readings,
+and the Save cutoff. [Black frame comparisons](audio-clock.md#black-frames-before-cue-groups)
+write `black-probes.json` using virtual time and generated packets only.
+They check controller arguments and reject preflight receipts from the
+other schedule in memory.
+The same 3 MB limit applies. No
+devices, media tools or worker session are opened.
+The explicitly acknowledged live command plays brief tones
+on both named outputs and observes both system mixes, including other apps,
+for 3.2 seconds with a six-second deadline. It opens no microphone, desktop
+capture, worker session or exporter and makes no volume or default changes.
+Allow 3 MB per fresh folder for packet metadata, aggregate levels and logs.
+Keep failures. A `stop.request` file in the folder requests shutdown.
+
+Preview the separate display diagnostic with `--playback-switch-cover-plan`.
+`--playback-switch-cover-controls <fresh-folder>` checks focus, stop
+conditions and [display timing](audio-clock.md#single-save-controller)
+without opening a window. It crosses automatic and prompted focus with
+matching and missing DXGI statistics and simulates a paint after submission.
+Virtual samples exercise fast refresh, polling after the last flush, startup
+timeout and the separate timed marker limits. Allow 1 MB for the offline
+controls, including `display-polls.json`. These checks distinguish a delayed
+flush from repeated stale queries and cover a failed flush and trace overflow.
+For timed markers and returns to black, the virtual clock also checks a
+delayed statistics update at 96 ms, expiry at 100 ms and persistent stale
+readings. Both display-only schedules run against a virtual clock here.
+The same controls write `warmup.json` with a simulated startup sequence
+and rejections for stale, invalid, interrupted or late presentations.
+
+With the user present,
+`--playback-switch-cover-check <fresh-folder>` briefly covers the primary
+display in black and measures the first four markers. Allow 12 seconds
+and 1 MB per check. Click the focus prompt if shown. Escape stops the
+display check. For a separately authorized check of the first long idle
+interval, `--playback-switch-cover-gap-check <fresh-folder>` follows the
+same four markers, holds black from 2.6 to 29 seconds, then measures marker
+21 and its return to black. Allow 40 seconds and 1 MB. The same focus and
+stop controls apply.
+
+The separate `--playback-switch-cover-warmup-check <fresh-folder>` briefly
+shows four dark gray shades before black and the first four markers.
+It uses the single take's marker schedule and single-query polling loop.
+Allow 12 seconds and 1 MB. The same focus and stop controls apply.
+Inspect `startup.Warmup` in `cover.json` for the setup submissions and
+statistics, including partial results on failure. None of the display
+checks starts audio, recording or a worker.
+
+### Standalone idle comparison
+
+Preview with `--playback-switch-cover-plan`. The offline
+`--playback-switch-cover-controls <fresh-folder>` command also writes
+`idle-controls.json` and simulated reports in `idle-original`, `idle-probes`
+and `idle-incomplete` within the same 1 MB budget. No window opens.
+
+The separately authorized display-only command is
+`--playback-switch-cover-idle-check <fresh-folder> original|probes --display-once`.
+Choose one schedule per invocation. Each uses a fresh primary cover, four
+dark setup frames, five flashes and their clears. The first flash targets
+5.5 seconds after confirmed black. Both [schedules](audio-clock.md#standalone-idle-comparison)
+include 26.4 seconds of black before the fifth flash. Only `probes` adds
+two black redraws. Allow 45 seconds and 1 MB per schedule. Click if
+prompted within eight seconds. Escape, loss of focus after admission or
+`stop.request` stops the check. Keep `cover.json`, `dxgi-present.csv`
+and `display-polls.json`, including partial results. No event session,
+audio, worker, recording, Save, automatic second schedule or retry.
+
+### Display event comparison
+
+The cover controls also exercise the event reader with simulated input.
+They never open an event session. Preview with `--playback-switch-cover-plan`.
+The separate `--playback-switch-cover-event-check <fresh-folder> <pinned-PresentMon> --observe-display-once`
+requires authorization for both the warm-up display check and a real-time
+Windows graphics event trace. It starts the pinned PresentMon 2.6.0 x64
+without elevation in a unique 16-second session. Providers may observe
+system-wide events. Output is filtered to the helper process and piped
+in memory. No raw ETL, audio, worker, recording, Save or retry. Allow
+2 MB and 23 seconds total, including the 12-second display budget. Escape
+or `stop.request` stops the display. The timed observer can finish after
+the cover closes. On timeout only the child is terminated. Check the
+named session for residual tracing before any further trial if shutdown
+fails. Keep [the comparison](audio-clock.md#display-event-comparison)
+even on failure.
+
+### Single Save controller
+
+The [single Save controller](audio-clock.md#single-save-controller) preview
+is `--playback-switch-controller-plan`. Its two offline modes read endpoint,
+display and startup metadata and use a hidden isolated worker, temporary
+Ctrl+Alt+Shift+F4–F6 and a private pipe. Allow 600 MB for the closed Save,
+25 MB for preflight, 40 MB for Python analysis, 90 seconds per worker check
+plus 30 seconds for shutdown. Closed input may use the offline exporter
+and decoder. Preflight vetoes launch. Neither mode opens the display
+cover, plays sound or captures media.
+
+The [black frame diagnostic](audio-clock.md#black-frames-before-cue-groups)
+uses `--playback-switch-black-probe-preflight` with the same launch veto.
+Its separately authorized `--playback-switch-black-probe-take` adds three
+black redraws 500 ms before the cue groups. Both commands have the same
+effects and limits as their ordinary counterparts. Each schedule requires
+its own matching preflight.
+
+The separately authorized single take first runs the same four dark
+setup frames and black confirmation as the warm-up check above. Failure
+stops the take before worker launch and consumes the preflight. On
+success the worker captures the primary desktop and the chosen output.
+The controller plays short codes on both named endpoints and checks both
+system-audio mixes in memory, including unrelated application sound.
+No microphone, volume writes, default change or account installation.
+Use a private output and 8 GB on the measured volume above the 64.5 GB
+reserve, with 150 GB free on the system volume. Keep the worker log,
+private cache, final output, observations, manifests and any partial
+evidence. The budget is checked during the run. Allow 90 seconds to the
+request, 60 seconds to the outcome and 30 seconds for shutdown. Escape
+or `stop.request` in the active directory requests a stop. A preflight
+is consumed once, including on failure. Never retry automatically.
+
 Use [output demand](replay-output-demand.md#launch-effects) for contention,
 preflight, observations and publication; [replay precision](replay-precision.md#launch-effects)
 for staging; and [ownership](replay-ownership.md#launch-effects) for producer recovery,

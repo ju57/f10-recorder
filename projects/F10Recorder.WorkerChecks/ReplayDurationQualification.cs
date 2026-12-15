@@ -15,7 +15,7 @@ internal static partial class ReplayCalibrationRun
     static bool DurationAdmissionKind(string kind) => kind is DurationAdmission or DurationTrainingAdmission or DurationRetainedHistoryAdmission or ContextConfirmationAdmission or SameCaptureContextAdmission or FiveMinuteStorageAdmission;
     static bool DurationTrainingContinuation(CalibrationPlan p) => p?.FreshCandidateAdmission == DurationTrainingAdmission;
     static bool DurationRetainedHistory(CalibrationPlan p) => p?.FreshCandidateAdmission == DurationRetainedHistoryAdmission;
-    static bool DurationQualification(CalibrationPlan p) => DurationAdmissionKind(p?.FreshCandidateAdmission);
+    static bool DurationQualification(CalibrationPlan p) => p?.PlaybackDiagnostic == true || DurationAdmissionKind(p?.FreshCandidateAdmission);
     readonly record struct DurationPreparationShape(int Minutes, long Source, long Output, long Copy, long Scratch, long Trace);
     static DurationPreparationShape? DurationPreparation(string kind, int minutes)
     {

@@ -16,11 +16,24 @@ internal static partial class ReplayCalibrationCatalogChecks
             return WindowReplayProfile.Bind([@"\\.\pipe\F10Recorder-" + Guid.NewGuid().ToString("N"), graph,
                 "-c:v", codec, Path.Combine(directory, "chunk-%09d.ts")], target, directory, clock, endpoint, rate, 2, "f32le");
         }
-        var profile = Bind(123);
-        Require(profile != null && Bind(456) == profile && Bind(123, reference: false) == null && Bind(123, rate: 44100) == null
-            && Bind(123, codec: "hevc_nvenc") != profile && Bind(123, "other") != profile && profile.Scope(1) != profile.Scope(5),
+        var bound = Bind(123);
+        Require(bound != null && Bind(456) == bound && Bind(123, reference: false) == null && Bind(123, rate: 44100) == null
+            && Bind(123, codec: "hevc_nvenc") != bound && Bind(123, "other") != bound && bound.Scope(1) != bound.Scope(5),
             "Only session-specific values may vary in a fixed selected-window recipe.");
         cases.Add("window-normalized-source-audio-and-canvas");
+
+        var key = new ReplayPlaybackKey(5, true, "controlled");
+        var recipe = CaptureSession.WindowReferenceRecipe(key);
+        var profile = WindowReplayProfile.FromContext(recipe);
+        var live = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123 };
+        var path = Path.Combine(catalog, "session-123");
+        var args = recipe.Arguments.Select(a => a == "<audio-pipe>" ? @"\\.\pipe\F10Recorder-" + Guid.NewGuid().ToString("N")
+            : a == "<session>/chunk-%09d.ts" ? Path.Combine(path, "chunk-%09d.ts")
+            : a.Replace("<window>", "123").Replace("<common-clock-filter>", "clock-123")).ToArray();
+        Require(profile != null && WindowReplayProfile.Bind(args, live, path, "clock-123", key.Endpoint, 48000, 2, "f32le") == profile
+            && profile.Scope(5) != CaptureSession.ReferenceRecipe(key, 0).Scope(ReplayReferenceModel.ExporterIdentity, 5),
+            "The normalized window launch must match its own preflight only.");
+        cases.Add("window-playback-recipe-round-trip");
 
         var file = Path.Combine(catalog, "window-5m-v1.json");
         ReplayCalibrationAvailability Read(int minutes = 5) => ReplayCalibrationCatalog.LoadFrom(catalog, ControlledHost, minutes, window: true);
@@ -57,7 +70,12 @@ internal static partial class ReplayCalibrationCatalogChecks
 
         var root = Path.GetDirectoryName(catalog);
         var security = Path.Combine(root, "window-security");
-        var settings = new Settings { CaptureMode = "window", WindowExecutable = Path.Combine(root, "fixture.exe"), WindowClass = "fixture" };
+        var settings = new Settings { CaptureMode = "window", WindowExecutable = Path.Combine(root, "fixture.exe"),
+            WindowClass = "fixture", PlaybackEndpointId = key.Endpoint };
+        var monitor = new Settings { PlaybackEndpointId = key.Endpoint };
+        Require(RecorderHost.RequiresPlaybackCheck(monitor, settings) && RecorderHost.RequiresPlaybackCheck(settings, monitor)
+            && !RecorderHost.RequiresPlaybackCheck(settings, settings), "Source-only changes must recheck the proposed playback mix.");
+        cases.Add("window-source-only-change-rechecks-playback");
         using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(root, security),
             new ReplayVolumeReservations(security), catalog: () => Read(), applicable: Applicable);
         void Reject(Action action)
@@ -71,15 +89,36 @@ internal static partial class ReplayCalibrationCatalogChecks
         settings.SystemAudio = false;
         Reject(() => storage.RequireAdmission(root, root, settings));
         settings.SystemAudio = true;
+        settings.PlaybackEndpointId = "Controlled";
+        Reject(() => storage.RequireAdmission(root, root, settings));
+        Reject(() => storage.RequireResume(root, root, ReplayPlaybackKey.From(settings), window: true));
+        Reject(() => storage.RequirePlaybackChange(recipe, settings));
+        Reject(() => storage.RequirePlaybackChange(null, settings, waitingForWindow: true));
+        settings.PlaybackEndpointId = "";
+        Reject(() => storage.RequireAdmission(root, root, settings));
+        settings.PlaybackEndpointId = key.Endpoint;
+        Require(storage.RequirePlaybackModel(null, settings, waitingForWindow: true).Revision == model.Revision,
+            "A restored profile may select a measured window before the first capture.");
+        cases.Add("waiting-window-can-select-measured-window");
+        Reject(() => storage.RequireResume(root, root, key, window: false));
+        Reject(() => storage.RequireResume(root, root, key with { Audio = false, Endpoint = "" }, window: true));
+        using (var desktop = new ReplayStorageCoordinator(new ReplayStorageStopLatch(root, security),
+            new ReplayVolumeReservations(security), catalog: () => Load(catalog), applicable: Applicable))
+        {
+            Reject(() => desktop.RequireAdmission(root, root, settings));
+            Reject(() => desktop.RequireResume(root, root, key, window: true));
+        }
+        cases.Add("window-rejects-monitor-off-empty-and-different-endpoint");
         storage.RequireAdmission(root, root, settings);
-        storage.RequireResume(root, root, 5, window: true);
-        Reject(() => storage.BeginCapture(Bind(456, "other").Scope(5), root, root, () => { }, window: true));
+        storage.RequireResume(root, root, key, window: true);
+        Reject(() => storage.BeginCapture(Bind(456, "other").Scope(5), root, root, () => { }, playback: key, window: true));
         Require(!storage.CapturePending && storage.Hold.Held, "A mismatched window must stop retries before acquiring a capture guard.");
         cases.Add("window-admission-resume-and-prelaunch-recheck");
 
         bool stopped = false;
-        storage.RequireResume(root, root, 5, window: true);
-        storage.BeginCapture(scope, root, root, () => stopped = true, explicitResume: true, window: true);
+        storage.RequireResume(root, root, key, window: true);
+        storage.BeginCapture(scope, root, root, () => stopped = true, explicitResume: true, playback: key,
+            expectedRevision: model.Revision, window: true);
         File.WriteAllText(file, "{}");
         Require(Read().Model == null, "Invalidated evidence must be unavailable.");
         Require(SpinWait.SpinUntil(() => storage.Poll(), 3000) && stopped && storage.Stopped

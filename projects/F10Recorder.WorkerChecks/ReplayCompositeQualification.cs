@@ -32,12 +32,13 @@ internal static partial class ReplayCalibrationRun
             Console.Error.WriteLine(error); return 1;
         }
     }
-    internal static string[] InspectionArguments(string root, string file, double seconds)
+    internal static string[] InspectionArguments(string root, string file, double seconds, bool audio = true)
     {
         string select = "select='" + string.Join("+", InspectionFrames(seconds).Select(n => "eq(n," + n + ")")) + "'";
         string evidence = Path.Combine(root, Path.GetFileName(file));
-        var full = ReplayExactExport.DecodeArguments(file, true, 60);
-        return [.. full.Take(full.Count - 3), "-af", "astats=metadata=0:reset=0", "-f", "null", "-",
+        var full = ReplayExactExport.DecodeArguments(file, audio, 60);
+        string[] statistics = audio ? ["-af", "astats=metadata=0:reset=0"] : [];
+        return [.. full.Take(full.Count - 3), .. statistics, "-f", "null", "-",
             "-map", "0:v:0", "-vf", select + ",crop=576:48:16:8,scale=24:2:flags=neighbor,format=gray", "-frames:v", "3", "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", evidence + ".barcodes.raw",
             "-map", "0:v:0", "-vf", select + ",crop=1920:984:0:96,scale=64:36:flags=neighbor,format=rgb24", "-frames:v", "3", "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", evidence + ".pictures.raw"];
     }
@@ -317,7 +318,8 @@ internal static partial class ReplayCalibrationRun
     }
     sealed class ProtectedPairSource(CaptureSession source, Action<ReplayExportRequest> protect,
         CalibrationValidationWork.GuardContext validationContext = null, Action<ReplayExportRequest, Action> inspectPublication = null,
-        Func<ReplayOutputSelection, ReplayOutputDemand> qualificationDemand = null) : IReplaySessionSource
+        Func<ReplayOutputSelection, ReplayOutputDemand> qualificationDemand = null,
+        Func<ReplayOutputSelection, ReplayOutputDemand> recheck = null) : IReplaySessionSource
     {
         readonly IReplaySessionSource inner = source;
         public ReplaySessionInfo ReplayInfo => inner.ReplayInfo;
@@ -336,7 +338,7 @@ internal static partial class ReplayCalibrationRun
         public ReplayProducerProof ProducerProof => inner.ProducerProof;
         public List<Segment> ReadSegments() => inner.ReadSegments();
         public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection) => qualificationDemand?.Invoke(selection) ?? inner.EstimateOutput(selection);
-        public ReplayOutputDemand RecheckOutputDemand(ReplayOutputSelection selection) => qualificationDemand?.Invoke(selection) ?? inner.RecheckOutputDemand(selection);
+        public ReplayOutputDemand RecheckOutputDemand(ReplayOutputSelection selection) => (recheck ?? qualificationDemand)?.Invoke(selection) ?? inner.RecheckOutputDemand(selection);
         public double SaveCutoffAt(long timestamp) => inner.SaveCutoffAt(timestamp);
         public void FreezeAt(long timestamp) => inner.FreezeAt(timestamp);
         public void StopCapture() => inner.StopCapture();

@@ -1,5 +1,571 @@
 # Audio/video acquisition clock
 
+## Playback device selection
+
+Use fresh isolated output folders under `artifacts/` and the [test effects](test-effects.md) guidance. These Release checks require no device access, worker process or live acquisition. All run in Windows CI.
+
+- `F10Recorder.MigrationTests <fresh-root> --playback-ui` exercises the offscreen Audio controls with a controlled device list and meter result. It checks same-name choices, default changes, Reset, Apply, disappearance, disabled audio, renaming and return. A controlled worker reply uses a real profile commit.
+- `F10Recorder.WorkerChecks --playback-packets <fresh-root>` sends settings and status through framed in-memory messages. It checks the render-only ID predicate and compares complete generated 48 kHz stereo PCM transports with the expected timeline. The two IDs differ only by case. Each file has a 440 or 880 Hz tone, one second of silence, then the original tone on a new client counter. The acquisition clock and save cutoff keep the same epoch.
+- `F10Recorder.LoopbackChecks <fresh-root>` runs the [loopback thread](../src/LoopbackAudio.cs) with a virtual render endpoint and clock. It checks missing startup, a different ID, three device loss codes, a format mismatch followed by loss, compatible return with a reset counter, cancellation and hard failures. Expected PCM and timestamps cover the entire outage. The [delayed reopen checks](../projects/F10Recorder.LoopbackChecks/ReopenChecks.cs) also observe writes while setup is blocked, force a writer pass during a slow client start, and exercise a late first packet, concurrent writer and endpoint failures, cancellation and shutdown with a blocked writer. The [Audio page checks](../projects/F10Recorder.MigrationTests/PlaybackChecks.cs) also verify that the format warning changes to unavailable after another disconnect and clears on recovery.
+- `F10Recorder.WorkerChecks --playback-recovery-check <fresh-root>` rehearses one bounded interruption using simulated worker snapshots. It compares the production PCM transport with expected timestamped packets, including the complete silent interval and the returning client's reset frame counter. See [offline recovery](#offline-recovery) for the optional video check.
+
+The [held correction route](profile-migration.md#launch-effects) separately checks same-name ID changes through a real paused worker and reopen. A disabled input keeps its saved identity. Windows endpoint enumeration, real meter readings, physical routing and saved A/V require their own checks. Meter activity alone cannot establish captured content. A live check needs distinct coded signals on the selected and other endpoints, a worker save and independent decoding, with no Windows volume changes.
+
+[Storage admission](../docs/storage-admission.md#playback-specific-measurements) requires matching capture headroom for the exact playback endpoint and format, or a separate video-only measurement. An active switch without matching evidence must fail before tearing down replay. [Offline checks](replay-output-demand.md#playback-storage-checks) exercise both layouts without opening a device.
+
+### Offline recovery
+
+Preview `F10Recorder.WorkerChecks --playback-recovery-plan`. The [controller](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryController.cs) starts at simulated readiness. Allow two seconds of healthy audio before the disconnect prompt. The operator has up to 12 seconds for Windows to report absence. After two seconds of confirmed absence and warning, the operator has up to 16 seconds for Windows to rediscover the same ID. Require at least two seconds of stable recovery. Stop on the first failure or at 40 seconds.
+
+The [response limits](../docs/beta-spec.md#accepted-numerical-gates) are independent of operator time. Require a visible warning within two seconds of loss and healthy capture within ten seconds of return. Measure conservatively from the last poll before either Windows or the recorder first signals the change. The offline fixture simulates visibility and media health. Live evidence would require observing the actual UI and capture. The fixture checks both event orders at the inclusive limits and one millisecond late.
+
+Session, capture process, epoch, playback selection and the owner's active capture model revision must remain fixed. A missing heartbeat over 400 ms, stalled picture or time counters over 1.5 seconds, storage warning or hold, unexpected stop or second loss rejects the attempt. This check issues no Save. A fresh worker has no output selection, so its output demand is `Unmeasured` with no revision. The controller separately requires safe capture status and a matching owner observation on every poll. It never authorizes a recording or export.
+
+The [rehearsal](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryChecks.cs) optionally accepts two extra operands after the fresh folder, a retained audio-only poll log and its uppercase SHA-256. It uses presence and availability observations only. Worker state and video progress are simulated throughout. Gaps during stable baseline and recovery cues of up to 1.5 seconds can receive additional simulated polls counted in the report. The controller itself never interpolates. Audio changes use the first 10 ms packet boundary at or after the observed transition. The report is ineligible for live admission.
+
+Run `F10Recorder.WorkerChecks --playback-recovery-monitor-check <fresh-folder>` for the
+[elapsed-time rehearsal](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryMonitorChecks.cs).
+It exercises the [monitor](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryMonitor.cs)
+with simulated worker, endpoint, screen and media observations. Two dedicated STA
+threads run sequentially, each generating an in-memory chirp and waiting for
+1,182 or 1,174 ms. Polls continue on the owner thread. Inspect `polls.jsonl`
+for the scenario, poll intervals, phase changes, prompt delivery, cue thread
+times, joins and failures. The monitor never fills gaps. Every consecutive
+pair must fit within 400 ms from the first read's start through the second
+read's completion. The previous read's start also bounds the response clocks.
+An advancing counter after a stall still fails the 1.5 second limit.
+
+The adapter expects an already admitted capture, with retention set before
+session registration, and the GUID from its capture directory. The cache's
+internal session ID is separate. Its owner must provide bounded, cancelable
+worker and safety calls, timely prompts, independent evidence of a readable
+Settings panel and a compatible selected endpoint, and an independent health
+signal available before the return chirp. A worker warning flag alone cannot
+prove visibility. The owner must join the worker and confirm producer exit
+before inspecting preserved closed segments for picture and audio continuity.
+No live command is exposed by this rehearsal.
+
+### Offline operator sequence
+
+Preview `F10Recorder.WorkerChecks --playback-recovery-plan`. Run
+`--playback-recovery-stimulus-check <fresh-folder> <one-digit-cards> <two-digit-cards>`
+with the retained [card fixtures](#recovery-inputs-and-closed-media).
+The [software rehearsal](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryStimulusChecks.cs)
+uses the elapsed-time monitor. It simulates foreground ownership, the operator,
+Windows discovery, capture health and the named audio sink. No window opens.
+The [stimulus](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryStimulus.cs)
+waits up to eight seconds for its own unobscured foreground window before
+readiness. It never clicks, activates another process or treats launch order
+as evidence. Once ready, deactivation or a hidden surface ends the check.
+The separate capture-excluded Settings card must remain nonactivating.
+
+The renderer targets 60 Hz with a private timer. It decodes a 192 × 64
+counter and complement from each generated bitmap. Inspect `sequence.jsonl`
+for picture times, late slots, the two instructions and their replacements,
+polls, cue hashes and joins. Hold replaces the disconnect prompt. The return
+chirp waits for the restored instruction. The monitor continues sampling
+through both simulated playback calls. A software receipt establishes
+rendering only. Actual presentation times, observable warning and independently
+decoded media still require evidence from the same admitted session.
+
+For the [whole-frame readback check](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryFrameChecks.cs),
+use the same preview followed by `--playback-recovery-frame-check <fresh-folder>`.
+The Windows software rasterizer (WARP) receives the prepared 1000 × 180
+panel. The check copies it back, compares the full panel, verifies every
+counter row and checks the instruction against the requested phase. It
+injects mixed counters, a stale label, cancellation and synthetic display
+observations. No window or swap chain is created.
+
+The [flip path](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryFrame.cs)
+for a separately authorized test owner uses an opaque black back buffer
+and submits each checked panel once. Acknowledgment needs the next present
+count, the matching refresh and its timestamp, with advancing refresh
+and acquisition-clock readings. After the first numbered frame, a display
+gap over 50 ms fails. Keep the 100 ms observation deadline and separately
+check the original recorded-picture timing and audio limits. A software
+readback supplies no evidence of display timing or recorder behavior.
+
+The monitor check also withdraws a picture after preparation and before
+submission. The [signal port](../projects/F10Recorder.WorkerChecks/PlaybackSignalPort.cs)
+can supply one stereo chirp on the selected endpoint with 200 ms of leading
+silence and silence after the last sample. The check verifies exact boundaries
+across uneven buffer sizes in memory. The two-output isolation sequence uses
+its original generator. A live observer must independently confirm stabilization,
+packet timestamps, content and the return deadline in the retained recording.
+
+Run `python tests/playback_recovery.py` for the software check plan. Add `--check <fixture-root> <fresh-output>` to [encode and independently decode](playback_recovery.py) numbered pictures with the generated audio. This local companion requires Python 3.11+ and FFmpeg with libx264 and ffprobe on PATH. It checks every picture number, timestamps, stereo tone, decoded silence and return. Negative controls cover a repeated picture with advancing timestamps, a missing picture, a shifted timestamp, unexpected sound, late audio and missing audio. No camera, microphone, system audio, recorder or real storage model participates. A live worker run still needs independent admission, an owner and shutdown path, a moving source and decoded evidence from that session.
+
+### Recovery inputs and closed media
+
+The [input check](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryInputChecks.cs)
+uses a synthetic 16-second recovery fixture from the preceding section. Keep
+its original `recovery.json`, movie directory and tool versions together.
+Preview `python -I -B tests/playback_recovery_segments.py plan` and
+`F10Recorder.WorkerChecks --playback-recovery-plan`. Run these steps with
+fresh outputs under `artifacts/`.
+
+1. Use the [segment check](playback_recovery_segments.py) with
+   `prepare <movie-directory> <recovery.json> <fresh-segments>`. It preserves
+   the original AAC and encodes one-second closed H.264 groups in MPEG-TS.
+2. Run `--playback-recovery-input-check <fresh-check> <one-digit-cards> <two-digit-cards> <segments>`.
+   Supply trusted software renders of the actual Settings status card at
+   824 logical pixels and 1× scale. Each folder contains `before-824.png`,
+   `absent-824.png`, `waiting-824.png` and `restored-824.png`. Use a healthy
+   buffer counter with one digit in the first set and two digits in the
+   second. The warning must persist when the picker lists the endpoint
+   before loopback has recovered. The [observer](../projects/F10Recorder.WorkerChecks/PlaybackRecoveryInputs.cs)
+   checks the heading and detail region, ignoring the changing seconds
+   digits. Reject unsupported geometry or unknown pixels. A supplied
+   bitmap and a simulated visibility flag cannot establish live visibility.
+3. Use the Python check with `verify <movie-directory> <recovery.json> <check>`.
+   It binds the transition times and final file hashes before checking all
+   picture numbers, independent segment decode, AAC timing, stereo cues
+   and silence. The synthetic clock starts at zero and includes one AAC
+   priming packet. A single initial group can cross the MPEG-TS 33-bit
+   timestamp boundary. The normalized packet times must still match exactly.
+
+For a separately verified, stopped native session use
+`--playback-recovery-retained-check <fresh-check> <segments.csv> <SHA256>`.
+This reads the first 16 closed files after the deliberately excluded startup
+chunk. Compare the [inventory](../projects/F10Recorder.WorkerChecks/PlaybackRecoverySegments.cs)
+with the original retained hashes. This check covers a native prefix only.
+Use actual native manifest times and the acquisition epoch for live media.
+Never apply the synthetic first timestamp, priming or duration assumptions
+to a native run.
+
+### Offline coded playback analysis
+
+Use Python 3.12+ on Windows and the measured managed FFmpeg 9.0.2 bin
+directory. The script checks both executable hashes. Follow the
+[test effects](test-effects.md) and use a separate new output folder per
+command. Stop after any unexpected result and retain its report and log.
+
+```powershell
+python -I -B tests/playback_isolation.py plan
+python -I -B tests/playback_isolation.py check --tools $bin --output $freshControls
+python -I -B tests/playback_isolation.py analyze --tools $bin --output $freshReport --selected A --input $mp4 --sha256 $receiptHash
+```
+
+For analysis, supply the saved **MP4** SHA-256 from the independent trial
+manifest. Inputs must be local artifacts up to 512 MB. This check targets a
+60-second H.264 file at 60 fps with one 48 kHz stereo AAC track. It checks
+decoded frame times and sample counts, keeps the audio PTS origin, and
+scores both channels separately. It allows up to 60 seconds per tool process,
+twelve processes for the rehearsal and three for analysis.
+
+The rehearsal encodes clean A and B examples and an A example with B mixed
+into the right channel during simultaneous bursts at −20 dB relative to A.
+It also tests decoded samples and timestamps with known faults. The scoring
+rules are specific to this fixture.
+
+- At 1, 29 and 57 seconds, start four slots spaced 500 ms apart in the
+  order A alone, B alone, both, quiet. Show IDs 17 through 28 in order for
+  six frames each. Use five black or white 32 × 24 cells, most significant
+  bit first, at the top left. Keep this strip black otherwise. Allow four
+  to eight frames per ID and 150 ms placement error. Measure from the first
+  decoded appearance, independently of the scheduled time.
+- Each active signal plays two successive 100 ms tones in both channels.
+  A uses 600 then 1000 Hz, B uses 1600 then 2000 Hz. Reverse each pair in
+  the middle group. Generated tones have peak 0.04 and 2 ms outer ramps.
+- Find the first selected frequency at or above the 0.008 peak threshold in
+  5 ms bins within 120 ms of each active marker. Require absolute onset
+  offset plus one bin to fit within 50 ms. An ambiguous boundary needs
+  investigation. This allowance covers binning only.
+- Check the middle 80 ms of each tone. Require the intended frequency at
+  or above 0.008 peak. Each competing frequency and the other half of the
+  selected code must stay at or below both 0.0012 peak and 5% of the
+  intended amplitude. Outside selected bursts plus one bin on each side,
+  require every bin's RMS at or below 0.001 and 5% of the quietest verified
+  selected tone's equivalent RMS. Spectral checks exclude transitions.
+
+The [named worker prelaunch](replay-output-demand.md#named-worker-prelaunch)
+and this rehearsal are complementary offline checks. Before claiming
+physical isolation, bind a worker Save and its cutoff to the same clock as
+the visual cues and independently witness both named render endpoints
+playing their codes. A quiet competitor interval in the saved file cannot
+prove that B played. This script neither starts devices nor verifies the
+absolute cutoff, physical presentation latency or two-hour drift.
+
+### Audio-only startup probe
+
+Use the reviewed stereo plan and distinct competitor ID hash from the
+[two-endpoint simulation](#two-simulated-playback-endpoints). Preview the
+[effects](test-effects.md) with `--playback-audio-probe-plan`. Run
+`--playback-audio-probe-check <stereo.json> <plan-SHA256> <competitor-ID-hash> <fresh-folder>`
+offline. The simulation injects separate frame and timestamp faults.
+
+With permission for both outputs, use `--playback-audio-probe` with those
+four inputs, a new folder and the trailing `--play-and-monitor-both-once`.
+The 3.2-second probe covers selected only, competitor only, both and quiet.
+The first rejection on each mix remains in `probe.json` while the probe
+collects the rest of the bounded packet trace. `PeakRms` gives the highest
+packet RMS in each 250 ms window relative to the scheduled audio cues.
+Inspect packet continuity and signal levels separately. A zero exit means
+the probe completed. This route cannot establish visual sync, isolation
+in a replay or continuity under recording load. This probe retains the
+raw first interval for diagnosis. Never chain a live take.
+
+### Stabilization before the first cue
+
+The single take keeps the common clock origin, first cue at one second
+and cutoff at 60 seconds. Each observer may exclude only its first packet
+if it carries the discontinuity flag. That packet must start no earlier
+than 50 ms before the origin and end within the first 50 ms. Its successor
+must have the exact next frame position, a later timestamp within 50 ms
+of both the first packet and the origin, and no discontinuity flag. Record
+the excluded timestamp and initial delta in the take. An unflagged first
+packet always starts the timing baseline.
+
+From the first trusted packet onward, require contiguous positions,
+strictly increasing timestamps and an absolute error of at most 2 ms
+per interval, including during stabilization. Compare against the exact
+frame duration without rounding to whole ticks. Neither observer can
+reset its baseline. Both must demonstrate at least five consecutive
+intervals covering at least 100 ms in timestamps and 4,800 sample frames
+by 500 ms on the shared clock. A 150 ms stall after admission and before
+the first cue stops the take. Scoring windows and Save timing are unchanged.
+
+Use `--playback-audio-probe-replay <fresh-folder>` for virtual controls.
+The same command runs 24 fixed-step schedules and 12 schedules with simulated
+coarse sleeps of 14.8–15.9 ms, 1 ms of additional timer latency and varied
+status costs. It saves the comparison in `schedule.json`, one full success in
+`status.json` and partial traces for late or skipped cues, mismatched refresh,
+lost readiness and a stalled controller. These cases use generated data only.
+Optionally append `<probe.json> <SHA256>` for a completed 3.2-second trace
+with 480-frame packets. The check feeds the saved packet metadata and
+generated PCM into the same take loop. Delivery cadence, remaining packets,
+display timestamps and cutoff are simulated. No device or export is used.
+
+#### Black frames before cue groups
+
+The same offline command writes `black-probes.json`. It compares the
+ordinary 24 transitions with an extra black frame 500 ms before each
+group, at 0.5, 28.5 and 56.5 seconds from the signal origin. It parses both
+controller modes and checks that neither accepts the other's preflight.
+The separate [idle comparison](#standalone-idle-comparison)
+stops after the first flash of the second group.
+
+Each probe uses ID zero and needs its own presentation count and matching
+refresh strictly before 100 ms. Use `loopMs` and `Probe` to distinguish it
+from a required return to black. `Submit`, `Displayed` and `Matched` use the
+reported stopwatch frequency. The [checks](../projects/F10Recorder.WorkerChecks/PlaybackMarkerChecks.cs)
+compare all 12 flash timestamps, 12 clears, both audio observations and
+overlap results against the ordinary schedule. They include a 96 ms wait,
+24 ms simulated status checks, and failures for missing, repeated, skipped,
+late or inconsistent evidence. An invalid case must stop before the simulated
+cutoff. This experiment cannot show whether Windows will report a new
+refresh after a long pause.
+
+#### Standalone idle comparison
+
+The [display controls](test-effects.md#standalone-idle-comparison) exercise
+both schedules with virtual time. The [standalone helper](../projects/F10Recorder.WorkerChecks/PlaybackIdleCover.cs)
+uses the same marker scheduler and one-query polling loop as the take.
+Each schedule starts with the four setup frames and a confirmed black cover.
+The first flash targets 5.5 seconds after that black refresh, within the
+five-to-six-second range observed with worker startup. The clock starts
+from the refresh even if confirmation arrives later.
+
+| Target after confirmed black | Original | Probes |
+| --- | --- | --- |
+| 5.0 s | Hold black | Redraw black |
+| 5.5, 6.0, 6.5 and 7.0 s | Flash 17–20 | Same |
+| 7.1 s | Clear flash 20 | Same |
+| 33.0 s | Hold black | Redraw black |
+| 33.5 s | Flash 21 | Same |
+| 33.6 s | Clear flash 21 | Same |
+
+Each flash has a scheduled clear 100 ms later. Both schedules hold black
+for 26.4 seconds between the clear of 20 and flash 21. Redrawing black
+interrupts inactivity on the graphics surface while keeping the image black.
+Require distinct presentation counts, advancing refreshes, the existing
+20 ms flash tolerance, strict 100 ms observation deadline and four-to-eight
+60 Hz frame periods of visibility per flash.
+
+Compare `comparison.frames` in the two `cover.json` reports by `kind`,
+`targetMs` and `Id`. Presentation counts differ between schedules.
+`blackMs` measures the confirmed black interval before a flash, including
+any redraw. `idleBeforeSubmitMs` runs from the preceding confirmed refresh
+to the next submission. `confirmationMs` measures submission to observation.
+Use `display-polls.json` for the last reading on failure. A stale probe
+ends its schedule before the next flash. Two passing display checks leave
+behaviour under capture load unresolved.
+
+### Two simulated playback endpoints
+
+Start with the retained [named stereo plan](replay-output-demand.md#one-minute-named-stereo-calibration)
+and its SHA-256. Choose a different eligible render ID by its complete hash
+from the bound inventory. An equal display name is allowed. No current
+endpoint lookup is needed. Use the same measured Core and Windows libraries,
+the [test effects](test-effects.md) limits and separate fresh directories.
+
+```powershell
+& $dotnet $workerChecks --playback-signals-plan
+& $dotnet $workerChecks --playback-signals-check $plan $sha $otherIdHash $freshPair
+python -I -B tests/playback_isolation.py plan
+python -I -B tests/playback_isolation.py pair --tools $bin --manifest "$freshPair/simulation.json" --sha256 $simulationHash --output $freshMedia
+```
+
+Use the SHA-256 of `simulation.json` recorded in the trial manifest for
+`$simulationHash`. The two compressed float32 stereo sources and the 3,600
+five-cell strips come from WorkerChecks. Python checks their hashes and uses
+the recorded delays to align the sources with the strip. Eight bounded
+tool processes encode, probe and decode two synthetic files. The
+[independent scorer](#offline-coded-playback-analysis) checks their content
+and compares decoded onsets to the simulated packet observations.
+
+The simulation runs two observers before either output and advances both
+ports every 10 ms of simulated time. Packet sizes differ from the generator
+write sizes. Injected delays are 10 ms for A and 17 ms for B. Timestamps
+use 100 ns units on one synthetic clock. Require contiguous sample positions,
+valid timestamps, packet time steps within 2 ms of expected, twelve ordered
+presentations within 20 ms of schedule and a simulated Save cutoff within
+50 ms of the end. Reject missing observers and interrupted streams.
+
+The independent packet observer checks both channels near each marker.
+It retains levels and times, discarding each 5 ms sample block. An active
+burst must start within 45 ms of the visual cue. Score the central 70 ms
+of each tone using the same peak and interference limits as the file
+scorer. Check quiet intervals around the burst and across inactive slots.
+At IDs 19, 23 and 27, require all four measured onsets to be within 20 ms
+of each other. Compare the decoded bin center with the observed center
+within 5 ms. The two example files each contain one output.
+
+Only simulated ports are reachable from these commands. Simulation does
+not establish physical routing, speaker audibility or worker readiness.
+
+### Single Save controller
+
+Follow [test effects](test-effects.md) and
+[evidence reuse](experiment-contract.md#before-new-recordings). Start with
+the [private worker inputs](replay-output-demand.md#offline-playback-switching-with-two-measured-receipts)
+and the [simulated pair](#two-simulated-playback-endpoints) for that exact
+stereo plan. Use a fresh private directory for each command. The first six
+arguments in `$workerInputs` below are the stereo plan, its SHA-256, named
+receipt SHA-256, video-only receipt, its SHA-256 and the fresh directory.
+
+```powershell
+& $dotnet $workerChecks --playback-switch-controller-plan
+& $dotnet $workerChecks --playback-switch-controller @workerInputs $history $historyDigest $pair $pairHash
+# Replace the output directory inside $workerInputs before the next check.
+& $dotnet $workerChecks --playback-switch-controller-preflight @workerInputs $pair $pairHash
+python -I -B tests/playback_isolation.py plan
+python -I -B tests/playback_isolation.py publication --tools $bin --manifest $controllerReport --sha256 $reportHash --output $freshAnalysis
+```
+
+The closed rehearsal expects 62 one-second generated H.264/AAC transport
+segments at 60 fps, numbered from zero, and their CSV in private storage.
+Use synthetic A from the pair with one second of black and silence added
+on each side. Keep a common timestamp origin and closed GOPs. Bound the
+total to 32 MB. Compute the history digest as SHA-256 of concatenated ASCII
+uppercase SHA-256 hex strings in numeric chunk order followed by the CSV.
+The controller copies this exact set and exercises the worker over its
+current-user pipe. It stamps one request at the end of the virtual cue
+schedule. The retained session uses reported progress at 61 seconds, with
+one second of pre-roll. The simulated media-clock log tests the parser
+separately. Neither result qualifies a physical acquisition clock.
+
+Preflight checks the actual named worker recipe and throws before launching
+the producer or starting loopback. Keep the generated `preflight.json` and
+its manifest hash. A different helper, receipt, pair, host, volume, exporter,
+schedule or endpoint selection requires a new preflight. No catalog is installed.
+
+**Separate authorization required for a take.** Only after consent for the
+primary display and both named mixes, use `--playback-switch-take` with the
+same first six inputs in a fresh directory, the pair and hash, matching
+preflight file and hash, and the explicit
+`--record-primary-and-monitor-both-named-mixes-once` acknowledgment.
+The controller marks the preflight spent before launch. No retry.
+
+For the [black frame diagnostic](#black-frames-before-cue-groups), use
+`--playback-switch-black-probe-preflight` and, only with separate take
+authorization, `--playback-switch-black-probe-take`. Each uses the arguments
+of its ordinary counterpart, including a fresh folder for each command and
+the same final acknowledgment for the take. The receipt binds
+`ProbeBeforeGroups` to true for this pair and false for the ordinary pair.
+The diagnostic redraws black 500 ms before flashes 17, 21 and 25. Each
+redraw must be confirmed independently. The following flash still needs
+its own count, matching refresh and original timing. The ordinary take
+keeps its original schedule.
+
+The full-screen black DXGI surface must be foreground before acquisition,
+with an unlocked local desktop. Initial activation can settle for 300 ms.
+If focus is still absent, click the prompt within eight seconds of showing
+the cover. A subsequent loss of focus stops the trial, even after focus
+returns. The cover surrounds the worker lifetime.
+
+The first focus event in the cover or worker trace contains a bounded
+`startup` record. Convert differences between its QPC timestamps to seconds
+using `Frequency`. `FocusAdmitted` marks the controller's decision after
+processing input. Only the click path explicitly refreshes the form to clear
+the prompt. Compare `RefreshBegin` and `RefreshEnd` with `SurfaceBegin`,
+`SurfaceEnd`, `Submit` and `PresentReturn`. Paint fields describe WinForms
+callbacks through initial acknowledgment. A callback can occur while waiting
+for DXGI. Neither a paint nor a successful Present establishes display.
+
+For cover markers, the second column of `dxgi-present.csv` is
+`statistics_observed_qpc`, the time of each statistics query result. Earlier
+cover traces labeled this value `present_return_qpc`. The separate pacing
+fixture continues to report actual Present return times under that name.
+Only a matching `sync_qpc` supplies `Displayed`. A marker
+requires matching present counts and display and sampling refresh counts
+from [DXGI frame statistics](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics).
+On stale statistics for the initial cover, the fixture calls [DwmFlush](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getframestatistics)
+and checks the exact present again. Before the worker starts, the initial
+black frame must be acknowledged within one second. For the ordinary
+and long-gap display checks the window starts at the black frame submission.
+The first two stale samples can trigger immediate flushes. Further startup
+flushes are spaced by at least 1/60 second, up to 60 calls in total.
+After the last flush the fixture keeps polling until the same deadline.
+It checks focus and stop requests between samples and logs each sample.
+It never resubmits the frame or accepts a late observation.
+
+The single take and its [display-only warm-up check](test-effects.md) sample
+the fresh surface before submitting four unscored dark frames at sync
+interval 2. They sample after each submission and after waiting for the next slot.
+If the final slot opens before two setup counts are confirmed, the helper
+continues reading statistics while a later setup count is still possible.
+It checks focus and cancellation between polls, keeps the slot for black
+and uses the original deadline. There are no extra submissions.
+At least two distinct setup counts must have matching refresh pairs and
+timestamps within their own submission and observation bounds. Counts,
+refreshes and timestamps must advance together. Repeated identical
+readings add no evidence. The single black frame at interval 1 must then
+confirm count 5 with its own later refresh and timestamp. The one-second
+window starts at the **first setup submission** and includes the final
+focus and stop check. The worker starts only after this check succeeds.
+Inspect `startup.Warmup` in `worker-take.json` or `cover.json`. The setup
+frames precede capture. Timed marker IDs still start at 17. Preflight
+opens no display surface and cannot verify this sequence.
+
+Every timed cue and return to black requires its own matching refresh
+observed strictly before 100 ms from submission. The ordinary and long-gap
+display checks retain the synchronous two-flush comparison. The take and
+warm-up check instead [schedule changes independently of confirmation](../projects/F10Recorder.WorkerChecks/PlaybackMarkers.cs).
+They sample the oldest pending presentation once per iteration without a
+compositor flush. While evidence is pending, the loop requests another
+iteration within 1 ms or at the next change, whichever comes first.
+The take continues servicing both audio ports. Native calls and wake-ups
+can still run late. A late observation cannot extend the window.
+
+At the scheduled end of a marker, submit black even when the numbered
+frame is still pending. Its confirmation must retain the original count,
+refresh pair and timestamp bounds. A newer count cannot stand in for
+an older one. A marker and its clear can both be pending, but no new
+numbered cue may follow an unconfirmed clear. Require all twelve cues
+and their twelve clears before stamping a Save request. The diagnostic
+also requires all three redraws.
+
+Check for an observation between submission and acknowledgment. Both
+endpoint observers must start before playback. The controller timestamps
+the Save at the cue boundary, then checks the two observations before
+sending that request. It compares the worker trigger, media-clock epoch,
+interval and correlated Saved event. A lost acknowledgment uses the exact
+trigger and a separate cleanup deadline. The controller cancels only its
+own pending request and checks for settlement before Quit.
+
+Health checks run before the common origin, then at 175 ms plus multiples
+of 250 ms from that origin, and again before dispatch after verification.
+Each numbered marker is due on a 250 ms boundary and returns to black
+100 ms later. The offset leaves 75 ms on either side of the nominal check
+slot. Late loop iterations do not shift subsequent deadlines. The actual
+display timestamp must still be within 20 ms of each numbered target.
+
+The take and standalone display check use a private high-resolution waitable
+timer in the last 32 ms before a transition. The take also uses it before
+cutoff. After pumping the UI, request at most 2 ms or the remaining time,
+whichever is shorter. Skip the wait if the deadline has arrived. Outside the
+32 ms window the loop can sleep normally. No spin loop, global timer change
+or retry is needed. A timer failure stops the check.
+
+Reject an overdue or skipped numbered cue as soon as the loop detects it.
+Check the matching refresh as soon as it arrives. A failure ends the take
+before another numbered cue or Save. If a failed query crossed the clear
+deadline, request black before propagating the error. This request alone
+supplies no display evidence. Keep the final timeline checks as well.
+The 20 ms check validates the timing of the generated test signal. The audio
+observers and the publication check already use the measured display timestamp
+to assess alignment. Neither a scheduled time nor the time of the statistics
+query substitutes for that timestamp.
+
+On a live attempt, `worker-take.json` includes the in-memory `schedule`
+when the worker exits, including handled failures. It contains at most
+242 checks and 24 transitions, or 27 transitions for the diagnostic.
+Controller times use 100 ns units. Subtract
+`Origin100ns` and divide by 10,000 for elapsed milliseconds.
+
+- In `Checks`, compare `Start`, `Pumped`, `Safe` and `Validated` to separate
+  the UI pump, safety checks and worker status round trip with validation.
+  `Failed` timestamps the exception when a step throws.
+- In `Transitions`, compare the previous UI pump and wake times in
+  `PreviousAdvance` with its `Deadline`, `Loop100ns` and `Entry100ns`.
+  `Deadline` is the next scheduled transition or cutoff. Audio servicing occurs
+  between wake and the next loop. ID zero identifies black. Only an extra
+  redraw has `Probe: true`. All other ID zero entries are required clears.
+- Display fields `Submit`, `PresentReturn`, `FirstQuery`, `Displayed` and
+  `Matched` use **raw stopwatch ticks**. Divide differences by `Frequency`
+  for seconds. Only a validated refresh supplies `Displayed` and its converted
+  `Observed100ns`. Nulls indicate stages that were not reached or completed.
+  `Cutoff100ns` records the loop boundary and cannot establish a Save.
+
+After a display-only check or live take, inspect `display-polls.json` beside
+the main report. The helper collects timed markers and returns to black in
+memory and writes this separate diagnostic at shutdown, including handled
+failures. The initial cover still uses the startup trace. Match entries by
+order, marker ID and submission tick. All times here use raw stopwatch ticks.
+
+- `Polls` counts queries, flushes and pauses. For the take and warm-up
+  check the timed entries contain queries only. The outer loop owns
+  the waits. `Steps` retains the first 32
+  operations per transition. `Omitted` counts later operations. Each step
+  has a kind, begin and end ticks and a result (HRESULT for queries and
+  flushes, null for a completed pause). Query samples include both refresh
+  counters, the present count and sync timestamp.
+- Compare `LargestQueryGapTicks` between consecutive query results with
+  `Longest`, the longest measured operation. A long gap alone cannot identify
+  a blocked call. Scheduling delays can also occur between operations.
+  `Last` and `LastQuery` preserve the final operation and last returned
+  sample even after overflow or a failed flush. For milliseconds, multiply
+  tick differences by 1,000 and divide by `Frequency`.
+- Use these fields for diagnosis only. A stale query, timeout or failed
+  refresh check cannot supply a display timestamp.
+
+Use the manifest hash of the final `controller.json` for closed work or
+`worker-take.json` for a live result. The Python publication check binds
+the one-minute MP4 and `take.json` hashes, decodes the selected audio and
+video, and checks marker and tone offsets against the observations. An
+accepted Save alone is insufficient. Preserve failures and partial evidence.
+
+### Display event comparison
+
+The [optional display check](test-effects.md) compares the usual DXGI
+statistics with PresentMon's event-derived display times. It has no path
+to the single take. Preview the effects first. The ordinary offline
+cover controls write `event-controls.json` using simulated rows.
+
+Read `events.json` alongside `cover.json` and `display-polls.json`. The
+first four setup frames and black are unscored. For each of the next
+eight calls, check the actual count, marker ID, PID, swap chain, interval
+and unique DXGI start and end inside that call. The v1 stream supplies
+the start tick and the durations to return and display. The source thread
+and session name are local context. The CSV cannot attest either one.
+Never use a nearby event, a row number or the PresentMon frame ID as
+the submitted count.
+
+`Shown`, `Received` and `Delivered` are raw stopwatch ticks for the
+derived display time, pipe read and controller dequeue respectively.
+Both receipt and delivery must precede 100 ms from submission. A row
+first seen during shutdown has no delivery tick. Inspect the signed
+event minus DXGI difference, the numbered cue error (±20 ms), and
+the visible interval through each clear (four to eight 60 Hz frames).
+A clean comparison means the diagnostic collected all eight timely
+observations and the primary check succeeded. It establishes neither
+clock equivalence nor completeness of Windows tracing. Missing, dropped,
+late or ambiguous results cannot replace a failed primary observation.
+Replaying a closed trace cannot measure the original delivery delay.
+
+## Common clock checks
+
 Run `tests/audio-clock.ps1` for common-epoch checks, bit-exact timestamped PCM
 round trips in all five supported sample formats, and evaluation of the actual
 FFmpeg timestamp expression. A delayed PCM write must preserve acquisition PTS.
@@ -54,6 +620,17 @@ PCM pipe preserves those positions at microsecond resolution while retaining the
 100 ms audio delivery cushion. Video uses a one-time UTC bridge into the same
 epoch, then retains ddagrab's timestamp intervals. Separate bounded input queues
 still share FFmpeg's scheduler; delayed audio can throttle video acquisition.
+During a retry the WASAPI thread lends exclusive ownership of the audio
+buffer to a temporary writer while it opens the selected endpoint. The writer
+drains queued packets and advances silence to the usual 100 ms cushion.
+It stops at the sample position just before `IAudioClient.Start` so that a
+backlog from the returning client can still be placed on the original clock.
+If Start itself blocks for longer than the cushion, delivery can stall at
+that boundary. A packet overlapping emitted silence still fails capture.
+The worker joins the writer before processing packets or retrying. Successful
+retries log the retry begin, client start and start return QPC readings.
+Generated tests cannot establish the Windows device or desktop timing.
+
 The existing `fps`
 filter supplies CFR pictures; a second output CFR conversion must not fabricate
 frames before the first acquisition.

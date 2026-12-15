@@ -1,0 +1,119 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+
+namespace F10Recorder;
+
+// Only the test executable supplies these platform operations. Each case
+// joins the real loopback thread before replacing the virtual endpoint.
+public sealed partial class LoopbackAudio
+{
+    const string Selected = "opaque-A";
+    const long Epoch = 70_000_000;
+    const int Invalidated = unchecked((int)0x88890004);
+    static Endpoint endpoint;
+
+    static IMMDeviceEnumerator CreateEnumerator() => endpoint;
+    static bool QueryPerformanceCounter(out long value)
+    {
+        value = endpoint.Qpc;
+        if (Thread.CurrentThread != endpoint.Owner.worker)
+            Interlocked.Increment(ref endpoint.WriterReads);
+        return true;
+    }
+    static void WaitForAudio(int milliseconds) => endpoint.Advance(milliseconds);
+
+    enum Scenario { Missing, Loss, LostAfterMismatch, BadTimestamp, Fatal, Stop }
+    enum State { Active, Missing, Incompatible }
+
+    static int Main(string[] args)
+    {
+        if (args is not [var path] || Directory.Exists(path)) return 2;
+        Log.DirectoryPath = Directory.CreateDirectory(path).FullName;
+        CheckRecovery(Scenario.Missing);
+        CheckRecovery(Scenario.Loss);
+        CheckRecovery(Scenario.Loss, unchecked((int)0x88890026));
+        CheckRecovery(Scenario.Loss, unchecked((int)0x88890010));
+        CheckRecovery(Scenario.LostAfterMismatch);
+        CheckRecovery(Scenario.BadTimestamp);
+        CheckRecovery(Scenario.Fatal, unchecked((int)0x80004005));
+        CheckRecovery(Scenario.Stop);
+        CheckReopen(path);
+        Console.WriteLine("Passed virtual loopback and delayed reopen checks. No devices opened.");
+        return 0;
+    }
+
+    static void CheckRecovery(Scenario scenario, int loss = Invalidated)
+    {
+        endpoint = new Endpoint(scenario, loss);
+        endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
+        using var audio = new LoopbackAudio(Selected);
+        endpoint.Owner = audio;
+        Require(audio.Unavailable == (scenario is Scenario.Missing or Scenario.Stop)
+            && audio.MatchesStream(48000, 2, 8, "f32le"), "Unexpected startup availability or stream format.");
+        using var stream = new MemoryStream();
+        audio.Start(stream, endpoint.Clock);
+        Require(audio.worker.Join(4000) && audio.ProducerAbsent, "Loopback did not stop.");
+        byte[] bytes = stream.ToArray();
+        string name = $"{scenario}-{loss:X8}";
+        File.WriteAllText(Path.Combine(Log.DirectoryPath, name + ".json"), JsonSerializer.Serialize(new {
+            endpoint.Lookups, endpoint.Starts, endpoint.Stops, states = endpoint.States.Select(x => x.ToString()),
+            bytes = bytes.Length, error = audio.Failure?.Message
+        }));
+        Require(audio.EndpointId == Selected && endpoint.Stops == endpoint.Starts.Count, "Wrong ID or leaked client.");
+        if (scenario == Scenario.Fatal)
+        {
+            Require(audio.Failure?.HResult == loss && endpoint.Starts.Count == 1, "Unrecognized failure was retried.");
+            return;
+        }
+        if (scenario == Scenario.BadTimestamp)
+        {
+            Require(audio.Failure is IOException && audio.Failure.Message.Contains("invalid timestamp")
+                && endpoint.Starts.Count == 2, "Uncertain acquisition on return must fail.");
+            return;
+        }
+        Require(audio.Failure == null, audio.Failure?.ToString());
+        if (scenario == Scenario.Stop)
+        {
+            Require(endpoint.Starts.Count == 0 && endpoint.Lookups.Count == 2, "Retried after cancellation.");
+            return;
+        }
+
+        bool missing = scenario == Scenario.Missing;
+        Require(endpoint.Lookups.SequenceEqual(missing ? new[] { 0, 0, 1000, 2000, 3000 } : new[] { 0, 0, 2000, 3000, 4000 }),
+            "Unexpected retry schedule.");
+        Require(endpoint.Starts.SequenceEqual(missing ? new[] { 3000 } : new[] { 0, 4000 }), "Unexpected stream activation.");
+        State[] expected = scenario switch
+        {
+            Scenario.Missing => [State.Missing, State.Missing, State.Incompatible, State.Active, State.Active],
+            Scenario.LostAfterMismatch => [State.Active, State.Missing, State.Incompatible, State.Missing, State.Active, State.Active],
+            _ => [State.Active, State.Missing, State.Missing, State.Incompatible, State.Active, State.Active]
+        };
+        Require(endpoint.States.SequenceEqual(expected), $"Incorrect availability during {name}.");
+        CheckTransport(bytes, missing ? 3000 : 4000);
+    }
+
+    // Use absolute sample positions, independent of the client clock which
+    // restarts at zero. The last 100 ms of silence drains at the 5 ms poll
+    // cadence once the new client opens. Retry waits advance by 10 ms.
+    static void CheckTransport(byte[] actual, int resumeMs, bool backlogged = false)
+    {
+        using var expected = new MemoryStream();
+        var writer = new TimestampedAudio(expected, 48000, 2, "f32le");
+        for (int ms = 0; ms < resumeMs + 1000;)
+        {
+            int step = !backlogged && ms >= resumeMs - 100 && ms < resumeMs ? 5 : 10;
+            float sample = ms >= resumeMs ? -.5f : resumeMs >= 4000 && ms < 1000 ? .25f : 0;
+            byte[] pcm = new byte[step * 48 * 8];
+            MemoryMarshal.Cast<byte, float>(pcm.AsSpan()).Fill(sample);
+            writer.Write(pcm, 0, pcm.Length, ms * 48);
+            ms += step;
+        }
+        Require(actual.AsSpan().SequenceEqual(expected.GetBuffer().AsSpan(0, (int)expected.Length)),
+            "Incorrect silence, timestamps or samples after reopening.");
+    }
+
+    static void Require(bool ok, string reason)
+    {
+        if (!ok) throw new InvalidDataException(reason);
+    }
+}

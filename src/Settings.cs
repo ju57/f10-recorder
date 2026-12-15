@@ -21,6 +21,8 @@ namespace F10Recorder
         public int BitrateMbps = 20;
         public string VideoCodec = "h264_nvenc";
         public bool SystemAudio = true;
+        // Empty on profiles created before playback selection. The label is display-only.
+        public string PlaybackEndpointId = "", PlaybackEndpointName = "";
         public int DisplayIndex = -1;
         // Missing in older profiles means monitor capture. Never persist an HWND.
         public string CaptureMode = "monitor";
@@ -52,6 +54,10 @@ namespace F10Recorder
             switch (field)
             {
                 case nameof(SchemaVersion): return SchemaVersion == 1 ? null : "Unsupported settings schema version.";
+                case nameof(PlaybackEndpointId): return PlaybackEndpointId is { Length: <= 2048 } && !PlaybackEndpointId.Any(char.IsControl)
+                    && (PlaybackEndpointId.Length == 0 || !string.IsNullOrWhiteSpace(PlaybackEndpointId)) ? null : "Choose a valid playback device.";
+                case nameof(PlaybackEndpointName): return PlaybackEndpointName is { Length: <= 512 } && !PlaybackEndpointName.Any(char.IsControl)
+                    ? null : "Choose a valid playback device name.";
                 case nameof(ReplayMinutes): return ReplayMinutes >= 1 && ReplayMinutes <= 30 ? null : "Replay length must be 1–30 minutes.";
                 case nameof(ReplayCacheBudgetBytes): return ReplayCacheBudgetBytes > 0 ? null : "Replay-cache budget must be a positive number of decimal bytes.";
                 case nameof(ReplayCacheDirectory):

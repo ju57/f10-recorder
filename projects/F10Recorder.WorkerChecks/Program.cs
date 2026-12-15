@@ -32,6 +32,84 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0].StartsWith("--playback-recovery", StringComparison.Ordinal))
+        {
+            try { return PlaybackRecoveryChecks.Run(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args is ["--playback-acquisition-rehearse", var planFile22, var digest22, var source22, var hash22, var output22])
+            return ReplayCalibrationRun.RehearsePlaybackMinute(Path.GetFullPath(planFile22), digest22,
+                Path.GetFullPath(source22), hash22, Path.GetFullPath(output22));
+        if (args.Length > 0 && args[0].StartsWith("--playback-continuation", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.ContinuationCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args is ["--playback-t01-reuse-plan"])
+            return ReplayCalibrationRun.T01ReusePreview();
+        if (args is ["--playback-t01-reuse-check", var historical, var manifest22, var manifestHash22, var review22])
+            return ReplayCalibrationRun.CheckT01Reuse(Path.GetFullPath(historical), Path.GetFullPath(manifest22),
+                manifestHash22, Path.GetFullPath(review22));
+        if (args is ["--playback-t01-plan"])
+            return ReplayCalibrationRun.T01Preview();
+        if (args is ["--playback-t01-prepare", var schedule, var scheduleHash])
+            return ReplayCalibrationRun.T01Prepare(Path.GetFullPath(schedule), scheduleHash);
+        if (args is ["--playback-t01-check", var checkT01, var checkDigest, var scratchT01])
+            return ReplayCalibrationRun.T01Check(Path.GetFullPath(checkT01), checkDigest, Path.GetFullPath(scratchT01));
+        if (args is ["--playback-t01-run", var liveT01, var liveDigest, "--record-primary-video-once"])
+            return ReplayCalibrationRun.T01Run(Path.GetFullPath(liveT01), liveDigest);
+        if (args is ["--playback-t01-fixture", var patternRoot, var challengeT01])
+            return ReplayCalibrationRun.T01Fixture(Path.GetFullPath(patternRoot), challengeT01);
+        if (args is ["--playback-acquisition-plan"])
+            return ReplayCalibrationRun.PlaybackAcquisitionPreview();
+        if (args is ["--playback-acquisition-prepare", var planDirectory, var approvedRoot])
+            return ReplayCalibrationRun.PreparePlaybackAcquisition(Path.GetFullPath(planDirectory), Path.GetFullPath(approvedRoot));
+        if (args is ["--playback-acquisition-validate", var playbackPlan, var playbackDigest])
+            return ReplayCalibrationRun.ValidatePlaybackAcquisition(Path.GetFullPath(playbackPlan), playbackDigest);
+        if (args is ["--playback-acquisition-checks", var planChecks])
+            return ReplayCalibrationRun.PlaybackAcquisitionChecks(Path.GetFullPath(planChecks));
+        if (args is ["--playback-assemble", var evidenceFile, var evidenceHash, var assemblyRoot])
+            return ReplayCalibrationRun.AssemblePlaybackFile(Path.GetFullPath(evidenceFile), evidenceHash, Path.GetFullPath(assemblyRoot));
+        if (args is ["--playback-collector-plan"])
+            return ReplayCalibrationRun.PlaybackCollectorPlan();
+        if (args is ["--playback-collector-checks", var collectorRoot, var engineRootForPlayback])
+            return ReplayCalibrationRun.PlaybackCollectorChecks(Path.GetFullPath(collectorRoot), Path.GetFullPath(engineRootForPlayback));
+        if (args.Length > 0 && args[0].StartsWith("--playback-audio-probe", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.AudioProbeCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args.Length > 0 && args[0].StartsWith("--playback-signals", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.SignalCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args.Length > 0 && args[0].StartsWith("--playback-switch", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.PlaybackSwitchCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args.Length > 0 && args[0].StartsWith("--playback-stereo", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.StereoCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args.Length > 0 && args[0].StartsWith("--playback-named", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.NamedPlaybackCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args.Length > 0 && args[0].StartsWith("--playback-admission", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.PlaybackAdmissionCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args is ["--playback-storage", var playbackRoot])
+            return ReplayCalibrationCatalogChecks.PlaybackChecks(Path.GetFullPath(playbackRoot));
+        if (args is ["--playback-storage", var inventoryRoot, var stereoReport, var videoReport])
+            return ReplayCalibrationCatalogChecks.PlaybackChecks(Path.GetFullPath(inventoryRoot), stereoReport, videoReport);
+        if (args is ["--playback-packets", var audioRoot])
+            return PlaybackPacketChecks.Run(Path.GetFullPath(audioRoot)).GetAwaiter().GetResult();
         if (args is ["--window-retained-plan"])
         {
             Console.WriteLine(WindowRetainedChecks.Plan);
