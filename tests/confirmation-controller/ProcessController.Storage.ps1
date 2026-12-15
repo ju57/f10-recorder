@@ -37,7 +37,7 @@ public static class RecordingVolumeIdentity {
  return @{id=$id.ToString();free=$drive.AvailableFreeSpace}
 }
 
-function Get-RecordingFiles([string]$Root){
+function Get-RecordingFiles([string]$Root,[int]$EntryLimit=16384){
  if(-not [IO.Directory]::Exists($Root)){return}
  $pending=[Collections.Generic.Stack[string]]::new()
  $pending.Push($Root)
@@ -46,7 +46,7 @@ function Get-RecordingFiles([string]$Root){
   $folder=Get-Item -LiteralPath ($pending.Pop()) -Force -ErrorAction Stop
   if($folder.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Linked recording directory: $folder"}
   foreach($entry in $folder.EnumerateFileSystemInfos()){
-   if(++$count -gt 16384 -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Recording inventory entry bound or link: $entry"}
+   if(++$count -gt $EntryLimit -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Recording inventory entry bound or link: $entry"}
    if($entry -is [IO.DirectoryInfo]){$pending.Push($entry.FullName)}
    else{$entry}
   }
@@ -68,7 +68,8 @@ function Assert-RecordingSpace($State,[switch]$Admission,[switch]$Final){
    $budget=[long]$p."${role}Budget"
    $reserve=[long]$p."${role}Shutdown"
    $used=0L
-   foreach($file in Get-RecordingFiles $p.$role){$used+=$file.Length}
+   $entries=if($role -eq 'output' -and $State.windowCohort){53248}else{16384}
+   foreach($file in Get-RecordingFiles $p.$role $entries){$used+=$file.Length}
    if($used -ge $budget-$reserve){throw "$role write budget reached"}
    if(-not $commitments.ContainsKey($capacity.id)){$commitments[$capacity.id]=@{free=$capacity.free;required=[long]$p.minimumFree}}
    $v=$commitments[$capacity.id]
@@ -85,7 +86,8 @@ function Write-RecordingInventory($State,[bool]$Clean,[string]$PlanSha256){
  $p=$State.profile
  $Clean=$Clean -and -not $State.failure
  $rows=foreach($role in 'output','scratch'){
-  foreach($file in Get-RecordingFiles $p.$role){
+  $entries=if($role -eq 'output' -and $State.windowCohort){53248}else{16384}
+  foreach($file in Get-RecordingFiles $p.$role $entries){
    $class='protected';$reason='Recording, report, or dependency with unproven regeneration'
    if(-not $Clean){$reason='Failed run or unconfirmed closure'}
    # A pathname inside TEMP or CLI home does not establish writer ownership.
@@ -96,6 +98,12 @@ function Write-RecordingInventory($State,[bool]$Clean,[string]$PlanSha256){
  $bytes=[Text.Encoding]::UTF8.GetBytes((@{closureConfirmed=$Clean;files=@($rows);profile=$p;
    planSha256=$PlanSha256;volumes=$State.volumes;storageFailure=$State.failure;
    releaseAfter='Review of the final hashed inventory and all dependent trials'}|ConvertTo-Json -Depth 6))
+ if($State.windowCohort){
+  $used=0L
+  foreach($entry in Get-RecordingFiles $p.scratch 16384){$used+=$entry.Length}
+  # Include the inventory itself and allow one more terminal receipt.
+  Assert-WindowMetadataSpace $used $bytes.Length 262144L
+ }
  $s=[IO.File]::Open($report,'CreateNew','Write','Read')
  try{$s.Write($bytes);$s.Flush($true)}finally{$s.Dispose()}
 }

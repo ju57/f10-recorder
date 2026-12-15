@@ -105,10 +105,89 @@ function Test-CreatorImageProof($Document,$Pending){
  if($null-ne$Document.stagedInput-or-not([string]$actualArguments[$at+1]).StartsWith($cell+'\',[StringComparison]::OrdinalIgnoreCase)){return $false}
  return $true
 }
+function Get-WindowCaptureAdmission([string]$Label) {
+ $path=Join-Path $p.Root child-admissions.jsonl
+ $bytes=Read-Bounded $path 65536 -AllowEmpty
+ $text=[Text.Encoding]::UTF8.GetString($bytes)
+ # Admissions are appended as complete lines. Retry an in-flight write
+ # on the next bounded poll without extending the proof deadline.
+ if(!$text.EndsWith("`n")){return}
+ $found=$null
+ foreach($line in $text.Split("`n")){
+  if([string]::IsNullOrWhiteSpace($line)){continue}
+  $entry=$line|ConvertFrom-Json
+  if($entry.role -cne "capture:$Label"){continue}
+  if($found -or !$entry.utc -or $entry.ordinal -lt 1){throw 'Ambiguous or incomplete window capture admission'}
+  $found=$entry
+ }
+ return $found
+}
+
+# Capture writers close through capture-exit.json rather than the export
+# job. Require the exact held instance and a prior complete observation.
+function Get-WindowCaptureProof([string]$Key,$Pending) {
+ if($a.controllerKind -cne 'issue19-window-cohort-v1' -or $Pending.unheld -or
+    !$tracked.ContainsKey($Key) -or !$children[$Key].heldImageObserved -or
+    $children[$Key].path -ine $engine[0]){return}
+ $fact=$Pending.fact;$held=$tracked[$Key];$label=$Pending.label
+ if($fact.Name -cne 'ffmpeg.exe' -or $fact.ParentProcessId -ne $owned.Id -or
+    $fact.ProcessId -ne $held.pid -or ![string]::IsNullOrEmpty($fact.CommandLine) -or
+    !$held.process.HasExited -or $held.process.ExitCode -ne 0 -or
+    $p.Order -cnotcontains $label -or !$released.Contains($label)){return}
+ $cell=Join-Path $p.Root $label
+ $exitPath=Join-Path $cell capture-exit.json
+ $argsPath=Join-Path $cell capture-arguments.json
+ $admissionPath=Join-Path $p.Root child-admissions.jsonl
+ foreach($path in $exitPath,$argsPath,$admissionPath){
+  if(!(Test-Path -LiteralPath $path -PathType Leaf)){return}
+  if((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Linked capture proof'}
+ }
+ $bytes=Read-ControllerProofBytes $exitPath
+ if(!$bytes){return}
+ $exit=[Text.Encoding]::UTF8.GetString($bytes)|ConvertFrom-Json
+ if($exit.pid -ne $held.pid){return}
+ $commands=Read-ControllerProofBytes $argsPath
+ if(!$commands){return}
+ $argv=@([Text.Encoding]::UTF8.GetString($commands)|ConvertFrom-Json)
+ $entry=Get-WindowCaptureAdmission $label
+ $release=@($handoffs|Where-Object {$_.label -ceq $label})
+ if($release.Count -ne 1 -or !$entry){return}
+ $before=if($release[0].releaseStartedUtc){$release[0].releaseStartedUtc}else{$release[0].releasedUtc}
+ if(!$before -or ([DateTimeOffset]$before) -gt ([DateTimeOffset]$entry.utc) -or
+    ([DateTimeOffset]$entry.utc).UtcDateTime -gt $held.birth){return}
+ if(!(Test-WindowCaptureClosure $held $fact $cell $release[0].ack.Hwnd $exit $argv)){return}
+ return @{kind='held-window-capture';path=$exitPath;label=$label;ordinal=$entry.ordinal;admittedUtc=$entry.utc
+  sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+  argumentsSha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($commands))}
+}
+
+function Test-WindowCaptureClosure($Held,$Fact,$Cell,$Window,$Exit,$Argv) {
+ $created=([DateTimeOffset]$Fact.CreationDate).UtcDateTime
+ if($Exit.pid -ne $Held.pid -or $Exit.exited -ne $true -or $Exit.producersAbsent -ne $true -or
+    $null -eq $Exit.exit -or $Exit.exit -ne 0 -or !$Exit.startedUtc -or
+    ([DateTimeOffset]$Exit.startedUtc).UtcDateTime -ne $Held.birth -or
+    [Math]::Abs(($Held.birth-$created).Ticks) -gt 10 -or $Held.birth -lt $birth){return $false}
+ $session=[string]$Exit.sessionDirectory
+ if(!$session -or (Split-Path $session -Parent) -cne (Join-Path $Cell buffer) -or
+    (Split-Path $session -Leaf) -cnotmatch '^session-[a-f0-9]{32}$' -or
+    $Argv[-1] -cne (Join-Path $session 'chunk-%09d.ts') -or !$Window -or
+    @($Argv|Where-Object {$_ -clike "gfxcapture=hwnd=${Window}:*"}).Count -ne 1){return $false}
+ $command=$null
+ foreach($row in $rawChildren){
+  if($row.pid -ne $Held.pid -or $row.birth -ne $created){continue}
+  if(!$row.bornAfterHeldParent -or $row.parentPid -ne $owned.Id -or $row.name -cne 'ffmpeg.exe' -or
+     ($row.path -and $row.path -ine $engine[0])){return $false}
+  if([string]::IsNullOrEmpty($row.arguments)){continue}
+  if($command -and $row.arguments -cne $command){return $false}
+  $command=$row.arguments
+ }
+ return $command -and (Same-ControllerArguments (Split-ControllerArguments $command) (@($engine[0])+$Argv))
+}
+
 function Resolve-PendingCreatorImages {
  foreach($key in @($pendingCreatorImages.Keys)){
   $pending=$pendingCreatorImages[$key]
-  if((Get-ControllerPolicyMilliseconds)-$pending.started-ge$a.creatorProofMilliseconds){throw 'Retrospective creator image proof exceeded fixed130second deadline'}
+  if((Get-ControllerPolicyMilliseconds)-$pending.started-ge$a.creatorProofMilliseconds){throw "Retrospective creator proof exceeded $($a.creatorProofMilliseconds) ms deadline"}
   $cell=Join-Path $p.Root $pending.label;$matches=@();$count=0
   foreach($file in Get-ChildItem -LiteralPath $cell -File -Filter 'creator-exit-*.json' -ErrorAction SilentlyContinue){
    if(++$count-gt$(if($same-and-not$retained){9}else{8})-or($file.Attributes-band[IO.FileAttributes]::ReparsePoint)){throw 'Creator proof file bound or reparse'}
@@ -116,9 +195,15 @@ function Resolve-PendingCreatorImages {
    try{$document=[Text.Encoding]::UTF8.GetString($bytes)|ConvertFrom-Json}catch [ArgumentException]{continue}
    if(Test-CreatorImageProof $document $pending){$matches+=@{path=$file.FullName;sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes));kind=$document.kind}}
   }
-  if((Get-ControllerPolicyMilliseconds)-$pending.started-ge$a.creatorProofMilliseconds){throw 'Retrospective creator image proof exceeded work-inclusive130second deadline'}
+  $captureProof=Get-WindowCaptureProof $key $pending
+  if($captureProof){$matches+=$captureProof}
+  if((Get-ControllerPolicyMilliseconds)-$pending.started-ge$a.creatorProofMilliseconds){throw "Creator proof including verification exceeded $($a.creatorProofMilliseconds) ms deadline"}
   if($matches.Count-gt1){throw 'Ambiguous retrospective creator image proof'}
-  if($matches.Count-eq1){
+  if($captureProof){
+   $children[$key].captureProof=$captureProof
+   $children[$key].imageEvidence='held-window-capture'
+   $pendingCreatorImages.Remove($key)
+  }elseif($matches.Count-eq1){
    $children[$key].path=$engine[0];$children[$key].creatorReceiptVerified=$true;$children[$key].imageEvidence='verified-retrospective-creator-receipt';$children[$key].creatorProof=$matches[0]
    if($pending.unheld){$lookupAbsentChildren[$key].verifiedImage=$engine[0];$lookupAbsentChildren[$key].creatorProof=$matches[0];$lookupAbsentChildren[$key].closureEvidence='typed-local-lookup-absence-plus-creator-proof'}
    $pendingCreatorImages.Remove($key)

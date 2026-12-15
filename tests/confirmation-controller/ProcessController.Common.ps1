@@ -1,3 +1,7 @@
+function Get-ControllerFixtureImage {
+ if($a.controllerKind -ceq 'issue19-window-cohort-v1'){return (Join-Path (Split-Path -Parent $helper[0]) F10Recorder.WorkerChecks.exe)}
+ return $runtime[0]
+}
 function Read-Bounded([string]$Path,[int]$Maximum,[switch]$AllowEmpty){
  $stream=[IO.FileStream]::new($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite-bor[IO.FileShare]::Delete))
  try{if(($stream.Length-le0-and-not$AllowEmpty)-or$stream.Length-gt$Maximum){throw 'Bounded input length'};$bytes=[byte[]]::new([int]$stream.Length);$stream.ReadExactly($bytes);return ,$bytes}finally{$stream.Dispose()}
@@ -31,7 +35,7 @@ function Write-Terminal($Snapshot){
 function Test-LookupAbsenceSnapshot($Fact,[DateTime]$ParentBirth,[bool]$ParentStillAlive,[string]$ExceptionCall,[string]$ExceptionType){
  if(-not$ParentStillAlive-or$ExceptionCall-cne'Process.GetProcessById(Int32)'-or$ExceptionType-cne'System.ArgumentException'){return $false}
  if($Fact.ProcessId-le0-or$Fact.ProcessId-gt[int]::MaxValue-or([DateTimeOffset]$Fact.CreationDate).UtcDateTime-lt$ParentBirth-or[string]::IsNullOrEmpty($Fact.ExecutablePath)){return $false}
- return $Fact.ExecutablePath-ieq$runtime[0]-or$Fact.ExecutablePath-ieq$engine[0]-or$Fact.ExecutablePath-ieq$consoleImage
+ return $Fact.ExecutablePath-ieq(Get-ControllerFixtureImage)-or$Fact.ExecutablePath-ieq$engine[0]-or$Fact.ExecutablePath-ieq$consoleImage
 }
 
 function Test-ControlReceipt($Document,[string]$Name,[int]$ChildPid,[DateTime]$ChildBirth,[int]$ChildExit){
@@ -93,7 +97,7 @@ function Resolve-ExitedChildImage([string]$Key,[string]$CimImage){
  if(-not$tracked.ContainsKey($Key)-or-not$children.ContainsKey($Key)){return $null}
  if(-not$tracked[$Key].process.HasExited-or($children[$Key].heldImageObserved-ne$true-and$children[$Key].creatorReceiptVerified-ne$true)){return $null}
  $cached=$children[$Key].path
- if($cached-ine$runtime[0]-and$cached-ine$engine[0]-and$cached-ine$consoleImage){return $null}
+ if($cached-ine(Get-ControllerFixtureImage)-and$cached-ine$engine[0]-and$cached-ine$consoleImage){return $null}
  return $cached # Same PID/birth key and exact held exited instance; never infer ownership from a blank CIM image.
 }
 
@@ -203,8 +207,18 @@ function Observe-Children {
     $pending=$true;$children[$key].imageEvidence='pending-closed-control'
    }
   }
+  # An exited FFmpeg child may lose its CIM command line even when
+  # Resolve-ExitedChildImage recovered its path from the held handle.
+  # Request the usual bounded creator proof now, while this case is active.
+  elseif($a.controllerKind -ceq 'issue19-window-cohort-v1' -and
+         $fact.Name -ceq 'ffmpeg.exe' -and $fact.ParentProcessId -eq $owned.Id -and
+         [string]::IsNullOrEmpty($fact.CommandLine) -and $image -ieq $engine[0] -and
+         $tracked[$key].process.HasExited -and $children[$key].heldImageObserved -and
+         $children[$key].creatorReceiptVerified -ne $true -and !$children[$key].captureProof -and (Get-CreatorCase)){
+   Add-PendingCreatorImage $key $fact $false
+  }
   if($current-gt4-or$media-gt3-or$support-gt1-or$mediaTotal-gt([int]$p.MaximumChildren-[int]$p.RetainedChildren-1)-or$supportTotal-gt1-or
-   $fact.WorkingSetSize-gt2147483648-or($console-and$fact.WorkingSetSize-gt67108864)-or(-not$pending-and-not$console-and$image-ine$runtime[0]-and$image-ine$engine[0])){throw 'Owned child image/resource/count bound'}
+   $fact.WorkingSetSize-gt2147483648-or($console-and$fact.WorkingSetSize-gt67108864)-or(-not$pending-and-not$console-and$image-ine(Get-ControllerFixtureImage)-and$image-ine$engine[0])){throw 'Owned child image/resource/count bound'}
  }
 }
 
@@ -219,7 +233,7 @@ function Complete-Handoffs {
   $ready=Read-Handoff $marker;if($null-eq$ready){continue};$r=$ready.release
   if($ready.captureStarted-ne$false-or$ready.label-cne$label-or$r.Label-cne$label-or$r.Pid-ne$ready.pid-or$r.Hwnd-ne$ready.hwnd-or$r.Pid-le0-or$r.Hwnd-eq0-or$r.Nonce-cnotmatch'^[0-9a-f]{32}$'){throw 'Exact disarmed fixture challenge required'}
   $matches=@($tracked.Values|Where-Object {$_.pid-eq$ready.pid-and-not$_.process.HasExited})
-  if($matches.Count-eq0){continue};if($matches.Count-ne1-or(Read-ControllerImage $matches[0].process $matches[0].handle)-ine$runtime[0]){throw 'Fixture not uniquely current direct owned helper'}
+  if($matches.Count-eq0){continue};if($matches.Count-ne1-or(Read-ControllerImage $matches[0].process $matches[0].handle)-ine(Get-ControllerFixtureImage)){throw 'Fixture not uniquely current direct owned helper'}
   if($reported.Add($label)){[IO.File]::WriteAllText($a.watchStatusFile,([ordered]@{label=$label;pid=$r.Pid;hwnd=$r.Hwnd;captureStarted=$false;readyUtc=[DateTime]::UtcNow.ToString('o');instruction='CUA only; complete all UI calls before matching nonce acknowledgement'}|ConvertTo-Json -Compress))}
   $ackPath=Join-Path $case computer-use-ready.json
   if(-not(Test-Path -LiteralPath $ackPath)){continue}
@@ -229,8 +243,9 @@ function Complete-Handoffs {
   $temporary=Join-Path $case ('.release-'+[Guid]::NewGuid().ToString('N')+'.tmp')
   $writer=[IO.FileStream]::new($temporary,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
   try{$writer.Write([Text.Encoding]::UTF8.GetBytes(($r|ConvertTo-Json -Compress)));$writer.Flush($true)}finally{$writer.Dispose()}
+  $releaseStartedUtc=[DateTime]::UtcNow.ToString('o')
   [IO.File]::Move($temporary,(Join-Path $case foreground-handoff-release.json))
-  $handoffs.Add([ordered]@{label=$label;ack=$ack;releasedUtc=[DateTime]::UtcNow.ToString('o')});$null=$released.Add($label)
+  $handoffs.Add([ordered]@{label=$label;ack=$ack;releaseStartedUtc=$releaseStartedUtc;releasedUtc=[DateTime]::UtcNow.ToString('o')});$null=$released.Add($label)
  }
 }
 
@@ -250,22 +265,53 @@ function Bounds([switch]$Full,[switch]$Final){
   if([int]$p.RetainedChildren+[int]$a.priorFailedManagedRoles+$count-gt$a.cumulativeManagedRoleCeiling){throw 'Global retained/prior/current managed role ceiling'}
  }
  if($Full){
-  $bytes=0L;foreach($file in Get-ChildItem -LiteralPath $phase -Recurse -File){if($file.Attributes-band[IO.FileAttributes]::ReparsePoint){throw 'Unexpected preparation reparse'};$bytes+=$file.Length}
+  $bytes=0L;foreach($file in Get-ChildItem -LiteralPath $phase -Recurse -Force -File){if($file.Attributes-band[IO.FileAttributes]::ReparsePoint){throw 'Unexpected preparation reparse'};$bytes+=$file.Length}
   $script:phaseBytes=$bytes
+  if($a.controllerKind -ceq 'issue19-window-cohort-v1'){
+   Assert-WindowMetadataSpace $bytes ([Math]::Max(0L,($script:pendingRawBytes-$rawBytes)))
+  }
   if($bytes-gt$phaseByteLimit-or([IO.DriveInfo]::new([IO.Path]::GetPathRoot($phase))).AvailableFreeSpace-lt60000000000){throw 'Whole preparation byte/free60GB bound'}
  }
 }
 
+
+# Fit raw observations inside the admitted owner metadata charge. The
+# recording footprint still reserves the full 1 GB on the output volume.
+function Get-WindowObservationLimit($Forecast,[string]$Directory,[long]$RowBound) {
+ $charges=@($Forecast.charges)
+ if($Forecast.kind -cne 'owned-history-outside-future-v1' -or $charges.Count -ne 1 -or
+    $charges[0].root -cne $Directory -or
+    $charges[0].maximumBytes -ne 500000000L){throw 'Expected the reviewed window owner metadata charge'}
+ # Preparation, ongoing logs/private files and final inventory/shutdown.
+ $room=[long]$charges[0].maximumBytes-120000000L-16000000L-64000000L
+ return [Math]::Min($RowBound,$room)
+}
+function Assert-WindowMetadataSpace([long]$OnDisk,[long]$Pending,[long]$Reserve=64000000L) {
+ if($OnDisk -lt 0 -or $Pending -lt 0 -or $Reserve -lt 0 -or
+    $OnDisk -gt 500000000L-$Reserve-$Pending){throw 'Window owner metadata would exceed its 500 MB charge'}
+}
 
 function Add-ControllerRawObservation($Fact,[DateTime]$Created){
  if($rawChildren.Count-ge$rawChildRowLimit){throw 'Finite raw child observation row bound'}
  $row=[ordered]@{pid=$Fact.ProcessId;parentPid=$Fact.ParentProcessId;birth=$Created;path=$Fact.ExecutablePath;name=$Fact.Name;arguments=$Fact.CommandLine;ram=$Fact.WorkingSetSize;observedMilliseconds=$clock.Elapsed.TotalMilliseconds;bornAfterHeldParent=($Created-ge$birth)}
  $serialized=[Text.Encoding]::UTF8.GetByteCount(($row|ConvertTo-Json -Compress)+"`n")
  if($serialized-gt$rawChildRowBytes){throw 'Finite raw child observation row byte bound'}
+ if($a.controllerKind -ceq 'issue19-window-cohort-v1'){
+  if($script:pendingRawBytes+$serialized -gt $rawChildByteLimit){throw 'Window controller observation reserve exhausted'}
+  Assert-WindowMetadataSpace $phaseBytes ($script:pendingRawBytes+$serialized)
+  $script:pendingRawBytes+=$serialized
+ }
  $rawChildren.Add($row)
 }
 
 function Write-ControllerRawReport($Stream){
+ if($a.controllerKind -ceq 'issue19-window-cohort-v1'){
+  Bounds -Full
+  if($phaseBytes+$script:pendingRawBytes -gt $phaseByteLimit-64000000L -or
+     [IO.DriveInfo]::new([IO.Path]::GetPathRoot($phase)).AvailableFreeSpace -lt 60064000000L+$script:pendingRawBytes){
+   throw 'Cannot write raw observations while protecting inventory and shutdown space'
+  }
+ }
  foreach($row in $rawChildren){
   if($clock.Elapsed.TotalSeconds-ge($wholeLimitSeconds-5)){throw 'Raw report terminal reserve'}
   $line=[Text.Encoding]::UTF8.GetBytes(($row|ConvertTo-Json -Compress)+"`n")
