@@ -61,6 +61,37 @@ device, plays no sound, starts no recorder and injects no keys. Create
 toggles, a session, power or display change, failure or timeout. Confirm
 window disposal and process exit before leaving the trial. No automatic retry.
 
+## Microphone controller
+
+The [one-Save controller](audio-clock.md#microphone-controller) has separate
+commands. The plan prints text. The check uses a detached panel, generated
+states, a temporary profile, startup metadata and simulated transport.
+The inputs command reads Windows microphone names, IDs and permission
+status without opening a stream. Allow 5 MB each.
+
+Preflight reads the host, display, two endpoint identities, format and
+startup metadata, verifies the engine and uses a private profile, catalog,
+current-user pipe and hidden worker window. It temporarily registers
+Ctrl+Alt+Shift+F4 through F6. The native microphone remains disabled and
+Alt+F2 inactive. A veto before process creation blocks capture and audio
+startup through worker shutdown. A separate storage guard runs without
+a producer. No recording, sound, test screen, account install or change to
+user settings. Allow 25 MB, 90 seconds plus shutdown.
+
+Only the separate, explicitly authorized take covers the primary display,
+records it and all selected playback, plays stereo tones, opens the selected
+microphone in enabled intervals and temporarily registers Alt+F2 while
+enabled or muted. Keep private content hidden and other audio quiet.
+Click the cover within eight seconds if prompted. Escape or `stop.request`
+under the take root aborts. Stop on lost focus, changed devices, uncertain
+state, storage risk or failed acquisition. No automatic retry.
+Allow one Save, 90 seconds to request it, 60 seconds for publication and
+180 seconds overall plus shutdown. Budget 8 GB on the output volume, stop
+at 7.5 GB and preserve 100 GB. Allow 100 MB incidental on the system drive
+and preserve 150 GB. Keep the isolated recording, source segments, reports,
+hashes and partial evidence until decoding and review. Confirm producer
+exit, normal Quit and empty reservations before any further trial.
+
 ## Static confirmation tooling and pure CI regressions
 
 [Package preparation and verification](replay-confirmation-package.md) builds

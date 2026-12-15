@@ -70,8 +70,10 @@ has no live mode. It asks a separate production storage guard to admit and
 resume the one-minute profile using a private copy. The worker stays paused.
 
 1. Build Release MigrationTests for Windows. To reuse a measured desktop
-   build, pass `-p:QualificationProductDirectory=<absolute-desktop-bin>`
-   and `-p:NuGetLockFilePath=<isolated-lock-file>` on restore and build.
+   build, stage the projects in a private checkout under `artifacts/` and
+   pass `-p:QualificationProductDirectory=<absolute-desktop-bin>` on both
+   restore and build. Keep each project's qualification lock separate from
+   its normal checked-in lock. Use the same Windows runtime for both steps.
    Compare the SHA-256 of Core, Windows and Desktop in both folders.
 2. From the repository root preview `--microphone-rehearsal-plan`, then use
    `--microphone-rehearsal <fresh-root> <private-receipt> <file-SHA256>`.
@@ -110,6 +112,57 @@ and continuous across both closed intervals. Align observed revisions and
 acquisition time to the actual Save cutoff before comparing steady windows.
 Require the matching Saved event and decode that exact file. The generated
 fixture alone cannot verify hardware pickup, native timing or a replay Save.
+
+### Microphone controller
+
+Use the same frozen Release MigrationTests build throughout. Read
+[effects and shutdown](test-effects.md#microphone-controller) first.
+All output directories must be fresh and under `artifacts/`. Keep device
+identity, plans, receipt hashes and logs private. Use uppercase SHA-256.
+
+1. Preview `--microphone-controller-plan`. Run
+   `--microphone-controller-check <fresh-root>` for the
+   [offscreen controls](../projects/F10Recorder.WorkerChecks/MicrophoneControllerChecks.cs).
+   They exercise the actual detached Audio button, typed client Disable,
+   simulated acknowledgements, Save cutoff, early release, wrong and spent
+   preflights and stereo markers. Nothing is rendered to an audio device.
+2. With device metadata access use
+   `--microphone-controller-inputs <fresh-root>`. Choose an available
+   capture device explicitly from `inputs.json`. Its identifier differs
+   from the measured playback identifier. Do not select by label alone.
+3. Use `--microphone-controller-preflight <stereo.json> <plan-hash> <receipt-file-hash> <input-hash> <fresh-root>`.
+   The [controller](../projects/F10Recorder.WorkerChecks/MicrophoneController.cs)
+   uses the named one-minute recipe. A virtual panel warms up separately.
+   The real worker starts with the selected input committed disabled.
+   It must match the measured scope before the launch veto. Confirm
+   zero capture PID, no microphone peak, inactive microphone shortcut,
+   normal Quit, producer-free storage guard release, empty cache and
+   output, and unchanged startup state in `controller.json` and the
+   private profile. Keep the unspent `mic-preflight.json` and its hash.
+
+**Only with separate live recording and playback authorization**, replace
+the preflight verb with `--microphone-controller-take`, use a new root
+and append `<mic-preflight.json> <preflight-hash> --record-primary-hyperx-and-selected-microphone-once`.
+The original preflight is consumed before attempting capture. Changed
+receipts, worker or driver, Desktop, Core, Windows, scope, microphone,
+playback, host, startup or volume invalidate the binding.
+
+Use the [five intervals](#one-minute-microphone-rehearsal) with an
+independent, continuous 997 Hz acoustic source near the microphone.
+Keep that signal off the named system mix. The controller plays 440 Hz
+left and 660 Hz right. Keep the primary cover focused. The
+[cycle](../projects/F10Recorder.WorkerChecks/MicrophoneCycle.cs) checks
+the worker revision and persisted mode at each action, watches the
+meter and binds all transitions to the single Save request. It stops
+the stimulus and requests microphone Disable after the admission reply
+or on failure, before waiting for publication or settling a lost reply.
+
+Inspect `controller.json`, `named-tone.json`, `publication.json` and
+the actual Saved MP4 after shutdown. The controller checks publication
+identity, clock and file hash. Independently decode the saved file,
+align measured intervals to the actual trigger and verify both stereo
+markers and acoustic pickup. The synthetic verifier expects exact
+generated levels and frame counts. It cannot certify a hardware recording.
 
 ### Windows microphone adapter with virtual endpoints
 

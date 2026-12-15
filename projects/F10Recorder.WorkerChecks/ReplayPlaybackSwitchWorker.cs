@@ -68,7 +68,7 @@ internal static partial class ReplayCalibrationRun
 
     static void RunSwitchWorker(string data, ClosedReplayCheck closed, CancellationToken token,
         List<object> trace, Action<Func<WorkerRequest, WorkerReply>> body, Action<CaptureSession> prelaunch = null,
-        bool permitSingleTake = false)
+        bool permitSingleTake = false, bool nativeMicrophone = false)
     {
         Require((closed == null) == (prelaunch != null) && (!permitSingleTake || prelaunch != null), "Choose one worker mode.");
         if (prelaunch != null)
@@ -88,7 +88,8 @@ internal static partial class ReplayCalibrationRun
                 exit.SetResult(RecorderWorker.Run(data, paused: false, synthetic: closed != null, closed: closed,
                     setStartup: enabled => Require(enabled == WindowsStartup.Enabled, "Startup mutation prohibited."),
                     screenshotSource: (_, _) => throw new IOException("Screenshots prohibited."),
-                    repairEngine: () => throw new IOException("Engine installation prohibited.")));
+                    repairEngine: () => throw new IOException("Engine installation prohibited."),
+                    nativeMicrophone: nativeMicrophone));
             }
             catch (Exception e) { exit.SetException(e); }
         }) { IsBackground = true };

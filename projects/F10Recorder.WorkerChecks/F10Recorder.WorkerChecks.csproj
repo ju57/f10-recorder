@@ -8,6 +8,7 @@
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="F10Recorder.MigrationTests" />
     <Compile Include="../F10Recorder.CoreChecks/ReplayMp4Checks.cs" Link="ReplaySaveOperations/ReplayMp4Checks.cs" />
     <Compile Include="../F10Recorder.CoreChecks/ReplayTransportChecks.cs" Link="ReplaySaveOperations/ReplayTransportChecks.cs" />
     <Compile Include="../F10Recorder.CoreChecks/ReplayTransportWriter.cs" Link="ReplaySaveOperations/ReplayTransportWriter.cs" />

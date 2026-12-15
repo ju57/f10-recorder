@@ -26,6 +26,11 @@ internal static class MigrationChecks
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Any(a => a.StartsWith("--microphone-controller", StringComparison.OrdinalIgnoreCase)))
+        {
+            try { return ReplayCalibrationRun.MicrophoneController(args, MicrophonePanelDriver.Change); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         if (args.Any(a => a.StartsWith("--microphone-rehears", StringComparison.OrdinalIgnoreCase)))
             return MicrophoneRehearsal.Command(args);
         data = args[0];

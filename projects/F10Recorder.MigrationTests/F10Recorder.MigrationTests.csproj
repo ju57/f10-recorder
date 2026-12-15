@@ -6,6 +6,9 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj" GlobalPropertiesToRemove="NuGetLockFilePath" />
+  </ItemGroup>
   <ItemGroup Condition="'$(QualificationProductDirectory)' == ''">
     <ProjectReference Include="../F10Recorder.Desktop/F10Recorder.Desktop.csproj" />
   </ItemGroup>

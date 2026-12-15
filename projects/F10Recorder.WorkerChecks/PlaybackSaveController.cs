@@ -117,7 +117,8 @@ internal static partial class ReplayCalibrationRun
             }
         }
 
-        internal PlaybackPublication Save(long sequence, Action pump = null, WorkerRequest stamped = null)
+        internal PlaybackPublication Save(long sequence, Action pump = null, WorkerRequest stamped = null,
+            Action afterAdmission = null)
         {
             Require(!issued, "A second Save is prohibited.");
             token.ThrowIfCancellationRequested();
@@ -135,7 +136,9 @@ internal static partial class ReplayCalibrationRun
             bool terminal = false;
             try
             {
-                var ack = send(outgoing, resultTimeout.Token);
+                WorkerReply ack;
+                try { ack = send(outgoing, resultTimeout.Token); }
+                finally { afterAdmission?.Invoke(); }
                 CheckAdmission(ack, before, Timestamp());
                 long trigger = ack.ReplayRequestedQpc.Value;
                 Require(trigger == outgoing.ReplayTriggerQpc, "Different request trigger.");
