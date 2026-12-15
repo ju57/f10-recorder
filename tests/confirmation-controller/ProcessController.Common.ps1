@@ -207,6 +207,16 @@ function Observe-Children {
     $pending=$true;$children[$key].imageEvidence='pending-closed-control'
    }
   }
+  # An exited FFmpeg child may lose its CIM command line even when
+  # Resolve-ExitedChildImage recovered its path from the held handle.
+  # Request the usual bounded creator proof now, while this case is active.
+  elseif($a.controllerKind -ceq 'issue19-window-cohort-v1' -and
+         $fact.Name -ceq 'ffmpeg.exe' -and $fact.ParentProcessId -eq $owned.Id -and
+         [string]::IsNullOrEmpty($fact.CommandLine) -and $image -ieq $engine[0] -and
+         $tracked[$key].process.HasExited -and $children[$key].heldImageObserved -and
+         $children[$key].creatorReceiptVerified -ne $true -and (Get-CreatorCase)){
+   Add-PendingCreatorImage $key $fact $false
+  }
   if($current-gt4-or$media-gt3-or$support-gt1-or$mediaTotal-gt([int]$p.MaximumChildren-[int]$p.RetainedChildren-1)-or$supportTotal-gt1-or
    $fact.WorkingSetSize-gt2147483648-or($console-and$fact.WorkingSetSize-gt67108864)-or(-not$pending-and-not$console-and$image-ine(Get-ControllerFixtureImage)-and$image-ine$engine[0])){throw 'Owned child image/resource/count bound'}
  }

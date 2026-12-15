@@ -75,6 +75,44 @@ foreach($minutes in 1,5,30){
  $rawChildren[0].arguments='"'+$runtime[0]+'" --unreviewed'
  Need (Rejected {Assert-ObservedArgumentEvidence}) "window-unexpected-host-${minutes}m"
 }
+# Windows may omit both CIM fields on the final poll after a held
+# process exits. Its cached image is not evidence of its arguments.
+function Test-WindowExitObservation([string]$Scenario) {
+ $a=[pscustomobject]@{controllerKind='issue19-window-cohort-v1';creatorProofPolicy='qualification-child-creator-v1';creatorProofMilliseconds=130000}
+ $p=[pscustomobject]@{ReplayMinutes=5;MaximumChildren=61;RetainedChildren=0}
+ $owned=[pscustomobject]@{Id=77}
+ $created=$birth.AddSeconds(1)
+ $key="42/$($created.Ticks)"
+ $snapshot=[pscustomobject]@{ProcessId=42;ParentProcessId=77;CreationDate=$created;ExecutablePath=$null;Name='ffmpeg.exe';CommandLine=$null;WorkingSetSize=12345}
+ $tracked=@{};$tracked[$key]=@{process=[pscustomobject]@{HasExited=$true}}
+ $children=@{};$children[$key]=@{pid=42;birth=$created;path=$engine[0];heldImageObserved=$true;creatorReceiptVerified=$false;consoleSupport=$false;peakWorkingSet=0}
+ $observedInstances=@{};$pendingCreatorImages=@{};$pendingControlImages=@{}
+ $rawChildren=@([pscustomobject]@{pid=42;birth=$created;path=$null;arguments=$null;bornAfterHeldParent=$true})
+ function Get-ControllerFacts { $snapshot }
+ function Add-ControllerRawObservation {}
+ function Test-ControllerParentAlive { $true }
+ function Get-ControllerPolicyMilliseconds { 1234 }
+ function Get-CreatorCase { if($Scenario -ne 'no-release'){'T03'} }
+ switch($Scenario){
+  'populated' {$snapshot.CommandLine='ffmpeg.exe -version'}
+  'monitor' {$a.controllerKind='monitor'}
+  'already-proved' {$children[$key].creatorReceiptVerified=$true}
+  'different-image' {$snapshot.ExecutablePath=Get-ControllerFixtureImage}
+  'wrong-parent' {$snapshot.ParentProcessId=78}
+  'no-held-image' {$snapshot.ExecutablePath=$engine[0];$children[$key].heldImageObserved=$false}
+ }
+ Observe-Children
+ if($Scenario -eq 'blank'){
+  Need ($pendingCreatorImages.Count -eq 1 -and $pendingCreatorImages[$key].label -ceq 'T03' -and !$pendingCreatorImages[$key].unheld -and $pendingCreatorImages[$key].started -eq 1234) 'window-blank-exit-queues-creator-proof'
+  Need (Rejected {Assert-ObservedArgumentEvidence}) 'window-blank-exit-still-needs-completed-proof'
+  $children[$key].creatorReceiptVerified=$true
+  Assert-ObservedArgumentEvidence
+  Need ($rawChildren.Count -eq 1 -and $null -eq $rawChildren[0].arguments) 'window-blank-exit-retains-raw-observation'
+ }else{Need ($pendingCreatorImages.Count -eq 0) "window-no-extra-creator-proof-$Scenario"}
+}
+foreach($scenario in 'blank','populated','monitor','already-proved','different-image','wrong-parent','no-release','no-held-image'){
+ Test-WindowExitObservation $scenario
+}
 Need ($watch.Elapsed.TotalSeconds-lt30) 'pure-check-time-bound'
 $result=[ordered]@{result='passed';count=$passed.Count;passed=$passed.ToArray();seconds=$watch.Elapsed.TotalSeconds;processesLaunched=0;mediaRead=$false}
 $bytes=[Text.Encoding]::UTF8.GetBytes(($result|ConvertTo-Json -Depth 5));if($bytes.Length-gt1048576){throw 'Report1MiB bound'}
