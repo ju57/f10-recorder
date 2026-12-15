@@ -117,6 +117,22 @@ internal static partial class ReplayCalibrationRun
             Check(DurationEnvelopeValid(p));
             var window = p with { FreshCandidateAdmission = WindowAdmission };
             Check(DurationEnvelopeValid(window));
+            var pacer = RehearsalWritePacer.For(window);
+            Check((pacer != null) == (cell.Minutes == 30) && RehearsalWritePacer.For(p) == null);
+            if (pacer != null)
+            {
+                // A new 3 MB source file must share the previous file's 4 MiB allowance.
+                var zero = TimeSpan.Zero;
+                var period = TimeSpan.FromMilliseconds(62.5);
+                Check(pacer.Reserve(3_000_000, zero) == zero);
+                Check(pacer.Reserve(1_194_304, zero) == zero);
+                Check(pacer.Reserve(65536, zero) == period);
+                Check(pacer.Reserve(65536, period / 2) == period / 2);
+                Check(pacer.Reserve(65536, period) == zero);
+                var stalled = TimeSpan.FromSeconds(4);
+                Check(pacer.Reserve(4 * 1024 * 1024, stalled) == zero);
+                Check(pacer.Reserve(1, stalled) == period);
+            }
             var space = System.Text.Json.JsonSerializer.SerializeToElement(WindowStorageCell(cell.Minutes))
                 .GetProperty("initialFreeBytes");
             long ownerMinimum = cell.Minutes switch { 1 => 80_000_000_000L, 5 => 94_000_000_000L, _ => 192_000_000_000L };
