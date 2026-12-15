@@ -24,6 +24,15 @@ The same check exercises a held legacy profile on a paused synthetic host
 and a fresh setup draft with a simulated worker reply. Both use separate
 task-owned profile folders. No startup or installed settings are changed.
 
+The [one-minute rehearsal](audio-clock.md#one-minute-microphone-rehearsal)
+uses the same paused virtual worker with detached Audio controls, private
+receipt checks, host and storage metadata reads and no real endpoints.
+Allow 45 seconds plus shutdown, 35 MB for the private profile, receipt copy,
+logs and PCM, and 25 MB separately for generated video and decoding evidence.
+Use fresh directories. The verifier runs FFmpeg and ffprobe with a 30-second
+timeout per child. Keep failures and the generated comparison until the
+physical Save review. This route never arms the worker or registers keys.
+
 The [Windows input adapter checks](audio-clock.md#windows-microphone-adapter-with-virtual-endpoints)
 run with LoopbackChecks as described below. They use generated buffers and a
 virtual permission provider. The concurrent mute and blocked-start checks

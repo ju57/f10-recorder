@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Styling;
@@ -27,25 +28,27 @@ internal static class MicrophoneWorkerChecks
     static volatile MicrophoneDevice[] devices = [A, B];
     static void Check(bool success, string reason) { if (!success) throw new InvalidDataException(reason); }
 
-    internal static int Run(string root)
+    internal static int Run(string root, MicrophoneRehearsal rehearsal = null)
     {
         if (Directory.Exists(root)) throw new IOException("Fresh worker fixture required.");
-        Directory.CreateDirectory(root);
+        if (rehearsal == null) Directory.CreateDirectory(root);
+        else TrustedStorage.CreatePrivateDirectory(root);
         string error = "Worker check timed out.";
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(rehearsal == null ? 35 : 45));
         try
         {
             AppBuilder.Configure<Application>().UsePlatformDetect()
                 .With(new Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Software] }).SetupWithoutStarting();
             Application.Current.RequestedThemeVariant = ThemeVariant.Dark;
             Application.Current.Styles.Add(new FluentTheme()); Ui.AddStyles(Application.Current.Styles);
-            PersistenceChecks(root);
+            if (rehearsal == null) PersistenceChecks(root);
             Dispatcher.UIThread.Post(async () =>
             {
                 try
                 {
-                    await SetupChecks(root, timeout.Token);
-                    await Exercise(root, timeout.Token);
+                    if (rehearsal == null) await SetupChecks(root, timeout.Token);
+                    await Exercise(root, timeout.Token, rehearsal);
+                    rehearsal?.Complete(root);
                     error = null;
                 }
                 catch (Exception ex) { error = ex.ToString(); }
@@ -200,7 +203,7 @@ internal static class MicrophoneWorkerChecks
         source.Stop();
     }
 
-    static async Task Exercise(string root, CancellationToken token)
+    static async Task Exercise(string root, CancellationToken token, MicrophoneRehearsal rehearsal)
     {
         var path = Directory.CreateDirectory(Path.Combine(root, "profile")).FullName;
         ProfileOwnership.RootDirectory = Path.Combine(root, "authority");
@@ -212,6 +215,7 @@ internal static class MicrophoneWorkerChecks
         config.PlaybackEndpointName = "Studio playback";
         config.AdditionalPreferences["RetainMe"] = JsonSerializer.SerializeToElement(47);
         MicrophoneChoice.Load(fresh, devices).Store(config);
+        rehearsal?.Prepare(root, path, config, A);
         fresh.Commit(config, paused: true, userStopped: true, activationRequired: true);
         var source = new WorkerMicrophone(() => devices);
         var exit = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -235,7 +239,7 @@ internal static class MicrophoneWorkerChecks
         {
             var first = await Send(new());
             connected = true;
-            Check(first.Error == null && first.Status.Microphone.Audible && first.Status.Paused &&
+            Check(first.Error == null && first.Status.Microphone.Audible == (rehearsal == null) && first.Status.Paused &&
                 !first.Status.SaveRegistered && first.Status.MicrophoneShortcut == MicrophoneShortcutStatus.Inactive &&
                 first.Status.Metrics.CaptureProcessId == 0, "Unsafe worker startup.");
             using var client = new WorkerRecorder(first.Status, Send, path);
@@ -268,6 +272,12 @@ internal static class MicrophoneWorkerChecks
                 Check(client.Microphone.Revision != version && string.IsNullOrEmpty(panel.Error), "Action failed. " + panel.Error);
             }
 
+            if (rehearsal != null)
+            {
+                var meter = Find<UniformGrid>("MicrophoneMeter");
+                await rehearsal.Exercise(root, path, source, client, meter, Click, Poll, token);
+                return;
+            }
             using var file = new FileStream(Path.Combine(root, "mix.mka"), FileMode.CreateNew, FileAccess.Write);
             var writer = new TimestampedAudio(file, 48000, 2, "f32le");
             int frame = 0;
@@ -345,7 +355,12 @@ internal static class MicrophoneWorkerChecks
         }
         finally
         {
-            if (connected) Check((await Send(new() { Command = "quit" })).Error == null, "Quit failed.");
+            if (connected)
+            {
+                using var shutdown = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                Check((await WorkerProtocol.CallAsync(path, new() { Command = "quit" }, shutdown.Token)).Error == null,
+                    "Quit failed.");
+            }
             if (connected || exit.Task.IsCompleted)
                 Check(await exit.Task.WaitAsync(TimeSpan.FromSeconds(6)) == 0 && thread.Join(1000), "Worker failed to exit.");
         }

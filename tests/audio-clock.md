@@ -43,7 +43,7 @@ on Windows. Read [worker check effects](test-effects.md#virtual-microphone)
 first. Unlike the component check above, this connects SettingsPanel and
 WorkerRecorder to a paused RecorderWorker using the private pipe. Only an
 in-process adapter can supply the simulated devices. The ordinary desktop
-still reports microphone capture unavailable until a native adapter exists.
+starts its worker with the native microphone adapter.
 
 This case starts from a committed, paused profile. It tests stale and expired
 requests, simulated default changes, selection through Apply and Reset, keeping
@@ -59,6 +59,57 @@ writes the mix through TimestampedAudio. At 8–10 s the simulated playback
 samples are zero. No live playback setting or replay stream schema changes.
 The test covers the worker controls and mixer, leaving production capture,
 device clocks and export outside its scope.
+
+### One-minute microphone rehearsal
+
+Use the [offscreen worker](#audio-page-and-worker-pipe) and a previously
+verified [named playback receipt](replay-output-demand.md#one-minute-named-stereo-calibration).
+Read the [effects and budgets](test-effects.md#virtual-microphone) first.
+The [rehearsal](../projects/F10Recorder.MigrationTests/MicrophoneRehearsal.cs)
+has no live mode. It asks a separate production storage guard to admit and
+resume the one-minute profile using a private copy. The worker stays paused.
+
+1. Build Release MigrationTests for Windows. To reuse a measured desktop
+   build, pass `-p:QualificationProductDirectory=<absolute-desktop-bin>`
+   and `-p:NuGetLockFilePath=<isolated-lock-file>` on restore and build.
+   Compare the SHA-256 of Core, Windows and Desktop in both folders.
+2. From the repository root preview `--microphone-rehearsal-plan`, then use
+   `--microphone-rehearsal <fresh-root> <private-receipt> <file-SHA256>`.
+   Both paths must be under `artifacts/`. Use the uppercase file digest.
+   The receipt must match the measured endpoint, host, volume and exporter.
+3. Use `python -I -B tests/microphone_mix.py <fresh-root> <fresh-output> --rehearsal`
+   to check the saved worker transitions and the generated media independently.
+
+The selected input starts disabled. System playback carries 440 Hz left and
+660 Hz right. The virtual microphone supplies 997 Hz continuously, even
+when the worker must discard it. Time is counted in generated sample frames.
+
+| Seconds | Control | Expected microphone contribution |
+| --- | --- | --- |
+| 0–12 | Enable icon | Both channels |
+| 12–24 | Mute icon | None |
+| 24–36 | Unmute icon | Both channels |
+| 36–48 | Disable via WorkerRecorder | None |
+| 48–60 | Enable icon | Both channels |
+
+Check `result.json` for worker exit, revisions, persistence, meter and source
+hash. The verifier checks every PCM sample, the fixed capture resampler,
+AAC channel amplitudes, H.264 decode and continuous timestamps. It excludes
+100 ms at the ends of each AAC stage. Its negative controls substitute decoded
+blocks to expose leaks, missing sources and channel swaps. Separate gain
+controls attenuate the measured microphone levels. Within each central eight
+seconds the weakest neighboring positive reference must reach 0.005 linear
+amplitude. The closed peak must be below both 0.002 and 5% of that reference.
+These are diagnostic bounds for the stimulus. An inadequate source is
+inconclusive. They do not relax any recording or timing acceptance criteria.
+
+For an attended comparison, first bind the real worker to the same private
+receipt, check its prelaunch veto and confirm the exact microphone and
+playback IDs. Keep the 997 Hz stimulus independent of recorded playback
+and continuous across both closed intervals. Align observed revisions and
+acquisition time to the actual Save cutoff before comparing steady windows.
+Require the matching Saved event and decode that exact file. The generated
+fixture alone cannot verify hardware pickup, native timing or a replay Save.
 
 ### Windows microphone adapter with virtual endpoints
 
