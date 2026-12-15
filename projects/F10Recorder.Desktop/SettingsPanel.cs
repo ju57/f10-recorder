@@ -41,6 +41,8 @@ internal sealed class SettingsPanel : UserControl
     readonly Button reviewPreferences = Ui.Button("Review preferences");
     readonly TextBlock audioFormat = Ui.Label("", 13, Ui.Muted);
     readonly PlaybackSelector playback = new();
+    readonly MicrophoneSelector microphone;
+    bool microphoneBusy;
     readonly Button apply;
     readonly Button repairEngine = Ui.Button("Repair recording engine"), recheckEngine = Ui.Button("Check engine again");
     readonly TextBlock engineStatus = Ui.Label("Recording engine not checked.", 12, Ui.Muted);
@@ -62,6 +64,19 @@ internal sealed class SettingsPanel : UserControl
     {
         Background = Ui.Background;
         recorder = session; selectFolder = folderPicker ?? PickFolderAsync; hasProfileDraft = ProfileEntry.Describe(session).CanEdit;
+        if (session is WorkerRecorder { Microphone: not null } worker)
+        {
+            microphone = new();
+            microphone.Requested += async command =>
+            {
+                if (microphoneBusy) return;
+                microphoneBusy = true;
+                microphone.IsEnabled = false;
+                try { await worker.SetMicrophoneAsync(command); }
+                catch (Exception ex) { error.Text = ex.Message; }
+                finally { microphoneBusy = false; RefreshMicrophone(); }
+            };
+        }
         LoadDraft(ProfileEntry.HasUsableConfig(session.Config) ? session.Config : new Settings()); startup.IsChecked = WindowsStartup.Enabled;
         estimate.Name = "RollingCacheEstimate"; audioFormat.Name = "AudioFormat";
         ToolTip.SetTip(estimate, "Estimate from the selected duration and bitrates, including 10 seconds of cache headroom. Actual disk usage varies.");
@@ -121,6 +136,16 @@ internal sealed class SettingsPanel : UserControl
         UpdateSourceSummary();
         SelectPage(0); UpdateAudioSummary(); UpdateState(); AttachedToVisualTree += async (_, _) => await EnterAsync();
     }
+    void RefreshMicrophone(bool reset = false)
+    {
+        if (microphone == null || recorder is not WorkerRecorder worker) return;
+        microphone.IsEnabled = !microphoneBusy && !worker.Applying && worker.Microphone != null &&
+            worker.Phase is not (CapturePhase.Reconnecting or CapturePhase.Unknown) && worker.MicrophoneError == null;
+        if (worker.Microphone != null)
+            microphone.Load(worker.Microphone, worker.MicrophoneDevices ?? [], reset);
+        if (worker.MicrophoneError != null) error.Text = worker.MicrophoneError;
+    }
+
     void LoadDraft(Settings config)
     {
         ClearWindowChoice();
@@ -129,6 +154,7 @@ internal sealed class SettingsPanel : UserControl
         selectedExecutable = config.WindowExecutable; selectedClass = config.WindowClass; captureMode.SelectedIndex = config.CaptureMode == "window" ? 1 : 0;
         codecDraft = config.VideoCodec;
         playback.Load(config);
+        RefreshMicrophone(reset: true);
         audio.IsChecked = config.SystemAudio; clips.Text = config.OutputDirectory; screenshots.Text = config.ScreenshotDirectory;
         loadingStorage = true;
         cacheFolder.Text = config.ReplayCacheDirectory.Length == 0 ? ReplayCacheLocations.Default(recorder.DataDirectory) : config.ReplayCacheDirectory;
@@ -182,7 +208,12 @@ internal sealed class SettingsPanel : UserControl
         var body = Page("Audio", "Apply changes to update recording.");
         Row(body, "System audio", "Record sound from one playback device.", audio);
         Row(body, "Playback device", "F10 keeps this device when the Windows default changes.", playback);
-        Row(body, "Saved audio", "Fixed output format when system audio is enabled. Microphone capture is not available.", audioFormat); return body;
+        if (microphone != null)
+            Row(body, "Microphone", "Apply the device selection before enabling it.", microphone);
+        Row(body, "Saved audio", microphone == null
+            ? "Fixed output format when system audio is enabled. Microphone capture is not available."
+            : "One mixed audio track.", audioFormat);
+        return body;
     }
     StackPanel ControlsPage()
     {
@@ -313,6 +344,7 @@ internal sealed class SettingsPanel : UserControl
     }
     public void UpdateState()
     {
+        RefreshMicrophone();
         if (probing && (!ProfileEntry.Describe(recorder).CanEdit || recorder.Applying || recorder.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown)) probeInvalidated = true;
         if (!probing && capabilityContext != null && (capabilityContext != recorder.EngineCapabilityContext || recorder.Applying || recorder.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown))
         {
@@ -447,13 +479,13 @@ internal sealed class SettingsPanel : UserControl
     void UpdateAudioSummary()
     {
         bool enabled = audio.IsChecked == true;
-        audioFormat.Text = enabled ? "AAC · stereo · 48 kHz · 192 kbps" : "Off · no audio track";
+        audioFormat.Text = enabled || microphone != null ? "AAC · stereo · 48 kHz · 192 kbps" : "Off · no audio track";
         playback.Enable(enabled);
         Estimate();
     }
     void Estimate()
     {
-        decimal audioMbps = audio.IsChecked == true ? 0.192m : 0;
+        decimal audioMbps = audio.IsChecked == true || microphone != null ? 0.192m : 0;
         decimal megabytes = ((minutes.Value ?? 5) * 60 + 10) * ((bitrate.Value ?? 20) + audioMbps) / 8;
         estimate.Text = "Estimated cache ≈ " + megabytes.ToString("0") + " MB";
     }
@@ -492,7 +524,16 @@ internal sealed class SettingsPanel : UserControl
             else if (next.CaptureMode == "window" && recorder.Config.CaptureMode != "window")
                 throw new IOException("Refresh windows and choose a window before applying.");
             next.Validate(); error.Text = ""; CaptureVisibility.Configure(null);
-            await recorder.ApplyAsync(next, startup.IsChecked == true, selection);
+            if (microphone?.Pending == true && recorder is WorkerRecorder worker)
+            {
+                if (microphoneBusy || !microphone.IsEnabled || selection != null)
+                    throw new InvalidOperationException("Check the microphone selection before applying.");
+                next.MicrophoneEndpointId = microphone.SelectedId;
+                await worker.ApplyMicrophoneAsync(next, startup.IsChecked == true, microphone.Revision);
+                MicrophoneChoice.From(worker.Config).Store(next);
+                RefreshMicrophone(reset: true);
+            }
+            else await recorder.ApplyAsync(next, startup.IsChecked == true, selection);
             CaptureVisibility.Configure(recorder.Config, recorder.CaptureModeKnown);
             selectedExecutable = next.WindowExecutable; selectedClass = next.WindowClass;
             ClearWindowChoice(); UpdateSourceSummary(); Submitted = next; CloseRequested?.Invoke(); return true;

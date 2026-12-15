@@ -28,10 +28,13 @@ internal sealed class MicrophoneSelector : StackPanel
     readonly Button button = Ui.Button("");
     readonly PathIcon icon = new() { Width = 20, Height = 20 };
     MicrophoneState current;
+    MicrophoneDevice[] inventory = [];
     bool updating;
 
     internal event Action<MicrophoneCommand> Requested;
     internal string SelectedId => (picker.SelectedItem as Item)?.Id;
+    internal bool Pending => current != null && SelectedId != null && SelectedId != current.Choice.Id;
+    internal MicrophoneRevision Revision => current.Revision;
 
     internal MicrophoneSelector()
     {
@@ -58,8 +61,20 @@ internal sealed class MicrophoneSelector : StackPanel
     }
 
     // Only a committed device can be enabled. A pending selection requires Apply.
-    internal void Load(MicrophoneState state, IReadOnlyList<MicrophoneDevice> devices)
+    internal void Load(MicrophoneState state, IReadOnlyList<MicrophoneDevice> devices, bool reset = true)
     {
+        if (!reset && current?.Revision.Session == state.Revision.Session)
+        {
+            if (state.Revision.Number < current.Revision.Number) return;
+            if (current.Choice.Id == state.Choice.Id && inventory.SequenceEqual(devices))
+            {
+                Update(state);
+                return;
+            }
+        }
+        var draft = !reset && Pending && current.Revision.Session == state.Revision.Session
+            ? picker.SelectedItem as Item : null;
+        inventory = devices.ToArray();
         var items = new List<Item>();
         foreach (var device in devices)
         {
@@ -76,11 +91,13 @@ internal sealed class MicrophoneSelector : StackPanel
         }
         if (state.Choice.Id.Length > 0 && !items.Any(d => d.Id == state.Choice.Id))
             items.Insert(0, new(state.Choice.Id, state.Choice.Name + " · unavailable"));
+        if (draft != null && items.All(d => d.Id != draft.Id))
+            items.Add(new(draft.Id, "Selected microphone · unavailable"));
         updating = true;
         try
         {
             picker.ItemsSource = items;
-            picker.SelectedItem = items.FirstOrDefault(d => d.Id == state.Choice.Id);
+            picker.SelectedItem = items.FirstOrDefault(d => d.Id == (draft?.Id ?? state.Choice.Id));
             picker.IsEnabled = devices.Count != 0;
         }
         finally { updating = false; }
@@ -100,14 +117,15 @@ internal sealed class MicrophoneSelector : StackPanel
     {
         if (current == null) return;
         bool selected = SelectedId == current.Choice.Id;
-        bool available = selected && current.Access == MicrophoneAccess.Available;
+        // A pending device change must not hide an open mic or remove Mute.
+        bool available = (selected || current.Audible) && current.Access == MicrophoneAccess.Available;
         button.IsEnabled = available;
         string action = current.Action + " microphone";
-        string tip = !selected && SelectedId != null ? "Apply the microphone selection first" :
+        string tip = !selected && current.Audible ? "Mute current microphone · " + current.Choice.Name :
+            !selected && SelectedId != null ? "Apply the microphone selection first" :
             current.Access == MicrophoneAccess.Denied ? "Allow microphone access in Windows" :
-            !available ? "Microphone unavailable" :
-            current.Action == MicrophoneAction.Enable ? action : action + " (Alt+F2)";
-        AutomationProperties.SetName(button, available ? action : tip);
+            !available ? "Microphone unavailable" : action;
+        AutomationProperties.SetName(button, tip);
         ToolTip.SetTip(button, tip);
         ToolTip.SetTip(picker, picker.SelectedItem?.ToString());
         bool active = available && current.Audible;

@@ -41,6 +41,10 @@ internal sealed class WorkerRequest
     public Guid? ReplayRequestId;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MicrophoneCommand Microphone { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long MicrophoneIssued { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MicrophoneRevision? SelectMicrophone { get; set; }
     public Settings Settings;
     public WindowSelection WindowSelection;
     public bool Value;
@@ -102,6 +106,10 @@ internal sealed class WorkerStatus
     public RecorderMetrics Metrics;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MicrophoneState Microphone { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MicrophoneDevice[] MicrophoneDevices { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string MicrophoneError { get; set; }
     public WorkerEvent[] Events = [];
     public ReplayRequestStatus[] ReplayRequests = [];
 

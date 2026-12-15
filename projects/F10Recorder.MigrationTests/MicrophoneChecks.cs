@@ -181,7 +181,8 @@ internal static class MicrophoneChecks
         Refresh(Mic, Other);
         Check(picker.SelectedIndex == 0 && picker.Items[0].ToString() != picker.Items[1].ToString(), "Ambiguous IDs.");
         picker.SelectedIndex = 1;
-        Check(!button.IsEnabled, "An unapplied device allowed a live action.");
+        Check(button.IsEnabled && AutomationProperties.GetName(button).StartsWith("Mute current microphone"),
+            "An unapplied device hid the active microphone.");
         picker.SelectedIndex = 0;
         Check(worker.State.Audible && button.IsEnabled, "New setup did not select the available default.");
         using var file = new FileStream(Path.Combine(root, "mix.mka"), FileMode.CreateNew, FileAccess.Write);
@@ -198,10 +199,7 @@ internal static class MicrophoneChecks
                 var lease = worker.State.Revision;
                 for (int i = 0; i < mono.Length; i++)
                 {
-                    double t = (position + i) * 2 * Math.PI / Rate;
-                    stereo[2*i] = playback ? (float)(.15 * Math.Sin(440*t)) : 0;
-                    stereo[2*i+1] = playback ? (float)(.15 * Math.Sin(660*t)) : 0;
-                    mono[i] = (float)(.25 * Math.Sin(997*t));
+                    Tone(stereo, mono, i, position, playback);
                 }
                 worker.Mix(stereo, position, mono, position, lease);
                 writer.Write(pcm, 0, pcm.Length, position);
@@ -258,5 +256,13 @@ internal static class MicrophoneChecks
         {
             rate = Rate, frames = position, commands, trace, scope = "Offscreen controls, in-memory worker messages, virtual PCM"
         }));
+    }
+
+    internal static void Tone(Span<float> stereo, Span<float> mono, int i, int position, bool playback)
+    {
+        double t = (position + i) * 2 * Math.PI / Rate;
+        stereo[2*i] = playback ? (float)(.15 * Math.Sin(440*t)) : 0;
+        stereo[2*i+1] = playback ? (float)(.15 * Math.Sin(660*t)) : 0;
+        mono[i] = (float)(.25 * Math.Sin(997*t));
     }
 }

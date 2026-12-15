@@ -102,6 +102,10 @@ internal sealed class MicrophoneInput
     internal bool ToggleMute(long frame) => choice.Mode is "enabled" or "muted" &&
         Apply(new(State.Revision, State.Action), frame);
 
+    // Samples collected while permission or persistence was being checked
+    // are not authorized by the later confirmation.
+    internal void ConfirmOpen(long frame) => Transition(choice, access, frame);
+
     void Transition(MicrophoneChoice next, MicrophoneAccess availability, long frame)
     {
         if (frame < 0) throw new ArgumentOutOfRangeException(nameof(frame));

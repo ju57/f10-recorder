@@ -11,6 +11,16 @@ Preserve the reports, hashes and failed cases. Retain generated media until
 the independent mix and transition checks are complete. No recording devices,
 playback, desktop acquisition, real shortcuts or worker processes are used.
 
+The [worker variation](audio-clock.md#audio-page-and-worker-pipe) uses a separate
+fresh root with the same budget. It runs a paused worker on an STA thread
+in the test process for up to 35 seconds. It uses a private profile and
+ownership directory, a hidden message window, normal foreground metadata
+sampling, startup status reads and the current-user named pipe. It accepts
+status, microphone actions, isolated selection changes and quit. No hotkeys
+are registered and no recording device or external recorder is started.
+The harness requests quit and checks worker exit. A restricted token can
+prevent access to the private pipe. Preserve that attempt as inconclusive.
+
 ## Static confirmation tooling and pure CI regressions
 
 [Package preparation and verification](replay-confirmation-package.md) builds

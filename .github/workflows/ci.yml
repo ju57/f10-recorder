@@ -122,6 +122,8 @@ jobs:
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/playback-ui-ci --playback-ui
       - name: Verify microphone controls and virtual input gating without endpoint access
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/microphone-ui-ci --microphone-ui
+      - name: Verify microphone actions over the paused worker pipe with simulated devices
+        run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/microphone-worker-ci --microphone-worker
       - name: Verify replay desktop admission and publication without capture
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/replay-actions-ci --replay-action-checks
       - name: Verify replay ownership without capture or GPU

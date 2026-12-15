@@ -27,6 +27,7 @@ internal static class MigrationChecks
     static int Main(string[] args)
     {
         data = args[0];
+        if (args.Length == 2 && args[1] == "--microphone-worker") return MicrophoneWorkerChecks.Run(Path.GetFullPath(data));
         if (args.Length == 2 && args[1] == "--microphone-ui") return MicrophoneChecks.Run(Path.GetFullPath(data));
         if (args.Length == 2 && args[1] == "--playback-ui") return PlaybackChecks.Run(Path.GetFullPath(data));
         if (args.Length == 2 && args[1] == "--replay-action-checks") return ReplayActionChecks.Run(Path.GetFullPath(data));

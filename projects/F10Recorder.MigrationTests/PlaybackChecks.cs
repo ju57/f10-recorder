@@ -142,10 +142,10 @@ internal static class PlaybackChecks
         Require(!Shows(missing) && !Shows(mismatch), "Stale warning after recovery.");
     }
 
-    static void Render(SettingsPanel panel, string root)
+    internal static void Render(SettingsPanel panel, string root)
     {
         var body = (Control)panel.GetLogicalDescendants().OfType<ContentControl>().Single(c=>c.Name=="ProfileEditor").Content;
-        RenderControl(panel, body, Path.Combine(root,"audio.png"), 650, 420);
+        RenderControl(panel, body, Path.Combine(root,"audio.png"), 650, 480);
     }
 
     internal static void RenderControl(Control content, Control body, string path, int width, int height)

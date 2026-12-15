@@ -35,6 +35,30 @@ PCM comparison includes those edges. This tests already normalized blocks.
 It cannot establish native microphone timing, permission detection, clock
 normalization, replay storage admission, hardware hotkeys or a production Save.
 
+### Audio page and worker pipe
+
+Run the Release MigrationTests executable with `<fresh-root> --microphone-worker`
+on Windows. Read [worker check effects](test-effects.md#virtual-microphone)
+first. Unlike the component check above, this connects SettingsPanel and
+WorkerRecorder to a paused RecorderWorker using the private pipe. Only an
+in-process adapter can supply the simulated devices. The ordinary desktop
+still reports microphone capture unavailable until a native adapter exists.
+
+This case starts from a committed, paused profile. It tests stale and expired
+requests, simulated default changes, selection through Apply and Reset, keeping
+Mute available while another selection is pending, and
+preserving disabled intent after permission restoration. Controlled persistence
+callbacks exercise denial at startup, cancellation during a write, loss of access
+during a write, and a failed write. A pending grant cannot authorize samples.
+
+The same Python verifier accepts the resulting `mix.mka`. The timing table
+above applies, with Unmute alone at 4 s and an explicit Disable at 9 s. The test
+feeds synthetic stereo and microphone blocks to the worker-owned mixer and
+writes the mix through TimestampedAudio. At 8–10 s the simulated playback
+samples are zero. No live playback setting or replay stream schema changes.
+The test covers the worker controls and mixer, leaving production capture,
+device clocks and export outside its scope.
+
 ## Playback device selection
 
 Use fresh isolated output folders under `artifacts/` and the [test effects](test-effects.md) guidance. These Release checks require no device access, worker process or live acquisition. All run in Windows CI.
