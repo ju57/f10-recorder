@@ -31,7 +31,11 @@ function Same-ControllerArguments($Left,$Right){
  return $true
 }
 function Assert-ObservedArgumentEvidence {
+ $verified=@{}
  foreach($row in $rawChildren){
+  if($a.controllerKind -ceq 'issue19-window-cohort-v1' -and $clock.Elapsed.TotalSeconds -ge ($wholeLimitSeconds - 15)){
+   throw 'Preserve the window evidence closure deadline'
+  }
   if(-not$row.bornAfterHeldParent-or$row.path-ieq$consoleImage){continue}
   $key="$($row.pid)/$($row.birth.Ticks)"
   $image=if($children.ContainsKey($key)){$children[$key].path}else{$row.path}
@@ -39,9 +43,24 @@ function Assert-ObservedArgumentEvidence {
    if(-not$children.ContainsKey($key)-or$children[$key].creatorReceiptVerified-ne$true){throw 'Blank child command line needs exact closed creator proof'}
    continue
   }
+  # A long acquisition can have thousands of identical observations. Keep
+  # every row, but verify expensive closed-child receipts once per instance.
+  if($a.controllerKind -ceq 'issue19-window-cohort-v1' -and $verified.ContainsKey($key)){
+   if($verified[$key].arguments -cne $row.arguments -or $verified[$key].image -cne $image){throw 'Observed child arguments or image changed'}
+   continue
+  }
   $argv=Split-ControllerArguments $row.arguments
   if($argv[0]-ine$image){throw 'Command-line image differs from observed executable'}
+  if($a.controllerKind -ceq 'issue19-window-cohort-v1' -and $image -ieq (Get-ControllerFixtureImage)){
+   if($argv.Count -ne 5 -or $p.Order -cnotcontains $argv[3]){throw 'Unexpected window fixture case'}
+   $label=$argv[3]
+   $expected=@($image,'--replay-calibration-duration-fixture',(Join-Path $p.Root $label),$label,[string]$p.ReplayMinutes)
+   if(-not (Same-ControllerArguments $argv $expected)){throw 'Unexpected window fixture arguments'}
+   $verified[$key]=@{arguments=$row.arguments;image=$image}
+   continue
+  }
   if($image-ieq$runtime[0]){
+   if($a.controllerKind -ceq 'issue19-window-cohort-v1'){throw 'Window fixture requires its own apphost'}
    $fixtureSelector=if($same){'--replay-same-C00-fixture'}else{'--replay-calibration-duration-fixture'}
    $expectedFixture=@($runtime[0],$helper[0],$fixtureSelector,(Join-Path $p.Root H03),'H03','5')
    $presentationPath=$null
@@ -63,14 +82,16 @@ function Assert-ObservedArgumentEvidence {
    if($doc.receipt.ProcessId-eq$row.pid-and[Math]::Abs(($actualBirth-$row.birth).Ticks)-le10-and
     (Test-ControlReceipt $doc $name $row.pid $actualBirth $doc.receipt.ExitCode)-and(Same-ControllerArguments $argv (@($engine[0])+@($doc.arguments)))){$matched=$true}
   }
-  $cell=Join-Path $p.Root H03
+  $labels=if($a.controllerKind -ceq 'issue19-window-cohort-v1'){$p.Order}else{'H03'}
+  foreach($label in $labels){
+  $cell=Join-Path $p.Root $label
   if(Test-Path -LiteralPath $cell){
    $count=0
    foreach($file in Get-ChildItem -LiteralPath $cell -File -Filter 'creator-exit-*.json'){
     if(++$count-gt$(if($same-and-not$retained){9}else{8})){throw 'Creator argument evidence count'}
     $doc=[Text.Encoding]::UTF8.GetString((Read-Bounded $file.FullName 65536))|ConvertFrom-Json
     if($doc.receipt.ProcessId-eq$row.pid-and[Math]::Abs((([DateTimeOffset]$doc.receipt.ProcessStartedUtc).UtcDateTime-$row.birth).Ticks)-le10-and
-     (Test-CreatorImageProof $doc @{fact=[pscustomobject]@{ProcessId=$row.pid;CreationDate=$row.birth};label='H03'})-and
+     (Test-CreatorImageProof $doc @{fact=[pscustomobject]@{ProcessId=$row.pid;CreationDate=$row.birth};label=$label})-and
      (Same-ControllerArguments $argv (@($engine[0])+@($doc.arguments)))){$matched=$true}
    }
    $path=Join-Path $cell capture-exit.json
@@ -82,6 +103,9 @@ function Assert-ObservedArgumentEvidence {
     }
    }
   }
+  if($matched){break}
+  }
   if(-not$matched){throw 'Observed engine argv lacks its exact owned control/capture/creator receipt'}
+  if($a.controllerKind -ceq 'issue19-window-cohort-v1'){$verified[$key]=@{arguments=$row.arguments;image=$image}}
  }
 }

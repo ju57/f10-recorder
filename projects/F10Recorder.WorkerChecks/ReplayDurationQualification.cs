@@ -12,7 +12,7 @@ internal static partial class ReplayCalibrationRun
     internal const string DurationAdmission = "issue83-duration-reference-fresh-v1";
     internal const string DurationTrainingAdmission = "issue83-duration-30m-three-fresh-heldouts-v1";
     internal const string DurationRetainedHistoryAdmission = "issue83-duration-1m-5m-fresh-retained-history-v1";
-    static bool DurationAdmissionKind(string kind) => kind is DurationAdmission or DurationTrainingAdmission or DurationRetainedHistoryAdmission or ContextConfirmationAdmission or SameCaptureContextAdmission or FiveMinuteStorageAdmission;
+    static bool DurationAdmissionKind(string kind) => kind is DurationAdmission or WindowAdmission or DurationTrainingAdmission or DurationRetainedHistoryAdmission or ContextConfirmationAdmission or SameCaptureContextAdmission or FiveMinuteStorageAdmission;
     static bool DurationTrainingContinuation(CalibrationPlan p) => p?.FreshCandidateAdmission == DurationTrainingAdmission;
     static bool DurationRetainedHistory(CalibrationPlan p) => p?.FreshCandidateAdmission == DurationRetainedHistoryAdmission;
     static bool DurationQualification(CalibrationPlan p) => DurationAdmissionKind(p?.FreshCandidateAdmission);
@@ -82,6 +82,18 @@ internal static partial class ReplayCalibrationRun
         && !p.RetainActiveOutputHandles && !p.ReadonlyValidationPhases && !p.OperatorForegroundHandoff && !p.UserForegroundHandoff && !p.AutomaticFixtureHandoff
         && p.ReplayExporterRecipe == ReplaySaveExport.PolicyIdentity && p.Files != null && p.EvidenceRoles?.ContainsKey("fresh-candidate-qualification") == true;
 
+    // Contains no paths or role bindings that could authorize execution.
+    static CalibrationPlan DurationPreview(string kind, int minutes) =>
+        new CalibrationPlan("unqueried-root","unqueried-engine","unqueried-environment",new(),Order,["unqueried-retained"],0,0,
+            MaximumChildren:61,BudgetBytes:DurationStopBytes(minutes)+1_000_000_000L,StopBytes:DurationStopBytes(minutes),
+            DeadlineSeconds:minutes==30?30000:7200,RetainedOfflineSeconds:0,MetadataHandleRoots:["unqueried-retained"],ReuseCurrentMetadataHandles:true,
+            DirectoryLimit:4096,OutputComponentBytes:DurationOutputBytes(minutes),RetainedBudgetBytes:8_000_000_000L,
+            FileLimit:49152,OfflineDeadlineSeconds:minutes==30?12000:1800,OutsideBuildAllowanceBytes:2_000_000_000L,FreezeRetainedAllocations:true,
+            ReplayExporterRecipe:ReplaySaveExport.PolicyIdentity,ValidationChildren:18,SourceComponentBytes:DurationSourceBytes(minutes),
+            CompositeQualification:true,CompositeManualForegroundHandoff:true,CompositeExplicitForegroundRelease:true,
+            CopyFallbackReserveBytes:DurationCopyBytes(minutes))
+            {ReplayMinutes=minutes,FreshCandidateAdmission=kind,EvidenceRoles=new(){["fresh-candidate-qualification"]="unqueried-role"}};
+
     internal static int DurationAdmissionChecks()
     {
         int checks=0;
@@ -91,6 +103,7 @@ internal static partial class ReplayCalibrationRun
         Check(DurationPreparation(null,5) == null && DurationPreparation("unknown",5) == null);
         Check(Rejected(() => DurationPreparation(DurationRetainedHistoryAdmission,30)));
         Check(Rejected(() => DurationPreparation(DurationRetainedHistoryAdmission,2)));
+        CheckWindowAdmission(Check, Rejected);
         // The actual retained-pair reader must carry its duration into the
         // shipping index guard. These are the failed audit's realT01 counts.
         var retainedIndex = new ReplayCalibrationIndexReceipt(ReplaySaveExport.BoundedPacketConstruction,1802,4,4,529,0,
@@ -100,16 +113,30 @@ internal static partial class ReplayCalibrationRun
         Check(!CompositeIndexValid(retainedIndex with { SourceHandlesClosed = false },1802,1800));
         foreach(var cell in new[]{(Minutes:1,Free:69_375_939_328L,Files:6220),(Minutes:5,Free:88_707_388_416L,Files:10540),(Minutes:30,Free:206_641_473_536L,Files:37540)})
         {
-            var p=new CalibrationPlan("unqueried-root","unqueried-engine","unqueried-environment",new(),Order,["unqueried-retained"],0,0,
-                MaximumChildren:61,BudgetBytes:DurationStopBytes(cell.Minutes)+1_000_000_000L,StopBytes:DurationStopBytes(cell.Minutes),
-                DeadlineSeconds:cell.Minutes==30?30000:7200,RetainedOfflineSeconds:0,MetadataHandleRoots:["unqueried-retained"],ReuseCurrentMetadataHandles:true,
-                DirectoryLimit:4096,OutputComponentBytes:DurationOutputBytes(cell.Minutes),RetainedBudgetBytes:8_000_000_000L,
-                FileLimit:49152,OfflineDeadlineSeconds:cell.Minutes==30?12000:1800,OutsideBuildAllowanceBytes:2_000_000_000L,FreezeRetainedAllocations:true,
-                ReplayExporterRecipe:ReplaySaveExport.PolicyIdentity,ValidationChildren:18,SourceComponentBytes:DurationSourceBytes(cell.Minutes),
-                CompositeQualification:true,CompositeManualForegroundHandoff:true,CompositeExplicitForegroundRelease:true,
-                CopyFallbackReserveBytes:DurationCopyBytes(cell.Minutes))
-                {ReplayMinutes=cell.Minutes,FreshCandidateAdmission=DurationAdmission,EvidenceRoles=new(){["fresh-candidate-qualification"]="unqueried-role"}};
+            var p = DurationPreview(DurationAdmission, cell.Minutes);
             Check(DurationEnvelopeValid(p));
+            var window = p with { FreshCandidateAdmission = WindowAdmission };
+            Check(DurationEnvelopeValid(window));
+            var space = System.Text.Json.JsonSerializer.SerializeToElement(WindowStorageCell(cell.Minutes))
+                .GetProperty("initialFreeBytes");
+            long ownerMinimum = cell.Minutes switch { 1 => 80_000_000_000L, 5 => 94_000_000_000L, _ => 192_000_000_000L };
+            Check(space.GetProperty("sharedVolume").GetInt64() == Math.Max(ownerMinimum, cell.Free + 67_108_864)
+                && space.GetProperty("separateVolumes").GetProperty("output").GetInt64() == Math.Max(ownerMinimum, cell.Free)
+                && space.GetProperty("separateVolumes").GetProperty("launcherScratch").GetInt64() == 60_067_108_864);
+            Check(!DurationEnvelopeValid(window with { CompositeTrainingRoot = "monitor" }));
+            Check(!DurationEnvelopeValid(window with { CompositeExplicitForegroundRelease = false }));
+            Check(!DurationEnvelopeValid(window with { ReplayMinutes = 2 }));
+            var preview = System.Text.Json.JsonSerializer.SerializeToElement(Effects(window));
+            Check(!preview.GetProperty("realPrimaryMonitor").GetBoolean()
+                && preview.GetProperty("selectedFixtureWindow").GetBoolean());
+            var fixture = preview.GetProperty("fixture");
+            Check(fixture.GetProperty("lifetimeSecondsPerSource").GetInt32() == cell.Minutes * 60 + 315
+                && fixture.GetProperty("handoffSecondsPerSource").GetInt32() == 180
+                && fixture.GetProperty("foregroundHandoffs").GetInt32() == 6 && fixture.GetProperty("topmost").GetBoolean());
+            Check(System.Text.Json.JsonSerializer.SerializeToElement(Effects(p)).GetProperty("realPrimaryMonitor").GetBoolean());
+            var command = ExpectedCaptureTemplate(window, "0");
+            Check(command.Count(a => a.StartsWith("gfxcapture=hwnd=<window>:")) == 1
+                && command.All(a => !a.Contains("ddagrab")));
             var shape = DurationPreparation(DurationAdmission,cell.Minutes).Value;
             Check(shape.Minutes == cell.Minutes && shape.Source == p.SourceComponentBytes && shape.Output == p.OutputComponentBytes
                 && shape.Copy == p.CopyFallbackReserveBytes && shape.Scratch == QualificationScratchBytes(p) && shape.Trace == QualificationTraceBytes(p));

@@ -67,7 +67,7 @@ internal static partial class ReplayCalibrationRun
         var plan = root.GetProperty("plan").Deserialize<CalibrationPlan>();
         Require(plan?.Files != null, "Final plan bindings are absent.");
         string directory = Path.GetDirectoryName(path);
-        Require(root.GetProperty("controllerKind").GetString() == (FiveMinuteStorage(plan) ? "issue83-five-minute-c00-owner-v1" : SameCaptureQualification(plan) ? "issue83-two-confirmation-owner-v2" : OwnedHistoryQualification(plan) ? "issue83-owned-history-cohort-v1" : "issue83-fresh-guard2-cohort-v1")
+        Require(root.GetProperty("controllerKind").GetString() == (WindowQualification(plan) ? WindowController : FiveMinuteStorage(plan) ? "issue83-five-minute-c00-owner-v1" : SameCaptureQualification(plan) ? "issue83-two-confirmation-owner-v2" : OwnedHistoryQualification(plan) ? "issue83-owned-history-cohort-v1" : "issue83-fresh-guard2-cohort-v1")
             && root.GetProperty("parentHandleBudget").GetInt32() == (SameCaptureQualification(plan) ? 49152 : OwnedHistoryQualification(plan) ? CompositeParentHandleBudget(plan) : 98304)
             && root.GetProperty("maximumSupportChildren").GetInt32() == 1
             && root.GetProperty("maximumManagedRoles").GetInt32() == (SameCaptureQualification(plan) ? 16 : 61) && root.GetProperty("maximumOuterRoles").GetInt32() == 1
@@ -103,6 +103,17 @@ internal static partial class ReplayCalibrationRun
         if (plan.CompositeQualification) foreach (string role in OutsideAdmissionRoles) _ = EvidenceRole(plan, role);
         if (!plan.CompositeQualification) RequireExactExporterAdmission(plan);
         ValidateResources(plan);
+        if (WindowQualification(plan))
+        {
+            CheckWindowPlan(plan, root, Environment.ProcessPath);
+            Require(root.GetProperty("entryPath").GetString() == WindowControllerFiles().First()
+                && WindowControllerFiles().All(plan.Files.ContainsKey), "Unbound window owner or controller dependency.");
+            foreach (var folder in new[] { directory, Path.GetDirectoryName(plan.Root), Path.GetDirectoryName(plan.RecordingFootprint.Scratch) })
+                PrivateWindowDirectory(folder).Dispose();
+        }
+        else if (root.TryGetProperty("effects", out var effects))
+            Require(!effects.TryGetProperty("selectedFixtureWindow", out var selected) || !selected.GetBoolean(),
+                "A selected-window plan cannot launch a monitor capture.");
         if (Exact14(plan)) plan = VerifyIssue14Execution(plan, root);
         foreach (var file in plan.Files) Require(HashFile(file.Key) == file.Value, "Runtime identity changed: " + file.Key);
         string runtimeManifest = root.GetProperty("runtimeManifest").GetString();

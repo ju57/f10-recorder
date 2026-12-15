@@ -92,11 +92,6 @@ internal static partial class ReplayCalibrationRun
             .ToDictionary(Path.GetFullPath, HashFile, StringComparer.OrdinalIgnoreCase);
         string admission = Path.GetDirectoryName(Path.GetFullPath(path));
         if(composite)PrepareOwnedHistoryOutside(admission);
-        if (composite)
-        {
-            string controller = Path.GetFullPath(Path.Combine("tests", "replay-composite-calibration.ps1"));
-            files.Add(controller, HashFile(controller));
-        }
         foreach (string evidence in new[] { "source-manifest.json", "host-facts.json", "preservation-before.json", "RUN.md", "retained-attempt.json", "resources.json", "rehearsal.json" })
         {
             string file = Path.Combine(admission, evidence);
@@ -137,6 +132,17 @@ internal static partial class ReplayCalibrationRun
             && candidateKind.GetString() == CapacityContinuationAdmission;
         bool durationContinuation = candidateKind.ValueKind == JsonValueKind.String && candidateKind.GetString() == DurationTrainingAdmission;
         string durationKind = candidateKind.ValueKind == JsonValueKind.String ? candidateKind.GetString() : null;
+        if (durationKind == WindowAdmission)
+        {
+            Require(composite && compositeExplicitForegroundRelease, "Window measurements require explicit foreground release.");
+            foreach (var file in WindowControllerFiles().Append(WindowFixtureHost))
+                files.TryAdd(file, HashFile(file));
+        }
+        else if (composite)
+        {
+            string controller = Path.GetFullPath(Path.Combine("tests", "replay-composite-calibration.ps1"));
+            files.TryAdd(controller, HashFile(controller));
+        }
         var durationShape = DurationPreparation(durationKind,
             DurationAdmissionKind(durationKind) ? resourceRecord.RootElement.GetProperty("replayMinutes").GetInt32() : 5);
         bool durationCohort = durationShape.HasValue;
@@ -229,11 +235,15 @@ internal static partial class ReplayCalibrationRun
             createdUtc = prepared, expiresUtc = prepared.AddHours(durationCohort ? 10 : 2) });
         Console.WriteLine(path); return 0;
     }
-    static object Effects(CalibrationPlan plan) => new { realPrimaryMonitor = true, realDefaultSystemAudio = true, quietChirpPlayback = true,
-        gpuNvenc = true, fullScreenControlledFixture = true, startupWrites = false, installedProfileWrites = false,
-        vendorPreferencesWrites = false, displayChanges = false, sourceSeconds = AcquisitionSeconds(plan), replayMinutes = plan.ReplayMinutes,
-        sources = plan.Order.Length, maximumChildren = plan.MaximumChildren,
-        hardBytes = plan.BudgetBytes, minimumFreeBytes = plan.FloorBytes, deadlineSeconds = plan.DeadlineSeconds };
+    static object Effects(CalibrationPlan plan)
+    {
+        var effects = new { realPrimaryMonitor = !WindowQualification(plan), realDefaultSystemAudio = true, quietChirpPlayback = true,
+            gpuNvenc = true, fullScreenControlledFixture = true, startupWrites = false, installedProfileWrites = false,
+            vendorPreferencesWrites = false, displayChanges = false, sourceSeconds = AcquisitionSeconds(plan), replayMinutes = plan.ReplayMinutes,
+            sources = plan.Order.Length, maximumChildren = plan.MaximumChildren,
+            hardBytes = plan.BudgetBytes, minimumFreeBytes = plan.FloorBytes, deadlineSeconds = plan.DeadlineSeconds };
+        return WindowQualification(plan) ? WindowEffects(plan, effects) : effects;
+    }
     internal static void ValidateResources(CalibrationPlan plan)
     {
         Require(plan != null && (plan.ReplayMinutes == 5 || DurationQualification(plan)), "Other durations require their distinct fresh reference admission.");
@@ -343,7 +353,7 @@ internal static partial class ReplayCalibrationRun
         if (fresh) Require(plan.RetainedElapsedSeconds + (startupReplacement ? FullReplacementWallSeconds : 4080) <= plan.DeadlineSeconds,
             "Fresh calibration requires its full conservative phase/closeout envelope before capture.");
     }
-    static object Recipe(CalibrationPlan plan) => new { version = plan.CompositeQualification ? "reference-composite-paired-v1" : "reference-exact-bytes-v2", baseline = "sum-selected-TS-EOF",
+    static object Recipe(CalibrationPlan plan) => new { version = WindowQualification(plan) ? WindowAdmission : plan.CompositeQualification ? "reference-composite-paired-v1" : "reference-exact-bytes-v2", baseline = "sum-selected-TS-EOF",
         compositePolicy = plan.CompositeQualification ? ReplaySaveExport.PolicyIdentity : null,
         compositeCapture = plan.CompositeQualification
             ? "all-six-primary-saves-while-capture-continues; actual-request-clock-interval; stop-after-primary-before-paired-exact-fallback"
@@ -393,9 +403,11 @@ internal static partial class ReplayCalibrationRun
         dynamicTokens = "task-owned paths/nonces, actual acquisition-clock epoch, observed source keyframe-rounded duration only; exact arrays persisted before each launch",
         analysis = "one bounded all-track full decode with audio astats per export; no packet predictor/index prerequisite" };
 
-    internal static string[] CaptureTemplate(string primary) => ["-hide_banner", "-loglevel", "warning", "-y", "-stats_period", "0.25", "-progress", "pipe:1",
+    internal static string[] CaptureTemplate(string primary) =>
+        CaptureGraphTemplate("ddagrab=framerate=240:output_idx=" + primary + ":draw_mouse=1");
+    static string[] CaptureGraphTemplate(string input) => ["-hide_banner", "-loglevel", "warning", "-y", "-stats_period", "0.25", "-progress", "pipe:1",
         "-copyts", "-thread_queue_size", "64", "-probesize", "32", "-analyzeduration", "0", "-ch_layout", "stereo", "-f", "matroska", "-i", "<audio-pipe>",
-        "-thread_queue_size", "32", "-f", "lavfi", "-i", "ddagrab=framerate=240:output_idx=" + primary + ":draw_mouse=1,<clock>,fps=fps=60:round=near",
+        "-thread_queue_size", "32", "-f", "lavfi", "-i", input + ",<clock>,fps=fps=60:round=near",
         "-map", "1:v:0", "-map", "0:a:0", "-af", AudioPacketClock.ResamplerFilter, "-ac", "2", "-ar", "48000", "-c:a", "aac", "-b:a", "192k",
         "-fps_mode", "passthrough", "-c:v", "h264_nvenc", "-preset", "p3", "-tune", "ll", "-rc", "cbr", "-b:v", "20M", "-maxrate", "20M", "-bufsize", "40M",
         "-g", "60", "-bf", "0", "-forced-idr", "1", "-force_key_frames", "expr:gte(t,n_forced*1)", "-flags", "+cgop", "-f", "segment", "-segment_time", "1",
@@ -1327,8 +1339,11 @@ internal static partial class ReplayCalibrationRun
         string AcquisitionSelectionHash = null, ReplayCalibrationNativeReceipt NativeExport = null);
 
     static Sample Collect(CalibrationPlan plan, string label, Sampler sampler, ReplayReferenceModel model, List<object> processes,
-        Action<int, IntPtr> beforeForeground = null, Dictionary<string, ReplayPublicationLease> qualificationOutputs = null)
+        Action<int, IntPtr> beforeForeground = null, Dictionary<string, ReplayPublicationLease> qualificationOutputs = null,
+        WindowReplayProfile windowProfile = null)
     {
+        Require(WindowQualification(plan) == (windowProfile != null), "Missing or unexpected fixture window profile.");
+        CalibrationWindow window = null;
         sampler.RequireTime(AcquisitionSeconds(plan));
         sampler.Check(DurationQualification(plan) ? checked(plan.SourceComponentBytes + plan.OutputComponentBytes + QualificationScratchBytes(plan)) : 3_100_000_000L);
         string root = Path.Combine(plan.Root, label); Directory.CreateDirectory(root);
@@ -1502,8 +1517,9 @@ internal static partial class ReplayCalibrationRun
         }
         try
         {
-            var start = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
-            if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            var start = new ProcessStartInfo(WindowQualification(plan) ? WindowFixtureHost : Environment.ProcessPath)
+                { UseShellExecute = false, CreateNoWindow = true };
+            if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
                 start.ArgumentList.Add(typeof(ReplayCalibrationRun).Assembly.Location);
             if (DurationQualification(plan))
             {
@@ -1535,6 +1551,10 @@ internal static partial class ReplayCalibrationRun
             uint windowProcess; Native.GetWindowThreadProcessId(hwnd, out windowProcess);
             Require(windowProcess == fixture.Id && ready.RootElement.GetProperty("pid").GetInt32() == fixture.Id,
                 "Fixture window does not belong to the task-owned process; no capture admitted.");
+            var settings = new Settings { ReplayMinutes = plan.ReplayMinutes, FramesPerSecond = 60, BitrateMbps = 20, VideoCodec = "h264_nvenc",
+                SystemAudio = true, CaptureMode = "monitor", DisplayIndex = -1, OutputDirectory = root };
+            if (WindowQualification(plan)) window = new CalibrationWindow(fixture, hwnd, settings);
+            bool SourceValid() => window == null || window.Valid();
             beforeForeground?.Invoke(fixture.Id, hwnd);
             if (plan.CompositeManualForegroundHandoff)
             {
@@ -1575,14 +1595,16 @@ internal static partial class ReplayCalibrationRun
                 CalibrationPresentationIntegration.RequestAndWait(root,independentPresentation,fixture.Id,hwnd,()=>sampler.Check(),()=>fixture.HasExited);
             RecorderRuntime.CaptureArgumentObserver = a =>
             {
-                var normalized = ReplayCalibrationStartup.NormalizeCaptureArguments(a, root,
-                    Exact14(plan) && label == "H03" ? Issue14WorkerCase.CacheRoot(root) : null);
-                Require(normalized.SequenceEqual(ExpectedCaptureTemplate(plan, Native.PrimaryOutputIndex().ToString(CultureInfo.InvariantCulture))), "Real capture arguments differ from frozen reference recipe.");
+                if (window != null) CheckWindowCommand(a, root, window.Original.Handle);
+                else
+                {
+                    var normalized = ReplayCalibrationStartup.NormalizeCaptureArguments(a, root,
+                        Exact14(plan) && label == "H03" ? Issue14WorkerCase.CacheRoot(root) : null);
+                    Require(normalized.SequenceEqual(ExpectedCaptureTemplate(plan, Native.PrimaryOutputIndex().ToString(CultureInfo.InvariantCulture))), "Real capture arguments differ from frozen reference recipe.");
+                }
                 Write(Path.Combine(root, "capture-arguments.json"), a);
             };
             RecorderRuntime.ExportArgumentObserver = a => { BeginPayloadWork(); nativeEvidence?.RequireNativeSnapshot(a, capture.LastOutputSelection); AdmitNativeChild("export:" + label); Write(Path.Combine(root, "export-arguments-" + ++exports + ".json"), a); };
-            var settings = new Settings { ReplayMinutes = plan.ReplayMinutes, FramesPerSecond = 60, BitrateMbps = 20, VideoCodec = "h264_nvenc",
-                SystemAudio = true, CaptureMode = "monitor", DisplayIndex = -1, OutputDirectory = root };
             Write(Path.Combine(root, "settings.json"), settings);
             if (ContextQualification(plan))
                 sharedClaims = new ReplayVolumeReservations(Path.Combine(plan.Root, "calibration-ownership"), ReplayStorageSafety.MinimumBytes);
@@ -1605,8 +1627,11 @@ internal static partial class ReplayCalibrationRun
             AdmitNativeChild("capture:" + label);
             create = Task.Run(() => new CaptureSession(settings, Path.Combine(root, "buffer"), false,
                 () => bootstrapCancel.IsCancellationRequested || sampler.Failure != null || GetForegroundWindow() != hwnd,
-                null, beforeLaunch: source =>
+                window?.Original, window == null ? null : SourceValid, beforeLaunch: source =>
                 {
+                    if (window != null)
+                        Require(source.WindowProfile == windowProfile && source.ReferenceScope == windowProfile.Scope(plan.ReplayMinutes),
+                            "Selected-window source, duration or audio endpoint changed before launch.");
                     if (ContextQualification(plan))
                         Require(source.ReferenceScope == (FiveMinuteStorage(plan) ? ReadFiveMinuteContract(plan).Context : ReadContextFreeze(plan).Context).Scope(ReplayReferenceModel.ExporterIdentity, 5),
                             "C00 actual capture context differs from the prospective freeze.");
@@ -1615,14 +1640,14 @@ internal static partial class ReplayCalibrationRun
                     {
                         bootstrapCancel.Cancel();
                         _ = Task.Run(source.StopCapture);
-                    }, producerProof: source.ProducerProof, replayMinutes: plan.ReplayMinutes);
+                    }, producerProof: source.ProducerProof, replayMinutes: plan.ReplayMinutes, window: window != null);
                     captureStorage.StartSupervision();
-                }, afterLaunch: source => captureStorage?.SealProducer(source.ProducerProof), qualifyDesktopTiming: true));
+                }, afterLaunch: source => captureStorage?.SealProducer(source.ProducerProof), qualifyDesktopTiming: window == null));
             }
             var bootstrapClock = Stopwatch.StartNew();
             while (!create.IsCompleted) { sampler.Check();
                 IntPtr actualForeground = GetForegroundWindow();
-                if (actualForeground != hwnd || fixture.HasExited)
+                if (actualForeground != hwnd || fixture.HasExited || !SourceValid())
                 {
                     GetWindowThreadProcessId(actualForeground, out uint actualOwner);
                     Write(Path.Combine(root, "foreground-failure.json"), new { utc = DateTime.UtcNow, label, phase = "bootstrap",
@@ -1714,7 +1739,12 @@ internal static partial class ReplayCalibrationRun
                 }
                 nativeEvidence?.CaptureClosed();
             }
-            while (((IReplaySessionSource)capture).ReadSegments().Count < 2) { sampler.Check(); Require(total.Elapsed.TotalSeconds < 35, "Initial source history timeout."); Thread.Sleep(50); }
+            while (((IReplaySessionSource)capture).ReadSegments().Count < 2)
+            {
+                sampler.Check();
+                Require(SourceValid() && total.Elapsed.TotalSeconds < 35, "Initial source unavailable or history timeout.");
+                Thread.Sleep(50);
+            }
             double availableStart = ((IReplaySessionSource)capture).ReadSegments().Where(s => !Path.GetFileName(s.Path).StartsWith("chunk-000000000.")).First().Start;
             double triggerAt = Exact14(plan) || plan.CompositeQualification ? availableStart + ReferenceSeconds(plan) + (label is "T01" or "H01" ? 1 : label is "T02" or "H03" ? .25 : .75)
                 : label is "T01" or "H01" ? 304 : label is "T02" or "H03" ? 302.25 : 302.75;
@@ -1725,7 +1755,7 @@ internal static partial class ReplayCalibrationRun
                 if (cadence == null || cadence.ObservationDue)
                 {
                 IntPtr foreground = GetForegroundWindow();
-                if (fixture.HasExited || foreground != hwnd)
+                if (fixture.HasExited || foreground != hwnd || !SourceValid())
                 {
                     GetWindowThreadProcessId(foreground, out uint foregroundOwner);
                     Write(Path.Combine(root, "foreground-failure.json"), new { utc = DateTime.UtcNow, label,
@@ -1764,7 +1794,7 @@ internal static partial class ReplayCalibrationRun
             {
                 // A maintenance wake may cross triggerAt between observations.
                 // Recheck immediately before stamping the immutable request.
-                Require(GetForegroundWindow() == hwnd && !fixture.HasExited && Native.IsWindowVisible(hwnd)
+                Require(GetForegroundWindow() == hwnd && !fixture.HasExited && Native.IsWindowVisible(hwnd) && SourceValid()
                     && (healthAtPress??capture.ReadHealth()).Healthy && captureStorage?.Stopped != true, "Controlled source is not valid at the save press.");
                 var pressBounds = Native.DisplayBounds(IntPtr.Zero);
                 Require(pressBounds.Width == 1920 && pressBounds.Height == 1080, "Display dimensions changed at save press.");
@@ -1820,7 +1850,7 @@ internal static partial class ReplayCalibrationRun
                 { Require(total.Elapsed.TotalSeconds < AcquisitionSeconds(plan), "Live acquisition exceeded its admitted deadline during save.");
                     if (cadence == null || cadence.ObservationDue)
                     {
-                        Require(GetForegroundWindow() == hwnd && !fixture.HasExited, "Source lost during live export.");
+                        Require(GetForegroundWindow() == hwnd && !fixture.HasExited && SourceValid(), "Source lost during live export.");
                         nativeEvidence?.CaptureClosed(acquiring: true); cadence?.ObservationCompleted();
                     }
                     MaintainCapture(); }
@@ -1831,6 +1861,7 @@ internal static partial class ReplayCalibrationRun
             if(independentPresentation!=null && result.Succeeded)
                 CalibrationReferencePhase.CheckRecordingAtPublication(((IReplaySessionSource)capture).Stopped,healthAtPress,healthAtPublication,result.Interval.End);
             sampler.MarkCaptureStop(label); StopSource();
+            Require(SourceValid(), "Selected fixture changed before capture stopped.");
             Require(capture.HasExited && capture.CaptureExitCode == 0 && string.IsNullOrWhiteSpace(capture.ErrorTail),
                 "Capture did not exit normally with empty diagnostics; source is not eligible.");
             Require(captureStorage?.Stopped != true, "Production storage supervision stopped this held-out source; no qualification.");
@@ -2044,6 +2075,7 @@ internal static partial class ReplayCalibrationRun
                 columns = new[] { "startedQpc", "completedQpc", "errorOrNull" },
                 intervals = maintenanceIntervals,
                 interpretation = "Qualification caller only;actual dispatch/completionQPC,completion+250ms/no catch-up;independent100ms source/foreground schedule and native Sampler guards retained. Not ordinary worker Saved latency." }, DurationQualification(plan) ? 4194304 : 131072));
+            Clean(() => window?.Dispose());
             Clean(() => SetForegroundWindow(previous));
             // Preserve the triggering error after stopping owned producers. A
             // cleanup failure must not replace the original diagnostic.
@@ -2306,6 +2338,8 @@ internal static partial class ReplayCalibrationRun
         }
         catch (Exception error) { return ReportStartupFailure(path, expectedPlanHash, "final-plan-admission", error); }
         using var documentOwner = document;
+        var windowProfile = WindowQualification(plan)
+            ? WindowBinding(document.RootElement.GetProperty("environment").GetProperty("EndpointId").GetString()) : null;
         try { RequireRecordingAuthorization(path, expectedPlanHash, document); }
         catch (Exception error) { return ReportStartupFailure(path, expectedPlanHash, "recording-authorization", error); }
         var footprint=plan.RecordingFootprint ?? throw new IOException("Missing reviewed recording footprint");
@@ -2313,6 +2347,7 @@ internal static partial class ReplayCalibrationRun
             ? PlanCommitments(plan).InitialRequiredFreeBytes(QualificationPhysicalFloor(plan)) - plan.FloorBytes
             : plan.BudgetBytes;
         using var disk = footprint.Begin(plan.Root,plan.BudgetBytes,plan.StopBytes,plan.FloorBytes,entryBytes);
+        using var scratchLease = WindowQualification(plan) ? PrivateWindowDirectory(footprint.Scratch) : null;
         try
         {
         using (var currentEndpoint = new LoopbackAudio())
@@ -2338,6 +2373,7 @@ internal static partial class ReplayCalibrationRun
         {
             engineLease = MediaDependency.OpenVerifiedExecutable(engine);
             owned = PilotStorageObservation.Create(plan.Root);
+            if (WindowQualification(plan)) PrivateWindowDirectory(plan.Root).Dispose();
             Log.DirectoryPath = plan.Root;
             Write(Path.Combine(plan.Root, "admitted-plan.json"), new { plan, planHash = expectedPlanHash, effects = Effects(plan), recipe = Recipe(plan), authorization = "External task approval is required; the plan hash alone is not execution authorization." });
         }
@@ -2460,7 +2496,7 @@ internal static partial class ReplayCalibrationRun
                     };
                 }
                 sampler.BeginActive();
-                var sample = Collect(plan, label, sampler, model, processes, focus, qualificationOutputs);
+                var sample = Collect(plan, label, sampler, model, processes, focus, qualificationOutputs, windowProfile);
                 if (sampler.ActiveCoverage) sampler.EndActive();
                 var captureGrowth = sampler.CaptureMetrics(label);
                 if (scoped != null) sampler.WriteFiveMinuteGrowth(Path.Combine(plan.Root, label));
@@ -2553,7 +2589,8 @@ internal static partial class ReplayCalibrationRun
                         ReplayReferenceModel.CaptureAllowance(training.Max(q => q.CaptureStopGrowthBytes.Value), target.AllocationUnit),
                         ReplayCapacityPolicy.CoverageMilliseconds);
                     string revision = ReplayCalibrationCatalog.ModelRevision(sample.Scope, target.Volume, target.AllocationUnit, residual, extra, receipts, captureHeadroom: headroom,replayMinutes:plan.ReplayMinutes);
-                    model = new(revision, sample.Scope, target.Volume, target.AllocationUnit, residual, extra, receipts, headroom,plan.ReplayMinutes);
+                    model = new(revision, sample.Scope, target.Volume, target.AllocationUnit, residual, extra, receipts, headroom,plan.ReplayMinutes)
+                        { WindowProfile = windowProfile };
                     Write(Path.Combine(plan.Root, "frozen-training-model.json"), model);
                 }
                 else if (label.StartsWith('H') && !ContextQualification(plan))
@@ -2640,11 +2677,20 @@ internal static partial class ReplayCalibrationRun
             }
             var qualification = ReplayCalibrationCatalog.CreateReceipt(model, qualifications.ToArray(), maximumActive, observationHash, expectedPlanHash,
                 legacyOutputs: plan.CompositeQualification ? legacyQualifications.ToArray() : null);
-            Write(Path.Combine(plan.Root, "qualified-reference.json"), qualification);
-            Write(Path.Combine(plan.Root, "result.json"), new { result = "passed-finite-reference-calibration", samples, model,
+            if (windowProfile != null)
+            {
+                Require(qualification.Sources.Select(s => s.CaptureArgumentsHash).Distinct().Count() == 6,
+                    "Six independent window captures are required.");
+                Write(Path.Combine(plan.Root, "window-review.json"), new { profile = windowProfile, candidate = qualification,
+                    status = "pending-independent-command-lifetime-and-motion-review" });
+            }
+            else Write(Path.Combine(plan.Root, "qualified-reference.json"), qualification);
+            Write(Path.Combine(plan.Root, "result.json"), new { result = windowProfile == null
+                ? "passed-finite-reference-calibration" : "window-measurements-pending-independent-review", samples, model,
                 limits = "Empirical six-source cell; sampled peak is not a physical upper bound. Held-out captures/exports join a task-private production ledger; unfinished-tail acceptance reserves the complete input/output envelope. No account catalog activation, speed/A-V/game/release acceptance.",
                 sampler.Used, sampler.MaximumGap, sampler.MaximumActiveGap, sampler.MaximumOfflineGap, processes });
-            Console.WriteLine("Calibration passed: " + plan.Root); disk.Completed=true; return 0;
+            Console.WriteLine((windowProfile == null ? "Calibration passed: " : "Window measurements awaiting review: ") + plan.Root);
+            disk.Completed=true; return 0;
         }
         catch (Exception ex)
         {

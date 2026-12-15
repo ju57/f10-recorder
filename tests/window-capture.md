@@ -15,6 +15,67 @@ Without them Resume rejects capture, including the live worker route above.
 The isolated checks below cover paused worker behavior, standalone acquisition
 and export from closed inputs separately. Production recovery remains unverified.
 
+## Selected-window storage preview
+
+Run these commands with the Release WorkerChecks DLL. Both are offline. They
+open no windows, start no capture and leave the storage catalog unchanged.
+
+```powershell
+dotnet $checks --window-storage-plan
+dotnet $checks --replay-duration-admission-checks
+```
+
+The preview describes the three separate duration cells and their initial
+free-space requirements. Use the shared-volume value when recording and
+launcher scratch share a volume. Otherwise check the two volumes separately.
+The launcher's 64 MiB reservation is separate from export scratch space.
+The figures are conservative commitments in bytes.
+Actual disk usage and capture headroom still require measurement. The
+one-minute cell is the prerequisite for the current worker recovery check.
+Five minutes remains the primary performance benchmark.
+
+The collector recognizes `issue19-selected-window-fresh-v1` under the
+[duration procedure](replay-owned-history-qualification.md). Each duration
+uses six fresh acquisitions, with three training pairs followed by three
+held-out pairs. The controller must launch the collector under `dotnet.exe`
+and recognize the separately hashed `F10Recorder.WorkerChecks.exe` fixture.
+The fixture presents a topmost 1920 × 1080 pattern. Quiet chirps loop as
+soon as it appears, before capture starts. Its lifetime limit per source
+is 375, 615 or 2,115 seconds for the one-, five- or thirty-minute cell.
+Each of the six sources requires a separate foreground handoff within
+180 seconds. The controller must verify the case, nonce, process and
+window before release. The collector independently verifies foreground.
+The recorder captures only its window plus the Windows default system audio.
+Window loss, a changed identity or dimensions, or a different audio profile
+invalidates the trial. A failed trial stays in the evidence set.
+
+The preview supplies no launch authority. Use [the window owner](window-storage-owner.ps1)
+with the exact final plan and SHA-256. Its `-Plan` mode verifies bound inputs
+without launching a child. The plan uses operation `selected-window-storage`
+and controller `issue19-window-cohort-v1`. The admission directory and
+recording root must be separate, on the same volume, with private parents
+for admission, output and scratch. The owner reserves 1 GB on the output
+volume. Its preparation files may use up to 120 MB. It caps raw observations
+at 768 MiB or the per-duration row bound, whichever is smaller.
+
+The authorized operator follows `NEXT-HANDOFF.json` and verifies the active
+case's `foreground-handoff-ready.json`. Finish all UI operations on the
+identified fixture before acknowledging the exact label, PID, HWND and
+nonce in that case's `computer-use-ready.json` with `allUiCallsReturned`
+set to true. The controller checks the held process and releases that case.
+Use the plan's `STOP.REQUEST` to interrupt the owner. Preserve the resulting
+evidence. The historical monitor controllers do not support this fixture.
+Before recording, verify the controller's process
+and argument checks, rehearse the storage workload, review the exact final
+plan independently and bind the recording authorization to that plan. Keep
+the fresh root, private runtime and scratch paths under the declared budget.
+Never reuse monitor data or substitute a diagnostic recording.
+
+The collector writes `window-review.json` for independent review. Inspect
+all six original commands, the window lifetimes and decoded motion against
+both exports from each selection. Follow the [window evidence rules](../docs/storage-admission.md#selected-window-evidence)
+before issuing a receipt. The collector does not install or activate one.
+
 ## Window shutdown build
 
 A minimized window can stay alive without delivering another picture. In the

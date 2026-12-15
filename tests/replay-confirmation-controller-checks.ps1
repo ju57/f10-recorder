@@ -48,6 +48,33 @@ Need (Same-ControllerArguments (Split-ControllerArguments 'tool "a\\\"b"') @('to
 Need (Rejected {Split-ControllerArguments 'tool "unclosed'}) 'unclosed-quote-rejected'
 Need (-not(Same-ControllerArguments @('a','b') @('a','c'))) 'changed-child-argument-rejected'
 Need (-not(Same-ControllerArguments @('a') @('a',''))) 'extra-empty-child-argument-rejected'
+Need ((Get-ControllerFixtureImage) -ceq $runtime[0]) 'monitor-keeps-dotnet-fixture'
+$a=[pscustomobject]@{controllerKind='issue19-window-cohort-v1'}
+$clock=$watch
+$wholeLimitSeconds=7200
+$p=[pscustomobject]@{Root=(Join-Path $PSScriptRoot 'dummy output');Order=@('T01','T02','T03','H02','H01','H03');ReplayMinutes=1}
+$helper=@((Join-Path $PSScriptRoot 'F10Recorder.WorkerChecks.dll'))
+$fixture=Get-ControllerFixtureImage
+Need ($fixture -ceq (Join-Path $PSScriptRoot 'F10Recorder.WorkerChecks.exe')) 'window-uses-bound-apphost'
+$children=@{}
+foreach($minutes in 1,5,30){
+ $p.ReplayMinutes=$minutes
+ $rawChildren=@(foreach($label in $p.Order){
+  [pscustomobject]@{bornAfterHeldParent=$true;path=$fixture;pid=[array]::IndexOf($p.Order,$label)+10;birth=$birth
+   arguments='"{0}" --replay-calibration-duration-fixture "{1}" {2} {3}' -f $fixture,(Join-Path $p.Root $label),$label,$minutes}
+ })
+ $rawChildren+=$rawChildren[0].PSObject.Copy()
+ Assert-ObservedArgumentEvidence
+ Need ($rawChildren.Count -eq 7) "window-six-cases-and-repeat-${minutes}m"
+ $rawChildren[6].arguments+=' -extra'
+ Need (Rejected {Assert-ObservedArgumentEvidence}) "window-repeated-instance-changed-${minutes}m"
+ $rawChildren=@($rawChildren[0])
+ $rawChildren[0].arguments=$rawChildren[0].arguments.Replace('T01','T04')
+ Need (Rejected {Assert-ObservedArgumentEvidence}) "window-unknown-label-${minutes}m"
+ $rawChildren[0].path=$runtime[0]
+ $rawChildren[0].arguments='"'+$runtime[0]+'" --unreviewed'
+ Need (Rejected {Assert-ObservedArgumentEvidence}) "window-unexpected-host-${minutes}m"
+}
 Need ($watch.Elapsed.TotalSeconds-lt30) 'pure-check-time-bound'
 $result=[ordered]@{result='passed';count=$passed.Count;passed=$passed.ToArray();seconds=$watch.Elapsed.TotalSeconds;processesLaunched=0;mediaRead=$false}
 $bytes=[Text.Encoding]::UTF8.GetBytes(($result|ConvertTo-Json -Depth 5));if($bytes.Length-gt1048576){throw 'Report1MiB bound'}
