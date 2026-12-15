@@ -15,6 +15,53 @@ Without them Resume rejects capture, including the live worker route above.
 The isolated checks below cover paused worker behavior, standalone acquisition
 and export from closed inputs separately. Production recovery remains unverified.
 
+## Window shutdown build
+
+A minimized window can stay alive without delivering another picture. In the
+Windows FFmpeg CLI, a quit request can therefore leave the scheduler waiting
+for a frame reader. The [window patch](../patches/ffmpeg-9.0.2-window-stop.patch)
+signals shutdown before joining the scheduler threads. The selected-window
+source checks that signal between frame requests and waits at most 100 ms
+at a time for new pictures. Without a stop signal, an idle window can resume.
+Shutdown uses the same end-of-stream path as a closed item. F10 keeps its
+1.5-second graceful-stop deadline, fallback termination and replay cutoff.
+
+Use the 9.0.2 source archive with SHA-256
+`8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e`.
+Start in a fresh build directory outside the checkout with the extracted
+`ffmpeg-9.0.2/` tree and set `F10` to the checkout path in MSYS2 UCRT64.
+The [build script](../patches/build-window-engine.sh) expects GCC 16.2.0-7,
+binutils 2.47-4, NASM 3.02, zlib 1.4-2 and ffnvcodec headers 13.0.19.0-1.
+Use a build path without spaces and LF line endings for both patches.
+
+```bash
+git -C ffmpeg-9.0.2 -c core.autocrlf=false apply --no-index \
+  "$F10/patches/ffmpeg-9.0.2-queue.patch" \
+  "$F10/patches/ffmpeg-9.0.2-window-stop.patch"
+bash "$F10/patches/build-window-engine.sh"
+```
+
+The expected SHA-256 of `build/ffmpeg.exe` is
+`c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d`.
+From the checkout in PowerShell, set `$engine` to that file's full path.
+These commands only build and preview test effects.
+
+```powershell
+./build-avalonia.ps1 -QueueEnginePath $engine
+dotnet build projects/F10Recorder.WorkerChecks -c Release "-p:F10QueueEnginePath=$engine"
+$checks = 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10Recorder.WorkerChecks.dll'
+dotnet $checks --window-privacy-plan
+dotnet $checks --window-measure-plan
+```
+
+The engine digest participates in calibration identity. Keep existing
+measurements bound to their original build. Test the video-only path with
+[the privacy checks](#isolated-window-identity-checks) and the system-audio
+path with [the restore measurement](#selected-window-measurements).
+Both require a clean exit while the original window is still minimized.
+The restore measurement also checks a fresh generation and a second save
+after close. Decode both clips even when the shutdown check fails.
+
 ## Source and lifecycle contract
 
 - Persist executable path and window class as application intent, never HWND, PID
@@ -99,7 +146,8 @@ Use the same Python command with the screenshot directory to verify its PNGs.
 
 The video route adds two short, video-only 30 FPS samples of the original
 window with a restore between sessions. The controller stops the standalone
-encoder on minimize and ambiguity. Timing includes controller work. Inspect
+encoder on minimize and ambiguity and requires exit code zero before
+continuing. Timing includes controller work. Inspect
 the report, closed segments, timestamps, motion and source colors. Preserve
 any incomplete output separately from the closed segment count. These checks
 provide no system audio, game, exclusive fullscreen or worker save qualification.

@@ -1,0 +1,73 @@
+--- a/fftools/ffmpeg.c
++++ b/fftools/ffmpeg.c
+@@ -24,6 +24,7 @@
+  */
+ 
+ #include "config.h"
++#include "config_components.h"
+ 
+ #include <errno.h>
+ #include <limits.h>
+@@ -918,6 +919,12 @@
+         print_report(0, timer_start, cur_time, transcode_ts);
+     }
+ 
++#if CONFIG_GFXCAPTURE_FILTER
++    // A minimized window can stop delivering frames indefinitely. Tell the
++    // source before the scheduler joins a thread blocked in a frame request.
++    extern void f10_gfxcapture_stop(void);
++    f10_gfxcapture_stop();
++#endif
+     ret = sch_stop(sch, &transcode_ts);
+ 
+     /* write the trailer if needed */
+--- a/libavfilter/vsrc_gfxcapture_winrt.cpp
++++ b/libavfilter/vsrc_gfxcapture_winrt.cpp
+@@ -47,6 +47,7 @@
+ #include "vsrc_gfxcapture.h"
+ }
+ 
++#include <atomic>
+ #include <cinttypes>
+ #include <condition_variable>
+ #include <cwchar>
+@@ -1459,6 +1460,15 @@
+     return ff_filter_frame(outlink, frame);
+ }
+ 
++// One transcode per FFmpeg CLI process. Never retain a pointer to a capture
++// context across threads or change the lifetime of a Windows capture item.
++static std::atomic_bool f10_stopping{false};
++
++extern "C" void f10_gfxcapture_stop(void)
++{
++    f10_stopping.store(true);
++}
++
+ static int gfxcapture_activate(AVFilterContext *avctx)
+ {
+     AVFilterLink *outlink = avctx->outputs[0];
+@@ -1476,6 +1486,11 @@
+         return FFERROR_NOT_READY;
+ 
+     for (;;) {
++        if (ctx->capture_hwnd && f10_stopping.load()) {
++            ff_outlink_set_status(outlink, AVERROR_EOF, ctx->last_pts - ctx->first_pts + 1);
++            break;
++        }
++
+         uint64_t last_seq = wgctx->frame_seq;
+ 
+         int ret = process_frame_if_exists(outlink);
+@@ -1489,7 +1504,10 @@
+             break;
+         }
+ 
+-        if (!wgctx->frame_arrived_cond.wait_for(frame_lock, std::chrono::seconds(1), [&]() {
++        // Window callbacks may cease on minimize. Check for shutdown well
++        // inside the host deadline, without synthesizing a replacement frame.
++        const auto timeout = std::chrono::milliseconds(ctx->capture_hwnd ? 100 : 1000);
++        if (!wgctx->frame_arrived_cond.wait_for(frame_lock, timeout, [&]() {
+             return wgctx->frame_seq != last_seq || wgctx->window_closed;
+         }))
+             break;
