@@ -161,7 +161,7 @@ internal sealed class RecorderHost : IWindowsRecorder
                 nameof(Settings.MicrophoneEndpointName) or nameof(Settings.MicrophoneMode)) &&
                 !Equals(f.GetValue(config), f.GetValue(next)))))
             throw new InvalidOperationException("Apply the microphone selection separately.");
-        microphone.Select(request.SelectMicrophone.Value, next.MicrophoneEndpointId, request.MicrophoneIssued, token);
+        microphone.Select(request.SelectMicrophone.Value, next.MicrophoneEndpointId, request.MicrophoneIssued, token, setup);
         microphone.State.Choice.Store(next);
     }
     void ShortcutAction(Action action)

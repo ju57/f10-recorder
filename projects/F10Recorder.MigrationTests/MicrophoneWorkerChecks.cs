@@ -46,7 +46,12 @@ internal static class MicrophoneWorkerChecks
             {
                 try
                 {
-                    if (rehearsal == null) await SetupChecks(root, timeout.Token);
+                    if (rehearsal == null)
+                    {
+                        await SetupChecks(root, timeout.Token);
+                        await SetupChecks(root, timeout.Token, unplug: true);
+                        await SetupChecks(root, timeout.Token, unplug: true, playbackOff: true);
+                    }
                     await Exercise(root, timeout.Token, rehearsal);
                     rehearsal?.Complete(root);
                     error = null;
@@ -128,16 +133,25 @@ internal static class MicrophoneWorkerChecks
         }
     }
 
-    static async Task SetupChecks(string root, CancellationToken token)
+    static async Task SetupChecks(string root, CancellationToken token, bool unplug = false, bool playbackOff = false)
     {
-        var path = Directory.CreateDirectory(Path.Combine(root, "setup-mic")).FullName;
+        var path = Directory.CreateDirectory(Path.Combine(root,
+            playbackOff ? "setup-both-off" : unplug ? "setup-unplug" : "setup-mic")).FullName;
         var profile = RecordingProfile.Load(path);
         var config = profile.Settings;
         config.OutputDirectory = Directory.CreateDirectory(Path.Combine(path, "video")).FullName;
         config.ScreenshotDirectory = Directory.CreateDirectory(Path.Combine(path, "pictures")).FullName;
-        var source = new WorkerMicrophone(() => [A, B]);
+        MicrophoneDevice[] available = [A, B];
+        var source = new WorkerMicrophone(() => available);
         source.Start(profile, c => c.Store(config));
         source.State.Choice.Store(config);
+        void RejectSelection(string id, MicrophoneRevision expected, bool setup)
+        {
+            var before = source.State;
+            try { source.Select(expected, id, Stopwatch.GetTimestamp(), token, setup); }
+            catch (InvalidOperationException) when (source.State == before) { return; }
+            throw new InvalidDataException("Unexpected selection of " + id);
+        }
         long revision = 0;
         var shortcut = MicrophoneShortcutStatus.Inactive;
         WorkerStatus Snapshot(string completed = null) => new WorkerStatus
@@ -180,7 +194,7 @@ internal static class MicrophoneWorkerChecks
         client.Update(Snapshot());
         Check(hint.Text.Contains("unavailable"), "Unowned shortcut presented as active.");
         var editor = Find<ContentControl>("ProfileEditor");
-        PlaybackChecks.RenderControl(panel, (Control)editor.Content, Path.Combine(root, "shortcut.png"), 650, 610);
+        if (!unplug) PlaybackChecks.RenderControl(panel, (Control)editor.Content, Path.Combine(root, "shortcut.png"), 650, 610);
         panel.SelectPage(1);
         Check(ToolTip.GetTip(button)?.ToString()?.Contains("Alt+F2") == false && button.IsEffectivelyEnabled,
             "Shortcut conflict hid the button or retained its hint.");
@@ -189,17 +203,48 @@ internal static class MicrophoneWorkerChecks
         audio.IsChecked = false;
         Check(Find<TextBlock>("AudioFormat").Text == "Off · no audio track", "Incorrect video-only summary.");
         audio.IsChecked = true;
-        source.Lost(source.State.Revision, A.Id, MicrophoneAccess.Missing, "Select another input.");
-        source.Refresh();
-        client.Update(Snapshot());
         var picker = Find<ComboBox>("MicrophoneEndpoint");
-        Check(picker.IsEffectivelyEnabled && !Find<Button>("MicrophoneAction").IsEffectivelyEnabled,
-            "Recovery selector blocked or failed input enabled.");
+        if (!unplug)
+        {
+            source.Lost(source.State.Revision, A.Id, MicrophoneAccess.Missing, "Select another input.");
+            source.Refresh();
+            client.Update(Snapshot());
+            Check(picker.IsEffectivelyEnabled && !Find<Button>("MicrophoneAction").IsEffectivelyEnabled,
+                "Recovery selector blocked or failed input enabled.");
+        }
         picker.SelectedIndex = 1;
+        if (unplug)
+        {
+            available = [A];
+            if (playbackOff)
+            {
+                audio.IsChecked = false;
+                playback.Refresh([]);
+                source.Refresh();
+                client.Update(Snapshot());
+                Check(picker.SelectedItem.ToString().Contains("unavailable"), "Lost the pending input.");
+                var current = source.State.Revision;
+                RejectSelection("unknown-input", current, setup: true);
+                RejectSelection(B.Id, current with { Number = current.Number - 1 }, setup: true);
+                RejectSelection(B.Id, current, setup: false);
+            }
+            // Otherwise the worker discovers the unplug during Apply itself.
+        }
         Check(await panel.ApplyAsync(), "Setup selection failed. " + panel.Error);
         var saved = RecordingProfile.Load(path);
         Check(saved.Settings.MicrophoneEndpointId == B.Id && saved.Settings.PlaybackEndpointId == "render-A" &&
+            saved.Settings.MicrophoneEndpointName == B.Name && saved.Settings.SystemAudio == !playbackOff &&
             saved.Status.ActivationRequired && saved.Settings.MicrophoneMode == "disabled", "Wrong setup outcome.");
+        if (unplug)
+        {
+            Check(source.State.Access == MicrophoneAccess.Missing, "Disconnected input reported present.");
+            available = [A, B];
+            source.Refresh();
+            Check(source.State.Access == MicrophoneAccess.Available && !source.TryAcquire(out _, out _),
+                "Reconnection enabled a newly selected microphone.");
+            available = [B];
+            RejectSelection(A.Id, source.State.Revision, setup: true);
+        }
         source.Stop();
     }
 

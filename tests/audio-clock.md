@@ -52,6 +52,13 @@ preserving disabled intent after permission restoration. Controlled persistence
 callbacks exercise denial at startup, cancellation during a write, loss of access
 during a write, and a failed write. A pending grant cannot authorize samples.
 
+The offscreen setup cases use a simulated worker reply, the worker's selection
+logic and real profile commits. Disconnect the pending input before Apply,
+either during a device refresh with playback off or on the worker's final
+inventory check. Finish must retain the selected identity disabled. Reconnection
+requires explicit Enable. Unknown identities, stale revisions and missing
+selections outside first setup must still fail.
+
 The same Python verifier accepts the resulting `mix.mka`. The timing table
 above applies, with Unmute alone at 4 s and an explicit Disable at 9 s. The test
 feeds synthetic stereo and microphone blocks to the worker-owned mixer and

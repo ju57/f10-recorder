@@ -13,6 +13,8 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     bool attached;
     volatile bool pending;
     Action<MicrophoneChoice> persist;
+    RecordingProfile firstSetup;
+    Dictionary<string, string> setupInputs;
     internal MicrophoneDevice[] Devices { get; private set; } = [];
     internal MicrophoneState State { get { lock (gate) return input.State; } }
     string saveError, inputError;
@@ -74,7 +76,12 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     internal void Start(RecordingProfile profile, Action<MicrophoneChoice> save)
     {
         persist = save;
-        Devices = ReadDevices(MicrophoneChoice.From(profile.Settings));
+        if (profile.IsFirstSetup)
+        {
+            firstSetup = profile;
+            setupInputs = new(StringComparer.Ordinal);
+        }
+        UpdateDevices(MicrophoneChoice.From(profile.Settings));
         var choice = MicrophoneChoice.Load(profile, Devices);
         input = new MicrophoneInput(choice);
         input.Observe(Devices, 0);
@@ -110,10 +117,35 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         }
     }
 
+    void UpdateDevices(MicrophoneChoice selected)
+    {
+        Devices = ReadDevices(selected);
+        if (firstSetup == null) return;
+        if (!firstSetup.IsFirstSetup)
+        {
+            firstSetup = null;
+            setupInputs = null;
+            return;
+        }
+
+        // A setup draft can outlive several inventory polls. Remember only
+        // identities the worker offered, never an old access grant.
+        foreach (var device in Devices)
+        {
+            if (setupInputs.Count >= 64 && !setupInputs.ContainsKey(device.Id))
+            {
+                var absent = setupInputs.Keys.FirstOrDefault(id => !Devices.Any(d => d.Id == id));
+                if (absent == null) continue;
+                setupInputs.Remove(absent);
+            }
+            setupInputs[device.Id] = device.Name;
+        }
+    }
+
     internal void Refresh()
     {
         if (closed) return;
-        Devices = ReadDevices(State.Choice);
+        UpdateDevices(State.Choice);
         bool revoke;
         lock (gate)
         {
@@ -175,7 +207,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
 
         // The disk write may have outlived the request or the access grant.
         // Keep the sample gate shut until both have been checked again.
-        Devices = ReadDevices(State.Choice);
+        UpdateDevices(State.Choice);
         lock (gate)
         {
             input.Observe(Devices, frame);
@@ -191,13 +223,17 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         throw new InvalidOperationException("The microphone could not be enabled. Check access and try again.");
     }
 
-    internal void Select(MicrophoneRevision expected, string id, long issued, CancellationToken token)
+    internal void Select(MicrophoneRevision expected, string id, long issued, CancellationToken token, bool setup = false)
     {
         Refresh();
         RequireReady(issued, token);
         lock (gate)
         {
-            if (!input.Select(expected, id, Devices, frame))
+            var choices = Devices;
+            if (setup && id != null && setupInputs != null && setupInputs.TryGetValue(id, out var name) &&
+                !Devices.Any(d => d.Id == id))
+                choices = [new(id, name, MicrophoneAccess.Missing)];
+            if (!input.Select(expected, id, choices, frame))
                 throw new InvalidOperationException("Microphone selection changed. Choose an available input.");
             inputError = null;
             pending = true;
