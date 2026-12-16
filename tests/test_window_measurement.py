@@ -27,6 +27,16 @@ class WindowMeasurementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stale"):
             check_freshness([(Fraction(i, 60), 1) for i in range(181)], paints, 10000, 1000, 1)
 
+    def test_fresh_final_picture_cannot_hide_a_stall(self):
+        paints = {1: (0, 1), 2: (2, 3)}
+        for tick in (123, 124):
+            pictures = [(Fraction(tick, 60), 1), (Fraction(tick + 1, 60), 2)]
+            if tick == 123:
+                self.assertLess(check_freshness(pictures, paints, 0, 60, 0), 2000)
+            else:
+                with self.assertRaisesRegex(ValueError, "stale"):
+                    check_freshness(pictures, paints, 0, 60, 0)
+
     def test_static_source_and_uncertain_boundary(self):
         pictures = [(Fraction(0), 1), (Fraction(3), 1)]
         self.assertEqual(check_freshness(pictures, {1: (1, 5)}, 0, 1000, 0), 0)
