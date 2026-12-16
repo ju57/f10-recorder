@@ -266,13 +266,14 @@ internal static partial class ReplayCalibrationRun
                 var context = BeginContinuationCase(p, sequence, label, sampler, nativeChildren, (h?.Elapsed ?? 0) + wall.Elapsed.TotalSeconds);
                 if (dual != null)
                 {
-                    if (!synthetic) SelectMic(LoopbackAudio.MicrophoneDevices(), dual.InputHash);
-                    context = context with { DualMicrophone = dual.InputHash };
+                    var source = new DualCase(dual, label, sha, synthetic);
+                    if (source.Physical && !synthetic) SelectMic(LoopbackAudio.MicrophoneDevices(), dual.InputHash);
+                    context = context with { DualMicrophone = source };
                 }
                 if (endpoint != null) context.Settings.PlaybackEndpointName = endpoint.Name;
                 if (synthetic) SimulateContinuationPair(context, controlled, sampler);
                 else CollectPlaybackPair(controller, label, context, sampler, processes, held);
-                if (dual != null && !synthetic) SelectMic(LoopbackAudio.MicrophoneDevices(), dual.InputHash);
+                if (context.DualMicrophone?.Physical == true && !synthetic) SelectMic(LoopbackAudio.MicrophoneDevices(), dual.InputHash);
                 if (endpoint != null && !synthetic) RequireNamedMix(endpoint.Id);
                 playbackAdmissions.Close(label);
                 sampler.SealClosedCase(label);

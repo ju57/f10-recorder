@@ -200,6 +200,12 @@ and a capture restart resets its samples and meter. The writer mixes
 before timestamped PCM delivery, including during idle playback. It keeps
 the original playback packet boundaries and timestamps through clock corrections.
 
+The calibration routing check attaches the helper's generated mixer only
+to a separate lane. It checks that a mixed session refuses this source,
+the failed attachment is released, and the generated route starts no
+native microphone client. The ordinary threaded paths still use the
+virtual Windows input adapter.
+
 CI compares the complete generated `mix.mka` and `separate.mka` against
 the eleven intervals above. It also checks overlapping playback times, packets over 100 ms,
 restart at sample zero and shutdown during blocked microphone startup.

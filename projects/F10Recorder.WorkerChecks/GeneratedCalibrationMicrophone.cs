@@ -5,27 +5,23 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    // Private to the offline minute rehearsal. A fixture is never an endpoint
+    // Private to calibration. A fixture is never an endpoint
     // identity, a microphone permission or a measured calibration source.
-    const string GeneratedRevision = "offline-997-harmonic-noise-v1";
+    const string GeneratedRevision = ReplayCalibrationCatalog.GeneratorRevision;
     const int GeneratedRate = ReferenceToneWindow.Rate, GeneratedFrames = 60 * GeneratedRate;
     sealed record GeneratedSignal(string Case, string Revision, uint Seed, int Frames, string MonoFloatSha256);
 
     static void RequireGeneratedBytes(string leasedPath, string expected) =>
         Require(HashFile(leasedPath) == expected, "Generated PCM changed before the input lease was acquired.");
 
-    static uint SignalSeed(string label) => label switch
-    {
-        "T01" => 0x9E3779B9, "T02" => 0x243F6A88, "T03" => 0xB7E15162,
-        "H01" => 0xA4093822, "H03" => 0x299F31D0,
-        _ => throw new IOException("No generated input for the physical hold-out or an unknown case.")
-    };
+    static uint SignalSeed(string label) => ReplayCalibrationCatalog.HybridSignal(label).Seed;
 
     // Absolute position keeps the acoustic marker and noise independent of
     // callback size, overlap trimming and gaps in the playback clock.
     static void FillSignal(Span<float> samples, long start, uint seed)
     {
-        Require(start >= 0 && start <= GeneratedFrames - samples.Length, "Outside the generated minute.");
+        Require(start >= 0 && start <= ReplayCalibrationCatalog.HybridFrameLimit - samples.Length,
+            "Outside the bounded calibration acquisition.");
         for (int i = 0; i < samples.Length; i++)
         {
             long frame = start + i;
@@ -51,7 +47,9 @@ internal static partial class ReplayCalibrationRun
             FillSignal(second, at, seed);
             hash.AppendData(MemoryMarshal.AsBytes(second.AsSpan()));
         }
-        return new(label, GeneratedRevision, seed, GeneratedFrames, Convert.ToHexString(hash.GetHashAndReset()));
+        string digest = Convert.ToHexString(hash.GetHashAndReset());
+        Require(digest == ReplayCalibrationCatalog.HybridSignal(label).Hash, "Reference generator changed.");
+        return new(label, GeneratedRevision, seed, GeneratedFrames, digest);
     }
 
     sealed class GeneratedMixer(WorkerMicrophone control, uint seed, IncrementalHash observed)
@@ -62,7 +60,8 @@ internal static partial class ReplayCalibrationRun
 
         internal void Mix(byte[] data, int offset, int count, long start)
         {
-            Require(start >= 0 && count % 8 == 0, "Invalid virtual microphone block.");
+            Require(start >= 0 && count > 0 && count % 8 == 0 &&
+                start <= ReplayCalibrationCatalog.HybridFrameLimit - count / 8, "Invalid virtual microphone block.");
             var stereo = MemoryMarshal.Cast<byte, float>(data.AsSpan(offset, count));
             int overlap = (int)Math.Clamp(Cursor - start, 0, stereo.Length / 2);
             start += overlap;
@@ -90,13 +89,12 @@ internal static partial class ReplayCalibrationRun
         const int frames = 480, stride = 8;
         var stereo = NamedCalibrationTone.StereoMarkers();
         var packet = new byte[frames * stride];
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var input = new DualInput(root, ControlledDualHash, () => [ControlledDualMic], true);
-        var mixer = new GeneratedMixer(input.Control, SignalSeed(signal.Case), hash);
+        using var input = new DualInput(root, ControlledDualHash, () => [ControlledDualMic], true, signal);
         Require(input.Control.Attach(true), "Virtual microphone could not attach.");
         try
         {
-            var transport = new AudioPacketBuffer(output, GeneratedRate, 2, "f32le", 0, mixer.Mix, AudioTrackLayout.Separate);
+            var mixer = input.Control.SelectCalibrationMixer(true, AudioTrackLayout.Separate);
+            var transport = new AudioPacketBuffer(output, GeneratedRate, 2, "f32le", 0, mixer, AudioTrackLayout.Separate);
             for (int start = 0; start < GeneratedFrames; start += frames)
             {
                 if (start % GeneratedRate == 0) { check(); input.Check(); }
@@ -109,9 +107,8 @@ internal static partial class ReplayCalibrationRun
         }
         finally { input.Control.Detach(); }
         input.Finish();
-        Require(mixer.Cursor == GeneratedFrames && mixer.Frames == signal.Frames &&
-            signal.Revision == GeneratedRevision && signal.Seed == SignalSeed(signal.Case) &&
-            Convert.ToHexString(hash.GetHashAndReset()) == signal.MonoFloatSha256 &&
+        Require(input.Cursor == GeneratedFrames && input.Observed == signal.Frames &&
+            input.GeneratedHash == signal.MonoFloatSha256 &&
             !input.Control.TryAcquire(out _, out _) &&
             RecordingProfile.Load(Path.Combine(root, "input-profile")).Settings.MicrophoneMode == "disabled",
             "Generated signal or private microphone closure differed from plan.");

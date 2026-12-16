@@ -106,9 +106,42 @@ public sealed partial class LoopbackAudio
         CheckTransport(path, AudioTrackLayout.Mixed);
         CheckTransport(path, AudioTrackLayout.Separate);
         CheckTrackLayout();
+        CheckCalibrationRoute(path);
         CheckClockRestart(path);
         CheckBlockedInput(path);
         Console.WriteLine("Passed threaded mixed and separate microphone and playback transport.");
+    }
+
+    static void CheckCalibrationRoute(string path)
+    {
+        endpoint = new Endpoint(Scenario.Loss, Invalidated);
+        using var audio = new LoopbackAudio(Selected);
+        endpoint.Owner = audio;
+        mic = new();
+        int calls = 0;
+        var control = new WorkerMicrophone(() => [new("generated", "Virtual", MicrophoneAccess.Available, true)])
+        {
+            CalibrationSamples = (_, _) => { },
+            CalibrationMixer = (_, _, _, _) => calls++
+        };
+        control.Start(RecordingProfile.Load(Path.Combine(path, "generated")), _ => { });
+        try
+        {
+            using var invalid = MicrophoneTrack.Start(audio, control);
+            throw new InvalidDataException("Generated source accepted on the ordinary mixed layout.");
+        }
+        catch (IOException error) when (error.Message == "Invalid calibration microphone transport.") { }
+        Require(!control.Attached, "Failed calibration remained attached.");
+        audio.trackLayout = AudioTrackLayout.Separate;
+        using (var track = MicrophoneTrack.Start(audio, control))
+        {
+            Require(control.Attached && track.Mixer != null, "Calibration route was not selected.");
+            track.Mixer(new byte[8], 0, 8, 0);
+        }
+        Require(!control.Attached && calls == 1 && mic.Activations == 0 && mic.Starts == 0,
+            "Generated input opened a microphone or survived closure.");
+        mic = null;
+        control.Stop();
     }
 
     static void CheckTransport(string path, AudioTrackLayout layout)

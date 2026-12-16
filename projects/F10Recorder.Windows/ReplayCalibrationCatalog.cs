@@ -54,7 +54,11 @@ internal sealed record ReplayCalibrationSourceReceipt(string Label, string Acqui
     ReplayValidation NormalValidation = null, ReplayFileExtent QualificationOutput = null,
     ReplayCalibrationManagedReceipt ManagedExport = null, string RequestSelectionHash = null,
     ReplayCalibrationNativeReceipt NativeExport = null, int CaptureObservationMilliseconds = 500,
-    double MaximumCapacityGapMs = 0);
+    double MaximumCapacityGapMs = 0)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string HybridHash { get; init; }
+}
 internal sealed record ReplayCalibrationReceipt(string Revision, string RecipeHash, string ExporterIdentity, string HostIdentity,
     ReplayReferenceModel Model, ReplayCalibrationSourceReceipt[] Sources, double MaximumActiveGapMs,
     string ObservationHash, string AdmissionHash, string ReceiptHash, ReplayCalibrationSourceReceipt[] LegacyOutputs = null,
@@ -286,8 +290,13 @@ internal static partial class ReplayCalibrationCatalog
     internal static bool IdentifiedProcess(ReplayCalibrationProcessReceipt process) => Process(process)
         && process.ProcessId > 0 && process.StartedUtcTicks > DateTime.UnixEpoch.Ticks && process.StartedUtcTicks <= DateTime.MaxValue.Ticks;
 
-    internal static string PairHash(ReplayCalibrationSourceReceipt packet, ReplayCalibrationSourceReceipt legacy) =>
-        ReplayReferenceModel.Hash(new { packet.Label, packet = packet.SampleHash, legacy = legacy.SampleHash });
+    internal static string PairHash(ReplayCalibrationSourceReceipt packet, ReplayCalibrationSourceReceipt legacy)
+    {
+        string pair = ReplayReferenceModel.Hash(new { packet.Label, packet = packet.SampleHash, legacy = legacy.SampleHash });
+        if (packet.HybridHash == null && legacy.HybridHash == null) return pair;
+        Require(Hash(packet.HybridHash) && legacy.HybridHash == packet.HybridHash, "Hybrid pair source changed.");
+        return ReplayReferenceModel.Hash(new { pair, packet.HybridHash });
+    }
 
     static bool Output(ReplayFileExtent file, ReplayCalibrationSourceReceipt source) => file != null
         && file.Volume == source.Volume && !string.IsNullOrWhiteSpace(file.Identity) && file.Identity.Length <= 128

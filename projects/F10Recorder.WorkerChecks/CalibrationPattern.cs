@@ -64,7 +64,7 @@ internal static class CalibrationPattern
 
     // The full-screen diagnostic hides any instructions outside its window.
     // The operator must explicitly release each acquisition.
-    internal sealed class VideoHandoff(bool audio = false, bool microphone = false)
+    internal sealed class VideoHandoff(bool audio = false, bool microphone = false, string hybridCase = null)
     {
         internal bool Waiting { get; private set; } = true;
         internal bool Clicked { get; set; }
@@ -80,11 +80,15 @@ internal static class CalibrationPattern
             using var green = new Drawing.SolidBrush(Drawing.Color.FromArgb(118, 185, 0));
             using var center = new Drawing.StringFormat { Alignment = Drawing.StringAlignment.Center };
             int x = bounds.Width / 2, y = bounds.Height / 2;
-            graphics.DrawString("F10 replay test", heading, Drawing.Brushes.White, x, y - 104, center);
-            graphics.DrawString(microphone ? "Records the primary screen, all selected playback and your microphone. Stereo tones will play."
+            bool generated = hybridCase != null && hybridCase != "H02";
+            string title = hybridCase == null ? "F10 replay test" : $"F10 replay test · {hybridCase}";
+            graphics.DrawString(title, heading, Drawing.Brushes.White, x, y - 104, center);
+            graphics.DrawString(generated ? "Records the primary screen and selected playback. Stereo tones will play. Your microphone stays off."
+                : microphone ? "Records the primary screen, all selected playback and your microphone. Stereo tones will play."
                 : audio ? "Records the primary screen and selected playback audio. A repeating test tone will play."
                 : "This test records the primary screen without audio. Notifications may appear.", body, secondary, x, y - 58, center);
-            graphics.DrawString(microphone ? "Start 997 Hz on your phone. Keep it still near the unmuted microphone and keep this screen focused."
+            graphics.DrawString(generated ? "Keep the phone tone off. F10 generates the second track. Keep this screen focused."
+                : microphone ? "Start 997 Hz on your phone. Keep it still near the unmuted microphone and keep this screen focused."
                 : audio ? "Notifications may appear. Keep the pattern in front until it closes."
                 : "Keep the pattern in front until it closes.", body, secondary, x, y - 32, center);
             graphics.DrawString("Click anywhere to start recording", action, green, x, y + 22, center);
@@ -146,7 +150,7 @@ internal static class CalibrationPattern
             Text = "F10 bounded storage calibration " + label;
             if (videoOnly || namedEndpoint != null)
             {
-                handoff = new VideoHandoff(namedEndpoint != null, microphone);
+                handoff = new VideoHandoff(namedEndpoint != null, microphone, microphone ? label : null);
                 MouseClick += (_, e) => handoff.Clicked = e.Button == Forms.MouseButtons.Left && ContainsFocus;
                 Deactivate += (_, _) => handoff.Clicked = false;
                 timer.Tick += (_, _) => {

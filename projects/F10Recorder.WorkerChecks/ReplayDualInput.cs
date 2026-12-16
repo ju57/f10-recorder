@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 
 namespace F10Recorder;
 
@@ -66,6 +67,13 @@ internal static partial class ReplayCalibrationRun
         readonly ReferenceToneWindow projection = new();
         readonly string root, inputHash;
         readonly bool simulated;
+        readonly GeneratedMixer generator;
+        readonly IncrementalHash generatedHash;
+        internal long Cursor => cursor;
+        internal string VerifiedInputHash => inputHash;
+        internal long Observed => observedFrames;
+        internal string GeneratedHash { get; private set; }
+        internal string ClosureHash { get; private set; }
         readonly object gate = new();
         internal readonly WorkerMicrophone Control;
         long cursor, lastPacket, started, lastGoodFrame, observedFrames;
@@ -73,16 +81,27 @@ internal static partial class ReplayCalibrationRun
         double best;
         bool closed, failed;
 
-        internal DualInput(string root, string inputHash, Func<MicrophoneDevice[]> inventory, bool simulated)
+        internal DualInput(string root, string inputHash, Func<MicrophoneDevice[]> inventory, bool simulated,
+            GeneratedSignal signal = null)
         {
             this.root = root;
             this.inputHash = inputHash;
             this.simulated = simulated;
-            Control = StartInput(root, inputHash, inventory, Observe);
+            if (signal == null) Control = StartInput(root, inputHash, inventory, Observe);
+            else
+            {
+                Require(inputHash == ControlledDualHash && signal.Revision == GeneratedRevision &&
+                    signal.Seed == SignalSeed(signal.Case), "Invalid virtual input binding.");
+                Control = StartInput(root, inputHash, () => [ControlledDualMic], Observe, MixGenerated);
+                generatedHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                generator = new GeneratedMixer(Control, signal.Seed, generatedHash);
+            }
         }
 
+        void MixGenerated(byte[] data, int offset, int count, long start) => generator.Mix(data, offset, count, start);
+
         internal static WorkerMicrophone StartInput(string root, string inputHash, Func<MicrophoneDevice[]> inventory,
-            Action<ReadOnlySpan<float>, long> observe)
+            Action<ReadOnlySpan<float>, long> observe, Action<byte[], int, int, long> mixer = null)
         {
             var mic = SelectMic(inventory(), inputHash);
             // Never enable a persisted preference, including the test profile.
@@ -91,7 +110,7 @@ internal static partial class ReplayCalibrationRun
             string profile = Path.Combine(root, "input-profile");
             TrustedStorage.CreatePrivateDirectory(profile);
             RecordingProfile.Load(profile).Commit(settings, false, false, false);
-            var control = new WorkerMicrophone(inventory) { CalibrationSamples = observe };
+            var control = new WorkerMicrophone(inventory) { CalibrationSamples = observe, CalibrationMixer = mixer };
             try
             {
                 control.Start(RecordingProfile.Load(profile), _ => { });
@@ -153,7 +172,8 @@ internal static partial class ReplayCalibrationRun
                 if (started == 0) started = now;
                 Require(!closed && !failed && (stable > 0 || Stopwatch.GetElapsedTime(started, now).TotalSeconds < 6)
                     && (lastPacket == 0 || Stopwatch.GetElapsedTime(lastPacket, now).TotalSeconds < 3),
-                    "Microphone reference lost or unstable. Stop and inspect the 997 Hz signal.");
+                    generator == null ? "Microphone reference lost or unstable. Stop and inspect the 997 Hz signal."
+                        : "The generated calibration signal stalled or lost its marker.");
             }
         }
 
@@ -162,6 +182,11 @@ internal static partial class ReplayCalibrationRun
             Check();
             Require(!Control.Attached && stable > 0 && observedFrames >= 60 * Rate,
                 "Microphone closure or one minute of reference input unconfirmed.");
+            if (generator != null)
+            {
+                Require(generator.Frames == observedFrames && generator.Cursor == cursor, "Generated microphone coverage changed.");
+                GeneratedHash = Convert.ToHexString(generatedHash.GetHashAndReset());
+            }
             Close(true);
         }
 
@@ -170,13 +195,16 @@ internal static partial class ReplayCalibrationRun
         void Close(bool complete)
         {
             if (closed) return;
-            Control.Stop();
+            try { Control.Stop(); }
+            finally { generatedHash?.Dispose(); }
             bool detached = !Control.Attached;
             lock (gate)
             {
                 closed = true;
-                Write(Path.Combine(root, "dual-input.json"), new { inputHash, simulated, complete, detached,
-                    cursor, observedFrames, windows, stable, lastGoodFrame, gaps, best, failed, finalBadWindows = bad });
+                var closure = new { inputHash, simulated, complete, detached, GeneratedHash,
+                    cursor, observedFrames, windows, stable, lastGoodFrame, gaps, best, failed, finalBadWindows = bad };
+                ClosureHash = ReplayCalibrationCatalog.ByteHash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(closure, Json));
+                Write(Path.Combine(root, "dual-input.json"), closure);
             }
             Require(detached && !Control.TryAcquire(out _, out _), "Microphone shutdown unconfirmed.");
         }

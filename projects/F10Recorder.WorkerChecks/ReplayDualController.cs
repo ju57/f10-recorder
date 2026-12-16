@@ -5,24 +5,25 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    const string DualLiveRevision = "issue24-attended-dual-1m-v2";
-    internal const string DualLiveFixture = "gdi-stereo-440-660-external-mic-997-v1";
-    const string DualConsent = "--record-six-primary-playback-and-microphone-with-stereo-tones";
+    const string DualLiveRevision = "issue24-attended-hybrid-1m-v1";
+    internal const string DualLiveFixture = "gdi-stereo-440-660-generated-five-physical-H02-v1";
+    const string DualConsent = "--record-six-primary-playback-with-stereo-tones-and-microphone-only-H02";
     const int DualWarmupSeconds = 3;
     sealed record DualLivePlan(string InventoryFile, string InventoryHash, NamedEndpoint Endpoint,
-        string InputHash, int WarmupSeconds, PlaybackPlan Schedule);
+        string InputHash, int WarmupSeconds, PlaybackPlan Schedule, GeneratedSignal[] Signals);
     sealed record DualCheck(string PlanHash, string Helper, string InputHash, string EndpointHash,
-        string ControlledResult, bool Activated);
+        string ControlledResult, string ControlledEvidence, bool Activated);
 
     internal static int DualLiveCommand(string[] args)
     {
         if (args is ["--playback-dual-live-plan"])
         {
             Console.WriteLine("Prepare and check are offline. Read saved endpoint IDs, host, display and storage metadata. " +
-                "Simulated mic, offscreen prompt and six simulated pairs. No device streams, capture, playback or activation. " +
+                "Five generated inputs, simulated H02, offscreen prompts and six simulated pairs. No device streams, capture, playback or activation. " +
                 "25 MB per private check. Only --playback-dual-live-run with reviewed plan, check and " + DualConsent +
-                " records six primary 1080p60 cases, all selected playback and selected microphone, plays 440/660 Hz tones. " +
-                "Use external 997 Hz and a focused click per case. Esc or stop.request aborts. No retry or activation.");
+                " records six primary 1080p60 cases and all selected playback, plays 440/660 Hz tones. " +
+                "Five generated microphone inputs. Only H02 (fourth) records the selected mic and needs external 997 Hz. " +
+                "Click once per case. Esc or stop.request aborts. No retry or activation.");
             Console.WriteLine(JsonSerializer.Serialize(PlaybackBounds()));
             return 0;
         }
@@ -48,14 +49,14 @@ internal static partial class ReplayCalibrationRun
     static DualLivePlan BindDualLive(string source, string inventoryHash, string render, string input, string engine, string folder)
     {
         Require(input?.Length == 64 && input.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F')
-            && input != render, "A distinct microphone ID hash is required.");
+            && input != render && input != ControlledDualHash, "A distinct physical microphone ID hash is required.");
         var metadata = BindDual(source, inventoryHash, render, engine, folder);
         var p = metadata.Schedule with { Revision = DualLiveRevision, Fixture = DualLiveFixture,
             Root = Path.Combine(folder, "attended-acquisition") };
         CheckPlaybackPlan(p, p, ReplayStorage.ObserveCapacity(folder).AvailableBytes,
             ReplayStorage.ObserveCapacity(Environment.SystemDirectory).AvailableBytes);
         Require(!Path.Exists(Path.Combine(folder, "attended.spent")), "The attended plan is spent.");
-        return new(source, inventoryHash, metadata.Endpoint, input, DualWarmupSeconds, p);
+        return new(source, inventoryHash, metadata.Endpoint, input, DualWarmupSeconds, p, OfflineSignals());
     }
 
     static DualLivePlan ReadDualLive(string file, string sha)
@@ -68,12 +69,14 @@ internal static partial class ReplayCalibrationRun
 
     static void CheckDualContract(DualLivePlan plan, PlaybackPlan p, NamedEndpoint endpoint, bool simulated, string consent)
     {
+        foreach (string label in Order) SignalFor(plan, label);
         var expected = simulated ? plan.Schedule with { Root = p.Root, Host = ReplayCalibrationCatalogChecks.ControlledHost }
             : plan.Schedule;
         Require((simulated ? consent == null : consent == DualConsent)
             && p.Revision == DualLiveRevision && p.Fixture == DualLiveFixture && !p.CaptureAuthorized
             && p.Key is { Minutes: 1, TrackLayout: AudioTrackLayout.Separate, Audio: true }
             && p.Key.Endpoint == endpoint.Id && endpoint == plan.Endpoint && plan.WarmupSeconds == DualWarmupSeconds
+            && p.Labels.SequenceEqual(Order) && p.Limits.AcquisitionSeconds * GeneratedRate == ReplayCalibrationCatalog.HybridFrameLimit
             && ReplayReferenceModel.Hash(p) == ReplayReferenceModel.Hash(expected),
             "Attended calibration needs matching plan, endpoint and explicit microphone consent.");
     }
@@ -114,8 +117,10 @@ internal static partial class ReplayCalibrationRun
         using var owner = TrustedStorage.Acquire(folder);
         TrustedStorage.ValidateFile(file);
         var proof = ReplayCalibrationCatalog.ReadEvidence<DualCheck>(AdmissionInput(file, reviewed, 16384));
+        string controlled = Path.Combine(folder, "controlled");
         Require(proof == new DualCheck(sha, plan.Schedule.Helper, plan.InputHash, plan.Endpoint.IdHash,
-            HashFile(Path.Combine(folder, "controlled", "result.json")), false), "The controller rehearsal changed.");
+            HashFile(Path.Combine(controlled, "result.json")), HashFile(Path.Combine(controlled, "controlled.json")), false),
+            "The controller rehearsal changed.");
     }
 
     static int DualFixtureChild(string cell, string challenge, string sha)
@@ -137,6 +142,7 @@ internal static partial class ReplayCalibrationRun
             && ReplayReferenceModel.Hash(admission.GetProperty("c").Deserialize<DualLivePlan>()) == ReplayReferenceModel.Hash(plan),
             "Unbound dual fixture.");
         CheckT01Stop(root);
+        SignalFor(plan, label);
         return CalibrationPattern.Run(cell, label, manualHandoff: true, lifetimeSeconds: PlaybackBounds().FixtureSeconds,
             namedEndpoint: plan.Endpoint.Id, microphone: true);
     }

@@ -22,7 +22,7 @@ internal static partial class ReplayCalibrationRun
     sealed record T01Contract(string ScheduleHash, string Helper, string Root, string Effects, PlaybackLimits Limits);
     sealed record PlaybackContext(PlaybackPlan Schedule, PlaybackSequence Sequence, Settings Settings)
     {
-        internal string DualMicrophone { get; init; }
+        internal DualCase DualMicrophone { get; init; }
     }
 
     internal static int T01Preview()
@@ -140,9 +140,9 @@ internal static partial class ReplayCalibrationRun
             lifetimeSeconds: PlaybackBounds().FixtureSeconds, videoOnly: true);
     }
 
-    static void CheckT01Handoff(string root, bool audio = false, bool microphone = false)
+    static void CheckT01Handoff(string root, bool audio = false, bool microphone = false, string hybridCase = null)
     {
-        var handoff = new CalibrationPattern.VideoHandoff(audio, microphone);
+        var handoff = new CalibrationPattern.VideoHandoff(audio, microphone, hybridCase);
         using var bitmap = new System.Drawing.Bitmap(1920, 1080);
         using var graphics = System.Drawing.Graphics.FromImage(bitmap);
         var bounds = new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height);
@@ -235,7 +235,7 @@ internal static partial class ReplayCalibrationRun
             sampler.EndOffline();
             return PlaybackOutput.Bind(QualificationSource(sample, inspection, folder, sampler), inspection.Playback.Probe,
                 inspection.Playback.Separate);
-        }, nativeChildren);
+        }, nativeChildren, context.DualMicrophone);
         Require(held.Count == 0, "Both original playback owners must have transferred to inspection.");
     }
 

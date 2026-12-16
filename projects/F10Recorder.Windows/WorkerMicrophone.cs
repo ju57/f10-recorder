@@ -21,6 +21,16 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     // The isolated calibration controller observes the final microphone-only
     // lane synchronously. Ordinary workers have no observer.
     internal Action<ReadOnlySpan<float>, long> CalibrationSamples { get; init; }
+    // Supplied only by the isolated calibration helper. No settings or IPC
+    // select this source. A generated case must never start a native client.
+    internal Action<byte[], int, int, long> CalibrationMixer { private get; init; }
+    internal Action<byte[], int, int, long> SelectCalibrationMixer(bool supported, AudioTrackLayout layout)
+    {
+        if (CalibrationMixer != null && (!supported || layout != AudioTrackLayout.Separate ||
+            CalibrationSamples == null || !Attached))
+            throw new IOException("Invalid calibration microphone transport.");
+        return CalibrationMixer;
+    }
     string saveError, inputError;
     internal string Error => saveError ?? inputError;
 

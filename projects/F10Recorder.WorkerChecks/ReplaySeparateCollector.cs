@@ -19,7 +19,7 @@ internal static partial class ReplayCalibrationRun
     {
         var receipt = AssembleSeparate(bytes, expectedHash, host);
         var proofs = receipt.Separate.Proofs;
-        return new(ReplayCalibrationCatalog.SeparateRevision, expectedHash, receipt.Measurement.ReceiptHash,
+        return new(proofs[0].Revision, expectedHash, receipt.Measurement.ReceiptHash,
             receipt.Measurement.Model.Revision, proofs.Take(Order.Length).Select(o => o.Digest).ToArray(),
             proofs.Skip(Order.Length).Select(o => o.Digest).ToArray(), false);
     }

@@ -1643,7 +1643,7 @@ internal static partial class ReplayCalibrationRun
             if (dualCapture)
             {
                 CheckT01Source();
-                dualInput = new DualInput(root, diagnostic.DualMicrophone, LoopbackAudio.MicrophoneDevices, false);
+                dualInput = diagnostic.DualMicrophone.Open(root);
                 CheckT01Source();
             }
             Write(Path.Combine(root, "settings.json"), settings);
@@ -1919,7 +1919,7 @@ internal static partial class ReplayCalibrationRun
             if(independentPresentation!=null && result.Succeeded)
                 CalibrationReferencePhase.CheckRecordingAtPublication(((IReplaySessionSource)capture).Stopped,healthAtPress,healthAtPublication,result.Interval.End);
             sampler.MarkCaptureStop(label); StopSource();
-            dualInput?.Finish();
+            diagnostic?.DualMicrophone?.Finish(root);
             Require(capture.HasExited && capture.CaptureExitCode == 0 && string.IsNullOrWhiteSpace(capture.ErrorTail),
                 "Capture did not exit normally with empty diagnostics; source is not eligible.");
             Require(captureStorage?.Stopped != true, "Production storage supervision stopped this held-out source; no qualification.");
@@ -2244,7 +2244,9 @@ internal static partial class ReplayCalibrationRun
             sample.CombinedPeakAllocation, sample.WorkPeakAllocation, sample.AssemblyPeakAllocation, sample.BoundaryPeakAllocations, children,
             sample.NormalValidation, inspection.CheckedOutput, managedReceipt, sample.SelectionIdentity, sample.NativeExport,
             ReplayCapacityPolicy.CoverageMilliseconds, capacityGap);
-        if (inspection.Playback != null)
+        // For the two-track controller write only the source-bound output
+        // after attaching its acquisition and microphone closure.
+        if (inspection.Playback is { Separate: null })
             Write(Path.Combine(root, "playback-output.json"), PlaybackOutput.Bind(result, inspection.Playback.Probe, inspection.Playback.Separate));
         return result;
     }

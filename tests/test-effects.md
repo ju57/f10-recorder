@@ -441,7 +441,7 @@ plan](beta-qualification-plan.md) with the focused routes below.
 | Replay exact/staged export and desktop actions | Generated-media NVENC/decoder routes versus tiny nonmedia controls, retained-source diagnostics and explicit live qualification | [Replay precision](replay-precision.md#launch-effects) |
 | Latency baseline, pilots and operation diagnostics | Retained/generated media and native file operations; explicitly live baseline/worker routes capture desktop/system audio | [Replay latency](replay-latency.md#launch-effects) |
 | Acceptance batch, observer and UI attachment checks | Live ten-pair batch versus counter-only, generated GPU, managed-only and paused UI controls | [Acceptance accounting and effects](replay-acceptance-accounting.md#launch-effects), [batch context](replay-latency.md#candidate-and-acceptance-boundary) |
-| WorkerChecks `--playback-dual-collector-plan`, `--playback-dual-collector-checks`, `--playback-dual-review`, `--playback-dual-assemble` | Preview prints limits. Generated checks use pinned CPU media tools. Review writes a report. Assembly writes and reads back a private v3 receipt. No devices, capture, activation or account catalog. | [Separate audio collector](replay-output-demand.md#separate-audio-collector) |
+| WorkerChecks `--playback-dual-collector-plan`, `--playback-dual-collector-checks`, `--playback-dual-review`, `--playback-dual-assemble` | Preview prints limits. Generated checks use pinned CPU media tools. Review writes a report. Assembly writes and reads back a private v3 or hybrid v4 receipt. No devices, capture, activation or account catalog. | [Separate audio collector](replay-output-demand.md#separate-audio-collector) |
 | Capacity, catalog, storage observation and admission | Tiny native/managed fixtures and paused workers versus explicitly live capture-stop qualification | [Output demand and effects](replay-output-demand.md#launch-effects), [storage policy](../docs/storage-admission.md) |
 | Calibration and continuation | Exact-plan capture/fixture/codec/process cohorts, retained-source routes and historical replacement charges | [Calibration effects and plan bounds](replay-calibration-effects.md) |
 | Completed-history owner/fallback | Native file ownership/fallback checks without capture | [Completed history](replay-completed-history.md#launch-effects), [file comparison](replay-completed-history-file.md) |
@@ -516,10 +516,11 @@ writes generated T01 PCM, a synthetic MP4 and an offline source report
 using three pinned CPU tool processes. No playback, stream initialization,
 desktop recording, microphone access, live command or account activation.
 The [attended separate audio controller](replay-output-demand.md#attended-separate-audio-calibration)
-uses saved IDs, a simulated microphone and an offscreen prompt during
-preparation and checking. Only its separately authorized live run records
-the primary display, selected playback and selected microphone, plays
-stereo tones and requires six focused clicks and an external 997 Hz source.
+uses saved IDs, five generated inputs, a simulated H02 and offscreen prompts
+during preparation and checking. Only its separately authorized live run
+records the primary display and selected playback, plays stereo tones and
+requires six focused clicks. Only the fourth case (H02) opens the selected
+microphone and requires an external 997 Hz source.
 Escape stops the batch. No retry or account activation.
 The [one-minute named stereo procedure](replay-output-demand.md#one-minute-named-stereo-calibration)
 has a separate live command. Only that run starts six full-screen tests with

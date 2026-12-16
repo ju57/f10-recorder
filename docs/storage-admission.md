@@ -38,7 +38,8 @@ boundary cannot qualify the actual encoder or its storage requirements.
 The [generated replay check](../tests/audio-clock.md#generated-audio-track-replays)
 uses isolated test demand only.
 
-Each `reference-playback-v1` or `reference-playback-separate-v3` envelope
+Each `reference-playback-v1`, `reference-playback-separate-v3` or
+`reference-playback-hybrid-v4` envelope
 contains one independent direct 1-, 5-
 or 30-minute measurement, the display output index, the normalized capture
 context and twelve stream inventories. Use the actual capture arguments and
@@ -80,7 +81,7 @@ The [offline collector](../tests/replay-output-demand.md#playback-evidence-colle
 can inspect mixed audio or video-only and assemble a reviewed batch in a
 private artifact directory. The [separate audio collector](../tests/replay-output-demand.md#separate-audio-collector)
 checks generated system and microphone tracks and reviews paired measurements
-offline. The optional v3 assembler writes a private receipt and verifies it
+offline. The optional assembler writes a private v3 or hybrid v4 receipt and verifies it
 through the production reader. Neither process activates an account profile.
 The loader binds the file hash at admission. Replacement or withdrawal stops
 the storage guard and invalidates queued estimates even if a replacement
@@ -97,10 +98,23 @@ no generated signal. The generated minute report is ineligible for receipt
 assembly. Passing a decoded marker check alone cannot establish input origin.
 
 The [attended separate audio controller](../tests/replay-output-demand.md#attended-separate-audio-calibration)
-binds both device identities and its offline check to one plan. Live use
-requires explicit microphone, playback and screen permission. Only real
-measurements can support the private v3 receipt for that layout. The
-controller leaves the account catalog unchanged.
+binds both device identities, five generated signals and the offline check
+to one plan. It requires six independent one-minute native screen and
+playback acquisitions and twelve real exports. Only the microphone lane
+varies. T01, T02 and T03 use generated samples. The model freezes before
+H02, which uses the selected physical microphone. H01 and H03 use two more
+generated inputs. All three held-outs must satisfy the original frozen
+limits. Failure stops the batch without refitting.
+
+The hybrid v4 envelope shares the separate layout's existing lookup filename
+and numerical model. It adds a source digest to each measurement and to
+the training pairs. The reader checks the corresponding source on both
+decoded outputs, including plan, helper, acquisition, closure, sample
+coverage and the generator recipe or selected input identity. A simulated
+H02 records the virtual ID separately and cannot qualify the real host.
+The controller leaves the account catalog unchanged. A successful storage
+measurement cannot establish microphone isolation or mute behavior in an
+ordinary worker Save.
 
 The dedicated [named stereo procedure](../tests/replay-output-demand.md#one-minute-named-stereo-calibration)
 reserves twelve inventory probes and twelve full inspections. It binds a

@@ -143,8 +143,9 @@ internal static partial class ReplayCalibrationRun
                 : new ReplayCalibrationAvailability(HeldOut, null).Estimate(selection, scope, source, host.Identity);
         }
 
-        internal void InspectPair(Func<bool, Action, PlaybackOutput> inspect, int launched)
+        internal void InspectPair(Func<bool, Action, PlaybackOutput> inspect, int launched, DualCase microphone = null)
         {
+            Require((plan.Revision == DualLiveRevision) == (microphone != null), "Wrong microphone method.");
             Require(pending && packet.Count == exact.Count && packet.Count < plan.Labels.Length,
                 "Playback pair was not scheduled.");
             pending = false;
@@ -161,7 +162,13 @@ internal static partial class ReplayCalibrationRun
                     && s.RequestSelectionHash == selection.Identity && s.InputBytes == selection.Inputs.Sum(x => x.Extent.Length)
                     && s.SegmentCount == selection.Inputs.Count && Math.Abs(selection.End - selection.Start - s.ExportSeconds) < .000001,
                     "Playback inspection differs from the scheduled selection or volume.");
-                return output;
+                if (microphone == null) return output;
+                var bound = microphone.Bind(output);
+                string cell = Path.Combine(plan.Root, s.Label);
+                Require(s.Label == plan.Labels[packet.Count], "Unscheduled microphone closure.");
+                if (!bound.Separate.Hybrid.Simulated)
+                    Write(Path.Combine(legacy ? Path.Combine(cell, "legacy") : cell, "playback-output.json"), bound);
+                return bound;
             }
             var primary = InspectOne(false);
             var fallback = InspectOne(true);

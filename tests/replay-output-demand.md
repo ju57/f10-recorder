@@ -422,7 +422,7 @@ It produces no storage receipt. The v1 assembler rejects this layout.
 After review, use
 `WorkerChecks --playback-dual-assemble <evidence.json> <uppercase-sha256> <fresh-artifacts-root>`
 with the same independently verified batch hash. This rechecks the supplied
-bytes, host and frozen model, then writes a separate v3 receipt and
+bytes, host and frozen model, then writes a separate v3 or hybrid v4 receipt and
 `assembly.json` in a fresh private directory. Allow 512 KiB input and
 256 KiB output including the 128 KiB receipt cap. The command verifies the
 receipt through the production loader. It never writes to the account
@@ -485,8 +485,8 @@ readback, generated inputs and failures through review. No worker, audible
 playback, desktop acquisition, microphone access or activation occurs.
 The generated minute is independent of the simulated measurements.
 It cannot establish acoustic isolation, NVENC storage growth or real device
-availability. The attended controller still requires a physical microphone
-for all six cases. The named stereo live command and its no-microphone consent
+availability. The attended controller requires a physical microphone for H02.
+The named stereo live command and its no-microphone consent
 do not apply to separate audio.
 
 ### Microphone tone meter
@@ -536,6 +536,12 @@ source supplies a packet save and an exact fallback. Each MP4 carries
 system playback first and the microphone second. The ordinary mixed
 layout stays the default.
 
+| Case | Microphone track | Phone |
+| --- | --- | --- |
+| T01, T02, T03 | Three generated inputs for training | Off |
+| H02 (fourth) | Selected physical microphone, first check against the frozen model | Start 997 Hz before clicking and keep the phone steady until the pattern closes |
+| H01, H03 | Two additional generated inputs against the same model | Off |
+
 1. Preview `WorkerChecks --playback-dual-live-plan`. Use the desktop build's
    Windows and Core assemblies, the [private inventory](#offline-named-playback-admission)
    and a previously identified microphone. Use full uppercase SHA-256
@@ -546,19 +552,19 @@ layout stays the default.
    display, storage and binaries. Saved IDs cannot establish current
    device availability.
 3. Run `--playback-dual-live-check <attended.json> <plan-sha256> <fresh-scratch>`.
-   Inspect the offscreen prompt, rejection cases, six simulated pairs,
+   Inspect both offscreen prompts, rejection cases, six simulated pairs,
    private readback and `controller-check.json`. Retain its printed hash.
-   The microphone uses generated samples. Neither step starts a device
+   H02 uses a virtual endpoint in rehearsal. Neither step starts a device
    stream, playback or capture. Leave `attended-acquisition/` and
    `attended.spent` absent.
-4. **Only after explicit permission for six captures, microphone input and
+4. **Only after explicit permission for six captures, H02 microphone input and
    playback**, use
-   `--playback-dual-live-run <attended.json> <plan-sha256> <controller-check.json> <check-sha256> --record-six-primary-playback-and-microphone-with-stereo-tones`.
+   `--playback-dual-live-run <attended.json> <plan-sha256> <controller-check.json> <check-sha256> --record-six-primary-playback-with-stereo-tones-and-microphone-only-H02`.
    The controller rechecks the plan, rehearsal and selected devices, then
    consumes the plan once. Hide private content and mute other apps.
-   Each case records the primary screen, all playback on the selected
-   endpoint and the selected microphone. Keep a separate 997 Hz source
-   steady near the microphone at a comfortable volume. Click the focused
+   Each case records the primary screen and all playback on the selected
+   endpoint. During H02 only, play 997 Hz from a separate phone near the
+   unmuted microphone at a comfortable volume. Click the focused
    pattern once per case and keep it in front. The test plays 440 Hz on
    the left and 660 Hz on the right. Escape in the window or create
    `attended-acquisition/stop.request` to stop. No automatic retry.
@@ -579,7 +585,14 @@ including up to 2,040 offline, 180 per handoff, 180 per acquisition,
 375 per fixture, 130 per export and 80 per inspection. The 73 child
 limit includes 30 validation children and 12 probes. Preserve the case
 manifests, private profile, reports, media and failures through review.
-The six pairs yield a private v3 readback without account activation.
+The six pairs yield a private hybrid v4 readback without account activation.
+The generator follows the acquisition clock through shutdown, including
+the warmup and time spent saving. Its one-minute reference digest and
+actual delivered sample digest have different purposes. Preserve both
+with the final cursor, observed frame count and closure report. Both saves
+must carry the same source, and coverage must reach the end of the cut.
+Any missing or substituted source, lost microphone, or storage overrun
+stops qualification. No source substitution or refitting is permitted.
 
 ## Playback storage checks
 

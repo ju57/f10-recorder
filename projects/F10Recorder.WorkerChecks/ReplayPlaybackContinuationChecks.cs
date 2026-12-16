@@ -82,7 +82,7 @@ internal static partial class ReplayCalibrationRun
         void Admit(string role) => AdmitNativeChild(role + ":" + label);
         sampler.BeginActive();
         Admit("fixture");
-        if (context.DualMicrophone != null) SimulateDualInput(cell);
+        if (context.DualMicrophone != null) SimulateDualInput(cell, context.DualMicrophone);
         Admit("capture");
         var inputs = new List<ReplayOutputInput>();
         for (int n = 0; n < 60; n++)
@@ -128,7 +128,7 @@ internal static partial class ReplayCalibrationRun
             Admit("offline-inspection");
             sampler.EndOffline();
             return SimulatedOutput(receipt, i, exact);
-        }, nativeChildren);
+        }, nativeChildren, context.DualMicrophone);
         Require((sequence.HeldOut != null) == (i >= 2), "Training freeze occurred at the wrong point.");
     }
 }
