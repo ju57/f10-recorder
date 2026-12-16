@@ -1631,6 +1631,30 @@ internal static class ReplayOwnershipChecks
             return Task.CompletedTask;
         });
 
+        await Check("window-zero-output-after-progress-starts", path =>
+        {
+            var video = new WindowVideoProgress();
+            Require(!video.Stalled(8), "Startup before the first frame report timed out.");
+            video.Observe(0, 8);
+            video.Observe(0, 9.25);
+            Require(!video.Stalled(9.49), "Zero-output detection fired early.");
+            var health = new CaptureHealthSnapshot(false, null, null, 9.5, 0, 9.5, 0, 9.5, 0, "")
+                { VideoStalled = video.Stalled(9.5) };
+            Require(!health.Healthy && health.WindowVideoInterrupted,
+                "Repeated zero-frame reports hid a stalled window.");
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 71, Generation = 7 };
+            long? interrupted = null;
+            Require(!WindowReplayProfile.CheckDelivery(target, ref interrupted, health.WindowVideoInterrupted).Available,
+                "A zero-output window stayed available.");
+
+            var slow = new WindowVideoProgress();
+            slow.Observe(0, 8);
+            slow.Observe(1, 9.25);
+            Require(!slow.Stalled(9.5) && slow.Stalled(10.75),
+                "First video output did not reset the deadline.");
+            return Task.CompletedTask;
+        });
+
         await Check("window-stalled-video-retains-save-until-restore", async path =>
         {
             using var f = new Fixture(path);

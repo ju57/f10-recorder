@@ -17,10 +17,12 @@ and export from closed inputs separately. Production recovery remains unverified
 
 ## Loss and recovery
 
-The worker checks the selected window and its encoded frame count. Once video
-has started, 1.5 seconds without an increase triggers the loss path at the next
-supervisor check. An encoder exit takes priority over a simultaneous audio pipe
-failure. Save from the stopped session requires confirmed producer and storage
+The worker checks the selected window and its encoded frame count. The first
+frame report starts the 1.5-second deadline, even when it reports zero frames.
+Only an increase resets the deadline. If output is still stalled at the next
+supervisor check after expiry, the worker takes the loss path. Before any report,
+ordinary startup checks apply. An encoder exit takes priority over a simultaneous
+audio pipe failure. Save from the stopped session requires confirmed producer and storage
 closure. An automatic display reset must recheck the window after shutdown
 before retiring footage. An explicit restart or pause still resets the buffer.
 

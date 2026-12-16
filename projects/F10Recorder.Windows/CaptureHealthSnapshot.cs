@@ -6,7 +6,7 @@ internal sealed class WindowVideoProgress
 {
     // Allow two supervisor polls inside the two-second failure budget.
     internal const double StallSeconds = 1.5;
-    long frames;
+    long frames = -1;
     double advancedAt;
 
     // Called under the session lock, on FFmpeg's 250 ms progress stream.
@@ -17,9 +17,9 @@ internal sealed class WindowVideoProgress
         advancedAt = elapsed;
     }
 
-    // Startup has its own health checks. Only apply the no-progress deadline
-    // after video has actually started and the acquisition is attached.
-    internal bool Stalled(double elapsed) => frames > 0 && elapsed - advancedAt >= StallSeconds;
+    // Before the first progress report the encoder may still be starting.
+    // A first report of zero starts the deadline. More zeros cannot extend it.
+    internal bool Stalled(double elapsed) => frames >= 0 && elapsed - advancedAt >= StallSeconds;
 }
 
 // An observation, retained before shutdown changes process/audio state.
