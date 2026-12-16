@@ -445,11 +445,21 @@ and uppercase SHA-256 digests.
    A [private inventory](#offline-named-playback-admission) supplies only a
    previously eligible render ID and its recorded format. The helper
    rebuilds the two-track recipe, checks current primary display, host and
-   volume metadata and verifies the pinned tools. It writes `dual.json`.
+   volume metadata and verifies the pinned tools. The v2 offline plan
+   `dual.json` binds a generated signal revision, seed, frame count and
+   SHA-256 of mono 48 kHz float samples for T01, T02, T03, H01 and H03.
+   The signal combines a continuous 997 Hz marker with a varying harmonic
+   and deterministic noise. H02 has no generated source.
    It does not check the current presence of the headset or open a device.
 3. Run `--playback-dual-minute-check <dual.json> <plan-sha256> <fresh-scratch>`.
-   The helper recomputes the plan and simulates T01, T02, T03, H02, H01,
-   H03 on a controlled host. Each pair uses sixty tiny placeholder segments,
+   The helper recomputes the plan. It checks all five signals in memory
+   through the microphone mixer and two-track transport, with a private
+   disabled preference and a temporary virtual input for each case. Allow
+   30 seconds for the signal checks. Inspect `signals/signals.json` and the
+   per-case `dual-input.json` files. A separate clock control tests a gap,
+   overlapping blocks and different packet sizes.
+   Independently the helper simulates T01, T02, T03, H02, H01, H03 on
+   a controlled host. Each pair uses sixty tiny placeholder segments,
    distinct packet and exact evidence, separate inventories and both audio
    proofs. Private NTFS guards, claims, the T03 freeze and v3 readback are
    real. Process admissions are simulated. The provisional model must fail
@@ -459,10 +469,15 @@ and uppercase SHA-256 digests.
    Use the reviewed one-second ordered clip from the [separate collector](#separate-audio-collector).
    Only its video is repeated. The recorder's packet buffer and timestamped
    transport generate new 48 kHz stereo system and microphone streams from
-   440/660 Hz and 997 Hz samples. The pinned CPU encoder writes one MP4.
+   440/660 Hz and the variable T01 signal. The pinned CPU encoder writes one MP4.
    The inventory and independent decode check the ordered tracks, 3,600
    frames, source markers, sample timing and the reference tone window.
-   Allow 64 MB including generated PCM and MP4, three serial children,
+   The helper hashes the PCM transport under exclusive ownership and compares
+   the protected input with that hash before encoding.
+   Keep `generated-minute.json` with the plan. It binds the offline source,
+   helper, plan, video input, PCM transport, final file and decoder proof.
+   This report cannot be submitted as a measured playback batch.
+   Allow 64 MB including private profile, generated PCM and MP4, three serial children,
    30 seconds for encoding and 80 seconds for inspection plus cleanup.
 
 Leave `dual-acquisition/` absent. Keep the hashes, logs, manifests, private
@@ -470,7 +485,8 @@ readback, generated inputs and failures through review. No worker, audible
 playback, desktop acquisition, microphone access or activation occurs.
 The generated minute is independent of the simulated measurements.
 It cannot establish acoustic isolation, NVENC storage growth or real device
-availability. The named stereo live command and its no-microphone consent
+availability. The attended controller still requires a physical microphone
+for all six cases. The named stereo live command and its no-microphone consent
 do not apply to separate audio.
 
 ### Microphone tone meter

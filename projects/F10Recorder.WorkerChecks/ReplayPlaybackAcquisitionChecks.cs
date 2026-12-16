@@ -15,9 +15,12 @@ internal static partial class ReplayCalibrationRun
     internal static int RehearsePlaybackMinute(string planFile, string digest, string source, string sourceDigest, string root)
         => RehearseMinute(ReadPlaybackPlan(planFile, digest), digest, source, sourceDigest, root);
 
-    static int RehearseMinute(PlaybackPlan plan, string digest, string source, string sourceDigest, string root)
+    static int RehearseMinute(PlaybackPlan plan, string digest, string source, string sourceDigest, string root,
+        GeneratedSignal generated = null)
     {
         bool dual = plan.Key.TrackLayout == AudioTrackLayout.Separate;
+        if (dual) RequireGeneratedMinute(plan, generated);
+        else Require(generated == null, "Generated microphone requires a separate offline minute.");
         long limit = dual ? 64_000_000 : 10_000_000;
         CheckRehearsalPath(plan, root);
         Require(source.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
@@ -31,7 +34,7 @@ internal static partial class ReplayCalibrationRun
             var capacity = ReplayStorage.ObserveCapacity(root);
             Require(capacity.Volume == plan.Volume && capacity.AvailableBytes >= plan.Limits.OutputReserve + limit
                 && ReplayStorage.ObserveCapacity(Environment.SystemDirectory).AvailableBytes >= SystemFloor
-                && Directory.EnumerateFiles(root).Sum(p => new FileInfo(p).Length) < limit,
+                && Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Sum(p => new FileInfo(p).Length) < limit,
                 "Synthetic inspection budget or volume changed.");
         }
         void Admit() { Check(); Require(++children <= 3, "Synthetic child limit exceeded."); }
@@ -51,6 +54,7 @@ internal static partial class ReplayCalibrationRun
             var lease = new ReplayDecodeLease(source);
             inputs.Add(lease);
             ReplayDecodeLease signal = null;
+            string signalHash = null;
             bool absent = true;
             try
             {
@@ -59,10 +63,19 @@ internal static partial class ReplayCalibrationRun
                 if (dual)
                 {
                     Check();
-                    WriteDualSignal(pcm, Check);
+                    using (var stream = new FileStream(pcm, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        WriteDualSignal(root, stream, generated, Check);
+                        Require(stream.Length < 48_000_000, "Oversized generated minute.");
+                        // Bind the bytes before releasing exclusive ownership.
+                        stream.Flush();
+                        stream.Position = 0;
+                        signalHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+                    }
                     signal = new ReplayDecodeLease(pcm);
                     inputs.Add(signal);
-                    Write(Path.Combine(root, "signal.json"), new { plan.Fixture, signal.CheckedIdentity, sha256 = HashFile(pcm) });
+                    RequireGeneratedBytes(pcm, signalHash);
+                    Write(Path.Combine(root, "signal.json"), new { plan.Fixture, generated, signal.CheckedIdentity, sha256 = signalHash });
                 }
                 Write(Path.Combine(root, "remux-arguments.json"), new { digest, sourceDigest, args });
                 Admit();
@@ -89,8 +102,18 @@ internal static partial class ReplayCalibrationRun
                 Require(children == 3 && result.Playback.Audio == dual && result.Playback.Output == publisher.CheckedIdentity
                     && (!dual || result.Playback.Separate?.Output == publisher.CheckedIdentity)
                     && !Path.Exists(plan.Root), "Incorrect synthetic minute inspection.");
+                string outputHash = HashFile(file);
+                if (dual)
+                {
+                    Write(Path.Combine(root, "generated-minute.json"), new {
+                        source = "offline-generated", plan.Fixture, plan.Helper, digest, sourceDigest,
+                        generated, signalHash, outputHash, publisher.CheckedIdentity, result.Playback.Separate,
+                        qualified = false
+                    });
+                    Check();
+                }
                 Write(Path.Combine(root, "result.json"), new { digest, sourceDigest, children, frames = 3600, result.Ids,
-                    outputHash = HashFile(file), result.Process.ElapsedMilliseconds, synthetic = true, qualified = false });
+                    outputHash, result.Process.ElapsedMilliseconds, synthetic = true, qualified = false });
                 Console.WriteLine("Passed 3600-frame synthetic minute under the planned " + (dual ? "two-track" : "video-only") + " inspection limits.");
                 return 0;
             }

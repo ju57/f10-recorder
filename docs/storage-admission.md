@@ -92,6 +92,9 @@ display recipe, destination volume and frozen training bytes are required
 for H02, H01 and H03. The controller supplies this binding directly.
 It does not survive serialization or enter the ordinary account catalog.
 The procedure uses simulated measurements and independently generated media.
+Five variable microphone signals are bound to the offline plan. H02 has
+no generated signal. The generated minute report is ineligible for receipt
+assembly. Passing a decoded marker check alone cannot establish input origin.
 
 The [attended separate audio controller](../tests/replay-output-demand.md#attended-separate-audio-calibration)
 binds both device identities and its offline check to one plan. Live use

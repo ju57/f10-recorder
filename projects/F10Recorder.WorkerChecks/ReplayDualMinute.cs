@@ -4,37 +4,15 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    const string DualPlanRevision = "issue24-dual-minute-offline-v1";
-    const string DualFixture = "synthetic-pcm-stereo-440-660-microphone-997-v1";
-    sealed record DualPlan(string InventoryFile, string InventoryHash, NamedEndpoint Endpoint, PlaybackPlan Schedule);
-
-    // Exercise the recorder's packet clock and two-lane transport with
-    // generated PCM only. No WASAPI device or microphone worker is opened.
-    static void WriteDualSignal(string path, Action check)
+    const string DualPlanRevision = "issue24-dual-minute-offline-v2";
+    const string DualFixture = "synthetic-pcm-stereo-440-660-" + GeneratedRevision;
+    sealed record DualPlan(string InventoryFile, string InventoryHash, NamedEndpoint Endpoint, PlaybackPlan Schedule)
     {
-        const int rate = 48000, frames = 480, stride = 8;
-        var stereo = NamedCalibrationTone.StereoMarkers();
-        var microphone = new float[rate * 2];
-        for (int i = 0; i < rate; i++)
-            microphone[2 * i] = microphone[2 * i + 1] = (float)(0.125 * Math.Sin(2 * Math.PI * 997 * i / rate));
-        using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-        int cursor = 0;
-        var transport = new AudioPacketBuffer(output, rate, 2, "f32le", 0, (buffer, offset, count, start) =>
-        {
-            Require(start == cursor && count == frames * stride, "Generated microphone clock changed.");
-            Buffer.BlockCopy(microphone, cursor % rate * stride, buffer, offset, count);
-            cursor += frames;
-        }, AudioTrackLayout.Separate);
-        byte[] packet = new byte[frames * stride];
-        for (int start = 0; start < rate * 60; start += frames)
-        {
-            if (start % rate == 0) check();
-            Buffer.BlockCopy(stereo, start % rate * stride, packet, 0, packet.Length);
-            transport.Add(packet, (ulong)start, start, 0, true);
-            transport.Advance(start + frames);
-        }
-        Require(cursor == rate * 60 && output.Length < 48_000_000, "Incomplete or oversized generated minute.");
+        public GeneratedSignal[] Signals { get; init; }
     }
+
+    static GeneratedSignal[] OfflineSignals() =>
+        Order.Where(label => label != "H02").Select(ExpectedSignal).ToArray();
 
     // Not a stereo launch contract. Only the endpoint identity is carried
     // forward. Its current presence and mix still need independent confirmation.
@@ -45,7 +23,8 @@ internal static partial class ReplayCalibrationRun
             Console.WriteLine("Rehearsal only. No stream initialization, desktop acquisition, playback, worker or activation. " +
                 "Prepare from a private named inventory, its SHA256, endpoint ID hash, verified engine root and fresh folder. " +
                 "Check dual.json SHA256 in fresh scratch. Reads display, host and volume metadata. " +
-                "Simulates six pairs, fresh private guards, T03 freeze and v3 readback. 25 MB per check. " +
+                "Checks five generated signals in memory, leaving H02 empty. Separately simulates six pairs, " +
+                "fresh private guards, T03 freeze and v3 readback. 25 MB per check. " +
                 "Media rehearsal additionally takes a reviewed one-second synthetic MP4 and SHA256. " +
                 "Generated PCM and video only. 64 MB, three serial children, 30 s encode plus 80 s inspection and cleanup. " +
                 "No live command. Prospective batch limits follow.");
@@ -56,7 +35,8 @@ internal static partial class ReplayCalibrationRun
         {
             string folder = Path.GetFullPath(target);
             FreshPlaybackFolder(folder);
-            var plan = BindDual(Path.GetFullPath(inventory), hash, device, Path.GetFullPath(engine), folder);
+            var plan = BindDual(Path.GetFullPath(inventory), hash, device, Path.GetFullPath(engine), folder)
+                with { Signals = OfflineSignals() };
             string file = Path.Combine(folder, "dual.json");
             Write(file, plan);
             Console.WriteLine("Prepared offline schedule. SHA256 " + HashFile(file));
@@ -104,12 +84,13 @@ internal static partial class ReplayCalibrationRun
         TrustedStorage.ValidateFile(path);
         var plan = ReplayCalibrationCatalog.ReadEvidence<DualPlan>(AdmissionInput(path, digest, 131072));
         var p = plan.Schedule;
-        var expected = BindDual(plan.InventoryFile, plan.InventoryHash, plan.Endpoint.IdHash, p.EngineRoot, folder);
+        var expected = BindDual(plan.InventoryFile, plan.InventoryHash, plan.Endpoint.IdHash, p.EngineRoot, folder)
+            with { Signals = OfflineSignals() };
         Require(ReplayReferenceModel.Hash(plan) == ReplayReferenceModel.Hash(expected) && !p.CaptureAuthorized,
             "Plan, build, engine, storage or capture context changed.");
         CheckRehearsalPath(p with { Root = folder }, scratch);
         CheckRehearsalPath(p with { Root = Path.GetDirectoryName(plan.InventoryFile) }, scratch);
-        if (source != null) return RehearseMinute(p, digest, source, sourceHash, scratch);
+        if (source != null) return RehearseMinute(p, digest, source, sourceHash, scratch, plan.Signals.Single(s => s.Case == "T01"));
         FreshPlaybackFolder(scratch);
         var simulated = p with { Root = Path.Combine(scratch, "controlled"), Host = ReplayCalibrationCatalogChecks.ControlledHost };
         var host = ReplayCalibrationCatalogChecks.ControlledHostFacts;
@@ -130,6 +111,7 @@ internal static partial class ReplayCalibrationRun
         Refuse(() => new PlaybackSequence(simulated, host).ImportFirst(SimulatedOutput(fixture, 0, false),
             SimulatedOutput(fixture, 0, true)));
         Refuse(() => new PlaybackSequence(simulated, host).Begin("H02", 0, long.MaxValue, long.MaxValue, 0, 0, 0, 0, 0));
+        CheckGeneratedSignals(plan, digest, scratch, Refuse);
         int code = RunPlaybackBatch(simulated, plan, digest, null, clock, fixture, plan.Endpoint);
         if (code != 0) return code;
         var output = Path.Combine(simulated.Root, "private-readback");
