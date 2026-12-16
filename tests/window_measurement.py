@@ -161,12 +161,23 @@ def allocation(folder, close, freq):
         max_outputs=max(r["outputs"] for r in good), max_combined=max(r["combined"] for r in good))
 
 
+def check_playback(source, close):
+    if ("playbackContinuityRequired" not in source and "playbackBeforeStop" not in close
+            and "playbackAfterStop" not in close):
+        return "unobserved"
+    require(source.get("playbackContinuityRequired") is True
+            and close.get("playbackBeforeStop") is True and close.get("playbackAfterStop") is True,
+            "Interrupted or incomplete playback evidence")
+    return "continuous"
+
+
 def analyze(folder, args, paints):
     source, close = (load(folder/(key+".json")) for key in ("source","closure"))
     freq, epoch = source["QpcFrequency"], source["QpcEpoch"]
     def relative(qpc):
         return (qpc-epoch)/freq
     require(close["CaptureProducerAbsent"], "Unconfirmed producer stop")
+    playback = check_playback(source, close)
     stats = allocation(folder, close, freq)
     print(folder.name, stats, flush=True)
     capture = Path(source["DirectoryPath"])
@@ -241,7 +252,7 @@ def analyze(folder, args, paints):
     require(len(markers) >= (6 if minute else 2), "Insufficient complete coded events")
     repeated = max(len(list(g)) for _,g in groupby(n for _,n in output))
     return dict(session=folder.name, phase=close["phase"], offline_reexport=bool(args.replay_root),
-        exit_code=close["CaptureExitCode"],
+        exit_code=close["CaptureExitCode"], playback=playback,
         loss_observed_ms=round((close["lost"]-close["requested"])*1000/freq,3),
         drain_ms=round((close["absent"]-close["lost"])*1000/freq,3), saved_seconds=finish-begin,
         frames=len(output), max_repeat=repeated, max_stale_ms=stale_ms, markers=markers, storage=stats,

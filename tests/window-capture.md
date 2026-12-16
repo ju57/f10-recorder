@@ -370,8 +370,11 @@ and leave 100 GiB free on each affected volume. Keep all media, hashes, reports 
 private. No automatic retry.
 
 The controller checks for producer exit and no automatic MP4 before it
-requests Save. It reports nonzero encoder exits as failures even if later
-decoding succeeds. ReplayCache uses a private ledger and a closed-input
+requests Save. It checks loopback availability at launch, during capture and
+on both sides of shutdown. A reconnect cannot erase an interruption. The
+analyzer marks older trials without these observations as `unobserved`.
+Nonzero encoder exits remain failures even if later decoding succeeds.
+ReplayCache uses a private ledger and a closed-input
 test estimate. The native sampler counts physical file identities across
 the buffer and clip directories. It records allocation changes, including
 positive growth after a shrink, and reports missed samples. Peaks are

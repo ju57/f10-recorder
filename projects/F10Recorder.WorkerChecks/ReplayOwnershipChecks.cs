@@ -1653,6 +1653,10 @@ internal static class ReplayOwnershipChecks
             var lost = WindowReplayProfile.CheckDelivery(target, ref interrupted, health.WindowVideoInterrupted);
             Require(!lost.Available && lost.Phase == CapturePhase.WaitingForTarget && interrupted == 7,
                 "A live window hid interrupted video.");
+            video.Observe(61, 5.51);
+            var resumed = health with { VideoStalled = video.Stalled(5.52) };
+            Require(resumed.Healthy && !WindowReplayProfile.CheckDelivery(target, ref interrupted,
+                resumed.WindowVideoInterrupted).Available, "A late frame erased a detected stall before the next poll.");
             await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
             Require(!f.Save(5).Accepted, "Save opened before confirmed producer and storage closure.");
             f.Cache.ConfirmWindowLoss(f.Id);

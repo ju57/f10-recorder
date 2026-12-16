@@ -1586,7 +1586,14 @@ internal static partial class ReplayCalibrationRun
             void CheckTrialSource(bool health = false)
             {
                 if (windowProfile != null && capture != null)
+                {
                     Require(capture.ContinuousPlayback, "Selected-window playback was interrupted or changed format.");
+                    // Window cohorts keep the source live through the primary save.
+                    // A valid HWND and healthy loopback cannot prove video delivery.
+                    if (health)
+                        CalibrationReferencePhase.CheckRecordingDuringSave(
+                            ((IReplaySessionSource)capture).Stopped, capture.ReadHealth());
+                }
                 if (diagnostic == null) return;
                 if (diagnostic.Schedule.Key.Audio && capture != null &&
                     (health || Stopwatch.GetElapsedTime(lastAudioCheck).TotalMilliseconds >= 250))
@@ -1806,7 +1813,7 @@ internal static partial class ReplayCalibrationRun
             }
             void StopSource()
             {
-                if (windowProfile != null) CheckTrialSource();
+                if (windowProfile != null) CheckTrialSource(true);
                 if (workerCase != null) workerCase.StopCapture(); else cache.StopAcquisitionAsync(id).GetAwaiter().GetResult();
                 if (captureStorage != null && !captureClaimClosed)
                 {

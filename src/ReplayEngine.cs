@@ -1069,10 +1069,11 @@ namespace F10Recorder
                             lock (gate) { session = current; sessionId = currentReplay; }
                         }
                         replays.Maintain(currentReplay.Value);
-                        // Exit can race maintenance. Re-enter the loss branch before
-                        // generic recovery can retire the completed replay.
+                        // Remember a stall or exit detected during maintenance, even
+                        // if a late frame arrives before the next target poll.
                         var health = current.ReadHealth();
-                        if (health.WindowVideoInterrupted) continue;
+                        if (!WindowReplayProfile.CheckDelivery(target, ref interruptedGeneration,
+                            health.WindowVideoInterrupted).Available) continue;
                         if (!health.Healthy) throw new IOException("Window capture stopped advancing. " + current.ErrorTail);
                         double buffered = replays.GetStatus(currentReplay.Value).BufferedSeconds;
                         if (buffered > 0) { failures = 0; capture.Publish(attempt, CapturePhase.Buffering, "Buffering · " + (int)buffered + "s · " + target.ApplicationName, true); }

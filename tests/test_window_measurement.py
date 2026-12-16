@@ -6,10 +6,22 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from window_measurement import allocation, check_audio_tail, check_freshness, check_picture_clock, marker
+from window_measurement import allocation, check_audio_tail, check_freshness, check_picture_clock, check_playback, marker
 
 
 class WindowMeasurementTests(unittest.TestCase):
+    def test_playback_continuity_across_shutdown(self):
+        source = {"playbackContinuityRequired": True}
+        close = {"playbackBeforeStop": True, "playbackAfterStop": True}
+        self.assertEqual(check_playback(source, close), "continuous")
+        self.assertEqual(check_playback({}, {}), "unobserved")
+        for record in ({}, {"playbackBeforeStop": True}, dict(close, playbackBeforeStop=False),
+                       dict(close, playbackAfterStop=False), dict(close, playbackAfterStop=1)):
+            with self.assertRaisesRegex(ValueError, "playback"):
+                check_playback(source, record)
+        with self.assertRaisesRegex(ValueError, "playback"):
+            check_playback({}, close)
+
     def test_stalled_picture_between_markers(self):
         paints = {i: (10000 + i * 10, 10005 + i * 10) for i in range(1, 302)}
         with self.assertRaisesRegex(ValueError, "stale"):

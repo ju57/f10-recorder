@@ -179,12 +179,13 @@ internal static class WindowMeasurement
                     {
                         source.RetainEvidence = true;
                         Check();
+                        Require(source.ContinuousPlayback, "Playback endpoint unavailable at launch.");
                         Require(source.WindowProfile != null && source.WindowProfile.EndpointHash == ReplayReferenceModel.Hash(render.Endpoint)
                             && source.ReferenceScope == source.WindowProfile.Scope(1), "Source or endpoint changed.");
                         profile ??= source.ReferenceScope;
                         Require(profile == source.ReferenceScope, "Prepared profile changed.");
                         var clock = source.AcquisitionClock;
-                        Write(run, "source", new { mode, original.Generation, clock.QpcEpoch, clock.QpcFrequency, clock.BridgeUncertaintyTicks,
+                        Write(run, "source", new { mode, playbackContinuityRequired = true, original.Generation, clock.QpcEpoch, clock.QpcFrequency, clock.BridgeUncertaintyTicks,
                             source.WindowProfile, source.ReferenceScope, argumentsHash = ReplayReferenceModel.Hash(source.CaptureArguments),
                             arguments = source.CaptureArguments.Select(WindowCaptureTarget.RedactHandle), source.DirectoryPath, fixture.Id, fixture.StartTime,
                             exporter = ReplayReferenceModel.ExporterIdentity });
@@ -199,6 +200,7 @@ internal static class WindowMeasurement
                 Until(() =>
                 {
                     Check();
+                    Require(session.ContinuousPlayback, "Playback interrupted during acquisition.");
                     Require(Valid() && session.Healthy, "Capture or target failed. " + session.ErrorTail);
                     var rows = source.ReadSegments();
                     session.CheckCaptureHealth(rows.Count == 0 ? 0 : rows[^1].End);
@@ -210,6 +212,8 @@ internal static class WindowMeasurement
                 Until(() => target.Read().Phase == expected, 2, "Unexpected window state.");
                 long lost = Stopwatch.GetTimestamp();
                 trace.Phase("stopping");
+                // Preserve both observations and finish the drain even on audio failure.
+                bool playbackBeforeStop = session.ContinuousPlayback;
                 var stopping = cache.StopWindowAcquisitionAsync(id, lost);
                 while (!stopping.Wait(30)) Check();
                 long absent = Stopwatch.GetTimestamp();
@@ -218,7 +222,9 @@ internal static class WindowMeasurement
                 trace.Phase("closed");
                 if (transition == "close") Require(fixture.WaitForExit(3000) && fixture.ExitCode == 0, "Fixture exit missing.");
                 Write(run, "closure", new { requested, lost, absent, session.CaptureExitCode, session.CaptureProducerAbsent,
-                    phase = expected.ToString(), fixtureExited = fixture.HasExited, session.ErrorTail });
+                    phase = expected.ToString(), fixtureExited = fixture.HasExited, session.ErrorTail,
+                    playbackBeforeStop, playbackAfterStop = session.ContinuousPlayback });
+                Require(playbackBeforeStop && session.ContinuousPlayback, "Playback interrupted before producer closure.");
                 cache.ConfirmWindowLoss(id);
                 normalExit &= session.CaptureExitCode == 0;
                 Require(!Directory.EnumerateFiles(clips, "*.mp4").Any(), "Unexpected automatic save.");

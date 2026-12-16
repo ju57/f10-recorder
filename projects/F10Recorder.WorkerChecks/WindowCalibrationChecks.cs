@@ -25,6 +25,11 @@ internal static partial class ReplayCalibrationRun
         check(rejected(() => CheckWindowCommand(Replace("gfxcapture=hwnd=123", "ddagrab=output_idx=0"), root, 123)));
         check(rejected(() => CheckWindowCommand(Replace("h264_nvenc", "hevc_nvenc"), root, 123)));
         check(rejected(() => CheckWindowCommand(["-i", "ddagrab", .. arguments], root, 123)));
+        var live = new CaptureHealthSnapshot(false, null, null, 20, 19.9, .1, 19, 1, 1200, "");
+        CalibrationReferencePhase.CheckRecordingDuringSave(false, live);
+        check(rejected(() => CalibrationReferencePhase.CheckRecordingDuringSave(false,
+            live with { VideoStalled = true })));
+        check(rejected(() => CalibrationReferencePhase.CheckRecordingDuringSave(true, live)));
         var plan = DurationPreview(WindowAdmission, 5);
         var monitor = DurationPreview(DurationAdmission, 5);
         JsonElement Review(object effects, object recipe, string device = endpoint) =>
