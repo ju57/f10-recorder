@@ -64,8 +64,8 @@ internal static partial class ReplayCalibrationRun
 
     // One decoding child. The two full-length audio outputs measure every
     // decoded frame before selecting only anomalies for diagnostic logging.
-    // The other two outputs measure phase-independent tone energy in the
-    // first second. No PCM or paths supplied by the source enter the graph.
+    // Measure the three markers on both channels of each track in the same
+    // window. No PCM or paths supplied by the source enter the graph.
     static string[] SeparateInspectionArguments()
     {
         // Feed the null muxer immediately. An anomalies-only output would
@@ -74,15 +74,21 @@ internal static partial class ReplayCalibrationRun
             $"astats@{role}=measure_perchannel=RMS_level+Number_of_NaNs+Number_of_Infs:measure_overall=Number_of_samples," +
             "asplit[pass][check];[check]asettb=1/48000,asetpts='if(eq(PTS,N),PTS,-1)'," +
             $"aselect='lt(pts,0)+isnan(pts)+lt(samples_n,1)+gt(samples_n,1024)',ashowinfo@{role}Error,anullsink;[pass]anull";
-        static string Tone(string role, int left, int right) =>
-            $"atrim=start_sample=4800:end_sample=43200,astats@{role}Window=measure_perchannel=RMS_level:measure_overall=Number_of_samples," +
-            $"aeval=exprs=val(0)*sin(2*PI*{left}*t)|val(0)*cos(2*PI*{left}*t)|" +
-            $"val(1)*sin(2*PI*{right}*t)|val(1)*cos(2*PI*{right}*t):c=quad," +
-            $"astats@{role}Tone=measure_perchannel=DC_offset:measure_overall=Number_of_samples";
+        static string Tone(string role, int hz) =>
+            "atrim=start_sample=4800:end_sample=43200," +
+            (hz == 440 ? $"astats@{role}Window=measure_perchannel=RMS_level:measure_overall=Number_of_samples," : "") +
+            $"aeval=exprs=val(0)*sin(2*PI*{hz}*t)|val(0)*cos(2*PI*{hz}*t)|" +
+            $"val(1)*sin(2*PI*{hz}*t)|val(1)*cos(2*PI*{hz}*t):c=quad," +
+            $"astats@{role}Tone{hz}=measure_perchannel=DC_offset:measure_overall=Number_of_samples";
         // DecodeArguments already maps the system stream once.
-        return ["-map","0:a:1","-map","0:a:0","-map","0:a:1",
-            "-filter:a:0",Full("system"), "-filter:a:1",Full("microphone"),
-            "-filter:a:2",Tone("system",440,660), "-filter:a:3",Tone("microphone",997,997)];
+        var args = new List<string> { "-map","0:a:1","-filter:a:0",Full("system"), "-filter:a:1",Full("microphone") };
+        int output = 2;
+        foreach (int hz in new[] { 440, 660, 997 })
+        {
+            args.AddRange(["-map","0:a:0","-map","0:a:1",
+                $"-filter:a:{output++}",Tone("system", hz), $"-filter:a:{output++}",Tone("microphone", hz)]);
+        }
+        return args.ToArray();
     }
 
 
@@ -115,20 +121,29 @@ internal static partial class ReplayCalibrationRun
             double samples = Values("", "Number of samples", 1)[0];
             Require(samples == Math.Truncate(samples) && samples >= length && samples < length + 1024 &&
                 Values("", "Number of NaNs", 2).Concat(Values("", "Number of Infs", 2)).All(v => v == 0) &&
-                Values("Window", "Number of samples", 1)[0] == 38400 && Values("Tone", "Number of samples", 1)[0] == 38400,
+                Values("Window", "Number of samples", 1)[0] == 38400,
                 "Incomplete separate audio coverage.");
             var rms = Values("", "RMS level dB", 2);
             var window = Values("Window", "RMS level dB", 2);
-            var offsets = Values("Tone", "DC offset", 4);
-            var lane = new LaneProof(index, (long)samples, new(left, rms[0], window[0], offsets[0], offsets[1]),
-                new(right, rms[1], window[1], offsets[2], offsets[3]));
-            ReplayCalibrationCatalog.RequireLane(lane, index, length);
-            return lane;
+            double[] Offsets(int hz)
+            {
+                Require(Values("Tone" + hz, "Number of samples", 1)[0] == 38400, "Incomplete marker window.");
+                return Values("Tone" + hz, "DC offset", 4);
+            }
+            var a = Offsets(440);
+            var b = Offsets(660);
+            var c = Offsets(997);
+            ChannelProof Channel(int hz, int side)
+            {
+                MarkerProjection Read(double[] offsets) => new(offsets[2 * side], offsets[2 * side + 1]);
+                return new(hz, rms[side], window[side], Read(a), Read(b), Read(c));
+            }
+            return new(index, (long)samples, Channel(left, 0), Channel(right, 1));
         }
         var proof = new SeparateProof(ReplayCalibrationCatalog.SeparateRevision, observation.Output, ReplayCalibrationCatalog.ByteHash(observation.Probe),
             observation.ProbeReceiptHash, HashFile(prefix + ".decode.json"), ReplayCalibrationCatalog.ByteHash(Encoding.UTF8.GetBytes(log)),
             HashFile(prefix + ".decode-arguments.json"), ReadLane("system", 1, 440, 660), ReadLane("microphone", 2, 997, 997), null);
-        Require(proof.System.Samples == proof.Microphone.Samples, "Different separate audio endpoints.");
+        ReplayCalibrationCatalog.RequireIsolatedMarkers(proof.System, proof.Microphone, length);
         return proof with { Digest = ReplayReferenceModel.Hash(proof) };
     }
 

@@ -14,7 +14,7 @@ internal readonly record struct ReplayPlaybackKey(int Minutes, bool Audio, strin
         { TrackLayout = settings.AppliedAudioLayout };
     internal static ReplayPlaybackKey Legacy(int minutes) => new(minutes, true, "");
     internal string FileName => $"playback-{Minutes}m-{(Audio ? ReplayReferenceModel.Hash(Endpoint) : "video-only")}"
-        + (TrackLayout == AudioTrackLayout.Separate ? "-separate-v2.json" : "-v1.json");
+        + (TrackLayout == AudioTrackLayout.Separate ? "-separate-v3.json" : "-v1.json");
 }
 
 internal sealed record ReplayPlaybackBinding(string Directory, ReplayPlaybackKey Key, string FileHash);

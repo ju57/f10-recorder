@@ -19,16 +19,17 @@ keeps its track silent. Switching system audio off remembers the layout
 but selects video only. Protocol 10 rejects older peers before Apply.
 
 The separate layout uses a distinct capture map and lookup name
-`playback-{minutes}m-{endpoint-hash}-separate-v2.json`. It cannot
-use a mixed, legacy, video-only or selected-window receipt. **No v1 receipt
-can admit separate recording.** Both audio tracks now use the same bounded
+`playback-{minutes}m-{endpoint-hash}-separate-v3.json`. It cannot
+use a mixed, legacy, video-only or selected-window receipt. Earlier v2
+proofs lack measurements of unwanted tones and cannot be relabeled or
+used to admit separate recording. Both audio tracks use the same bounded
 packet pipeline as the mix when eligible. Completed history counts and
 copies both sets of AAC metadata. Early boundary preparation supplies only
 video. The two audio streams always come from the protected originals.
 Exact fallback rereads both tracks and checks cached source hashes before
 materializing the protected inputs.
 
-The v1 measurement binds one stereo decode or video only. A v2 separate
+The v1 measurement binds one stereo decode or video only. A v3 separate
 measurement binds independent system and microphone decode evidence
 to each checked output, including the exact fallback. The same six-source
 training and held-out gates, staged packet held-outs, capture growth,
@@ -37,7 +38,7 @@ boundary cannot qualify the actual encoder or its storage requirements.
 The [generated replay check](../tests/audio-clock.md#generated-audio-track-replays)
 uses isolated test demand only.
 
-Each `reference-playback-v1` or `reference-playback-separate-v2` envelope
+Each `reference-playback-v1` or `reference-playback-separate-v3` envelope
 contains one independent direct 1-, 5-
 or 30-minute measurement, the display output index, the normalized capture
 context and twelve stream inventories. Use the actual capture arguments and
@@ -79,7 +80,7 @@ The [offline collector](../tests/replay-output-demand.md#playback-evidence-colle
 can inspect mixed audio or video-only and assemble a reviewed batch in a
 private artifact directory. The [separate audio collector](../tests/replay-output-demand.md#separate-audio-collector)
 checks generated system and microphone tracks and reviews paired measurements
-offline. The optional v2 assembler writes a private receipt and verifies it
+offline. The optional v3 assembler writes a private receipt and verifies it
 through the production reader. Neither process activates an account profile.
 The loader binds the file hash at admission. Replacement or withdrawal stops
 the storage guard and invalidates queued estimates even if a replacement
@@ -95,7 +96,7 @@ The procedure uses simulated measurements and independently generated media.
 The [attended separate audio controller](../tests/replay-output-demand.md#attended-separate-audio-calibration)
 binds both device identities and its offline check to one plan. Live use
 requires explicit microphone, playback and screen permission. Only real
-measurements can support the private v2 receipt for that layout. The
+measurements can support the private v3 receipt for that layout. The
 controller leaves the account catalog unchanged.
 
 The dedicated [named stereo procedure](../tests/replay-output-demand.md#one-minute-named-stereo-calibration)

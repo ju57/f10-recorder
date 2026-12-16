@@ -7,9 +7,14 @@ internal static partial class ReplayCalibrationRun
         Require(ToneMeterCommand(["--playback-dual-meter-run", "invalid", "invalid"]) == 2 &&
             ToneMeterCommand(["--playback-dual-meter-run", "invalid", "invalid", DualConsent]) == 2,
             "The meter requires separate microphone-only consent.");
-        Require(new ToneReading(1e-6, .98).Good && new ToneReading(1e-6, 1.02).Good &&
-            !new ToneReading(.999e-6, 1).Good && !new ToneReading(.01, .97999).Good &&
-            !new ToneReading(.01, 1.02001).Good, "Reference thresholds changed.");
+        Require(ReplayCalibrationCatalog.MicrophoneMarker(1e-6, .10) &&
+            ReplayCalibrationCatalog.MicrophoneMarker(1e-6, 1.02) &&
+            !ReplayCalibrationCatalog.MicrophoneMarker(.999e-6, 1) &&
+            !ReplayCalibrationCatalog.MicrophoneMarker(.01, .09999) &&
+            !ReplayCalibrationCatalog.MicrophoneMarker(.01, 1.02001) &&
+            !new ToneReading(.01, .009, .000011, 0).Good &&
+            !new ToneReading(.0001, .00005, 0, .000001).Good,
+            "Reference thresholds changed.");
 
         var results = new List<object>();
         MeterSamples Scenario(string name, bool pass, Type expected = null)
@@ -40,7 +45,9 @@ internal static partial class ReplayCalibrationRun
                 for (int i = 0; i < mono.Length; i++)
                 {
                     double t = Math.Tau * (start + i) / MeterRate;
-                    mono[i] = (float)(amount * (Math.Sin(997 * t) + interference * Math.Sin(660 * t)));
+                    double signal = name == "acoustic" ? Math.Sin(997.5 * t) + .625 * Math.Sin(1995 * t) :
+                        Math.Sin(997 * t) + interference * Math.Sin(660 * t);
+                    mono[i] = (float)(amount * signal);
                 }
                 control.Mix(stereo, start, mono, start, lease);
             }
@@ -65,10 +72,13 @@ internal static partial class ReplayCalibrationRun
         }
 
         var points = Scenario("recover", true).Points;
-        Require(points[0] is { LevelDb: null, Pure: false, Loud: false } &&
-            points[1] is { Loud: false, Pure: true } &&
-            points[2] is { Loud: true, Pure: false, Fraction: > .79 and < .81 } &&
-            points[^1] is { Consecutive: 20, LevelDb: > -31.1 and < -30.8 }, "Level or purity feedback failed.");
+        Require(points[0] is { MarkerDb: null, Loud: false } &&
+            points[1] is { Loud: false, Isolated: true } &&
+            points[2] is { Loud: true, Isolated: false, Fraction: > .79 and < .81 } &&
+            points[^1] is { Consecutive: 20, MarkerDb: > -31.1 and < -30.8 }, "Level or isolation feedback failed.");
+        var acoustic = Scenario("acoustic", true).Points;
+        Require(acoustic.All(p => p.Fraction is > .35 and < .50 && p.Isolated && p.Loud),
+            "Detuned microphone marker lost.");
         Require(Scenario("lost", false).Points[^1].Consecutive == 0, "A stale pass survived.");
         Require(Scenario("cancel", false, typeof(OperationCanceledException)).Points.Count == 9 &&
             Scenario("setup-expired", false, typeof(IOException)).Points.Count == 0 &&
@@ -78,6 +88,7 @@ internal static partial class ReplayCalibrationRun
         MeterWindow.Preview(Path.Combine(root, "quiet.png"), points[1]);
         MeterWindow.Preview(Path.Combine(root, "interference.png"), points[2]);
         MeterWindow.Preview(Path.Combine(root, "steady.png"), points[7]);
+        MeterWindow.Preview(Path.Combine(root, "acoustic.png"), acoustic[4]);
         Write(Path.Combine(root, "controls.json"), new { simulated = true, results });
     }
 }

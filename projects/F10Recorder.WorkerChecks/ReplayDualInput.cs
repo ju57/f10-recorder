@@ -4,11 +4,12 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    readonly record struct ToneReading(double MeanSquare, double Fraction)
+    readonly record struct ToneReading(double MeanSquare, double Marker, double Left, double Right)
     {
-        internal bool Loud => MeanSquare >= 1e-6;
-        internal bool Pure => Fraction is >= .98 and <= 1.02;
-        internal bool Good => Loud && Pure;
+        internal double Fraction => MeanSquare == 0 ? 0 : Marker / MeanSquare;
+        internal bool Loud => MeanSquare >= 1e-6 && Marker >= 1e-6;
+        internal bool Isolated => ReplayCalibrationCatalog.MarkerIsolated(Math.Max(Left, Right), Marker);
+        internal bool Good => Loud && Isolated && ReplayCalibrationCatalog.MicrophoneMarker(Marker, Fraction);
     }
 
     // Both the standalone meter and the capture guard measure the same
@@ -16,12 +17,24 @@ internal static partial class ReplayCalibrationRun
     sealed class ReferenceToneWindow
     {
         internal const int Rate = 48000, Window = 38400;
-        static readonly double[] Sin = Wave(Math.Sin), Cos = Wave(Math.Cos);
-        static double[] Wave(Func<double, double> f) =>
-            Enumerable.Range(0, Window).Select(i => f(2 * Math.PI * 997 * i / Rate)).ToArray();
+        static readonly (double Sin, double Cos)[] Mic = Wave(997), Left = Wave(440), Right = Wave(660);
+        static (double, double)[] Wave(int hz) =>
+            Enumerable.Range(0, Window).Select(i => Math.SinCos(2 * Math.PI * hz * i / Rate)).ToArray();
+
+        struct Projection
+        {
+            double sin, cos;
+            internal void Add(double v, (double Sin, double Cos) wave)
+            {
+                sin += v * wave.Sin;
+                cos += v * wave.Cos;
+            }
+            internal readonly double Power => 2 * (sin * sin + cos * cos) / ((double)Window * Window);
+        }
 
         int offset;
-        double power, sin, cos;
+        double power;
+        Projection mic, left, right;
         static ReferenceToneWindow() { } // Initialize before entering the audio writer.
 
         internal void Skip(long frames)
@@ -33,16 +46,16 @@ internal static partial class ReplayCalibrationRun
         internal ToneReading? Add(double v)
         {
             power += v * v;
-            sin += v * Sin[offset];
-            cos += v * Cos[offset];
+            mic.Add(v, Mic[offset]);
+            left.Add(v, Left[offset]);
+            right.Add(v, Right[offset]);
             if (++offset != Window) return null;
-            double fraction = power == 0 ? 0 : 2 * (sin * sin + cos * cos) / (power * Window);
-            var reading = new ToneReading(power / Window, fraction);
+            var reading = new ToneReading(power / Window, mic.Power, left.Power, right.Power);
             Reset();
             return reading;
         }
 
-        void Reset() { offset = 0; power = sin = cos = 0; }
+        void Reset() { offset = 0; power = 0; mic = left = right = default; }
     }
 
     // One instance per foreground handoff. The independent decode still

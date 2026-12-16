@@ -5,7 +5,11 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationCatalogChecks
 {
-    static ChannelProof Channel(int hz) => new(hz, -20, -20, Math.Sqrt(.005), 0);
+    static ChannelProof Channel(int hz)
+    {
+        MarkerProjection Marker(int frequency) => new(hz == frequency ? Math.Sqrt(.005) : 0, 0);
+        return new(hz, -20, -20, Marker(440), Marker(660), Marker(997));
+    }
     static SeparateProof Seal(SeparateProof proof) =>
         proof with { Digest = ReplayReferenceModel.Hash(proof with { Digest = null }) };
 
@@ -95,7 +99,9 @@ internal static partial class ReplayCalibrationCatalogChecks
         Alter("reused-arguments", proof with { ArgumentsHash = packet[0].Separate.ArgumentsHash });
         Alter("swapped", proof with { System = mic, Microphone = proof.System });
         Alter("wrong-right", proof with { Microphone = mic with { Right = Channel(660) } });
-        Alter("missing-tone", proof with { Microphone = mic with { Left = mic.Left with { Sin = 0 } } });
+        Alter("missing-tone", proof with { Microphone = mic with { Left = mic.Left with { Hz997 = new(0, 0) } } });
+        Alter("missing-leakage", proof with { Microphone = mic with { Right = mic.Right with { Hz440 = null } } });
+        Alter("old-reference", proof with { Revision = "offline-separate-440-660-997-v2" });
         Alter("short", proof with { Microphone = mic with { Samples = mic.Samples - 1 } });
         Alter("unequal-ends", proof with { Microphone = mic with { Samples = mic.Samples + 1 } });
         Alter("changed-level", proof with { System = proof.System with { Left = proof.System.Left with { FullRmsDb = -10 } } });

@@ -368,7 +368,7 @@ and obtain recording authorization separately before any acquisition.
 Preview with `WorkerChecks --playback-dual-collector-plan`. Run
 `WorkerChecks --playback-dual-collector-checks <fresh-artifacts-root> <approved-engine-root>`
 with the same pinned CPU tools and volume reserves as the mixed collector.
-Allow 31 serial children for eleven generated one-second 1080p60 clips,
+Allow 49 serial children for seventeen generated one-second 1080p60 clips,
 15 seconds per child plus cleanup, 60 seconds total work, no new child
 after 45 seconds. Budget 50 MB and stop by 40 MB. Keep the clips, arguments,
 logs, rejection reasons and sidecars. No devices, capture, playback, worker,
@@ -382,14 +382,32 @@ The positive examples include an edit starting inside an AAC frame.
 Negative cases swap or duplicate tracks, omit one, add a third, supply a
 silent or mono microphone, drop or damage a packet, or delay the microphone.
 
-For this generated reference only, measure 0.1–0.9 seconds of each channel.
-Expect 440 Hz left and 660 Hz right on system audio and 997 Hz on both
-microphone channels. Require at least −60 dBFS RMS in that window and
-98–102% of measured power in the expected tone using sine and cosine
-projections. Full-stream statistics and timestamps cover both tracks.
-Tone identity outside the window and acoustic isolation remain unproven.
-An ordinary replay can carry valid microphone silence. This reference
-requires a known signal and cannot reuse the single-track chirp procedure.
+The v3 reference measures 440, 660 and 997 Hz on **every channel** over
+the same 0.1–0.9 seconds. For each frequency, retain the mean sine and
+cosine projections. Twice the sum of their squares estimates marker power.
+Divide by that channel's mean square to obtain the marker share.
+
+- System audio must have 440 Hz on the left and 660 Hz on the right.
+  Keep the −60 dBFS window floor and 98–102% share for each digital tone.
+- Both microphone channels must contain a 997 Hz marker at or above
+  −60 dBFS and within 10 dB of total channel power (10–102% share).
+  This allows acoustic variation and small clock offsets. The floor
+  applies to the marker itself so loud unrelated sound cannot qualify
+  a faint marker. The finite window can yield slightly over 100%.
+- For each unwanted marker, require power at least 20 dB below **both**
+  its intended source and the destination's own marker, with an absolute
+  ceiling of −50 dBFS. Use the quieter microphone marker as the source
+  when checking 997 Hz in either system channel. Also check for a swap
+  or bleed between the two system channels. Missing measurements fail.
+
+The generated pure-tone cases still require 98–102% microphone share.
+A 997.5 Hz tone with a harmonic exercises acoustic tolerance. Additional
+negative cases cover one-sided leakage in each direction, unrelated
+sound, a quiet marker and a trace of 997 Hz under a much louder tone.
+These are calibration criteria. Full-stream statistics and timestamps
+cover both tracks, while the marker test establishes separation only
+in its measured window. It cannot distinguish acoustic pickup from
+digital mixing. Ordinary replay can carry valid microphone silence.
 
 Keep the `.separate.json` measurements with each original inspection.
 Use the batch format above with a separate layout and named render endpoint.
@@ -404,7 +422,7 @@ It produces no storage receipt. The v1 assembler rejects this layout.
 After review, use
 `WorkerChecks --playback-dual-assemble <evidence.json> <uppercase-sha256> <fresh-artifacts-root>`
 with the same independently verified batch hash. This rechecks the supplied
-bytes, host and frozen model, then writes a separate v2 receipt and
+bytes, host and frozen model, then writes a separate v3 receipt and
 `assembly.json` in a fresh private directory. Allow 512 KiB input and
 256 KiB output including the 128 KiB receipt cap. The command verifies the
 receipt through the production loader. It never writes to the account
@@ -433,7 +451,7 @@ and uppercase SHA-256 digests.
    The helper recomputes the plan and simulates T01, T02, T03, H02, H01,
    H03 on a controlled host. Each pair uses sixty tiny placeholder segments,
    distinct packet and exact evidence, separate inventories and both audio
-   proofs. Private NTFS guards, claims, the T03 freeze and v2 readback are
+   proofs. Private NTFS guards, claims, the T03 freeze and v3 readback are
    real. Process admissions are simulated. The provisional model must fail
    outside its three held-out directories and with changed or write-open
    evidence. Verify rejection of the synthetic receipt on the actual host.
@@ -480,10 +498,12 @@ signal can still contain too much energy outside 997 Hz.
 Start sets a 20-second deadline including setup and shutdown. The input
 thread polls shared-mode WASAPI and measures the microphone alone with
 100 ms of delivery allowance. It targets 23 readings of 0.8 seconds each.
-Green requires a level of at least −60 dBFS and a 997 Hz power estimate
-between 98% and 102%. The finite measurement window can produce estimates
-slightly above 100%. Adjust placement while amber. Hold still when both
-bars turn green.
+The first bar shows the 997 Hz marker level. The second shows its share
+of microphone power and turns amber if 440 or 660 Hz interferes. Apply
+the [v3 marker limits](#separate-audio-collector) using the microphone
+as the only available reference. Only the paired decode can check the
+actual system levels and leakage in both directions. Adjust placement
+while amber. Hold still when both bars turn green.
 
 The diagnostic reports readiness when the **last five** readings pass
 and the input closes in time. This four-second indication helps position
@@ -528,8 +548,8 @@ layout stays the default.
    `attended-acquisition/stop.request` to stop. No automatic retry.
 
 The private microphone preference stays disabled on disk. A temporary
-grant covers one case. The monitor checks 0.8-second windows for a 997 Hz
-signal at or above −60 dBFS with a power fraction from 0.98 to 1.02.
+grant covers one case. The monitor checks 0.8-second windows using the
+same [microphone marker and interference checks](#microphone-tone-meter).
 It allows six seconds for startup and stops on a three-second packet
 stall or sustained loss of the reference. The three extra seconds before
 Save preserve the fractional trigger offsets. Both exports still require
@@ -543,7 +563,7 @@ including up to 2,040 offline, 180 per handoff, 180 per acquisition,
 375 per fixture, 130 per export and 80 per inspection. The 73 child
 limit includes 30 validation children and 12 probes. Preserve the case
 manifests, private profile, reports, media and failures through review.
-The six pairs yield a private v2 readback without account activation.
+The six pairs yield a private v3 readback without account activation.
 
 ## Playback storage checks
 

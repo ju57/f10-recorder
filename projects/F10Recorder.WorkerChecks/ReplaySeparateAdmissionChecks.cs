@@ -59,6 +59,7 @@ internal static partial class ReplayCalibrationCatalogChecks
         Refuse("changed-display", valid with { DisplayOutput = 1 });
         Refuse("mixed-measurement", valid with { Measurement = mixed.Measurement });
         Refuse("old-envelope", valid with { Revision = ReplayCalibrationCatalog.PlaybackRevision });
+        Refuse("old-separate", valid with { Revision = "reference-playback-separate-v2" });
         Refuse("wrong-recipe", valid with { Measurement = Reseal(valid.Measurement with { RecipeHash = mixed.Measurement.RecipeHash }) });
         static ReplayCalibrationReceipt Reseal(ReplayCalibrationReceipt receipt) =>
             receipt with { ReceiptHash = ReplayReferenceModel.Hash(receipt with { ReceiptHash = null }) };
@@ -82,7 +83,11 @@ internal static partial class ReplayCalibrationCatalogChecks
         Alter("wrong-logical-end", last with { Microphone = last.Microphone with { Samples = last.System.Samples - 1 } });
         Alter("swapped-tracks", last with { System = last.Microphone, Microphone = last.System });
         Alter("wrong-channel", last with { System = last.System with { Right = last.System.Left } });
-        Alter("missing-signal", last with { Microphone = last.Microphone with { Right = last.Microphone.Right with { Sin = 0 } } });
+        var mic = last.Microphone;
+        Alter("missing-signal", last with { Microphone = mic with { Right = mic.Right with { Hz997 = new(0, 0) } } });
+        Alter("missing-component", last with { Microphone = mic with { Left = mic.Left with { Hz660 = new(null, 0) } } });
+        Alter("system-in-mic", last with { Microphone = mic with { Left = mic.Left with { Hz440 = new(.01, 0) } } });
+        Alter("mic-in-system", last with { System = last.System with { Right = last.System.Right with { Hz997 = new(0, .01) } } });
         Alter("probe-reuse", last with { ProbeReceiptHash = proofs[0].ProbeReceiptHash });
         Alter("wrong-decode", last with { DecodeHash = proofs[0].DecodeHash });
         File.WriteAllText(file, "{}");

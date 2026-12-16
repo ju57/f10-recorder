@@ -5,7 +5,7 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    const string DualLiveRevision = "issue24-attended-dual-1m-v1";
+    const string DualLiveRevision = "issue24-attended-dual-1m-v2";
     internal const string DualLiveFixture = "gdi-stereo-440-660-external-mic-997-v1";
     const string DualConsent = "--record-six-primary-playback-and-microphone-with-stereo-tones";
     const int DualWarmupSeconds = 3;

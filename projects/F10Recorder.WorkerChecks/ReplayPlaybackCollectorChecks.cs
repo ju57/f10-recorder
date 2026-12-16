@@ -17,8 +17,8 @@ internal static partial class ReplayCalibrationRun
     internal static int SeparateCollectorPlan()
     {
         Console.WriteLine("Run --playback-dual-collector-checks <fresh-artifacts-root> <approved-engine-root>. " +
-            "Eleven generated 1080p60 one-second barcode clips. Pinned CPU FFmpeg/ffprobe only. " +
-            "At most 31 serial children, 15s each plus cleanup, 60s total work, 50 MB retained, stop by 40 MB. " +
+            "Seventeen generated 1080p60 one-second barcode clips. Pinned CPU FFmpeg/ffprobe only. " +
+            "At most 49 serial children, 15s each plus cleanup, 60s total work, 50 MB retained, stop by 40 MB. " +
             "64.5 GB output volume floor, 150 GB system reserve on separate volume. " +
             "No live inputs, playback, devices, worker, activation, account catalog or installation.");
         return 0;
@@ -42,7 +42,7 @@ internal static partial class ReplayCalibrationRun
         void BeforeChild()
         {
             CheckBudget();
-            Require(++children <= (separate ? 31 : 10) && clock.Elapsed.TotalSeconds <= 45, "Collector child or wall budget reached.");
+            Require(++children <= (separate ? 49 : 10) && clock.Elapsed.TotalSeconds <= 45, "Collector child or wall budget reached.");
         }
         CheckBudget();
         TrustedStorage.CreatePrivateDirectory(root);
@@ -57,7 +57,7 @@ internal static partial class ReplayCalibrationRun
             for (int bit = 0; bit < 24; bit++)
                 graph += $",drawbox=x={16 + bit * 24}:y={(((13579 * 256) >> bit & 1) != 0 ? 8 : 32)}:w=24:h=24:color=white:t=fill";
             string[] names = separate ? ["ordered", "swapped", "duplicate", "missing", "third", "silent-mic", "mono", "gap",
-                "partial", "delayed", "corrupt"]
+                "partial", "delayed", "corrupt", "acoustic", "mic-leak", "system-leak", "unrelated", "weak", "trace"]
                 : ["tone", "video", "silence"];
             foreach (string name in names)
             {
@@ -139,7 +139,7 @@ internal static partial class ReplayCalibrationRun
                 }
                 finally { retained?.Dispose(); }
             }
-            Require(children == (separate ? 31 : 10) && cases.Count == names.Length + (separate ? 0 : 2), "Missing collector case.");
+            Require(children == (separate ? 49 : 10) && cases.Count == names.Length + (separate ? 0 : 2), "Missing collector case.");
             Write(Path.Combine(root, "result.json"), new { generated = true, cases, children, seconds = clock.Elapsed.TotalSeconds,
                 MediaDependency.ExecutableSha256, MediaDependency.ProbeSha256, qualified = false });
             Console.WriteLine($"Passed {cases.Count} generated playback collector cases with {children} verified children. No capture or activation.");
@@ -156,9 +156,20 @@ internal static partial class ReplayCalibrationRun
 
     static string[] SeparateFixture(string name)
     {
-        const string stereo = "aevalsrc=0.15*sin(2*PI*440*t)|0.15*sin(2*PI*660*t):s=48000:d=1";
-        const string mic = "aevalsrc=0.25*sin(2*PI*997*t)|0.25*sin(2*PI*997*t):s=48000:d=1";
-        string second = name == "silent-mic" ? "anullsrc=r=48000:cl=stereo:d=1" : mic;
+        static string Pair(string left, string right) => $"aevalsrc={left}|{right}:s=48000:d=1";
+        // A one-sided leak can leave the digitally generated channel over 98% pure.
+        string stereo = Pair("0.15*sin(2*PI*440*t)" + (name == "mic-leak" ? "+0.01*sin(2*PI*997*t)" : ""),
+            "0.15*sin(2*PI*660*t)");
+        string mic = name switch
+        {
+            "acoustic" => "0.04*sin(2*PI*997.5*t)+0.025*sin(2*PI*1995*t)",
+            "unrelated" => "0.12*sin(2*PI*730*t)",
+            "weak" => "0.0009*sin(2*PI*997*t)+0.0015*sin(2*PI*730*t)",
+            "trace" => "0.01*sin(2*PI*997*t)+0.10*sin(2*PI*730*t)",
+            _ => "0.25*sin(2*PI*997*t)"
+        };
+        string second = name == "silent-mic" ? "anullsrc=r=48000:cl=stereo:d=1" :
+            Pair(mic, mic + (name == "system-leak" ? "+0.02*sin(2*PI*440*t)" : ""));
         string Source(string graph) => name == "partial" ? graph + ".01" : graph;
         var args = new List<string> { "-f","lavfi","-i",Source(stereo),"-f","lavfi","-i",Source(second),
             "-map","0:v","-map",name == "swapped" ? "2:a" : "1:a" };
@@ -180,7 +191,8 @@ internal static partial class ReplayCalibrationRun
     {
         string reason = name switch
         {
-            "swapped" or "duplicate" => "Separate reference tone",
+            "swapped" or "duplicate" or "unrelated" or "weak" or "trace" => "Separate reference tone",
+            "mic-leak" or "system-leak" => "Separate marker leakage",
             "missing" or "third" => "complete stream inventory",
             "silent-mic" => "Nonfinite or silent",
             "mono" => "48 kHz stereo AAC-LC",
@@ -198,6 +210,12 @@ internal static partial class ReplayCalibrationRun
         Require(reason == null && result.Playback.Separate?.Output == identity && result.Ids.All(id => id == 13579 * 256),
             "Unexpected separate inspection outcome for " + name);
         var saved = ReplayCalibrationCatalog.ReadEvidence<SeparateProof>(File.ReadAllBytes(file + ".separate.json"));
+        foreach (var channel in new[] { saved.Microphone.Left, saved.Microphone.Right })
+        {
+            double share = channel.Hz997.Power / Math.Pow(10, channel.WindowRmsDb / 10);
+            Require(name == "acoustic" ? share is > .35 and < .50 : share is >= .98 and <= 1.02,
+                "Unexpected generated microphone marker strength.");
+        }
         Require(saved == result.Playback.Separate && saved.Digest == ReplayReferenceModel.Hash(saved with { Digest = null }),
             "Separate measurement did not round-trip.");
     }

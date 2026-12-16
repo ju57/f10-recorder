@@ -7,7 +7,8 @@ internal static partial class ReplayCalibrationRun
     const string MeterConsent = "--open-selected-microphone-once-for-20s";
     const int MeterWindows = 23, MeterBlock = 480, MeterRate = ReferenceToneWindow.Rate;
     sealed record MeterBinding(string Input, string Helper, string Windows, string Core);
-    sealed record MeterPoint(int Window, double? LevelDb, double Fraction, bool Loud, bool Pure, int Consecutive);
+    sealed record MeterPoint(int Window, double? MarkerDb, double Fraction, double Power440, double Power660,
+        bool Loud, bool Isolated, int Consecutive);
 
     static MeterBinding MeterIdentity(string input)
     {
@@ -84,8 +85,8 @@ internal static partial class ReplayCalibrationRun
                 Require(double.IsFinite(value) && value == samples[i + 1], "Invalid microphone lane.");
                 if (projection.Add(value) is not { } reading) continue;
                 int streak = reading.Good ? (Points.LastOrDefault()?.Consecutive ?? 0) + 1 : 0;
-                Points.Add(new(Points.Count + 1, reading.MeanSquare == 0 ? null : 10 * Math.Log10(reading.MeanSquare),
-                    reading.Fraction, reading.Loud, reading.Pure, streak));
+                Points.Add(new(Points.Count + 1, reading.Marker == 0 ? null : 10 * Math.Log10(reading.Marker),
+                    reading.Fraction, reading.Left, reading.Right, reading.Loud, reading.Isolated, streak));
             }
             Cursor += MeterBlock;
         }

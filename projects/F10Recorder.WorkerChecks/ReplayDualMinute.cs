@@ -45,7 +45,7 @@ internal static partial class ReplayCalibrationRun
             Console.WriteLine("Rehearsal only. No stream initialization, desktop acquisition, playback, worker or activation. " +
                 "Prepare from a private named inventory, its SHA256, endpoint ID hash, verified engine root and fresh folder. " +
                 "Check dual.json SHA256 in fresh scratch. Reads display, host and volume metadata. " +
-                "Simulates six pairs, fresh private guards, T03 freeze and v2 readback. 25 MB per check. " +
+                "Simulates six pairs, fresh private guards, T03 freeze and v3 readback. 25 MB per check. " +
                 "Media rehearsal additionally takes a reviewed one-second synthetic MP4 and SHA256. " +
                 "Generated PCM and video only. 64 MB, three serial children, 30 s encode plus 80 s inspection and cleanup. " +
                 "No live command. Prospective batch limits follow.");

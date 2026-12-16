@@ -142,13 +142,14 @@ internal static partial class ReplayCalibrationRun
             int left = Math.Max(0, (running ? 20 : 30) - seconds);
             Label(stopping ? "Stopping…" : running ? $"{left} s left" : $"Start within {left} s", 420, 26, 154, 14, Muted, right: true);
             Label(device, 26, 56, 548, 14, Muted);
-            Bar(95, "Level   ·   minimum −60 dBFS", p?.LevelDb is double db ? $"{db:F1} dBFS" : "—",
-                Math.Clamp(((p?.LevelDb ?? -90) + 90) / 90, 0, 1), p?.Loud == true);
-            Bar(162, "Tone purity   ·   target 98–102%", p == null ? "—" : $"{100 * p.Fraction:F2}%",
-                Math.Clamp(p?.Fraction ?? 0, 0, 1), p?.Pure == true);
+            Bar(95, "997 Hz level   ·   minimum −60 dBFS", p?.MarkerDb is double db ? $"{db:F1} dBFS" : "—",
+                Math.Clamp(((p?.MarkerDb ?? -90) + 90) / 90, 0, 1), p?.Loud == true);
+            Bar(162, "997 Hz share   ·   minimum 10%", p == null ? "—" : $"{100 * p.Fraction:F2}%",
+                Math.Clamp(p?.Fraction ?? 0, 0, 1), p is { Isolated: true, Fraction: >= .10 and <= 1.02 });
             string hint = stopping ? "Closing the microphone…" : !running ? "Play 997 Hz on your phone, then select Start." :
                 p == null ? "Listening for the tone…" : !p.Loud ? "Move the phone speaker closer to the mic." :
-                !p.Pure ? "Adjust the angle and keep the room quiet." : "Hold the phone still at this volume.";
+                !p.Isolated ? "Other test tones detected. Keep the room quiet." :
+                p.Consecutive == 0 ? "Adjust the angle and keep the room quiet." : "Hold the phone still at this volume.";
             Label(hint, 25, 234, 550, 19, TextColor, true);
             Label(running ? $"{p?.Consecutive ?? 0} consecutive good readings   ·   Each lasts 0.8 seconds" :
                 "Use a comfortable volume. The check lasts up to 20 seconds.", 26, 267, 548, 14, Muted);
