@@ -67,8 +67,26 @@ def verdict(head, items):
     return "success", "Codex reviewed this commit with no unresolved findings."
 
 
+def reduces_baseline(item):
+    """Recognize deletion-only edits to the exact diagnostic allowlist."""
+    if any(type(item.get(field)) is not int for field in ("additions", "deletions", "changes")):
+        return False
+    deleted = item["deletions"]
+    patch = item.get("patch")
+    if (item["filename"] != "tests/Guards/baseline.txt" or "previous_filename" in item
+            or item.get("status") != "modified" or item.get("additions") != 0
+            or deleted <= 0 or item.get("changes") != deleted
+            or not isinstance(patch, str) or not patch.startswith("@@ ")):
+        return False
+    lines = patch.split("\n")
+    return (sum(line.startswith("-") for line in lines) == deleted
+            and not any(line.startswith("+") for line in lines))
+
+
 def protected_change(item):
     """Treat both sides of renames as changes. Never execute or import PR files."""
+    if reduces_baseline(item):
+        return False
     for name in (item["filename"], item.get("previous_filename", "")):
         path = name.casefold()
         if (path.startswith((".github/", "tests/guards/", "tests/lint_csharp",
