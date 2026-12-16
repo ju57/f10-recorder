@@ -24,6 +24,33 @@ amendments identify the requirement and approval and link back from affected doc
 For multiline content, write the exact text to a temporary file and use
 `--body-file`. Use `docs/agents/triage-labels.md` for triage label names.
 
+## Issue checkpoint
+
+For multi-stage work, keep one local `artifacts/i<number>/STATUS.md` per
+issue in the working checkout. Link to it from the handoff. Keep trial
+directories separate. Update it when a criterion changes, before a handoff
+or when blocked. Skip it for a single self-contained change.
+
+Record the issue URL, agreed outcome, branch, candidate commit and any
+uncommitted changes. Copy one row per agreed criterion, including any
+unverified product behavior. Link existing reports instead of copying logs.
+
+| Criterion | State | Evidence and candidate | Remaining dependency |
+| --- | --- | --- | --- |
+| Example – save during shutdown | Simulated only | Test report and build hash | Verify on the target worker |
+
+Record holds, outstanding findings and the next executable step. For a
+blocker, state exactly what would unblock it and continue independent work.
+On resumption reconcile with the current issue, checkout, evidence and user
+instructions. A checkpoint cannot grant permission or transfer a recording
+approval to another task. Keep machine-specific evidence local.
+
+During review, tie each mechanical finding to a failing regression case and
+verify the fix. Reuse an existing suite and check its CI invocation. For
+timing, ownership, compatibility, interruption and evidence checks, pair a
+valid control with one changed condition that must fail. Explain any gap
+that requires physical verification or reviewer judgment.
+
 ## Review before merge
 
 Every pull request into `main` needs both reviews, regardless of size or file type.

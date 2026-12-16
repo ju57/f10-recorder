@@ -9,8 +9,9 @@ This workflow covers development tests. Runtime replay storage follows
 
 Declare all producer, decoder, observer and scratch paths. Combine commitments
 on each physical volume, reserve space for shutdown and retained evidence,
-and specify the monitored stop threshold. Recheck capacity before each trial
-and during capture, export and shutdown. Document the disposition of each
+and specify the monitored stop threshold. Check both free space and bytes written
+against the declared limits before each trial and periodically during builds,
+capture, export and shutdown. Document the disposition of each
 large output in the plan.
 
 | Class | Keep until | Examples |
@@ -25,6 +26,47 @@ read lease for each consumer. Budget any private copies separately. Avoid
 copying every fixture into every rehearsal. A move between drives still
 counts against the total retained budget. Do not collect new media to test
 file management.
+
+Before each trial, compare the proposed budgets with current free space
+and measured outputs. Run `python tests/artifact_preflight.py <plan.json>`
+from the checkout. Use existing unlinked parent directories on the intended
+volumes. Paths are relative to the working directory. This example assumes a
+quiescent comparable build including symbols under `artifacts/prior/build`.
+
+```json
+[
+  {
+    "parent": "artifacts", "budget": 3000000000, "reserve": 5000000000,
+    "shutdown": 64000000,
+    "outputs": {
+      "build": {"directory": "artifacts/prior/build"},
+      "dependencies": {"bytes": 50000000, "copies": 2},
+      "capture": {"bytes": 800000000},
+      "export": {"bytes": 800000000},
+      "decode scratch": {"bytes": 100000000},
+      "retained reports": {"bytes": 10000000}
+    }
+  }
+]
+```
+
+All sizes are bytes. Include each new output once, including private copies
+and competing commitments. Existing retained evidence and fixtures reused
+in place already reduce free space. Supply explicit conservative estimates
+for changed workloads, linked trees, allocation overhead and unmeasured
+growth. Directory measurements count ordinary logical bytes. Add a row
+per independent budget, including scratch on another drive. Each budget must
+cover its outputs plus shutdown. Budgets sharing a volume add together and
+the largest free-space floor applies. Exit 0 means the estimate fits, 1
+means a shortfall and 2 means invalid or unavailable input. Keep the report
+with the plan. This snapshot cannot reserve space or authorize a run.
+
+Use a supported shutdown before a limit is reached. Preserve partial
+evidence and reconcile the manifest across all volumes. Record what was
+retired and why, along with any unresolved retention decisions. Resolve
+the space problem before starting another trial.
+If protected evidence prevents a safe run, report the space consumers and
+stop. Never retire files based on age, location or extension alone.
 
 ## Inspect both roots
 
