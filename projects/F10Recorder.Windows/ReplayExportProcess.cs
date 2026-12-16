@@ -321,26 +321,91 @@ internal static class ReplayExportProcess
     }
     internal static void RetainUntilExit(Process process, params IDisposable[] leases)
     {
-        lock (pendingGate) pending.Add(process, leases);
-        void ReleaseIfExited(object sender, EventArgs args)
+        RetainUntilExit(process, handler =>
+        {
+            process.Exited += handler;
+            process.EnableRaisingEvents = true;
+        }, leases);
+    }
+
+    internal static void RetainUntilExit(Process process, Action<EventHandler> register, params IDisposable[] leases)
+    {
+        lock (pendingGate)
+        {
+            pending.Add(process, leases);
+        }
+
+        bool TryRelease()
         {
             lock (pendingGate)
             {
-                if (!pending.ContainsKey(process)) return;
-                try { if (!process.WaitForExit(0)) return; }
-                catch (Exception error) when (ExpectedFailure(error)) { return; }
-                pending.Remove(process);
-                try { process.Dispose(); }
-                catch (Exception error) when (ExpectedFailure(error)) { }
-                CloseRetainedLeases(leases);
+                if (!pending.ContainsKey(process))
+                {
+                    return true;
+                }
+                try
+                {
+                    if (!process.WaitForExit(0))
+                    {
+                        return false;
+                    }
+                }
+                catch (Exception error) when (ExpectedFailure(error))
+                {
+                    return false;
+                }
+
+                // WaitForExit can raise Exited synchronously and reenter this lock.
+                if (!pending.Remove(process))
+                {
+                    return true;
+                }
+            }
+
+            try
+            {
+                process.Dispose();
+            }
+            catch (Exception error) when (ExpectedFailure(error))
+            {
+                Log.Write("Exited replay process disposal failed: " + ReplayOutputDemand.Bounded(error.Message, 512));
+            }
+            CloseRetainedLeases(leases);
+            return true;
+        }
+
+        int recoveryStarted = 0;
+        async Task RecoverAsync()
+        {
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                await Task.Delay(250).ConfigureAwait(false);
+                if (TryRelease())
+                {
+                    return;
+                }
+            }
+            // The registry remains the owner even when all observations failed.
+            Log.Write("Replay producer exit still unconfirmed after retries. Retaining protected files.");
+        }
+
+        void ObserveExit(object sender, EventArgs args)
+        {
+            if (!TryRelease() && Interlocked.Exchange(ref recoveryStarted, 1) == 0)
+            {
+                _ = RecoverAsync();
             }
         }
+
         try
         {
-            process.Exited += ReleaseIfExited;
-            process.EnableRaisingEvents = true;
-            ReleaseIfExited(null, EventArgs.Empty);
+            register(ObserveExit);
         }
-        catch (Exception error) when (ExpectedFailure(error)) { }
+        catch (Exception error) when (ExpectedFailure(error))
+        {
+            ObserveExit(null, EventArgs.Empty);
+            return;
+        }
+        TryRelease();
     }
 }

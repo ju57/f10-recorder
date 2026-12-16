@@ -7,6 +7,21 @@ namespace F10Recorder;
 // Does not simulate an unkillable decoder or certify Run's unknown-kill branch.
 internal static class ReplayDecodeLeaseChecks
 {
+    sealed class CountedLease : IDisposable
+    {
+        private int _calls;
+        internal int Calls => Volatile.Read(ref _calls);
+        public void Dispose() => Interlocked.Increment(ref _calls);
+    }
+
+    static Process OpenChild(Process observer)
+    {
+        var child = Process.GetProcessById(observer.Id);
+        _ = child.SafeHandle;
+        Require(!observer.WaitForExit(0), "Child exited before the additional handle was pinned.");
+        return child;
+    }
+
     sealed class CloseSignal(ManualResetEventSlim closed) : IDisposable
     {
         public void Dispose() => closed.Set();
@@ -64,6 +79,18 @@ internal static class ReplayDecodeLeaseChecks
             pid = child.Id; started = child.StartTime.ToUniversalTime();
             observer = Process.GetProcessById(pid); _ = observer.SafeHandle;
             job.Add(child);
+            Log.DirectoryPath = root;
+            var recovery = new CountedLease();
+            var concurrent = new CountedLease();
+            EventHandler notify = null;
+            bool injected = false;
+            ReplayExportProcess.RetainUntilExit(OpenChild(observer), handler =>
+            {
+                injected = true;
+                throw new InvalidOperationException("Injected exit registration failure.");
+            }, recovery);
+            ReplayExportProcess.RetainUntilExit(OpenChild(observer), handler => notify = handler, concurrent);
+            Require(injected && notify != null, "Registration controls did not run.");
             ReplayExportProcess.RetainUntilExit(child, input, new CloseSignal(closed));
             registryOwns = true; input = null; // Only the registry retains this file owner.
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
@@ -74,9 +101,21 @@ internal static class ReplayDecodeLeaseChecks
             try { File.Delete(path); } catch (IOException) { denied++; }
             blocked = denied == 3 && !closed.IsSet;
             Require(blocked && File.Exists(path), "GC/unknown-stop retention released protected bytes or pathname.");
+            Require(recovery.Calls == 0 && concurrent.Calls == 0, "A live producer lost its leases.");
             stop.Set();
             while (!(exited = observer.WaitForExit(0)) || !closed.IsSet) { Guard(); Thread.Sleep(10); }
             Require(observer.ExitCode == 0, "Benign lifetime child failed.");
+            using var ready = new Barrier(2);
+            void Notify()
+            {
+                Require(ready.SignalAndWait(TimeSpan.FromSeconds(3)), "Exit callbacks did not rendezvous.");
+                notify(null, EventArgs.Empty);
+            }
+            Parallel.Invoke(Notify, Notify);
+            Require(concurrent.Calls == 1, "Concurrent notifications must release exactly once.");
+            Require(SpinWait.SpinUntil(() => recovery.Calls > 0, TimeSpan.FromSeconds(3)),
+                "Registration failure stranded a lease after confirmed exit.");
+            Require(recovery.Calls == 1, "Recovery must release exactly once.");
             using (var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 Require(exclusive.Length == 32, "Exact-child exit changed or failed to release its protected input.");
             released = true;

@@ -4,9 +4,7 @@ EmptyBroadCatch projects/F10Recorder.Windows/RecorderWorker.cs Snapshot(long) 37
 EmptyBroadCatch projects/F10Recorder.Windows/ReplayCache.cs F10Recorder.ReplayCache.Maintain(F10Recorder.ReplaySessionId) 02D58D418B38F18F
 EmptyBroadCatch projects/F10Recorder.Windows/ReplayCache.cs F10Recorder.ReplayCache.Report(string) 10A6E2E383540C71
 EmptyBroadCatch projects/F10Recorder.Windows/ReplayCompletedHistory.cs F10Recorder.ReplayCompletedHistory.Work() CB0A21362AF8FAEF
-EmptyBroadCatch projects/F10Recorder.Windows/ReplayExportProcess.cs F10Recorder.ReplayExportProcess.RetainUntilExit(System.Diagnostics.Process, params System.IDisposable[]) 9D356659A502B7BE
 EmptyBroadCatch projects/F10Recorder.Windows/ReplayExportProcess.cs F10Recorder.ReplayExportProcess.Run(string, System.Collections.Generic.IReadOnlyList<string>, string, F10Recorder.Native.ProcessJob, System.Action<System.Diagnostics.Process>, System.Action<bool>, int, int, System.Action, System.IDisposable) 6566C389A32A55B5
-EmptyBroadCatch projects/F10Recorder.Windows/ReplayExportProcess.cs ReleaseIfExited(object, System.EventArgs) D2C69F35FC713E30
 EmptyBroadCatch projects/F10Recorder.Windows/ReplaySaveNotifications.cs F10Recorder.ReplaySaveNotifications.Report(System.Exception) 165A1334640AA244
 EmptyBroadCatch projects/F10Recorder.Windows/ReplayStagedProcess.cs F10Recorder.ReplayStagedProcess.Join() CC0FA1EBEF8670BE
 EmptyBroadCatch projects/F10Recorder.Windows/ReplayStorageCoordinator.cs F10Recorder.ReplayStorageCoordinator.CompleteCapture(bool) 3E93E3F60C351A14
