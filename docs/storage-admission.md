@@ -21,10 +21,19 @@ but selects video only. Protocol 10 rejects older peers before Apply.
 The separate layout uses a distinct capture map and reserves the lookup
 name `playback-{minutes}m-{endpoint-hash}-separate-v1.json`. It cannot
 use a mixed, legacy, video-only or selected-window receipt. **No v1 receipt
-can admit separate recording.** Its packet writer currently runs serially
-without prepared inputs. The existing policy requires a pipelined writer
-and staged held-out exports. Admission needs a matching export policy,
-independent evidence for both decoded tracks and measured storage bounds.
+can admit separate recording.** Both audio tracks now use the same bounded
+packet pipeline as the mix when eligible. Completed history counts and
+copies both sets of AAC metadata. Early boundary preparation supplies only
+video. The two audio streams always come from the protected originals.
+Exact fallback rereads both tracks and checks cached source hashes before
+materializing the protected inputs.
+
+The v1 measurement binds one stereo decode or video only. A separate
+measurement must bind independent system and microphone decode evidence
+to each checked output, including the exact fallback. The same six-source
+training and held-out gates, staged packet held-outs, capture growth,
+allocation and finalization limits still apply. In particular, a generated
+boundary cannot qualify the actual encoder or its storage requirements.
 The [generated replay check](../tests/audio-clock.md#generated-audio-track-replays)
 uses isolated test demand only.
 

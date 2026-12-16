@@ -11,7 +11,7 @@ internal static class ReplayAudioTrackChecks
     {
         if (args is ["--audio-tracks-plan"])
         {
-            Console.WriteLine("Read eleven generated TS chunks and concat list. Write isolated replay cache, reservations, snapshot, two packet MP4s and exact command plan per layout. No external process, activation or capture.");
+            Console.WriteLine("Read eleven generated TS chunks and concat list. Exercise completed history, bounded pipeline and checked reads. Write isolated replay cache, reservations, snapshot, two packet MP4s and exact command plan per layout. Separate mode also stops one private cached fallback at encoder entry. Optional --audio-tracks-stage takes one pre-encoded three-picture video-only TS, simulates the child and publishes one non-keyframe replay. No external process, activation or capture.");
             return 0;
         }
         var interval = new ReplayInterval(1, 11, 10);
@@ -33,6 +33,13 @@ internal static class ReplayAudioTrackChecks
             var result = ReplayExactExport.ReadValidation(receipt, interval, 60, true);
             Console.WriteLine($"Separate decode receipt accepted {result.Frames} video frames.");
             return 0;
+        }
+        string boundary = null;
+        if (args is ["--audio-tracks-stage", var chunks, var trial, var fixture])
+        {
+            boundary = Path.GetFullPath(fixture);
+            if (new FileInfo(boundary).Length is <= 0 or > 65536) throw new IOException("Unexpected staged fixture size.");
+            args = ["--audio-tracks-check", chunks, trial, "separate"];
         }
         if (args is not ["--audio-tracks-check", var source, var output, var layout] ||
             layout is not ("mixed" or "separate")) throw new ArgumentException("Expected generated input, new output and layout.");
@@ -57,6 +64,18 @@ internal static class ReplayAudioTrackChecks
         }
         ReplayExportRequest Request(string name) => new(info, interval, inputs, Path.Combine(source, "concat.txt"),
             Path.Combine(output, name), new() { Frequency = Stopwatch.Frequency, Requested = Stopwatch.GetTimestamp() });
+        if (boundary != null)
+        {
+            var (staged, evidence) = PublishFixture(output, info, inputs, Guard, File.ReadAllBytes(boundary));
+            File.WriteAllText(Path.Combine(output, "result.json"), JsonSerializer.Serialize(new
+            {
+                layout, pipeline = evidence, published = staged.File, staged.Validation.PublicationIdentityBound,
+                staged.Interval.Start, staged.Interval.End, staged.Validation.CodedPictures, staged.Validation.AudioPackets,
+                simulatedBoundaryEncoder = true
+            }));
+            Console.WriteLine("Passed staged separate replay with generated video boundary and original protected AAC lanes.");
+            return 0;
+        }
         // Even when exact construction bypasses packet planning, it must
         // reject an inconsistent declaration before any encoder is invoked.
         var mismatch = Request("mismatch.mp4") with
@@ -82,7 +101,7 @@ internal static class ReplayAudioTrackChecks
             throw new IOException("Incomplete packet construction.");
         var proof = ReplayOutputIntegrity.Read(packet, Guard);
         if (proof.CodedPictures != 600 || proof.AudioPackets == 0) throw new IOException("Unexpected packet proof.");
-        var saved = PublishFixture(output, info, inputs, Guard);
+        var (saved, pipeline) = PublishFixture(output, info, inputs, Guard);
         if (saved.Validation.SourceProofHash != packet.Integrity.Fingerprint ||
             !System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(saved.File)).AsSpan().SequenceEqual(
                 System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(packet.Partial))))
@@ -91,16 +110,19 @@ internal static class ReplayAudioTrackChecks
         string[] command = null;
         ReplaySaveExport.Run(exact, (arguments, _) => command = arguments.ToArray(), Guard, ReplaySaveExport.Construction.ExactFallback);
         if (command == null || !exact.FallbackIndexReaders.Joined) throw new IOException("Missing exact plan.");
+        if (separate)
+            PublishFixture(Path.Combine(output, "cached-fallback"), info, inputs, Guard, stopBeforeEncoder: true);
         File.WriteAllText(Path.Combine(output, "result.json"), JsonSerializer.Serialize(new
         {
-            layout, proof, packet.Integrity.Fingerprint, command, published = saved.File, saved.Validation.PublicationIdentityBound,
+            layout, proof, pipeline, packet.Integrity.Fingerprint, command, published = saved.File, saved.Validation.PublicationIdentityBound,
             decode = ReplayExactExport.DecodeArguments(exact.Partial, true, 60, separate ? interval : null)
         }));
         Console.WriteLine($"Passed {layout} packet export, {proof.CodedPictures} pictures, {proof.AudioPackets} AAC packets and exact argument planning.");
         return 0;
     }
 
-    static ReplaySaveResult PublishFixture(string root, ReplaySessionInfo info, ReplayOutputInput[] inputs, Action guard)
+    static (ReplaySaveResult, object) PublishFixture(string root, ReplaySessionInfo info, ReplayOutputInput[] inputs, Action guard,
+        byte[] boundary = null, bool stopBeforeEncoder = false)
     {
         string buffer = Path.Combine(root, "buffer"), session = Path.Combine(buffer, "session");
         string output = Path.Combine(root, "published"), manifest = Path.Combine(session, "segments.csv");
@@ -117,19 +139,46 @@ internal static class ReplayAudioTrackChecks
         File.WriteAllLines(manifest, rows);
         using var cache = new ReplayCache(cacheDirectory: buffer, cacheBudgetBytes: 16 * 1024 * 1024,
             volumeReservations: new ReplayVolumeReservations(Path.Combine(root, "authority")));
-        var source = new GeneratedSource(info with { Directory = session, Manifest = manifest, ReplaySeconds = 10 }, output);
-        var submission = cache.TrySave(cache.RegisterSession(source), Stopwatch.GetTimestamp(), output);
+        var source = new GeneratedSource(info with { Directory = session, Manifest = manifest, ReplaySeconds = 10 },
+            output, boundary, stopBeforeEncoder);
+        var id = cache.RegisterSession(source);
+        // Simulate ordinary maintenance until every closed input has a
+        // protected index. No fixture stream is modified after registration.
+        do
+        {
+            guard();
+            cache.Maintain(id);
+            Thread.Sleep(5);
+        } while (cache.CompletedHistoryStatusForChecks(id) is not { PreparedSources: 11, Parsing: false });
+        var submission = cache.TrySave(id, Stopwatch.GetTimestamp(), output);
         if (!submission.Accepted) throw new IOException("Synthetic save rejected: " + submission.Rejection);
         var saved = submission.Completion.GetAwaiter().GetResult();
+        if (stopBeforeEncoder)
+        {
+            guard();
+            // PreserveEvidence may retain the empty, request-owned scratch
+            // created before encoder entry. It must never become a final MP4.
+            var remaining = Directory.GetFiles(output);
+            bool emptyScratch = remaining.Length == 1 && remaining[0] == source.Partial &&
+                source.Partial.EndsWith(".partial.mp4", StringComparison.Ordinal) && new FileInfo(source.Partial).Length == 0;
+            if (saved.Succeeded || saved.Error?.Contains(GeneratedSource.ExpectedStop) != true ||
+                !source.FallbackClosed || saved.Timing.PreparedFallbackInputs != inputs.Length ||
+                saved.Timing.SourceHandlesClosed != true || cache.Status.Saving || remaining.Length != 0 && !emptyScratch)
+                throw new IOException("Cached exact fallback did not close at the simulated encoder. " + saved.Error);
+            File.WriteAllText(Path.Combine(root, "check.json"), JsonSerializer.Serialize(new
+            {
+                saved.Error, saved.Timing.PreparedFallbackInputs, saved.Timing.SourceHandlesClosed, source.FallbackClosed, emptyScratch
+            }));
+            return (saved, null);
+        }
         if (!saved.Succeeded || saved.Validation?.PublicationIdentityBound != true || cache.Status.Saving ||
-            saved.Interval.Start != 1 || saved.Interval.End != 11)
+            Math.Abs(saved.Interval.Start - (boundary == null ? 1 : .95)) > 1e-8 ||
+            saved.Interval.End != source.SaveCutoffAt(0))
             throw new IOException("Synthetic publication failed: " + saved.Error);
         guard();
-        return saved;
+        return (saved, source.Pipeline ?? throw new IOException("Missing verified pipeline evidence."));
     }
 
-    // A closed generated source has no writer. This allowance is local to
-    // the bounded test and cannot supply calibration to an ordinary worker.
     static void CheckProfiles(string missing)
     {
         var old = JsonSerializer.Deserialize<Settings>("{}", WorkerProtocol.Json);
@@ -165,18 +214,58 @@ internal static class ReplayAudioTrackChecks
         }
     }
 
-    sealed class GeneratedSource(ReplaySessionInfo info, string output) : IReplaySessionSource
+    // Closed generated input. Its test allowance cannot supply calibration.
+    sealed class GeneratedSource(ReplaySessionInfo info, string output, byte[] boundary, bool stopBeforeEncoder) : IReplaySessionSource
     {
+        internal object Pipeline { get; private set; }
+        internal const string ExpectedStop = "Controlled stop before exact encoder.";
+        internal bool FallbackClosed { get; private set; }
+        internal string Partial { get; private set; }
+        ReplaySavePreparation stage;
+        public bool SupportsStagedPreparation => boundary != null;
+        sealed class Feed : MemoryStream
+        {
+            internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            protected override void Dispose(bool disposing) { base.Dispose(disposing); Closed.TrySetResult(); }
+        }
+        public ReplaySavePreparation BeginPreparation(ReplayRootedFiles files, ReplayInterval interval, Segment candidate,
+            string partial, Action accepted, Action<ReplayProducerProof> changed, Action check, Action<ReplaySavePreparation> take)
+        {
+            accepted();
+            stage = new(files, info, interval, candidate, partial, check);
+            take(stage);
+            stage.Start((arguments, retained) =>
+            {
+                if (!arguments.Contains("-an") || !arguments.Contains("pipe:0") ||
+                    !arguments.Contains("trim=start_frame=57:end_frame=60,setpts=PTS-STARTPTS"))
+                    throw new IOException("Unexpected generated boundary recipe.");
+                // Only the encoder is simulated. The production feed must
+                // close and match the original before returning the fixture.
+                return new ReplayStagedProcess((guard, ready, _) =>
+                {
+                    using var sink = new Feed();
+                    ready(sink, sink.Dispose);
+                    while (!sink.Closed.Task.IsCompleted) { guard(); Thread.Sleep(1); }
+                    guard();
+                    if (!sink.ToArray().AsSpan().SequenceEqual(File.ReadAllBytes(candidate.Path)))
+                        throw new IOException("Staged feed changed the protected TS.");
+                    using (var file = new FileStream(stage.Boundary, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                    { file.Write(boundary); file.Flush(true); }
+                    return new() { ProducerAbsent = true, ActualExitObserved = true, ExitCode = 0, CaptureComplete = true, ResourcesFinal = true };
+                }, accepted, check, 5000, retained);
+            });
+            return stage;
+        }
         readonly ReplayExportLifetime lifetime = new();
         public ReplaySessionInfo ReplayInfo => info;
         public bool Stopped => true;
         public bool SupportsOwnedExport => true;
         public bool PreserveEvidence => true;
-        public bool OutputProducerStopped => lifetime.Stopped;
+        public bool OutputProducerStopped => lifetime.Stopped && (stage?.Joined ?? true);
         public string Diagnostics => "Generated two-layout export test";
         public string OutputDemandIdentity => "TEST-generated-audio-layout";
         public double InputPrerollSeconds => ReplaySaveExport.Preroll(info);
-        public double SaveCutoffAt(long timestamp) => 11;
+        public double SaveCutoffAt(long timestamp) => boundary == null ? 11 : 10.95;
         public void FreezeAt(long timestamp) { }
         public void StopCapture() { }
         public void CheckCaptureHealth(double end) { }
@@ -194,10 +283,39 @@ internal static class ReplayAudioTrackChecks
             using var activity = lifetime.Begin();
             try
             {
+                if (stopBeforeEncoder)
+                {
+                    Partial = request.Partial;
+                    request.ExternalProducersAbsent = () => true;
+                    ReplaySaveExport.Run(request, (args, guard) =>
+                    {
+                        if (args[^1] != request.Partial || request.PreparedInputs?.Count != 11 ||
+                            !request.FallbackIndexReaders.Started || !request.FallbackIndexReaders.Joined ||
+                            !args.Where(a => a.StartsWith("0:a:")).SequenceEqual(new[] { "0:a:0", "0:a:1" }) ||
+                            request.SourceProtection.Inputs.Count != 23)
+                            throw new IOException("Incomplete prepared exact fallback.");
+                        for (int n = 0; n < 11; n++)
+                        {
+                            guard();
+                            string alias = Path.Combine(snapshot, $"{n:D6}.ts");
+                            if (!File.ReadAllBytes(alias).AsSpan().SequenceEqual(File.ReadAllBytes(request.Inputs[n].Path)))
+                                throw new IOException("Materialized fallback changed a protected input.");
+                            try { using var writer = new FileStream(alias, FileMode.Open, FileAccess.Write, FileShare.ReadWrite); }
+                            catch (IOException) { continue; }
+                            throw new IOException("Unprotected fallback alias.");
+                        }
+                        throw new IOException(ExpectedStop);
+                    }, check, ReplaySaveExport.Construction.ExactFallback);
+                    throw new IOException("Unexpected exact publication.");
+                }
                 ReplaySaveExport.Run(request, (_, _) => throw new IOException("Unexpected generated source encoder."),
                     check, ReplaySaveExport.DefaultConstruction);
             }
-            finally { lifetime.ObserveRequest(request); }
+            finally
+            {
+                FallbackClosed = request.SourceProtection?.DependenciesClosed == true;
+                lifetime.ObserveRequest(request);
+            }
         }
         public ReplayValidation ValidateOutput(ReplayExportRequest request, Action<ReplayProducerProof> changed, Action check)
         {
@@ -205,6 +323,18 @@ internal static class ReplayAudioTrackChecks
             try
             {
                 var proof = ReplayOutputIntegrity.Read(request, check, true);
+                if (!request.PacketPipelineSelected || request.PacketPipelineBufferBytes is <= 0 or > 167772160 ||
+                    !request.PacketReaders.Started || !request.PacketReaders.Joined ||
+                    request.PreparedAcquisition is not { Complete: true, Hits: 11, Misses: 0 } ||
+                    request.IndexReaders.Started || request.PacketRead is not { Used: true, Joined: true })
+                    throw new IOException("Expected all-hit packet pipeline and joined checked reads.");
+                if (boundary != null && (stage is not { Joined: true, Timing: { FeedJoined: true, Aborted: false, FedBytes: > 0 } }
+                    || request.Preparation != stage || proof.CodedPictures != 600))
+                    throw new IOException("Missing joined staged boundary evidence.");
+                Pipeline = new { request.PacketPipelineSelected, request.PacketPipelineBufferBytes,
+                    feedBytes = stage?.Timing.FedBytes, feedHash = stage?.Timing.FeedSha256, feedJoined = stage?.Timing.FeedJoined,
+                    request.PreparedAcquisition.Hits, request.PreparedAcquisition.Misses,
+                    request.PacketReaders.Joined, CheckedReads = request.PacketRead.Report() };
                 return new(ReplayOutputIntegrity.Kind, 0, 0, proof.CodedPictures, proof.AudioPackets,
                     request.Recipe, request.Integrity.Fingerprint, request.ValidatedOutput.CheckedIdentity);
             }

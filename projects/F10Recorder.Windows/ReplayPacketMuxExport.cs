@@ -39,12 +39,13 @@ internal static class ReplayPacketMuxExport
         void Check(){servicePending?.Invoke();BaseCheck();}
         // Freeze bounded eligibility before creating main. Unknown/custom
         // ownership and large samples keep the existing serial packet path.
-        bool pipeline=microphone == null && request.PacketPipelineForChecks != false && request.NativeFiles?.Eligible==true
+        bool pipeline=request.PacketPipelineForChecks != false && request.NativeFiles?.Eligible==true
             &&(request.IndexReaders.Started || request.PreparedAcquisition.Complete)&&request.IndexReaders.Joined&&request.FallbackIndexReaders.Joined
             &&plan.Parts.Count is >0 and <=4096
             &&plan.Parts.All(p=>originals[p.Input].IsAsync&&ReplayPreparedPackets.Eligible(indices[p.Input]))
             &&boundaries.Values.All(b=>ReplayPreparedPackets.Eligible(b.Index));
-        long sourceCapacityBound=checked(Math.Min(4,plan.Parts.Count)*(2*8388608L+65536+16777216+262144)+(2*8388608L+65536+262144));
+        const long workspaceBound = ReplayPacketPrepareWorker.MaximumWorkspaceBytes + 262144L;
+        long sourceCapacityBound=checked(Math.Min(4,plan.Parts.Count)*(workspaceBound+16777216)+workspaceBound);
         pipeline&=sourceCapacityBound+ReplayGuardedPacketOutput.Capacity<=167772160;
         request.PacketPipelineSelected=pipeline;
         if(pipeline)request.Timing.ExportConstruction+="+BoundedPacketPipeline";
@@ -103,6 +104,7 @@ internal static class ReplayPacketMuxExport
                                 {
                                     pump();var item=body.Event(n);
                                     if(item.Picture!=null){if(pictureOrdinal++<part.Count)writer.Video(body.Payload(item),item.Picture.Idr);}
+                                    else if(item.Microphone) Microphone(item.Audio,body.Payload(item));
                                     else Audio(item.Audio,body.Payload(item));
                                 }
                                 sources++;bytes=checked(bytes+body.SourceBytes);

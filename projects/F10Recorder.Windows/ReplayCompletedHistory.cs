@@ -47,7 +47,7 @@ internal sealed class ReplayCompletedHistory : IDisposable
         if(maximumEntries is <1 or >MaximumEntries || maximumMetadata is <0 or >MaximumMetadata)throw new ArgumentOutOfRangeException(nameof(maximumEntries));
         this.maximumEntries=maximumEntries;this.maximumMetadata=maximumMetadata;
         this.info = info;
-        maximumBytes = checked((long)((info.ReplaySeconds + 30) * (info.BitrateMbps * 1000000L + 192000) / 8d * 1.5));
+        maximumBytes = checked((long)((info.ReplaySeconds + 30) * info.NominalBitsPerSecond / 8d * 1.5));
         var capacity = ReplayStorage.ObserveCapacity(info.Directory);
         directory = new(info.Directory, Native.DirectoryIdentity(info.Directory), capacity.Volume);
         worker = Task.Factory.StartNew(Work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -122,7 +122,8 @@ internal sealed class ReplayCompletedHistory : IDisposable
                         cancellation.Token.ThrowIfCancellationRequested();
                         if(Stopwatch.GetElapsedTime(started).TotalSeconds>30)throw new TimeoutException("Completed replay preparation deadline exceeded.");
                     }
-                    var index=ReplayTransportReader.Read(source,extent.Length,info.FramesPerSecond,info.RecordAudio,Check);
+                    var index=ReplayTransportReader.ReadForExport(source,extent.Length,info.FramesPerSecond,
+                        info.RecordAudio,info.TrackLayout,Check);
                     long allowance=ReplayPreparedIndexAcquisition.Allowance(index);
                     lock(gate)
                     {

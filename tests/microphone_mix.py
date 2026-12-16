@@ -233,18 +233,38 @@ def main():
     mode.add_argument("--rehearsal", action="store_true", help="Check the one-minute paused worker schedule")
     mode.add_argument("--separate", action="store_true", help="Check ordered system and microphone tracks")
     mode.add_argument("--replay", choices=("mixed", "separate"), help="Decode a generated 1–11 s replay MP4")
+    mode.add_argument("--staged-reference", type=Path, help="Compare a staged 0.95–10.95 s replay to a verified 1–11 s two-track Save")
     args = parser.parse_args()
-    if args.replay:
+    if args.replay or args.staged_reference:
         target = args.fixture.resolve(strict=True)
         require(target.is_file() and target.stat().st_size < 16_000_000, "unexpected replay")
-        roles = ("system", "microphone") if args.replay == "separate" else ("mix",)
+        roles = ("system", "microphone") if args.replay == "separate" or args.staged_reference else ("mix",)
         check_streams(target, roles, 10, replay=True)
         run("ffmpeg", "-nostdin", "-xerror", "-i", target, "-map", "0:v", "-f", "null", "-")
-        scores = {role: verify(decode(target, i, 10), False, 10, role, source_start=1)[0]
-                  for i, role in enumerate(roles)}
+        overlap = None
+        if args.staged_reference:
+            reference = args.staged_reference.resolve(strict=True)
+            require(reference.is_file() and reference.stat().st_size < 16_000_000 and
+                    not reference.samefile(target), "unexpected reference replay")
+            check_streams(reference, roles, 10, replay=True)
+            # The first three rebuilt pictures shift the beginning by 50 ms.
+            # Both AAC lanes must match every overlapping decoded sample.
+            offset = RATE // 20
+            overlap = dict(reference_sha256=hashlib.sha256(reference.read_bytes()).hexdigest(),
+                           offset_frames=offset, identical_stereo_frames_per_track=10 * RATE - offset)
+        scores = {}
+        for i, role in enumerate(roles):
+            pcm = decode(target, i, 10)
+            scores[role] = verify(pcm, False, 10, role, source_start=1)[0]
+            if overlap:
+                original = decode(reference, i, 10)
+                verify(original, False, 10, role, source_start=1)
+                require(pcm[offset * 8:] == original[:-offset * 8], f"staged {role} samples shifted or changed")
         args.output.mkdir()
         report = dict(sha256=hashlib.sha256(target.read_bytes()).hexdigest(), video_frames=600,
                       stereo_frames=10 * RATE, decoded_amplitudes=scores, scope="Generated replay only")
+        if overlap:
+            report["staged_overlap"] = overlap
         (args.output / "decode.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(f"Passed 600 replay pictures and 480000 stereo frames per track ({', '.join(roles)}).")
         return

@@ -166,7 +166,7 @@ internal static partial class ReplayCalibrationCatalog
     static void ValidatePlayback(ReplayPlaybackReceipt receipt, ReplayPlaybackKey key, string host)
     {
         // V1 attests staged, pipelined packet heldouts and at most one
-        // independently decoded audio track. Serial dual export needs new evidence.
+        // independently decoded audio track. Two tracks need their own evidence.
         Require(key.TrackLayout == AudioTrackLayout.Mixed, "Playback v1 cannot qualify separate audio tracks.");
         Require(ReplayReferenceModel.SupportedMinutes(key.Minutes) && key.Audio == !string.IsNullOrEmpty(key.Endpoint));
         Require(receipt?.Revision == PlaybackRevision && receipt.ReceiptHash == ReplayReferenceModel.Hash(receipt with { ReceiptHash = null }),

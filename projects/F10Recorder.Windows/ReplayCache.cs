@@ -20,6 +20,7 @@ internal sealed record ReplaySessionInfo(string Directory, string Manifest, int 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public AudioTrackLayout TrackLayout { get; init; } = AudioTrackLayout.Mixed;
     internal bool SeparateAudio => TrackLayout == AudioTrackLayout.Separate;
+    internal long NominalBitsPerSecond => BitrateMbps * 1000000L + (SeparateAudio ? 384000 : 192000);
 }
 
 // This seam supplies capture state and process lifetime, not save ordering.
@@ -270,7 +271,7 @@ internal sealed partial class ReplayCache : IDisposable
             nativeNamespaceChanged?.Invoke();
             bool preserve = source.PreserveEvidence;
             var session = new Session(source) { PreserveEvidence = preserve, PreserveAllSnapshots = preserve };
-            if(useOwnedProductionFiles && source.SupportsOwnedExport && !session.Info.SeparateAudio && ReplaySaveExport.Supports(session.Info))
+            if(useOwnedProductionFiles && source.SupportsOwnedExport && ReplaySaveExport.Supports(session.Info))
                 session.History=new(session.Info);
             sessions.Add(id,session);
             if (!saving && pendingOutput == null) outputDemand = source.OutputDemandStatus;
@@ -912,7 +913,7 @@ internal sealed partial class ReplayCache : IDisposable
             else foreach (string path in Directory.GetFiles(session.Info.Directory, "chunk-*" + session.Info.Extension))
                 if (StringComparer.OrdinalIgnoreCase.Compare(path, oldest) < 0 && !pruningPins.Contains(path)) Cleanup(() => files.DeleteFile(path), path);
             Phase("lengths");
-            long limit = (long)((session.Info.ReplaySeconds + 30) * (session.Info.BitrateMbps * 1000000L + 192000) / 8 * 1.5);
+            long limit = (long)((session.Info.ReplaySeconds + 30) * session.Info.NominalBitsPerSecond / 8 * 1.5);
             // Pruning is finished. One fresh native inventory supplies both EOF
             // and physical allocation for this locked operation; no observation
             // crosses a write or survives into the next maintenance call.
@@ -1322,7 +1323,7 @@ internal sealed partial class ReplayCache : IDisposable
         {
             job.CheckCancellation();
             Segment candidate = null;
-            if (useOwnedProductionFiles && !session.Info.SeparateAudio && session.Source.SupportsOwnedExport && session.Source.SupportsStagedPreparation)
+            if (useOwnedProductionFiles && session.Source.SupportsOwnedExport && session.Source.SupportsStagedPreparation)
             {
                 lock (gate)
                 {

@@ -76,9 +76,8 @@ internal static class ReplayTransportBatchIndex
                     {
                         using var access = cancellableReads ? new CancellableReadStream(sources[n].Stream, token) : null;
                         Stream stream = (Stream)access ?? sources[n].Stream;
-                        results[n] = layout == AudioTrackLayout.Separate
-                            ? ReplayTransportReader.ReadSeparate(stream, sources[n].Bytes, fps, token.ThrowIfCancellationRequested).ForPacketExport()
-                            : ReplayTransportReader.Read(stream, sources[n].Bytes, fps, audio, token.ThrowIfCancellationRequested);
+                        results[n] = ReplayTransportReader.ReadForExport(stream, sources[n].Bytes, fps, audio,
+                            layout, token.ThrowIfCancellationRequested);
                     }
                     catch (OperationCanceledException error) when (token.IsCancellationRequested && error.CancellationToken == token) { }
                     catch (NotSupportedException error)

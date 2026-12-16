@@ -264,14 +264,40 @@ if ($LASTEXITCODE) { throw 'Fixture conversion failed.' }
 
 Run Release WorkerChecks with `--audio-tracks-plan`, then
 `--audio-tracks-check <chunks> <fresh-output> mixed|separate`. It checks
-profile scopes, mismatched source rejection, packet construction and
+profile scopes, mismatched source rejection, serial packet construction and
 publication through ReplayCache using a closed generated source and private
-test demand. Compare the SHA-256 of `packet.mp4` to the file at `published`
+test demand. Maintenance must prepare all eleven indexes before Save.
+The published path must use the bounded packet pipeline, join its workers
+and complete parallel checked reads. Compare the SHA-256 of `packet.mp4` to the file at `published`
 in `result.json`. Run
 `python -I -B tests/microphone_mix.py <published-file> <fresh-score> --replay mixed|separate`
 with the matching layout. Expect the interval [1, 11), 600 pictures and
 480,000 decoded stereo frames per track. The independent scorer checks
 the system channels and microphone tone against their expected intervals.
+
+In separate mode a second, isolated cache runs the exact path through
+materialization. It checks all eleven protected aliases against the source
+bytes and tests that each denies write access. It deliberately stops at
+encoder entry. Require closed handles and dependencies in
+`cached-fallback/check.json` and no published file. A retained empty scratch
+file is allowed only at the request's own partial path.
+
+For the staged case, take the three final pictures of the first **separate**
+chunk and write a video-only boundary to a fresh `$boundary` path.
+
+```powershell
+ffmpeg -v error -xerror -n -nostdin -i "$chunks/000000.ts" -map 0:v:0 -an -vf 'trim=start_frame=57:end_frame=60,setpts=PTS-STARTPTS' -fps_mode passthrough -c:v libx264 -preset veryfast -threads 2 -g 60 -bf 0 -flags +cgop -f mpegts $boundary
+if ($LASTEXITCODE) { throw 'Boundary preparation failed.' }
+```
+
+WorkerChecks `--audio-tracks-stage <chunks> <fresh-output> <boundary>`
+uses the real accepted Save, staging feed, source hash, packet writer and
+publication. The simulated encoder returns the supplied video after the
+entire protected input arrives. Verify `pipeline.feedHash` against the
+first chunk, then run
+`python -I -B tests/microphone_mix.py <staged-file> <fresh-score> --staged-reference <published-separate-file>`.
+The 0.95–10.95 s cut starts 2,400 stereo frames earlier. The verifier
+compares all 477,600 overlapping frames per track after decoding.
 
 The `command` and `decode` arrays are plans for exact fallback. The focused
 check does not start either process. For an offline software comparison

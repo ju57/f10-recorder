@@ -44,7 +44,8 @@ internal static class ReplayMp4Reader
             || stream.Length != expectedBytes || fps is < 1 or > 120 || interval == null
             || !double.IsFinite(interval.Seconds) || interval.Seconds < 1 - 1e-9 || interval.Seconds > 1800.000001)
             throw new IOException("Invalid bounded closed MP4 inspection.");
-        if(packetWork!=null&&(tracks == 2 || Math.Ceiling(interval.Seconds*fps)+1+(audio?Math.Ceiling((Math.Round(interval.Seconds*48000)+8192)/1024):0)>32768))packetWork=null;
+        if(packetWork!=null && Math.Ceiling(interval.Seconds*fps)+1
+            + tracks * Math.Ceiling((Math.Round(interval.Seconds*48000)+8192)/1024)>32768)packetWork=null;
         try { return new Reader(stream, expectedBytes, interval, fps, tracks, check, timing, includeVideoPayloadDigest, packetWork).Read(); }
         catch (Exception ex) when (ex is OverflowException or ArgumentException or IndexOutOfRangeException)
         { throw new IOException("Invalid MP4 table or extent.", ex); }

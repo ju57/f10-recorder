@@ -9,7 +9,12 @@ the cache, reservation ledger, snapshots, MP4s, logs and scores. Allow
 60 MiB per layout with these fixtures, separate from builds. Check capacity
 before and after each command. The packet check uses a cooperative 30 s
 deadline and needs normal Windows file permissions for local publication.
-The optional FFmpeg and Python steps run separately. Retain reports and
+Separate mode also exercises cached exact fallback under a second private
+cache. It tests sharing on its own aliases and stops before encoder launch.
+The optional `--audio-tracks-stage` check reads a generated video boundary
+of at most 64 KiB, simulates the encoder and publishes one generated MP4.
+Allow 30 MiB for that check. The optional FFmpeg and Python steps run
+separately. Retain reports and
 hashes, failures, and media through independent decoding and review.
 No live input, installed catalog, hotkeys or external worker are used.
 The offscreen `--playback-ui` route uses simulated playback and worker

@@ -15,7 +15,7 @@ internal sealed record ReplayTransportIndex(long Bytes, string Sha256,
     IReadOnlyList<ReplayTransportTiming> Timing, ReadOnlyMemory<byte> Sps, ReadOnlyMemory<byte> Pps,
     IReadOnlyList<ReplayTransportAudioFrame> AudioFrames = null)
 {
-    // Only the explicit dual-track batch route can supply this lane.
+    // Only the explicit dual-track reader can supply this lane.
     internal ReplayTransportAudioTrack Microphone { get; init; }
 }
 
@@ -43,6 +43,14 @@ internal static class ReplayTransportReader
 {
     internal const long TimestampModulus = 1L << 33;
     const int PacketBytes = 188, MaximumRecords = 65536;
+
+    internal static ReplayTransportIndex ReadForExport(Stream source, long expectedBytes, int fps,
+        bool audio, AudioTrackLayout layout, Action check) => layout switch
+    {
+        AudioTrackLayout.Mixed => Read(source, expectedBytes, fps, audio, check),
+        AudioTrackLayout.Separate when audio => ReadSeparate(source, expectedBytes, fps, check).ForPacketExport(),
+        _ => throw new IOException("Invalid replay input audio layout.")
+    };
 
     internal static ReplayTransportIndex Read(Stream source, long expectedBytes, int fps,
         bool audio, Action checkStorage = null)
