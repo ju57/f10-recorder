@@ -57,6 +57,7 @@ internal static partial class ReplayCalibrationCatalogChecks
             Require(pass, name);
             cases.Add(name);
         }
+        CheckExactAudioCuts(Check);
         if (audioReport != null)
         {
             foreach (var (file, audio) in new[] { (audioReport, true), (videoReport, false) })

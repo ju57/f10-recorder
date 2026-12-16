@@ -14,7 +14,7 @@ internal sealed record ReplayValidation(string Kind, long Frames, double Millise
 // No edit-list preroll, synthetic history or altered duration metadata is used.
 internal static class ReplayExactExport
 {
-    internal const string Recipe = "replay-exact-reencode-mp4-v2";
+    internal const string Recipe = "replay-exact-reencode-mp4-v3";
     // AAC priming can cross zero in the first MPEG-TS segment. The demuxer can
     // report that initial packet group one 33-bit epoch ahead. Map it back
     // before concatdec_select discards it. Keep the original sub-frame offset.
@@ -24,7 +24,7 @@ internal static class ReplayExactExport
     internal static List<string> Arguments(ReplaySessionInfo info, ReplayInterval interval,
         double inputStart, string concat, string partial)
     {
-        double start = interval.Start - inputStart, end = interval.End - inputStart;
+        double start = interval.Start - inputStart;
         var args = new List<string> { "-hide_banner", "-loglevel", "warning", "-xerror", "-err_detect", "explode", "-y", "-copyts",
             "-f", "concat", "-safe", "1", "-protocol_whitelist", "file", "-segment_time_metadata", "1", "-i", concat,
             "-map", "0:v:0", "-vf", "select=concatdec_select,settb=1/48000,setpts=round((PTS*TB+" + Number(inputStart) + ")*"
@@ -40,8 +40,14 @@ internal static class ReplayExactExport
         {
             args.AddRange(["-map", "0:a:0"]);
             if (info.SeparateAudio) args.AddRange(["-map", "0:a:1"]);
+            // Trim and rebase on one 48 kHz clock. A fractional subtraction
+            // truncates toward zero on the first frame and can make every
+            // subsequent PTS one sample early. Preserve real gaps in PTS.
+            long first = checked((long)Math.Round(start * 48000));
+            long stop = checked(first + (long)Math.Round(interval.Seconds * 48000));
+            string cut = FormattableString.Invariant($"atrim=start_pts={first}:end_pts={stop},asetpts=PTS-{first}");
             args.AddRange(["-af",
-                unwrap + "aselect=concatdec_select,atrim=start=" + Number(start) + ":end=" + Number(end) + ",asetpts=PTS-" + Number(start) + "/TB",
+                unwrap + "aselect=concatdec_select,asettb=1/48000," + cut,
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]);
         }
         else args.Add("-an");

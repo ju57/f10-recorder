@@ -1046,8 +1046,12 @@ Audio and video subtract the same requested origin. See [precision checks](repla
 generated-source evidence does not replace native device/clock acceptance or
 fresh storage calibration for this recipe.
 
-The v2 exact fallback maps MPEG-TS audio carried one 33-bit timestamp epoch ahead
+The v3 exact fallback maps MPEG-TS audio carried one 33-bit timestamp epoch ahead
 back to the first segment before concat selection. This preserves the AAC priming
 offset at session start. The [closed worker checks](replay-ownership.md#closed-worker-checks)
-exercise four early intervals and a later new-footage interval. Policy v6 requires
-its own calibration evidence.
+exercise four early intervals and a later new-footage interval. After selection,
+trim and timestamp subtraction share one integer 48 kHz start tick. The exclusive
+end adds the rounded sample count of the selected interval, which can be
+shorter than requested. Both calculations use nearest-even rounding.
+Original timestamp gaps remain visible to the decoder. Policy v7 requires its
+own calibration evidence.
