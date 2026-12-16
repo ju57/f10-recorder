@@ -455,6 +455,58 @@ It cannot establish acoustic isolation, NVENC storage growth or real device
 availability. The named stereo live command and its no-microphone consent
 do not apply to separate audio.
 
+### Attended separate audio calibration
+
+Use this controller only for the one-minute 1080p60 separate layout. Each
+source supplies a packet save and an exact fallback. Each MP4 carries
+system playback first and the microphone second. The ordinary mixed
+layout stays the default.
+
+1. Preview `WorkerChecks --playback-dual-live-plan`. Use the desktop build's
+   Windows and Core assemblies, the [private inventory](#offline-named-playback-admission)
+   and a previously identified microphone. Use full uppercase SHA-256
+   hashes of the device IDs. Keep all data in fresh private sibling
+   directories under `artifacts/`. Allow 25 MB per offline step.
+2. Run `--playback-dual-live-prepare <named.json> <inventory-sha256> <render-id-hash> <input-id-hash> <engine-root> <fresh-folder>`.
+   Save the printed hash of `attended.json`. Preparation checks the host,
+   display, storage and binaries. Saved IDs cannot establish current
+   device availability.
+3. Run `--playback-dual-live-check <attended.json> <plan-sha256> <fresh-scratch>`.
+   Inspect the offscreen prompt, rejection cases, six simulated pairs,
+   private readback and `controller-check.json`. Retain its printed hash.
+   The microphone uses generated samples. Neither step starts a device
+   stream, playback or capture. Leave `attended-acquisition/` and
+   `attended.spent` absent.
+4. **Only after explicit permission for six captures, microphone input and
+   playback**, use
+   `--playback-dual-live-run <attended.json> <plan-sha256> <controller-check.json> <check-sha256> --record-six-primary-playback-and-microphone-with-stereo-tones`.
+   The controller rechecks the plan, rehearsal and selected devices, then
+   consumes the plan once. Hide private content and mute other apps.
+   Each case records the primary screen, all playback on the selected
+   endpoint and the selected microphone. Keep a separate 997 Hz source
+   steady near the microphone at a comfortable volume. Click the focused
+   pattern once per case and keep it in front. The test plays 440 Hz on
+   the left and 660 Hz on the right. Escape in the window or create
+   `attended-acquisition/stop.request` to stop. No automatic retry.
+
+The private microphone preference stays disabled on disk. A temporary
+grant covers one case. The monitor checks 0.8-second windows for a 997 Hz
+signal at or above −60 dBFS with a power fraction from 0.98 to 1.02.
+It allows six seconds for startup and stops on a three-second packet
+stall or sustained loss of the reference. The three extra seconds before
+Save preserve the fractional trigger offsets. Both exports still require
+independent track inventory, timing and signal checks.
+
+Before recording, declare the artifact plan and verify the printed limits.
+Allow 19 GB with an 18 GB stop, preserving 64.5 GB on the output volume
+and 150 GB on the system volume. Entry requires 83.5 GB and 152 GB free
+respectively, or 169 GB if shared. The batch allows 7,440 seconds overall
+including up to 2,040 offline, 180 per handoff, 180 per acquisition,
+375 per fixture, 130 per export and 80 per inspection. The 73 child
+limit includes 30 validation children and 12 probes. Preserve the case
+manifests, private profile, reports, media and failures through review.
+The six pairs yield a private v2 readback without account activation.
+
 ## Playback storage checks
 
 Run `F10Recorder.WorkerChecks --playback-storage <fresh-root>` on a fixed

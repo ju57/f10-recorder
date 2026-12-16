@@ -506,6 +506,12 @@ metadata. Its controlled check simulates six pairs with private storage
 guards. Its separate media check writes generated PCM and a synthetic MP4
 using three pinned CPU tool processes. No playback, stream initialization,
 desktop recording, microphone access, live command or account activation.
+The [attended separate audio controller](replay-output-demand.md#attended-separate-audio-calibration)
+uses saved IDs, a simulated microphone and an offscreen prompt during
+preparation and checking. Only its separately authorized live run records
+the primary display, selected playback and selected microphone, plays
+stereo tones and requires six focused clicks and an external 997 Hz source.
+Escape stops the batch. No retry or account activation.
 The [one-minute named stereo procedure](replay-output-demand.md#one-minute-named-stereo-calibration)
 has a separate live command. Only that run starts six full-screen tests with
 focused clicks, plays a repeating chirp through the selected endpoint and

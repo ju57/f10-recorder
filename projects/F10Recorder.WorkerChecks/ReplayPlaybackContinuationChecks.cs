@@ -82,6 +82,7 @@ internal static partial class ReplayCalibrationRun
         void Admit(string role) => AdmitNativeChild(role + ":" + label);
         sampler.BeginActive();
         Admit("fixture");
+        if (context.DualMicrophone != null) SimulateDualInput(cell);
         Admit("capture");
         var inputs = new List<ReplayOutputInput>();
         for (int n = 0; n < 60; n++)

@@ -92,6 +92,12 @@ for H02, H01 and H03. The controller supplies this binding directly.
 It does not survive serialization or enter the ordinary account catalog.
 The procedure uses simulated measurements and independently generated media.
 
+The [attended separate audio controller](../tests/replay-output-demand.md#attended-separate-audio-calibration)
+binds both device identities and its offline check to one plan. Live use
+requires explicit microphone, playback and screen permission. Only real
+measurements can support the private v2 receipt for that layout. The
+controller leaves the account catalog unchanged.
+
 The dedicated [named stereo procedure](../tests/replay-output-demand.md#one-minute-named-stereo-calibration)
 reserves twelve inventory probes and twelve full inspections. It binds a
 single render ID to six new sources. After three training pairs the helper

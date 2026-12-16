@@ -84,7 +84,8 @@ internal static partial class ReplayCalibrationRun
             Require(host.Identity == plan.Host && (plan.Key.Audio
                 ? plan.Key.Minutes == 1 && plan.Key.Endpoint == plan.Context.Endpoint && plan.Context.Valid
                     && (plan.Key.TrackLayout == AudioTrackLayout.Separate
-                        ? plan.Revision == DualPlanRevision && plan.Fixture == DualFixture && !plan.CaptureAuthorized
+                        ? !plan.CaptureAuthorized && ((plan.Revision == DualPlanRevision && plan.Fixture == DualFixture)
+                            || (plan.Revision == DualLiveRevision && plan.Fixture == DualLiveFixture))
                         : plan.Key.TrackLayout == AudioTrackLayout.Mixed && plan.Fixture == NamedCalibrationTone.Recipe)
                     && plan.Labels.SequenceEqual(Order)
                 : plan.Key == VideoCell && plan.Fixture == CalibrationPattern.VideoOnlyRecipe),

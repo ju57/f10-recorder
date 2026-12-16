@@ -17,6 +17,10 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     Dictionary<string, string> setupInputs;
     internal MicrophoneDevice[] Devices { get; private set; } = [];
     internal MicrophoneState State { get { lock (gate) return input.State; } }
+    internal bool Attached { get { lock (gate) return attached; } }
+    // The isolated calibration controller observes the final microphone-only
+    // lane synchronously. Ordinary workers have no observer.
+    internal Action<ReadOnlySpan<float>, long> CalibrationSamples { get; init; }
     string saveError, inputError;
     internal string Error => saveError ?? inputError;
 
@@ -266,6 +270,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         {
             if (closed) return;
             input.Mix(stereo, start, mono, acquiredAt, pending ? default : lease);
+            if (attached) CalibrationSamples?.Invoke(stereo, start);
             frame = checked(start + stereo.Length / 2);
         }
     }
