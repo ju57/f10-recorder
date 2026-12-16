@@ -24,7 +24,7 @@ Keep capture and export alive independently of UI controls. Send commands asynch
 
 ## Preserve identity and lifetime
 
-- Separate persisted intent, applied values and transient identities. A saved preference can be pending. A window handle belongs to one target lifetime. A device label can match multiple endpoints. Test replacement and loss without silently widening capture.
+- Separate persisted intent, applied values and transient identities. A saved preference can be pending. Bind the selected window to its original lifetime. Windows can reuse the same numeric handle for a replacement window. A device label can match multiple endpoints. Test replacement and loss without silently widening capture.
 - Keep profile ownership and control access within the [account boundary](adr/0001-windows-account-security-boundary.md). Follow the [profile lease rules](adr/0003-protected-profile-ownership.md) across aliases and sessions. Use the [managed engine](adr/0002-managed-recording-engine.md).
 - Identify who releases every handle, buffer, reservation and temporary file. Use scoped disposal for local resources. When transferring ownership to queued work, cover rejection, cancellation, failure and normal completion. Retain shared inputs until the last reader releases them.
 - Make competing state transitions explicit. Keep locks short, keep callbacks outside critical sections where possible and avoid waiting for external work under a lock. Bound queues and background work. Define what the caller sees when capacity runs out.
