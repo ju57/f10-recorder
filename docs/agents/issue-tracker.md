@@ -51,6 +51,22 @@ timing, ownership, compatibility, interruption and evidence checks, pair a
 valid control with one changed condition that must fail. Explain any gap
 that requires physical verification or reviewer judgment.
 
+## Blocker recovery
+
+1. Identify the failed assumption from the available evidence. Try a targeted
+   correction and check whether it resolves the failure.
+2. If it fails, use the result to try a materially different approach and
+   verify it. Repeating the same attempt counts once. Keep pursuing promising
+   alternatives and continue independent work on other criteria.
+3. If no authorized path remains, report the impact, attempts and results,
+   why further attempts are unavailable and the smallest action needed to
+   resume. If fewer than two approaches were feasible, explain the constraint.
+
+Respect holds, safety checks and the scope of each approval throughout.
+For example, after a one-run recording grant is spent, inspect logs and
+test the controller offline where possible. A retry that records again
+requires fresh permission.
+
 ## Review before merge
 
 Every pull request into `main` needs both reviews, regardless of size or file type.
