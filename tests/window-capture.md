@@ -15,6 +15,206 @@ Without them Resume rejects capture, including the live worker route above.
 The isolated checks below cover paused worker behavior, standalone acquisition
 and export from closed inputs separately. Production recovery remains unverified.
 
+## Loss and recovery
+
+The worker checks the selected window and its encoded frame count. Once video
+has started, 1.5 seconds without an increase triggers the loss path at the next
+supervisor check. An encoder exit takes priority over a simultaneous audio pipe
+failure. Save from the stopped session requires confirmed producer and storage
+closure. An automatic display reset must recheck the window after shutdown
+before retiring footage. An explicit restart or pause still resets the buffer.
+
+A window that remains open after a video stall must be minimized and restored
+or selected again. An advancing frame counter alone cannot distinguish stale
+pixels from a stationary scene. The offline fixture analyzer checks decoded
+picture numbers against actual paints, including between audio markers.
+These controls do not establish live response time or exclusive fullscreen
+support on a new build.
+
+## Selected-window storage preview
+
+Run these commands with the Release WorkerChecks DLL. Both are offline. They
+open no windows, start no capture and leave the storage catalog unchanged.
+
+```powershell
+dotnet $checks --window-storage-plan
+dotnet $checks --replay-duration-admission-checks
+```
+
+The preview describes the three separate duration cells and their initial
+free-space requirements. Use the shared-volume value when recording and
+launcher scratch share a volume. Otherwise check the two volumes separately.
+The launcher's 64 MiB reservation is separate from export scratch space.
+The figures are conservative commitments in bytes.
+Actual disk usage and capture headroom still require measurement. The
+one-minute cell is the prerequisite for the current worker recovery check.
+Five minutes remains the primary performance benchmark.
+
+The collector recognizes `issue19-selected-window-fresh-v1` under the
+[duration procedure](replay-owned-history-qualification.md). Each duration
+uses six fresh acquisitions, with three training pairs followed by three
+held-out pairs. The controller must launch the collector under `dotnet.exe`
+and recognize the separately hashed `F10Recorder.WorkerChecks.exe` fixture.
+The fixture presents a topmost 1920 × 1080 pattern. Quiet chirps loop as
+soon as it appears, before capture starts. Its lifetime limit per source
+is 375, 615 or 2,115 seconds for the one-, five- or thirty-minute cell.
+Each of the six sources requires a separate foreground handoff within
+180 seconds. The controller must verify the case, nonce, process and
+window before release. The collector independently verifies foreground.
+The recorder captures only its window plus the Windows default system audio.
+Window loss, a changed identity or dimensions, or a different audio profile
+invalidates the trial. The collector checks the selected playback endpoint
+before launch and through export. A disconnect or incompatible format remains
+a failure even after a successful reconnect. A failed trial stays in the evidence set.
+
+The preview supplies no launch authority. Use [the window owner](window-storage-owner.ps1)
+with the exact final plan and SHA-256. Its `-Plan` mode verifies bound inputs
+without launching a child. The plan uses operation `selected-window-storage`
+and controller `issue19-window-cohort-v1`. The admission directory and
+recording root must be separate, on the same volume, with private parents
+for admission, output and scratch. The owner reserves 1 GB on the output
+volume. Its preparation files may use up to 120 MB. It caps raw observations
+at the smaller of the per-duration row bound and 300 MB. The latter keeps
+the report inside the 500 MB forecast for owner metadata after allowing
+120 MB for preparation, 16 MB for continuing writes and 64 MB for shutdown.
+The managed preview's 768 MiB ceiling remains an upper bound. The owner
+shows the effective limit in its plan and reserves the full 1 GB on disk.
+
+The authorized operator follows `NEXT-HANDOFF.json` and verifies the active
+case's `foreground-handoff-ready.json`. Finish all UI operations on the
+identified fixture before acknowledging the exact label, PID, HWND and
+nonce in that case's `computer-use-ready.json` with `allUiCallsReturned`
+set to true. The controller checks the held process and releases that case.
+Use the plan's `STOP.REQUEST` to interrupt the owner. Preserve the resulting
+evidence. The historical monitor controllers do not support this fixture.
+Before recording, verify the controller's process
+and argument checks, rehearse the storage workload, review the exact final
+plan independently and bind the recording authorization to that plan. Keep
+the fresh root, private runtime and scratch paths under the declared budget.
+Never reuse monitor data or substitute a diagnostic recording.
+
+The collector writes `window-review.json` for independent review. Inspect
+all six original commands, the window lifetimes and decoded motion against
+both exports from each selection. Follow the [window evidence rules](../docs/storage-admission.md#selected-window-evidence)
+before issuing a receipt. The collector does not install or activate one.
+
+### Comparing an integrated exporter with a retained window selection
+
+Use this offline procedure to answer a narrow question after the product
+assemblies change. Can the integrated exporter reproduce both MP4s
+from the same completed inputs? Keep the original
+receipt unchanged. The [window catalog rules](../docs/storage-admission.md#selected-window-evidence)
+still require a matching exporter for live admission.
+
+1. **Freeze the comparison.** Record both product identities, engine digest,
+   policy, host, volume and duration. Verify the original receipt with its
+   measured build. Check the target loader independently. Recompute the
+   window profile from the original commands, endpoint and target preflight.
+   Compare the storage limits on the original observations without refitting
+   any coefficient. Keep historical allocation measurements even if closed
+   files now occupy fewer blocks.
+2. **Choose the case before export.** Start with one moving, held-out
+   five-minute pair. Bind its selection and identify both original outputs. Declare
+   paths, deadlines, child count, sampling interval, per-volume limits and
+   retention in a private [trial plan](artifact-lifecycle.md). Preview the
+   plan without launching media tools. Stop at the first discrepancy.
+3. **Protect the inputs.** Check the ordered selection identity with
+   `ReplayPairedSelectionLease.Identity` using the original interval, scope,
+   stream settings and file extents. Verify any snapshot aliases. Hold the
+   original objects open for reading. If the safe concat list needs numbered
+   copies, budget a single private set, compare each SHA-256 with its source
+   and pin the copies for both exports. Preserve the mapping.
+4. **Exercise both constructions.** Bind the offline helper to the exact
+   integrated DLLs with `QualificationProductDirectory`. Use
+   `ReplaySaveExport.Run` for the packet and exact variants and
+   `ReplayExportProcess.Run` for the verified engine children. Check the
+   selected recipe, producer closure, working files, free space and peak
+   allocation throughout. For packet output, check the frozen integrity
+   fingerprint, coded pictures and audio packets with `ReplayOutputIntegrity`.
+5. **Validate and report.** Fully decode both MP4s, check frame count,
+   timestamps, stereo signal and the original sampled marker IDs and image
+   hashes. Compare the SHA-256 of each MP4 with that of its original. An independent
+   read-only pass should rehash both sides and verify the inventory, process
+   receipts and limits. Retain the report, scripts, manifests and any failed
+   attempts. Keep host-specific inputs and measurements under ignored
+   `artifacts/`.
+
+A match establishes export equivalence for that selection only. It cannot
+establish live capture or stop growth, simultaneous worker writes, save
+latency, source-loss recovery, audio sync or another duration. It produces
+no catalog entry. Follow the [evidence review](experiment-contract.md#before-new-recordings)
+before proposing another trial.
+
+### One-time recovery of the final thirty-minute case
+
+The reviewed exception `issue19-selected-window-h03-recovery-v1` applies
+only to the interrupted selected-window run on C. H03 reached fixture
+readiness without a release. The original controller failure stays recorded.
+Offline proof of H01's clean exit cannot establish its live deadline.
+
+A local WorkerChecks build pins the private recovery descriptor through
+`F10.WindowRecovery` assembly metadata. The descriptor identifies the prior
+plan, inventory, proof, model and one fresh destination. A standard build
+rejects this route. Keep the original trial directory unchanged. Preflight
+checks the metadata and media lengths. Before controls, the collector holds
+read leases and hashes every retained file. It checks all five pairs against
+the same product, engine, volume and window profile. Only T01–T03 determine
+the model. H02 and H01 remain held out. Neither can change its allowances.
+
+Charge 41 prior roles, the recorded wall and offline times and a 90 GB
+retained allowance against the original limits. The new collector starts
+at ordinal 42. A new exact-plan grant covers one H03 handoff and two
+exports. Preserve both traces, their largest active gap, and all prior
+receipts. A successful collection still requires six complete pairs and
+independent command, lifetime and motion review. Stop on any failure.
+
+## Window shutdown build
+
+A minimized window can stay alive without delivering another picture. In the
+Windows FFmpeg CLI, a quit request can therefore leave the scheduler waiting
+for a frame reader. The [window patch](../patches/ffmpeg-9.0.2-window-stop.patch)
+signals shutdown before joining the scheduler threads. The selected-window
+source checks that signal between frame requests and waits at most 100 ms
+at a time for new pictures. Without a stop signal, an idle window can resume.
+Shutdown uses the same end-of-stream path as a closed item. F10 keeps its
+1.5-second graceful-stop deadline, fallback termination and replay cutoff.
+
+Use the 9.0.2 source archive with SHA-256
+`8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e`.
+Start in a fresh build directory outside the checkout with the extracted
+`ffmpeg-9.0.2/` tree and set `F10` to the checkout path in MSYS2 UCRT64.
+The [build script](../patches/build-window-engine.sh) expects GCC 16.2.0-7,
+binutils 2.47-4, NASM 3.02, zlib 1.4-2 and ffnvcodec headers 13.0.19.0-1.
+Use a build path without spaces and LF line endings for both patches.
+
+```bash
+git -C ffmpeg-9.0.2 -c core.autocrlf=false apply --no-index \
+  "$F10/patches/ffmpeg-9.0.2-queue.patch" \
+  "$F10/patches/ffmpeg-9.0.2-window-stop.patch"
+bash "$F10/patches/build-window-engine.sh"
+```
+
+The expected SHA-256 of `build/ffmpeg.exe` is
+`c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d`.
+From the checkout in PowerShell, set `$engine` to that file's full path.
+These commands only build and preview test effects.
+
+```powershell
+./build-avalonia.ps1 -QueueEnginePath $engine
+dotnet build projects/F10Recorder.WorkerChecks -c Release "-p:F10QueueEnginePath=$engine"
+$checks = 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10Recorder.WorkerChecks.dll'
+dotnet $checks --window-privacy-plan
+dotnet $checks --window-measure-plan artifacts/window-close close
+```
+
+The engine digest participates in calibration identity. Keep existing
+measurements bound to their original build. Test the video-only path with
+[the privacy checks](#isolated-window-identity-checks) and the system-audio
+path with [the restore measurement](#selected-window-measurements).
+Both require a clean exit while the original window is still minimized.
+The restore measurement also checks a fresh generation and a second save
+after close. Decode both clips even when the shutdown check fails.
+
 ## Source and lifecycle contract
 
 - Persist executable path and window class as application intent, never HWND, PID
@@ -45,6 +245,10 @@ and export from closed inputs separately. Production recovery remains unverified
   Save stays unavailable when neither row can be verified or the segment list
   was unreadable at closure. Each inspection reads up to 8 MiB from one
   protected file with a five-second cancellation deadline.
+  For a new request with verified audio history, the listed end cannot
+  exceed the last physical picture boundary. A first segment timestamp
+  rounded up to six decimal places is mapped back to its frame boundary.
+  This prevents a false extra frame or a false subsecond rejection.
   An earlier accepted request keeps its original endpoint and can fail if the
   source never reached it. At least one usable second must remain after warmup
   and any Only New Footage exclusion.
@@ -95,7 +299,8 @@ Use the same Python command with the screenshot directory to verify its PNGs.
 
 The video route adds two short, video-only 30 FPS samples of the original
 window with a restore between sessions. The controller stops the standalone
-encoder on minimize and ambiguity. Timing includes controller work. Inspect
+encoder on minimize and ambiguity and requires exit code zero before
+continuing. Timing includes controller work. Inspect
 the report, closed segments, timestamps, motion and source colors. Preserve
 any incomplete output separately from the closed segment count. These checks
 provide no system audio, game, exclusive fullscreen or worker save qualification.
@@ -136,6 +341,59 @@ The decoder checks every eligible frame against the source geometry, timing,
 background and moving marker. The first segment is warmup. Keep all originals,
 reports, published clips and failed attempts. This route cannot establish live
 loss timing, A/V sync, worker eligibility or measured storage headroom.
+
+## Selected-window measurements
+
+Preview before live execution. Use an isolated private root, a free recording
+host and explicit authorization for the window and system audio. The owned
+borderless window may take focus. The renderer plays low-level coded tones on
+the default stereo 48 kHz float endpoint. Other sounds can enter the recording.
+The test leaves device and volume settings alone.
+
+```powershell
+dotnet $checks --window-measure-plan artifacts/window-close close
+dotnet $checks --window-measure artifacts/window-close close
+python tests/window_measurement.py artifacts/window-close
+```
+
+Choose one mode per fresh root. `close` exits the test application after
+seven closed segments. `restore` first minimizes it and saves, restores
+the same window, then records a fresh session and exits. Both modes allow
+512 MiB of output and stop at 384 MiB. `minute` exits after 63 segments
+and requires a complete 60-second save. It plays six markers across the
+minute and allows 1536 MiB of output with a stop at 1152 MiB. Each run
+uses a separate 64 MiB scratch directory with 32 MiB for shutdown.
+The preview resolves the sibling default or the configured
+`F10_TEST_LAUNCHER_DISK_SCRATCH` override. Use the same root, mode and
+environment for execution. Combine the two budgets on a shared volume
+and leave 100 GiB free on each affected volume. Keep all media, hashes, reports and failed runs
+private. No automatic retry.
+
+The controller checks for producer exit and no automatic MP4 before it
+requests Save. It checks loopback availability at launch, during capture and
+on both sides of shutdown. A reconnect cannot erase an interruption. The
+analyzer marks older trials without these observations as `unobserved`.
+Nonzero encoder exits remain failures even if later decoding succeeds.
+ReplayCache uses a private ledger and a closed-input
+test estimate. The native sampler counts physical file identities across
+the buffer and clip directories. It records allocation changes, including
+positive growth after a shrink, and reports missed samples. Peaks are
+sampled values and can miss transient work. These are separate from disk
+write throughput, total machine usage and production admission.
+
+The offline checker uses FFmpeg and ffprobe. It matches numbered pictures,
+checks every decoded source picture against the next completed fixture
+paint and rejects pictures that remain stale for two seconds after that
+publication. It allows one frame of rounding and clock uncertainty.
+A repeated picture alone does not establish a stall when the fixture
+has stopped painting. The checker also compares coded audio against presentation brackets
+and the render clock. Negative offsets mean audio leads video. Each observed
+offset plus timing uncertainty must stay below 50 ms. For a failed short
+session with a later hash-bound retained export, supply the original root
+and `--replay-root <retained-export-root>`. Allocation still describes the
+original attempt. Software timing excludes physical audio and display delay.
+The fixture does not establish real game behavior, an exclusive fullscreen
+mode, long-run drift or the production worker's storage qualification.
 
 ## Acquisition and output rates
 

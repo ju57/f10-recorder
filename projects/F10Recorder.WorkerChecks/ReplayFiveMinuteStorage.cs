@@ -148,6 +148,7 @@ internal static partial class ReplayCalibrationRun
 
     internal static string[] ExpectedCaptureTemplate(CalibrationPlan plan, string primary)
     {
+        if (WindowQualification(plan)) return WindowTemplate("<window>");
         var arguments = CaptureTemplate(primary);
         if (FiveMinuteStorage(plan) || plan?.FreshCandidateAdmission == OwnedHistoryAdmission
             && string.Equals(MediaDependency.ExecutableSha256, QueueImage, StringComparison.OrdinalIgnoreCase))

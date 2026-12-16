@@ -56,6 +56,8 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_recording_launch_coverage.py -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p test_window_measurement.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m unittest discover -s tests -p 'test_artifact_*.py' -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --recording-footprint-checks artifacts/recording-footprint-ci

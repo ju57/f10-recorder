@@ -6,6 +6,7 @@
 *.md text eol=lf
 *.ps1 text eol=crlf
 patches/*.patch text eol=lf whitespace=-blank-at-eol
+patches/*.sh text eol=lf
 *.yml text eol=lf
 *.png binary
 

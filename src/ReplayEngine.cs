@@ -46,6 +46,7 @@ namespace F10Recorder
         internal MediaClock AcquisitionClock { get; private set; }
         double lastSegmentEnd, lastSegmentAt;
         long encodedFrames, reportedDrops, reportedDuplicates;
+        readonly WindowVideoProgress windowVideo = new WindowVideoProgress();
         double encodingSpeed, metricsAt, cpuSeconds, cpuPercent;
         volatile bool disposed;
         volatile bool stopped;
@@ -124,16 +125,20 @@ namespace F10Recorder
         {
             get { return ReadHealth().Healthy; }
         }
+        // Intentional encoder shutdown can break the writer's pipe. Check
+        // transport just before stopping, but keep endpoint history afterward.
+        internal bool ContinuousPlayback => audio?.ContinuousPlayback == true && (stopped || audio.Failure == null);
         internal CaptureHealthSnapshot ReadHealth()
         {
             lock (gate)
             {
                 double now = clock.Elapsed.TotalSeconds;
-                bool exited = HasExited;
                 string failure = audio?.Failure?.ToString();
+                bool exited = HasExited;
                 if (failure?.Length > 3000) failure = failure.Substring(0, 3000);
                 return new CaptureHealthSnapshot(exited, exited ? CaptureExitCode : null, failure,
-                    now, progress, now - progressAt, lastSegmentEnd, now - lastSegmentAt, encodedFrames, ErrorTail);
+                    now, progress, now - progressAt, lastSegmentEnd, now - lastSegmentAt, encodedFrames, ErrorTail)
+                    { VideoStalled = windowVideo.Stalled(now) };
             }
         }
         public CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled = null) : this(config, root, synthetic, cancelled, null) { }
@@ -274,7 +279,11 @@ namespace F10Recorder
                         long count; double speed;
                         lock (gate)
                         {
-                            if (key == "frame" && long.TryParse(value, out count)) encodedFrames = count;
+                            if (key == "frame" && long.TryParse(value, out count))
+                            {
+                                encodedFrames = count;
+                                if (settings.CaptureMode == "window") windowVideo.Observe(count, clock.Elapsed.TotalSeconds);
+                            }
                             else if (key == "drop_frames" && long.TryParse(value, out count)) reportedDrops = count;
                             else if (key == "dup_frames" && long.TryParse(value, out count)) reportedDuplicates = count;
                             else if (key == "speed" && double.TryParse(value.TrimEnd('x'), NumberStyles.Float, CultureInfo.InvariantCulture, out speed)) encodingSpeed = speed;
@@ -807,7 +816,7 @@ namespace F10Recorder
             }
             catch { cacheLease.Dispose(); throw; }
         }
-        public void Restart() => capture.Restart();
+        public void Restart(bool environmentChange = false) => capture.Restart(environmentChange);
         public void Pause(bool value)
         {
             if (!value && capture.Paused) RequireResumeReady();
@@ -976,6 +985,7 @@ namespace F10Recorder
             CaptureSession current = null; ReplaySessionId? currentReplay = null;
             CaptureAttempt attempt = default;
             long generation = -1;
+            long? interruptedGeneration = null;
             bool capturing = false, awaitingLoss = false;
             int failures = 0;
             try
@@ -986,6 +996,8 @@ namespace F10Recorder
                     {
                         long reset = capture.ResetRequest;
                         var target = windowTarget == null ? new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Window capture is available only through the independent Windows worker." } : windowTarget();
+                        target = WindowReplayProfile.CheckDelivery(target, ref interruptedGeneration,
+                            capturing && target.Available && target.Generation == generation && current.ReadHealth().WindowVideoInterrupted);
                         target = WindowReplayProfile.ForSession(target, capturing ? generation : null);
                         if (capture.Paused || capture.RestartPending || !target.Available || (capturing && target.Generation != generation))
                         {
@@ -996,6 +1008,7 @@ namespace F10Recorder
                                 PreserveStorageSession(currentReplay);
                                 stopping = replays.StopWindowAcquisitionAsync(currentReplay.Value, lostAt);
                             }
+                            if (!target.Available) capture.AcknowledgeUnavailableEnvironmentChange(reset);
                             capture.SourceUnavailable(target.Available ? CapturePhase.Starting : target.Phase, target.Reason);
                             if (stopping != null) { stopping.GetAwaiter().GetResult(); CompleteStorageCapture(); capturing = false; }
                             // Encoder exit can precede the first unavailable poll.
@@ -1009,6 +1022,10 @@ namespace F10Recorder
                             }
                             if (capture.Paused || capture.RestartPending)
                             {
+                                // A mode change can precede minimization. Re-read the
+                                // target after drain, even if the request did not change.
+                                if (stopping != null || capture.ResetRequest != reset) continue;
+                                interruptedGeneration = null;
                                 lock (gate) { session = null; sessionId = null; }
                                 if (currentReplay.HasValue) { RetireCapture(currentReplay); current = null; currentReplay = null; }
                                 capture.CompleteReset(reset);
@@ -1052,7 +1069,12 @@ namespace F10Recorder
                             lock (gate) { session = current; sessionId = currentReplay; }
                         }
                         replays.Maintain(currentReplay.Value);
-                        if (!current.Healthy) throw new IOException("Window capture stopped advancing. " + current.ErrorTail);
+                        // Remember a stall or exit detected during maintenance, even
+                        // if a late frame arrives before the next target poll.
+                        var health = current.ReadHealth();
+                        if (!WindowReplayProfile.CheckDelivery(target, ref interruptedGeneration,
+                            health.WindowVideoInterrupted).Available) continue;
+                        if (!health.Healthy) throw new IOException("Window capture stopped advancing. " + current.ErrorTail);
                         double buffered = replays.GetStatus(currentReplay.Value).BufferedSeconds;
                         if (buffered > 0) { failures = 0; capture.Publish(attempt, CapturePhase.Buffering, "Buffering · " + (int)buffered + "s · " + target.ApplicationName, true); }
                         Thread.Sleep(250);

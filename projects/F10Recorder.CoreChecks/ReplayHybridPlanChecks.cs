@@ -24,6 +24,25 @@ internal static class ReplayHybridPlanChecks
                     "All selected source streams require one common-clock translation.");
             }
         const int rate = 60;
+        // A 60 FPS boundary recorded by the segmenter at six decimal places.
+        var listed = Input(445, 60, rate) with { Start = 7.416667, End = 8.416667 };
+        var retained = ReplayHybridPlan.WindowAudioEnd(listed, rate);
+        var postLoss = ReplayHybridPlan.Create([Input(385, 60, rate), listed],
+            new(7, retained, 60), rate, true);
+        Require(postLoss.EndFrame == 505, "Rounded CSV invented a picture after the window stopped.");
+        var exactSecond = ReplayHybridPlan.WindowInterval(listed.Start, retained, 60, rate);
+        Require(exactSecond.Start == 445d / rate, "Rounded CSV hid a full second of completed history.");
+        var exactMinute = ReplayHybridPlan.WindowInterval(2, 3787d / rate, 60, rate);
+        Require(ReplayHybridPlan.FrameAtOrAfter(exactMinute.Start, rate) == 187,
+            "Subtracting one minute from a verified physical cutoff lost the first picture.");
+        Require(ReplayHybridPlan.WindowStart(7.416668, rate) == 7.416668, "Changed an off-grid boundary.");
+        double later = Math.BitIncrement(3787d / rate);
+        Require(ReplayHybridPlan.WindowInterval(2, later, 60, rate).Start == later - 60,
+            "Rounded a non-frame cutoff.");
+        Reject<IOException>(() => ReplayHybridPlan.WindowInterval(listed.Start, retained - 1d / rate, 60, rate),
+            "Admitted fewer than 60 complete pictures.");
+        Reject<IOException>(() => ReplayInterval.AtRequest([new() { Start = listed.Start }], retained, 60),
+            "An ordinary press used the window-only adjustment.");
         var tail = Input(146, 21, rate);
         var early = tail with { Index = tail.Index with { Audio = [new(0, 240107, 1024)] } };
         Require(ReplayHybridPlan.WindowAudioEnd(early, rate) == 161d / rate,

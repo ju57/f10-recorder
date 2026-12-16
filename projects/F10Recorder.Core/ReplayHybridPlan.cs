@@ -118,7 +118,32 @@ internal sealed record ReplayHybridPlan(long FirstFrame, long EndFrame, long Clo
         long audioEnd = checked(Unwrap(last.Pts, videoEnd) + last.Samples * 90000L / 48000);
         if (last.Samples <= 0 || audioEnd < range.First * step || audioEnd > videoEnd + 90000)
             throw new IOException("Window tail audio lies outside its source clock.");
-        return audioEnd >= videoEnd ? tail.End : (audioEnd / step) / (double)fps;
+        // CSV rounds to microseconds. A rounded-up end can request a
+        // non-existent extra frame when converted by FrameAtOrAfter.
+        // Only a new post-loss request uses this verified physical limit.
+        return Math.Min(tail.End, Math.Min(range.End, audioEnd / step) / (double)fps);
+    }
+
+    // Restore only the segmenter's six-decimal representation of a frame.
+    // Never round a press, a publication checkpoint or a shorter AAC limit.
+    internal static double WindowStart(double listed, int fps)
+    {
+        if (fps <= 0 || 90000 % fps != 0) return listed;
+        double frame = Math.Round(listed * fps) / fps;
+        return frame < listed && Math.Round(frame, 6) == listed ? frame : listed;
+    }
+
+    internal static ReplayInterval WindowInterval(double listed, double end, int seconds, int fps)
+    {
+        double start = end - seconds;
+        // Subtract whole frames only for an exact frame boundary. Ordinary
+        // floating point subtraction can lose the first requested picture.
+        if (fps > 0 && 90000 % fps == 0)
+        {
+            double frame = Math.Round(end * fps);
+            if (frame / fps == end) start = (frame - (long)seconds * fps) / fps;
+        }
+        return ReplayInterval.FromStart(Math.Max(start, WindowStart(listed, fps)), end, seconds);
     }
 
     internal static long FrameAtOrAfter(double cutoff, int fps)
