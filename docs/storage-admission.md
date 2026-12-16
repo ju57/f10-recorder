@@ -84,6 +84,14 @@ through the production reader. Neither process activates an account profile.
 The loader binds the file hash at admission. Replacement or withdrawal stops
 the storage guard and invalidates queued estimates even if a replacement
 describes the same measurement. A real, matching acquisition is still required.
+
+The [one-minute separate rehearsal](../tests/replay-output-demand.md#one-minute-separate-audio-rehearsal)
+uses a private in-memory training binding. Its matching device, host,
+display recipe, destination volume and frozen training bytes are required
+for H02, H01 and H03. The controller supplies this binding directly.
+It does not survive serialization or enter the ordinary account catalog.
+The procedure uses simulated measurements and independently generated media.
+
 The dedicated [named stereo procedure](../tests/replay-output-demand.md#one-minute-named-stereo-calibration)
 reserves twelve inventory probes and twelve full inspections. It binds a
 single render ID to six new sources. After three training pairs the helper

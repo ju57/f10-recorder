@@ -80,6 +80,11 @@ internal static class WorkerChecks
             return ReplayCalibrationRun.PlaybackAcquisitionChecks(Path.GetFullPath(planChecks));
         if (args is ["--playback-assemble", var evidenceFile, var evidenceHash, var assemblyRoot])
             return ReplayCalibrationRun.AssemblePlaybackFile(Path.GetFullPath(evidenceFile), evidenceHash, Path.GetFullPath(assemblyRoot));
+        if (args.Length > 0 && args[0].StartsWith("--playback-dual-minute-", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.DualMinuteCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         if (args is ["--playback-dual-assemble", var separateFile, var separateHash, var separateRoot])
             return ReplayCalibrationRun.ReviewSeparateFile(Path.GetFullPath(separateFile), separateHash, Path.GetFullPath(separateRoot), assemble: true);
         if (args is ["--playback-dual-review", var dualEvidence, var dualHash, var dualReviewRoot])

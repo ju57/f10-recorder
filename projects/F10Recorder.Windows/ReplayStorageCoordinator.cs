@@ -58,7 +58,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             return new(null, "Window recording has no separate audio storage measurement.");
         var result = catalog?.Invoke(key) ?? ReplayCalibrationCatalog.LoadForSource(key, window);
         if (result.Model is not { } model) return result;
-        if (key.TrackLayout == AudioTrackLayout.Separate && model.Playback?.Key != key)
+        // Only the isolated calibration controller supplies an in-memory
+        // training binding. The ordinary catalog must have a complete receipt.
+        if (key.TrackLayout == AudioTrackLayout.Separate && model.Playback?.Key != key
+            && !(catalog != null && model.Playback == null && model.Training?.Key == key))
             return new(null, "Separate audio requires a matching two-track storage measurement.");
         if ((model.WindowProfile != null) != window)
             return new(null, "Capture evidence belongs to a different source.");

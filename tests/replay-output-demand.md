@@ -411,6 +411,50 @@ receipt through the production loader. It never writes to the account
 catalog or opens a recording device. The simulated host used below cannot
 qualify this computer. A generated clip cannot replace a measured batch.
 
+### One-minute separate audio rehearsal
+
+This procedure has **no live mode**. Use the same Windows and Core binaries
+as the desktop build. Keep all identifiers, plan files and evidence in private
+directories under `artifacts/`. Use fresh sibling directories for each step
+and uppercase SHA-256 digests.
+
+1. Preview `WorkerChecks --playback-dual-minute-plan`. Reserve 25 MB each
+   for preparation and the controlled check. The printed batch limits
+   describe the proposed six acquisitions. Plan validation requires their
+   full storage headroom, including 83.5 GB free on the output drive and
+   152 GB on a separate system drive (169 GB when shared).
+2. Run `--playback-dual-minute-prepare <named.json> <inventory-sha256> <render-id-hash> <engine-root> <fresh-folder>`.
+   A [private inventory](#offline-named-playback-admission) supplies only a
+   previously eligible render ID and its recorded format. The helper
+   rebuilds the two-track recipe, checks current primary display, host and
+   volume metadata and verifies the pinned tools. It writes `dual.json`.
+   It does not check the current presence of the headset or open a device.
+3. Run `--playback-dual-minute-check <dual.json> <plan-sha256> <fresh-scratch>`.
+   The helper recomputes the plan and simulates T01, T02, T03, H02, H01,
+   H03 on a controlled host. Each pair uses sixty tiny placeholder segments,
+   distinct packet and exact evidence, separate inventories and both audio
+   proofs. Private NTFS guards, claims, the T03 freeze and v2 readback are
+   real. Process admissions are simulated. The provisional model must fail
+   outside its three held-out directories and with changed or write-open
+   evidence. Verify rejection of the synthetic receipt on the actual host.
+4. Run `--playback-dual-minute-media <dual.json> <plan-sha256> <ordered.mp4> <source-sha256> <fresh-scratch>`.
+   Use the reviewed one-second ordered clip from the [separate collector](#separate-audio-collector).
+   Only its video is repeated. The recorder's packet buffer and timestamped
+   transport generate new 48 kHz stereo system and microphone streams from
+   440/660 Hz and 997 Hz samples. The pinned CPU encoder writes one MP4.
+   The inventory and independent decode check the ordered tracks, 3,600
+   frames, source markers, sample timing and the reference tone window.
+   Allow 64 MB including generated PCM and MP4, three serial children,
+   30 seconds for encoding and 80 seconds for inspection plus cleanup.
+
+Leave `dual-acquisition/` absent. Keep the hashes, logs, manifests, private
+readback, generated inputs and failures through review. No worker, audible
+playback, desktop acquisition, microphone access or activation occurs.
+The generated minute is independent of the simulated measurements.
+It cannot establish acoustic isolation, NVENC storage growth or real device
+availability. The named stereo live command and its no-microphone consent
+do not apply to separate audio.
+
 ## Playback storage checks
 
 Run `F10Recorder.WorkerChecks --playback-storage <fresh-root>` on a fixed

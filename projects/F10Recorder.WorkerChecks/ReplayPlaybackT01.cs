@@ -228,9 +228,10 @@ internal static partial class ReplayCalibrationRun
             Require(sample?.NormalValidation is { PublicationIdentityBound: true }, "Missing original publication identity.");
             if (!held.Remove(sample.File, out var owner)) throw new IOException("Missing original publication lease.");
             var inspection = CollectPlaybackOutput(folder, sample.File, label, sample.ExportSeconds, p.Key.Audio,
-                sample.NormalValidation.CheckedOutput, owner, p.Limits.DecodeSeconds, () => { sampler.Check(); beforeChild(); });
+                sample.NormalValidation.CheckedOutput, owner, p.Limits.DecodeSeconds, () => { sampler.Check(); beforeChild(); }, p.Key.TrackLayout);
             sampler.EndOffline();
-            return PlaybackOutput.Bind(QualificationSource(sample, inspection, folder, sampler), inspection.Playback.Probe);
+            return PlaybackOutput.Bind(QualificationSource(sample, inspection, folder, sampler), inspection.Playback.Probe,
+                inspection.Playback.Separate);
         }, nativeChildren);
         Require(held.Count == 0, "Both original playback owners must have transferred to inspection.");
     }

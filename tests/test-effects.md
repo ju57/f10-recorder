@@ -500,6 +500,12 @@ The [offline named route](replay-output-demand.md#offline-named-playback-admissi
 queries Windows render IDs, names and mix formats without initializing an
 audio stream. It separates account lookup from controlled receipt checks
 and from verification of an independently measured private receipt.
+The [one-minute separate audio rehearsal](replay-output-demand.md#one-minute-separate-audio-rehearsal)
+reads a stored endpoint identity and current display, host and capacity
+metadata. Its controlled check simulates six pairs with private storage
+guards. Its separate media check writes generated PCM and a synthetic MP4
+using three pinned CPU tool processes. No playback, stream initialization,
+desktop recording, microphone access, live command or account activation.
 The [one-minute named stereo procedure](replay-output-demand.md#one-minute-named-stereo-calibration)
 has a separate live command. Only that run starts six full-screen tests with
 focused clicks, plays a repeating chirp through the selected endpoint and

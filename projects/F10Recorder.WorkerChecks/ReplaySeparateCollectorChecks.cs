@@ -5,19 +5,19 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationCatalogChecks
 {
+    static ChannelProof Channel(int hz) => new(hz, -20, -20, Math.Sqrt(.005), 0);
+    static SeparateProof Seal(SeparateProof proof) =>
+        proof with { Digest = ReplayReferenceModel.Hash(proof with { Digest = null }) };
+
     // Controlled metadata exercises pairing, the training freeze and review.
     // Real generated media separately exercises the decoder and signal checks.
-    static void CheckSeparateBatch(string root, ReplayPlaybackReceipt named, Action<string, bool> check,
-        Action<string, Action> reject)
+    static Collector.PlaybackEvidence SeparateFixtureEvidence(ReplayPlaybackReceipt named)
     {
         var key = new ReplayPlaybackKey(named.Measurement.Model.ReplayMinutes, true, named.Context.Endpoint)
             { TrackLayout = AudioTrackLayout.Separate };
         var context = CaptureSession.ReferenceRecipe(key, named.DisplayOutput);
         string scope = context.Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes);
         byte[] probe = """{"streams":[{"index":0,"codec_type":"video","codec_name":"h264"},{"index":1,"codec_type":"audio","codec_name":"aac"},{"index":2,"codec_type":"audio","codec_name":"aac"}]}"""u8.ToArray();
-        static ChannelProof Channel(int hz) => new(hz, -20, -20, Math.Sqrt(.005), 0);
-        static SeparateProof Seal(SeparateProof proof) =>
-            proof with { Digest = ReplayReferenceModel.Hash(proof with { Digest = null }) };
         Collector.PlaybackOutput Adapt(ReplayCalibrationSourceReceipt source)
         {
             var sample = source with {
@@ -37,8 +37,24 @@ internal static partial class ReplayCalibrationCatalogChecks
         var exact = named.Measurement.LegacyOutputs.Select(Adapt).ToArray();
         var batch = new Collector.PlaybackBatch(key, named.DisplayOutput, context, ControlledHostFacts);
         for (int i = 0; i < 3; i++) batch.AddPair(packet[i], exact[i]);
-        var data = new Collector.PlaybackEvidence(key, named.DisplayOutput, context, ControlledHostFacts,
+        return new Collector.PlaybackEvidence(key, named.DisplayOutput, context, ControlledHostFacts,
             batch.Frozen, packet, exact, 100, Hash("observer"), Hash("admission"));
+    }
+
+    internal static ReplayPlaybackReceipt SeparateFixtureReceipt(string directory, ReplayPlaybackKey key, int display)
+    {
+        var mixed = PlaybackFixture(directory, key with { TrackLayout = AudioTrackLayout.Mixed }, display);
+        var data = SeparateFixtureEvidence(mixed);
+        var batch = new Collector.PlaybackBatch(key, display, data.Context, ControlledHostFacts);
+        for (int i = 0; i < data.Packet.Length; i++) batch.AddPair(data.Packet[i], data.Exact[i]);
+        return batch.CompleteSeparate(data.MaximumGap, data.ObservationHash, data.AdmissionHash, ReplayReferenceModel.Hash(data));
+    }
+
+    static void CheckSeparateBatch(string root, ReplayPlaybackReceipt named, Action<string, bool> check,
+        Action<string, Action> reject)
+    {
+        var data = SeparateFixtureEvidence(named);
+        var (key, packet, exact) = (data.Key, data.Packet, data.Exact);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data);
         string digest = ReplayCalibrationCatalog.ByteHash(bytes);
         string input = Path.Combine(root, "controlled-dual-batch.json"), output = Path.Combine(root, "controlled-dual-review");
@@ -46,7 +62,7 @@ internal static partial class ReplayCalibrationCatalogChecks
         Collector.WriteSeparateReview(input, digest, output, ControlledHost);
         var report = JsonSerializer.Deserialize<Collector.SeparateReport>(File.ReadAllBytes(Path.Combine(output, "review.json")));
         check("separate-review-only", !report.Activated && report.InputHash == digest &&
-            report.FrozenRevision == batch.Frozen.Revision && report.Revision == ReplayCalibrationCatalog.SeparateRevision &&
+            report.FrozenRevision == data.Frozen.Revision && report.Revision == ReplayCalibrationCatalog.SeparateRevision &&
             report.PacketProofs.SequenceEqual(packet.Select(p => p.Separate.Digest)) &&
             report.ExactProofs.SequenceEqual(exact.Select(p => p.Separate.Digest)) &&
             Directory.GetFiles(output).Length == 1);

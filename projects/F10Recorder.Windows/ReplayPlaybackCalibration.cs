@@ -18,15 +18,20 @@ internal readonly record struct ReplayPlaybackKey(int Minutes, bool Audio, strin
 }
 
 internal sealed record ReplayPlaybackBinding(string Directory, ReplayPlaybackKey Key, string FileHash);
-internal sealed record ReplayPlaybackTraining(string Root, ReplayPlaybackKey Key, string FrozenHash)
+internal sealed record ReplayPlaybackTraining(string Root, ReplayPlaybackKey Key, string FrozenHash, int DisplayOutput = -1)
 {
     internal const string FileName = "frozen-training-model.json";
 
     internal bool Applies(ReplayReferenceModel model, string destination, string host)
     {
-        if (Key != new ReplayPlaybackKey(1, false, "") || model.ReplayMinutes != Key.Minutes
+        bool separate = Key is { Minutes: 1, Audio: true, TrackLayout: AudioTrackLayout.Separate };
+        if (separate && (string.IsNullOrWhiteSpace(Key.Endpoint) || DisplayOutput is < 0 or > 31
+            || model.Scope != CaptureSession.ReferenceRecipe(Key, DisplayOutput).Scope(ReplayReferenceModel.ExporterIdentity, 1)))
+            return false;
+        if ((!separate && Key != new ReplayPlaybackKey(1, false, "")) || model.ReplayMinutes != Key.Minutes
             || model.Playback != null || model.Coverage != null || model.PrivateReceipt != null
-            || model.Revision != ReplayCalibrationCatalog.PlaybackModelRevision(model, false, host)
+            || model.WindowProfile != null
+            || model.Revision != ReplayCalibrationCatalog.PlaybackModelRevision(model, Key.Audio, host, Key.TrackLayout)
             || FrozenHash != ReplayReferenceModel.Hash(model)) return false;
         // Only the three held-out directories and their cache descendants.
         string relative = Path.GetRelativePath(Root, Path.GetFullPath(destination));

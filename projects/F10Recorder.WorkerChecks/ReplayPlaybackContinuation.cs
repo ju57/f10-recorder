@@ -220,6 +220,10 @@ internal static partial class ReplayCalibrationRun
         Require(p.Key.Audio == (h == null) && p.Key.Audio == (endpoint != null)
             && (endpoint == null || endpoint.Id == p.Key.Endpoint), "Playback batch history or endpoint mismatch.");
         bool synthetic = controlled != null;
+        Require(p.Key.TrackLayout == AudioTrackLayout.Mixed || (synthetic && contract is DualPlan
+            && p.Key.TrackLayout == AudioTrackLayout.Separate && p.Revision == DualPlanRevision
+            && !p.CaptureAuthorized && prior == null && controlled.Separate != null),
+            "The two-track calibration procedure is rehearsal only.");
         var host = synthetic ? ReplayCalibrationCatalogChecks.ControlledHostFacts : ReplayCalibrationCatalog.CaptureHostFacts();
         Require(host.Identity == p.Host, "Playback host changed.");
         using var root = PilotStorageObservation.Create(p.Root);
@@ -235,7 +239,8 @@ internal static partial class ReplayCalibrationRun
             using var probe = MediaDependency.OpenVerifiedExecutable(Path.Combine(Path.GetDirectoryName(MediaDependency.ExecutablePath), "ffprobe.exe"));
             double preflight = wall.Elapsed.TotalSeconds;
             var controller = h != null ? ContinuationController(p, h, wall) : T01Controller(p) with {
-                Environment = "issue22-named-audio", Order = Order.ToArray(), RetainedElapsedSeconds = preflight,
+                Environment = p.Key.TrackLayout == AudioTrackLayout.Separate ? DualPlanRevision : "issue22-named-audio",
+                Order = Order.ToArray(), RetainedElapsedSeconds = preflight,
                 RetainedOfflineSeconds = preflight, OutsideBuildAllowanceBytes = p.Limits.BuildBytes
             };
             Write(Path.Combine(p.Root, "admitted-plan.json"), new { planHash = sha, synthetic, c = contract, controller.Order });
@@ -283,7 +288,7 @@ internal static partial class ReplayCalibrationRun
             var evidence = sequence.Finish(active, observation, admission);
             string file = Path.Combine(p.Root, synthetic ? "controlled.json" : "evidence.json");
             Write(file, evidence, ReplayCalibrationCatalog.CoverageMaximumBytes);
-            WritePlaybackEvidence(file, HashFile(file), Path.Combine(p.Root, "private-readback"), host.Identity);
+            WritePlaybackEvidence(file, HashFile(file), Path.Combine(p.Root, "private-readback"), host.Identity, p.Key.TrackLayout);
             CheckT01Stop(p.Root);
             double elapsed = (h?.Elapsed ?? 0) + wall.Elapsed.TotalSeconds, offline = sampler.OfflineSeconds + tail.Elapsed.TotalSeconds;
             Require(elapsed < p.Limits.WholeSeconds && offline < p.Limits.OfflineSeconds && tail.Elapsed.TotalSeconds < FinalizationSeconds

@@ -64,9 +64,12 @@ internal static partial class ReplayCalibrationRun
             ReplayCalibrationCatalogChecks.PlaybackFixture(scratch, VideoCell));
     }
 
-    static PlaybackOutput SimulatedOutput(ReplayPlaybackReceipt receipt, int index, bool exact) => exact
-        ? new(receipt.Measurement.LegacyOutputs[index], receipt.Inventories[index + PairCount])
-        : new(receipt.Measurement.Sources[index], receipt.Inventories[index]);
+    static PlaybackOutput SimulatedOutput(ReplayPlaybackReceipt receipt, int index, bool exact)
+    {
+        int ordinal = exact ? index + PairCount : index;
+        var sample = exact ? receipt.Measurement.LegacyOutputs[index] : receipt.Measurement.Sources[index];
+        return new(sample, receipt.Inventories[ordinal]) { Separate = receipt.Separate?.Proofs[ordinal] };
+    }
 
     static void SimulateContinuationPair(PlaybackContext context, ReplayPlaybackReceipt receipt, Sampler sampler)
     {
