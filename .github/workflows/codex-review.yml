@@ -23,7 +23,8 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'issue_comment' ||
-       (github.event.issue.pull_request && github.event.comment.user.id == 199175422))
+       (github.event.issue.pull_request && (github.event.comment.user.id == 199175422 ||
+        github.event.comment.user.id == github.event.repository.owner.id)))
     # Serialize eligible events only. Every run reads the current PR and summary.
     concurrency:
       group: codex-review-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
@@ -40,5 +41,6 @@ jobs:
       - name: Publish the result on the current PR commit
         env:
           GH_TOKEN: ${{ github.token }}
+          REPOSITORY_OWNER_ID: ${{ github.event.repository.owner.id }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
         run: python3 -I -B .github/scripts/codex_review.py

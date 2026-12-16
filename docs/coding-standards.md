@@ -51,6 +51,35 @@ Build the consuming project too. [Project builds](../projects/Directory.Build.pr
 
 Private field naming and brace insertion are editor suggestions. Reviewers check those conventions, resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Explain any narrowly scoped suppression in review and keep the shared checks enabled.
 
+## Check product behaviour
+
+From the repository root on Windows, build the Release app before running the [product checks](../tests/Guards/Program.cs). These checks use the SDK compiler and the evaluated project inputs, including linked source. They inspect the ordinary Release configuration. Check other build variants separately when affected.
+
+```sh
+dotnet restore projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj --locked-mode
+dotnet build projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+dotnet run --project tests/Guards -c Release
+```
+
+[Windows CI](../.github/workflows/ci.yml) runs the same checks. Unlike the new-file formatting check, these [rules](../tests/Guards/Rules.cs) apply inside existing product files.
+
+| Area | Blocking check |
+| --- | --- |
+| Dependencies | Core targets portable .NET 10 with no project references. Windows may reference Core. Desktop may reference Windows and Core. Only Desktop may take direct Avalonia packages. |
+| Platform boundaries | Core cannot declare P/Invoke or COM imports or directly use identified Windows, registry, native loader or Avalonia types. |
+| Asynchronous work | Desktop cannot introduce synchronous task waits, including `Task.Result` and task awaiter `GetResult()`. This covers Desktop helpers too. |
+| Failures and capacity | Reject empty catch-all and empty `System.Exception` handlers and calls to `Channel.CreateUnbounded`. |
+| Diagnostics | Keep analyzers and warnings as errors enabled. Check warning pragmas, suppression attributes and project warning exclusions. |
+| Replay | Inspect actual segment output arguments for all three codecs with synthetic input and real-input command variants with and without system audio. Reject `-segment_wrap`. The test constructs commands without recording. |
+
+The [baseline](../tests/Guards/baseline.txt) identifies existing cases by operation, location and count. It includes a bounded command-line wait before UI startup. A changed operation may need reassessment. Delete the matching entry when fixing a finding. Duplicate, new and stale entries fail. Never regenerate the baseline to clear CI. Follow the [owner approval process](agents/issue-tracker.md#owner-approval-for-enforcement-changes) for exceptions. Every new rule needs a passing example and a failing example in the [sensitivity tests](../tests/Guards/GuardTests.cs).
+
+Inspect advisories about allocations, waits, I/O, task creation and logging in the audio capture loop and packet handlers. Review other capture paths manually for the same costs, uncontrolled background work and unbounded queues. Measure before claiming an improvement. These diagnostics identify review sites and cannot establish a performance regression.
+
+## Keep the design proportionate
+
+Start with the simplest change that meets the current behaviour and failure cases. Explain the current need for a new interface, factory, dependency injection framework or external package. Prefer an existing .NET facility when it meets the requirements. Reviewers should ask which concrete boundary, test seam or alternative implementation justifies the extra code. Defer speculative extension points.
+
 ## Preserve identity and lifetime
 
 - Separate persisted intent, applied values and transient identities. A saved preference can be pending. Bind the selected window to its original lifetime. Windows can reuse the same numeric handle for a replacement window. A device label can match multiple endpoints. Test replacement and loss without silently widening capture.

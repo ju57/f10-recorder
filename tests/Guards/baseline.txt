@@ -1,0 +1,23 @@
+BlockingTaskWait projects/F10Recorder.Desktop/Program.cs F10Recorder.Program.Main(string[]) FEACFB280542DF5E
+EmptyBroadCatch projects/F10Recorder.Windows/CaptureLifecycle.cs F10Recorder.CaptureLifecycle.Report(string) 10A6E2E383540C71
+EmptyBroadCatch projects/F10Recorder.Windows/RecorderWorker.cs Snapshot(long) 3707DBF7B761FAB7
+EmptyBroadCatch projects/F10Recorder.Windows/ReplayCache.cs F10Recorder.ReplayCache.Maintain(F10Recorder.ReplaySessionId) 02D58D418B38F18F
+EmptyBroadCatch projects/F10Recorder.Windows/ReplayCache.cs F10Recorder.ReplayCache.Report(string) 10A6E2E383540C71
+EmptyBroadCatch projects/F10Recorder.Windows/ReplayCompletedHistory.cs F10Recorder.ReplayCompletedHistory.Work() CB0A21362AF8FAEF
+EmptyBroadCatch projects/F10Recorder.Windows/ReplayExportProcess.cs F10Recorder.ReplayExportProcess.RetainUntilExit(System.Diagnostics.Process, params System.IDisposable[]) 9D356659A502B7BE
+EmptyBroadCatch projects/F10Recorder.Windows/ReplayExportProcess.cs F10Recorder.ReplayExportProcess.Run(string, System.Collections.Generic.IReadOnlyList<string>, string, F10Recorder.Native.ProcessJob, System.Action<System.Diagnostics.Process>, System.Action<bool>, int, int, System.Action, System.IDisposable) 6566C389A32A55B5
+EmptyBroadCatch projects/F10Recorder.Windows/ReplayExportProcess.cs ReleaseIfExited(object, System.EventArgs) D2C69F35FC713E30
+EmptyBroadCatch projects/F10Recorder.Windows/ReplaySaveNotifications.cs F10Recorder.ReplaySaveNotifications.Report(System.Exception) 165A1334640AA244
+EmptyBroadCatch projects/F10Recorder.Windows/ReplayStagedProcess.cs F10Recorder.ReplayStagedProcess.Join() CC0FA1EBEF8670BE
+EmptyBroadCatch projects/F10Recorder.Windows/ReplayStorageCoordinator.cs F10Recorder.ReplayStorageCoordinator.CompleteCapture(bool) 3E93E3F60C351A14
+EmptyBroadCatch projects/F10Recorder.Windows/WorkerProtocol.cs F10Recorder.WorkerProtocol.EnsureWorker(string, bool, string, bool) 726CB2136A3B55C5
+EmptyBroadCatch src/ApplicationFolders.cs F10Recorder.ApplicationFolders.WindowApplication(nint, int) 4FEC69273446489C
+EmptyBroadCatch src/LoopbackAudio.cs F10Recorder.LoopbackAudio.CaptureEndpoint(F10Recorder.AudioPacketBuffer, bool) 06864F4E7CFC0BD0
+EmptyBroadCatch src/LoopbackAudio.cs F10Recorder.LoopbackAudio.Dispose() 341C8F492036CA72
+EmptyBroadCatch src/LoopbackAudio.cs F10Recorder.LoopbackAudio.Release(object) EEF524285578E16F
+EmptyBroadCatch src/ReplayEngine.cs F10Recorder.CaptureSession.Dispose() 0B78D07181D9940A
+EmptyBroadCatch src/Settings.cs F10Recorder.Log.Write(string) 2836F4A45C0B99A9
+EmptyBroadCatch src/Settings.cs F10Recorder.Settings.FieldIssue(string) 0204EE269B6D6D93
+EmptyBroadCatch src/Settings.cs F10Recorder.Settings.FieldIssue(string) EB4FBA01CA0D5892
+Suppression Windows SYSLIB0014
+Suppression Windows SYSLIB0050

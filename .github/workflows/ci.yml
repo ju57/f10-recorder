@@ -52,6 +52,8 @@ jobs:
         run: dotnet restore projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj --locked-mode
       - name: Build Avalonia app
         run: dotnet build projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      - name: Check architecture, replay arguments and C# behaviour
+        run: dotnet run --project tests/Guards -c Release
       - name: Restore locked worker checks
         run: dotnet restore projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj --locked-mode
       - name: Build worker checks
