@@ -24,10 +24,17 @@ internal static class ReplayStagedProcessChecks
         internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource WriteEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource ReleaseWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal bool Block;
+        internal bool Block, WaitForCancellation;
+        internal CancellationToken? ReportCancellation;
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
             WriteEntered.TrySetResult();
+            if (WaitForCancellation)
+            {
+                try { await Task.Delay(Timeout.Infinite, cancellationToken); }
+                catch (OperationCanceledException) when (ReportCancellation.HasValue)
+                { throw new OperationCanceledException(ReportCancellation.Value); }
+            }
             if (Block) await ReleaseWrite.Task.ConfigureAwait(false); // Explicitly ignores cancellation until exact fake-child abort.
             await base.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
         }
@@ -148,6 +155,40 @@ internal static class ReplayStagedProcessChecks
             operation.AbortAndJoin();
             Need(operation.Stopped && operation.Timing.FeedJoined && !source.Closed, "Pipe cancellation failed to stop/join before release.");
             Reject(() => operation.Join(), "Canceled partial feed certified a boundary.");
+        }
+        // An unsupported layout cancels a speculative feed. Fallback still
+        // pumps the preparation while validating all protected sources.
+        foreach (var reported in new CancellationToken?[] { null, CancellationToken.None, new CancellationToken(true) })
+        using (var source = new Source(bytes))
+        using (var sink = new Sink { WaitForCancellation = true, ReportCancellation = reported })
+        using (var operation = new ReplayStagedProcess(Transport(sink), () => { }, () => { }, 3000, new object()))
+        {
+            operation.Feed(source, bytes.Length, hash, () => { });
+            WaitUntil(operation, () => sink.WriteEntered.Task.IsCompleted);
+            operation.AbortAndJoin();
+            if (reported.HasValue)
+            {
+                try { operation.Pump(); }
+                catch (OperationCanceledException error) when (error.CancellationToken == reported.Value) { continue; }
+                throw new IOException("Fallback suppressed unrelated cancellation.");
+            }
+            operation.Pump();
+            Need(operation.Stopped && operation.Timing.FeedJoined && operation.Timing.Aborted && !source.Closed,
+                "Fallback resumed without joining the abandoned feed.");
+            Reject(() => operation.Join(), "Fallback cancellation certified an incomplete boundary.");
+        }
+        using (var source = new Source(bytes))
+        using (var sink = new Sink { Block = true })
+        using (var operation = new ReplayStagedProcess(Transport(sink), () => { }, () => { }, 3000, new object()))
+        {
+            sink.ReleaseWrite.SetCanceled();
+            operation.Feed(source, bytes.Length, hash, () => { });
+            WaitUntil(operation, () => sink.Closed.Task.IsCompleted);
+            operation.AbortAndJoin();
+            bool failed = false;
+            try { operation.Pump(); }
+            catch (OperationCanceledException) { failed = true; }
+            Need(failed, "An earlier tokenless pipe cancellation was lost during abort.");
         }
         int lateChecks = 0;
         using (var sink = new Sink())

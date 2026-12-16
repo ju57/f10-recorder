@@ -194,6 +194,10 @@ internal sealed class ReplayStagedProcess : IDisposable
                 if (!Timing.FeedSha256.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase)) throw new IOException("Staged bytes differ from the protected source index.");
                 await sink.FlushAsync(feedCancellation.Token).ConfigureAwait(false);
             }
+            // Fallback abandons the speculative feed. Its private cancellation
+            // must not poison later storage checks. Join still rejects this boundary.
+            catch (OperationCanceledException error) when (feedCancellation.IsCancellationRequested && error.CancellationToken == feedCancellation.Token)
+            { }
             finally { sink.Dispose(); Timing.FeedCompleted = Stopwatch.GetTimestamp(); }
         });
         }
