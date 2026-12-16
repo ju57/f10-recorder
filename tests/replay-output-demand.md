@@ -363,6 +363,44 @@ It opens no media and never modifies the account catalog. Existing live
 plans exclude the additional probes. Review child, time and storage bounds
 and obtain recording authorization separately before any acquisition.
 
+### Separate audio collector
+
+Preview with `WorkerChecks --playback-dual-collector-plan`. Run
+`WorkerChecks --playback-dual-collector-checks <fresh-artifacts-root> <approved-engine-root>`
+with the same pinned CPU tools and volume reserves as the mixed collector.
+Allow 31 serial children for eleven generated one-second 1080p60 clips,
+15 seconds per child plus cleanup, 60 seconds total work, no new child
+after 45 seconds. Budget 50 MB and stop by 40 MB. Keep the clips, arguments,
+logs, rejection reasons and sidecars. No devices, capture, playback, worker,
+account changes or activation.
+
+The expected MP4 contains H.264, stereo 48 kHz AAC-LC system audio and
+stereo 48 kHz AAC-LC microphone audio in that order. Both decoded sample
+cursors must start at zero and advance without gaps to the same endpoint.
+The logical duration permits less than one AAC frame of trailing padding.
+The positive examples include an edit starting inside an AAC frame.
+Negative cases swap or duplicate tracks, omit one, add a third, supply a
+silent or mono microphone, drop or damage a packet, or delay the microphone.
+
+For this generated reference only, measure 0.1–0.9 seconds of each channel.
+Expect 440 Hz left and 660 Hz right on system audio and 997 Hz on both
+microphone channels. Require at least −60 dBFS RMS in that window and
+98–102% of measured power in the expected tone using sine and cosine
+projections. Full-stream statistics and timestamps cover both tracks.
+Tone identity outside the window and acoustic isolation remain unproven.
+An ordinary replay can carry valid microphone silence. This reference
+requires a known signal and cannot reuse the single-track chirp procedure.
+
+Keep the `.separate.json` measurements with each original inspection.
+Use the batch format above with a separate layout and named render endpoint.
+`WorkerChecks --playback-dual-review <evidence.json> <uppercase-sha256> <fresh-artifacts-root>`
+checks all twelve outputs, their inventories, paired acquisition identities,
+the training freeze and held-outs. It reads at most 512 KiB of reviewed
+metadata and writes only `review.json` (allow 16 KiB). Independently compare
+the digests with retained originals before review. This command opens no
+media or log paths from JSON and cannot establish provenance on its own.
+It produces no storage receipt. The v1 assembler rejects this layout.
+
 ## Playback storage checks
 
 Run `F10Recorder.WorkerChecks --playback-storage <fresh-root>` on a fixed
@@ -377,6 +415,8 @@ It exercises the production reader, capacity queries, admission, explicit
 Resume, prelaunch replacement, monitoring and output demand. The observer
 wait is capped at five seconds. No engine, device, capture, account catalog,
 installation or startup changes are involved. Keep the tree for review.
+The separate audio batch uses simulated measurements to test review and
+rejection of missing, substituted and inconsistent evidence.
 The synthetic host, process and allocation records cannot qualify hardware.
 
 ### Admission with a completed video-only measurement

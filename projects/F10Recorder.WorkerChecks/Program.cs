@@ -80,6 +80,12 @@ internal static class WorkerChecks
             return ReplayCalibrationRun.PlaybackAcquisitionChecks(Path.GetFullPath(planChecks));
         if (args is ["--playback-assemble", var evidenceFile, var evidenceHash, var assemblyRoot])
             return ReplayCalibrationRun.AssemblePlaybackFile(Path.GetFullPath(evidenceFile), evidenceHash, Path.GetFullPath(assemblyRoot));
+        if (args is ["--playback-dual-review", var dualEvidence, var dualHash, var dualReviewRoot])
+            return ReplayCalibrationRun.ReviewSeparateFile(Path.GetFullPath(dualEvidence), dualHash, Path.GetFullPath(dualReviewRoot));
+        if (args is ["--playback-dual-collector-plan"])
+            return ReplayCalibrationRun.SeparateCollectorPlan();
+        if (args is ["--playback-dual-collector-checks", var dualRoot, var dualEngine])
+            return ReplayCalibrationRun.PlaybackCollectorChecks(Path.GetFullPath(dualRoot), Path.GetFullPath(dualEngine), separate: true);
         if (args is ["--playback-collector-plan"])
             return ReplayCalibrationRun.PlaybackCollectorPlan();
         if (args is ["--playback-collector-checks", var collectorRoot, var engineRootForPlayback])

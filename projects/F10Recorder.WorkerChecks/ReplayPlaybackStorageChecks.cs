@@ -134,6 +134,7 @@ internal static partial class ReplayCalibrationCatalogChecks
             try { work(); } catch (IOException) { cases.Add(name); return; }
             throw new IOException("Unexpected collector acceptance: " + name);
         }
+        CheckSeparateBatch(root, named, Check, MustFail);
         Check("assembled-receipt-roundtrip", Assemble(paired).ReceiptHash == video.ReceiptHash);
         string handoff = Path.Combine(root, "controlled-batch.json"), assembled = Path.Combine(root, "controlled-output");
         var handoffBytes = JsonSerializer.SerializeToUtf8Bytes(paired);

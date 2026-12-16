@@ -1,0 +1,85 @@
+using System.Text.Json;
+using Collector = F10Recorder.ReplayCalibrationRun;
+
+namespace F10Recorder;
+
+internal static partial class ReplayCalibrationCatalogChecks
+{
+    // Controlled metadata exercises pairing, the training freeze and review.
+    // Real generated media separately exercises the decoder and signal checks.
+    static void CheckSeparateBatch(string root, ReplayPlaybackReceipt named, Action<string, bool> check,
+        Action<string, Action> reject)
+    {
+        var key = new ReplayPlaybackKey(named.Measurement.Model.ReplayMinutes, true, named.Context.Endpoint)
+            { TrackLayout = AudioTrackLayout.Separate };
+        var context = CaptureSession.ReferenceRecipe(key, named.DisplayOutput);
+        string scope = context.Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes);
+        byte[] probe = """{"streams":[{"index":0,"codec_type":"video","codec_name":"h264"},{"index":1,"codec_type":"audio","codec_name":"aac"},{"index":2,"codec_type":"audio","codec_name":"aac"}]}"""u8.ToArray();
+        static Collector.ChannelProof Channel(int hz) => new(hz, -20, -20, Math.Sqrt(.005), 0);
+        static Collector.SeparateProof Seal(Collector.SeparateProof proof) =>
+            proof with { Digest = ReplayReferenceModel.Hash(proof with { Digest = null }) };
+        Collector.PlaybackOutput Adapt(ReplayCalibrationSourceReceipt source)
+        {
+            var sample = source with {
+                Scope = scope, AcquisitionIdentity = ReplayReferenceModel.Hash(new { Scope = scope,
+                    capture = source.Capture.EvidenceHash, source = source.Source.EvidenceHash }),
+                AudioRmsDb = -20, NormalValidation = source.NormalValidation with {
+                    AudioPackets = source.NormalValidation.AudioPackets * 2 }
+            };
+            long length = (long)Math.Round(sample.ExportSeconds * 48000);
+            var proof = new Collector.SeparateProof(Collector.SeparateRevision, sample.QualificationOutput,
+                ReplayCalibrationCatalog.ByteHash(probe), Hash("probe-" + sample.SampleHash), sample.Decode.EvidenceHash,
+                Hash("log-" + sample.SampleHash), Hash("args-" + sample.SampleHash),
+                new(1, length, Channel(440), Channel(660)), new(2, length, Channel(997), Channel(997)), null);
+            return Collector.PlaybackOutput.Bind(sample, probe, Seal(proof));
+        }
+        var packet = named.Measurement.Sources.Select(Adapt).ToArray();
+        var exact = named.Measurement.LegacyOutputs.Select(Adapt).ToArray();
+        var batch = new Collector.PlaybackBatch(key, named.DisplayOutput, context, ControlledHostFacts);
+        for (int i = 0; i < 3; i++) batch.AddPair(packet[i], exact[i]);
+        var data = new Collector.PlaybackEvidence(key, named.DisplayOutput, context, ControlledHostFacts,
+            batch.Frozen, packet, exact, 100, Hash("observer"), Hash("admission"));
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data);
+        string digest = ReplayCalibrationCatalog.ByteHash(bytes);
+        string input = Path.Combine(root, "controlled-dual-batch.json"), output = Path.Combine(root, "controlled-dual-review");
+        File.WriteAllBytes(input, bytes);
+        Collector.WriteSeparateReview(input, digest, output, ControlledHost);
+        var report = JsonSerializer.Deserialize<Collector.SeparateReport>(File.ReadAllBytes(Path.Combine(output, "review.json")));
+        check("separate-review-only", !report.Activated && report.InputHash == digest &&
+            report.FrozenRevision == batch.Frozen.Revision && report.Revision == Collector.SeparateRevision &&
+            report.PacketProofs.SequenceEqual(packet.Select(p => p.Separate.Digest)) &&
+            report.ExactProofs.SequenceEqual(exact.Select(p => p.Separate.Digest)) &&
+            Directory.GetFiles(output).Length == 1);
+        reject("separate-no-overwrite", () => Collector.WriteSeparateReview(input, digest, output, ControlledHost));
+        reject("separate-no-v1", () => Collector.AssemblePlayback(bytes, digest, ControlledHost));
+        reject("separate-host", () => Collector.ReviewSeparateEvidence(bytes, digest, Hash("wrong-host")));
+        reject("separate-changed-batch", () => Collector.ReviewSeparateEvidence(bytes, Hash("other"), ControlledHost));
+        void Reject(string name, Collector.PlaybackEvidence changed)
+        {
+            byte[] updated = JsonSerializer.SerializeToUtf8Bytes(changed);
+            reject("separate-" + name, () => Collector.ReviewSeparateEvidence(updated,
+                ReplayCalibrationCatalog.ByteHash(updated), ControlledHost));
+        }
+        Reject("wrong-layout", data with { Key = key with { TrackLayout = AudioTrackLayout.Mixed } });
+        Reject("missing-output", data with { Exact = exact[..^1] });
+        Reject("changed-freeze", data with { Frozen = data.Frozen with { FinalResidual = 0 } });
+        var last = exact[^1];
+        var proof = last.Separate;
+        var mic = proof.Microphone;
+        void Replace(string name, Collector.PlaybackOutput item) => Reject(name, data with { Exact = [..exact[..^1], item] });
+        void Alter(string name, Collector.SeparateProof changed) => Replace(name, last with { Separate = Seal(changed) });
+        Replace("missing-proof", last with { Separate = null });
+        Replace("cross-export", last with { Separate = packet[^1].Separate });
+        Replace("stale-digest", last with { Separate = proof with { LogHash = Hash("new") } });
+        Replace("wrong-inventory", Collector.PlaybackOutput.Bind(last.Sample, StreamReport(true), proof));
+        Alter("wrong-decode", proof with { DecodeHash = packet[^1].Separate.DecodeHash });
+        Alter("reused-probe", proof with { ProbeReceiptHash = packet[0].Separate.ProbeReceiptHash });
+        Alter("reused-arguments", proof with { ArgumentsHash = packet[0].Separate.ArgumentsHash });
+        Alter("swapped", proof with { System = mic, Microphone = proof.System });
+        Alter("wrong-right", proof with { Microphone = mic with { Right = Channel(660) } });
+        Alter("missing-tone", proof with { Microphone = mic with { Left = mic.Left with { Sin = 0 } } });
+        Alter("short", proof with { Microphone = mic with { Samples = mic.Samples - 1 } });
+        Alter("unequal-ends", proof with { Microphone = mic with { Samples = mic.Samples + 1 } });
+        Alter("changed-level", proof with { System = proof.System with { Left = proof.System.Left with { FullRmsDb = -10 } } });
+    }
+}

@@ -68,8 +68,12 @@ Changing or withdrawing a selected receipt invalidates the session's storage
 estimate and stops recording under the durable storage hold.
 
 The [offline collector](../tests/replay-output-demand.md#playback-evidence-collection)
-can inspect either layout and assemble a reviewed batch in a private artifact
-directory. The dedicated [named stereo procedure](../tests/replay-output-demand.md#one-minute-named-stereo-calibration)
+can inspect mixed audio or video-only and assemble a reviewed batch in a
+private artifact directory. The [separate audio collector](../tests/replay-output-demand.md#separate-audio-collector)
+checks generated system and microphone tracks and reviews paired measurements
+offline. Its report grants no storage admission. The v1 catalog and assembler
+exclude separate audio and a mixed receipt cannot cover it.
+The dedicated [named stereo procedure](../tests/replay-output-demand.md#one-minute-named-stereo-calibration)
 reserves twelve inventory probes and twelve full inspections. It binds a
 single render ID to six new sources. After three training pairs the helper
 checks the private freeze at each held-out admission, observation and export.

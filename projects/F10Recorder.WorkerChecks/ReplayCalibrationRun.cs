@@ -2229,7 +2229,7 @@ internal static partial class ReplayCalibrationRun
             sample.NormalValidation, inspection.CheckedOutput, managedReceipt, sample.SelectionIdentity, sample.NativeExport,
             ReplayCapacityPolicy.CoverageMilliseconds, capacityGap);
         if (inspection.Playback != null)
-            Write(Path.Combine(root, "playback-output.json"), PlaybackOutput.Bind(result, inspection.Playback.Probe));
+            Write(Path.Combine(root, "playback-output.json"), PlaybackOutput.Bind(result, inspection.Playback.Probe, inspection.Playback.Separate));
         return result;
     }
 
@@ -2256,7 +2256,8 @@ internal static partial class ReplayCalibrationRun
                 "Playback collection requires continuous ownership of the checked file.");
             observation = ProbePlayback(engine, root, file, label, playback, input, stopped => absent = stopped);
         }
-        string[] args = InspectionArguments(root, file, seconds, observation?.Audio ?? true);
+        string[] args = InspectionArguments(root, file, seconds, observation?.Audio ?? true,
+            observation?.Layout ?? AudioTrackLayout.Mixed);
         Write(Path.Combine(root, Path.GetFileName(file) + ".decode-arguments.json"), args);
         playback?.BeforeChild();
         AdmitNativeChild("offline-inspection:" + label);
@@ -2303,10 +2304,12 @@ internal static partial class ReplayCalibrationRun
         Require(receipt.Success && receipt.StandardError.Contains("1920x1080")
             && (!audioRequired || receipt.StandardError.Contains("48000 Hz") && receipt.StandardError.Contains("stereo")),
             "All-track full decode or reference stream format failed.");
+        if (playback?.Layout == AudioTrackLayout.Separate)
+            playback.Separate = ReadSeparateProof(playback, receipt, evidence, seconds);
         var decoded = ReplayExactExport.ReadValidation(receipt, new(0, seconds, Math.Max(1, (int)Math.Round(seconds))), 60);
         Require(decoded.Frames == (long)Math.Round(seconds * 60), "Independent qualification requires the exact requested physical frame count.");
         verify?.Invoke();
-        if (audioRequired)
+        if (audioRequired && playback?.Layout != AudioTrackLayout.Separate)
             Require(receipt.StandardError.Contains("RMS level dB:") && !receipt.StandardError.Contains("RMS level dB: -inf"), "Actual loopback audio is absent/silent; not an eligible reference source.");
         byte[] codes = File.ReadAllBytes(barcode), pixels = File.ReadAllBytes(pictures);
         Require(codes.Length == 144 && pixels.Length == 3 * 64 * 36 * 3, "Sampled source pictures missing.");
@@ -2333,6 +2336,8 @@ internal static partial class ReplayCalibrationRun
             Write(evidence + ".source-pictures.json", proof);
         }
         if (!audioRequired) return new(receipt, ids, hashes, 0, checkedOutput) { Playback = playback };
+        if (playback?.Separate is { } separate)
+            return new(receipt, ids, hashes, separate.System.PeakChannelRmsDb, checkedOutput) { Playback = playback };
         var audio = Regex.Matches(receipt.StandardError, @"RMS level dB:\s*([-+]?[0-9]+(?:\.[0-9]+)?)")
             .Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToArray();
         Require(audio.Length > 0 && audio.All(double.IsFinite), "Reference RMS evidence is unavailable.");
