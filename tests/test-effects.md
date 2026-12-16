@@ -83,6 +83,13 @@ window disposal and process exit before leaving the trial. No automatic retry.
 
 ## Microphone controller
 
+The [997 Hz microphone meter](replay-output-demand.md#microphone-tone-meter)
+has a text preview and a generated offscreen check. Its separately
+authorized live command reads input metadata and opens only the selected
+microphone after Start, with a 20-second deadline. Stop or Escape cancels.
+It retains aggregate measurements and private device metadata. No audio
+file, desktop capture, PC playback, hotkeys or retry.
+
 The [one-Save controller](audio-clock.md#microphone-controller) has separate
 commands. The plan prints text. The check uses a detached panel, generated
 states, a temporary profile, startup metadata and simulated transport.

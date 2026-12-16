@@ -455,6 +455,44 @@ It cannot establish acoustic isolation, NVENC storage growth or real device
 availability. The named stereo live command and its no-microphone consent
 do not apply to separate audio.
 
+### Microphone tone meter
+
+Use the meter to check the phone position and microphone response before
+committing to a [six-source calibration](#attended-separate-audio-calibration).
+It shares the calibration guard's 48 kHz, 38,400-frame calculation. A loud
+signal can still contain too much energy outside 997 Hz.
+
+1. Preview `WorkerChecks --playback-dual-meter-plan`. Reserve 8 MiB each
+   for the offline check and any authorized measurement. Use the same
+   Windows and Core binaries as the desktop build.
+2. Run `--playback-dual-meter-check <input-id-hash> <fresh-folder>` under
+   `artifacts/` with the full uppercase SHA-256 of the selected input ID.
+   The helper uses generated samples, a simulated microphone and offscreen
+   previews. Review `controls.json`, the previews, `meter-check.json` and
+   its printed hash. The stored ID hash does not establish availability.
+3. **Only after separate permission to open the microphone once**, run
+   `--playback-dual-meter-run <meter-check.json> <check-sha256> --open-selected-microphone-once-for-20s`.
+   This consumes the check and verifies the selected input. Play 997 Hz
+   from a separate phone at a comfortable volume. Confirm the displayed
+   device, then select Start within 30 seconds. Escape, Stop or closing
+   the window cancels. No automatic retry.
+
+Start sets a 20-second deadline including setup and shutdown. The input
+thread polls shared-mode WASAPI and measures the microphone alone with
+100 ms of delivery allowance. It targets 23 readings of 0.8 seconds each.
+Green requires a level of at least −60 dBFS and a 997 Hz power estimate
+between 98% and 102%. The finite measurement window can produce estimates
+slightly above 100%. Adjust placement while amber. Hold still when both
+bars turn green.
+
+The diagnostic reports readiness when the **last five** readings pass
+and the input closes in time. This four-second indication helps position
+the phone. Calibration still requires sustained input and both independent
+export checks. Review `measurement/meter.json` for aggregate readings and
+closure status. Retain the private disabled profile with device metadata,
+binding, logs, reports and failures through review. No audio files,
+desktop capture, PC playback, hotkeys or account changes.
+
 ### Attended separate audio calibration
 
 Use this controller only for the one-minute 1080p60 separate layout. Each
