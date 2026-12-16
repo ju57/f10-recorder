@@ -78,7 +78,7 @@ identifiers and raw manifests under ignored test evidence.
 
 ## Required matrix
 
-All rows below are open for the shipping candidate. The reference desktop uses the W11-25H2-Pro
+All beta rows below are open for the shipping candidate. The reference desktop uses the W11-25H2-Pro
 target. The current-cycle profile is 1920×1080 at 60 FPS, NVENC H.264 at 20 Mbps, and local NTFS SSD.
 Use system audio for the 1-, 5-, and 30-minute replay checks and the gaming comparisons. Use the same
 video and storage profile for the two-hour soak with 30-minute replay and two audio tracks, system
@@ -96,20 +96,31 @@ it includes every required witness.
 ### Source and presentation rows
 
 Run the following checksummed D3D11 fixture rows on each listed route. Extend the ID with its
-platform/edition and hardware route for each claimed combination, including all six source/mode
+platform/edition and hardware route for each claimed combination, including all six beta source/mode
 rows for each required Windows target. Record the chosen monitor or window identity, native
 acquisition identity, independent display observation, actual PresentMon presentation path and
-fresh decoded source IDs through a mode transition. For exclusive rows, also require the
+fresh decoded source IDs through a mode transition. For the two optimized Fullscreen rows, verify the game setting and actual nonexclusive
+presentation independently. Use a game for settings the fixture cannot exercise. For both
+sources also verify representative popular games under standard configurations. Publish the
+tested matrix and limitations. Revisit scope before release if common configurations fail.
+
+The [Q37 amendment](../docs/beta-spec.md#fullscreen-coverage) reserves both EXC rows and their
+variants for [post-beta #106](https://github.com/ju57/f10-recorder/issues/106). Beta still
+requires visible failure within 2 seconds of loss, retained footage, privacy and healthy
+capture within 10 seconds of supported return, respecting pause and manual restart.
+For post-beta exclusive rows, also require the
 fixture's observed DXGI fullscreen state and independent evidence of the current output path.
 
 | Intended source and observed mode | Reference desktop | Hybrid internal panel | Hybrid external display | Expected source witness |
 | --- | --- | --- | --- | --- |
 | Whole display, windowed | SRC-D-WIN | SRC-D-WIN-INT | SRC-D-WIN-EXT | Chosen monitor marker and window borders. |
 | Whole display, borderless | SRC-D-BFL | SRC-D-BFL-INT | SRC-D-BFL-EXT | Chosen monitor marker and borderless output filling the display. |
-| Whole display, exclusive | SRC-D-EXC | SRC-D-EXC-INT | SRC-D-EXC-EXT | Chosen monitor marker and fresh output before, during and after genuine DXGI exclusivity. |
+| Whole display, optimized Fullscreen | SRC-D-OPT | SRC-D-OPT-INT | SRC-D-OPT-EXT | Selected monitor marker during optimized fullscreen play. |
+| Whole display, exclusive (post-beta) | SRC-D-EXC | SRC-D-EXC-INT | SRC-D-EXC-EXT | Chosen monitor marker and fresh output before, during and after genuine DXGI exclusivity. |
 | Selected window, windowed | SRC-W-WIN | SRC-W-WIN-INT | SRC-W-WIN-EXT | Target window marker and different background marker excluded. |
 | Selected window, borderless | SRC-W-BFL | SRC-W-BFL-INT | SRC-W-BFL-EXT | Same selected window through its transition, with a different desktop marker excluded. |
-| Selected window, exclusive | SRC-W-EXC | SRC-W-EXC-INT | SRC-W-EXC-EXT | Selected window marker through exclusive entry/exit, including continued exclusion of an unrelated source. |
+| Selected window, optimized Fullscreen | SRC-W-OPT | SRC-W-OPT-INT | SRC-W-OPT-EXT | Original window marker with unrelated content excluded during optimized fullscreen play. |
+| Selected window, exclusive (post-beta) | SRC-W-EXC | SRC-W-EXC-INT | SRC-W-EXC-EXT | Selected window marker through exclusive entry/exit, including continued exclusion of an unrelated source. |
 
 ### Reference product rows
 
@@ -134,7 +145,7 @@ coverage claims. Keep remaining combinations open until suitable reviewed eviden
 
 | Cell | Required planned combinations and evidence | Current qualification status |
 | --- | --- | --- |
-| Workload/API | Repeat source/mode and overhead checks per claimed CS2 route with a pinned local D3D11 demo. For each claimed D3D12 or Vulkan route, bind the exact game, build, renderer and repeatable scene, then run the same checks with a qualified collector for that workload. A fixture result covers its own source. | Open. Exact game builds, demo, API proof and native exclusive route are pending. |
+| Workload/API | Repeat source/mode and overhead checks per claimed CS2 route with a pinned local D3D11 demo. For each claimed D3D12 or Vulkan route, bind the exact game, build, renderer and repeatable scene, then run the same checks with a qualified collector for that workload. A fixture result covers its own source. | Open. Exact game builds, demo and API proof are pending. |
 | Presentation, source identity and coexistence | Include 1280×960 visibly stretched to 1920×1080, visible borders, fixed Native canvas across resize, rotation/DPI changes and different manual/replay start canvases. Whole display follows the chosen monitor across focus/close/minimize and preserves identity across primary change. Selected window never falls back to the desktop on loss, minimize or reused handle. Verify clean F10 UI/indicator/notices/screenshots, overlay focus and actual fresh NVIDIA Instant Replay with restoration for each claimed native route. | Open, including [#9](https://github.com/ju57/f10-recorder/issues/9) and [#20](https://github.com/ju57/f10-recorder/issues/20). |
 | Codec, quality and range | Cover Native and explicit 720p/1080p/1440p/2160p, 24/30/60/120 FPS, 5/20/100 Mbps and all replay-duration selections in focused configuration checks. Use 720p/24/5, 1080p/30/20, 1440p/60/40, 1080p/120/20 and 2160p/120/100 as boundary profiles where exposed. A failed high-demand combination stays open. | Open. |
 | Audio | No inputs, system only, mic only, both mixed, both with system first/mic second on separate tracks, and expected silent mic track when disabled/muted/unavailable. Test named playback/mic endpoints, physical return versus changed device/default, format/clock change, access denied and restored, levels and hold-to-talk focus/lock/suspend. Use at least one real USB playback/mic route and one different onboard or HDMI playback route, with actual identity and format recorded. | Open. Synthetic clock tests provide mechanism evidence. |

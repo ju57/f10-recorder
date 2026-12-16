@@ -76,6 +76,35 @@ _Avoid_: Long replay
 Salvage of usable footage from an unfinished **manual recording**. Disjoint intervals represent separate clips.
 _Avoid_: Resume recording
 
+### Game display settings and Windows presentation
+
+**Windowed**:
+A game setting that puts the game in a desktop window, usually with a title bar and visible borders.
+
+**Borderless fullscreen**:
+A game window that covers the display without a title bar or borders. Games also call this “Borderless”, “Fullscreen Windowed” or “Windowed Fullscreen”.
+
+**Fullscreen (game setting)**:
+A menu choice that fills the display. Even when the menu says “Exclusive Fullscreen”, the actual **presentation mode** can vary.
+
+**Presentation mode**:
+How a game frame reaches the display. This can change while the game setting and **displayed presentation** stay the same.
+
+**Composed presentation**:
+A **presentation mode** in which Windows combines the game image with the desktop. Both **windowed** and **borderless fullscreen** games can use it.
+
+**Independent Flip**:
+A **presentation mode** in which the display reads frames directly from the game without the game taking exclusive ownership of the display.
+
+**Exclusive fullscreen (FSE)**:
+A state in which the game has sole control of the display output. F10 uses “genuine exclusive fullscreen” and “traditional fullscreen” for this state.
+
+**Legacy Flip**:
+A **presentation mode** in which the game owns the display output and switches which image buffer the display reads. A `Hardware: Legacy Flip` event is evidence that the game process used **exclusive fullscreen** at that moment.
+
+**Fullscreen Optimizations**:
+A Windows feature that can run a game requesting **exclusive fullscreen** in an optimized **borderless fullscreen** window instead.
+
 ### Replay history and boundaries
 
 **Rolling replay cache**:
