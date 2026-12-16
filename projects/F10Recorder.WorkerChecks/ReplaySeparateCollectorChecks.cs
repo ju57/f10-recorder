@@ -15,8 +15,8 @@ internal static partial class ReplayCalibrationCatalogChecks
         var context = CaptureSession.ReferenceRecipe(key, named.DisplayOutput);
         string scope = context.Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes);
         byte[] probe = """{"streams":[{"index":0,"codec_type":"video","codec_name":"h264"},{"index":1,"codec_type":"audio","codec_name":"aac"},{"index":2,"codec_type":"audio","codec_name":"aac"}]}"""u8.ToArray();
-        static Collector.ChannelProof Channel(int hz) => new(hz, -20, -20, Math.Sqrt(.005), 0);
-        static Collector.SeparateProof Seal(Collector.SeparateProof proof) =>
+        static ChannelProof Channel(int hz) => new(hz, -20, -20, Math.Sqrt(.005), 0);
+        static SeparateProof Seal(SeparateProof proof) =>
             proof with { Digest = ReplayReferenceModel.Hash(proof with { Digest = null }) };
         Collector.PlaybackOutput Adapt(ReplayCalibrationSourceReceipt source)
         {
@@ -27,7 +27,7 @@ internal static partial class ReplayCalibrationCatalogChecks
                     AudioPackets = source.NormalValidation.AudioPackets * 2 }
             };
             long length = (long)Math.Round(sample.ExportSeconds * 48000);
-            var proof = new Collector.SeparateProof(Collector.SeparateRevision, sample.QualificationOutput,
+            var proof = new SeparateProof(ReplayCalibrationCatalog.SeparateRevision, sample.QualificationOutput,
                 ReplayCalibrationCatalog.ByteHash(probe), Hash("probe-" + sample.SampleHash), sample.Decode.EvidenceHash,
                 Hash("log-" + sample.SampleHash), Hash("args-" + sample.SampleHash),
                 new(1, length, Channel(440), Channel(660)), new(2, length, Channel(997), Channel(997)), null);
@@ -46,10 +46,12 @@ internal static partial class ReplayCalibrationCatalogChecks
         Collector.WriteSeparateReview(input, digest, output, ControlledHost);
         var report = JsonSerializer.Deserialize<Collector.SeparateReport>(File.ReadAllBytes(Path.Combine(output, "review.json")));
         check("separate-review-only", !report.Activated && report.InputHash == digest &&
-            report.FrozenRevision == batch.Frozen.Revision && report.Revision == Collector.SeparateRevision &&
+            report.FrozenRevision == batch.Frozen.Revision && report.Revision == ReplayCalibrationCatalog.SeparateRevision &&
             report.PacketProofs.SequenceEqual(packet.Select(p => p.Separate.Digest)) &&
             report.ExactProofs.SequenceEqual(exact.Select(p => p.Separate.Digest)) &&
             Directory.GetFiles(output).Length == 1);
+        CheckSeparateAdmission(root, input, digest, key, named, report, check, reject);
+        if (key.Minutes != 5) return;
         reject("separate-no-overwrite", () => Collector.WriteSeparateReview(input, digest, output, ControlledHost));
         reject("separate-no-v1", () => Collector.AssemblePlayback(bytes, digest, ControlledHost));
         reject("separate-host", () => Collector.ReviewSeparateEvidence(bytes, digest, Hash("wrong-host")));
@@ -67,7 +69,7 @@ internal static partial class ReplayCalibrationCatalogChecks
         var proof = last.Separate;
         var mic = proof.Microphone;
         void Replace(string name, Collector.PlaybackOutput item) => Reject(name, data with { Exact = [..exact[..^1], item] });
-        void Alter(string name, Collector.SeparateProof changed) => Replace(name, last with { Separate = Seal(changed) });
+        void Alter(string name, SeparateProof changed) => Replace(name, last with { Separate = Seal(changed) });
         Replace("missing-proof", last with { Separate = null });
         Replace("cross-export", last with { Separate = packet[^1].Separate });
         Replace("stale-digest", last with { Separate = proof with { LogHash = Hash("new") } });

@@ -6,7 +6,7 @@ bounds; documentation maintenance does not resume execution or authorize recordi
 
 ## Playback-specific measurements
 
-The worker looks in the protected account catalog for
+For mixed audio or video only, the worker looks in the protected account catalog for
 `playback-{minutes}m-{profile}-v1.json`. The profile is `video-only` when
 system audio is disabled, regardless of the remembered device. For enabled
 audio it is the uppercase SHA-256 of the UTF-8 JSON string for the exact
@@ -18,8 +18,8 @@ audio first and microphone second for the session. Muting the microphone
 keeps its track silent. Switching system audio off remembers the layout
 but selects video only. Protocol 10 rejects older peers before Apply.
 
-The separate layout uses a distinct capture map and reserves the lookup
-name `playback-{minutes}m-{endpoint-hash}-separate-v1.json`. It cannot
+The separate layout uses a distinct capture map and lookup name
+`playback-{minutes}m-{endpoint-hash}-separate-v2.json`. It cannot
 use a mixed, legacy, video-only or selected-window receipt. **No v1 receipt
 can admit separate recording.** Both audio tracks now use the same bounded
 packet pipeline as the mix when eligible. Completed history counts and
@@ -28,8 +28,8 @@ video. The two audio streams always come from the protected originals.
 Exact fallback rereads both tracks and checks cached source hashes before
 materializing the protected inputs.
 
-The v1 measurement binds one stereo decode or video only. A separate
-measurement must bind independent system and microphone decode evidence
+The v1 measurement binds one stereo decode or video only. A v2 separate
+measurement binds independent system and microphone decode evidence
 to each checked output, including the exact fallback. The same six-source
 training and held-out gates, staged packet held-outs, capture growth,
 allocation and finalization limits still apply. In particular, a generated
@@ -37,7 +37,8 @@ boundary cannot qualify the actual encoder or its storage requirements.
 The [generated replay check](../tests/audio-clock.md#generated-audio-track-replays)
 uses isolated test demand only.
 
-The `reference-playback-v1` envelope contains one independent direct 1-, 5-
+Each `reference-playback-v1` or `reference-playback-separate-v2` envelope
+contains one independent direct 1-, 5-
 or 30-minute measurement, the display output index, the normalized capture
 context and twelve stream inventories. Use the actual capture arguments and
 acquisition identity. The loader recomputes the command, scope and model for
@@ -53,8 +54,15 @@ the sample, decode and final object with `PlaybackInventory`. Supply packet
 reports first, then exact reports in the same acquisition order. Each report
 is limited to 2 KiB and the complete envelope to 128 KiB.
 
-- Named audio requires H.264 and AAC tracks, the v9 stereo 48 kHz reference
+- Named mixed audio requires H.264 and AAC tracks, the v9 stereo 48 kHz reference
   measurement and actual non-silent source evidence.
+- Separate audio requires a named endpoint, H.264 and two ordered 48 kHz
+  stereo AAC-LC tracks. The dedicated measurement recipe binds the probe
+  and reference signal revision. The loader checks twelve paired output
+  inventories and proofs, including object and decoder identities, channel
+  measurements, sample counts and packet coverage. It verifies the frozen
+  model against the three training pairs and checks the held-outs. The
+  reviewed input digest identifies the batch for independent audit.
 - Video-only uses a separate measured recipe and model revision. It requires
   exactly one H.264 track and zero audio packets on both paths. Rate, channels
   and RMS fields use zero as absence markers. Silence on an audio track fails.
@@ -71,8 +79,11 @@ The [offline collector](../tests/replay-output-demand.md#playback-evidence-colle
 can inspect mixed audio or video-only and assemble a reviewed batch in a
 private artifact directory. The [separate audio collector](../tests/replay-output-demand.md#separate-audio-collector)
 checks generated system and microphone tracks and reviews paired measurements
-offline. Its report grants no storage admission. The v1 catalog and assembler
-exclude separate audio and a mixed receipt cannot cover it.
+offline. The optional v2 assembler writes a private receipt and verifies it
+through the production reader. Neither process activates an account profile.
+The loader binds the file hash at admission. Replacement or withdrawal stops
+the storage guard and invalidates queued estimates even if a replacement
+describes the same measurement. A real, matching acquisition is still required.
 The dedicated [named stereo procedure](../tests/replay-output-demand.md#one-minute-named-stereo-calibration)
 reserves twelve inventory probes and twelve full inspections. It binds a
 single render ID to six new sources. After three training pairs the helper

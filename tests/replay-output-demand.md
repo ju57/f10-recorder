@@ -401,6 +401,16 @@ the digests with retained originals before review. This command opens no
 media or log paths from JSON and cannot establish provenance on its own.
 It produces no storage receipt. The v1 assembler rejects this layout.
 
+After review, use
+`WorkerChecks --playback-dual-assemble <evidence.json> <uppercase-sha256> <fresh-artifacts-root>`
+with the same independently verified batch hash. This rechecks the supplied
+bytes, host and frozen model, then writes a separate v2 receipt and
+`assembly.json` in a fresh private directory. Allow 512 KiB input and
+256 KiB output including the 128 KiB receipt cap. The command verifies the
+receipt through the production loader. It never writes to the account
+catalog or opens a recording device. The simulated host used below cannot
+qualify this computer. A generated clip cannot replace a measured batch.
+
 ## Playback storage checks
 
 Run `F10Recorder.WorkerChecks --playback-storage <fresh-root>` on a fixed
@@ -412,11 +422,15 @@ real probe reports against both expected layouts. See the
 This Windows check writes controlled receipts, a one-byte placeholder,
 private reservation and hold state and a case report beneath the fresh root.
 It exercises the production reader, capacity queries, admission, explicit
-Resume, prelaunch replacement, monitoring and output demand. The observer
-wait is capped at five seconds. No engine, device, capture, account catalog,
+Resume, prelaunch replacement, monitoring and output demand. Each of the two
+observer waits is capped at five seconds. No engine, device, capture, account catalog,
 installation or startup changes are involved. Keep the tree for review.
-The separate audio batch uses simulated measurements to test review and
-rejection of missing, substituted and inconsistent evidence.
+Separate audio uses simulated 1-, 5- and 30-minute batches. Preserve the
+private readbacks. The five-minute checks use a second catalog for mutations,
+including an atomic replacement with valid bytes that change the file hash.
+When the Windows system directory is on a different volume, use its capacity
+metadata for a read-only destination mismatch check.
+Verify a durable stop and withdrawal of the queued Save estimate.
 The synthetic host, process and allocation records cannot qualify hardware.
 
 ### Admission with a completed video-only measurement

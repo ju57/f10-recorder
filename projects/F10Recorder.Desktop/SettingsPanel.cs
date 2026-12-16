@@ -41,7 +41,7 @@ internal sealed class SettingsPanel : UserControl
     readonly Button reviewPreferences = Ui.Button("Review preferences");
     readonly TextBlock audioFormat = Ui.Label("", 13, Ui.Muted);
     readonly ComboBox audioTracks = new() { Name = "AudioTracks", ItemsSource = new[] { "One mixed track", "Two separate tracks" }, HorizontalAlignment = HorizontalAlignment.Stretch };
-    readonly TextBlock trackWarning = Ui.Label("Two-track recording is unavailable until storage checks support it.", 13, Ui.Muted);
+    readonly TextBlock trackWarning = Ui.Label("Two tracks require a matching storage calibration for this playback device.", 13, Ui.Muted);
     readonly TextBlock appliedTracks = Ui.Label("", 13, Ui.Muted);
     readonly TextBlock microphoneShortcut = Ui.Label("", 14);
     readonly PlaybackSelector playback = new();

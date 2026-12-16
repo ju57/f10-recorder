@@ -262,15 +262,16 @@ internal static partial class ReplayCalibrationCatalog
 
     internal static ReplayCalibrationReceipt CreateReceipt(ReplayReferenceModel model,
         ReplayCalibrationSourceReceipt[] sources, double maximumActiveGapMs, string observationHash, string admissionHash, string hostIdentity = null,
-        ReplayCalibrationSourceReceipt[] legacyOutputs = null, ReplayHostFacts hostFacts = null, bool videoOnly = false)
+        ReplayCalibrationSourceReceipt[] legacyOutputs = null, ReplayHostFacts hostFacts = null, bool videoOnly = false,
+        bool separate = false)
     {
         hostFacts ??= hostIdentity == null ? CaptureHostFacts() : null;
         hostIdentity ??= hostFacts.Identity;
-        var receipt = new ReplayCalibrationReceipt(videoOnly ? VideoOnlyRevision : ReceiptRevision,
-            videoOnly ? VideoOnlyRecipeHash : RecipeHash, ReplayReferenceModel.ExporterIdentity, hostIdentity,
+        var receipt = new ReplayCalibrationReceipt(separate ? SeparateMeasurementRevision : videoOnly ? VideoOnlyRevision : ReceiptRevision,
+            separate ? SeparateRecipeHash : videoOnly ? VideoOnlyRecipeHash : RecipeHash, ReplayReferenceModel.ExporterIdentity, hostIdentity,
             model, sources?.ToArray(), maximumActiveGapMs, observationHash, admissionHash, null, legacyOutputs?.ToArray(), hostFacts);
         receipt = receipt with { ReceiptHash = HashReceipt(receipt) };
-        Validate(receipt, hostIdentity, videoOnly: videoOnly);
+        Validate(receipt, hostIdentity, videoOnly: videoOnly, separate: separate);
         // Serializability and the same cap apply before a future collector writes.
         Require(JsonSerializer.SerializeToUtf8Bytes(receipt, Json).Length <= MaximumBytes);
         return receipt;
@@ -293,13 +294,14 @@ internal static partial class ReplayCalibrationCatalog
         && file.Length == source.FinalBytes && file.AllocatedBytes == source.FinalAllocation && file.AllocationUnit == source.AllocationUnit;
 
     static void Validate(ReplayCalibrationReceipt receipt, string hostIdentity, ReplayMeasurementIdentity original = null,
-        bool videoOnly = false)
+        bool videoOnly = false, bool separate = false)
     {
+        Require(!separate || (!videoOnly && original == null), "Separate measurements require their dedicated recipe.");
         Require(receipt != null, "Receipt is absent.");
         Require(Hash(hostIdentity) && receipt.HostIdentity == hostIdentity, "Host identity mismatch (OS/account/device/driver context).");
-        Require(receipt.RecipeHash == (original?.Recipe ?? (videoOnly ? VideoOnlyRecipeHash : RecipeHash)), "Measurement recipe changed.");
+        Require(receipt.RecipeHash == (original?.Recipe ?? (separate ? SeparateRecipeHash : videoOnly ? VideoOnlyRecipeHash : RecipeHash)), "Measurement recipe changed.");
         Require(receipt.ExporterIdentity == (original?.Exporter ?? ReplayReferenceModel.ExporterIdentity), "Measurement exporter bytes changed.");
-        Require(receipt.Revision == (original?.Revision ?? (videoOnly ? VideoOnlyRevision : ReceiptRevision))
+        Require(receipt.Revision == (original?.Revision ?? (separate ? SeparateMeasurementRevision : videoOnly ? VideoOnlyRevision : ReceiptRevision))
             && Hash(receipt.ReceiptHash) && (original != null || receipt.ReceiptHash == HashReceipt(receipt)) && Gap(receipt.MaximumActiveGapMs)
             && Hash(receipt.ObservationHash) && Hash(receipt.AdmissionHash));
         if (receipt.HostFacts != null) Require(receipt.HostFacts.Valid() && receipt.HostFacts.Identity == receipt.HostIdentity, "Raw host operands changed.");

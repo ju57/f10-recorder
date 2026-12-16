@@ -97,7 +97,7 @@ internal static partial class ReplayCalibrationCatalogChecks
         var separate = on with { TrackLayout = AudioTrackLayout.Separate };
         Check("separate-no-legacy-fallback", Read(separate).Model == null);
         Reject("separate-refuses-renamed-mix", separate, named);
-        Check("separate-needs-new-policy", Read(separate).Reason?.Contains("Playback v1 cannot qualify") == true);
+        Check("separate-requires-v2", Read(separate).Reason?.Contains("Playback v1 cannot qualify") == true);
         Check("legacy-wrong-device", Read(other).Model == null);
         File.WriteAllText(FileFor(on), "{}");
         Check("bad-selected-file-blocks-legacy", Read(on).Model == null);
@@ -135,6 +135,14 @@ internal static partial class ReplayCalibrationCatalogChecks
             throw new IOException("Unexpected collector acceptance: " + name);
         }
         CheckSeparateBatch(root, named, Check, MustFail);
+        foreach (int minutes in new[] { 1, 30 })
+        {
+            string cell = Path.Combine(root, $"dual-{minutes}m");
+            TrustedStorage.CreatePrivateDirectory(cell);
+            CheckSeparateBatch(cell, PlaybackFixture(directory, on with { Minutes = minutes }),
+                (name, pass) => Check(name + "-" + minutes + "m", pass),
+                (name, work) => MustFail(name + "-" + minutes + "m", work));
+        }
         Check("assembled-receipt-roundtrip", Assemble(paired).ReceiptHash == video.ReceiptHash);
         string handoff = Path.Combine(root, "controlled-batch.json"), assembled = Path.Combine(root, "controlled-output");
         var handoffBytes = JsonSerializer.SerializeToUtf8Bytes(paired);

@@ -167,9 +167,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             if (qualification.Model != null && qualification.Model.ReplayMinutes != replayMinutes)
                 throw new IOException("Capture calibration belongs to another replay duration.");
             var headroom = Headroom(qualification.Model, scope, directory, destination);
-            if (window && headroom == null)
+            if ((window || key.TrackLayout == AudioTrackLayout.Separate) && headroom == null)
             {
-                const string reason = "Selected-window capture does not match qualified storage evidence.";
+                string reason = window ? "Selected-window capture does not match qualified storage evidence."
+                    : "Separate audio capture does not match qualified storage evidence.";
                 Stop(reason);
                 throw new IOException(reason);
             }

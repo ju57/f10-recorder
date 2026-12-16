@@ -6,30 +6,40 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    // Positive calibration fixture only. Ordinary recordings have no tone or
-    // level requirement. Silent microphone output is tested independently.
-    internal const string SeparateRevision = "offline-separate-440-660-997-v2";
-
     internal sealed record SeparateReport(string Revision, string InputHash, string MeasurementHash,
         string FrozenRevision, string[] PacketProofs, string[] ExactProofs, bool Activated);
 
-    internal static SeparateReport ReviewSeparateEvidence(byte[] bytes, string expectedHash, string host)
+    static ReplayPlaybackReceipt AssembleSeparate(byte[] bytes, string expectedHash, string host)
     {
         var (evidence, batch) = ReadPlaybackBatch(bytes, expectedHash, host, AudioTrackLayout.Separate);
-        string hash = batch.ReviewSeparate(evidence.MaximumGap, evidence.ObservationHash, evidence.AdmissionHash);
-        return new(SeparateRevision, expectedHash, hash, batch.Frozen.Revision,
-            evidence.Packet.Select(o => o.Separate.Digest).ToArray(),
-            evidence.Exact.Select(o => o.Separate.Digest).ToArray(), false);
+        return batch.CompleteSeparate(evidence.MaximumGap, evidence.ObservationHash, evidence.AdmissionHash, expectedHash);
     }
 
-    internal static int ReviewSeparateFile(string path, string expectedHash, string root)
+    internal static SeparateReport ReviewSeparateEvidence(byte[] bytes, string expectedHash, string host)
+    {
+        var receipt = AssembleSeparate(bytes, expectedHash, host);
+        var proofs = receipt.Separate.Proofs;
+        return new(ReplayCalibrationCatalog.SeparateRevision, expectedHash, receipt.Measurement.ReceiptHash,
+            receipt.Measurement.Model.Revision, proofs.Take(Order.Length).Select(o => o.Digest).ToArray(),
+            proofs.Skip(Order.Length).Select(o => o.Digest).ToArray(), false);
+    }
+
+    internal static int ReviewSeparateFile(string path, string expectedHash, string root, bool assemble = false)
     {
         try
         {
             Require(root.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 && !Path.Exists(root), "Use a fresh artifacts directory.");
-            WriteSeparateReview(path, expectedHash, root, ReplayCalibrationCatalog.HostIdentity);
-            Console.WriteLine("Reviewed six separate audio pairs. No storage receipt or activation.");
+            if (assemble)
+            {
+                WritePlaybackEvidence(path, expectedHash, root, ReplayCalibrationCatalog.HostIdentity, AudioTrackLayout.Separate);
+                Console.WriteLine("Separate receipt verified in private artifacts. No account activation.");
+            }
+            else
+            {
+                WriteSeparateReview(path, expectedHash, root, ReplayCalibrationCatalog.HostIdentity);
+                Console.WriteLine("Reviewed six separate audio pairs. No storage receipt or activation.");
+            }
             return 0;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
@@ -51,15 +61,6 @@ internal static partial class ReplayCalibrationRun
         TrustedStorage.CreatePrivateDirectory(root);
         Write(Path.Combine(root, "review.json"), report);
     }
-
-    internal sealed record ChannelProof(int Hz, double FullRmsDb, double WindowRmsDb, double Sin, double Cos);
-    internal sealed record LaneProof(int Stream, long Samples, ChannelProof Left, ChannelProof Right)
-    {
-        internal double PeakChannelRmsDb => Math.Max(Left.FullRmsDb, Right.FullRmsDb);
-    }
-    internal sealed record SeparateProof(string Revision, ReplayFileExtent Output, string ProbeHash,
-        string ProbeReceiptHash, string DecodeHash, string LogHash, string ArgumentsHash,
-        LaneProof System, LaneProof Microphone, string Digest);
 
     // One decoding child. The two full-length audio outputs measure every
     // decoded frame before selecting only anomalies for diagnostic logging.
@@ -84,22 +85,6 @@ internal static partial class ReplayCalibrationRun
             "-filter:a:2",Tone("system",440,660), "-filter:a:3",Tone("microphone",997,997)];
     }
 
-    static void RequireLane(LaneProof lane, int stream, long length)
-    {
-        Require(lane != null && lane.Stream == stream && lane.Samples >= length && lane.Samples < length + 1024,
-            "Incomplete separate audio coverage.");
-        void Channel(ChannelProof channel, int frequency)
-        {
-            Require(channel != null && channel.Hz == frequency && double.IsFinite(channel.FullRmsDb) && channel.FullRmsDb <= 0
-                && double.IsFinite(channel.WindowRmsDb) && channel.WindowRmsDb is >= -60 and <= 0,
-                "Invalid separate reference channel.");
-            double energy = 2 * (channel.Sin * channel.Sin + channel.Cos * channel.Cos);
-            double fraction = energy / Math.Pow(10, channel.WindowRmsDb / 10);
-            Require(fraction is >= .98 and <= 1.02, "Separate reference tone missing or on the wrong channel.");
-        }
-        Channel(lane.Left, stream == 1 ? 440 : 997);
-        Channel(lane.Right, stream == 1 ? 660 : 997);
-    }
 
     static SeparateProof ReadSeparateProof(PlaybackObservation observation, ReplayExportProcessReceipt receipt,
         string prefix, double seconds)
@@ -137,37 +122,14 @@ internal static partial class ReplayCalibrationRun
             var offsets = Values("Tone", "DC offset", 4);
             var lane = new LaneProof(index, (long)samples, new(left, rms[0], window[0], offsets[0], offsets[1]),
                 new(right, rms[1], window[1], offsets[2], offsets[3]));
-            RequireLane(lane, index, length);
+            ReplayCalibrationCatalog.RequireLane(lane, index, length);
             return lane;
         }
-        var proof = new SeparateProof(SeparateRevision, observation.Output, ReplayCalibrationCatalog.ByteHash(observation.Probe),
+        var proof = new SeparateProof(ReplayCalibrationCatalog.SeparateRevision, observation.Output, ReplayCalibrationCatalog.ByteHash(observation.Probe),
             observation.ProbeReceiptHash, HashFile(prefix + ".decode.json"), ReplayCalibrationCatalog.ByteHash(Encoding.UTF8.GetBytes(log)),
             HashFile(prefix + ".decode-arguments.json"), ReadLane("system", 1, 440, 660), ReadLane("microphone", 2, 997, 997), null);
         Require(proof.System.Samples == proof.Microphone.Samples, "Different separate audio endpoints.");
         return proof with { Digest = ReplayReferenceModel.Hash(proof) };
     }
 
-    static void RequireSeparateOutput(PlaybackOutput output)
-    {
-        var proof = output.Separate;
-        var sample = output.Sample;
-        static bool Digest(string hash) => hash?.Length == 64 && hash.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
-        Require(proof?.Revision == SeparateRevision && proof.Output == sample.QualificationOutput &&
-            proof.ProbeHash == ReplayCalibrationCatalog.ByteHash(output.Inventory.Probe) &&
-            proof.DecodeHash == sample.Decode.EvidenceHash && Digest(proof.LogHash) && Digest(proof.ArgumentsHash)
-            && Digest(proof.ProbeReceiptHash) && proof.Digest == ReplayReferenceModel.Hash(proof with { Digest = null }),
-            "Substituted separate audio evidence.");
-        long length = checked((long)Math.Round(sample.ExportSeconds * 48000));
-        RequireLane(proof.System, 1, length);
-        RequireLane(proof.Microphone, 2, length);
-        Require(sample.AudioRmsDb == proof.System.PeakChannelRmsDb && proof.System.Samples == proof.Microphone.Samples,
-            "Different system level or track endpoints.");
-        if (sample.NormalValidation.ExportRecipe == ReplaySaveExport.PacketRecipe)
-        {
-            long packets = sample.NormalValidation.AudioPackets;
-            long minimum = (length + 1023) / 1024;
-            Require(packets % 2 == 0 && packets / 2 >= minimum + 2 && packets / 2 <= minimum + 3,
-                "Packet evidence does not cover both AAC tracks.");
-        }
-    }
 }
