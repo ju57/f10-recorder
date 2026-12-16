@@ -53,7 +53,11 @@ Replays are MP4 files in an application-name subfolder below the recordings root
 
 The overlay offers Save replay, Screenshot, Pause/Resume and Recording settings. Escape, its close button or the backdrop dismisses it. Tray actions and `F10Recorder.exe --overlay` / `--screenshot` invoke the corresponding controls. Wait for the final save result before quitting: request acceptance is distinct from a checked, published MP4. Warm-up saves disclose available/requested history and require at least one second.
 
-True exclusive fullscreen, HDR fidelity, source/device transitions and NVIDIA coexistence are not broadly qualified. Showing capture-excluded F10 surfaces interrupted NVIDIA Instant Replay in a controlled comparison, including paused UI. See [window capture](tests/window-capture.md) and [the architecture](docs/architecture.md) for the precise limits. The [accepted visual direction](docs/brand-guidelines.md) describes the intended UI rebuild.
+### Fullscreen compatibility
+
+F10 targets Windowed, Borderless and modern optimized Fullscreen for beta. A game's Fullscreen label alone cannot tell you how Windows displays it. In genuine exclusive fullscreen, recording can freeze or leave you without a replay. If that happens, try Borderless or Windowed Fullscreen and check that a short saved clip shows moving gameplay before relying on replay.
+
+See the [beta coverage decision](docs/beta-spec.md#fullscreen-coverage) and [post-beta work](https://github.com/ju57/f10-recorder/issues/106). Game compatibility, HDR fidelity, source/device transitions and NVIDIA coexistence are not broadly qualified. Showing capture-excluded F10 surfaces interrupted NVIDIA Instant Replay in a controlled comparison, including paused UI. See [window capture](tests/window-capture.md) and [the architecture](docs/architecture.md) for the precise limits. The [accepted visual direction](docs/brand-guidelines.md) describes the intended UI rebuild.
 
 ## Verify
 
