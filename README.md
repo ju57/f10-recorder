@@ -69,9 +69,11 @@ Use the [effects index](tests/test-effects.md) to find worker, migration, securi
 
 ## Contributing
 
-Use a feature branch and open a pull request against `main`. The protected branch requires successful **Core checks (Ubuntu)** and **Windows build** checks, resolved review conversations and linear history. Direct pushes, force pushes and branch deletion are blocked, including for administrators. The maintainer controls merges; public access does not grant write or administrative permissions. Required approval count is zero so the sole maintainer can merge their own reviewed changes through a passing pull request without needing a second maintainer.
+Use a feature branch and open a pull request against `main`. Every PR needs [independent local review and GitHub Codex code review](docs/agents/issue-tracker.md#review-before-merge). Mark the draft ready to start GitHub review. After pushing changes, check that Codex reviewed the latest commit. A previous review cannot clear a new commit.
 
-CI runs portable core checks on Linux and builds the Windows Avalonia app. Hosted CI does not validate GPU capture or fullscreen games; use the local Windows/NVIDIA migration suite for those implemented acceptance checks. GitHub Actions have read-only repository permissions, and action versions are pinned to commit hashes. Do not add recordings, machine paths, credentials, vendor binaries or raw reverse-engineering extracts to a pull request.
+Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. The maintainer controls merges. No second maintainer approval is required.
+
+CI runs portable core checks on Linux and builds the Windows Avalonia app. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
 
 ## Public release milestones
 
