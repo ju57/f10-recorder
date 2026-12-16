@@ -32,7 +32,7 @@ class WorkflowTrustTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         for relative, expected in {
             "workflows/codex-review.yml": "3313d5782280a610fb2758427b6406c9c2b7b420a05fa39d87876c83983d3b44",
-            "scripts/codex_review.py": "4bab4b77da9c7cd43d2c93d3de6051bd89d4557e726c33f5ba171f5cc371fc02",
+            "scripts/codex_review.py": "e259243e75a65db111404cdf53bd18c2bfaf7c3993c0bd2b089ae2a0067749da",
         }.items():
             with self.subTest(path=relative):
                 source = (root / relative).read_text(encoding="utf-8")
@@ -122,6 +122,33 @@ class ReviewTests(unittest.TestCase):
                                                        patch="-Check();\n+return;")))
             self.assertFalse(gate.protected_change(dict(filename=name, status="added",
                                                         deletions=0, patch="+Check();")))
+
+    def test_only_confirmed_baseline_reductions_skip_extra_consent(self):
+        reduction = dict(filename="tests/Guards/baseline.txt", status="modified",
+                         additions=0, deletions=2, changes=2, patch="@@ -1,3 +1 @@\n-old\n keep\n-older")
+        self.assertFalse(gate.protected_change(reduction))
+        for change in (dict(status="removed"), dict(status="renamed"),
+                       dict(previous_filename=".github/workflows/ci.yml"),
+                       dict(filename="tests/Guards/Rules.cs"), dict(filename="tests/guards/baseline.txt"),
+                       dict(additions=1, changes=3), dict(deletions=0, changes=0),
+                       dict(additions=False), dict(changes=2.0), dict(changes=1), dict(patch=None),
+                       dict(patch="@@ -1,2 +1 @@\n-old"),
+                       dict(patch=reduction["patch"] + "\n+new")):
+            with self.subTest(change=change):
+                self.assertTrue(gate.protected_change(reduction | change))
+        for key in ("additions", "deletions", "changes", "patch"):
+            self.assertTrue(gate.protected_change({k: v for k, v in reduction.items() if k != key}))
+
+    @patch.dict("os.environ", REPOSITORY_OWNER_ID="42")
+    @patch.object(gate, "github")
+    def test_baseline_cleanup_does_not_exempt_other_changes(self, api):
+        cleanup = dict(filename="tests/Guards/baseline.txt", status="modified",
+                       additions=0, deletions=1, changes=1, patch="@@ -1,2 +1 @@\n-old\n keep")
+        for path, expected in (("README.md", "success"), (".editorconfig", "pending")):
+            pr = dict(self.pr(), changed_files=2)
+            api.side_effect = [pr, {}, [comment()], [], [cleanup, dict(filename=path)], pr, {}]
+            gate.publish("101")
+            self.assertEqual(expected, api.call_args.args[1]["state"])
 
     @patch.object(gate, "github")
     def test_incomplete_files_and_changed_head_fail_closed(self, api):
