@@ -31,8 +31,8 @@ class WorkflowTrustTests(unittest.TestCase):
         # or artifacts, pinned actions and only statuses: write. Normalize EOLs.
         root = Path(__file__).resolve().parents[1]
         for relative, expected in {
-            "workflows/codex-review.yml": "da310c940c7a14721f270b1895f2a798e623653651360f0412b7ecc18b996094",
-            "scripts/codex_review.py": "171868f8f75f0212cb09ab512ac7a92a2e2e19cb96c2b1a4268cca2a9f00c46d",
+            "workflows/codex-review.yml": "3313d5782280a610fb2758427b6406c9c2b7b420a05fa39d87876c83983d3b44",
+            "scripts/codex_review.py": "4bab4b77da9c7cd43d2c93d3de6051bd89d4557e726c33f5ba171f5cc371fc02",
         }.items():
             with self.subTest(path=relative):
                 source = (root / relative).read_text(encoding="utf-8")
@@ -67,7 +67,7 @@ class ReviewTests(unittest.TestCase):
     @patch.object(gate, "github")
     def test_current_head_and_paginated_comments(self, api):
         api.side_effect = [self.pr(), {}, [{"user": {"id": 1}}] * 100, [comment()],
-                           [dict(self.pr(), number=101)], {}]
+                           [dict(self.pr(), number=101)], [{"filename": "README.md"}], self.pr(), {}]
         gate.publish("101")
         self.assertEqual("issues/101/comments?per_page=100&page=2", api.call_args_list[3].args[0])
         path, result = api.call_args.args
@@ -88,9 +88,52 @@ class ReviewTests(unittest.TestCase):
         gate.publish("101")
         self.assertEqual("failure", api.call_args.args[1]["state"])
 
+    @patch.dict("os.environ", REPOSITORY_OWNER_ID="42")
+    @patch.object(gate, "github")
+    def test_owner_consent_is_additional_and_bound_to_current_head(self, api):
+        approval = {"user": {"id": 42, "type": "User"}, "body": "/approve-f10-policy " + HEAD}
+        for item in (None, dict(approval, body="/approve-f10-policy " + "b" * 40),
+                     dict(approval, user={"id": 17, "type": "User"}),
+                     dict(approval, performed_via_github_app={"id": 1}),
+                     dict(approval, body="Quoted " + approval["body"]), approval):
+            comments = [comment()] + ([item] if item else [])
+            api.side_effect = [self.pr(), {}, comments, [dict(self.pr(), number=101)],
+                               [{"filename": ".editorconfig"}], self.pr(), {}]
+            gate.publish("101")
+            self.assertEqual("success" if item == approval else "pending",
+                             api.call_args.args[1]["state"])
+
+    def test_protected_paths_and_suppressions(self):
+        for name in ("tests/Guards/Program.cs", ".github/workflows/ci.yml", "docs/agents/issue-tracker.md",
+                     "projects/Directory.Build.props", "nested/.editorconfig"):
+            self.assertTrue(gate.protected_change({"filename": "other", "previous_filename": name}))
+        for patch in (None, "-#nullable enable", "+#pragma warning disable CA2016", "+[SuppressMessage(...)]",
+                      "+#nullable disable"):
+            self.assertTrue(gate.protected_change(dict(filename="src/X.cs", status="added", patch=patch)))
+        self.assertFalse(gate.protected_change(dict(filename="src/X.cs", status="modified",
+                                                    patch="-#pragma warning disable\n+int a;")))
+
+    def test_suite_removal_rename_or_rewrite_needs_consent(self):
+        for name in ("tests/test_sample.py", "projects/F10Recorder.WorkerChecks/Check.cs"):
+            self.assertTrue(gate.protected_change(dict(filename=name, status="removed")))
+            self.assertTrue(gate.protected_change(dict(filename="other.txt", previous_filename=name,
+                                                       status="renamed", patch="+x")))
+            self.assertTrue(gate.protected_change(dict(filename=name, status="modified", deletions=1,
+                                                       patch="-Check();\n+return;")))
+            self.assertFalse(gate.protected_change(dict(filename=name, status="added",
+                                                        deletions=0, patch="+Check();")))
+
+    @patch.object(gate, "github")
+    def test_incomplete_files_and_changed_head_fail_closed(self, api):
+        for files, current in (([], self.pr()), ([{"filename": "README.md"}],
+                                                  dict(self.pr(), head={"sha": "b" * 40}))):
+            api.side_effect = [self.pr(), {}, [comment()], [], files, current, {}]
+            gate.publish("101")
+            self.assertEqual("failure", api.call_args.args[1]["state"])
+
     @staticmethod
     def pr():
-        return {"draft": False, "state": "open", "base": {"ref": "main"},
+        return {"draft": False, "state": "open", "base": {"ref": "main", "sha": "base"}, "changed_files": 1,
                 "html_url": "https://github.com/example/repo/pull/101", "head": {"sha": HEAD}}
 
     @patch.object(gate, "github")

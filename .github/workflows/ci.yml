@@ -20,9 +20,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: 10.0.401
+      - name: Check new C# sources and lint regression tests
+        run: |
+          python3 -B tests/lint_csharp.py
+          python3 -B -m unittest discover -s tests -p test_lint_csharp.py -v
       - name: Restore locked dependencies
         run: dotnet restore projects/F10Recorder.CoreChecks/F10Recorder.CoreChecks.csproj --locked-mode
       - name: Run portable core checks
@@ -47,6 +52,8 @@ jobs:
         run: dotnet restore projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj --locked-mode
       - name: Build Avalonia app
         run: dotnet build projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      - name: Check architecture, replay arguments and C# behaviour
+        run: dotnet run --project tests/Guards -c Release
       - name: Restore locked worker checks
         run: dotnet restore projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj --locked-mode
       - name: Build worker checks

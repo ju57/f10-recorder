@@ -1,0 +1,50 @@
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+end_of_line = lf
+insert_final_newline = true
+csharp_new_line_before_open_brace = all
+csharp_preserve_single_line_blocks = false
+csharp_preserve_single_line_statements = false
+csharp_prefer_braces = true:suggestion
+
+dotnet_naming_rule.private_fields.symbols = private_fields
+dotnet_naming_rule.private_fields.style = underscore
+dotnet_naming_rule.private_fields.severity = suggestion
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.underscore.required_prefix = _
+dotnet_naming_style.underscore.capitalization = camel_case
+
+dotnet_naming_rule.static_fields.symbols = static_fields
+dotnet_naming_rule.static_fields.style = static_prefix
+dotnet_naming_rule.static_fields.severity = suggestion
+dotnet_naming_symbols.static_fields.applicable_kinds = field
+dotnet_naming_symbols.static_fields.applicable_accessibilities = private
+dotnet_naming_symbols.static_fields.required_modifiers = static
+dotnet_naming_style.static_prefix.required_prefix = s_
+dotnet_naming_style.static_prefix.capitalization = camel_case
+
+dotnet_naming_rule.constants.symbols = constants
+dotnet_naming_rule.constants.style = pascal
+dotnet_naming_rule.constants.severity = suggestion
+dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.required_modifiers = const
+dotnet_naming_symbols.constants.applicable_accessibilities = private
+dotnet_naming_style.pascal.capitalization = pascal_case
+
+[projects/**/*.cs]
+# Preserve the original stack when propagating errors. Observe ValueTask results safely.
+dotnet_diagnostic.CA2200.severity = error
+dotnet_diagnostic.CA2012.severity = error
+
+[src/*.cs]
+dotnet_diagnostic.CA2200.severity = error
+dotnet_diagnostic.CA2012.severity = error
+dotnet_diagnostic.CA2016.severity = error
+
+[projects/F10Recorder.{Core,Windows,Desktop}/**.cs]
+# Explicitly pass CancellationToken.None at intentional cancellation boundaries.
+dotnet_diagnostic.CA2016.severity = error

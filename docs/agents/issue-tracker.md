@@ -171,3 +171,13 @@ When it says "fetch the relevant ticket", read the referenced GitHub issue.
 
 Track requested implementation scope in issues. PRs describe delivery and review;
 link their scope and closeout disposition to the owning issues.
+
+## Owner approval for enforcement changes
+
+Before weakening a check, introducing an exception or reducing test coverage, explain the finding, alternatives and smallest proposed scope to the maintainer. Obtain explicit consent and document the reason in review. Agents must never create, edit or impersonate an approval, even with access to the owner's account.
+
+Once the trusted workflow is on `main`, the existing **Codex PR review** status also requires a separate PR conversation comment from the repository owner for protected changes. After reviewing the exact diff, the owner personally posts `/approve-f10-policy <full-head-sha>` as the entire comment, replacing the placeholder with the current 40-character commit ID. A new commit needs a new comment. Removing or editing the comment triggers a recheck. This approval never overrides a failing test, unresolved finding, draft state or missing Codex review.
+
+The [trusted verifier](../../.github/scripts/codex_review.py) checks both names of renamed files. Protected changes include workflows and GitHub scripts, guard code and baseline, lint tools, build and analyzer configuration, agent and coding guidance, recognized source suppression markers and test removals or renames. Deleting lines in test code also triggers review, even for harmless rewrites. This conservative check cannot establish whether arbitrary edits reduce coverage. Review those manually, including changes to test discovery, assertions and fixtures.
+
+The workflow reads GitHub metadata without running PR code. It verifies the owner's account, not who operates its credentials. Keep approval credentials under human control. If file metadata is incomplete, inspect the workflow result and recheck or split the change. The first PR introducing this policy still runs the prior verifier from `main` and requires manual review of the trusted changes.

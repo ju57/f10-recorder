@@ -16,11 +16,69 @@ Keep capture and export alive independently of UI controls. Send commands asynch
 
 ## Write readable C#
 
-- Use four spaces, braces on their own lines for multiline blocks and the surrounding file's namespace style. Follow [.gitattributes](../.gitattributes) for line endings.
-- Use PascalCase for types, methods, properties and constants, camelCase for parameters and locals. Match adjacent private fields. Give task-returning asynchronous methods the `Async` suffix unless an existing contract fixes the name.
-- Use the narrowest useful visibility. Keep implementation types internal and immutable inputs read-only where practical. Respect the project's nullable context and [warnings-as-errors policy](../projects/Directory.Build.props).
+- Follow [.editorconfig](../.editorconfig) and [.gitattributes](../.gitattributes). Use four spaces, one statement per line and braces on their own lines around control flow, including single statements. Match the file's namespace style. Aim for 120 columns, wrapping long calls and object initializers at logical boundaries.
+- Use PascalCase for types, methods, properties and constants, an `I` prefix for interfaces, and camelCase for parameters and locals. Name private instance fields `_camelCase` and private static fields `s_camelCase`. Keep names fixed by contracts, including serialization and native interop. Leave unrelated legacy names alone.
+- Name functions for their effect and booleans as predicates such as `canSave`. Prefer focused methods, early returns and pure rules with explicit inputs. Explain the constraint behind a non-obvious branch, lock or limit.
+- Use the narrowest useful visibility. Keep implementation types internal. Prefer immutable inputs and group related values in a named type when swapping them could change the result. A `readonly` reference still allows mutation of the referenced object.
+- Start new C# files under `projects/` and `src/` with `#nullable enable` on the first line. Model absence explicitly, for example `string?` for an optional label. Validate external data at entry. Avoid using `!` to silence a warning without establishing why the value exists. Migrate legacy files separately.
 - Name units and clock domains at boundaries. In [ReplaySaveClock](../src/ReplaySaveClock.cs), `triggerQpc` and `EpochQpc` share a counter. Subtract them before converting the elapsed ticks to seconds using the counter frequency. Keep wall time for human timestamps.
-- Explain the constraint behind a non-obvious branch, lock or limit. Prefer a named rule and a focused test over a comment restating the expression.
+
+## Handle asynchronous work and errors
+
+- Return `Task` or `Task<T>` for asynchronous operations and use the `Async` suffix unless an existing contract fixes the name. Reserve `async void` for callbacks that require it. Observe their failures at the callback boundary. Give background work an owner that observes completion, errors and shutdown.
+- Await work without blocking the UI with `.Result`, `.Wait()` or `.GetAwaiter().GetResult()`. Forward the caller's cancellation token when supported. If an operation must finish despite cancellation, make that choice explicit and explain the boundary. Consume a `ValueTask` only once.
+- Catch specific exceptions where recovery is possible. Distinguish cancellation from failure, preserve the stack with `throw;` when rethrowing, and give the caller an actionable diagnostic. Explain intentionally ignored failures. Avoid repeated logging on every captured frame.
+
+## Run the C# checks
+
+From the repository root with the [pinned SDK](../global.json) on PATH, run the same source check as [Core checks on Ubuntu](../.github/workflows/ci.yml).
+
+```sh
+python tests/lint_csharp.py
+```
+
+The [checker](../tests/lint_csharp.py) compares paths against the fixed pre-adoption commit `be2a00d`. Use a checkout containing that commit. It checks tracked and non-ignored untracked C# files under `projects/` and `src/` that were absent there. New files stay covered in later changes. Moving a legacy file to a new path opts it in. Existing paths remain exempt from this formatting and nullable migration.
+
+The check requires the nullable directive, a final newline and clean `dotnet format whitespace` output. It verifies temporary copies. To format a new file, run `dotnet format whitespace --folder --include projects/F10Recorder.Core/Example.cs` with its actual path. Review the diff before staging.
+
+Build the consuming project too. [Project builds](../projects/Directory.Build.props) treat warnings as errors. Analyzer rules apply to compiled code including existing files.
+
+| Diagnostic | What to fix | Scope |
+| --- | --- | --- |
+| CA2012 | Unsafe consumption of a ValueTask | projects and src |
+| CA2200 | Lost stack information on rethrow | projects and src |
+| CA2016 | Missed cancellation forwarding | Core, Windows, Desktop and src |
+
+Private field naming and brace insertion are editor suggestions. Reviewers check those conventions, resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Explain any narrowly scoped suppression in review and keep the shared checks enabled.
+
+## Check product behaviour
+
+From the repository root on Windows, build the Release app before running the [product checks](../tests/Guards/Program.cs). These checks use the SDK compiler and the evaluated project inputs, including linked source. They inspect the ordinary Release configuration. Check other build variants separately when affected.
+
+```sh
+dotnet restore projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj --locked-mode
+dotnet build projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+dotnet run --project tests/Guards -c Release
+```
+
+[Windows CI](../.github/workflows/ci.yml) runs the same checks. Unlike the new-file formatting check, these [rules](../tests/Guards/Rules.cs) apply inside existing product files.
+
+| Area | Blocking check |
+| --- | --- |
+| Dependencies | Core targets portable .NET 10 with no project references. Windows may reference Core. Desktop may reference Windows and Core. Only Desktop may take direct Avalonia packages. |
+| Platform boundaries | Core cannot declare P/Invoke or COM imports or directly use identified Windows, registry, native loader or Avalonia types. |
+| Asynchronous work | Desktop cannot introduce synchronous task waits, including `Task.Result` and task awaiter `GetResult()`. This covers Desktop helpers too. |
+| Failures and capacity | Reject empty catch-all and empty `System.Exception` handlers and calls to `Channel.CreateUnbounded`. |
+| Diagnostics | Keep analyzers and warnings as errors enabled. Check warning pragmas, suppression attributes and project warning exclusions. |
+| Replay | Inspect actual segment output arguments for all three codecs with synthetic input and real-input command variants with and without system audio. Reject `-segment_wrap`. The test constructs commands without recording. |
+
+The [baseline](../tests/Guards/baseline.txt) identifies existing cases by operation, location and count. It includes a bounded command-line wait before UI startup. A changed operation may need reassessment. Delete the matching entry when fixing a finding. Duplicate, new and stale entries fail. Never regenerate the baseline to clear CI. Follow the [owner approval process](agents/issue-tracker.md#owner-approval-for-enforcement-changes) for exceptions. Every new rule needs a passing example and a failing example in the [sensitivity tests](../tests/Guards/GuardTests.cs).
+
+Inspect advisories about allocations, waits, I/O, task creation and logging in the audio capture loop and packet handlers. Review other capture paths manually for the same costs, uncontrolled background work and unbounded queues. Measure before claiming an improvement. These diagnostics identify review sites and cannot establish a performance regression.
+
+## Keep the design proportionate
+
+Start with the simplest change that meets the current behaviour and failure cases. Explain the current need for a new interface, factory, dependency injection framework or external package. Prefer an existing .NET facility when it meets the requirements. Reviewers should ask which concrete boundary, test seam or alternative implementation justifies the extra code. Defer speculative extension points.
 
 ## Preserve identity and lifetime
 
