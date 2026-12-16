@@ -1,5 +1,7 @@
+import hashlib
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import codex_review as gate
@@ -18,6 +20,24 @@ def comment(**changes):
         "body": "<!-- codex-pull-request-review-summary -->\n"
                 f"<!-- codex-review-state:v1 {data} -->\n\n<details>...</details>",
     }
+
+
+class WorkflowTrustTests(unittest.TestCase):
+    def test_privileged_review_files_match_audited_versions(self):
+        # The Actions event exception trusts this exact workflow path. Pin both
+        # files so added jobs, checkout inputs and indirect execution in Python
+        # all require explicit review, even if the existing steps stay intact.
+        # Before updating either digest, verify main-only execution, no PR code
+        # or artifacts, pinned actions and only statuses: write. Normalize EOLs.
+        root = Path(__file__).resolve().parents[1]
+        for relative, expected in {
+            "workflows/codex-review.yml": "da310c940c7a14721f270b1895f2a798e623653651360f0412b7ecc18b996094",
+            "scripts/codex_review.py": "171868f8f75f0212cb09ab512ac7a92a2e2e19cb96c2b1a4268cca2a9f00c46d",
+        }.items():
+            with self.subTest(path=relative):
+                source = (root / relative).read_text(encoding="utf-8")
+                self.assertEqual(expected, hashlib.sha256(source.encode()).hexdigest(),
+                                 "Review privileged execution before updating the digest.")
 
 
 class ReviewTests(unittest.TestCase):
