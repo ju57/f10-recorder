@@ -11,6 +11,15 @@ disposable copies and recovery after an interrupted trial.
 
 ## Before new recordings
 
+Before investing in a new harness, identify the production entry point and
+the decision the result will change. Trace the proposed route against that
+entry point. Check source rate, timing resolution and observer readiness
+against the criterion using retained data or a small authorized probe.
+For example, a 64 fps source cannot establish a test requiring 90 fps input.
+Record the minimum viable signal and a stopping condition. If the probe
+misses it, change the route or report the gap before building the full
+controller. Label simulated evidence separately from product results.
+
 For replay qualification and performance work, first map the unanswered acceptance
 claim to the relevant code change and existing evidence. Reuse reports and
 retained inputs within their original product, recipe, duration, workload and
