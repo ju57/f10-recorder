@@ -69,6 +69,8 @@ Use the [effects index](tests/test-effects.md) to find worker, migration, securi
 
 ## Contributing
 
+Follow the [coding standards](docs/coding-standards.md) and use the [glossary](GLOSSARY.md) for shared terms.
+
 Use a feature branch and open a pull request against `main`. Every PR needs [independent local review and GitHub Codex code review](docs/agents/issue-tracker.md#review-before-merge). Mark the draft ready to start GitHub review. After pushing changes, check that Codex reviewed the latest commit. A previous review cannot clear a new commit.
 
 Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. The maintainer controls merges. No second maintainer approval is required.
@@ -92,6 +94,7 @@ Initial hardware scope is NVIDIA on Windows and Linux; AMD and Intel are outside
 | Current GitHub issue | Agreed delivery scope, acceptance and live completion/dependency state |
 | [Beta specification](docs/beta-spec.md) | Accepted product requirements, numerical gates and release criteria |
 | [ADRs](docs/adr/) and [glossary](GLOSSARY.md) | Architectural decisions and shared terminology |
+| [Coding standards](docs/coding-standards.md) | Code organization, C# conventions, resource ownership and verification |
 | [Brand guide](docs/brand-guidelines.md) | Approved visual direction; [design skill](skills/f10-design/SKILL.md) routes UI work |
 | [Architecture](docs/architecture.md) | Runtime mechanisms and candidate-specific limitations |
 | [Test-effects index](tests/test-effects.md) and linked test pages | Verification procedures, effects, bounds and evidence limits |
