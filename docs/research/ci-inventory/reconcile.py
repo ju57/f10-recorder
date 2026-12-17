@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-BASE = "ec6bc572c21a44cb952fa8036838a95fa0235957"
+BASE = "aa969628cb3ebb6ad7ba573d3276e079a07faf80"
 WORKFLOW = ".github/workflows/ci.yml"
 MAP = Path(__file__).with_name("commands.md")
 
@@ -28,12 +28,16 @@ def entries(source):
 
 
 def compare(expected, actual):
-    old, new = Counter(expected), Counter(actual)
+    # An inserted step renumbers later commands without removing them.
+    old = Counter(command for _, command in expected)
+    new = Counter(command for _, command in actual)
     for label, delta in (("missing", old - new), ("extra", new - old)):
         print(label, delta.total())
         for item, count in delta.items():
             print(count, item)
-    print("duplicate commands within steps", (new - Counter(new.keys())).total())
+    print("duplicate commands within steps", len(actual) - len(set(actual)))
+    if expected != actual:
+        print("Ordered step/command sequence differs")
     return expected == actual
 
 
@@ -75,6 +79,9 @@ def check_inputs(rows):
 
 
 def controls(source, expected):
+    print("renumber only")
+    if compare(expected, [(step + 1, entry) for step, entry in expected]):
+        raise SystemExit("Undetected step movement")
     command = next(line for line in source.splitlines(True) if "--playback-packets " in line)
     for label, replacement in (("omission", ""), ("duplicate", command * 2),
                                ("selector", command.replace("--playback-packets", "--wrong"))):
