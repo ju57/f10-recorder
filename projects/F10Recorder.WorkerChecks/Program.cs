@@ -294,7 +294,7 @@ internal static class WorkerChecks
         if (args.Length == 2 && args[0] == "--replay-capacity-export-checks") return ReplayOutputValidationChecks.RunCapacity(Path.GetFullPath(args[1]));
         if (args.Length == 1 && args[0] == "--replay-capacity-monitoring-plan")
         {
-            Console.WriteLine("Six tiny private native ledger/guard cases; controlled609ms and <=5s released capacity/latch/seal delays, concurrent generation closure, one pending query, own managed supervisor and one empty job; <=20s, <=256KiB, no children/capture/audio/UI/catalog/normal-profile changes. Run --replay-capacity-monitoring-checks <fresh-root>.");
+            Console.WriteLine("Eleven tiny private native ledger/guard cases including shutdown faults; controlled 609ms and <=5s released capacity/latch/seal delays, concurrent generation closure, one pending query, own managed supervisor and one empty job; <=20s, <=256KiB, no children/capture/audio/UI/catalog/normal-profile changes. Run --replay-capacity-monitoring-checks <fresh-root>.");
             return 0;
         }
         if (args.Length == 2 && args[0] == "--replay-capacity-monitoring-checks") return ReplayCapacityMonitoringChecks.Run(Path.GetFullPath(args[1]));
