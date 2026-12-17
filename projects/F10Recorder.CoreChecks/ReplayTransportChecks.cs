@@ -73,6 +73,7 @@ internal static class ReplayTransportChecks
         byte[] good = Fixture(); int checks = 0;
         ReplayTransportIndex Read(byte[] bytes, long? length = null) => ReplayTransportReader.Read(new MemoryStream(bytes), length ?? bytes.Length, 60, true, () => checks++);
         var result = Read(good);
+        CheckSeparateTracks(good, result);
         Require(result.Bytes == good.Length && result.Sha256 == Convert.ToHexString(SHA256.HashData(good)), "Transport hash/length must cover exactly the original bytes.");
         Require(result.Pictures.Count == 2 && result.Pictures[0].Idr && !result.Pictures[1].Idr
             && result.Pictures[0].Pts == 253500 && result.Pictures[1].Pts == 255000, "Actual picture clocks and IDRs must be indexed.");
@@ -288,7 +289,38 @@ internal static class ReplayTransportChecks
         return output.ToArray();
     }
 
-    internal static byte[] Fixture(bool firstIdr = true, int audioFrameLength = 200, bool audioGap = false, bool videoGap = false, bool changeSps = false, string layout = "single", byte[] codedPayload = null, bool audioCrc = false, int audioBlocks = 1)
+    static void CheckSeparateTracks(byte[] single, ReplayTransportIndex reference)
+    {
+        static ReplaySeparateTransportIndex ReadPair(byte[] bytes)
+        {
+            using var stream = new ShortReads(bytes);
+            return ReplayTransportReader.ReadSeparate(stream, bytes.Length, 60);
+        }
+
+        var dual = Fixture(separate: true);
+        var pair = ReadPair(dual);
+        Require(pair.Sha256 == Convert.ToHexString(SHA256.HashData(dual)) &&
+            pair.SystemAudio.Frames.SequenceEqual(reference.AudioFrames) &&
+            pair.SystemAudio.Packets.Count == 2 && pair.Microphone.Packets.Count == 1 &&
+            pair.Microphone.Frames.Select(f => f.Pts).SequenceEqual(reference.AudioFrames.Select(f => f.Pts)) &&
+            pair.Microphone.Frames.All(f => f.PayloadSha256 != reference.AudioFrames[0].PayloadSha256),
+            "Track identity or frame timing lost across unequal AAC packet groups.");
+        Reject<IOException>(() => ReplayTransportReader.Read(new MemoryStream(dual), dual.Length, 60, true),
+            "An extra microphone track must not trigger single-track fallback.");
+        Reject<IOException>(() => ReadPair(EditPsi(dual, 4096, s => (s[19], s[24]) = (s[24], s[19]))),
+            "Reversed PMT audio order accepted.");
+        Reject<IOException>(() => ReadPair(single), "Missing microphone declaration became silence.");
+        Reject<IOException>(() => ReadPair(dual[..^188]), "Truncated microphone packet became silence.");
+        Reject<IOException>(() => ReadPair(Fixture(separate: true, microphoneOffset: 1)), "Shifted microphone epoch accepted.");
+        Reject<IOException>(() => ReadPair(Fixture(separate: true, audioGap: true)), "Playback gap hidden by microphone.");
+        int offset = (int)pair.Microphone.Packets[0].PacketOffset;
+        Reject<IOException>(() => ReadPair(dual[..offset]), "Declared microphone with no packets became silence.");
+        dual[PayloadStart(dual, offset) + 14] = 0;
+        Reject<IOException>(() => ReadPair(dual), "Corrupt microphone ADTS became silence.");
+    }
+
+    internal static byte[] Fixture(bool firstIdr = true, int audioFrameLength = 200, bool audioGap = false, bool videoGap = false, bool changeSps = false, string layout = "single", byte[] codedPayload = null, bool audioCrc = false, int audioBlocks = 1,
+        bool separate = false, int microphoneOffset = 0)
     {
         using var output = new MemoryStream(); var counters = new Dictionary<int, int>();
         void Packetize(int pid, byte[] payload, long? pcr = null)
@@ -331,7 +363,13 @@ internal static class ReplayTransportChecks
             return new byte[] { 0 }.Concat(bytes).Concat(new[] { (byte)(crc >> 24), (byte)(crc >> 16), (byte)(crc >> 8), (byte)crc }).ToArray();
         }
         Packetize(0, Section([0, 0xb0, 0x0d, 0, 1, 0xc1, 0, 0, 0, 1, 0xf0, 0]));
-        Packetize(4096, Section([2, 0xb0, 0x17, 0, 1, 0xc1, 0, 0, 0xe1, 0, 0xf0, 0, 27, 0xe1, 0, 0xf0, 0, 15, 0xe1, 1, 0xf0, 0]));
+        byte[] pmt = [2, 0xb0, 0x17, 0, 1, 0xc1, 0, 0, 0xe1, 0, 0xf0, 0, 27, 0xe1, 0, 0xf0, 0, 15, 0xe1, 1, 0xf0, 0];
+        if (separate)
+        {
+            pmt[2] += 5;
+            pmt = [.. pmt, 15, 0xe1, 2, 0xf0, 0];
+        }
+        Packetize(4096, Section(pmt));
         static byte[] Pes(int stream, long pts, byte[] payload)
         {
             int length = stream == 0xe0 ? 0 : payload.Length + 8;
@@ -373,6 +411,11 @@ internal static class ReplayTransportChecks
         Packetize(257, Pes(0xc0, 251580, audio));
         Packetize(256, Pes(0xe0, videoGap ? 255001 : 255000, Video(false, changeSps, changeSps)), 192000);
         Packetize(257, Pes(0xc0, 251580 + audioBlocks * 1920 + (audioGap ? 1 : 0), audio));
+        if (separate)
+        {
+            audio[^1] = 1;
+            Packetize(258, Pes(0xc0, 251580 + microphoneOffset, [.. audio, .. audio]));
+        }
         return output.ToArray();
     }
 

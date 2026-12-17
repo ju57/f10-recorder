@@ -13,7 +13,25 @@ internal sealed record ReplayTransportTiming(long Offset, long Value, bool Pcr);
 internal sealed record ReplayTransportIndex(long Bytes, string Sha256,
     IReadOnlyList<ReplayTransportPicture> Pictures, IReadOnlyList<ReplayTransportAudio> Audio,
     IReadOnlyList<ReplayTransportTiming> Timing, ReadOnlyMemory<byte> Sps, ReadOnlyMemory<byte> Pps,
-    IReadOnlyList<ReplayTransportAudioFrame> AudioFrames = null);
+    IReadOnlyList<ReplayTransportAudioFrame> AudioFrames = null)
+{
+    // Only the explicit dual-track reader can supply this lane.
+    internal ReplayTransportAudioTrack Microphone { get; init; }
+}
+
+// Keep this distinct from ReplayTransportIndex. An exporter expecting a mix
+// must never consume the first stream of a two-track source by accident.
+internal sealed record ReplayTransportAudioTrack(IReadOnlyList<ReplayTransportAudio> Packets,
+    IReadOnlyList<ReplayTransportAudioFrame> Frames);
+internal sealed record ReplaySeparateTransportIndex(long Bytes, string Sha256,
+    IReadOnlyList<ReplayTransportPicture> Pictures, ReplayTransportAudioTrack SystemAudio,
+    ReplayTransportAudioTrack Microphone, IReadOnlyList<ReplayTransportTiming> Timing,
+    ReadOnlyMemory<byte> Sps, ReadOnlyMemory<byte> Pps)
+{
+    internal ReplayTransportIndex ForPacketExport() =>
+        new(Bytes, Sha256, Pictures, SystemAudio.Packets, Timing, Sps, Pps, SystemAudio.Frames)
+        { Microphone = this.Microphone };
+}
 
 // This never certifies decoded pictures/samples or permits publication. VCL
 // hashes bind coded source bytes for the proposed closed-output integrity gate;
@@ -26,15 +44,38 @@ internal static class ReplayTransportReader
     internal const long TimestampModulus = 1L << 33;
     const int PacketBytes = 188, MaximumRecords = 65536;
 
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    internal static ReplayTransportIndex ReadForExport(Stream source, long expectedBytes, int fps,
+        bool audio, AudioTrackLayout layout, Action check) => layout switch
+    {
+        AudioTrackLayout.Mixed => Read(source, expectedBytes, fps, audio, check),
+        AudioTrackLayout.Separate when audio => ReadSeparate(source, expectedBytes, fps, check).ForPacketExport(),
+        _ => throw new IOException("Invalid replay input audio layout.")
+    };
+
     internal static ReplayTransportIndex Read(Stream source, long expectedBytes, int fps,
         bool audio, Action checkStorage = null)
+    {
+        using var scanner = new Scanner(fps, audio ? 1 : 0, checkStorage);
+        string hash = Scan(source, expectedBytes, scanner, checkStorage);
+        return new(expectedBytes, hash, scanner.Pictures.ToArray(), scanner.Primary?.Packets.ToArray() ?? [],
+            scanner.Timing.ToArray(), scanner.Sps, scanner.Pps, scanner.Primary?.Frames.ToArray() ?? []);
+    }
+
+    internal static ReplaySeparateTransportIndex ReadSeparate(Stream source, long expectedBytes, int fps,
+        Action checkStorage = null)
+    {
+        using var scanner = new Scanner(fps, 2, checkStorage);
+        string hash = Scan(source, expectedBytes, scanner, checkStorage);
+        return new(expectedBytes, hash, scanner.Pictures.ToArray(), scanner.Primary.Snapshot(),
+            scanner.Mic.Snapshot(), scanner.Timing.ToArray(), scanner.Sps, scanner.Pps);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    static string Scan(Stream source, long expectedBytes, Scanner scanner, Action checkStorage)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!source.CanRead || expectedBytes <= 0 || expectedBytes % PacketBytes != 0 || expectedBytes > 536870912)
             throw new IOException("Replay transport input is not a bounded complete TS chunk.");
-        if (fps <= 0 || 90000 % fps != 0) throw new NotSupportedException("Replay transport frame clock is unsupported.");
-        using var scanner = new Scanner(fps, audio, checkStorage);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(PacketBytes * 1024);
         long bytes = 0, packetOffset = 0, checkedAt = Stopwatch.GetTimestamp();
@@ -64,8 +105,7 @@ internal static class ReplayTransportReader
             }
             if (bytes != expectedBytes || pending != 0) throw new IOException("Protected replay transport input is truncated.");
             scanner.Complete(); checkStorage?.Invoke();
-            return new(bytes, Convert.ToHexString(hash.GetHashAndReset()), scanner.Pictures.ToArray(),
-                scanner.Audio.ToArray(), scanner.Timing.ToArray(), scanner.Sps, scanner.Pps, scanner.AudioFrames.ToArray());
+            return Convert.ToHexString(hash.GetHashAndReset());
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
@@ -81,29 +121,26 @@ internal static class ReplayTransportReader
     sealed class Scanner : IDisposable
     {
         readonly int step;
-        readonly bool hasAudio;
+        readonly int audioTracks;
         readonly Dictionary<int, int> counters = [];
         readonly NalScanner nals;
         readonly ReplayAvcPictureLayout layout = new();
-        readonly AdtsScanner adts;
-        bool pat, pmt, videoActive, audioActive;
+        internal readonly AudioScanner Primary, Mic;
+        bool pat, pmt, videoActive;
         int program = -1;
-        long videoOffset, videoPts, audioOffset, audioPts;
-        int pcrs, audioPesBytes, audioPesExpected, videoPesBytes, videoPesExpected;
+        long videoOffset, videoPts;
+        int pcrs, videoPesBytes, videoPesExpected;
         internal readonly List<ReplayTransportPicture> Pictures = [];
-        internal readonly List<ReplayTransportAudio> Audio = [];
-        internal readonly List<ReplayTransportAudioFrame> AudioFrames = [];
         internal readonly List<ReplayTransportTiming> Timing = [];
         internal byte[] Sps, Pps;
 
-        internal Scanner(int fps, bool audio, Action checkStorage)
+        internal Scanner(int fps, int audioTracks, Action checkStorage)
         {
-            step = 90000 / fps; hasAudio = audio;
-            adts = new AdtsScanner((number, bytes, digest) =>
-            {
-                if (AudioFrames.Count >= MaximumRecords) throw new IOException("Replay AAC frame evidence exceeds its bound.");
-                AudioFrames.Add(new((audioPts + number * 1920L) % TimestampModulus, bytes, digest));
-            });
+            if (fps <= 0 || 90000 % fps != 0) throw new NotSupportedException("Replay transport frame clock is unsupported.");
+            step = 90000 / fps;
+            this.audioTracks = audioTracks;
+            if (audioTracks >= 1) Primary = new();
+            if (audioTracks == 2) Mic = new();
             nals = new NalScanner((type, bytes) =>
             {
                 byte[] previous = type == 7 ? Sps : Pps;
@@ -120,7 +157,9 @@ internal static class ReplayTransportReader
             if (packet[0] != 0x47 || (packet[1] & 0x80) != 0 || (packet[3] & 0xc0) != 0)
                 throw new IOException("Replay TS synchronization, error or scrambling flags are invalid.");
             int pid = ((packet[1] & 31) << 8) | packet[2];
-            if (pid is not (0 or 17 or 256 or 257 or 4096 or 8191))
+            if (pid == 258 && Mic == null)
+                throw new IOException("Unexpected replay microphone stream.");
+            if (pid is not (0 or 17 or 256 or 257 or 258 or 4096 or 8191))
                 throw new NotSupportedException("Replay TS PID layout requires the correctness-first exporter.");
             int control = packet[3] >> 4 & 3;
             if (control == 0) throw new IOException("Replay TS payload control is invalid.");
@@ -161,11 +200,12 @@ internal static class ReplayTransportReader
                 if (begin) Psi(pid, data);
                 return;
             }
-            if (pid is not (256 or 257)) return;
-            if (pid == 257 && !hasAudio) throw new IOException("Unexpected replay audio stream.");
+            if (pid is not (256 or 257 or 258)) return;
+            var audio = pid == 258 ? Mic : Primary;
+            if (pid != 256 && audio == null) throw new IOException("Unexpected replay audio stream.");
             if (begin)
             {
-                if (pid == 256) CompleteVideo(); else CompleteAudio();
+                if (pid == 256) CompleteVideo(); else audio.Complete();
                 if (data.Length < 14 || data[0] != 0 || data[1] != 0 || data[2] != 1 || (data[6] & 0xc0) != 0x80
                     || (data[6] & 0x30) != 0 || data[3] != (pid == 256 ? 0xe0 : 0xc0))
                     throw new IOException("Replay PES header is invalid or split.");
@@ -194,8 +234,7 @@ internal static class ReplayTransportReader
                 {
                     int pesLength = (data[4] << 8) | data[5];
                     if (pesLength == 0 || pesLength < headerBytes - 6) throw new IOException("Replay AAC PES length is invalid.");
-                    audioActive = true; audioOffset = offset; audioPts = pts;
-                    audioPesExpected = pesLength - (headerBytes - 6); audioPesBytes = 0;
+                    audio.Begin(offset, pts, pesLength - (headerBytes - 6));
                 }
                 data = data[headerBytes..];
             }
@@ -206,13 +245,7 @@ internal static class ReplayTransportReader
                 if (videoPesExpected >= 0 && videoPesBytes > videoPesExpected) throw new IOException("Replay video PES exceeds its declared payload.");
                 nals.Feed(data);
             }
-            else
-            {
-                if (!audioActive) throw new IOException("Replay audio begins inside a PES packet.");
-                audioPesBytes = checked(audioPesBytes + data.Length);
-                if (audioPesBytes > audioPesExpected) throw new IOException("Replay AAC PES exceeds its declared payload.");
-                adts.Feed(data);
-            }
+            else audio.Feed(data);
         }
 
         void AddTiming(ReplayTransportTiming timing)
@@ -237,25 +270,15 @@ internal static class ReplayTransportReader
 
         public void Dispose() => nals.Dispose();
 
-        void CompleteAudio()
-        {
-            if (!audioActive) return;
-            if (audioPesBytes != audioPesExpected) throw new IOException("Replay AAC PES is incomplete.");
-            int samples = adts.Complete();
-            if (Audio.Count >= 14400) throw new IOException("Replay audio index exceeds its bound.");
-            if (Audio.Count != 0)
-            {
-                long expected = (Audio[^1].Pts + Audio[^1].Samples * 90000L / 48000) % TimestampModulus;
-                if (audioPts != expected) throw new IOException("Replay AAC sample clock has a gap or overlap.");
-            }
-            Audio.Add(new(audioOffset, audioPts, samples)); audioActive = false;
-        }
-
         internal void Complete()
         {
-            CompleteVideo(); CompleteAudio();
-            if (!pat || !pmt || Pictures.Count == 0 || pcrs == 0 || hasAudio && Audio.Count == 0)
+            CompleteVideo(); Primary?.Complete(); Mic?.Complete();
+            if (!pat || !pmt || Pictures.Count == 0 || pcrs == 0 || Primary?.Packets.Count == 0 || Mic?.Packets.Count == 0)
                 throw new IOException("Replay TS is missing complete program, clock, video or audio information.");
+            // PES grouping differs with encoded size. Compare the actual AAC
+            // timeline. Each individual's contiguity was checked at every PES.
+            if (Mic != null && (Primary.Frames.Count != Mic.Frames.Count || Primary.Frames[0].Pts != Mic.Frames[0].Pts))
+                throw new IOException("Replay audio tracks have different sample coverage.");
         }
 
         void Psi(int pid, ReadOnlySpan<byte> payload)
@@ -286,7 +309,8 @@ internal static class ReplayTransportReader
                 throw new NotSupportedException("Replay PMT clock layout is unsupported.");
             if ((section[8] & 0xe0) != 0xe0 || (section[10] & 0xf0) != 0xf0) throw new IOException("Replay PMT reserved bits are invalid.");
             int position = 12 + (((section[10] & 15) << 8) | section[11]);
-            bool video = false, audio = false;
+            bool video = false;
+            int audio = 0;
             while (position < section.Length - 4)
             {
                 if (position + 5 > section.Length - 4) throw new IOException("Replay PMT stream descriptor is truncated.");
@@ -294,11 +318,17 @@ internal static class ReplayTransportReader
                     throw new IOException("Replay PMT stream reserved bits are invalid.");
                 int identity = ((section[position + 1] & 31) << 8) | section[position + 2];
                 if (section[position] == 27 && identity == 256 && !video) video = true;
-                else if (section[position] == 15 && identity == 257 && !audio && hasAudio) audio = true;
+                else if (section[position] == 15)
+                {
+                    // Reject a schema mismatch before exact fallback can map the declared layout.
+                    if (audio >= audioTracks || identity != 257 + audio)
+                        throw new IOException("Replay AAC track count or order differs from the declared layout.");
+                    audio++;
+                }
                 else throw new NotSupportedException("Replay PMT codec layout is unsupported.");
                 position += 5 + (((section[position + 3] & 15) << 8) | section[position + 4]);
             }
-            if (position != section.Length - 4 || !video || audio != hasAudio) throw new IOException("Replay PMT stream coverage is incomplete.");
+            if (position != section.Length - 4 || !video || audio != audioTracks) throw new IOException("Replay PMT stream coverage is incomplete.");
             pmt = true;
         }
 
@@ -454,6 +484,53 @@ internal static class ReplayTransportReader
         }
         internal void Reset() { zeros = 0; type = -1; prefix = false; aud = false; Idr = false; Slices = 0; CodedSha256 = null; PacketSha256 = null; parameter.Clear(); header.Clear(); }
         public void Dispose() { codedHash.Dispose(); packetHash.Dispose(); ArrayPool<byte>.Shared.Return(codedBuffer); }
+    }
+
+    sealed class AudioScanner
+    {
+        readonly AdtsScanner adts;
+        internal readonly List<ReplayTransportAudio> Packets = [];
+        internal readonly List<ReplayTransportAudioFrame> Frames = [];
+        long offset, pts;
+        int remaining;
+        bool active;
+
+        internal AudioScanner()
+        {
+            adts = new AdtsScanner((number, bytes, digest) =>
+            {
+                if (Frames.Count >= MaximumRecords) throw new IOException("Replay AAC frame evidence exceeds its bound.");
+                Frames.Add(new((pts + number * 1920L) % TimestampModulus, bytes, digest));
+            });
+        }
+
+        internal void Begin(long offset, long pts, int length)
+        {
+            this.offset = offset; this.pts = pts;
+            remaining = length; active = true;
+        }
+
+        internal void Feed(ReadOnlySpan<byte> data)
+        {
+            if (!active) throw new IOException("Replay audio begins inside a PES packet.");
+            remaining -= data.Length;
+            if (remaining < 0) throw new IOException("Replay AAC PES exceeds its declared payload.");
+            adts.Feed(data);
+        }
+
+        internal void Complete()
+        {
+            if (!active) return;
+            if (remaining != 0) throw new IOException("Replay AAC PES is incomplete.");
+            int samples = adts.Complete();
+            if (Packets.Count >= 14400) throw new IOException("Replay audio index exceeds its bound.");
+            if (Packets.Count != 0 && pts != (Packets[^1].Pts + Packets[^1].Samples * 90000L / 48000) % TimestampModulus)
+                throw new IOException("Replay AAC sample clock has a gap or overlap.");
+            Packets.Add(new(offset, pts, samples));
+            active = false;
+        }
+
+        internal ReplayTransportAudioTrack Snapshot() => new(Packets.ToArray(), Frames.ToArray());
     }
 
     sealed class AdtsScanner(Action<int, int, string> frame)

@@ -19,7 +19,7 @@ function Add-PendingCreatorImage([string]$Key,$Fact,[bool]$Unheld){
 }
 function Test-StagedCreatorFeed($Document,[string]$Cell,$Arguments){
  $s=$Document.stagedInput
- if($p.ReplayExporterRecipe-cne'replay-avc-aac-owned-completed-history-direct-avcc-with-reserved-staging-exact-fallback-v6'-or
+ if($p.ReplayExporterRecipe-cne'replay-avc-aac-owned-completed-history-direct-avcc-with-reserved-staging-exact-fallback-v7'-or
   $Document.role-cne'export'-or$Document.variant-cne'packet'-or$Document.stage-ne0-or$Document.label-cnotin@('H01','H02','H03')-or
   $Document.ownership-cne'sealed-capture-job'-or$s.kind-cne'joined-protected-staged-feed-v1'){return $false}
  if($s.sourceBytes-le0-or$s.sourceBytes-gt8388608-or$s.sourceSha256-cnotmatch'^[0-9A-F]{64}$'-or
