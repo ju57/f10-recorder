@@ -20,7 +20,7 @@ capture launcher. Run `F10Recorder.MigrationTests.exe --notice-fixture --plan`
 for effects and `--notice-fixture --check` for offline mode and timing checks.
 Neither opens a window. The separate attended command takes a fresh output path,
 one mode from the table below, a target of 30–240 FPS and
-either `notice` or `overlay`. For example, after approval and
+`notice`, `overlay` or the windowed-only `loss` action. For example, after approval and
 [storage preflight](artifact-lifecycle.md), run one case under a 25-second
 process-tree deadline.
 
@@ -52,6 +52,27 @@ display at its existing resolution. Check restoration before starting another ru
 * **Notice.** Watch the top right after three seconds. The real four-second startup
   card uses simulated state. No recorder runs. A click on the harmless source
   through the card can be compared with the logged screen bounds and timestamps.
+* **Loss.** Use `windowed 60 loss` in place of
+  `borderless 200 notice`. Click the setup prompt within eight seconds to give
+  the source focus. For matched comparisons, use the same FPS and action
+  in each separately approved mode. Setup precedes the DXGI fullscreen
+  request. Record presentation evidence separately before classifying a
+  fullscreen run as optimized or exclusive. This initial click is separate from the measured click.
+  A controlled worker-client update simulates a
+  minimized target after three seconds. Read the three digits and left-click
+  once near the middle of the warning while it covers the moving test source.
+  Skip the click if the source is missing or the card is unclear. Report the
+  digits and any interruption before opening `witness.json`. The source logs
+  only clicks it receives. The check requires a single left click inside both
+  rectangles, after the first 250 ms and by the last stable sample before
+  fade. The four-second card must expire while its problem remains, then
+  simulated recovery clears it. Preserve the private report and logs even
+  on failure. Failed observations and rejected clicks retain the available
+  challenge and sampling interval. A zero challenge means none was issued. Require `clickVerified` and a successful exit
+  for click evidence. A missing or mismatched observer report is inconclusive.
+  The interval starts at simulated status delivery and ends at source mouse
+  dispatch. It includes reading and reaction time. It cannot establish the
+  two-second real capture-loss deadline, recording exclusion or game behavior.
 * **Overlay.** Press O in the source within eight seconds. Click the overlay's
   close button or press Escape within five seconds. Check that controls receive
   input and the source regains focus. Recorder commands are disconnected, the

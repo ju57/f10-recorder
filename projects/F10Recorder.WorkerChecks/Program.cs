@@ -34,9 +34,10 @@ internal static class WorkerChecks
     {
         if (args.Any(a => a.StartsWith("--notice-", StringComparison.OrdinalIgnoreCase)))
         {
-            if (args is not ["--notice-source", var directory, var display, var fps] ||
+            bool manual = args is ["--notice-loss-source", _, _, _];
+            if (args is not ["--notice-source" or "--notice-loss-source", var directory, var display, var fps] ||
                 string.IsNullOrWhiteSpace(directory) || directory.StartsWith("--", StringComparison.Ordinal)) return 2;
-            try { return PacingFixture.RunNoticeSource(Path.GetFullPath(directory), NoticeDisplay.Parse(display, fps)); }
+            try { return PacingFixture.RunNoticeSource(Path.GetFullPath(directory), NoticeDisplay.Parse(display, fps), manual); }
             catch (ArgumentException) { return 2; }
         }
         if (args.Length != 0 && args[0].StartsWith("--audio-tracks-", StringComparison.Ordinal))
