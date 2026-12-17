@@ -113,19 +113,45 @@ issue in the working checkout. Link to it from the handoff. Keep trial
 directories separate. Update it when a criterion changes, before a handoff
 or when blocked. Skip it for a single self-contained change.
 
-Record the issue URL, agreed outcome, branch, candidate commit and any
-uncommitted changes. Copy one row per agreed criterion, including any
-unverified product behavior. Link existing reports instead of copying logs.
+Record the issue URL, original agreed outcome, owner and run, branch,
+candidate commit and uncommitted changes. Keep one row per agreed criterion,
+including unverified product behavior. Preserve the original requirement
+when linking amendments. Name the exact build or input each result covers.
 
 | Criterion | State | Evidence and candidate | Remaining dependency |
 | --- | --- | --- | --- |
 | Example – save during shutdown | Simulated only | Test report and build hash | Verify on the target worker |
 
-Record holds, outstanding findings and the next executable step. For a
-blocker, state exactly what would unblock it and continue independent work.
-On resumption reconcile with the current issue, checkout, evidence and user
-instructions. A checkpoint cannot grant permission or transfer a recording
-approval to another task. Keep machine-specific evidence local.
+- Separate observations from hypotheses. Link reports or traces instead
+  of copying logs. For each ruled-out approach, give the comparison,
+  its limits and what new evidence or changed condition would reopen it.
+- List unresolved findings, holds and their scope. End with one executable
+  action or the precise unblocker, including who can supply it. Continue
+  independent work where allowed. Keep machine-specific evidence local.
+
+### Resume from the checkpoint
+
+1. Reapply [task selection](../../AGENTS.md#choose-the-task) and
+   [ownership checks](#scope-and-ownership) before writing, even to the
+   checkpoint. Compare current user instructions, permissions and holds
+   with the live issue, comments, PRs and checkout. Stop affected writes
+   on missing authority or stale or conflicting context until reconciled.
+   A checkpoint grants no permission and carries no recording approval.
+2. Open the linked evidence. Compare candidate, local changes, inputs and
+   conditions with the current task. Preserve historical results. If a
+   change affects a result or applicability is uncertain, mark the current
+   row unverified and identify the smallest check that would restore it.
+   For a missing artifact, identify the affected claim and seek a verified
+   copy or equivalent independent evidence. Leave unsupported claims open.
+   Respect [recording permission](#recording-permission) for any new trial.
+3. Reconcile the remaining rows before choosing the next action. An
+   investigation can deliver a bounded finding while the feature remains
+   unverified. Keep the feature in one complete PR. Before even a draft,
+   complete all agreed behavior and verification possible before publication.
+   Checkpoint any gap. Only PR- or merge-dependent checks may wait.
+
+Try the [worked checkpoint](handoff-example.md) and
+[offline handoff cases](integration-exercise.md#handoff-cases).
 
 During review, tie each mechanical finding to a failing regression case and
 verify the fix. Reuse an existing suite and check its CI invocation. For
@@ -168,7 +194,7 @@ With no competition, follow the usual [review gates](#review-before-merge).
    gates. Exclude holds, unresolved findings and unfinished implementation.
    Follow explicit order, then existing priority, then lowest PR number
    among equals. The coordinator serializes requests in one conversation.
-   Keep the active turn and waiting list in its checkpoint. Record a unique
+   Keep the active turn and waiting list in its [checkpoint](#issue-checkpoint). Record a unique
    turn ID, coordinator, owner, PR, main SHA and head SHA before announcing
    the turn. Use permitted coordination channels or relay via the user.
    The owner confirms the same record before acting. A conflict freezes
