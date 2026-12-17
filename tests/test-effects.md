@@ -550,6 +550,13 @@ limits with one named receipt. Preview `--playback-switch-plan` first.
 The separate `--playback-switch-recovery-controls` uses synthetic metadata
 and private files only, up to 5 MB. It opens no worker, window or device.
 
+The [separate worker admission check](replay-output-demand.md#separate-worker-admission)
+uses `--playback-switch-separate-preflight` after `--playback-switch-plan`.
+It reads endpoint format, display, engine and startup metadata and uses a
+private worker pipe, hidden message window and closed input. No hotkeys,
+audio streams, capture, Save or account changes. Allow 25 MB and 90 seconds
+plus shutdown.
+
 The [coded playback analysis](audio-clock.md#offline-coded-playback-analysis)
 uses Python and local, hash-checked FFmpeg tools. Preview with
 `python -I -B tests/playback_isolation.py plan`. Allow a fresh 40 MB under

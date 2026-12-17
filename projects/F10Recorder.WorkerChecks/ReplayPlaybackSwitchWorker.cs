@@ -28,7 +28,8 @@ internal static partial class ReplayCalibrationRun
             Key = key;
             calibration = model;
             this.scope = scope;
-            ReplayInfo = new(directory, Path.Combine(directory, "segments.csv"), 60, 20, 60, "h264_nvenc", ".ts", false, key.Audio);
+            ReplayInfo = new(directory, Path.Combine(directory, "segments.csv"), 60, 20, 60, "h264_nvenc", ".ts", false, key.Audio)
+                { TrackLayout = key.TrackLayout };
             for (int i = 0; i < 5; i++)
             {
                 string path = Path.Combine(directory, $"chunk-{i:D9}.ts");

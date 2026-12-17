@@ -594,6 +594,22 @@ must carry the same source, and coverage must reach the end of the cut.
 Any missing or substituted source, lost microphone, or storage overrun
 stops qualification. No source substitution or refitting is permitted.
 
+### Separate worker admission
+
+Preview with `--playback-switch-plan`. Run WorkerChecks against the measured
+desktop assemblies using
+`--playback-switch-separate-preflight <attended.json> <plan-SHA256> <separate-receipt-SHA256> <fresh-folder>`.
+Use uppercase file hashes of the spent plan and its private hybrid v4 receipt.
+Keep the named inventory and managed engine in place. Allow 25 MB under
+`artifacts/` on the measured volume, 90 seconds plus shutdown.
+
+The worker reads a private catalog through its keyed storage coordinator
+and registers a closed source with five nonmedia placeholders. It checks
+the applied and persisted layout. A separate coordinator exercises storage
+admission, Resume and guard arm/release without a producer. Retain
+`admission.json` and the private profile. Live launch, account activation
+and an ordinary worker Save remain outside this check.
+
 ## Playback storage checks
 
 Run `F10Recorder.WorkerChecks --playback-storage <fresh-root>` on a fixed
