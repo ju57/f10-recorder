@@ -36,6 +36,14 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_artifact_*.py' -v
       - name: Check Codex review decisions without GitHub access
         run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_codex_review.py' -v
+      - name: Report advisory C# metrics
+        shell: bash
+        run: |
+          time {
+            dotnet build tests/Metrics -c Release
+            python3 -B -m unittest discover -s tests -p test_quality_metrics.py -v
+            python3 -B tests/quality_metrics.py
+          }
 
   windows-build:
     name: Windows build
