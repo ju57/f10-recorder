@@ -103,6 +103,50 @@ public sealed partial class LoopbackAudio
 
     static void CheckPipeline(string path)
     {
+        CheckTransport(path, AudioTrackLayout.Mixed);
+        CheckTransport(path, AudioTrackLayout.Separate);
+        CheckTrackLayout();
+        CheckCalibrationRoute(path);
+        CheckClockRestart(path);
+        CheckBlockedInput(path);
+        Console.WriteLine("Passed threaded mixed and separate microphone and playback transport.");
+    }
+
+    static void CheckCalibrationRoute(string path)
+    {
+        endpoint = new Endpoint(Scenario.Loss, Invalidated);
+        using var audio = new LoopbackAudio(Selected);
+        endpoint.Owner = audio;
+        mic = new();
+        int calls = 0;
+        var control = new WorkerMicrophone(() => [new("generated", "Virtual", MicrophoneAccess.Available, true)])
+        {
+            CalibrationSamples = (_, _) => { },
+            CalibrationMixer = (_, _, _, _) => calls++
+        };
+        control.Start(RecordingProfile.Load(Path.Combine(path, "generated")), _ => { });
+        try
+        {
+            using var invalid = MicrophoneTrack.Start(audio, control);
+            throw new InvalidDataException("Generated source accepted on the ordinary mixed layout.");
+        }
+        catch (IOException error) when (error.Message == "Invalid calibration microphone transport.") { }
+        Require(!control.Attached, "Failed calibration remained attached.");
+        audio.trackLayout = AudioTrackLayout.Separate;
+        using (var track = MicrophoneTrack.Start(audio, control))
+        {
+            Require(control.Attached && track.Mixer != null, "Calibration route was not selected.");
+            track.Mixer(new byte[8], 0, 8, 0);
+        }
+        Require(!control.Attached && calls == 1 && mic.Activations == 0 && mic.Starts == 0,
+            "Generated input opened a microphone or survived closure.");
+        mic = null;
+        control.Stop();
+    }
+
+    static void CheckTransport(string path, AudioTrackLayout layout)
+    {
+        bool separate = layout == AudioTrackLayout.Separate;
         var control = PipelineControl(path);
         endpoint = new Endpoint(Scenario.Loss, Invalidated);
         using var audio = new LoopbackAudio(Selected);
@@ -110,30 +154,33 @@ public sealed partial class LoopbackAudio
         mic = new();
         mic.Packets.Enqueue((0, 0, 480, 0, 0));
         using var steps = pipeline = new Pipeline(control);
-        using var stream = File.Create(Path.Combine(path, "mix.mka"));
-        audio.Start(stream, new MediaClock(Origin, Frequency, 0, 0), control);
+        var file = Path.Combine(path, separate ? "separate.mka" : "mix.mka");
+        using var stream = File.Create(file);
+        audio.Start(stream, new MediaClock(Origin, Frequency, 0, 0), control, layout);
         Require(audio.worker.Join(15000) && audio.ProducerAbsent, "Audio producer did not exit.");
-        if (audio.Failure != null) throw new IOException("Mixed capture failed.", audio.Failure);
+        if (audio.Failure != null) throw new IOException(layout + " capture failed.", audio.Failure);
         Require(endpoint.Starts.Count == 1 && endpoint.Stops == 1 && mic.Starts == 3 && mic.Stops == 3 &&
-            mic.Reads == mic.Releases + 1 && control.State.Peak == null, "Incorrect mixed client lifetime.");
+            mic.Reads == mic.Releases + 1 && control.State.Peak == null, layout + " client lifetime changed.");
         // CI needs no codec installation. Check the exact PCM transport,
         // including every transition and the reused playback-silence buffer.
         using var expected = new MemoryStream();
-        var writer = new TimestampedAudio(expected, 48000, 2, "f32le");
+        var writer = new TimestampedAudio(expected, 48000, 2, "f32le", layout);
         for (int ms = 0; ms < 11000; ms += 10)
         {
             var stereo = ms is >= 8000 and < 10000 ? new float[960] : Pipeline.Tones(ms, 440, 660);
+            var input = separate ? new float[960] : stereo;
             if (ms / 1000 is 0 or 4 or 7 or 8)
             {
                 var mono = Pipeline.Tones(ms, 997);
-                for (int i = 0; i < stereo.Length; i++) stereo[i] += mono[i / 2];
+                for (int i = 0; i < input.Length; i++) input[i] += mono[i / 2];
             }
             var bytes = MemoryMarshal.AsBytes(stereo.AsSpan()).ToArray();
-            writer.Write(bytes, 0, bytes.Length, ms * 48);
+            writer.WriteAcquired(bytes, 0, bytes.Length, ms * 48,
+                separate ? MemoryMarshal.AsBytes(input.AsSpan()).ToArray() : null);
         }
-        Require(File.ReadAllBytes(Path.Combine(path, "mix.mka")).AsSpan().SequenceEqual(
-            expected.GetBuffer().AsSpan(0, (int)expected.Length)), "Mixed PCM or packet timestamps changed.");
-        File.WriteAllText(Path.Combine(path, "pipeline.json"), JsonSerializer.Serialize(new
+        Require(File.ReadAllBytes(file).AsSpan().SequenceEqual(
+            expected.GetBuffer().AsSpan(0, (int)expected.Length)), layout + " PCM or packet timestamps changed.");
+        File.WriteAllText(Path.Combine(path, separate ? "separate.json" : "pipeline.json"), JsonSerializer.Serialize(new
         {
             playbackStarts = endpoint.Starts.Count, playbackStops = endpoint.Stops, mic.Starts, mic.Stops,
             mic.Reads, mic.Releases, deniedReads = 1, audio.ProducerAbsent, AudioPacketClock.ResamplerFilter
@@ -141,9 +188,32 @@ public sealed partial class LoopbackAudio
         pipeline = null;
         mic = null;
         control.Stop();
-        CheckClockRestart(path);
-        CheckBlockedInput(path);
-        Console.WriteLine("Passed threaded microphone and playback transport.");
+    }
+
+    static void CheckTrackLayout()
+    {
+        using var output = new MemoryStream();
+        var paired = new TimestampedAudio(output, 48000, 2, "f32le", AudioTrackLayout.Separate);
+        var packet = new byte[16];
+        long start = output.Length;
+        foreach (var missing in new byte[][] { null, new byte[8] })
+        {
+            try
+            {
+                paired.WriteAcquired(packet, 0, packet.Length, 0, missing);
+                throw new InvalidDataException("Missing or short microphone block became silence.");
+            }
+            catch (ArgumentException) { Require(output.Length == start, "Wrote half a packet."); }
+        }
+        paired.WriteAcquired(packet, 0, packet.Length, 0, packet);
+        using var single = new MemoryStream();
+        var mixed = new TimestampedAudio(single, 48000, 2, "f32le");
+        try
+        {
+            mixed.WriteAcquired(packet, 0, packet.Length, 0, packet);
+            throw new InvalidDataException("Changed track layout after opening the transport.");
+        }
+        catch (ArgumentException) { }
     }
 
     static void CheckClockRestart(string path)

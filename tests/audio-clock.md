@@ -200,14 +200,33 @@ and a capture restart resets its samples and meter. The writer mixes
 before timestamped PCM delivery, including during idle playback. It keeps
 the original playback packet boundaries and timestamps through clock corrections.
 
-CI compares the complete generated `mix.mka` against the eleven intervals
-above. It also checks overlapping playback times, packets over 100 ms,
+The calibration routing check attaches the helper's generated mixer only
+to a separate lane. It checks that a mixed session refuses this source,
+the failed attachment is released, and the generated route starts no
+native microphone client. The ordinary threaded paths still use the
+virtual Windows input adapter.
+
+CI compares the complete generated `mix.mka` and `separate.mka` against
+the eleven intervals above. It also checks overlapping playback times, packets over 100 ms,
 restart at sample zero and shutdown during blocked microphone startup.
-`pipeline.json` records client lifetimes and the resampler. For a separate
-media verification run `python -I -B tests/microphone_mix.py <loopback-root> <fresh-output>`.
+`pipeline.json` and `separate.json` record client lifetimes and the resampler.
+Run `python -I -B tests/microphone_mix.py <loopback-root> <fresh-output>`
+for the mix. Repeat with a different output directory and `--separate`
+for system audio first and microphone second. Each pair of PCM blocks
+shares an acquisition timestamp, including when either input is silent.
 The verifier checks every PCM frame and applies the recorder's fixed
 resampling and AAC settings to generated video, then decodes and scores
-each MP4 channel. See [effects](test-effects.md#virtual-microphone).
+each MP4 channel independently. With `--separate` it also remuxes three
+invalid MP4s (missing, extra and swapped tracks) and substitutes decoded
+samples to check mute leakage, truncation and nonfinite silence.
+This transport check creates its own MP4. Use it as the source for the
+[generated replay check](#generated-audio-track-replays).
+
+The [Core transport checks](../projects/F10Recorder.CoreChecks/ReplayTransportChecks.cs)
+exercise the separate replay reader with generated MPEG-TS packets. Each
+AAC stream has its own packet boundaries. Both must have the same continuous
+sample coverage and valid 48 kHz stereo AAC headers. The mixed reader
+continues to reject an extra stream. These checks cover indexing only.
 
 The desktop worker passes the microphone to monitor and window capture
 only on the existing stereo 48 kHz float playback path. The current
@@ -230,6 +249,78 @@ in the threaded test. The private worker and endpoint checks are separate.
 Neither opens a physical endpoint, calls the Windows microphone privacy
 API, registers Alt+F2 or saves a replay. The full UI-to-Save path, native
 conversion, privacy behavior, A/V timing and performance still need proof.
+
+### Generated audio track replays
+
+Read [test effects](test-effects.md#generated-audio-track-replays) first.
+Use only a verified eleven-second `mixed.mp4` or `separate.mp4` from the
+[virtual loopback test](#mixed-recording-transport). In PowerShell, set
+`$source` to that file and `$chunks` to a new empty directory. Keep both
+AAC streams in their original order when present.
+
+```powershell
+ffmpeg -v error -xerror -n -nostdin -i $source -map 0:v:0 -map 0:a -t 11 -vf fps=60 -c:v libx264 -preset veryfast -threads 2 -g 60 -bf 0 -force_key_frames 'expr:gte(t,n_forced*1)' -flags +cgop -c:a copy -f segment -segment_time 1 -segment_format mpegts -reset_timestamps 0 -avoid_negative_ts disabled -segment_format_options 'mpegts_copyts=1:avoid_negative_ts=disabled' "$chunks/%06d.ts"
+if ($LASTEXITCODE) { throw 'Fixture conversion failed.' }
+0..10 | ForEach-Object {
+    "file '$($_.ToString('D6')).ts'"
+    "duration 1.000000"
+    "inpoint $_.000000"
+} | Set-Content "$chunks/concat.txt" -Encoding ascii
+```
+
+Run Release WorkerChecks with `--audio-tracks-plan`, then
+`--audio-tracks-check <chunks> <fresh-output> mixed|separate`. It checks
+profile scopes, mismatched source rejection, serial packet construction and
+publication through ReplayCache using a closed generated source and private
+test demand. Maintenance must prepare all eleven indexes before Save.
+The published path must use the bounded packet pipeline, join its workers
+and complete parallel checked reads. Compare the SHA-256 of `packet.mp4` to the file at `published`
+in `result.json`. Run
+`python -I -B tests/microphone_mix.py <published-file> <fresh-score> --replay mixed|separate`
+with the matching layout. Expect the interval [1, 11), 600 pictures and
+480,000 decoded stereo frames per track. The independent scorer checks
+the system channels and microphone tone against their expected intervals.
+
+In separate mode a second, isolated cache runs the exact path through
+materialization. It checks all eleven protected aliases against the source
+bytes and tests that each denies write access. It deliberately stops at
+encoder entry. Require closed handles and dependencies in
+`cached-fallback/check.json` and no published file. A retained empty scratch
+file is allowed only at the request's own partial path.
+
+For the staged case, take the three final pictures of the first **separate**
+chunk and write a video-only boundary to a fresh `$boundary` path.
+
+```powershell
+ffmpeg -v error -xerror -n -nostdin -i "$chunks/000000.ts" -map 0:v:0 -an -vf 'trim=start_frame=57:end_frame=60,setpts=PTS-STARTPTS' -fps_mode passthrough -c:v libx264 -preset veryfast -threads 2 -g 60 -bf 0 -flags +cgop -f mpegts $boundary
+if ($LASTEXITCODE) { throw 'Boundary preparation failed.' }
+```
+
+WorkerChecks `--audio-tracks-stage <chunks> <fresh-output> <boundary>`
+uses the real accepted Save, staging feed, source hash, packet writer and
+publication. The simulated encoder returns the supplied video after the
+entire protected input arrives. Verify `pipeline.feedHash` against the
+first chunk, then run
+`python -I -B tests/microphone_mix.py <staged-file> <fresh-score> --staged-reference <published-separate-file>`.
+The 0.95–10.95 s cut starts 2,400 stereo frames earlier. The verifier
+compares all 477,600 overlapping frames per track after decoding.
+
+The `command` and `decode` arrays are plans for exact fallback. The focused
+check does not start either process. For an offline software comparison
+substitute libx264 for the video encoder and its hardware-specific options,
+preserve the audio graph and use a fresh destination. Check both exit codes.
+For separate audio only, save the decoder's stdout and stderr separately
+as `progress.txt` and `decode.txt`. WorkerChecks `--audio-tracks-decode <folder>`
+exercises just the receipt parser. A third audio stream or a missing AAC
+packet with a timestamp gap must fail. Score the exact file independently
+as above. This cannot qualify NVENC, live capture or storage.
+
+The offscreen MigrationTests `<fresh-root> --playback-ui` checks the draft,
+Apply, reset and persisted choice with simulated worker replies. The
+[private worker](#audio-page-and-worker-pipe) checks the selected layout on
+the pipe, refusal of legacy Apply, and preservation across a device change.
+Its separate mixer fixture still tests a single mix independently of the
+paused profile. Neither test starts recording.
 
 ### Microphone mute shortcut
 
@@ -955,8 +1046,12 @@ Audio and video subtract the same requested origin. See [precision checks](repla
 generated-source evidence does not replace native device/clock acceptance or
 fresh storage calibration for this recipe.
 
-The v2 exact fallback maps MPEG-TS audio carried one 33-bit timestamp epoch ahead
+The v3 exact fallback maps MPEG-TS audio carried one 33-bit timestamp epoch ahead
 back to the first segment before concat selection. This preserves the AAC priming
 offset at session start. The [closed worker checks](replay-ownership.md#closed-worker-checks)
-exercise four early intervals and a later new-footage interval. Policy v6 requires
-its own calibration evidence.
+exercise four early intervals and a later new-footage interval. After selection,
+trim and timestamp subtraction share one integer 48 kHz start tick. The exclusive
+end adds the rounded sample count of the selected interval, which can be
+shorter than requested. Both calculations use nearest-even rounding.
+Original timestamp gaps remain visible to the decoder. Policy v7 requires its
+own calibration evidence.

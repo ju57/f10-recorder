@@ -12,3 +12,78 @@ With permission to record a controlled desktop window and system audio, run `./t
 ## Source qualification and capture gates
 
 The controlled-source gate requires at least 98% of the requested source rate and source p95 intervals within 1.1 source frame periods. DXGI acknowledgement counts and QPC timing must also corroborate at least 98% of the requested presentation rate with at least 95% acknowledgement coverage. The earlier 1.5-period qualification admitted uneven GDI updates that could exceed the repeat limit under ideal CFR sampling at some clock phases; this source qualification was tightened. The capture thresholds remain unchanged: at least 95% distinct output frames per second, at most 5% repeated identities, motion-hold p95 within two output frame periods, valid monotonic identities/timestamps, the configured output rate, full decode, and audio/video timestamp boundary skew within 150ms. An unqualified source is inconclusive. Reports also model ideal resampling of logged source commits over 100 clock phases; that model does not identify exact visible GDI frame times. Without `-RequireAcceptance`, the runner succeeds when measurement completes even if acceptance fails. `-SourceFramesPerSecond 120 -FramesPerSecond 60` tests independent clocks. These are controlled-source results, not a real-game benchmark or perceptual A/V synchronization measurement.
+
+## Fullscreen notice fixture
+
+Use the Release MigrationTests and WorkerChecks binaries together, without the
+capture launcher. Run `F10Recorder.MigrationTests.exe --notice-fixture --plan`
+for effects and `--notice-fixture --check` for offline mode and timing checks.
+Neither opens a window. The separate attended command takes a fresh output path,
+one mode from the table below, a target of 30–240 FPS and
+`notice`, `overlay` or the windowed-only `loss` action. For example, after approval and
+[storage preflight](artifact-lifecycle.md), run one case under a 25-second
+process-tree deadline.
+
+```powershell
+F10Recorder.MigrationTests.exe --notice-fixture artifacts/notice-borderless-01 borderless 200 notice
+```
+
+| Mode | Window | Allow tearing at creation | Request tearing on Present | Request DXGI fullscreen |
+| --- | --- | --- | --- | --- |
+| `windowed` | Framed | Yes | Yes | No |
+| `borderless` | Monitor-sized | Yes | Yes | No |
+| `borderless-chain` | Monitor-sized | Yes | No | No |
+| `borderless-zero` | Monitor-sized | No | No | No |
+| `fullscreen` | Monitor-sized | No | No | Yes |
+
+All modes use sync interval zero. Compare adjacent monitor-sized rows to isolate
+one choice at a time. Start with `borderless-zero` when the two endpoints already
+have opposite visibility results. If the card remains visible, compare directly
+with `fullscreen`, which also performs the required buffer resize on transition.
+If it disappears, `borderless-chain` separates creation flags from per-frame flags.
+Neither the source's requested flags nor successful submission prove visibility.
+
+The child foregrounds a moving D3D11 stripe and binary frame counter on the primary
+screen. The fullscreen case requests DXGI fullscreen, checks the reported state
+and returns to windowed before releasing the swap chain. A display transition
+may flicker or fail. Escape in the source aborts. Avoid switching apps. Keep the
+display at its existing resolution. Check restoration before starting another run.
+
+* **Notice.** Watch the top right after three seconds. The real four-second startup
+  card uses simulated state. No recorder runs. A click on the harmless source
+  through the card can be compared with the logged screen bounds and timestamps.
+* **Loss.** Use `windowed 60 loss` in place of
+  `borderless 200 notice`. Click the setup prompt within eight seconds to give
+  the source focus. For matched comparisons, use the same FPS and action
+  in each separately approved mode. Setup precedes the DXGI fullscreen
+  request. Record presentation evidence separately before classifying a
+  fullscreen run as optimized or exclusive. This initial click is separate from the measured click.
+  A controlled worker-client update simulates a
+  minimized target after three seconds. Read the three digits and left-click
+  once near the middle of the warning while it covers the moving test source.
+  Skip the click if the source is missing or the card is unclear. Report the
+  digits and any interruption before opening `witness.json`. The source logs
+  only clicks it receives. The check requires a single left click inside both
+  rectangles, after the first 250 ms and by the last stable sample before
+  fade. The four-second card must expire while its problem remains, then
+  simulated recovery clears it. Preserve the private report and logs even
+  on failure. Failed observations and rejected clicks retain the available
+  challenge and sampling interval. A zero challenge means none was issued. Require `clickVerified` and a successful exit
+  for click evidence. A missing or mismatched observer report is inconclusive.
+  The interval starts at simulated status delivery and ends at source mouse
+  dispatch. It includes reading and reaction time. It cannot establish the
+  two-second real capture-loss deadline, recording exclusion or game behavior.
+* **Overlay.** Press O in the source within eight seconds. Click the overlay's
+  close button or press Escape within five seconds. Check that controls receive
+  input and the source regains focus. Recorder commands are disconnected, the
+  editor can read startup status and no startup settings are changed.
+
+Retain `notice.log` and the source folder with its identity, event, frame and DXGI
+logs. A missing foreground source, minimization, unexpected fullscreen state,
+presentation gap over 250 ms between submissions returning, or failed cleanup
+invalidates a comparison. The gap guard detects stalls only. Exit zero does not
+prove visible output, input delivery, capture exclusion or game compatibility.
+For classification, use a separately approved PresentMon trace of the **source
+PID** in `source/ready.json`, aligned by QPC. The requested state alone does not
+identify the [presentation mode](../GLOSSARY.md). Record the player's report
+and compare both the visible and failing cases before using this as a reproducer.

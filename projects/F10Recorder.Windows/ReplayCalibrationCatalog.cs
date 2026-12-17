@@ -54,7 +54,11 @@ internal sealed record ReplayCalibrationSourceReceipt(string Label, string Acqui
     ReplayValidation NormalValidation = null, ReplayFileExtent QualificationOutput = null,
     ReplayCalibrationManagedReceipt ManagedExport = null, string RequestSelectionHash = null,
     ReplayCalibrationNativeReceipt NativeExport = null, int CaptureObservationMilliseconds = 500,
-    double MaximumCapacityGapMs = 0);
+    double MaximumCapacityGapMs = 0)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string HybridHash { get; init; }
+}
 internal sealed record ReplayCalibrationReceipt(string Revision, string RecipeHash, string ExporterIdentity, string HostIdentity,
     ReplayReferenceModel Model, ReplayCalibrationSourceReceipt[] Sources, double MaximumActiveGapMs,
     string ObservationHash, string AdmissionHash, string ReceiptHash, ReplayCalibrationSourceReceipt[] LegacyOutputs = null,
@@ -151,7 +155,8 @@ internal static partial class ReplayCalibrationCatalog
     internal static ReplayCalibrationAvailability Load(int replayMinutes) => CandidateForChecks?.Invoke(replayMinutes)
         ?? LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: replayMinutes);
 
-    internal static ReplayCalibrationAvailability LoadForSource(ReplayPlaybackKey key, bool window) => window
+    internal static ReplayCalibrationAvailability LoadForSource(ReplayPlaybackKey key, bool window) =>
+        window && key.TrackLayout == AudioTrackLayout.Separate ? new(null, "Window recording has no separate audio storage measurement.") : window
         ? LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: key.Minutes, window: true)
         : LoadPlayback(key);
 
@@ -261,22 +266,23 @@ internal static partial class ReplayCalibrationCatalog
 
     internal static ReplayCalibrationReceipt CreateReceipt(ReplayReferenceModel model,
         ReplayCalibrationSourceReceipt[] sources, double maximumActiveGapMs, string observationHash, string admissionHash, string hostIdentity = null,
-        ReplayCalibrationSourceReceipt[] legacyOutputs = null, ReplayHostFacts hostFacts = null, bool videoOnly = false)
+        ReplayCalibrationSourceReceipt[] legacyOutputs = null, ReplayHostFacts hostFacts = null, bool videoOnly = false,
+        bool separate = false)
     {
         hostFacts ??= hostIdentity == null ? CaptureHostFacts() : null;
         hostIdentity ??= hostFacts.Identity;
-        var receipt = new ReplayCalibrationReceipt(videoOnly ? VideoOnlyRevision : ReceiptRevision,
-            videoOnly ? VideoOnlyRecipeHash : RecipeHash, ReplayReferenceModel.ExporterIdentity, hostIdentity,
+        var receipt = new ReplayCalibrationReceipt(separate ? SeparateMeasurementRevision : videoOnly ? VideoOnlyRevision : ReceiptRevision,
+            separate ? SeparateRecipeHash : videoOnly ? VideoOnlyRecipeHash : RecipeHash, ReplayReferenceModel.ExporterIdentity, hostIdentity,
             model, sources?.ToArray(), maximumActiveGapMs, observationHash, admissionHash, null, legacyOutputs?.ToArray(), hostFacts);
         receipt = receipt with { ReceiptHash = HashReceipt(receipt) };
-        Validate(receipt, hostIdentity, videoOnly: videoOnly);
+        Validate(receipt, hostIdentity, videoOnly: videoOnly, separate: separate);
         // Serializability and the same cap apply before a future collector writes.
         Require(JsonSerializer.SerializeToUtf8Bytes(receipt, Json).Length <= MaximumBytes);
         return receipt;
     }
 
     static string HashReceipt(ReplayCalibrationReceipt receipt) => ReplayReferenceModel.Hash(receipt with { ReceiptHash = null });
-    static void Require(bool condition, string reason = null) { if (!condition) throw new IOException("Incomplete reference qualification." + (reason == null ? "" : " " + reason)); }
+    static void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool condition, string reason = null) { if (!condition) throw new IOException("Incomplete reference qualification." + (reason == null ? "" : " " + reason)); }
     static bool Hash(string value) => value?.Length == 64 && value.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
     static bool Gap(double value) => double.IsFinite(value) && value > 0 && value <= ReplayCapacityPolicy.CoverageMilliseconds;
     static bool Process(ReplayCalibrationProcessReceipt process) => process != null && Hash(process.EvidenceHash)
@@ -284,21 +290,27 @@ internal static partial class ReplayCalibrationCatalog
     internal static bool IdentifiedProcess(ReplayCalibrationProcessReceipt process) => Process(process)
         && process.ProcessId > 0 && process.StartedUtcTicks > DateTime.UnixEpoch.Ticks && process.StartedUtcTicks <= DateTime.MaxValue.Ticks;
 
-    internal static string PairHash(ReplayCalibrationSourceReceipt packet, ReplayCalibrationSourceReceipt legacy) =>
-        ReplayReferenceModel.Hash(new { packet.Label, packet = packet.SampleHash, legacy = legacy.SampleHash });
+    internal static string PairHash(ReplayCalibrationSourceReceipt packet, ReplayCalibrationSourceReceipt legacy)
+    {
+        string pair = ReplayReferenceModel.Hash(new { packet.Label, packet = packet.SampleHash, legacy = legacy.SampleHash });
+        if (packet.HybridHash == null && legacy.HybridHash == null) return pair;
+        Require(Hash(packet.HybridHash) && legacy.HybridHash == packet.HybridHash, "Hybrid pair source changed.");
+        return ReplayReferenceModel.Hash(new { pair, packet.HybridHash });
+    }
 
     static bool Output(ReplayFileExtent file, ReplayCalibrationSourceReceipt source) => file != null
         && file.Volume == source.Volume && !string.IsNullOrWhiteSpace(file.Identity) && file.Identity.Length <= 128
         && file.Length == source.FinalBytes && file.AllocatedBytes == source.FinalAllocation && file.AllocationUnit == source.AllocationUnit;
 
     static void Validate(ReplayCalibrationReceipt receipt, string hostIdentity, ReplayMeasurementIdentity original = null,
-        bool videoOnly = false)
+        bool videoOnly = false, bool separate = false)
     {
+        Require(!separate || (!videoOnly && original == null), "Separate measurements require their dedicated recipe.");
         Require(receipt != null, "Receipt is absent.");
         Require(Hash(hostIdentity) && receipt.HostIdentity == hostIdentity, "Host identity mismatch (OS/account/device/driver context).");
-        Require(receipt.RecipeHash == (original?.Recipe ?? (videoOnly ? VideoOnlyRecipeHash : RecipeHash)), "Measurement recipe changed.");
+        Require(receipt.RecipeHash == (original?.Recipe ?? (separate ? SeparateRecipeHash : videoOnly ? VideoOnlyRecipeHash : RecipeHash)), "Measurement recipe changed.");
         Require(receipt.ExporterIdentity == (original?.Exporter ?? ReplayReferenceModel.ExporterIdentity), "Measurement exporter bytes changed.");
-        Require(receipt.Revision == (original?.Revision ?? (videoOnly ? VideoOnlyRevision : ReceiptRevision))
+        Require(receipt.Revision == (original?.Revision ?? (separate ? SeparateMeasurementRevision : videoOnly ? VideoOnlyRevision : ReceiptRevision))
             && Hash(receipt.ReceiptHash) && (original != null || receipt.ReceiptHash == HashReceipt(receipt)) && Gap(receipt.MaximumActiveGapMs)
             && Hash(receipt.ObservationHash) && Hash(receipt.AdmissionHash));
         if (receipt.HostFacts != null) Require(receipt.HostFacts.Valid() && receipt.HostFacts.Identity == receipt.HostIdentity, "Raw host operands changed.");

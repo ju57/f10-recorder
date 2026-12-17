@@ -1,5 +1,25 @@
 # Verification launch effects
 
+## Generated audio track replays
+
+The [offline replay procedure](audio-clock.md#generated-audio-track-replays)
+reads generated media only. WorkerChecks `--audio-tracks-plan` previews
+the check. Use isolated roots for eleven TS chunks (8 MB input limit),
+the cache, reservation ledger, snapshots, MP4s, logs and scores. Allow
+60 MiB per layout with these fixtures, separate from builds. Check capacity
+before and after each command. The packet check uses a cooperative 30 s
+deadline and needs normal Windows file permissions for local publication.
+Separate mode also exercises cached exact fallback under a second private
+cache. It tests sharing on its own aliases and stops before encoder launch.
+The optional `--audio-tracks-stage` check reads a generated video boundary
+of at most 64 KiB, simulates the encoder and publishes one generated MP4.
+Allow 30 MiB for that check. The optional FFmpeg and Python steps run
+separately. Retain reports and
+hashes, failures, and media through independent decoding and review.
+No live input, installed catalog, hotkeys or external worker are used.
+The offscreen `--playback-ui` route uses simulated playback and worker
+responses, a private profile and a PNG. Allow 10 MB and 20 seconds.
+
 ## Virtual microphone
 
 The [microphone fixture and verifier](audio-clock.md#virtual-microphone-and-one-mixed-track)
@@ -36,9 +56,9 @@ physical Save review. This route never arms the worker or registers keys.
 The [Windows input adapter checks](audio-clock.md#windows-microphone-adapter-with-virtual-endpoints)
 run with LoopbackChecks as described below. They use generated buffers and a
 virtual permission provider. The concurrent mute and blocked-start checks
-use bounded waits. Allow 10 MB for the whole LoopbackChecks trial including
-the generated PCM in `mix.mka` and JSON reports. The independent Python
-verification uses a separate fresh directory with another 10 MB budget.
+use bounded waits. Allow 25 MB for the whole LoopbackChecks trial including
+the generated PCM in `mix.mka` and `separate.mka` and JSON reports. Each
+independent Python verification uses a fresh directory with a 15 MB budget.
 
 The ordinary desktop worker is a different route. It reads microphone
 metadata and permission status, including while paused. An admitted session
@@ -62,6 +82,13 @@ toggles, a session, power or display change, failure or timeout. Confirm
 window disposal and process exit before leaving the trial. No automatic retry.
 
 ## Microphone controller
+
+The [997 Hz microphone meter](replay-output-demand.md#microphone-tone-meter)
+has a text preview and a generated offscreen check. Its separately
+authorized live command reads input metadata and opens only the selected
+microphone after Start, with a 20-second deadline. Stop or Escape cancels.
+It retains aggregate measurements and private device metadata. No audio
+file, desktop capture, PC playback, hotkeys or retry.
 
 The [one-Save controller](audio-clock.md#microphone-controller) has separate
 commands. The plan prints text. The check uses a detached panel, generated
@@ -402,6 +429,8 @@ plan](beta-qualification-plan.md) with the focused routes below.
 | WorkerChecks `--window-measure-plan` | Preview only. Execution opens a visible owned window, plays quiet coded audio, records that window and default system audio, samples disk allocation and saves a private replay after loss. | [Selected-window measurements](window-capture.md#selected-window-measurements) |
 | WorkerChecks `--window-storage-plan` | Offline preview of the capture recipe, duration limits and storage commitments. No capture, audio, fixture or catalog changes. | [Selected-window storage preview](window-capture.md#selected-window-storage-preview) |
 | `window-storage-owner.ps1` | `-Plan` verifies metadata only. An authorized `-Run` uses six topmost windows in sequence, repeated chirps before release, foreground handoffs, window-only video, default system audio, NVENC and twelve private exports. | [Window owner and bounds](window-capture.md#selected-window-storage-preview) |
+| MigrationTests `--notice-measure-plan` | Preview only. Separate attended `--notice-measure-close` records the controlled window and default system audio, plays quiet tones, shows two cards and saves one replay. | [Selected-window measurements](window-capture.md#selected-window-measurements) |
+| MigrationTests `--notice-fixture` | Offline plan and policy checks, or an attended D3D11 source plus a passive notice, simulated loss with a manual click, or intentionally opened overlay. No recorder. | [Notice fixture](frame-pacing.md#fullscreen-notice-fixture) |
 | `frame-pacing.ps1` | Visible controlled source, desktop/system-audio acquisition, GPU encoding and temporary awake/timer requests | [Controlled pacing](frame-pacing.md) |
 | `audio-clock.ps1` | Generated PCM/timestamp checks and declared engine work; live content-sync evidence is separate | [Audio clock](audio-clock.md) |
 | Game benchmark / lineage | Actual game/controller, capture and sampling effects; expensive batches require prospective admission | [Benchmark](game-benchmark.md), [frame lineage](frame-lineage.md), [admission](experiment-contract.md) |
@@ -417,6 +446,7 @@ plan](beta-qualification-plan.md) with the focused routes below.
 | Replay exact/staged export and desktop actions | Generated-media NVENC/decoder routes versus tiny nonmedia controls, retained-source diagnostics and explicit live qualification | [Replay precision](replay-precision.md#launch-effects) |
 | Latency baseline, pilots and operation diagnostics | Retained/generated media and native file operations; explicitly live baseline/worker routes capture desktop/system audio | [Replay latency](replay-latency.md#launch-effects) |
 | Acceptance batch, observer and UI attachment checks | Live ten-pair batch versus counter-only, generated GPU, managed-only and paused UI controls | [Acceptance accounting and effects](replay-acceptance-accounting.md#launch-effects), [batch context](replay-latency.md#candidate-and-acceptance-boundary) |
+| WorkerChecks `--playback-dual-collector-plan`, `--playback-dual-collector-checks`, `--playback-dual-review`, `--playback-dual-assemble` | Preview prints limits. Generated checks use pinned CPU media tools. Review writes a report. Assembly writes and reads back a private v3 or hybrid v4 receipt. No devices, capture, activation or account catalog. | [Separate audio collector](replay-output-demand.md#separate-audio-collector) |
 | Capacity, catalog, storage observation and admission | Tiny native/managed fixtures and paused workers versus explicitly live capture-stop qualification | [Output demand and effects](replay-output-demand.md#launch-effects), [storage policy](../docs/storage-admission.md) |
 | Calibration and continuation | Exact-plan capture/fixture/codec/process cohorts, retained-source routes and historical replacement charges | [Calibration effects and plan bounds](replay-calibration-effects.md) |
 | Completed-history owner/fallback | Native file ownership/fallback checks without capture | [Completed history](replay-completed-history.md#launch-effects), [file comparison](replay-completed-history-file.md) |
@@ -482,6 +512,21 @@ The [offline named route](replay-output-demand.md#offline-named-playback-admissi
 queries Windows render IDs, names and mix formats without initializing an
 audio stream. It separates account lookup from controlled receipt checks
 and from verification of an independently measured private receipt.
+The [one-minute separate audio rehearsal](replay-output-demand.md#one-minute-separate-audio-rehearsal)
+reads a stored endpoint identity and current display, host and capacity
+metadata. Its controlled check runs five generated microphone signals in
+memory with private virtual inputs, skips H02 for signal generation and
+separately simulates six pairs with private storage guards. Its media check
+writes generated T01 PCM, a synthetic MP4 and an offline source report
+using three pinned CPU tool processes. No playback, stream initialization,
+desktop recording, microphone access, live command or account activation.
+The [attended separate audio controller](replay-output-demand.md#attended-separate-audio-calibration)
+uses saved IDs, five generated inputs, a simulated H02 and offscreen prompts
+during preparation and checking. Only its separately authorized live run
+records the primary display and selected playback, plays stereo tones and
+requires six focused clicks. Only the fourth case (H02) opens the selected
+microphone and requires an external 997 Hz source.
+Escape stops the batch. No retry or account activation.
 The [one-minute named stereo procedure](replay-output-demand.md#one-minute-named-stereo-calibration)
 has a separate live command. Only that run starts six full-screen tests with
 focused clicks, plays a repeating chirp through the selected endpoint and
@@ -510,6 +555,19 @@ limits with one named receipt. Preview `--playback-switch-plan` first.
 The separate `--playback-switch-recovery-controls` uses synthetic metadata
 and private files only, up to 5 MB. It opens no worker, window or device.
 
+The [separate worker admission check](replay-output-demand.md#separate-worker-admission)
+uses `--playback-switch-separate-preflight` after `--playback-switch-plan`.
+It reads endpoint format, display, engine and startup metadata and uses a
+private worker pipe, hidden message window and closed input. No hotkeys,
+audio streams, capture, Save or account changes. Allow 25 MB and 90 seconds
+plus shutdown.
+
+The [worker layout check](replay-output-demand.md#worker-saves-across-an-audio-layout-change)
+uses `--playback-switch-layout-check` after the same preview. Allow 80 MB
+and 90 seconds plus shutdown for two closed worker Saves. Apply can register
+temporary Ctrl+Alt+Shift+F4–F6. Allow another 32 MiB per independent score
+with local ffmpeg and ffprobe. No acquisition, playback or activation.
+
 The [coded playback analysis](audio-clock.md#offline-coded-playback-analysis)
 uses Python and local, hash-checked FFmpeg tools. Preview with
 `python -I -B tests/playback_isolation.py plan`. Allow a fresh 40 MB under
@@ -534,7 +592,7 @@ with generated samples in memory. Only the test executable substitutes the
 Windows device factory, permission provider, clock and capture waits.
 Delayed setup and shutdown checks use real background threads and bounded
 waits, including one deliberately blocked write through the disposal deadline.
-Allow 10 MB for the generated mixed PCM, reports and log in a fresh folder under `artifacts/`.
+Allow 25 MB for the mixed and separate PCM, reports and log in a fresh folder under `artifacts/`.
 It opens no device, display, recorder session or media tool.
 
 Preview [offline recovery](audio-clock.md#offline-recovery) with WorkerChecks
