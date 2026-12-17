@@ -777,7 +777,9 @@ No child process, capture, audio, UI, normal profile or catalog action occurs.
 
 ### --replay-capacity-monitoring-plan
 
-`--replay-capacity-monitoring-plan` previews six private guard/ledger cases.
+`--replay-capacity-monitoring-plan` previews eleven private guard/ledger cases.
+Five compare healthy shutdown, missing producer proof, late query faults with
+and without a prior stop, and an active poll consuming the fault.
 `--replay-capacity-monitoring-checks <fresh-root>` uses controlled 2,000 ms
 headroom, one 609 ms successful delay and released delays of at most five
 seconds (capacity, actual held latch-read lease and producer sealing). It checks
