@@ -47,8 +47,8 @@ These are alternative paths reconstructed from one job. Count identification
 once per job. Exclude the one-second folder rename used only to isolate the
 hit. The Actions cache entry recorded 569,571,165 bytes saved and accessed
 immediately afterwards. Each full hit transfers that archive again. The
-25 local Desktop package files totalled 294,839,597 bytes before extraction.
-That is a payload comparison, not a network traffic or billing measurement.
+25 local Desktop `.nupkg` files totalled 294,839,597 bytes. Their combined
+size estimates package payload only. It excludes protocol and billing costs.
 
 Even against the slower historical sample, one population and eleven hits
 would cost 148 seconds versus 187, saving 0.65 runner minutes (0.98% of
@@ -61,18 +61,25 @@ net savings after uploads, misses and extraction.
 
 ## Reproduce and check failures
 
-1. On an isolated push use the probe diff above with read-only contents,
+1. The original feature push ran at 50877c2. Since 6cfb5a5, feature
+   pushes alone no longer start CI. For a separately authorized repeat,
+   apply only the probe steps to an isolated branch based on current main
+   and manually dispatch CI on that branch. Keep current event and
+   concurrency rules. Use read-only contents,
    checkout credentials disabled and actions/cache restore and save pinned
    to `55cc8345863c7cc4c66a329aec7e433d2d1c52a9`. Start with a new
    runner-temp NUGET_PACKAGES directory. Use an exact run-specific key
    containing OS, architecture, resolved SDK and the hash of global.json,
-   project files, project locks, projects/Directory.Build.props and NuGet.Config
-   files. No prefix fallback. Save only that package directory after successful
+   `projects/**/*.csproj`, `projects/**/packages.lock.json`,
+   `projects/Directory.Build.props` and `**/NuGet.Config`. This excludes
+   RID-specific locks and test tools outside projects. No prefix fallback.
+   Save only that package directory after successful
    locked Desktop restore. Rename it away, fetch the exact key and run the
    same restore with `--force --no-http-cache`. Check step times and cache
    size with `gh cache list --ref <probe-ref> --json key,sizeInBytes`.
    Never promote a PR archive into a trusted job. No cross-run reuse ships.
-2. With the Actions service absent locally, copy the Desktop, Windows and
+2. For the historical local controls use d283bf3. With the Actions
+   service absent locally, copy the Desktop, Windows and
    Core project and lock files under a fresh directory preserving layout
    and the shared projects/Directory.Build.props. Point NUGET_PACKAGES and
    NUGET_HTTP_CACHE_PATH at fresh scratch directories. With SDK 10.0.401
@@ -88,9 +95,24 @@ net savings after uploads, misses and extraction.
    the conservative project hash even though locked Desktop restore still
    passed with the same packages.
 
-## Integration and rollback
+## Applicability at 15198e5 and rollback
 
-The delivery leaves trigger and concurrency work independent (Refs #138).
+The timings above belong to the original runs. Comparing d283bf3 with
+15198e5, the CI jobs are identical. Commit 6cfb5a5 changed event routing
+and concurrency. The SDK policy, shared restore settings, lock files and
+project references are unchanged. The warning edit at 520474a changes
+the probe hash, so an exact key would need a fresh population even with
+the same packages.
+
+The audio changes in d1f643f leave Desktop and WorkerChecks referencing
+Windows, which references Core. MigrationTests still references Desktop
+and WorkerChecks. The new `tests/PacketMeasurement` tool in ab51f9a
+compiles linked sources without package or project references. Neither
+the CI jobs nor the probe's project glob include it. These checks support
+keeping the existing restore policy without projecting the measured
+runner times onto the newer application or event mix.
+
+The trigger and concurrency changes (Refs #138) require no cache setup.
 There is no cache action, cache permission, retry or restore bypass to
 roll back. To return from the probe to the uncached path, remove its SDK
 output, package override, cache steps, rename and second restore. Keep every
