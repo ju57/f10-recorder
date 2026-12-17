@@ -16,19 +16,25 @@ namespace F10Recorder
         readonly int rate, align;
         readonly long initial;
         readonly byte[] silence;
+        byte[] microphone;
         readonly bool unsigned;
         long written, idleEnd;
         bool emittedIdle;
 
         internal AudioPacketBuffer(Stream output, int sampleRate, int channels, string format, long initialSample,
-            Action<byte[], int, int, long> mix = null)
+            Action<byte[], int, int, long> mix = null, AudioTrackLayout layout = AudioTrackLayout.Mixed)
         {
+            if (layout == AudioTrackLayout.Separate)
+            {
+                if (mix == null) throw new ArgumentNullException(nameof(mix));
+                microphone = Array.Empty<byte>();
+            }
             this.mix = mix;
             rate = sampleRate;
             int bytes = format == "u8" ? 1 : format == "s16le" ? 2 : format == "s24le" ? 3 : 4;
             align = checked(bytes * channels);
             clock = new AudioPacketClock(rate);
-            transport = new TimestampedAudio(output, rate, channels, format);
+            transport = new TimestampedAudio(output, rate, channels, format, layout);
             initial = written = Math.Max(0, initialSample);
             unsigned = format == "u8";
             silence = new byte[Math.Max(align, (rate / 100) * align)];
@@ -60,8 +66,7 @@ namespace F10Recorder
                 long start = packet.Start + offset;
                 if (start < idleEnd) throw new IOException("Native audio arrived after its idle range was emitted; capture must restart.");
                 if (packet.Boundary) WriteSilence(start);
-                mix?.Invoke(packet.Data, offset * align, (frames - offset) * align, start);
-                transport.WriteAcquired(packet.Data, offset * align, (frames - offset) * align, start);
+                WritePacket(packet.Data, offset * align, (frames - offset) * align, start);
                 written = start + frames - offset;
             }
             long silenceTarget = packets.Count == 0 ? target : packets.Peek().Boundary ? Math.Min(target, packets.Peek().Start) : written;
@@ -75,19 +80,32 @@ namespace F10Recorder
             }
         }
 
+        void WritePacket(byte[] playback, int offset, int count, long start)
+        {
+            if (microphone == null) mix?.Invoke(playback, offset, count, start);
+            else
+            {
+                // The input mixer adds only authorized samples. Start at silence
+                // for every packet, including overlaps and disabled intervals.
+                if (microphone.Length < count) microphone = new byte[count];
+                else Array.Clear(microphone, 0, count);
+                mix(microphone, 0, count, start);
+            }
+            transport.WriteAcquired(playback, offset, count, start, microphone);
+        }
+
         void WriteSilence(long end)
         {
             while (written < end)
             {
                 int count = (int)Math.Min(end - written, silence.Length / align);
-                if (mix != null)
+                if (mix != null && microphone == null)
                 {
                     // This scratch block is reused, including immediately after mute.
                     Array.Clear(silence, 0, count * align);
                     if (unsigned) FillSilence(silence);
-                    mix(silence, 0, count * align, written);
                 }
-                transport.WriteAcquired(silence, 0, count * align, written);
+                WritePacket(silence, 0, count * align, written);
                 written += count;
             }
         }

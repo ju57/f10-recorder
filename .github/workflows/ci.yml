@@ -1,15 +1,22 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
+    branches: [main]
+    tags: ['**']
   pull_request:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A shared group can evict pending runs even with cancellation disabled.
+  # Retrying an older revision must never cancel the current PR head.
+  group: >-
+    ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1'
+    && format('pr-{0}', github.event.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 
 jobs:
   core-ubuntu:

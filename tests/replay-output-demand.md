@@ -363,6 +363,275 @@ It opens no media and never modifies the account catalog. Existing live
 plans exclude the additional probes. Review child, time and storage bounds
 and obtain recording authorization separately before any acquisition.
 
+### Separate audio collector
+
+Preview with `WorkerChecks --playback-dual-collector-plan`. Run
+`WorkerChecks --playback-dual-collector-checks <fresh-artifacts-root> <approved-engine-root>`
+with the same pinned CPU tools and volume reserves as the mixed collector.
+Allow 49 serial children for seventeen generated one-second 1080p60 clips,
+15 seconds per child plus cleanup, 60 seconds total work, no new child
+after 45 seconds. Budget 50 MB and stop by 40 MB. Keep the clips, arguments,
+logs, rejection reasons and sidecars. No devices, capture, playback, worker,
+account changes or activation.
+
+The expected MP4 contains H.264, stereo 48 kHz AAC-LC system audio and
+stereo 48 kHz AAC-LC microphone audio in that order. Both decoded sample
+cursors must start at zero and advance without gaps to the same endpoint.
+The logical duration permits less than one AAC frame of trailing padding.
+The positive examples include an edit starting inside an AAC frame.
+Negative cases swap or duplicate tracks, omit one, add a third, supply a
+silent or mono microphone, drop or damage a packet, or delay the microphone.
+
+The v3 reference measures 440, 660 and 997 Hz on **every channel** over
+the same 0.1–0.9 seconds. For each frequency, retain the mean sine and
+cosine projections. Twice the sum of their squares estimates marker power.
+Divide by that channel's mean square to obtain the marker share.
+
+- System audio must have 440 Hz on the left and 660 Hz on the right.
+  Keep the −60 dBFS window floor and 98–102% share for each digital tone.
+- Both microphone channels must contain a 997 Hz marker at or above
+  −60 dBFS and within 10 dB of total channel power (10–102% share).
+  This allows acoustic variation and small clock offsets. The floor
+  applies to the marker itself so loud unrelated sound cannot qualify
+  a faint marker. The finite window can yield slightly over 100%.
+- For each unwanted marker, require power at least 20 dB below **both**
+  its intended source and the destination's own marker, with an absolute
+  ceiling of −50 dBFS. Use the quieter microphone marker as the source
+  when checking 997 Hz in either system channel. Also check for a swap
+  or bleed between the two system channels. Missing measurements fail.
+
+The generated pure-tone cases still require 98–102% microphone share.
+A 997.5 Hz tone with a harmonic exercises acoustic tolerance. Additional
+negative cases cover one-sided leakage in each direction, unrelated
+sound, a quiet marker and a trace of 997 Hz under a much louder tone.
+These are calibration criteria. Full-stream statistics and timestamps
+cover both tracks, while the marker test establishes separation only
+in its measured window. It cannot distinguish acoustic pickup from
+digital mixing. Ordinary replay can carry valid microphone silence.
+
+Keep the `.separate.json` measurements with each original inspection.
+Use the batch format above with a separate layout and named render endpoint.
+`WorkerChecks --playback-dual-review <evidence.json> <uppercase-sha256> <fresh-artifacts-root>`
+checks all twelve outputs, their inventories, paired acquisition identities,
+the training freeze and held-outs. It reads at most 512 KiB of reviewed
+metadata and writes only `review.json` (allow 16 KiB). Independently compare
+the digests with retained originals before review. This command opens no
+media or log paths from JSON and cannot establish provenance on its own.
+It produces no storage receipt. The v1 assembler rejects this layout.
+
+After review, use
+`WorkerChecks --playback-dual-assemble <evidence.json> <uppercase-sha256> <fresh-artifacts-root>`
+with the same independently verified batch hash. This rechecks the supplied
+bytes, host and frozen model, then writes a separate v3 or hybrid v4 receipt and
+`assembly.json` in a fresh private directory. Allow 512 KiB input and
+256 KiB output including the 128 KiB receipt cap. The command verifies the
+receipt through the production loader. It never writes to the account
+catalog or opens a recording device. The simulated host used below cannot
+qualify this computer. A generated clip cannot replace a measured batch.
+
+### One-minute separate audio rehearsal
+
+This procedure has **no live mode**. Use the same Windows and Core binaries
+as the desktop build. Keep all identifiers, plan files and evidence in private
+directories under `artifacts/`. Use fresh sibling directories for each step
+and uppercase SHA-256 digests.
+
+1. Preview `WorkerChecks --playback-dual-minute-plan`. Reserve 25 MB each
+   for preparation and the controlled check. The printed batch limits
+   describe the proposed six acquisitions. Plan validation requires their
+   full storage headroom, including 83.5 GB free on the output drive and
+   152 GB on a separate system drive (169 GB when shared).
+2. Run `--playback-dual-minute-prepare <named.json> <inventory-sha256> <render-id-hash> <engine-root> <fresh-folder>`.
+   A [private inventory](#offline-named-playback-admission) supplies only a
+   previously eligible render ID and its recorded format. The helper
+   rebuilds the two-track recipe, checks current primary display, host and
+   volume metadata and verifies the pinned tools. The v2 offline plan
+   `dual.json` binds a generated signal revision, seed, frame count and
+   SHA-256 of mono 48 kHz float samples for T01, T02, T03, H01 and H03.
+   The signal combines a continuous 997 Hz marker with a varying harmonic
+   and deterministic noise. H02 has no generated source.
+   It does not check the current presence of the headset or open a device.
+3. Run `--playback-dual-minute-check <dual.json> <plan-sha256> <fresh-scratch>`.
+   The helper recomputes the plan. It checks all five signals in memory
+   through the microphone mixer and two-track transport, with a private
+   disabled preference and a temporary virtual input for each case. Allow
+   30 seconds for the signal checks. Inspect `signals/signals.json` and the
+   per-case `dual-input.json` files. A separate clock control tests a gap,
+   overlapping blocks and different packet sizes.
+   Independently the helper simulates T01, T02, T03, H02, H01, H03 on
+   a controlled host. Each pair uses sixty tiny placeholder segments,
+   distinct packet and exact evidence, separate inventories and both audio
+   proofs. Private NTFS guards, claims, the T03 freeze and v3 readback are
+   real. Process admissions are simulated. The provisional model must fail
+   outside its three held-out directories and with changed or write-open
+   evidence. Verify rejection of the synthetic receipt on the actual host.
+4. Run `--playback-dual-minute-media <dual.json> <plan-sha256> <ordered.mp4> <source-sha256> <fresh-scratch>`.
+   Use the reviewed one-second ordered clip from the [separate collector](#separate-audio-collector).
+   Only its video is repeated. The recorder's packet buffer and timestamped
+   transport generate new 48 kHz stereo system and microphone streams from
+   440/660 Hz and the variable T01 signal. The pinned CPU encoder writes one MP4.
+   The inventory and independent decode check the ordered tracks, 3,600
+   frames, source markers, sample timing and the reference tone window.
+   The helper hashes the PCM transport under exclusive ownership and compares
+   the protected input with that hash before encoding.
+   Keep `generated-minute.json` with the plan. It binds the offline source,
+   helper, plan, video input, PCM transport, final file and decoder proof.
+   This report cannot be submitted as a measured playback batch.
+   Allow 64 MB including private profile, generated PCM and MP4, three serial children,
+   30 seconds for encoding and 80 seconds for inspection plus cleanup.
+
+Leave `dual-acquisition/` absent. Keep the hashes, logs, manifests, private
+readback, generated inputs and failures through review. No worker, audible
+playback, desktop acquisition, microphone access or activation occurs.
+The generated minute is independent of the simulated measurements.
+It cannot establish acoustic isolation, NVENC storage growth or real device
+availability. The attended controller requires a physical microphone for H02.
+The named stereo live command and its no-microphone consent
+do not apply to separate audio.
+
+### Microphone tone meter
+
+Use the meter to check the phone position and microphone response before
+committing to a [six-source calibration](#attended-separate-audio-calibration).
+It shares the calibration guard's 48 kHz, 38,400-frame calculation. A loud
+signal can still contain too much energy outside 997 Hz.
+
+1. Preview `WorkerChecks --playback-dual-meter-plan`. Reserve 8 MiB each
+   for the offline check and any authorized measurement. Use the same
+   Windows and Core binaries as the desktop build.
+2. Run `--playback-dual-meter-check <input-id-hash> <fresh-folder>` under
+   `artifacts/` with the full uppercase SHA-256 of the selected input ID.
+   The helper uses generated samples, a simulated microphone and offscreen
+   previews. Review `controls.json`, the previews, `meter-check.json` and
+   its printed hash. The stored ID hash does not establish availability.
+3. **Only after separate permission to open the microphone once**, run
+   `--playback-dual-meter-run <meter-check.json> <check-sha256> --open-selected-microphone-once-for-20s`.
+   This consumes the check and verifies the selected input. Play 997 Hz
+   from a separate phone at a comfortable volume. Confirm the displayed
+   device, then select Start within 30 seconds. Escape, Stop or closing
+   the window cancels. No automatic retry.
+
+Start sets a 20-second deadline including setup and shutdown. The input
+thread polls shared-mode WASAPI and measures the microphone alone with
+100 ms of delivery allowance. It targets 23 readings of 0.8 seconds each.
+The first bar shows the 997 Hz marker level. The second shows its share
+of microphone power and turns amber if 440 or 660 Hz interferes. Apply
+the [v3 marker limits](#separate-audio-collector) using the microphone
+as the only available reference. Only the paired decode can check the
+actual system levels and leakage in both directions. Adjust placement
+while amber. Hold still when both bars turn green.
+
+The diagnostic reports readiness when the **last five** readings pass
+and the input closes in time. This four-second indication helps position
+the phone. Calibration still requires sustained input and both independent
+export checks. Review `measurement/meter.json` for aggregate readings and
+closure status. Retain the private disabled profile with device metadata,
+binding, logs, reports and failures through review. No audio files,
+desktop capture, PC playback, hotkeys or account changes.
+
+### Attended separate audio calibration
+
+Use this controller only for the one-minute 1080p60 separate layout. Each
+source supplies a packet save and an exact fallback. Each MP4 carries
+system playback first and the microphone second. The ordinary mixed
+layout stays the default.
+
+| Case | Microphone track | Phone |
+| --- | --- | --- |
+| T01, T02, T03 | Three generated inputs for training | Off |
+| H02 (fourth) | Selected physical microphone, first check against the frozen model | Start 997 Hz before clicking and keep the phone steady until the pattern closes |
+| H01, H03 | Two additional generated inputs against the same model | Off |
+
+1. Preview `WorkerChecks --playback-dual-live-plan`. Use the desktop build's
+   Windows and Core assemblies, the [private inventory](#offline-named-playback-admission)
+   and a previously identified microphone. Use full uppercase SHA-256
+   hashes of the device IDs. Keep all data in fresh private sibling
+   directories under `artifacts/`. Allow 25 MB per offline step.
+2. Run `--playback-dual-live-prepare <named.json> <inventory-sha256> <render-id-hash> <input-id-hash> <engine-root> <fresh-folder>`.
+   Save the printed hash of `attended.json`. Preparation checks the host,
+   display, storage and binaries. Saved IDs cannot establish current
+   device availability.
+3. Run `--playback-dual-live-check <attended.json> <plan-sha256> <fresh-scratch>`.
+   Inspect both offscreen prompts, rejection cases, six simulated pairs,
+   private readback and `controller-check.json`. Retain its printed hash.
+   H02 uses a virtual endpoint in rehearsal. Neither step starts a device
+   stream, playback or capture. Leave `attended-acquisition/` and
+   `attended.spent` absent.
+4. **Only after explicit permission for six captures, H02 microphone input and
+   playback**, use
+   `--playback-dual-live-run <attended.json> <plan-sha256> <controller-check.json> <check-sha256> --record-six-primary-playback-with-stereo-tones-and-microphone-only-H02`.
+   The controller rechecks the plan, rehearsal and selected devices, then
+   consumes the plan once. Hide private content and mute other apps.
+   Each case records the primary screen and all playback on the selected
+   endpoint. During H02 only, play 997 Hz from a separate phone near the
+   unmuted microphone at a comfortable volume. Click the focused
+   pattern once per case and keep it in front. The test plays 440 Hz on
+   the left and 660 Hz on the right. Escape in the window or create
+   `attended-acquisition/stop.request` to stop. No automatic retry.
+
+The private microphone preference stays disabled on disk. A temporary
+grant covers one case. The monitor checks 0.8-second windows using the
+same [microphone marker and interference checks](#microphone-tone-meter).
+It allows six seconds for startup and stops on a three-second packet
+stall or sustained loss of the reference. The three extra seconds before
+Save preserve the fractional trigger offsets. Both exports still require
+independent track inventory, timing and signal checks.
+
+Before recording, declare the artifact plan and verify the printed limits.
+Allow 19 GB with an 18 GB stop, preserving 64.5 GB on the output volume
+and 150 GB on the system volume. Entry requires 83.5 GB and 152 GB free
+respectively, or 169 GB if shared. The batch allows 7,440 seconds overall
+including up to 2,040 offline, 180 per handoff, 180 per acquisition,
+375 per fixture, 130 per export and 80 per inspection. The 73 child
+limit includes 30 validation children and 12 probes. Preserve the case
+manifests, private profile, reports, media and failures through review.
+The six pairs yield a private hybrid v4 readback without account activation.
+The generator follows the acquisition clock through shutdown, including
+the warmup and time spent saving. Its one-minute reference digest and
+actual delivered sample digest have different purposes. Preserve both
+with the final cursor, observed frame count and closure report. Both saves
+must carry the same source, and coverage must reach the end of the cut.
+Any missing or substituted source, lost microphone, or storage overrun
+stops qualification. No source substitution or refitting is permitted.
+
+### Separate worker admission
+
+Preview with `--playback-switch-plan`. Run WorkerChecks against the measured
+desktop assemblies using
+`--playback-switch-separate-preflight <attended.json> <plan-SHA256> <separate-receipt-SHA256> <fresh-folder>`.
+Use uppercase file hashes of the spent plan and its private hybrid v4 receipt.
+Keep the named inventory and managed engine in place. Allow 25 MB under
+`artifacts/` on the measured volume, 90 seconds plus shutdown.
+
+The worker reads a private catalog through its keyed storage coordinator
+and registers a closed source with five nonmedia placeholders. It checks
+the applied and persisted layout. A separate coordinator exercises storage
+admission, Resume and guard arm/release without a producer. Retain
+`admission.json` and the private profile. Live launch, account activation
+and an ordinary worker Save remain outside this check.
+
+### Worker Saves across an audio layout change
+
+Preview `--playback-switch-plan`. Run
+`--playback-switch-layout-check <attended.json> <plan-SHA256> <separate-receipt-SHA256> <fresh-folder> <fixture-root>`
+with the [same receipt](#separate-worker-admission) and the two
+[generated audio histories](audio-clock.md) in `ts-separate` and `ts-mixed`.
+Verify the fixture hashes first. Each folder supplies eleven one-second TS
+chunks numbered from `000000.ts`, at most 8 MB total per folder.
+
+The private worker must reject a change to mixed during a pending separate
+Save, publish that request unchanged, then accept the change and retire
+the old session before a second Save. Keep `layouts.json` and both MP4s.
+Check their hashes against the trace. Independently run
+`python -I -B tests/microphone_mix.py <file> <fresh-score> --replay <layout>`
+for `separate` then `mixed`. Expect 600 pictures and 480,000 stereo frames
+per track, including the scheduled silent intervals.
+
+Separate startup uses the private measured receipt. Mixed admission uses a
+controlled host. Both closed sources use a 12 MiB synthetic output allowance.
+This tests session replacement and publication. Native capture change checks,
+live output demand and account activation remain outside the test.
+
 ## Playback storage checks
 
 Run `F10Recorder.WorkerChecks --playback-storage <fresh-root>` on a fixed
@@ -374,9 +643,15 @@ real probe reports against both expected layouts. See the
 This Windows check writes controlled receipts, a one-byte placeholder,
 private reservation and hold state and a case report beneath the fresh root.
 It exercises the production reader, capacity queries, admission, explicit
-Resume, prelaunch replacement, monitoring and output demand. The observer
-wait is capped at five seconds. No engine, device, capture, account catalog,
+Resume, prelaunch replacement, monitoring and output demand. Each of the two
+observer waits is capped at five seconds. No engine, device, capture, account catalog,
 installation or startup changes are involved. Keep the tree for review.
+Separate audio uses simulated 1-, 5- and 30-minute batches. Preserve the
+private readbacks. The five-minute checks use a second catalog for mutations,
+including an atomic replacement with valid bytes that change the file hash.
+When the Windows system directory is on a different volume, use its capacity
+metadata for a read-only destination mismatch check.
+Verify a durable stop and withdrawal of the queued Save estimate.
 The synthetic host, process and allocation records cannot qualify hardware.
 
 ### Admission with a completed video-only measurement
@@ -777,7 +1052,9 @@ No child process, capture, audio, UI, normal profile or catalog action occurs.
 
 ### --replay-capacity-monitoring-plan
 
-`--replay-capacity-monitoring-plan` previews six private guard/ledger cases.
+`--replay-capacity-monitoring-plan` previews eleven private guard/ledger cases.
+Five compare healthy shutdown, missing producer proof, late query faults with
+and without a prior stop, and an active poll consuming the fault.
 `--replay-capacity-monitoring-checks <fresh-root>` uses controlled 2,000 ms
 headroom, one 609 ms successful delay and released delays of at most five
 seconds (capacity, actual held latch-read lease and producer sealing). It checks

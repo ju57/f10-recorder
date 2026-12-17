@@ -19,11 +19,11 @@ internal sealed class ReplayMp4Expectation
     internal readonly string Fingerprint;
     readonly byte[] sps, pps;
     readonly ReplayExpectedPicture[] pictures;
-    readonly ReplayExpectedAudio[] audio;
+    readonly ReplayExpectedAudio[] audio, microphone;
 
     internal ReplayMp4Expectation(int framesPerSecond, double firstVideoSeconds, ReadOnlySpan<byte> sps,
         ReadOnlySpan<byte> pps, IEnumerable<ReplayExpectedPicture> pictures,
-        long audioPrimingSamples = 0, IEnumerable<ReplayExpectedAudio> audio = null)
+        long audioPrimingSamples = 0, IEnumerable<ReplayExpectedAudio> audio = null, IEnumerable<ReplayExpectedAudio> microphone = null)
     {
         if (framesPerSecond is < 1 or > 120 || !double.IsFinite(firstVideoSeconds) || firstVideoSeconds < 0
             || firstVideoSeconds > 1d / framesPerSecond + .000022 || sps.IsEmpty || pps.IsEmpty)
@@ -32,6 +32,7 @@ internal sealed class ReplayMp4Expectation
         this.sps = sps.ToArray(); this.pps = pps.ToArray();
         this.pictures = pictures?.Take(216001).ToArray() ?? throw new IOException("Missing replay picture proof.");
         this.audio = audio?.Take(84401).ToArray() ?? [];
+        this.microphone = microphone?.Take(84401).ToArray();
         Audio = audio != null; AudioPrimingSamples = audioPrimingSamples;
         if (this.pictures.Length < framesPerSecond || this.pictures.Length > 216000
             || this.pictures[0]?.Idr != true || this.pictures.Any(p => p == null || !Digest(p.CodedSha256) || !Digest(p.PacketSha256))
@@ -39,40 +40,54 @@ internal sealed class ReplayMp4Expectation
                 || this.audio.Any(a => a == null || a.Duration is < 1 or > 1024 || !Digest(a.PayloadSha256)))
             || !Audio && audioPrimingSamples != 0)
             throw new IOException("Missing, unbounded or malformed replay coded-byte proof.");
+        if (this.microphone != null && (!Audio || this.microphone.Length != this.audio.Length ||
+            this.microphone.Where((a, n) => a == null || a.Duration != this.audio[n].Duration || !Digest(a.PayloadSha256)).Any()))
+            throw new IOException("Missing or misaligned microphone source proof.");
         Fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             version = "replay-source-expectation-v1", framesPerSecond, firstVideoSeconds,
             sps = this.sps, pps = this.pps, pictures = this.pictures, Audio, audioPrimingSamples, audio = this.audio
         })));
+        if (this.microphone != null)
+            Fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                version = "replay-source-expectation-separate-v1", systemAndVideo = Fingerprint, microphone = this.microphone
+            })));
     }
     static bool Digest(string text) => text?.Length == 64 && text.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
 
     internal ReplayIntegrityResult Verify(ReplayMp4Index output, Action check = null)
     {
         check?.Invoke();
-        if (output?.Tracks == null || output.Tracks.Count != (Audio ? 2 : 1)
-            || output.Tracks.Count(t => t.Kind == "vide") != 1 || output.Tracks.Count(t => t.Kind == "soun") != (Audio ? 1 : 0))
+        int count = !Audio ? 0 : microphone == null ? 1 : 2;
+        if (output?.Tracks == null || output.Tracks.Count != count + 1
+            || output.Tracks.Count(t => t.Kind == "vide") != 1 || output.Tracks.Count(t => t.Kind == "soun") != count)
             throw new IOException("Final MP4 enabled tracks disagree with the frozen source proof.");
         var video = output.Tracks.Single(t => t.Kind == "vide");
         VerifyVideo(video, check);
-        if (Audio)
+        var sounds = output.Tracks.Where(t => t.Kind == "soun").ToArray();
+        if (microphone != null && (video.Id != 1 || sounds[0].Id != 2 || sounds[1].Id != 3))
+            throw new IOException("Replay system and microphone track identities changed.");
+        if (Audio) VerifyAudio(sounds[0], audio, check);
+        if (microphone != null) VerifyAudio(sounds[1], microphone, check);
+        check?.Invoke(); return new(pictures.Length, audio.Length + (microphone?.Length ?? 0));
+    }
+
+    void VerifyAudio(ReplayMp4Track track, ReplayExpectedAudio[] audio, Action check)
+    {
+        long expectedSamples = audio.Sum(a => a.Duration) - AudioPrimingSamples;
+        long presentationTicks = track.MovieTimescale == 0 ? -1 : checked((expectedSamples * track.MovieTimescale + 47999) / 48000);
+        if (track.Codec != "mp4a" || track.Timescale != 48000 || track.MovieTimescale == 0 || track.Samples.Count != audio.Length || track.MediaStart != AudioPrimingSamples || track.DelaySeconds != 0
+            || expectedSamples <= 0 || track.PresentationTicks != presentationTicks)
+            throw new IOException("Final MP4 AAC priming, source boundary or packet count changed.");
+        long dts = 0;
+        for (int n = 0; n < audio.Length; n++)
         {
-            var track = output.Tracks.Single(t => t.Kind == "soun");
-            long expectedSamples = audio.Sum(a => a.Duration) - AudioPrimingSamples;
-            long presentationTicks = track.MovieTimescale == 0 ? -1 : checked((expectedSamples * track.MovieTimescale + 47999) / 48000);
-            if (track.Codec != "mp4a" || track.Timescale != 48000 || track.MovieTimescale == 0 || track.Samples.Count != audio.Length || track.MediaStart != AudioPrimingSamples || track.DelaySeconds != 0
-                || expectedSamples <= 0 || track.PresentationTicks != presentationTicks)
-                throw new IOException("Final MP4 AAC priming, source boundary or packet count changed.");
-            long dts = 0;
-            for (int n = 0; n < audio.Length; n++)
-            {
-                if ((n & 255) == 0) check?.Invoke();
-                if (track.Samples[n].PayloadSha256 != audio[n].PayloadSha256 || track.Samples[n].Duration != audio[n].Duration || track.Samples[n].Dts != dts)
-                    throw new IOException("Final MP4 AAC coded bytes or sample clock changed at packet " + n + ".");
-                dts = checked(dts + audio[n].Duration);
-            }
+            if ((n & 255) == 0) check?.Invoke();
+            if (track.Samples[n].PayloadSha256 != audio[n].PayloadSha256 || track.Samples[n].Duration != audio[n].Duration || track.Samples[n].Dts != dts)
+                throw new IOException("Final MP4 AAC coded bytes or sample clock changed at packet " + n + ".");
+            dts = checked(dts + audio[n].Duration);
         }
-        check?.Invoke(); return new(pictures.Length, audio.Length);
     }
 
     // Separately scoped for qualification attribution. This never certifies

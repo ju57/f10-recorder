@@ -64,9 +64,12 @@ internal static partial class ReplayCalibrationRun
             ReplayCalibrationCatalogChecks.PlaybackFixture(scratch, VideoCell));
     }
 
-    static PlaybackOutput SimulatedOutput(ReplayPlaybackReceipt receipt, int index, bool exact) => exact
-        ? new(receipt.Measurement.LegacyOutputs[index], receipt.Inventories[index + PairCount])
-        : new(receipt.Measurement.Sources[index], receipt.Inventories[index]);
+    static PlaybackOutput SimulatedOutput(ReplayPlaybackReceipt receipt, int index, bool exact)
+    {
+        int ordinal = exact ? index + PairCount : index;
+        var sample = exact ? receipt.Measurement.LegacyOutputs[index] : receipt.Measurement.Sources[index];
+        return new(sample, receipt.Inventories[ordinal]) { Separate = receipt.Separate?.Proofs[ordinal] };
+    }
 
     static void SimulateContinuationPair(PlaybackContext context, ReplayPlaybackReceipt receipt, Sampler sampler)
     {
@@ -79,6 +82,7 @@ internal static partial class ReplayCalibrationRun
         void Admit(string role) => AdmitNativeChild(role + ":" + label);
         sampler.BeginActive();
         Admit("fixture");
+        if (context.DualMicrophone != null) SimulateDualInput(cell, context.DualMicrophone);
         Admit("capture");
         var inputs = new List<ReplayOutputInput>();
         for (int n = 0; n < 60; n++)
@@ -124,7 +128,7 @@ internal static partial class ReplayCalibrationRun
             Admit("offline-inspection");
             sampler.EndOffline();
             return SimulatedOutput(receipt, i, exact);
-        }, nativeChildren);
+        }, nativeChildren, context.DualMicrophone);
         Require((sequence.HeldOut != null) == (i >= 2), "Training freeze occurred at the wrong point.");
     }
 }

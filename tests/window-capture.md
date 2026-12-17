@@ -266,7 +266,7 @@ after close. Decode both clips even when the shutdown check fails.
   follow the selected executable, independently of foreground F10 controls.
 - Window-mode UI uses ordinary affinity-zero surfaces. Monitor mode retains its
   experimental exclusion policy and unresolved NVIDIA coexistence gate. The app
-  never changes NVIDIA settings as a workaround. Protocol version 9 rejects older
+  never changes NVIDIA settings as a workaround. Protocol version 10 rejects older
   peers. Stop an older build before reusing the same profile. Existing profile
   ownership and current-user pipe restrictions remain.
 
@@ -371,6 +371,12 @@ environment for execution. Combine the two budgets on a shared volume
 and leave 100 GiB free on each affected volume. Keep all media, hashes, reports and failed runs
 private. No automatic retry.
 
+The fixture brackets its minimize and close calls with QPC timestamps.
+The analyzer reports signal delay and a range for detection by the
+controller's target poll. The lower bound is zero if the poll succeeds
+before the call returns. Older runs have no bounds. These timings do not
+measure a worker status update, notification visibility or encoder stalls.
+
 The controller checks for producer exit and no automatic MP4 before it
 requests Save. It checks loopback availability at launch, during capture and
 on both sides of shutdown. A reconnect cannot erase an interruption. The
@@ -382,6 +388,33 @@ the buffer and clip directories. It records allocation changes, including
 positive growth after a shrink, and reports missed samples. Peaks are
 sampled values and can miss transient work. These are separate from disk
 write throughput, total machine usage and production admission.
+
+For the fixed 1920x1080 counter fixture, the offline checker also examines
+the top-right 768x384 pixels of every decoded segment and saved frame. That
+area contains only the green background. It rejects a 16x16 tile mean more
+than 12 levels away from the expected value in any RGB channel. This catches
+a full-size notice even for one frame. It cannot identify the cause of an
+unexpected color, exclude every sub-tile change or certify arbitrary game
+pictures. Capture includes the cursor. Keep it outside this area before
+and throughout recording. Run click tests separately. Any unexpected tile
+leaves the cause inconclusive. To claim exclusion, independently establish
+that the readable card was inside this area during the interval saved.
+
+For a separate attended close run, build MigrationTests in Release with
+the same pinned window engine property as WorkerChecks. Preview with
+`dotnet $migration --notice-measure-plan artifacts/notice-close`, where
+`$migration` points to F10Recorder.MigrationTests.dll. Only after explicit
+recording approval, use `--notice-measure-close` with that fresh path.
+The close budgets and effects above apply. Keep the primary monitor at
+1920x1080. Read both three-digit codes without clicking, report them in
+order and describe any interruption before inspecting notice-observation.json.
+Run the same offline checker. Require both codes to match, successful exit,
+and complete analysis. The first card follows the first closed segment.
+At least 120 distinct saved paints spanning two seconds must fall inside
+its sampled interval. The second follows actual fixture closure and
+cannot prove exclusion. The poll-to-show interval ends at return from
+the presenter. It excludes worker transport and cannot establish the
+time pixels became visible. This diagnostic uses a private capture session.
 
 The offline checker uses FFmpeg and ffprobe. It matches numbered pictures,
 checks every decoded source picture against the next completed fixture

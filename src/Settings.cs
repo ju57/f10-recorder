@@ -21,6 +21,11 @@ namespace F10Recorder
         public int BitrateMbps = 20;
         public string VideoCodec = "h264_nvenc";
         public bool SystemAudio = true;
+        // Keep the user's choice while playback is off. Off is still a
+        // video-only recipe and never opens an input on its own.
+        public string AudioTracks = "mixed";
+        internal AudioTrackLayout AppliedAudioLayout => SystemAudio && AudioTracks == "separate"
+            ? AudioTrackLayout.Separate : AudioTrackLayout.Mixed;
         // Empty on profiles created before playback selection. The label is display-only.
         public string PlaybackEndpointId = "", PlaybackEndpointName = "";
         // Existing profiles have no microphone consent. Only new setup can opt in by default.
@@ -64,6 +69,7 @@ namespace F10Recorder
                 case nameof(MicrophoneEndpointName): return MicrophoneEndpointName is { Length: <= 512 } && !MicrophoneEndpointName.Any(char.IsControl)
                     ? null : "Choose a valid microphone name.";
                 case nameof(MicrophoneMode): return MicrophoneMode is "disabled" or "muted" or "enabled" ? null : "Invalid microphone mode.";
+                case nameof(AudioTracks): return AudioTracks is "mixed" or "separate" ? null : "Choose mixed or separate audio tracks.";
                 case nameof(PlaybackEndpointId): return PlaybackEndpointId is { Length: <= 2048 } && !PlaybackEndpointId.Any(char.IsControl)
                     && (PlaybackEndpointId.Length == 0 || !string.IsNullOrWhiteSpace(PlaybackEndpointId)) ? null : "Choose a valid playback device.";
                 case nameof(PlaybackEndpointName): return PlaybackEndpointName is { Length: <= 512 } && !PlaybackEndpointName.Any(char.IsControl)

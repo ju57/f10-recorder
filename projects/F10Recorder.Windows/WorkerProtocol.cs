@@ -163,7 +163,8 @@ internal sealed class WorkerProtocolMismatchException(string message) : IOExcept
 
 internal static partial class WorkerProtocol
 {
-    internal const int Version = 9;
+    // Older clients omit AudioTracks and would reset a separate profile on Apply.
+    internal const int Version = 10;
     internal static bool WasStopped(string data)
     {
         try { var profile = RecordingProfile.Load(data); return profile.State.UserStopped || !profile.Status.CanWrite; }

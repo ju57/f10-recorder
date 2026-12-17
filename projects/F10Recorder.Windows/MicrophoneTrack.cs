@@ -11,6 +11,7 @@ public sealed partial class LoopbackAudio
         Thread owner;
         volatile bool finished;
         volatile MicrophoneCapture capture;
+        Action<byte[], int, int, long> calibration;
         long cursor;
 
         bool Stopping() => finished || playback.stopping || playback.failure != null;
@@ -21,10 +22,12 @@ public sealed partial class LoopbackAudio
             bool supported = playback.MatchesStream(48000, 2, 8, "f32le");
             if (!control.Attach(supported)) return null;
             var track = new MicrophoneTrack(playback, control);
-            // An unsupported stream owns only the warning for its lifetime.
-            if (!supported) return track;
             try
             {
+                track.calibration = control.SelectCalibrationMixer(supported, playback.trackLayout);
+                // Unsupported playback owns only the warning. A calibration
+                // mixer owns the second lane without opening any input device.
+                if (!supported || track.calibration != null) return track;
                 track.owner = new Thread(track.Run) { IsBackground = true, Name = "F10 WASAPI microphone" };
                 track.owner.SetApartmentState(ApartmentState.MTA);
                 track.owner.Start();
@@ -60,7 +63,7 @@ public sealed partial class LoopbackAudio
             finally { capture = null; }
         }
 
-        internal Action<byte[], int, int, long> Mixer => owner == null ? null : Mix;
+        internal Action<byte[], int, int, long> Mixer => calibration ?? (owner == null ? null : Mix);
 
         internal void Mix(byte[] data, int offset, int count, long start)
         {

@@ -73,7 +73,8 @@ internal static class ReplayOutputIntegrity
         if(request.PacketPipelineSelected)request.PacketRead=lease.OpenPacketReadWork();
         long length = ReplayIntegrityGateTiming.Measure(ref timing.InitialExtentMilliseconds, () => output.Length);
         var index = ReplayIntegrityGateTiming.Measure(ref timing.ReaderMilliseconds, () => ReplayMp4Reader.Read(output, length, request.Interval,
-            request.Info.FramesPerSecond, request.Info.RecordAudio, Check, request.IntegrityReadTiming, includeVideoPayloadDigest: false,packetWork:request.PacketRead));
+            request.Info.FramesPerSecond, request.Info.RecordAudio, Check, request.IntegrityReadTiming, includeVideoPayloadDigest: false,
+            packetWork:request.PacketRead, layout:request.Info.TrackLayout));
         if(request.PacketRead is {Joined:false})throw new IOException("Independent checked reads have not joined.");
         var result = ReplayIntegrityGateTiming.Measure(ref timing.ExpectationMilliseconds, () => request.Integrity.Verify(index, Check));
         ReplayIntegrityGateTiming.Measure(ref timing.FinalExtentMilliseconds, () =>
