@@ -52,8 +52,8 @@ before retrying. Incomplete metadata cannot establish eligibility.
 1. Compare formal dependencies with the actual requirements on `main`.
    An unmerged prerequisite or missing indispensable artifact blocks work.
    Within the assigned epic, document and add proven missing links after
-   checking for cycles. Remove obsolete links only with proof the requirement
-   no longer applies and no conflict with user decisions.
+   checking for cycles. Before removing obsolete links, post proof that the requirement
+   no longer applies and verify consistency with user decisions.
 2. Fill specification gaps from cited authoritative sources, preserving intent
    and scope. Document changes. Ask the user about genuine product decisions.
    Check for duplicates before creating necessary missing prerequisites.
@@ -66,7 +66,11 @@ before retrying. Incomplete metadata cannot establish eligibility.
    integration checks below. Maintain dependencies on all other required
    work as it evolves. Exclude the consolidation issue itself and avoid
    cycles. Keep it unready until the prerequisites are satisfied.
-4. Assess every executable issue independently of its labels. Require clear
+4. Audit existing readiness labels even on excluded issues. Document and
+   remove stale readiness from unowned coordination parents. Respect the
+   [triage vocabulary](triage-labels.md). Do not promote or select human-only
+   or declined work. Investigate conflicting dispositions without overwriting
+   them. Assess agent eligibility even when readiness is missing. Require clear
    objective and scope, verifiable acceptance criteria, satisfied prerequisites,
    no pending decision or hold, and understood delivery and verification
    paths. A known recording procedure awaiting batch consent is compatible
