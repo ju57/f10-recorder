@@ -32,6 +32,13 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args.Any(a => a.StartsWith("--notice-", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (args is not ["--notice-source", var directory, var display, var fps] ||
+                string.IsNullOrWhiteSpace(directory) || directory.StartsWith("--", StringComparison.Ordinal)) return 2;
+            try { return PacingFixture.RunNoticeSource(Path.GetFullPath(directory), NoticeDisplay.Parse(display, fps)); }
+            catch (ArgumentException) { return 2; }
+        }
         if (args.Length != 0 && args[0].StartsWith("--audio-tracks-", StringComparison.Ordinal))
         {
             try { return ReplayAudioTrackChecks.Run(args); }

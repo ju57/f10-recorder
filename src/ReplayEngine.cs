@@ -1000,6 +1000,7 @@ namespace F10Recorder
         {
             CaptureSession current = null; ReplaySessionId? currentReplay = null;
             CaptureAttempt attempt = default;
+            var binding = new WindowReplayBinding();
             long generation = -1;
             long? interruptedGeneration = null;
             bool capturing = false, awaitingLoss = false;
@@ -1011,7 +1012,7 @@ namespace F10Recorder
                     try
                     {
                         long reset = capture.ResetRequest;
-                        var target = windowTarget == null ? new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Window capture is available only through the independent Windows worker." } : windowTarget();
+                        var target = windowTarget == null ? new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Window capture is available only through the independent Windows worker." } : binding.Verify(windowTarget());
                         target = WindowReplayProfile.CheckDelivery(target, ref interruptedGeneration,
                             capturing && target.Available && target.Generation == generation && current.ReadHealth().WindowVideoInterrupted);
                         target = WindowReplayProfile.ForSession(target, capturing ? generation : null);
@@ -1063,10 +1064,10 @@ namespace F10Recorder
                             var expected = target;
                             var starting = attempt;
                             current = new CaptureSession(settings, cache, false, () => !capture.IsCurrent(starting), target,
-                                delegate { var latest = windowTarget(); return latest.Available && latest.Generation == expected.Generation; }, BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone);
+                                () => ScreenshotCapture.SameTarget(expected, windowTarget()), BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone);
                             currentReplay = replays.RegisterSession(current);
                             PreserveStorageSession(currentReplay);
-                            var verified = windowTarget();
+                            var verified = binding.Verify(windowTarget());
                             if (!verified.Available || verified.Generation != expected.Generation)
                             {
                                 capture.SourceUnavailable(verified.Available ? CapturePhase.Starting : verified.Phase, verified.Reason);
