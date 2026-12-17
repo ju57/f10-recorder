@@ -75,6 +75,12 @@ class Validator(unittest.TestCase):
         self.check_cli(1, "missing target [absent]", "trailing whitespace",
                        "outside tree", "unclosed fence", "missing final newline", "5 new")
 
+    def test_empty_images_and_log_commands(self):
+        self.write("##[warning].md", "![a]() ![b](?v=1) ![c](#part)\n")
+        self.commit()
+        errors = self.check_cli(1, "missing image []", "3 new")
+        self.assertNotIn("##[", errors)
+
     def test_symlink(self):
         self.write("new.MD", "[bad](alias)\n")
         self.git("add", ".")
@@ -91,6 +97,12 @@ class Validator(unittest.TestCase):
         (self.root / "bad.md").write_bytes(b"\xff")
         self.commit()
         self.check_cli(2, "bad.md")
+
+    def test_batch_limit_counts_repeated_blobs(self):
+        for i in range(4):
+            self.write(f"large{i}.md", "a" * (8 * 1024 * 1024))
+        self.commit()
+        self.check_cli(2, "32 MiB")
 
 
 if __name__ == "__main__":

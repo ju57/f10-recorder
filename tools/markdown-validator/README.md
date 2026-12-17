@@ -19,6 +19,8 @@ and value, independent of line number. Moving a source document gives
 it a fresh baseline identity.
 
 Both entire Git trees are indexed, including unchanged inbound links.
+Validation fails before loading a batch above 32 MiB of Markdown per
+revision, counting repeated blobs at each path to bound memory use.
 All UTF-8 .md and .markdown blobs are parsed with Markdig including pipe
 tables and GitHub-style heading identifiers. Inline and reference-style
 links and images resolve relative to the source or from the repository

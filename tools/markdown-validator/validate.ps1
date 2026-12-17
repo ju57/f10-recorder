@@ -33,17 +33,20 @@ function Read-GitBytes([string[]]$Arguments, [string]$InputText = '') {
 function Read-Tree([string]$Revision) {
     $id = $utf8.GetString((Read-GitBytes @('rev-parse','--verify','--end-of-options',"$Revision^{commit}"))).Trim()
     if ($id -cnotmatch '^[a-f0-9]{40,64}$') { throw 'Invalid commit' }
-    $entries = $utf8.GetString((Read-GitBytes @('ls-tree','-rzt','--full-tree',$id)))
+    $entries = $utf8.GetString((Read-GitBytes @('ls-tree','-rzlt','--full-tree',$id)))
+    $total = 0L
     $paths = [Collections.Generic.Dictionary[string,string]]::new($ordinal)
     $docs = [Collections.Generic.List[string]]::new()
     $requests = [Collections.Generic.List[string]]::new()
     foreach ($entry in $entries.Split([char]0)) {
         if (!$entry) { continue }
         $info, $path = $entry -split "\t", 2
-        $mode, $type, $hash = $info.Split(' ')
+        $mode, $type, $hash, $size = $info -split ' +'
         if ($mode -in '120000','160000') { continue }
         $paths.Add($path, $type)
         if ($type -eq 'blob' -and $path -match '\.(md|markdown)$') {
+            $total += [long]$size
+            if ($total -gt 32MB) { throw "Markdown exceeds 32 MiB at $path" }
             $docs.Add($path)
             $requests.Add($hash)
         }
@@ -81,6 +84,7 @@ function Test-Link($Tree, $Headings, $Path, $Node) {
     $target, $fragment = $url -split '#', 2
     $target = [Uri]::UnescapeDataString(($target -split '\?', 2)[0])
     $parts = [Collections.Generic.List[string]]::new()
+    if (!$target -and $Node.IsImage) { return New-Finding $Path $line 'missing image' $url }
     if (!$target) { $target = "/$Path" }
     if (!$target.StartsWith('/')) {
         foreach ($piece in $Path.Split('/')) { $parts.Add($piece) }
@@ -134,7 +138,8 @@ function Get-Findings($Tree) {
 }
 
 function Write-Diagnostic([string]$Message) {
-    [Console]::Error.WriteLine('markdown: ' + ($Message -replace '\p{Cc}', ' '))
+    # Keep both current and legacy Actions commands inert in log output.
+    [Console]::Error.WriteLine('markdown: ' + ($Message -replace '\p{Cc}', ' ').Replace('##[','##%5B'))
 }
 
 try {
