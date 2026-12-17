@@ -9,7 +9,7 @@ stack traces, while discovery and exit handling stay in the same runner.
 
 ## Portable comparison
 
-Compared main at `8071160` with the fixture refactor on Windows using SDK
+Compared main at `46c1412` with the fixture refactor on Windows using SDK
 10.0.401, locked restore and Release. Follow the [profile commands](../../tests/profile-migration.md#commands-and-effects)
 with a fresh output root for every invocation. For the full run pass just
 the root after `--`. Preserve all roots, including failed controls.
@@ -48,12 +48,13 @@ on Windows. The caller owns the root and report. The initial settings check
 hands its byte array to the correction check. Other fixtures use separate
 files or subdirectories. No cleanup or retry over evidence was added.
 
-## Entry points and CI at 8071160
+## Entry points and CI at 46c1412
 
 [CI](../../.github/workflows/ci.yml) runs executables with explicit arguments.
 It runs on pull requests, pushes to main, tags and manual dispatch. A feature
 branch push updates PR verification without a duplicate branch push job.
-The direct test commands are unchanged since the original 280794d inventory.
+The direct CoreChecks, WorkerChecks, MigrationTests and LoopbackChecks calls
+are unchanged since the original 280794d inventory.
 
 The audio changes on main updated ReplayTransportChecks (also compiled into
 WorkerChecks), ReplayTransportPacketSampleChecks, ReplayMp4PacketWriterChecks
@@ -65,7 +66,11 @@ dispatcher and the profile fixture entry point stayed the same.
   and `artifacts/core-checks-ci`. Focused profile, transport, storage, index,
   planning, capacity, boundary and external packet/media fixture switches
   are manual. Python unittest discovery covers C# lint, artifacts and Codex
-  review tooling alongside the source lint.
+  review tooling alongside the source lint. The #170 advisory step builds
+  `tests/Metrics` in Release, discovers `test_quality_metrics.py` and runs
+  [quality_metrics.py](../../tests/quality_metrics.py). Its project report
+  lists test coverage as unavailable. Method counts cannot establish how
+  many scenarios ran.
 - Windows builds Desktop and runs Guards. [WorkerChecks](../../projects/F10Recorder.WorkerChecks/Program.cs)
   dispatches by argument and arity. Its [project](../../projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj)
   links CoreChecks ReplayMp4Checks, ReplayTransportChecks and ReplayTransportWriter,
@@ -100,6 +105,19 @@ dispatcher and the profile fixture entry point stayed the same.
   `--audio-tracks-*`, `--playback-dual-*`, `--notice-source` and
   `--notice-loss-source`, plus MigrationTests `--target-notice-ui`.
   These are outside the direct CI calls and the portable comparison.
+- WorkerChecks `--replay-capacity-monitoring-plan` previews the separate
+  `--replay-capacity-monitoring-checks` route including shutdown faults.
+  The [MigrationTests notice fixture](../../tests/frame-pacing.md#fullscreen-notice-fixture)
+  has its own `--notice-fixture --plan` and offline `--notice-fixture --check`.
+  The #186 synthetic cases exercise witness and result writing across
+  overlapping failures, retaining evidence under `artifacts/notice-offline`.
+  Neither route runs in the portable suite.
+
+The [#185 planner](../../tools/verification-plan/README.md) previews a Git
+range without executing tests. For this change it flagged a missing
+`docs/research/ci-inventory/commands.md` and supplied no project impact.
+The inventory above uses the workflow, project references and dispatchers
+directly. The profile file belongs only to CoreChecks.
 
 ## Remaining gaps
 
