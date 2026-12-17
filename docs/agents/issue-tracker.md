@@ -149,6 +149,57 @@ For example, after a one-run recording grant is spent, inspect logs and
 test the controller offline where possible. A retry that records again
 requires fresh permission.
 
+## Final integration
+
+When independent workstreams target `main` concurrently, use one sequence
+across epics. Keep implementation, early integration checks, ordinary PR
+publication, mandatory reviews and finding fixes moving in parallel. Reserve
+the last base refresh and merge request for one candidate at a time.
+With no competition, follow the usual [review gates](#review-before-merge).
+
+1. **Find the coordinator.** Check all open PRs targeting main, current
+   ownership, coordination updates and the user's latest directions.
+   Only one coordinator explicitly designated by the user for the competing
+   workstreams may sequence them. The user can sequence them directly.
+   If the designation, active turn or scope is unclear, stop final actions
+   and reconcile with the user. An epic assignment alone gives no authority
+   over another epic.
+2. **Select once.** Each owner reports its PR, head, base and outstanding
+   gates. Exclude holds, unresolved findings and unfinished implementation.
+   Follow explicit order, then existing priority, then lowest PR number
+   among equals. The coordinator serializes requests in one conversation.
+   Keep the active turn and waiting list in its checkpoint. Record a unique
+   turn ID, coordinator, owner, PR, main SHA and head SHA before announcing
+   the turn. Use permitted coordination channels or relay via the user.
+   The owner confirms the same record before acting. A conflict freezes
+   final actions until reconciled. A waiting owner reports changes without
+   refreshing just because main moved.
+3. **Verify twice.** The active owner compares live main, PR head, turn,
+   ownership and all [merge gates](#review-before-merge) before asking for
+   consent and immediately before merging. Reconcile any drift first.
+   On base movement, verify the integration again and update the branch
+   if needed. Record the new pair with the coordinator. Any new head needs
+   fresh required checks, independent local and GitHub Codex reviews and
+   explicit chat consent for that head, including protected changes.
+   A turn grants no permissions. Only an authorized merger may perform a
+   head-pinned merge. A rejection restarts verification.
+4. **Release explicitly.** Confirm the merge on main or obtain the active
+   owner's acknowledgement that final actions stopped before releasing
+   the turn. Yield for unresolved work. Preserve issue ownership and
+   complete [closeout](#after-merge). Record release before selecting
+   another PR. On interruption retain the outstanding turn. Transfer
+   coordination only with user direction, confirmed stop and reconciled
+   release by the outgoing coordinator. If unavailable, require explicit
+   user resolution of the outstanding turn and confirmation that previous
+   actors have stopped. Silence never releases a turn.
+
+For each PR record distinct heads reported as merge-ready. Separate base-only
+refreshes from fixes using the old and new base-to-head diffs and verification
+records. Count uncertain or mixed updates separately. Record repeated consent
+requests without copying private messages. This is cooperative sequencing.
+External pushes and merges remain possible. Rehearse the
+[offline cases](integration-exercise.md) when changing this procedure.
+
 ## Review before merge
 
 Every pull request into `main` needs both reviews, regardless of size or file type.
