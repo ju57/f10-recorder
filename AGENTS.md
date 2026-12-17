@@ -5,12 +5,25 @@
 - Prioritize [fast replay saves and low recording overhead](README.md#f10) across Windows and Linux.
 - Support performance claims with end-to-end save latency and capture CPU/GPU, RAM and disk I/O measurements, including work moved between stages.
 
+## Choose the task
+
+Start from the user's request. Standing permission alone starts no work.
+Questions, retrospectives and read-only investigations stay advisory.
+Independent reviewers report findings without writing.
+
+- For explicit orchestration, follow [F10 orchestration](skills/f10-orchestrator/SKILL.md).
+  Coordination alone does not claim an execution issue.
+- For assigned issue selection, delivery or resumption, use `$f10-issue`
+  and verify the current user grant and [scope](docs/agents/issue-tracker.md#scope-and-ownership).
+  Execute at most one issue per session. Keep a feature together through
+  verification before opening a PR. Standalone maintenance and investigation
+  issues follow their agreed deliverables.
+
 ## Work on the issue
 
 - Never weaken enforcement, add suppressions, expand the diagnostic baseline or reduce test coverage without explicit owner approval in chat. Explain the reason, alternatives and narrowest exception first. Verify consent for protected changes before merging. Never post, edit or simulate owner approval. Follow the [approval procedure](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes).
 - Run the [C# source and product checks](docs/coding-standards.md#run-the-c-checks) for affected changes. Review capture-path advisories and justify new abstractions or dependencies with a present use case.
 
-- Follow [scope and ownership](docs/agents/issue-tracker.md#scope-and-ownership) and use `$f10-issue` with the current user grant. Coordinate only within the assignment. Execute one issue per session.
 - Use [`$f10-pr`](skills/f10-pr/SKILL.md) for every PR, including evidence reports. Use `Refs` only and verify [post-merge evidence](docs/agents/issue-tracker.md#after-merge) before closing.
 - Use a feature branch and follow the [PR workflow](README.md#contributing).
 - Every PR needs independent local review and GitHub Codex code review. Have a separate read-only reviewer check the diff, fixes and evidence. Follow the [merge checks](docs/agents/issue-tracker.md#review-before-merge) on the latest commit, including for documentation and workflow changes. Never merge while review is pending or findings remain unresolved.
