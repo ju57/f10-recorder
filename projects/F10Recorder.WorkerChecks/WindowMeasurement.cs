@@ -10,6 +10,7 @@ internal static class WindowMeasurement
 {
     internal const string Plan = """
         Preview with --window-measure-plan <fresh-root> close|restore|minute before --window-measure.
+        Keep pointer outside the top-right 768x384 throughout capture.
         Owned visible borderless 1920x1080 fixture and default loopback. May take focus.
         Quiet coded WASAPI playback, 60 FPS NVENC, no system volume or device changes.
         Close runs one session. Restore minimizes, saves, restores and closes in a second session.
@@ -72,13 +73,36 @@ internal static class WindowMeasurement
         using var paints = new StreamWriter(new FileStream(Path.Combine(root, "paint.csv"), FileMode.CreateNew, FileAccess.Write, FileShare.Read));
         using var timer = new Forms.Timer { Interval = 8 };
         var lifetime = Stopwatch.StartNew();
+        void RecordTransition(string name, long start, long end)
+        {
+            using var output = File.Open(Path.Combine(root, name + "-transition.json"), FileMode.CreateNew);
+            JsonSerializer.Serialize(output, new { start, end, frequency = Stopwatch.Frequency });
+        }
         timer.Tick += (_, _) =>
         {
-            if (lifetime.Elapsed.TotalSeconds > 95 || File.Exists(Path.Combine(root, "close"))) { form.Close(); return; }
+            if (lifetime.Elapsed.TotalSeconds > 95) { form.Close(); return; }
+            if (File.Exists(Path.Combine(root, "close")))
+            {
+                long beforeClose = Stopwatch.GetTimestamp();
+                form.Close();
+                long afterClose = Stopwatch.GetTimestamp();
+                Require(form.IsDisposed, "Fixture close was cancelled.");
+                RecordTransition("close", beforeClose, afterClose);
+                return;
+            }
             if (File.Exists(Path.Combine(root, "minimize")))
             {
-                form.WindowState = File.Exists(Path.Combine(root, "restore")) ? Forms.FormWindowState.Normal : Forms.FormWindowState.Minimized;
-                if (form.WindowState == Forms.FormWindowState.Minimized) return;
+                bool restore = File.Exists(Path.Combine(root, "restore"));
+                var next = restore ? Forms.FormWindowState.Normal : Forms.FormWindowState.Minimized;
+                if (form.WindowState != next)
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    form.WindowState = next;
+                    long end = Stopwatch.GetTimestamp();
+                    Require(form.WindowState == next, "Fixture transition failed.");
+                    RecordTransition(restore ? "restore" : "minimize", start, end);
+                }
+                if (!restore) return;
             }
             form.Number++;
             long before = Stopwatch.GetTimestamp();
@@ -99,7 +123,7 @@ internal static class WindowMeasurement
     static void Write(string root, string name, object value) =>
         File.WriteAllText(Path.Combine(root, name + ".json"), JsonSerializer.Serialize(value, new JsonSerializerOptions { IncludeFields = true }));
 
-    internal static int Run(string root, string mode)
+    internal static int Run(string root, string mode, Action<CapturePhase, nint> notify = null)
     {
         Require(Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
             && !Path.Exists(root), "Use dotnet and a fresh private root.");
@@ -185,7 +209,7 @@ internal static class WindowMeasurement
                         profile ??= source.ReferenceScope;
                         Require(profile == source.ReferenceScope, "Prepared profile changed.");
                         var clock = source.AcquisitionClock;
-                        Write(run, "source", new { mode, playbackContinuityRequired = true, original.Generation, clock.QpcEpoch, clock.QpcFrequency, clock.BridgeUncertaintyTicks,
+                        Write(run, "source", new { mode, noticeRequired = notify != null, transitionTimingRequired = true, playbackContinuityRequired = true, original.Generation, clock.QpcEpoch, clock.QpcFrequency, clock.BridgeUncertaintyTicks,
                             source.WindowProfile, source.ReferenceScope, argumentsHash = ReplayReferenceModel.Hash(source.CaptureArguments),
                             arguments = source.CaptureArguments.Select(WindowCaptureTarget.RedactHandle), source.DirectoryPath, fixture.Id, fixture.StartTime,
                             exporter = ReplayReferenceModel.ExporterIdentity });
@@ -197,6 +221,7 @@ internal static class WindowMeasurement
                 var id = cache.RegisterSession(new WindowRetainedChecks.ClosedWindow(source, minute
                     ? WindowRetainedChecks.SampleLimits.Minute : WindowRetainedChecks.SampleLimits.ShortAudio));
                 cache.PreserveSession(id);
+                bool announced = false;
                 Until(() =>
                 {
                     Check();
@@ -204,6 +229,11 @@ internal static class WindowMeasurement
                     Require(Valid() && session.Healthy, "Capture or target failed. " + session.ErrorTail);
                     var rows = source.ReadSegments();
                     session.CheckCaptureHealth(rows.Count == 0 ? 0 : rows[^1].End);
+                    if (!announced && rows.Count >= 1)
+                    {
+                        announced = true;
+                        notify?.Invoke(CapturePhase.Buffering, (nint)choice.Handle);
+                    }
                     return rows.Count >= (minute ? 63 : 7);
                 }, minute ? 72 : 12, "Insufficient closed history.");
                 long requested = Stopwatch.GetTimestamp();
@@ -211,6 +241,7 @@ internal static class WindowMeasurement
                 CapturePhase expected = transition == "close" ? CapturePhase.TargetClosed : CapturePhase.TargetMinimized;
                 Until(() => target.Read().Phase == expected, 2, "Unexpected window state.");
                 long lost = Stopwatch.GetTimestamp();
+                notify?.Invoke(expected, (nint)choice.Handle);
                 trace.Phase("stopping");
                 // Preserve both observations and finish the drain even on audio failure.
                 bool playbackBeforeStop = session.ContinuousPlayback;

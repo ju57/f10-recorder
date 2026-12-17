@@ -58,6 +58,42 @@ internal static class ReplayMp4PacketWriterChecks
     static void Require(bool value, string why) { if (!value) throw new Exception(why); }
     static void Reject(Action action, string why)
     { try { action(); } catch (IOException) { return; } throw new Exception(why); }
+    static void CheckSeparate(byte[] original, ReplayMp4Index source,
+        ReplayExpectedPicture[] pictures, ReplayExpectedAudio[] expected)
+    {
+        var video = source.Tracks.Single(t => t.Kind == "vide");
+        var audio = source.Tracks.Single(t => t.Kind == "soun");
+        var interval = new ReplayInterval(0, 1, 1);
+        var mic = expected.Select((a, n) => a with
+        {
+            PayloadSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(new byte[] { 17, (byte)n }))
+        }).ToArray();
+        var proof = new ReplayMp4Expectation(60, 0, video.Sps, video.Pps, pictures, 1024, expected, mic);
+        var single = new ReplayMp4Expectation(60, 0, video.Sps, video.Pps, pictures, 1024, expected);
+        Require(proof.Fingerprint != single.Fingerprint, "Audio layout missing from source proof.");
+        using var output = new MemoryStream();
+        var writer = new ReplayMp4PacketWriter(output, 60, 0, video.Sps, video.Pps, 60, 1024, 48000, expected,
+            layout: AudioTrackLayout.Separate);
+        foreach (var sample in video.Samples) writer.Video(original.AsSpan((int)sample.Offset, sample.Bytes), sample.Idr);
+        foreach (var sample in audio.Samples) writer.Audio(original.AsSpan((int)sample.Offset, sample.Bytes));
+        for (int n = 0; n < mic.Length; n++) writer.Microphone(new byte[] { 17, (byte)n });
+        writer.Complete();
+        ReplayMp4Index Read() => ReplayMp4Reader.Read(output, output.Length, interval, 60, true, layout: AudioTrackLayout.Separate);
+        var index = Read();
+        Require(proof.Verify(index) == new ReplayIntegrityResult(60, 96), "Two-track verification failed.");
+        Reject(() => ReplayMp4Reader.Read(output, output.Length, interval, 60, true), "Mixed reader accepted an extra track.");
+        Reject(() => proof.Verify(source), "Missing microphone track accepted.");
+        var v = index.Tracks[0]; var a = index.Tracks[1]; var m = index.Tracks[2];
+        Reject(() => proof.Verify(index with { Tracks = [v, m, a] }), "Swapped audio IDs accepted.");
+        Reject(() => proof.Verify(index with { Tracks = [v, m with { Id = 2 }, a with { Id = 3 }] }), "Swapped audio bytes accepted.");
+        Reject(() => proof.Verify(index with { Tracks = [v, a, a with { Id = 3 }] }), "Duplicated system audio accepted.");
+        Reject(() => proof.Verify(index with { Tracks = [v, a, m with { MediaStart = 1025 }] }), "Shifted microphone accepted.");
+        Reject(() => proof.Verify(index with { Tracks = [v, a, m with { Samples = m.Samples.Skip(1).ToArray() }] }),
+            "Truncated microphone accepted.");
+        output.GetBuffer()[(int)m.Samples[^1].Offset] ^= 1;
+        Reject(() => proof.Verify(Read()), "Damaged microphone payload accepted.");
+    }
+
     internal static void Run()
     {
         byte[] original = ReplayMp4Checks.PacketMuxFixture();
@@ -66,11 +102,14 @@ internal static class ReplayMp4PacketWriterChecks
         var video = source.Tracks.Single(t => t.Kind == "vide"); var audio = source.Tracks.Single(t => t.Kind == "soun");
         var expectedVideo = video.Samples.Select(s => new ReplayExpectedPicture(s.Idr, s.CodedSha256, s.PacketSha256)).ToArray();
         var expectedAudio = audio.Samples.Select(s => new ReplayExpectedAudio(s.Duration, s.PayloadSha256)).ToArray();
+        CheckSeparate(original, source, expectedVideo, expectedAudio);
+        foreach (bool separate in new[] { false, true })
         {
             const int pictures=108000, logicalSamples=86400000, packets=84376;
             using var output=new MemoryStream();
             var audioPlan=Enumerable.Repeat(new ReplayExpectedAudio(1024,audio.Samples[0].PayloadSha256),packets).ToArray();
-            var mux=new ReplayMp4PacketWriter(output,60,.0096208333333333,video.Sps,video.Pps,pictures,1024,logicalSamples,audioPlan);
+            var layout = separate ? AudioTrackLayout.Separate : AudioTrackLayout.Mixed;
+            var mux=new ReplayMp4PacketWriter(output,60,.0096208333333333,video.Sps,video.Pps,pictures,1024,logicalSamples,audioPlan,layout:layout);
             for(int n=0;n<pictures;n++)
             {
                 var sample=video.Samples[n%video.Samples.Count];
@@ -78,6 +117,8 @@ internal static class ReplayMp4PacketWriterChecks
             }
             var firstAudio=audio.Samples[0];
             for(int n=0;n<packets;n++)mux.Audio(original.AsSpan((int)firstAudio.Offset,firstAudio.Bytes));
+            if (separate)
+                for(int n=0;n<packets;n++)mux.Microphone(original.AsSpan((int)firstAudio.Offset,firstAudio.Bytes));
             mux.Complete();
             byte[] bytes=output.ToArray();int tables=0;
             // Independently relocate every generated co64 entry behind a legal
@@ -95,15 +136,15 @@ internal static class ReplayMp4PacketWriterChecks
                     }
                     tables++;at+=16+8*count-1;
                 }
-            Require(tables==2,"Missing generated co64 tables.");
+            Require(tables==(separate ? 3 : 2),"Missing generated co64 tables.");
             using var relocated=new LargeOffsetStream(bytes);
-            var observed=ReplayMp4Reader.Read(relocated,relocated.Length,new(0,1800,1800),60,true);
+            var observed=ReplayMp4Reader.Read(relocated,relocated.Length,new(0,1800,1800),60,true,layout:layout);
             var proof=new ReplayMp4Expectation(60,.0096208333333333,video.Sps,video.Pps,
-                Enumerable.Range(0,pictures).Select(n=>expectedVideo[n%expectedVideo.Length]).ToArray(),1024,audioPlan);
-            Require(proof.Verify(observed)==new ReplayIntegrityResult(pictures,packets),"Thirty-minute tables, clocks, complete coded proof or64-bit offsets changed.");
+                Enumerable.Range(0,pictures).Select(n=>expectedVideo[n%expectedVideo.Length]).ToArray(),1024,audioPlan,separate ? audioPlan : null);
+            Require(proof.Verify(observed)==new ReplayIntegrityResult(pictures,packets*(separate ? 2 : 1)),"Thirty-minute tables, clocks, complete coded proof or64-bit offsets changed.");
             Require(observed.Tracks.All(t=>t.Samples.All(s=>s.Offset>uint.MaxValue)),"Large co64 offsets were narrowed.");
             Require(mux.State==ReplayMp4WriterState.Completed,"Thirty-minute metadata exceeded the existing reservation.");
-            Console.WriteLine("Passed: generated108000-picture/84376-AAC thirty-minute writer tables, complete reader/source proof and virtual5GB/co64 offsets; no large file or media decoding.");
+            Console.WriteLine($"Passed {layout} generated thirty-minute tables with 108000 pictures, 84376 packets per audio track and virtual 5 GB offsets. No media decoding.");
         }
         foreach (bool enabledAudio in new[] { false, true })
         foreach (double phase in new[] { 0d, .0096208333333333 })

@@ -7,8 +7,11 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    sealed record PlaybackInspection(bool Audio, ReplayFileExtent Expected, Action BeforeChild);
-    sealed record PlaybackObservation(bool Audio, ReplayFileExtent Output, byte[] Probe, string ProbeReceiptHash);
+    sealed record PlaybackInspection(bool Audio, ReplayFileExtent Expected, Action BeforeChild, AudioTrackLayout Layout);
+    sealed record PlaybackObservation(bool Audio, ReplayFileExtent Output, byte[] Probe, string ProbeReceiptHash, AudioTrackLayout Layout)
+    {
+        internal SeparateProof Separate { get; set; }
+    }
 
     // Probe and decode borrow one continuously held publication reader and
     // one no-delete path pin. A child of uncertain lifetime keeps both.
@@ -33,8 +36,8 @@ internal static partial class ReplayCalibrationRun
             && string.IsNullOrWhiteSpace(receipt.StandardError), "Playback stream probe failed or produced diagnostics.");
         input.VerifyUnchanged();
         var report = Encoding.UTF8.GetBytes(receipt.StandardOutput);
-        ReplayCalibrationCatalog.ValidatePlaybackStreams(report, playback.Audio);
-        return new(playback.Audio, input.CheckedIdentity, report, HashFile(evidence));
+        ReplayCalibrationCatalog.ValidatePlaybackStreams(report, playback.Audio, playback.Layout);
+        return new(playback.Audio, input.CheckedIdentity, report, HashFile(evidence), playback.Layout);
     }
 
     static string[] PlaybackProbeArguments(string file) =>
@@ -54,6 +57,15 @@ internal static partial class ReplayCalibrationRun
         Require(HashFile(prefix + ".streams.stdout.txt") == inventoryHash
             && HashFile(prefix + ".streams.json") == observation.ProbeReceiptHash,
             "The saved stream evidence changed during decode.");
+        if (observation.Layout == AudioTrackLayout.Separate)
+        {
+            var proof = observation.Separate;
+            Require(proof != null && proof.Output == observation.Output && proof.ProbeHash == inventoryHash &&
+                proof.DecodeHash == HashFile(prefix + ".decode.json") &&
+                proof.LogHash == HashFile(prefix + ".decode.stderr.txt") &&
+                proof.ArgumentsHash == HashFile(prefix + ".decode-arguments.json"), "Separate audio evidence changed during decode.");
+            Write(prefix + ".separate.json", proof);
+        }
         Write(prefix + ".playback.json", new {
             observation.Audio, observation.Output, observation.ProbeReceiptHash,
             inventoryHash, probeStderrHash = HashFile(prefix + ".streams.stderr.txt"),
@@ -67,7 +79,8 @@ internal static partial class ReplayCalibrationRun
     // Consume the retained publication lease of the actual packet or exact
     // export. Never reopen an old pathname to manufacture a qualification.
     static Inspection CollectPlaybackOutput(string root, string file, string label, double seconds, bool audio,
-        ReplayFileExtent expected, ReplayPublicationLease retained, int decodeSeconds, Action beforeChild)
+        ReplayFileExtent expected, ReplayPublicationLease retained, int decodeSeconds, Action beforeChild,
+        AudioTrackLayout layout = AudioTrackLayout.Mixed)
     {
         if (retained == null || expected != retained.CheckedIdentity || beforeChild == null)
         {
@@ -75,13 +88,15 @@ internal static partial class ReplayCalibrationRun
             throw new IOException("Missing the checked publication owner for playback calibration.");
         }
         return Inspect(MediaDependency.ExecutablePath, root, file, seconds, label, decodeSeconds, retained,
-            playback: new(audio, expected, beforeChild));
+            playback: new(audio, expected, beforeChild, layout));
     }
 
     internal sealed record PlaybackOutput(ReplayCalibrationSourceReceipt Sample, ReplayStreamInventory Inventory)
     {
-        internal static PlaybackOutput Bind(ReplayCalibrationSourceReceipt sample, byte[] probe) =>
-            new(sample, ReplayCalibrationCatalog.PlaybackInventory(sample, probe));
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public SeparateProof Separate { get; init; }
+        internal static PlaybackOutput Bind(ReplayCalibrationSourceReceipt sample, byte[] probe, SeparateProof separate = null) =>
+            new(sample, ReplayCalibrationCatalog.PlaybackInventory(sample, probe)) { Separate = separate };
     }
 
     // Offline handoff for a reviewed batch. All inputs are embedded, including
@@ -92,9 +107,16 @@ internal static partial class ReplayCalibrationRun
 
     internal static ReplayPlaybackReceipt AssemblePlayback(byte[] bytes, string expectedHash, string host)
     {
+        var (evidence, batch) = ReadPlaybackBatch(bytes, expectedHash, host, AudioTrackLayout.Mixed);
+        return batch.Complete(evidence.MaximumGap, evidence.ObservationHash, evidence.AdmissionHash);
+    }
+
+    static (PlaybackEvidence, PlaybackBatch) ReadPlaybackBatch(byte[] bytes, string expectedHash, string host,
+        AudioTrackLayout layout)
+    {
         Require(Convert.ToHexString(SHA256.HashData(bytes)) == expectedHash, "Reviewed playback evidence changed.");
         var evidence = ReplayCalibrationCatalog.ReadEvidence<PlaybackEvidence>(bytes);
-        Require(evidence.Host != null && evidence.Host.Identity == host && evidence.Host.Valid()
+        Require(evidence.Key.TrackLayout == layout && evidence.Host != null && evidence.Host.Identity == host && evidence.Host.Valid()
             && evidence.Context != null && evidence.Frozen != null
             && evidence.Packet?.Length == Order.Length && evidence.Exact?.Length == Order.Length,
             "Missing playback evidence or host mismatch.");
@@ -106,7 +128,7 @@ internal static partial class ReplayCalibrationRun
                 Require(ReplayReferenceModel.Hash(batch.Frozen) == ReplayReferenceModel.Hash(evidence.Frozen),
                     "The reviewed training freeze differs from the original three pairs.");
         }
-        return batch.Complete(evidence.MaximumGap, evidence.ObservationHash, evidence.AdmissionHash);
+        return (evidence, batch);
     }
 
     internal static int AssemblePlaybackFile(string path, string expectedHash, string root)
@@ -118,20 +140,28 @@ internal static partial class ReplayCalibrationRun
         return 0;
     }
 
-    internal static void WritePlaybackEvidence(string path, string expectedHash, string root, string host)
+    internal static void WritePlaybackEvidence(string path, string expectedHash, string root, string host,
+        AudioTrackLayout layout = AudioTrackLayout.Mixed)
     {
         Require(!Directory.Exists(root) && !File.Exists(root), "Playback output must be fresh.");
         using var input = File.OpenRead(path);
         Require(input.Length is > 0 and <= ReplayCalibrationCatalog.CoverageMaximumBytes, "Unexpected playback evidence size.");
         var bytes = new byte[(int)input.Length];
         input.ReadExactly(bytes);
-        var receipt = AssemblePlayback(bytes, expectedHash, host);
+        var receipt = layout switch
+        {
+            AudioTrackLayout.Mixed => AssemblePlayback(bytes, expectedHash, host),
+            AudioTrackLayout.Separate => AssembleSeparate(bytes, expectedHash, host),
+            _ => throw new IOException("Unknown playback layout.")
+        };
         TrustedStorage.CreatePrivateDirectory(root);
-        var key = new ReplayPlaybackKey(receipt.Measurement.Model.ReplayMinutes, receipt.Context.Channels != 0, receipt.Context.Endpoint);
+        var key = new ReplayPlaybackKey(receipt.Measurement.Model.ReplayMinutes, receipt.Context.Channels != 0, receipt.Context.Endpoint)
+            { TrackLayout = layout };
         using (var file = new FileStream(Path.Combine(root, key.FileName), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
             JsonSerializer.Serialize(file, receipt);
         var loaded = ReplayCalibrationCatalog.LoadPlaybackFrom(root, key, host);
-        Require(loaded.Model?.Playback?.Key == key, loaded.Reason ?? "Playback readback failed.");
+        Require(loaded.Model?.Playback?.Key == key && loaded.Model.Playback.FileHash == HashFile(Path.Combine(root, key.FileName))
+            && loaded.Model.Scope == receipt.Measurement.Model.Scope, loaded.Reason ?? "Playback readback failed.");
         Write(Path.Combine(root, "assembly.json"), new { expectedHash, receipt.ReceiptHash, activated = false });
     }
 
@@ -184,7 +214,10 @@ internal static partial class ReplayCalibrationRun
                     Math.Max(0, checked(s.PeakAllocation - ReplayReferenceModel.Round(s.FinalBytes, first.AllocationUnit))),
                     [], ReplayMinutes: key.Minutes);
                 ReplayCalibrationCatalog.ValidateOutput(s, limits, ReplayCapacityPolicy.CoverageMilliseconds, !key.Audio);
-                ReplayCalibrationCatalog.ValidatePlaybackStreams(output.Inventory.Probe, key.Audio);
+                ReplayCalibrationCatalog.ValidatePlaybackStreams(output.Inventory.Probe, key.Audio, key.TrackLayout);
+                if (key.TrackLayout == AudioTrackLayout.Separate)
+                    ReplayCalibrationCatalog.RequireSeparateOutput(s, output.Inventory, output.Separate);
+                else Require(output.Separate == null, "Separate audio evidence supplied for a different layout.");
                 Require(output.Inventory == ReplayCalibrationCatalog.PlaybackInventory(s, output.Inventory.Probe),
                     "Playback inventory changed before collection.");
                 if (Frozen != null)
@@ -209,19 +242,37 @@ internal static partial class ReplayCalibrationRun
                     packet.Zip(exact, (a, b) => ReplayCalibrationCatalog.PairHash(a.Sample, b.Sample)).ToArray(), growth, key.Minutes);
                 Require(training.All(s => model.CoversObservations(s.InputBytes, s.FinalBytes, s.FinalAllocation,
                     s.CombinedPeakAllocation.Value)), "Training observations exceed the fitted playback model.");
-                Frozen = model with { Revision = ReplayCalibrationCatalog.PlaybackModelRevision(model, key.Audio, host.Identity) };
+                Frozen = model with { Revision = ReplayCalibrationCatalog.PlaybackModelRevision(model, key.Audio, host.Identity, key.TrackLayout) };
             }
             closed = false;
         }
 
-        internal ReplayPlaybackReceipt Complete(double maximumGap, string observationHash, string admissionHash)
+        ReplayCalibrationReceipt Measurement(double maximumGap, string observationHash, string admissionHash)
         {
             Require(!closed && packet.Count == Order.Length, "Incomplete playback batch.");
             closed = true;
-            var measurement = ReplayCalibrationCatalog.CreateReceipt(Frozen, packet.Select(p => p.Sample).ToArray(),
-                maximumGap, observationHash, admissionHash, host.Identity, exact.Select(p => p.Sample).ToArray(), host, !key.Audio);
+            return ReplayCalibrationCatalog.CreateReceipt(Frozen, packet.Select(p => p.Sample).ToArray(),
+                maximumGap, observationHash, admissionHash, host.Identity, exact.Select(p => p.Sample).ToArray(), host, !key.Audio,
+                separate: key.TrackLayout == AudioTrackLayout.Separate);
+        }
+
+        internal ReplayPlaybackReceipt Complete(double maximumGap, string observationHash, string admissionHash)
+        {
+            Require(key.TrackLayout == AudioTrackLayout.Mixed, "Separate audio cannot issue a v1 playback receipt.");
+            var measurement = Measurement(maximumGap, observationHash, admissionHash);
             return ReplayCalibrationCatalog.CreatePlaybackReceipt(key, displayOutput, context, measurement,
                 packet.Concat(exact).Select(o => o.Inventory).ToArray());
+        }
+
+        internal ReplayPlaybackReceipt CompleteSeparate(double maximumGap, string observationHash, string admissionHash,
+            string inputHash)
+        {
+            Require(key is { Audio: true, TrackLayout: AudioTrackLayout.Separate }, "Separate audio batch required.");
+            var measurement = Measurement(maximumGap, observationHash, admissionHash);
+            var all = packet.Concat(exact).ToArray();
+            return ReplayCalibrationCatalog.CreatePlaybackReceipt(key, displayOutput, context, measurement,
+                all.Select(o => o.Inventory).ToArray(), new(inputHash, ReplayReferenceModel.Hash(Frozen),
+                    all.Select(o => o.Separate).ToArray()));
         }
     }
 }

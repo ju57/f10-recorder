@@ -13,7 +13,15 @@ internal sealed class ReplayMaintenanceTiming
     public string Error, FailedPhase;
 }
 internal sealed record ReplaySessionInfo(string Directory, string Manifest, int ReplaySeconds,
-    int BitrateMbps, int FramesPerSecond, string Codec, string Extension, bool ExcludeInitialSegment, bool RecordAudio);
+    int BitrateMbps, int FramesPerSecond, string Codec, string Extension, bool ExcludeInitialSegment, bool RecordAudio)
+{
+    // Include the separate layout in selection identity without changing
+    // existing serialized mixed and video-only session identities.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public AudioTrackLayout TrackLayout { get; init; } = AudioTrackLayout.Mixed;
+    internal bool SeparateAudio => TrackLayout == AudioTrackLayout.Separate;
+    internal long NominalBitsPerSecond => BitrateMbps * 1000000L + (SeparateAudio ? 384000 : 192000);
+}
 
 // This seam supplies capture state and process lifetime, not save ordering.
 internal interface IReplaySessionSource : IDisposable
@@ -907,7 +915,7 @@ internal sealed partial class ReplayCache : IDisposable
             else foreach (string path in Directory.GetFiles(session.Info.Directory, "chunk-*" + session.Info.Extension))
                 if (StringComparer.OrdinalIgnoreCase.Compare(path, oldest) < 0 && !pruningPins.Contains(path)) Cleanup(() => files.DeleteFile(path), path);
             Phase("lengths");
-            long limit = (long)((session.Info.ReplaySeconds + 30) * (session.Info.BitrateMbps * 1000000L + 192000) / 8 * 1.5);
+            long limit = (long)((session.Info.ReplaySeconds + 30) * session.Info.NominalBitsPerSecond / 8 * 1.5);
             // Pruning is finished. One fresh native inventory supplies both EOF
             // and physical allocation for this locked operation; no observation
             // crosses a write or survives into the next maintenance call.

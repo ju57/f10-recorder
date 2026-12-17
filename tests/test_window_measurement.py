@@ -6,10 +6,52 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from window_measurement import NOTICE_BYTES, check_notice_region, loss_bounds, notice_overlap
 from window_measurement import allocation, check_audio_tail, check_freshness, check_picture_clock, check_playback, marker
 
 
 class WindowMeasurementTests(unittest.TestCase):
+    def test_saved_notice_overlap_requires_distinct_in_range_paints(self):
+        report = dict(accepted=True, frequency=1000, first=1000, last=4500, presented=5045)
+        close = dict(requested=5000, lost=5020)
+        paints = {n: (20*n, 20*n+1) for n in range(300)}
+        output = [(0, n) for n in paints]
+        result = notice_overlap(report, close, 1000, output, paints)
+        self.assertEqual(result["distinct_paints"], 175)
+        self.assertEqual(result["poll_to_show_return_ms"], 25)
+        for subset in (output[:50], output[225:], output[50:150]*2):
+            with self.assertRaisesRegex(ValueError, "overlap"):
+                notice_overlap(report, close, 1000, subset, paints)
+        for bad in (dict(accepted=False), dict(frequency=1), dict(presented=5000), dict(last=5200)):
+            with self.assertRaisesRegex(ValueError, "observation"):
+                notice_overlap(dict(report, **bad), close, 1000, output, paints)
+
+    def test_native_loss_bounds(self):
+        close = dict(requested=100, lost=125, absent=160)
+        event = dict(start=110, end=118, frequency=1000)
+        self.assertEqual(loss_bounds(close, event, 1000),
+                         dict(signal_to_call_ms=10, detection_min_ms=7, detection_max_ms=15))
+        self.assertEqual(loss_bounds(close, dict(event, end=130), 1000)["detection_min_ms"], 0)
+        for override in (dict(start=99), dict(end=109), dict(start=126, end=130), dict(frequency=0)):
+            with self.assertRaisesRegex(ValueError, "transition clock"):
+                loss_bounds(close, dict(event, **override), 1000)
+
+    def test_notice_region_checks_every_frame_and_right_edge(self):
+        clean = bytes((31, 70, 51)) * (NOTICE_BYTES // 3)
+        check_notice_region(clean * 3, 3)
+        for pixel in (bytes((23, 27, 25)), bytes((230, 187, 117)), bytes((237, 244, 239))):
+            for start in (0, NOTICE_BYTES - 3):
+                dirty = clean[:start] + pixel + clean[start + 3:]
+                with self.assertRaisesRegex(ValueError, "content at video frame 1"):
+                    check_notice_region(clean + dirty + clean, 3)
+
+    def test_notice_region_requires_complete_coverage(self):
+        for size in (0, NOTICE_BYTES - 1, NOTICE_BYTES + 1, 2 * NOTICE_BYTES):
+            with self.assertRaisesRegex(ValueError, "frame count"):
+                check_notice_region(bytes(size), 1)
+        with self.assertRaisesRegex(ValueError, "frame count"):
+            check_notice_region(b"", 0)
+
     def test_playback_continuity_across_shutdown(self):
         source = {"playbackContinuityRequired": True}
         close = {"playbackBeforeStop": True, "playbackAfterStop": True}
