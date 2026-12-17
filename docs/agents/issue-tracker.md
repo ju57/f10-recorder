@@ -190,12 +190,12 @@ review and maintainer authorization remain separate responsibilities.
 ### Delivery
 
 Every execution issue needs a reviewed PR into `main`, including planning,
-investigation, evidence and consolidation. Use `$mattpocock-skills:pr` for
-every PR body. Use the glossary, a compact visual Summary, before/after
-Evidence and Merge Danger covering reversibility and impact. For research,
-show the initial unknown and supported result. Map each original criterion
-to deliverables, verification and gaps. Preserve the agreed scope and
-distinguish task acceptance from release qualification.
+investigation, evidence and consolidation. Use the
+[F10 PR skill](../../skills/f10-pr/SKILL.md) for every body. Open with the
+owning issue reference when applicable. Follow with Summary, Acceptance,
+Evidence, Verification and Merge Danger. Distinguish the observed change
+from the checks performed and keep task acceptance separate from release
+qualification.
 
 Use only `Refs #123` for issue references. Inspect PR descriptions, commit
 messages and linked issues before merge. Prevent automatic closure even on

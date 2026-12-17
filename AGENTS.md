@@ -11,7 +11,7 @@
 - Run the [C# source and product checks](docs/coding-standards.md#run-the-c-checks) for affected changes. Review capture-path advisories and justify new abstractions or dependencies with a present use case.
 
 - Follow [scope and ownership](docs/agents/issue-tracker.md#scope-and-ownership) and use `$f10-issue` with the current user grant. Coordinate only within the assignment. Execute one issue per session.
-- Use `$mattpocock-skills:pr` for every PR, including evidence reports. Use `Refs` only and verify [post-merge evidence](docs/agents/issue-tracker.md#after-merge) before closing.
+- Use [`$f10-pr`](skills/f10-pr/SKILL.md) for every PR, including evidence reports. Use `Refs` only and verify [post-merge evidence](docs/agents/issue-tracker.md#after-merge) before closing.
 - Use a feature branch and follow the [PR workflow](README.md#contributing).
 - Every PR needs independent local review and GitHub Codex code review. Have a separate read-only reviewer check the diff, fixes and evidence. Follow the [merge checks](docs/agents/issue-tracker.md#review-before-merge) on the latest commit, including for documentation and workflow changes. Never merge while review is pending or findings remain unresolved.
 - Deliver the issue's agreed criteria through implementation, integration, verification and review fixes. Exercise the application path early and repair failures. Keep supporting changes with the complete, testable behavior they enable; justify separate prerequisite PRs.

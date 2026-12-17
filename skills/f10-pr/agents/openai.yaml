@@ -1,0 +1,4 @@
+interface:
+  display_name: "F10 Pull Requests"
+  short_description: "Write F10 PRs with acceptance, evidence and verification"
+  default_prompt: "Use $f10-pr to draft the F10 PR body from the current diff and verified results."
