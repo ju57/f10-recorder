@@ -39,6 +39,7 @@ internal static class WorkerChecks
             try { return PacingFixture.RunNoticeSource(Path.GetFullPath(directory), NoticeDisplay.Parse(display, fps)); }
             catch (ArgumentException) { return 2; }
         }
+        if (args is ["--engine-download-checks", var downloadRoot]) return EngineDownloadChecks.Run(Path.GetFullPath(downloadRoot));
         if (args is ["--window-measure-plan"]) { Console.WriteLine(WindowMeasurement.Plan); return 0; }
         if (args is ["--window-measure-plan", var plannedRoot, "close" or "restore" or "minute"])
         {
