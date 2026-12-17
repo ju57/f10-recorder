@@ -9,14 +9,14 @@ stack traces, while discovery and exit handling stay in the same runner.
 
 ## Portable comparison
 
-Compared main at `280794d` with the fixture refactor on Windows using SDK
+Compared main at `8071160` with the fixture refactor on Windows using SDK
 10.0.401, locked restore and Release. Follow the [profile commands](../../tests/profile-migration.md#commands-and-effects)
 with a fresh output root for every invocation. For the full run pass just
 the root after `--`. Preserve all roots, including failed controls.
 
 | Route | Before | After |
 | --- | --- | --- |
-| Default | Exit 0, 25 pass lines and two status lines | Exit 0, identical ordered output |
+| Default | Exit 0, 26 pass lines and two status lines | Exit 0, byte-identical output |
 | `--profile-only` | Exit 0, passed JSON | Exit 0, passed JSON |
 | Add `--profile-sensitivity` | Exit 1, combined sibling failure | Exit 1 in CheckLegacySettings, “Invalid FPS must preserve the valid HEVC codec.” |
 
@@ -48,10 +48,18 @@ on Windows. The caller owns the root and report. The initial settings check
 hands its byte array to the correction check. Other fixtures use separate
 files or subdirectories. No cleanup or retry over evidence was added.
 
-## Entry points and CI at 280794d
+## Entry points and CI at 8071160
 
 [CI](../../.github/workflows/ci.yml) runs executables with explicit arguments.
-The following inventory distinguishes direct calls from wrapper routes.
+It runs on pull requests, pushes to main, tags and manual dispatch. A feature
+branch push updates PR verification without a duplicate branch push job.
+The direct test commands are unchanged since the original 280794d inventory.
+
+The audio changes on main updated ReplayTransportChecks (also compiled into
+WorkerChecks), ReplayTransportPacketSampleChecks, ReplayMp4PacketWriterChecks
+and ReplayPreparedIndexChecks. The generated thirty-minute tables now print
+separate Mixed and Separate results in place of one pass line. The default
+dispatcher and the profile fixture entry point stayed the same.
 
 - Ubuntu restores CoreChecks locked and runs Release with ContinuousIntegrationBuild
   and `artifacts/core-checks-ci`. Focused profile, transport, storage, index,
@@ -62,7 +70,7 @@ The following inventory distinguishes direct calls from wrapper routes.
   dispatches by argument and arity. Its [project](../../projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj)
   links CoreChecks ReplayMp4Checks, ReplayTransportChecks and ReplayTransportWriter,
   but does not link ProfileMigrationChecks. The 40 direct WorkerChecks runs
-  use these switches, with additional sensitivity runs for acknowledgements
+  use 38 switches and include sensitivity reruns for acknowledgements
   and capabilities.
 
   - `--recording-footprint-checks`, `--replay-ownership`, `--replay-manifest-stream`, `--replay-output-validation`
@@ -88,6 +96,10 @@ The following inventory distinguishes direct calls from wrapper routes.
   [route index](../../tests/test-effects.md#route-index) for integration effects
   and plans. WorkerChecks acceptance UI prepare/run uses a separate
   [AcceptanceUi host](../../projects/F10Recorder.AcceptanceUi/Program.cs).
+- Separate routes added since the original inventory include WorkerChecks
+  `--audio-tracks-*`, `--playback-dual-*`, `--notice-source` and
+  `--notice-loss-source`, plus MigrationTests `--target-notice-ui`.
+  These are outside the direct CI calls and the portable comparison.
 
 ## Remaining gaps
 
