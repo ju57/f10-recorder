@@ -20,11 +20,12 @@ namespace F10Recorder;
 internal static class NoticeFixture
 {
     const string Plan = """
-        --notice-fixture <fresh-directory> <mode> <30..240 FPS> notice|overlay|loss
+        --notice-fixture <fresh-directory> <mode> <30..240 FPS> notice|overlay|loss|presenter
         Modes: windowed, borderless, borderless-chain, borderless-zero, fullscreen.
         Visible primary D3D11 source, temporary DXGI fullscreen request only in fullscreen.
         Notice: 3 s of focus then one startup card (4 s plus fade). Overlay: press O in the
         source to open the disconnected F10 overlay and close it with Esc or the close button.
+        Presenter: isolated passive simulated loss, no input, 8 s child limit. No recording.
         Loss: click the setup prompt within 8 s, then read the digits
         on the simulated warning and left-click its center once.
         Esc in source aborts. Render loop limit 18 s. Use a 25 s process-tree deadline.
@@ -35,7 +36,7 @@ internal static class NoticeFixture
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out int pid);
 
-    internal static void InitializeUi()
+    internal static void InitializeUi(bool exclude = false)
     {
         AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
         var app = Application.Current ?? throw new InvalidOperationException("Avalonia initialization failed.");
@@ -44,11 +45,13 @@ internal static class NoticeFixture
         app.Resources["SystemAccentColor"] = Color.Parse("#53C58B");
         app.Resources["SystemControlHighlightAccentBrush"] = new SolidColorBrush(Color.Parse("#53C58B"));
         Ui.AddStyles(app.Styles);
-        CaptureVisibility.Configure(new Settings { CaptureMode = "window" });
+        CaptureVisibility.Configure(new Settings { CaptureMode = "window" }, known: !exclude);
     }
 
     internal static int Run(string[] args)
     {
+        if (args is ["--notice-presenter"])
+            return NoticePresenter.Run();
         if (args is ["--notice-measure-plan" or "--notice-measure-close", var output] &&
             !string.IsNullOrWhiteSpace(output) && !output.StartsWith("--", StringComparison.Ordinal))
             return NoticeMeasurement.Run(Path.GetFullPath(output), args[0] == "--notice-measure-plan");
@@ -59,7 +62,7 @@ internal static class NoticeFixture
         }
         if (args is ["--notice-fixture", "--check"])
             return CheckPolicy();
-        if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay" or "loss"] ||
+        if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay" or "loss" or "presenter"] ||
             string.IsNullOrWhiteSpace(path) || path.StartsWith("--", StringComparison.Ordinal))
             return 2;
         NoticeDisplay display;
@@ -204,6 +207,11 @@ internal static class NoticeFixture
                 }
                 finally { settings.PrepareExit(); settings.Close(); }
             }
+            else if (action == "presenter")
+            {
+                await Watch(3000);
+                await NoticePresenter.Exercise(Watch, note);
+            }
             else if (witness != null)
             {
                 await Watch(3000);
@@ -282,6 +290,7 @@ internal static class NoticeFixture
     {
         NoticeMeasurement.CheckFailure().GetAwaiter().GetResult();
         NoticeWitness.CheckPolicy();
+        NoticePresenter.CheckProtocol();
         // Each adjacent borderless/fullscreen comparison changes one DXGI decision.
         (string Mode, bool Fullscreen, uint Chain, uint Present)[] cases =
         [

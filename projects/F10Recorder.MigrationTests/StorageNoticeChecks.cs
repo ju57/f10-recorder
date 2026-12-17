@@ -102,7 +102,7 @@ internal static class StorageNoticeChecks
     [DllImport("user32.dll")]
     static extern bool GetLayeredWindowAttributes(nint handle, out uint key, out byte alpha, out uint flags);
 
-    static void CheckPassive(NoticeWindow notice)
+    internal static void CheckPassive(NoticeWindow notice)
     {
         nint handle = notice.TryGetPlatformHandle().Handle;
         const long required = 0x080800A0;
