@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -24,13 +25,17 @@ internal static class NoticeMeasurement
             Console.WriteLine("Close only. Two passive cards. Read both codes without clicking. Default output audio is recorded.");
             return 0;
         }
-        if (Path.Exists(root)) return 2;
+        if (Path.Exists(root))
+            return 2;
         NoticeFixture.InitializeUi();
         using var done = new CancellationTokenSource();
         int result = 1;
         Dispatcher.UIThread.Post(async () =>
         {
-            try { result = await Observe(root); }
+            try
+            {
+                result = await Observe(root);
+            }
             catch (Exception error) { Console.Error.WriteLine(error); }
             finally { done.Cancel(); }
         });
@@ -48,13 +53,18 @@ internal static class NoticeMeasurement
         var closed = new TaskCompletionSource<nint>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Notify(CapturePhase phase, nint hwnd)
         {
-            if (phase == CapturePhase.Buffering) ready.TrySetResult(hwnd);
-            if (phase == CapturePhase.TargetClosed) closed.TrySetResult(hwnd);
+            if (phase == CapturePhase.Buffering)
+                ready.TrySetResult(hwnd);
+            if (phase == CapturePhase.TargetClosed)
+                closed.TrySetResult(hwnd);
         }
         var finish = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var controller = new Thread(() =>
         {
-            try { finish.SetResult(WindowMeasurement.Run(root, "close", Notify)); }
+            try
+            {
+                finish.SetResult(WindowMeasurement.Run(root, "close", Notify));
+            }
             catch (Exception error) { finish.SetException(error); }
         });
         controller.SetApartmentState(ApartmentState.STA);
@@ -62,13 +72,18 @@ internal static class NoticeMeasurement
         try
         {
             await Task.WhenAny(ready.Task, finish.Task);
-            if (!ready.Task.IsCompletedSuccessfully) return 1;
+            if (!ready.Task.IsCompletedSuccessfully)
+                return 1;
             var hwnd = await ready.Task;
             var origin = new System.Drawing.Point();
-            if (!ClientToScreen(hwnd, ref origin)) throw new IOException("Missing counter window.");
+            if (!ClientToScreen(hwnd, ref origin))
+                throw new IOException("Missing counter window.");
             int active = RandomNumberGenerator.GetInt32(100, 1000);
             int loss;
-            do { loss = RandomNumberGenerator.GetInt32(100, 1000); } while (loss == active);
+            do
+            {
+                loss = RandomNumberGenerator.GetInt32(100, 1000);
+            } while (loss == active);
             stack.Present("Replay recording active", $"Test {active}", NotificationKind.Success, 4000, null);
             long first = Stopwatch.GetTimestamp(), last = first;
             PixelRect card = default;
@@ -78,9 +93,10 @@ internal static class NoticeMeasurement
                 var notice = stack.Transient;
                 var top = notice.PointToScreen(default);
                 var end = notice.PointToScreen(new Point(notice.Bounds.Width, notice.Bounds.Height));
-                var rect = new PixelRect(top.X-origin.X, top.Y-origin.Y, end.X-top.X, end.Y-top.Y);
+                var rect = new PixelRect(top.X - origin.X, top.Y - origin.Y, end.X - top.X, end.Y - top.Y);
                 var current = new System.Drawing.Point();
-                if (card == default) card = rect;
+                if (card == default)
+                    card = rect;
                 if (activated || closed.Task.IsCompleted || Native.GetForegroundWindow() != hwnd ||
                     !ClientToScreen(hwnd, ref current) || current != origin || !notice.IsVisible || notice.Opacity != 1 ||
                     rect != card || rect.Width < 80 || rect.Height < 40 || rect.X < 1152 || rect.Right > 1920 ||
@@ -89,7 +105,8 @@ internal static class NoticeMeasurement
                 last = Stopwatch.GetTimestamp();
             }
             await Task.WhenAny(closed.Task, finish.Task);
-            if (!closed.Task.IsCompletedSuccessfully || await closed.Task != hwnd) return 1;
+            if (!closed.Task.IsCompletedSuccessfully || await closed.Task != hwnd)
+                return 1;
             stack.ObserveTarget(CapturePhase.TargetClosed, $"Test {loss}", false, false, null);
             long presented = Stopwatch.GetTimestamp();
             bool visible = stack.Target.IsVisible && stack.Target.Opacity == 1;
@@ -97,8 +114,18 @@ internal static class NoticeMeasurement
             int status = await finish.Task;
             using var file = File.Open(Path.Combine(root, "notice-observation.json"), FileMode.CreateNew);
             bool accepted = status == 0 && visible && !activated && !stack.Target.IsVisible;
-            JsonSerializer.Serialize(file, new { active, loss, first, last, presented, accepted,
-                frequency = Stopwatch.Frequency, card = card.ToString(), independentObserverRequired = true });
+            JsonSerializer.Serialize(file, new
+            {
+                active,
+                loss,
+                first,
+                last,
+                presented,
+                accepted,
+                frequency = Stopwatch.Frequency,
+                card = card.ToString(),
+                independentObserverRequired = true
+            });
             return accepted ? 0 : 1;
         }
         finally
