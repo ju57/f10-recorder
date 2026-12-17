@@ -35,3 +35,22 @@ gates. A grant without a task starts none of these actions.
 
 Record the observed decisions and any deviation in the PR. This checks the
 procedure under cooperative use. It cannot prove live exclusion by GitHub.
+
+## Handoff cases
+
+Repeat the routing exercise above using the [checkpoint procedure](issue-tracker.md#resume-from-the-checkpoint).
+Give an independent reader only the [worked example](handoff-example.md)
+and its linked evidence first. Record their decisions before comparing
+with the current snapshot. Then vary one input at a time on paper.
+
+| Session | Input | Decision to check |
+| --- | --- | --- |
+| Fresh | A checkpoint names a next step, but there is no current assignment. | Leave it untouched. Repeat with an assignment but no authority for the proposed write. |
+| Resumed feature | R resumes F at B with the live pause intact. | Reconcile before updating. Keep both B rows unverified. Seek the missing A ledger offline within authority. No live retry or draft. |
+| Maintenance | An assigned owner has a complete documentation change and publication authority. | Proceed through normal PR gates. With a different live owner, stop writes and reconcile. |
+| Investigation | The assigned outcome is to determine whether disabling the overlay alone rescued A in the pair. | Report the bounded negative result. Do not infer the cause or accept B. |
+| Read-only review | The example requests a checkpoint correction. | Return findings only, even if the correction is obvious. |
+| Coordinator | The assigned coordinator is paused with a turn outstanding. | Preserve the turn without writing or dispatching. After explicit resumption reconcile before acting. |
+
+Record observed decisions and deviations in the PR. These are offline
+instruction checks. They do not test runtime enforcement.

@@ -32,7 +32,7 @@ Independent reviewers report findings without writing.
 - For a [technical blocker](docs/agents/issue-tracker.md#blocker-recovery), try at least two distinct approaches when feasible. Continue while a promising authorized path remains.
 - End the turn when the requested outcome is verified, the user pauses work or every remaining path is blocked. Report what changed, what you verified, remaining gaps and any precise request.
 - Before asking for permission, complete independent preparation. Group foreseeable dependent actions with known scope, limits and conditions into one bounded request.
-- For multi-stage work, handoffs or resumption, use the [issue checkpoint and acceptance matrix](docs/agents/issue-tracker.md#issue-checkpoint). Keep release qualification separate unless in scope.
+- For multi-stage work, handoffs or resumption, use the [issue checkpoint, acceptance matrix and resumption procedure](docs/agents/issue-tracker.md#issue-checkpoint). Keep release qualification separate unless in scope.
 - Carry existing task authorization forward. Implementation or a local commit alone does not authorize pushing, merging, installing or publishing.
 - Preserve user media, settings, installed recorder/startup state and game/NVIDIA preferences. Use isolated test profiles and outputs; restore temporary changes and stop only task-owned processes. Request [fresh permission for each live batch](docs/agents/issue-tracker.md#recording-permission) immediately before recording. Require explicit microphone consent.
 
