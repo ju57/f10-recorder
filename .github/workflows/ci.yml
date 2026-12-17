@@ -48,8 +48,33 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: 10.0.401
+      - name: Identify restore environment
+        id: sdk
+        run: |
+          "version=$(dotnet --version)" >> $env:GITHUB_OUTPUT
+          "NUGET_PACKAGES=$env:RUNNER_TEMP\i141" >> $env:GITHUB_ENV
+      - name: Measure miss
+        id: miss
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/i141
+          key: i141-${{ github.run_id }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.version }}-${{ hashFiles('global.json', 'projects/**/*.csproj', 'projects/**/packages.lock.json', 'projects/Directory.Build.props', '**/NuGet.Config') }}
       - name: Restore locked dependencies
         run: dotnet restore projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj --locked-mode
+      - name: Measure save
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/i141
+          key: ${{ steps.miss.outputs.cache-primary-key }}
+      - name: Isolate cold packages
+        run: Rename-Item -LiteralPath "$env:RUNNER_TEMP\i141" -NewName i141-cold
+      - name: Measure hit
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/i141
+          key: ${{ steps.miss.outputs.cache-primary-key }}
+      - name: Restore locked dependencies again
+        run: dotnet restore projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj --locked-mode --force --no-http-cache
       - name: Build Avalonia app
         run: dotnet build projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
       - name: Check architecture, replay arguments and C# behaviour
