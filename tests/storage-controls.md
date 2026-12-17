@@ -74,6 +74,27 @@ These checks establish Storage controls integration, not output calibration,
 low-space/Resume, full-shell migration, native media or release acceptance.
 Issue13 remains open for its other criteria; all twelve gates stay unresolved.
 
+## Gameplay notices and overlay controls
+
+Check these separately for each supported [display mode](../docs/beta-spec.md#fullscreen-coverage).
+Use a harmless input target for click tests. A window visibility flag or a
+successful render alone cannot establish that the player saw a notice.
+
+1. With the overlay closed, verify a readable save confirmation for about four
+   seconds. The game must retain focus and receive pointer and keyboard input
+   even over the card. The card has no buttons or hover actions.
+2. Keep a storage warning visible through a transient save result. Open F10's
+   overlay intentionally and dismiss the warning there. Check that the control
+   responds, the game receives no corresponding action, and the storage hold
+   remains in effect. Check the same dismissal from desktop settings.
+3. Close the overlay with Escape. Check that input returns to the game without
+   minimizing it. If the user switched to another app, respect that choice.
+   A later, distinct storage hold must display its own warning.
+4. With separately authorized recording evidence, verify that opening and closing
+   the overlay during healthy recording preserves continuity. Inspect the saved
+   frames for the notice, controls and backdrop on each supported capture path.
+   Keep the storage hold test separate because it intentionally stops buffering.
+
 ## Launch effects
 
 These route-specific declarations are indexed by [test-effects.md](test-effects.md).
@@ -83,20 +104,33 @@ Read the selected route's complete effects and bounds before execution.
 
 `F10Recorder.MigrationTests <fresh-root> --storage-notice-ui` shows only an owned
 non-activating notification using software rendering. It verifies persistence
-beyond six seconds, accessible individual dismissal, native interaction styles,
-centered vector geometry, simultaneous storage-problem/save-result independence,
+beyond six seconds, individual dismissal from a separate interactive control,
+native click-through styles and layer opacity, simultaneous problem/save independence,
 screenshot-preparation hiding/restoration, and a later success notice's finite
 lifetime. It writes its own rendered PNG
 and report, then closes the window within twenty seconds. No recorder/worker,
 engine, desktop/audio capture, model activation, preference/startup write or
 installation occurs. Malformed notice routes reject before UI creation.
 
+`F10Recorder.MigrationTests <fresh-root> --target-notice-ui` shows two passive
+test cards for simulated loss and screenshot failure. It checks foreground,
+styles, simultaneous display, expiry, persistent actions and recovery with an
+eight-second dispatcher deadline. It writes JSON only. Use a quiet desktop
+and keep focus unchanged. No screenshot, recording, game, worker, hotkeys,
+trust or settings changes. Window flags cannot prove perceptual visibility.
+
 ### MigrationTests
 
 `MigrationTests <fresh-root> --storage-controls-ui` runs the focused Storage
 editor checks using controlled transport and real profile persistence. It renders
-software-only controls through a never-shown ordinary Window, with no capture
-exclusion, engine/probe/GPU, recording, startup or installed-app changes. Supplying
+software-only controls and passive notices through never-shown windows.
+It checks that selected-window loss survives a concurrent screenshot result,
+respects dismissal and clears on pause or recovery. It does not measure
+visible duration or prove fullscreen visibility or exclusion from footage.
+It checks native notification styles and opacity before first show, plus separate
+overlay and desktop dismissal during simulated screenshot preparation. It also
+checks the overlay dismiss icon geometry in an offscreen render. It requests
+no exclusion, engine/probe/GPU, recording, startup or installed-app changes. Supplying
 the explicit WorkerChecks executable and retained private engine root selects the
 separate paused-worker named-pipe integration route, including task-owned hidden
 Ctrl+Alt+Shift+F4-F6 shortcuts and read-only engine verification. Review
