@@ -21,9 +21,12 @@ internal sealed partial class GpuPacingSource : IDisposable
     internal uint SyncInterval { get; }
     internal bool HardwarePaced { get; }
 
-    internal GpuPacingSource(IntPtr window, int width, int height, int rate, string directory, CoverTransition cover = null)
+    readonly NoticeDisplay? display;
+    bool resetFullscreen;
+    internal GpuPacingSource(IntPtr window, int width, int height, int rate, string directory, CoverTransition cover = null, NoticeDisplay? display = null)
     {
         this.cover = cover;
+        this.display = display;
         this.width = width; this.height = height;
         IntPtr mode = Marshal.AllocHGlobal(220);
         try
@@ -37,18 +40,45 @@ internal sealed partial class GpuPacingSource : IDisposable
         uint interval = (uint)Math.Clamp((int)Math.Round(RefreshRate / (double)rate), 1, 4);
         HardwarePaced = Math.Abs(RefreshRate - rate * interval) <= 2;
         SyncInterval = HardwarePaced ? interval : 1;
+        if (display != null)
+        {
+            // Game-like submission. The fixture clock limits rate independently of v-sync.
+            HardwarePaced = false;
+            SyncInterval = 0;
+        }
         trace = new StreamWriter(Path.Combine(directory, "dxgi-present.csv"));
         string timestamp = cover == null ? "present_return_qpc" : "statistics_observed_qpc";
         trace.WriteLine($"id,{timestamp},statistics_hr,present_count,present_refresh_count,sync_refresh_count,sync_qpc");
         try
         {
-            var desc = new SwapDescription { Width = (uint)width, Height = (uint)height, RateDenominator = 1, Format = 28, SampleCount = 1, Usage = 0x20, BufferCount = 2, Window = window, Windowed = 1, Effect = 4, Flags = 64 };
+            var desc = new SwapDescription { Width = (uint)width, Height = (uint)height, RateDenominator = 1, Format = 28, SampleCount = 1, Usage = 0x20, BufferCount = 2, Window = window, Windowed = 1, Effect = 4, Flags = display?.ChainFlags ?? 64 };
             Marshal.ThrowExceptionForHR(CreateDeviceAndSwapChain(IntPtr.Zero, 1, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, ref desc, out swap, out device, out _, out context));
-            Guid iid = new("a8be2ac4-199f-4946-b331-79599fb98de7");
-            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(swap, in iid, out swap2));
-            Marshal.ThrowExceptionForHR(Method<SetLatency>(swap2, 31)(swap2, 1));
-            wait = Method<GetWait>(swap2, 33)(swap2);
-            if (wait == IntPtr.Zero) throw new IOException("Swap-chain frame-latency wait handle is unavailable.");
+            Guid iid;
+            if (display == null)
+            {
+                iid = new("a8be2ac4-199f-4946-b331-79599fb98de7");
+                Marshal.ThrowExceptionForHR(Marshal.QueryInterface(swap, in iid, out swap2));
+                Marshal.ThrowExceptionForHR(Method<SetLatency>(swap2, 31)(swap2, 1));
+                wait = Method<GetWait>(swap2, 33)(swap2);
+                if (wait == IntPtr.Zero) throw new IOException("Swap-chain frame-latency wait handle is unavailable.");
+            }
+            else
+            {
+                // Keep Alt+Enter from invalidating the requested arm or leaving a
+                // nominally windowed chain in fullscreen during teardown.
+                Guid factoryId = new("7b7166ec-21c7-44ae-b21a-c9ae321ae369");
+                Marshal.ThrowExceptionForHR(Method<GetParent>(swap, 6)(swap, ref factoryId, out var factory));
+                try { Marshal.ThrowExceptionForHR(Method<MakeWindowAssociation>(factory, 8)(factory, window, 1)); }
+                finally { Marshal.Release(factory); }
+            }
+            if (display?.Fullscreen == true)
+            {
+                // D3D11 fullscreen cannot use the frame-latency waitable flag. Transition
+                // before acquiring a back buffer, then resize as required by flip model.
+                resetFullscreen = true;
+                SetDisplayState(true);
+                Marshal.ThrowExceptionForHR(Method<ResizeBuffers>(swap, 13)(swap, 0, (uint)width, (uint)height, 0, 0));
+            }
             iid = new("bb2c6faa-b5fb-4082-8e6b-388b8cfa90e1");
             Marshal.ThrowExceptionForHR(Marshal.QueryInterface(context, in iid, out context1));
             iid = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
@@ -62,8 +92,9 @@ internal sealed partial class GpuPacingSource : IDisposable
     }
     internal void Draw(long frame)
     {
-        if (WaitForSingleObject(wait, 2000) != 0) throw new IOException("GPU source presentation did not advance.");
-        clear(context, view, Colors[(frame / 7) % Colors.Length]);
+        if (display == null && WaitForSingleObject(wait, 2000) != 0) throw new IOException("GPU source presentation did not advance.");
+        // Keep the background steady during attended notice checks. The stripe and counter still move.
+        clear(context, view, Colors[display == null ? (frame / 7) % Colors.Length : 0]);
         var stripe = new Rectangle { Left = (int)(frame * 11 % (width - 96)), Top = 0, Right = (int)(frame * 11 % (width - 96)) + 96, Bottom = height };
         clearRect(context1, view, Gray, ref stripe, 1);
         uint id = (uint)frame & 0xFFFFFF;
@@ -77,7 +108,9 @@ internal sealed partial class GpuPacingSource : IDisposable
             cell.Top = 64; cell.Bottom = 88;
             clearRect(context1, view, on ? Black : White, ref cell, 1);
         }
-        Marshal.ThrowExceptionForHR(present(swap, SyncInterval, 0));
+        int result = present(swap, SyncInterval, display?.PresentFlags ?? 0);
+        Marshal.ThrowExceptionForHR(result);
+        if (display != null && result != 0) throw new IOException($"Present returned 0x{result:X8}.");
         long returned = System.Diagnostics.Stopwatch.GetTimestamp();
         int hr = statistics(swap, out var stats);
         trace.WriteLine($"{frame},{returned},{hr},{stats.PresentCount},{stats.PresentRefreshCount},{stats.SyncRefreshCount},{stats.SyncQpc}");
@@ -259,13 +292,39 @@ internal sealed partial class GpuPacingSource : IDisposable
         return qpc;
     }
 
+    internal bool IsFullscreen()
+    {
+        Marshal.ThrowExceptionForHR(Method<GetFullscreenState>(swap, 11)(swap, out int state, IntPtr.Zero));
+        return state != 0;
+    }
+
+    void SetDisplayState(bool fullscreen)
+    {
+        int hr = Method<SetFullscreenState>(swap, 10)(swap, fullscreen ? 1 : 0, IntPtr.Zero);
+        if (hr != 0 || IsFullscreen() != fullscreen)
+            throw new IOException($"DXGI fullscreen={fullscreen} was not confirmed (0x{hr:X8}).");
+    }
+
     public void Dispose()
     {
-        trace?.Dispose();
-        if (wait != IntPtr.Zero) { CloseHandle(wait); wait = IntPtr.Zero; }
-        foreach (var value in new[] { view, context1, context, device, swap2, swap }) if (value != IntPtr.Zero) Marshal.Release(value);
-        view = context1 = context = device = swap2 = swap = IntPtr.Zero;
+        try
+        {
+            if (resetFullscreen && swap != IntPtr.Zero) SetDisplayState(false);
+        }
+        finally
+        {
+            if (wait != IntPtr.Zero) { CloseHandle(wait); wait = IntPtr.Zero; }
+            foreach (var value in new[] { view, context1, context, device, swap2, swap }) if (value != IntPtr.Zero) Marshal.Release(value);
+            view = context1 = context = device = swap2 = swap = IntPtr.Zero;
+            trace?.Dispose();
+        }
     }
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int GetParent(IntPtr self, ref Guid iid, out IntPtr factory);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int MakeWindowAssociation(IntPtr self, IntPtr hwnd, uint flags);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SetFullscreenState(IntPtr self, int fullscreen, IntPtr target);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int GetFullscreenState(IntPtr self, out int fullscreen, IntPtr target);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int ResizeBuffers(IntPtr self, uint count, uint width, uint height, uint format, uint flags);
     static T Method<T>(IntPtr self, int slot) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(self), slot * IntPtr.Size));
     [StructLayout(LayoutKind.Sequential)] struct SwapDescription
     {

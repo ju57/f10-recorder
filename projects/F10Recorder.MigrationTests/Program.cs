@@ -26,6 +26,10 @@ internal static class MigrationChecks
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Any(a => a.StartsWith("--target-notice-ui", StringComparison.OrdinalIgnoreCase)))
+            return args.Length == 2 && args[1] == "--target-notice-ui" ? StorageNoticeChecks.Run(Path.GetFullPath(args[0]), true) : 2;
+        if (args.Any(a => a.StartsWith("--notice-", StringComparison.OrdinalIgnoreCase)))
+            return NoticeFixture.Run(args);
         if (args.Any(a => a.StartsWith("--microphone-controller", StringComparison.OrdinalIgnoreCase)))
         {
             try { return ReplayCalibrationRun.MicrophoneController(args, MicrophonePanelDriver.Change); }
