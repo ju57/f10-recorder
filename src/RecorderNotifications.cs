@@ -1,7 +1,7 @@
 using System;
 namespace F10Recorder
 {
-    internal enum NotificationKind { Info, Success, Warning }
+    internal enum NotificationKind { Info, Success, Warning, TargetWarning }
     internal sealed class RecorderNotifications
     {
         readonly Action<string, string, NotificationKind, int> show;
@@ -29,12 +29,19 @@ namespace F10Recorder
                 if (DateTime.UtcNow - lastRecovery > TimeSpan.FromMinutes(2)) { lastRecovery = DateTime.UtcNow; show("Recording is recovering", message, NotificationKind.Warning, 6000); }
             }
         }
+        internal static string TargetHeading(CapturePhase phase) => phase switch
+        {
+            CapturePhase.TargetMinimized => "Selected window minimized",
+            CapturePhase.TargetClosed => "Selected window unavailable",
+            CapturePhase.WaitingForTarget => "Waiting for a window",
+            _ => null
+        };
         internal void CaptureChanged(CapturePhase phase, string message, bool ready, bool paused, Settings settings, bool saveShortcutAvailable)
         {
-            if (phase == CapturePhase.WaitingForTarget || phase == CapturePhase.TargetMinimized || phase == CapturePhase.TargetClosed)
+            if (TargetHeading(phase) is string heading)
             {
                 buffering = false;
-                if (!paused && phase != lastTargetPhase) show(phase == CapturePhase.TargetMinimized ? "Selected window minimized" : phase == CapturePhase.TargetClosed ? "Selected window unavailable" : "Waiting for a window", message, NotificationKind.Warning, 6000);
+                if (!paused && phase != lastTargetPhase) show(heading, message, NotificationKind.TargetWarning, 4000);
                 lastTargetPhase = phase; return;
             }
             lastTargetPhase = phase;

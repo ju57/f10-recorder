@@ -64,6 +64,12 @@ internal static class PlaybackChecks
                 var selector = panel.GetLogicalDescendants().OfType<PlaybackSelector>().Single();
                 var picker = Find<ComboBox>("PlaybackEndpoint");
                 var enabled = Find<CheckBox>("SystemAudio");
+                var tracks = Find<ComboBox>("AudioTracks");
+                var appliedTracks = Find<TextBlock>("AppliedAudioTracks");
+                Require(tracks.SelectedIndex == 0 && tracks.IsEnabled, "Expected mixed audio by default.");
+                tracks.SelectedIndex = 1;
+                panel.UpdateState();
+                Require(appliedTracks.Text.Contains("one mixed") && tracks.SelectedIndex == 1, "Draft changed applied tracks.");
                 var meter = Find<UniformGrid>("PlaybackMeter");
                 var policy = Find<TextBlock>("PlaybackDevicePolicy");
                 int Bars() => meter.Children.OfType<Border>().Count(x => x.Background != Ui.Border);
@@ -85,9 +91,12 @@ internal static class PlaybackChecks
                 Require(await panel.ApplyAsync(), panel.Error);
                 Require(client.Config.PlaybackEndpointId == b.Id && client.Config.PlaybackEndpointName == b.Name, "Apply lost identity.");
                 Require(MicrophoneChoice.From(client.Config) == remembered, "Playback Apply changed microphone consent.");
+                panel.UpdateState();
+                Require(client.Config.AudioTracks == "separate" && appliedTracks.Text.Contains("two separate"), "Missing applied track selection.");
+                tracks.SelectedIndex = 0;
                 picker.SelectedIndex = 1;
                 Find<Button>("ResetStorageEdits").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Require(picker.SelectedIndex == 0 && applied == 1, "Reset lost device or wrote preferences.");
+                Require(picker.SelectedIndex == 0 && tracks.SelectedIndex == 1 && applied == 1, "Reset lost device, tracks or wrote preferences.");
                 selector.ShowPeak(1f);
                 Require(Bars() == 20, "Selected device did not reach full scale.");
                 selector.Refresh([a]);
@@ -108,6 +117,7 @@ internal static class PlaybackChecks
                 Require(!picker.IsEnabled && policy.Text.Contains("Not used") && Bars() == 0, "Off still active.");
                 Require(await panel.ApplyAsync(), panel.Error);
                 Require(!client.Config.SystemAudio && client.Config.PlaybackEndpointId == b.Id, "Off forgot selected device.");
+                Require(!tracks.IsEnabled && RecordingProfile.Load(root).Settings.AudioTracks == "separate", "Off lost layout.");
                 enabled.IsChecked = true;
                 selector.Refresh([a with { IsDefault = false }, b with { Name = "Headphones" }]);
                 Require(picker.SelectedIndex == 1 && picker.SelectedItem.ToString() == "Headphones", "Same ID did not return.");
@@ -145,7 +155,7 @@ internal static class PlaybackChecks
     internal static void Render(SettingsPanel panel, string root)
     {
         var body = (Control)panel.GetLogicalDescendants().OfType<ContentControl>().Single(c=>c.Name=="ProfileEditor").Content;
-        RenderControl(panel, body, Path.Combine(root,"audio.png"), 650, 480);
+        RenderControl(panel, body, Path.Combine(root,"audio.png"), 650, 600);
     }
 
     internal static void RenderControl(Control content, Control body, string path, int width, int height)

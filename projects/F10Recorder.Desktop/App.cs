@@ -28,6 +28,7 @@ public sealed class App : Application
     internal NoticeWindow Notice;
     StorageNoticeStack noticeStack;
     TrayIcon tray;
+    DesktopStatusWriter _statusWriter;
     DispatcherTimer timer;
     IClassicDesktopStyleApplicationLifetime desktop;
     NativeMenuItem statusItem, pauseItem;
@@ -45,11 +46,15 @@ public sealed class App : Application
         desktop = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime;
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DataDirectory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
+        string directory = DataDirectory;
+        _statusWriter = new DesktopStatusWriter(json => DesktopStatusWriter.Replace(directory, json));
         Action<Action> dispatch = action => Dispatcher.UIThread.Post(() => { if (!exiting) action(); });
         // Production always uses the independent worker; verification supplies its direct host here.
         Recorder = RecorderFactory?.Invoke(DataDirectory, dispatch, Arguments.Contains("--paused"), ControlTitle) ?? new WorkerRecorder(DataDirectory, dispatch, Arguments.Contains("--paused"), ControlTitle);
         CaptureVisibility.Configure(Recorder.Config, Recorder.CaptureModeKnown);
         SettingsWindow = new SettingsWindow(Recorder); noticeStack = new StorageNoticeStack(); Notice = noticeStack.Transient;
+        SettingsWindow.Panel.Notices.Attach(noticeStack);
+        SettingsWindow.Overlay.Notices.Attach(noticeStack);
         Recorder.Changed += Update; Recorder.OpenSettingsRequested += OpenSettings; Recorder.OverlayRequested += ToggleOverlay; Recorder.QuitRequested += Quit;
         Recorder.Notification += PresentNotice;
         Recorder.PreparingScreenshot += () => { SettingsWindow.DismissOverlayForScreenshot(); noticeStack.HideForScreenshot(); };
@@ -81,12 +86,19 @@ public sealed class App : Application
     internal void ToggleOverlay() { Recorder.SampleForeground(); SettingsWindow.ToggleOverlay(); Update(); }
     void PresentNotice(string title, string message, NotificationKind kind, int duration)
     {
-        noticeStack.Present(title, message, kind, duration, SettingsWindow); Update();
+        // A worker batch may already include recovery. Use the current snapshot
+        // for target warnings, including on attach when old events are skipped.
+        if (kind == NotificationKind.TargetWarning)
+            noticeStack.ObserveTarget(Recorder.Phase, Recorder.State, Recorder.Paused, Recorder.ScreenshotInProgress, SettingsWindow, true);
+        else
+            noticeStack.Present(title, message, kind, duration, SettingsWindow);
+        Update();
     }
     internal void Update()
     {
         CaptureVisibility.Configure(Recorder.Config, Recorder.CaptureModeKnown);
         var metrics = Recorder.Metrics;
+        noticeStack.ObserveTarget(Recorder.Phase, Recorder.State, Recorder.Paused, Recorder.ScreenshotInProgress, SettingsWindow);
         noticeStack.Observe(metrics?.ReplayStorageSafetyHeld == true, Recorder.ScreenshotInProgress, SettingsWindow,
             metrics?.ReplayStorageSafetyReason, metrics?.ReplayStorageSafetyHoldId);
         var status = ReplayPresentation.Describe(Recorder.Phase, Recorder.State, Recorder.Paused, Recorder.Ready, Recorder.CanSave, Recorder.Applying, Recorder.Saving, Recorder.SaveRegistered, Recorder.Metrics?.BufferedSeconds ?? 0, Recorder.CanQueueReplay);
@@ -95,9 +107,49 @@ public sealed class App : Application
         tray.ToolTipText = "F10 Recorder · " + status.Heading; tray.Icon = Ui.TrayIcon(status.Healthy && Recorder.SaveRegistered);
         WriteStatus();
     }
+    internal Task CompleteStatusAsync() => _statusWriter?.CompleteAsync() ?? Task.CompletedTask;
+
     void WriteStatus()
     {
-        try { File.WriteAllText(Path.Combine(DataDirectory, "status.json"), new JavaScriptSerializer().Serialize(new { Ui = "Avalonia", UiProcessId = Environment.ProcessId, WorkerProcessId = Recorder.Metrics?.WorkerProcessId ?? 0, CaptureProcessId = Recorder.CaptureProcessId, CaptureMetrics = Recorder.Metrics, ControlTitle = ControlTitle, Paused = Recorder.Paused, CaptureState = Recorder.State, CaptureReady = Recorder.Ready, CapturePhase = Recorder.Phase.ToString(), RecordingEnabled = !Recorder.Paused, CanSaveReplay = Recorder.CanSave && !Recorder.Applying && (!Recorder.Saving || Recorder.CanQueueReplay), SavingReplay = Recorder.Saving, SettingsVisible = SettingsWindow.IsVisible, SettingsWindow = SettingsWindow.TryGetPlatformHandle()?.Handle.ToInt64() ?? 0, OverlayVisible = SettingsWindow.OverlayVisible, OverlayWindow = SettingsWindow.OverlaySurface?.TryGetPlatformHandle()?.Handle.ToInt64() ?? 0, OverlayShortcutRegistered = Recorder.OverlayRegistered, OverlayShortcut = Recorder.Config.OverlayHotkeyText, NotificationVisible = Notice.IsVisible || noticeStack.Problem.IsVisible, NotificationTitle = noticeStack.Problem.IsVisible ? noticeStack.Problem.Heading : Notice.Heading, ScreenshotShortcutRegistered = Recorder.ScreenshotRegistered, ScreenshotShortcut = Recorder.Config.ScreenshotHotkeyText, ScreenshotInProgress = Recorder.ScreenshotInProgress, LastScreenshot = Recorder.LastScreenshot, CurrentApplication = Recorder.ApplicationName, ApplicationFolder = ApplicationFolders.FolderName(Recorder.ApplicationName) })); } catch (IOException) { }
+        Dispatcher.UIThread.VerifyAccess();
+        if (exiting)
+        {
+            return;
+        }
+        // Freeze mutable capture metrics and native window state before handing off to the writer.
+        var metrics = Recorder.Metrics;
+        string json = new JavaScriptSerializer().Serialize(new
+        {
+            Ui = "Avalonia",
+            UiProcessId = Environment.ProcessId,
+            WorkerProcessId = metrics?.WorkerProcessId ?? 0,
+            CaptureProcessId = Recorder.CaptureProcessId,
+            CaptureMetrics = metrics,
+            ControlTitle = ControlTitle,
+            Paused = Recorder.Paused,
+            CaptureState = Recorder.State,
+            CaptureReady = Recorder.Ready,
+            CapturePhase = Recorder.Phase.ToString(),
+            RecordingEnabled = !Recorder.Paused,
+            CanSaveReplay = Recorder.CanSave && !Recorder.Applying && (!Recorder.Saving || Recorder.CanQueueReplay),
+            SavingReplay = Recorder.Saving,
+            SettingsVisible = SettingsWindow.IsVisible,
+            SettingsWindow = SettingsWindow.TryGetPlatformHandle()?.Handle.ToInt64() ?? 0,
+            OverlayVisible = SettingsWindow.OverlayVisible,
+            OverlayWindow = SettingsWindow.OverlaySurface?.TryGetPlatformHandle()?.Handle.ToInt64() ?? 0,
+            OverlayShortcutRegistered = Recorder.OverlayRegistered,
+            OverlayShortcut = Recorder.Config.OverlayHotkeyText,
+            NotificationVisible = noticeStack.Target.IsVisible || Notice.IsVisible || noticeStack.Problem.IsVisible,
+            NotificationTitle = noticeStack.Target.IsVisible ? noticeStack.Target.Heading :
+                noticeStack.Problem.IsVisible ? noticeStack.Problem.Heading : Notice.Heading,
+            ScreenshotShortcutRegistered = Recorder.ScreenshotRegistered,
+            ScreenshotShortcut = Recorder.Config.ScreenshotHotkeyText,
+            ScreenshotInProgress = Recorder.ScreenshotInProgress,
+            LastScreenshot = Recorder.LastScreenshot,
+            CurrentApplication = Recorder.ApplicationName,
+            ApplicationFolder = ApplicationFolders.FolderName(Recorder.ApplicationName)
+        });
+        _statusWriter.Publish(json);
     }
     void OpenFolder(string path) { try { RecorderHost.OpenFolder(path); } catch (Exception ex) { PresentNotice("Folder could not open", ex.Message, NotificationKind.Warning, 6000); } }
     internal async void Quit()
@@ -106,10 +158,24 @@ public sealed class App : Application
         quitting = true;
         try { await Recorder.StopAsync(); }
         catch (Exception ex) { quitting = false; Log.Write(ex.ToString()); PresentNotice("Recorder could not stop", ex.Message, NotificationKind.Warning, 6000); return; }
-        DisposeRecorder(); desktop.Shutdown();
+        if (exiting)
+        {
+            return;
+        }
+        timer.Stop();
+        // Keep quit responsive on a stalled disk. Program retains the lease for any late write.
+        await Task.WhenAny(CompleteStatusAsync(), Task.Delay(TimeSpan.FromSeconds(1)));
+        if (!exiting)
+        {
+            DisposeRecorder();
+            desktop.Shutdown();
+        }
     }
     void DisposeRecorder()
     {
-        exiting = true; timer?.Stop(); tray?.Dispose(); noticeStack?.Dispose(); SettingsWindow?.PrepareExit(); Recorder?.Dispose();
+        exiting = true;
+        timer?.Stop();
+        _ = CompleteStatusAsync();
+        tray?.Dispose(); noticeStack?.Dispose(); SettingsWindow?.PrepareExit(); Recorder?.Dispose();
     }
 }
