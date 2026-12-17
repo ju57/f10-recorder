@@ -271,6 +271,7 @@ internal static class NoticeFixture
 
     static int CheckPolicy()
     {
+        NoticeMeasurement.CheckFailure().GetAwaiter().GetResult();
         NoticeWitness.CheckPolicy();
         // Each adjacent borderless/fullscreen comparison changes one DXGI decision.
         (string Mode, bool Fullscreen, uint Chain, uint Present)[] cases =
