@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-BASE = "aa969628cb3ebb6ad7ba573d3276e079a07faf80"
+BASE = "9259dc2aa20fc48dd85e11c94d0c8b7027df0669"
 WORKFLOW = ".github/workflows/ci.yml"
 MAP = Path(__file__).with_name("commands.md")
 
@@ -109,7 +109,7 @@ def main():
         groups[group] += 1
         mapped.append((int(step), int(location), command[1:-1]))
     print(len(rows), "entries", len({s for s, _, _ in rows}), "steps", groups)
-    if mapped != rows or {s for s, _, _ in rows} != set(range(1, 71)):
+    if mapped != rows or {s for s, _, _ in rows} != set(range(1, 72)):
         raise SystemExit("Map differs from pinned entries or misses steps")
     expected = [(s, c) for s, _, c in rows]
     check_inputs(rows)
