@@ -1,4 +1,4 @@
-# Standalone CI classifier
+# CI classifier
 
 Run from the target Git repository with Python 3.10+ and recent Git
 (tested with 2.53, requires --no-lazy-fetch). Use a trusted copy of
@@ -53,6 +53,36 @@ report in 280794d against its parent gave the following result.
 The [fixture suite](test_classifier.py) uses isolated temporary Git repositories.
 It distinguishes a README-only final commit from the complete code plus README
 range and checks divergence, protected paths, frozen test input, moves, raw
-filename bytes, missing history and ambiguous ancestry. No workflow consumes
-the tool yet. Hosted routing, summary reporting, latency and Markdown validation
-are separate work. Roll back by removing this directory.
+filename bytes, missing history and ambiguous ancestry.
+
+## Hosted routing
+
+[CI](../../.github/workflows/ci.yml) fetches the event commit with complete
+ancestry and no checkout in the selection job. Both tools come from the PR
+base tip or the main push before commit. PR classification and validation also check the merge
+against the base tip if the branch diverged. No candidate tool runs in that
+job. The full suites still test the candidate in separate read-only jobs.
+
+Reviewed documentation alone runs [Markdown validation](../markdown-validator/README.md)
+without Windows or .NET. Both required names run on Ubuntu and require a
+successful decision and the expected suite outcome (skipped for docs,
+successful otherwise). An unavailable range or validation error requests
+both suites and fails both gates. New defects in reviewed docs alone fail
+both gates without starting either suite. Codex review and protected consent remain
+independent. See the run summary for reasons and outcomes.
+
+For a full PR run, apply the full-ci label before the next update. Adding
+a label alone does not trigger CI. Dispatch and tags always run both suites
+without a change range. To disable selection, force selection to full after
+classification in a reviewed change. For a broken router, restore the two
+original job names and unconditional jobs, retaining all subsequent suite
+steps, and remove the routing and reporting jobs and routing-specific tests
+together under protected review. Keep branch protection unchanged.
+
+Run the fixture suites above and in the validator guide, then run
+`python -I -B .github/scripts/test_ci_routing.py` (Git Bash on Windows)
+and `python .github/scripts/test_ci_events.py` (PyYAML). Compare the first
+hosted ordinary docs run from first job start to last required CI finish
+against the [279-second ordinary docs baseline](../../docs/research/ci-baseline/README.md).
+Exclude queue time and separate Codex review. Fixture timing excludes job
+startup and reporting and cannot establish the under-60-second target.

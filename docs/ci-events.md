@@ -1,13 +1,16 @@
 ## When CI runs
 
-Open a PR for automatic checks on a feature branch. Drafts also run both jobs.
+Open a PR for automatic checks on a feature branch. Drafts use
+the same [selection rules](../tools/ci-classifier/README.md#hosted-routing)
+as ready PRs. Both required CI checks report on Ubuntu. Reviewed docs alone
+skip the portable and Windows suites unless full verification is requested.
 To check a branch without a PR, use **Actions → CI → Run workflow** and
 select the branch, or run `gh workflow run ci.yml --ref BRANCH`.
 Dispatch requires the trigger on the default branch and the selected ref.
 Update older branches from main to pick up the new triggers.
 
-Pushes to main and every tag (including names containing slashes) run both
-jobs. Each push and manual run has its own concurrency group. Automatic
+Pushes to main select suites over the complete push range. Dispatch and
+every tag (including names containing slashes) run both suites. Each push and manual run has its own concurrency group. Automatic
 updates share a group per PR so a new update cancels superseded work.
 Retries run separately to prevent retrying an old commit from cancelling
 the latest update. Always verify the current head and the separate Codex
@@ -31,8 +34,8 @@ event cases. GitHub evaluates the actual expressions.
    jobs. Require Core checks (Ubuntu), Windows build and Codex PR review
    for the latest head. Never rely on a previous revision's result.
 3. After merge check the main push by merge SHA and dispatch a full run
-   on a branch containing the change. Verify separate run IDs and both jobs
-   on each. Keep tag testing offline.
+   on a branch containing the change. Verify separate run IDs, both required
+   CI checks and the expected suite outcomes on each. Keep tag testing offline.
 
 If a required event disappears, pause merges and restore the unfiltered
 `push:` and `pull_request:` entries from d283bf3 in a reviewed repair PR.
