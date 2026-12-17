@@ -225,9 +225,9 @@ def inspect_issue(n, main, inventory):
             mentions.update(pr_mentions(comment["body"]))
             if re.search(r"\b(claim(?:ing|ed|s)?|reserv(?:e|ed|ing)|handoff|yield(?:ed|ing)?)\b",
                          comment["body"], re.I):
-                claims.append(comment["body"])
                 row["claims"].append(dict(author=checked(LOGIN, comment["user"]["login"]),
                                           comment=number(comment["id"])))
+                claims.append(comment["body"])
         except ERRORS:
             gaps.append("unknown comment")
     if len(claims) > 1 or len(row.get("assigned", [])) > 1:
@@ -262,7 +262,7 @@ def inspect_issue(n, main, inventory):
                 gaps.append("checkpoint needs inspection")
     for index, (name, head) in enumerate(branches.items()):
         if not (re.search(rf"^(?:codex/)?(?:issue-?|i)?{n}(?:[-_/]|$)", name) or
-                name in refs or any(re.search(r"(?<![\w/-])" + re.escape(name) + r"(?![\w/-])",
+                name in refs or name != "main" and any(re.search(r"(?<![\w/-])" + re.escape(name) + r"(?![\w/-])",
                                             body) for body in claims)):
             continue
         files, behind = changed(main, head, gaps)
@@ -281,6 +281,7 @@ def inspect_issue(n, main, inventory):
     if any(item["tree"] not in attached_ids for item in row["checkpoints"]):
         gaps.append("checkpoint outside matching worktree")
     return row, paths
+
 
 def report(root):
     gaps = []

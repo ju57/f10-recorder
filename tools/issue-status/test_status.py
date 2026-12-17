@@ -120,3 +120,19 @@ class Observations(unittest.TestCase):
         row, = self.snapshot()
         self.assertEqual(row["prs"][0]["checks"]["pending"], 1)
         self.assertIn("checkpoint needs inspection", row["pending"])
+
+    def test_deleted_claim_author(self):
+        self.comment["user"] = None
+        row, = self.snapshot()
+        self.assertIn("unknown comment", row["pending"])
+        self.assertIn("incomplete ownership evidence", row["pending"])
+        self.assertEqual(row["claims"], [])
+
+    def test_base_mention_is_not_a_claimed_branch(self):
+        self.comment["body"] = "Claiming #1 on codex/topic from main"
+        self.data["issues/1/timeline"] = []
+        refs = MAIN + " main\n" + HEAD + " codex/topic"
+        with patch.object(status, "git", side_effect=lambda cmd, *args:
+                          refs if cmd == "for-each-ref" else self.git(cmd, *args)):
+            row, = self.snapshot()
+        self.assertEqual([x["head"] for x in row["branches"]], [HEAD])
