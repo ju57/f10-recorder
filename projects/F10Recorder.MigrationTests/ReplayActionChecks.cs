@@ -222,6 +222,7 @@ internal static class ReplayActionChecks
                     "Delayed acknowledgement changed the order or timestamps of rapid presses.");
                 checks.Add("press-time-and-bounded-ordered-dispatch");
                 checks.Add("quit-and-apply-cannot-strand-or-overtake-presses");
+                await DesktopStatusChecks.RunAsync(root, checks);
                 passed = true;
 
                 WorkerStatus Status(bool saving) => new() { Instance = "replay-action-controlled-worker", Revision = ++sequence,
