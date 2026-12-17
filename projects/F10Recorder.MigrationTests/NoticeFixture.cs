@@ -20,11 +20,13 @@ namespace F10Recorder;
 internal static class NoticeFixture
 {
     const string Plan = """
-        --notice-fixture <fresh-directory> <mode> <30..240 FPS> notice|overlay
+        --notice-fixture <fresh-directory> <mode> <30..240 FPS> notice|overlay|loss
         Modes: windowed, borderless, borderless-chain, borderless-zero, fullscreen.
         Visible primary D3D11 source, temporary DXGI fullscreen request only in fullscreen.
         Notice: 3 s of focus then one startup card (4 s plus fade). Overlay: press O in the
         source to open the disconnected F10 overlay and close it with Esc or the close button.
+        Loss: windowed only. Click the setup prompt within 8 s, then read the digits
+        on the simulated warning and left-click its center once.
         Esc in source aborts. Render loop limit 18 s. Use a 25 s process-tree deadline.
         Overlay reads startup status. No recorder, global hotkeys, preference writes or ETW.
         Exit zero checks mechanics only. Record visible output and interruption separately.
@@ -42,7 +44,8 @@ internal static class NoticeFixture
         }
         if (args is ["--notice-fixture", "--check"])
             return CheckPolicy();
-        if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay"] ||
+        if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay" or "loss"] ||
+            args[4] == "loss" && mode != "windowed" ||
             string.IsNullOrWhiteSpace(path) || path.StartsWith("--", StringComparison.Ordinal))
             return 2;
         NoticeDisplay display;
@@ -73,7 +76,7 @@ internal static class NoticeFixture
             {
                 try
                 {
-                    await Exercise(root, display, args[4] == "overlay", Note);
+                    await Exercise(root, display, args[4], Note);
                     completed = true;
                 }
                 catch (Exception e) { Note(e.ToString()); }
@@ -85,10 +88,12 @@ internal static class NoticeFixture
         catch (Exception e) { Note(e.ToString()); return 1; }
     }
 
-    static async Task Exercise(string root, NoticeDisplay display, bool interactive, Action<string> note)
+    static async Task Exercise(string root, NoticeDisplay display, string action, Action<string> note)
     {
         using var stack = new StorageNoticeStack();
-        var notice = stack.Transient;
+        bool interactive = action == "overlay";
+        var witness = action == "loss" ? new NoticeWitness() : null;
+        var notice = witness == null ? stack.Transient : stack.Target;
         bool activated = false;
         notice.Activated += (_, _) => { activated = true; note("notice activated"); };
         notice.Opened += (_, _) => note($"opened {notice.Position} {notice.Bounds} scale={notice.RenderScaling}");
@@ -98,7 +103,7 @@ internal static class NoticeFixture
         {
             UseShellExecute = false,
             CreateNoWindow = true,
-            ArgumentList = { "--notice-source", folder, display.Mode, display.Fps.ToString() }
+            ArgumentList = { witness == null ? "--notice-source" : "--notice-loss-source", folder, display.Mode, display.Fps.ToString() }
         };
         long start = 0, endObservation = 0;
         using var source = Process.Start(launch) ?? throw new IOException("Notice source did not start.");
@@ -109,7 +114,7 @@ internal static class NoticeFixture
             var clock = Stopwatch.StartNew();
             while (!File.Exists(ready))
             {
-                if (source.HasExited || clock.ElapsedMilliseconds > 5000)
+                if (source.HasExited || clock.ElapsedMilliseconds > (witness == null ? 5000 : 11000))
                     throw new IOException("Source failed to start.");
                 await Task.Delay(20);
             }
@@ -122,6 +127,7 @@ internal static class NoticeFixture
                 info.GetProperty("flags").GetUInt32() != display.PresentFlags ||
                 info.GetProperty("fullscreen").GetBoolean() != display.Fullscreen)
                 throw new IOException("Unexpected source identity or fullscreen state.");
+            witness?.BindSource(info);
             void Check(nint allowed)
             {
                 GetWindowThreadProcessId(hwnd, out int owner);
@@ -135,6 +141,7 @@ internal static class NoticeFixture
                 while (clock.ElapsedMilliseconds < end)
                 {
                     Check(hwnd);
+                    witness?.Sample(notice);
                     await Task.Delay(10);
                 }
                 Check(hwnd);
@@ -179,6 +186,17 @@ internal static class NoticeFixture
                     note("overlay dismissed");
                 }
                 finally { settings.PrepareExit(); settings.Close(); }
+            }
+            else if (witness != null)
+            {
+                await Watch(3000);
+                witness.Show(stack, root);
+                await Watch(4500);
+                if (notice.IsVisible || !notice.HasNotice)
+                    throw new IOException("Loss card did not expire independently of the current problem.");
+                stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
+                if (notice.HasNotice)
+                    throw new IOException("Restored status left a stale warning.");
             }
             else
             {
@@ -234,6 +252,7 @@ internal static class NoticeFixture
         }
         RequireProgress(last, endObservation);
         note("source progress verified");
+        witness?.Verify(root, File.ReadLines(Path.Combine(folder, "source.log")));
     }
 
     // Reject a frozen source even if the UI thread continued to poll focus.
@@ -245,6 +264,7 @@ internal static class NoticeFixture
 
     static int CheckPolicy()
     {
+        NoticeWitness.CheckPolicy();
         // Each adjacent borderless/fullscreen comparison changes one DXGI decision.
         (string Mode, bool Fullscreen, uint Chain, uint Present)[] cases =
         [

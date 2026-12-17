@@ -1,0 +1,210 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Avalonia;
+
+namespace F10Recorder;
+
+// Read only pointer events dispatched to the owned source. Keep the digits
+// private until the observer reports them independently.
+internal sealed class NoticeWitness
+{
+    PixelRect source, card;
+    long sent, shown, lastVisible;
+    int challenge;
+
+    internal void BindSource(JsonElement info)
+    {
+        if (info.GetProperty("frequency").GetInt64() != Stopwatch.Frequency)
+            throw new IOException("Different fixture clocks.");
+        source = new PixelRect(info.GetProperty("left").GetInt32(), info.GetProperty("top").GetInt32(),
+            info.GetProperty("width").GetInt32(), info.GetProperty("height").GetInt32());
+    }
+
+    internal void Show(StorageNoticeStack stack, string root)
+    {
+        challenge = RandomNumberGenerator.GetInt32(100, 1000);
+        const string instance = "controlled-loss";
+        using var client = new WorkerRecorder(new WorkerStatus { Instance = instance, Phase = CapturePhase.Buffering, Ready = true },
+            _ => throw new IOException("No recorder commands are allowed."), root);
+        client.Changed += () => stack.ObserveTarget(client.Phase, client.State, client.Paused, client.ScreenshotInProgress, null);
+        var loss = new WorkerStatus
+        {
+            Instance = instance,
+            Revision = 1,
+            Phase = CapturePhase.TargetMinimized,
+            State = $"Test {challenge} · Click the center of this card once."
+        };
+        sent = Stopwatch.GetTimestamp();
+        client.Update(loss);
+        shown = lastVisible = Stopwatch.GetTimestamp();
+    }
+
+    internal void Sample(NoticeWindow notice)
+    {
+        if (shown == 0)
+            return;
+        long now = Stopwatch.GetTimestamp();
+        if (now - shown > Stopwatch.Frequency * 15 / 4)
+            return;
+        if (!notice.IsVisible || notice.Opacity != 1 || notice.Heading != "Selected window minimized" ||
+            now - lastVisible > Stopwatch.Frequency / 4)
+            throw new IOException("Loss card visibility or sampling continuity failed.");
+        var top = notice.PointToScreen(default);
+        var end = notice.PointToScreen(new Point(notice.Bounds.Width, notice.Bounds.Height));
+        var bounds = new PixelRect(top.X, top.Y, end.X - top.X, end.Y - top.Y);
+        if (card == default)
+        {
+            card = bounds;
+            if (card.Width < 80 || card.Height < 40 ||
+                !Inside(source, card.X + card.Width / 2, card.Y + card.Height / 2))
+                throw new IOException("Card center is outside the source.");
+        }
+        if (bounds != card)
+            throw new IOException("Loss card moved.");
+        lastVisible = now;
+    }
+
+    static bool Inside(PixelRect rect, int x, int y) =>
+        x >= rect.X + 8 && x < rect.Right - 8 && y >= rect.Y + 8 && y < rect.Bottom - 8;
+
+    static long Click(IEnumerable<string> lines, PixelRect source, PixelRect card, long shown, long lastVisible)
+    {
+        long? tick = null;
+        bool setup = false;
+        foreach (string line in lines)
+        {
+            if (line.EndsWith(" manual setup complete", StringComparison.Ordinal))
+            {
+                if (setup || !long.TryParse(line.Split(' ')[0], out long start) || start <= 0 || start >= shown)
+                    throw new IOException("Invalid setup event.");
+                setup = true;
+            }
+            if (line.EndsWith(" source moved", StringComparison.Ordinal))
+                throw new IOException("Source moved.");
+            if (!line.Contains(" pointer-down ", StringComparison.Ordinal))
+                continue;
+            var fields = line.Split(' ');
+            if (!setup || tick != null || fields.Length < 6 || fields[^3] != "button=Left" ||
+                !fields[^2].StartsWith("x=", StringComparison.Ordinal) || !fields[^1].StartsWith("y=", StringComparison.Ordinal) ||
+                !int.TryParse(fields[^2].AsSpan(2), out int x) || !int.TryParse(fields[^1].AsSpan(2), out int y) ||
+                !Inside(source, x, y) || !Inside(card, x, y) || !long.TryParse(fields[0], out long qpc))
+                throw new IOException("Expected one left click through the stable card into the source.");
+            if (qpc < shown + Stopwatch.Frequency / 4)
+                throw new IOException("Click preceded the stable interval.");
+            if (qpc > lastVisible)
+                throw new IOException("Click followed the last verified visible sample.");
+            tick = qpc;
+        }
+        return tick ?? throw new IOException("No source click.");
+    }
+
+    internal void Verify(string root, IEnumerable<string> lines)
+    {
+        VerifyClick(lines, json => File.WriteAllText(Path.Combine(root, "witness.json"), json));
+    }
+
+    void VerifyClick(IEnumerable<string> lines, Action<string> write)
+    {
+        long? click = null;
+        string? failure = null;
+        try
+        {
+            if (lastVisible - shown < Stopwatch.Frequency * 7 / 2)
+                throw new IOException("Insufficient stable card observation.");
+            click = Click(lines, source, card, shown, lastVisible);
+        }
+        catch (IOException error)
+        {
+            failure = error.Message;
+            throw;
+        }
+        finally
+        {
+            // Keep the blind challenge independently of the click verdict.
+            write(JsonSerializer.Serialize(new
+            {
+                challenge,
+                sent,
+                shown,
+                lastVisible,
+                click,
+                failure,
+                clickVerified = click.HasValue,
+                frequency = Stopwatch.Frequency,
+                source = source.ToString(),
+                card = card.ToString(),
+                simulatedStatusToSourceDispatchMs = click is long tick
+                    ? Stopwatch.GetElapsedTime(sent, tick).TotalMilliseconds : (double?)null,
+                independentObserverRequired = true,
+                actualCaptureLossMeasured = false
+            }));
+        }
+    }
+
+    internal static void CheckPolicy()
+    {
+        var source = new PixelRect(-900, 0, 900, 600);
+        var card = new PixelRect(-300, 100, 320, 112);
+        long since = -1;
+        if (PacingFixture.StableFocus(false, true, 500, ref since) ||
+            PacingFixture.StableFocus(true, true, 600, ref since) ||
+            PacingFixture.StableFocus(true, false, 700, ref since) ||
+            PacingFixture.StableFocus(true, true, 800, ref since) ||
+            PacingFixture.StableFocus(true, true, 899, ref since) ||
+            !PacingFixture.StableFocus(true, true, 900, ref since))
+            throw new IOException("Setup must precede 100 ms of uninterrupted focus.");
+        const string setup = "1 manual setup complete";
+        long now = Stopwatch.Frequency;
+        string Valid(long t, int x = -100, string button = "Left") =>
+            $"{t} pointer-down screen={{X={x},Y=150}} button={button} x={x} y=150";
+        string good = Valid(now);
+        if (Click([setup, good], source, card, 2, now) != now)
+            throw new IOException("Valid click lost.");
+        string[][] invalid = [[setup], [setup, good, good], [setup, Valid(1)], [setup, Valid(now + 1)],
+            [setup, Valid(now, -301)], [setup, Valid(now, 1)], [setup, Valid(now, -100, "Right")],
+            [setup, good, "1 source moved"], [setup, "bad pointer-down data"], [good], [setup, setup, good],
+            ["3 manual setup complete", good]];
+        foreach (var rows in invalid)
+        {
+            try
+            {
+                Click(rows, source, card, 2, now);
+            }
+            catch (IOException) { continue; }
+            throw new IOException("Invalid click accepted.");
+        }
+        var sample = new NoticeWitness
+        {
+            source = source,
+            card = card,
+            challenge = 123,
+            sent = 1,
+            shown = 2,
+            lastVisible = 4 * now
+        };
+        string report = "";
+        try
+        {
+            sample.VerifyClick([setup, Valid(4 * now + 1)], json => report = json);
+            throw new InvalidOperationException("Late click passed verification.");
+        }
+        catch (IOException error) when (error.Message == "Click followed the last verified visible sample.")
+        {
+            using var document = JsonDocument.Parse(report);
+            var outcome = document.RootElement;
+            if (outcome.GetProperty("challenge").GetInt32() != 123 ||
+                outcome.GetProperty("lastVisible").GetInt64() != 4 * now ||
+                outcome.GetProperty("clickVerified").GetBoolean() ||
+                outcome.GetProperty("failure").GetString() != error.Message ||
+                outcome.GetProperty("simulatedStatusToSourceDispatchMs").ValueKind != JsonValueKind.Null)
+                throw new IOException("Rejected click lost its evidence or produced a timing verdict.");
+        }
+        Console.WriteLine("Rejected click retained its independent challenge and timing evidence.");
+        Console.WriteLine("Simulated loss click policy passed focus checks, one control and twelve rejection cases.");
+    }
+}
