@@ -262,6 +262,11 @@ internal static class StorageControlsChecks
                     foreach (string field in new[] { "OutputDirectory", "ScreenshotDirectory", "ReplayCacheDirectory" }) Require(Find<Button>(panel, field + "Picker").Bounds.Width == 36, "Inset picker was not laid out.");
                     using var bitmap = new RenderTargetBitmap(new PixelSize(760, 880)); bitmap.Render(storage); bitmap.Save(Path.Combine(data, "storage.png"), PngBitmapEncoderOptions.Default);
                     Require(!fixtureWindow.IsVisible, "Render fixture must never be shown."); fixtureWindow.Content = null; fixtureWindow.Close();
+                    if (workerExecutable == null)
+                    {
+                        StorageNoticeChecks.CheckHidden(data);
+                        checks.Add("passive-notices-before-first-show-and-after-style-refresh");
+                    }
                     report["result"] = "passed";
                 }
                 catch (Exception ex) { report["result"] = "failed"; report["error"] = ex.ToString(); }
