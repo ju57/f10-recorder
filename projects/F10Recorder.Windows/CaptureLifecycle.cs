@@ -86,13 +86,13 @@ internal sealed class CaptureLifecycle
         }
         Notify(log);
     }
-    internal void SourceUnavailable(CapturePhase phase, string message)
+    internal void SourceUnavailable(CapturePhase phase, string message, CaptureAttempt? attempt = null)
     {
         string log;
         lock (gate)
         {
             // A source observation cannot overwrite a newer owner command.
-            if (paused || closing || restart) return;
+            if (paused || closing || restart || (attempt.HasValue && !Current(attempt.Value))) return;
             bool invalidated = active;
             if (invalidated) Invalidate();
             log = Set(new(phase, false, message), invalidated ? "source unavailable" : null);

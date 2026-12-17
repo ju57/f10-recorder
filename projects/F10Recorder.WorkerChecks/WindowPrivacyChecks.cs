@@ -16,7 +16,8 @@ internal static class WindowPrivacyChecks
         --window-identity-checks: owned visible moving window and same-title duplicate,
         focus, minimize, restore, close, temporary private window properties, paused
         worker with isolated profile, temporary shortcuts and startup writer stub.
-        Identity-only mode checks a borderless 1920x1080 client and unsupported resize.
+        Identity-only mode checks a borderless 1920x1080 client, unsupported resize
+        and prelaunch rejection after source loss. No encoder launch in that mode.
         --window-screenshot-checks adds owned-window PNGs to the identity checks.
         --window-privacy-checks includes those PNGs and additionally takes two bounded
         video-only NVENC samples (up to 8 s each). These modes have no audio.
@@ -224,6 +225,29 @@ internal static class WindowPrivacyChecks
                 Check(firstScope == source.ReferenceScope, "Window recipe changed after restore.");
                 Note("Prepared selected-window and stereo 48 kHz reference arguments verified.");
             }
+            void CheckRejectedLaunch(WindowTargetSnapshot original, CapturePhase expected)
+            {
+                Check(!config.SystemAudio && !live && !screenshots, "Prelaunch check requires identity-only mode.");
+                var binding = new WindowReplayBinding();
+                var capture = new CaptureLifecycle(false, _ => { });
+                Check(binding.Verify(original).Available && !target.Read().Available, "Expected a lost original window.");
+                Check(capture.TryBeginAttempt("Starting", out var attempt), "Launch attempt refused.");
+                try
+                {
+                    // Independent vetoes prevent acquisition even if source validation regresses.
+                    using var unexpected = new CaptureSession(config, root, false, () => true, original,
+                        () => binding.CheckLaunch(original, target.Read(), capture, attempt),
+                        beforeLaunch: _ => throw new IOException("Lost window reached launch admission."));
+                    throw new IOException("Lost window reached capture.");
+                }
+                catch (WindowLaunchInterruptedException)
+                {
+                    var status = capture.ReadCaptureStatus();
+                    Check(!capture.IsCurrent(attempt) && !status.Ready && status.Phase == expected,
+                        "Capture startup did not publish the observed source loss.");
+                    Note($"Launch rejected before encoder admission with {status.Phase}.");
+                }
+            }
             void Observe(string transition, CapturePhase expected)
             {
                 var current = target.Read();
@@ -250,6 +274,7 @@ internal static class WindowPrivacyChecks
                     "Capture closure or completed footage missing.");
                 Note(transition + (live ? " observed, test stopped standalone capture in " : " observed without capture in ") +
                     (clock.Elapsed - at).TotalMilliseconds.ToString("F1") + " ms.");
+                if (!live && !screenshots) CheckRejectedLaunch(current, expected);
                 // A forced stop also releases the producer and can leave valid
                 // segments. Check the exit before restoring the window.
                 if (live) Check(session.CaptureExitCode == 0,

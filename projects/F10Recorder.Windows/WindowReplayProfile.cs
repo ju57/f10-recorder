@@ -9,6 +9,15 @@ internal sealed class WindowReplayBinding
 {
     (long Handle, int Process, long Birth)? original;
 
+    internal bool CheckLaunch(WindowTargetSnapshot expected, WindowTargetSnapshot actual,
+        CaptureLifecycle capture, CaptureAttempt attempt)
+    {
+        var observed = Verify(actual);
+        if (!ScreenshotCapture.SameTarget(expected, observed))
+            throw new WindowLaunchInterruptedException(capture, attempt, observed);
+        return true;
+    }
+
     internal WindowTargetSnapshot Verify(WindowTargetSnapshot target)
     {
         if (target != null && !target.Available) return target;
@@ -24,6 +33,25 @@ internal sealed class WindowReplayBinding
             Reason = "Application unavailable. Select the window again to resume."
         };
     }
+}
+
+// The launch predicate can run under the producer lock. Carry the observation
+// out of that lock before notifying observers, but publish before disposal waits.
+internal sealed class WindowLaunchInterruptedException : OperationCanceledException
+{
+    readonly CaptureLifecycle capture;
+    readonly CaptureAttempt attempt;
+    readonly CapturePhase phase;
+
+    internal WindowLaunchInterruptedException(CaptureLifecycle capture, CaptureAttempt attempt, WindowTargetSnapshot observed)
+        : base(observed.Available ? "The selected window changed during startup. Checking it again." : observed.Reason)
+    {
+        this.capture = capture;
+        this.attempt = attempt;
+        phase = observed.Available ? CapturePhase.WaitingForTarget : observed.Phase;
+    }
+
+    internal void ReportLoss() => capture.SourceUnavailable(phase, Message, attempt);
 }
 
 // Only the per-session values are variable. The selected HWND remains mandatory

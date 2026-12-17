@@ -48,6 +48,54 @@ internal static class CaptureStatusChecks
                 "Restoration must permit a fresh session only.");
             Require(new WindowReplayBinding().Verify(Source(handle: 10)).Available, "New selection inherited old binding.");
         });
+        Check("window-launch-loss-survives-recovery-cleanup", () =>
+        {
+            var original = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 9,
+                ProcessId = 5, ProcessStartedUtcTicks = 100, Generation = 1, ApplicationName = "same" };
+            var binding = new WindowReplayBinding();
+            binding.Verify(original);
+            var restored = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 9,
+                ProcessId = 5, ProcessStartedUtcTicks = 100, Generation = 2, ApplicationName = "same" };
+            var replacement = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 10,
+                ProcessId = 5, ProcessStartedUtcTicks = 100, Generation = 1, ApplicationName = "same" };
+            var minimized = new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Reason = "Minimized" };
+            void Lose(WindowTargetSnapshot observed, CapturePhase phase, string command = "")
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                Require(capture.TryBeginAttempt("Starting", out var attempt), "Attempt refused.");
+                Require(binding.CheckLaunch(original, original, capture, attempt), "Original window rejected.");
+                try
+                {
+                    binding.CheckLaunch(original, observed, capture, attempt);
+                    throw new InvalidOperationException("Launch admitted a changed window.");
+                }
+                catch (WindowLaunchInterruptedException loss)
+                {
+                    Require(capture.IsCurrent(attempt), "Loss was published before ReportLoss.");
+                    if (command == "close") capture.Close();
+                    if (command == "pause") capture.Pause(true);
+                    if (command == "restart") capture.Restart();
+                    if (command == "replace") Require(capture.TryBeginAttempt("New", out _), "New attempt refused.");
+                    loss.ReportLoss();
+                    Require(!capture.IsCurrent(attempt), "Launch loss left the attempt live.");
+                    capture.Publish(attempt, CapturePhase.Recovering, "Retry", false);
+                    capture.EndAttempt(attempt);
+                    var status = capture.ReadCaptureStatus();
+                    Require(status.Phase == phase && !status.Ready, "Launch cleanup overwrote loss or a newer command.");
+                    if (command == "replace") Require(status.Message == "New", "Stale loss replaced the next attempt.");
+                    if (command == "" && observed == minimized) Require(status.Message == "Minimized", "Loss reason changed.");
+                }
+            }
+            Lose(minimized, CapturePhase.TargetMinimized);
+            Lose(replacement, CapturePhase.TargetClosed);
+            Lose(restored, CapturePhase.WaitingForTarget);
+            Lose(new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Ambiguous" }, CapturePhase.WaitingForTarget);
+            Lose(minimized, CapturePhase.Stopped, "close");
+            Lose(minimized, CapturePhase.Paused, "pause");
+            Lose(minimized, CapturePhase.Starting, "restart");
+            Lose(minimized, CapturePhase.Starting, "replace");
+            Require(binding.Verify(restored).Available, "A fresh attempt cannot resume the original window.");
+        });
         Check("delayed-ready-after-pause", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });

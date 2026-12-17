@@ -329,7 +329,12 @@ namespace F10Recorder
                 StartedForChecks?.Invoke(this);
                 Log.Write("Capture started; PID " + process.Id + "; " + directory);
             }
-            catch { Dispose(); throw; }
+            catch (Exception error)
+            {
+                try { (error as WindowLaunchInterruptedException)?.ReportLoss(); }
+                finally { Dispose(); }
+                throw;
+            }
         }
         // Both the preflight and the process launch use the same maps, encoders
         // and segment writer. Only session-specific operands are normalized.
@@ -1071,7 +1076,7 @@ namespace F10Recorder
                             var expected = target;
                             var starting = attempt;
                             current = new CaptureSession(settings, cache, false, () => !capture.IsCurrent(starting), target,
-                                () => ScreenshotCapture.SameTarget(expected, windowTarget()), BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone);
+                                () => binding.CheckLaunch(expected, windowTarget(), capture, starting), BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone);
                             currentReplay = replays.RegisterSession(current);
                             PreserveStorageSession(currentReplay);
                             var verified = binding.Verify(windowTarget());
@@ -1128,6 +1133,9 @@ namespace F10Recorder
                             finally { draining = false; }
                         }
                         capturing = false;
+                        // Launch loss invalidated this attempt before producer drain.
+                        // Re-read the original window without encoder retry backoff.
+                        if (ex is WindowLaunchInterruptedException) continue;
                         lock (gate) recoveries++;
                         Log.Write(ex.ToString()); failures++;
                         int delay = Math.Min(30, 1 << Math.Min(5, failures));

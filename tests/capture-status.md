@@ -23,6 +23,14 @@ Pause/restart/shutdown invalidate immediately. Source loss invalidates capture
 before acquisition draining, while completed footage can remain available for
 saving. Rebinding starts a fresh attempt and independent replay timeline.
 
+During selected-window startup, the prelaunch and audio connection checks
+can detect a changed source before the worker attaches a process. The worker
+reports that observation after releasing the producer lock and before waiting
+for cleanup. It checks the source again without the generic encoder retry delay.
+The controlled checks cover minimization, ambiguity, same-title replacement,
+a new generation of the original window and superseding commands. They do
+not time process shutdown or visible notification delivery.
+
 The status module keeps transition/freshness rules together. The host owns queue
 dispatch and presentation, without inspecting PID, pause or restart details to
 validate an observation. Monitor and selected-window acquisition remain distinct.
