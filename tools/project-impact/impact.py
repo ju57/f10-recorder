@@ -10,10 +10,11 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict, deque
 from pathlib import Path
 
-# Reviewed 6cfb5a5 predates PacketMeasurement. Never infer that layout
+# Reviewed 6cfb5a5 predates PacketMeasurement and Metrics. Never infer that layout
 # from a missing project alone, which could also be incomplete input.
 PRE_PACKET = "07fca72a9fd736f47625f715ef84207a81a1ae976321bab9e5402273ab65fb64"
 PACKET = "tests/PacketMeasurement/PacketMeasurement.csproj"
+METRICS = "tests/Metrics/Metrics.csproj"
 
 
 def snapshot_digest(files):
@@ -86,6 +87,7 @@ def graph(files):
     pins = reviewed_inputs()
     if PACKET not in files and snapshot_digest(files) == PRE_PACKET:
         del pins[PACKET]
+        del pins[METRICS]
     actual = {p: oid for p, oid in files.items() if build_input(p)}
     drift = sorted(p for p in pins.keys() | actual.keys() if pins.get(p) != actual.get(p))
     if drift or not pins:

@@ -22,6 +22,18 @@ class ImpactTests(unittest.TestCase):
         if PACKET not in cls.files:
             cls.current[PACKET] = impact.reviewed_inputs()[PACKET]
             cls.current["tests/PacketMeasurement/Program.cs"] = "0" * 40
+            cls.current[impact.METRICS] = cls.files["tests/Guards/Guards.csproj"]
+            cls.current["tests/Metrics/Program.cs"] = "0" * 40
+
+    def test_identical_project_blobs_have_separate_source_roots(self):
+        guards = "tests/Guards/Guards.csproj"
+        paths = ["tests/Guards/Program.cs", "tests/Metrics/Program.cs"]
+        result = self.analyze_current(paths)
+        self.assertFalse(result["uncertainty"])
+        self.assertEqual(result["affected"], {
+            guards: ["default Compile: " + paths[0]],
+            impact.METRICS: ["default Compile: " + paths[1]],
+        })
 
     def test_missing_packet_outside_reviewed_snapshot(self):
         incomplete = {p: oid for p, oid in self.current.items()
@@ -46,9 +58,7 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(len(reasons[WORKER]), 2)
         self.assertIn("linked Compile: " + MP4, reasons[WORKER])
 
-    def test_packet_measurement_default_and_shared_audio(self):
-        source = "tests/PacketMeasurement/Program.cs"
-        audio = ["src/AudioPacketBuffer.cs", "src/AudioPacketClock.cs", "src/TimestampedAudio.cs"]
+    def analyze_current(self, paths):
         # Exercise the newer layout even on a shallow pre-PacketMeasurement checkout.
         xml = Path(__file__).with_name("PacketMeasurement.xml").read_text("ascii").encode()
         oid = hashlib.sha1(b"blob %d\0" % len(xml) + xml).hexdigest()
@@ -61,7 +71,12 @@ class ImpactTests(unittest.TestCase):
             return git(*args)
 
         with patch.object(impact, "git", side_effect=read_blob):
-            result = impact.analyze(self.current, [source, *audio])
+            return impact.analyze(self.current, paths)
+
+    def test_packet_measurement_default_and_shared_audio(self):
+        source = "tests/PacketMeasurement/Program.cs"
+        audio = ["src/AudioPacketBuffer.cs", "src/AudioPacketClock.cs", "src/TimestampedAudio.cs"]
+        result = self.analyze_current([source, *audio])
         self.assertFalse(result["uncertainty"])
         self.assertEqual(result["affected"][PACKET],
                          ["default Compile: " + source] + ["linked Compile: " + p for p in audio])
@@ -96,7 +111,7 @@ class ImpactTests(unittest.TestCase):
                 self.assert_drift(self.files | {WORKER: oid}, WORKER)
 
     def test_incomplete_or_expanded_tree(self):
-        for path in (AUDIO, MP4, WORKER, PACKET, "projects/Directory.Build.props"):
+        for path in (AUDIO, MP4, WORKER, PACKET, impact.METRICS, "projects/Directory.Build.props"):
             files = self.current.copy()
             del files[path]
             self.assert_drift(files, path)

@@ -28,7 +28,7 @@ This tool makes no workflow or job decisions.
 ## Model and maintenance
 
 [inputs.txt](inputs.txt) pins the reviewed Git blob IDs and paths for all
-13 C# projects and shared build inputs. Compare with
+14 C# projects and shared build inputs. Compare with
 `git ls-tree -r HEAD` after any drift. Review the build semantics before
 updating the tab-separated inventory, extend the model and tests as needed,
 then rerun both commands. Any new, missing or modified recognized build
@@ -36,10 +36,10 @@ input invalidates the graph. Supplying even a pinned build path as changed
 also includes every project.
 
 The tool also recognizes the 12-project snapshot at `6cfb5a5` for historical
-comparisons. It omits the PacketMeasurement pin only when the SHA-256 of
+comparisons. It omits the PacketMeasurement and Metrics pins only when the SHA-256 of
 all sorted path records outside `tools/project-impact/` matches that snapshot.
 Each record is a Git blob ID, tab, repository path and LF. Any other tree
-missing PacketMeasurement reports drift. [PacketMeasurement.xml](PacketMeasurement.xml)
+missing either project reports drift. [PacketMeasurement.xml](PacketMeasurement.xml)
 is a test fixture matching the pinned project blob, so the three shared
 audio links can be tested even in a shallow checkout of the older snapshot.
 
