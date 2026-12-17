@@ -14,6 +14,11 @@ On Windows with SDK 10.0.401 the original monitoring suite passed 6/6 on
 against the same product, 11/11 passed. The five added cases use the actual
 coordinator, private ledger and latch with controlled capacity and no producer.
 
+After integrating main at `ab51f9a`, the same checks passed again at
+`ba6e27f` (11/11 monitoring and 6/6 synthetic exports). The monitoring
+fixture uses the legacy five-minute profile. It does not qualify separate
+audio tracks or change their admission requirements.
+
 | Query and ordering | Stop and growth outcome |
 | --- | --- |
 | Success during normal drain | No stop, one release |
