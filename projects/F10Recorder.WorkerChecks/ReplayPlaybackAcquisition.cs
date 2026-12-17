@@ -54,16 +54,19 @@ internal static partial class ReplayCalibrationRun
         Require(output is >= 0 and <= 31 && capacity.AllocationUnit is > 0 and <= 65536, "Unsupported primary output or allocation unit.");
         var key = requested ?? VideoCell;
         var context = CaptureSession.ReferenceRecipe(key, output);
-        var info = new ReplaySessionInfo("<session>", "<manifest>", 60, 20, 60, "h264_nvenc", ".ts", true, key.Audio);
-        return new(key.Audio ? "issue22-named-acquisition-v1" : "issue22-video-only-offline-v1",
+        var info = new ReplaySessionInfo("<session>", "<manifest>", 60, 20, 60, "h264_nvenc", ".ts", true, key.Audio)
+            { TrackLayout = key.TrackLayout };
+        var interval = new ReplayInterval(3.25, 63.25, 60);
+        bool separate = key.TrackLayout == AudioTrackLayout.Separate;
+        return new(separate ? DualPlanRevision : key.Audio ? "issue22-named-acquisition-v1" : "issue22-video-only-offline-v1",
             root, engineRoot, HashFile(typeof(ReplayCalibrationRun).Assembly.Location),
             ReplayReferenceModel.ExporterIdentity, MediaDependency.ExecutableSha256, MediaDependency.ProbeSha256,
             host, capacity.Volume, systemVolume, capacity.AllocationUnit, output, key, context,
-            key.Audio ? NamedCalibrationTone.Recipe : CalibrationPattern.VideoOnlyRecipe,
-            Order.ToArray(), ReplayExactExport.Arguments(info, new ReplayInterval(3.25, 63.25, 60), 3,
+            separate ? DualFixture : key.Audio ? NamedCalibrationTone.Recipe : CalibrationPattern.VideoOnlyRecipe,
+            Order.ToArray(), ReplayExactExport.Arguments(info, interval, 3,
                 "<owned-concat>", "<owned-partial>").ToArray(),
-            ReplayExactExport.DecodeArguments("<owned-partial>", key.Audio, 60).ToArray(),
-            InspectionArguments("<evidence-root>", "<owned-final>", 60, key.Audio),
+            ReplayExactExport.DecodeArguments("<owned-partial>", key.Audio, 60, separate ? interval : null).ToArray(),
+            InspectionArguments("<evidence-root>", "<owned-final>", 60, key.Audio, key.TrackLayout),
             PlaybackProbeArguments("<owned-final>"), PlaybackBounds(string.Equals(capacity.Volume, systemVolume, StringComparison.OrdinalIgnoreCase)));
     }
 

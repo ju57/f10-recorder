@@ -20,11 +20,13 @@ namespace F10Recorder;
 internal static class NoticeFixture
 {
     const string Plan = """
-        --notice-fixture <fresh-directory> <mode> <30..240 FPS> notice|overlay
+        --notice-fixture <fresh-directory> <mode> <30..240 FPS> notice|overlay|loss
         Modes: windowed, borderless, borderless-chain, borderless-zero, fullscreen.
         Visible primary D3D11 source, temporary DXGI fullscreen request only in fullscreen.
         Notice: 3 s of focus then one startup card (4 s plus fade). Overlay: press O in the
         source to open the disconnected F10 overlay and close it with Esc or the close button.
+        Loss: click the setup prompt within 8 s, then read the digits
+        on the simulated warning and left-click its center once.
         Esc in source aborts. Render loop limit 18 s. Use a 25 s process-tree deadline.
         Overlay reads startup status. No recorder, global hotkeys, preference writes or ETW.
         Exit zero checks mechanics only. Record visible output and interruption separately.
@@ -33,8 +35,23 @@ internal static class NoticeFixture
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out int pid);
 
+    internal static void InitializeUi()
+    {
+        AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
+        var app = Application.Current ?? throw new InvalidOperationException("Avalonia initialization failed.");
+        app.RequestedThemeVariant = ThemeVariant.Dark;
+        app.Styles.Add(new FluentTheme());
+        app.Resources["SystemAccentColor"] = Color.Parse("#53C58B");
+        app.Resources["SystemControlHighlightAccentBrush"] = new SolidColorBrush(Color.Parse("#53C58B"));
+        Ui.AddStyles(app.Styles);
+        CaptureVisibility.Configure(new Settings { CaptureMode = "window" });
+    }
+
     internal static int Run(string[] args)
     {
+        if (args is ["--notice-measure-plan" or "--notice-measure-close", var output] &&
+            !string.IsNullOrWhiteSpace(output) && !output.StartsWith("--", StringComparison.Ordinal))
+            return NoticeMeasurement.Run(Path.GetFullPath(output), args[0] == "--notice-measure-plan");
         if (args is ["--notice-fixture", "--plan"])
         {
             Console.WriteLine(Plan);
@@ -42,53 +59,74 @@ internal static class NoticeFixture
         }
         if (args is ["--notice-fixture", "--check"])
             return CheckPolicy();
-        if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay"] ||
+        if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay" or "loss"] ||
             string.IsNullOrWhiteSpace(path) || path.StartsWith("--", StringComparison.Ordinal))
             return 2;
-        NoticeDisplay display;
+        string root = Path.GetFullPath(path);
+        if (Path.Exists(root))
+            return 2;
+        if (args[4] == "loss")
+            return NoticeTrial.Run(root, mode, fps, (display, trial) => RunUi(root, display, "loss", trial));
+        NoticeDisplay other;
         try
         {
-            display = NoticeDisplay.Parse(mode, fps);
+            other = NoticeDisplay.Parse(mode, fps);
         }
         catch (ArgumentException) { return 2; }
-        string root = Path.GetFullPath(path);
-        if (Directory.Exists(root) || File.Exists(root))
-            return 2;
         Directory.CreateDirectory(root);
+        return RunUi(root, other, args[4], null);
+    }
+
+    static int RunUi(string root, NoticeDisplay display, string action, NoticeTrial? trial)
+    {
         using var log = new StreamWriter(new FileStream(Path.Combine(root, "notice.log"), FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
         void Note(string message) => log.WriteLine($"{Stopwatch.GetTimestamp()} {message}");
+        void Fail(Exception error)
+        {
+            trial?.Fail(error);
+            try
+            {
+                Note(error.ToString());
+            }
+            catch (Exception logging) { Console.Error.WriteLine(error); Console.Error.WriteLine(logging); }
+        }
         try
         {
-            AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
-            var app = Application.Current ?? throw new InvalidOperationException("Avalonia initialization failed.");
-            app.RequestedThemeVariant = ThemeVariant.Dark;
-            app.Styles.Add(new FluentTheme());
-            app.Resources["SystemAccentColor"] = Color.Parse("#53C58B");
-            app.Resources["SystemControlHighlightAccentBrush"] = new SolidColorBrush(Color.Parse("#53C58B"));
-            Ui.AddStyles(app.Styles);
-            CaptureVisibility.Configure(new Settings { CaptureMode = "window" });
+            InitializeUi();
             using var done = new CancellationTokenSource();
             bool completed = false;
             Dispatcher.UIThread.Post(async () =>
             {
                 try
                 {
-                    await Exercise(root, display, args[4] == "overlay", Note);
+                    await Exercise(root, display, action, Note, trial);
                     completed = true;
                 }
-                catch (Exception e) { Note(e.ToString()); }
+                catch (Exception e) { Fail(e); }
                 finally { done.Cancel(); }
             });
             Dispatcher.UIThread.MainLoop(done.Token);
             return completed ? 0 : 1;
         }
-        catch (Exception e) { Note(e.ToString()); return 1; }
+        catch (Exception e) { Fail(e); return 1; }
     }
 
-    static async Task Exercise(string root, NoticeDisplay display, bool interactive, Action<string> note)
+    static async Task Exercise(string root, NoticeDisplay display, string action, Action<string> note, NoticeTrial? trial)
+    {
+        var witness = trial == null ? null : new NoticeWitness();
+        Task RunSource() => ObserveSource(root, display, action, note, witness, trial);
+        if (witness == null)
+            await RunSource();
+        else
+            await witness.Observe(RunSource, () => File.ReadLines(Path.Combine(root, "source", "source.log")),
+                trial!.WriteWitness);
+    }
+
+    static async Task ObserveSource(string root, NoticeDisplay display, string action, Action<string> note, NoticeWitness? witness, NoticeTrial? trial)
     {
         using var stack = new StorageNoticeStack();
-        var notice = stack.Transient;
+        bool interactive = action == "overlay";
+        var notice = witness == null ? stack.Transient : stack.Target;
         bool activated = false;
         notice.Activated += (_, _) => { activated = true; note("notice activated"); };
         notice.Opened += (_, _) => note($"opened {notice.Position} {notice.Bounds} scale={notice.RenderScaling}");
@@ -98,19 +136,22 @@ internal static class NoticeFixture
         {
             UseShellExecute = false,
             CreateNoWindow = true,
-            ArgumentList = { "--notice-source", folder, display.Mode, display.Fps.ToString() }
+            ArgumentList = { witness == null ? "--notice-source" : "--notice-loss-source", folder, display.Mode, display.Fps.ToString() }
         };
         long start = 0, endObservation = 0;
         using var source = Process.Start(launch) ?? throw new IOException("Notice source did not start.");
         try
         {
+            trial?.Started(source.Id);
             note($"pid={source.Id} frequency={Stopwatch.Frequency} mode={display.Mode} interactive={interactive}");
             string ready = Path.Combine(folder, "ready.json");
             var clock = Stopwatch.StartNew();
             while (!File.Exists(ready))
             {
-                if (source.HasExited || clock.ElapsedMilliseconds > 5000)
-                    throw new IOException("Source failed to start.");
+                if (source.HasExited)
+                    throw new IOException($"Source exited during setup ({source.ExitCode}).");
+                if (clock.ElapsedMilliseconds > (witness == null ? 5000 : 11000))
+                    throw new TimeoutException("Source readiness deadline.");
                 await Task.Delay(20);
             }
             var info = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(ready));
@@ -122,12 +163,15 @@ internal static class NoticeFixture
                 info.GetProperty("flags").GetUInt32() != display.PresentFlags ||
                 info.GetProperty("fullscreen").GetBoolean() != display.Fullscreen)
                 throw new IOException("Unexpected source identity or fullscreen state.");
+            witness?.BindSource(info);
             void Check(nint allowed)
             {
                 GetWindowThreadProcessId(hwnd, out int owner);
-                if (source.HasExited || owner != source.Id || IsIconic(hwnd) || activated ||
+                if (source.HasExited)
+                    throw new IOException($"Source exited during observation ({source.ExitCode}).");
+                if (owner != source.Id || IsIconic(hwnd) || activated ||
                     allowed == 0 || Native.GetForegroundWindow() != allowed)
-                    throw new IOException("Source identity, focus or minimization check failed.");
+                    throw new NoticeObservationException("Source identity, focus or minimization check failed.");
             }
             async Task Watch(int ms)
             {
@@ -135,6 +179,7 @@ internal static class NoticeFixture
                 while (clock.ElapsedMilliseconds < end)
                 {
                     Check(hwnd);
+                    witness?.Sample(notice);
                     await Task.Delay(10);
                 }
                 Check(hwnd);
@@ -180,6 +225,17 @@ internal static class NoticeFixture
                 }
                 finally { settings.PrepareExit(); settings.Close(); }
             }
+            else if (witness != null)
+            {
+                await Watch(3000);
+                witness.Show(stack, root);
+                await Watch(4500);
+                if (notice.IsVisible || !notice.HasNotice)
+                    throw new NoticeAssertionException("Loss card did not expire independently of the current problem.");
+                stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
+                if (notice.HasNotice)
+                    throw new NoticeAssertionException("Restored status left a stale warning.");
+            }
             else
             {
                 await Watch(3000);
@@ -200,7 +256,20 @@ internal static class NoticeFixture
             endObservation = Stopwatch.GetTimestamp();
             note("observation complete, visual result required");
         }
+        catch (Exception error)
+        {
+            trial?.Fail(error);
+            throw;
+        }
         finally
+        {
+            if (trial == null)
+                await Shutdown();
+            else
+                await trial.Cleanup(Shutdown);
+        }
+
+        async Task<int> Shutdown()
         {
             if (!source.HasExited)
             {
@@ -208,11 +277,14 @@ internal static class NoticeFixture
                 if (!await Task.Run(() => source.WaitForExit(3000)) && !source.HasExited)
                 {
                     source.Kill();
-                    await Task.Run(() => source.WaitForExit(2000));
+                    if (await Task.Run(() => source.WaitForExit(2000)))
+                        trial?.Exited(source.ExitCode);
                     throw new IOException("Source required forced shutdown. Verify display restoration.");
                 }
             }
+            trial?.Exited(source.ExitCode);
             note($"source exit={source.ExitCode}");
+            return source.ExitCode;
         }
         if (source.ExitCode != 0)
             throw new IOException("Source failed. Check source.log.");
@@ -220,7 +292,7 @@ internal static class NoticeFixture
         if (!interactive && File.ReadLines(Path.Combine(folder, "source.log")).Any(line =>
             line.EndsWith(" deactivated", StringComparison.Ordinal) && long.Parse(line.Split(' ')[0]) >= start &&
             long.Parse(line.Split(' ')[0]) <= endObservation))
-            throw new IOException("Unexpected source deactivation.");
+            throw new NoticeObservationException("Unexpected source deactivation.");
         long last = start;
         foreach (var frame in frames)
         {
@@ -228,7 +300,7 @@ internal static class NoticeFixture
             if (tick < start || tick > endObservation)
                 continue;
             if (!interactive && !bool.Parse(frame[3]))
-                throw new IOException("Source lost focus.");
+                throw new NoticeObservationException("Source lost focus.");
             RequireProgress(last, tick);
             last = tick;
         }
@@ -245,6 +317,9 @@ internal static class NoticeFixture
 
     static int CheckPolicy()
     {
+        NoticeMeasurement.CheckFailure().GetAwaiter().GetResult();
+        NoticeWitness.CheckPolicy();
+
         // Each adjacent borderless/fullscreen comparison changes one DXGI decision.
         (string Mode, bool Fullscreen, uint Chain, uint Present)[] cases =
         [

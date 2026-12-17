@@ -29,7 +29,19 @@ internal static partial class PacingFixture
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool IsIconic(nint window);
 
-    internal static int RunNoticeSource(string directory, NoticeDisplay display)
+    internal static bool StableFocus(bool armed, bool focused, long elapsed, ref long since)
+    {
+        if (!armed || !focused)
+        {
+            since = -1;
+            return false;
+        }
+        if (since < 0)
+            since = elapsed;
+        return elapsed - since >= 100;
+    }
+
+    internal static int RunNoticeSource(string directory, NoticeDisplay display, bool manual)
     {
         if (Directory.Exists(directory))
             return 2;
@@ -54,7 +66,27 @@ internal static partial class PacingFixture
                 form.Bounds = new System.Drawing.Rectangle(screen.Left + screen.Width / 4, screen.Top,
                     screen.Width * 3 / 4, screen.Height * 3 / 4);
             }
-            bool stop = false, aborted = false;
+            bool stop = false, aborted = false, armed = !manual;
+            const string prompt = "Click here to start the F10 test";
+            if (manual)
+            {
+                form.Text = prompt;
+                form.Paint += (_, e) =>
+                {
+                    if (!armed)
+                        Forms.TextRenderer.DrawText(e.Graphics, prompt, form.Font, form.ClientRectangle,
+                            form.ForeColor, Forms.TextFormatFlags.HorizontalCenter | Forms.TextFormatFlags.VerticalCenter);
+                };
+                form.MouseUp += (_, e) =>
+                {
+                    if (armed || e.Button != Forms.MouseButtons.Left || !form.ClientRectangle.Contains(e.Location) ||
+                        GetForegroundWindow() != form.Handle)
+                        return;
+                    armed = true;
+                    form.Text = "F10 notice check · Esc to stop";
+                    Note("manual setup complete");
+                };
+            }
             form.FormClosing += (_, e) => { stop = true; e.Cancel = true; };
             form.KeyDown += (_, e) => { if (e.KeyCode == Forms.Keys.Escape) aborted = stop = true; };
             form.KeyDown += (_, e) =>
@@ -62,12 +94,19 @@ internal static partial class PacingFixture
                 if (e.KeyCode == Forms.Keys.O)
                     File.WriteAllText(Path.Combine(directory, "open.request"), "open");
             };
-            form.MouseDown += (_, e) => Note($"pointer-down screen={form.PointToScreen(e.Location)}");
+            form.MouseDown += (_, e) =>
+            {
+                if (!armed)
+                    return;
+                var point = form.PointToScreen(e.Location);
+                Note($"pointer-down screen={point} button={e.Button} x={point.X} y={point.Y}");
+            };
             form.Activated += (_, _) => Note("activated");
             form.Deactivate += (_, _) => Note("deactivated");
             form.Resize += (_, _) => Note($"resize {form.WindowState} {form.ClientSize}");
             form.Show();
-            form.Activate();
+            if (!manual)
+                form.Activate();
             // Window activation can arrive before the foreground handoff completes.
             // Pump only during setup. Never reactivate over another app or relax the
             // foreground checks during the observation.
@@ -81,17 +120,15 @@ internal static partial class PacingFixture
                     throw new OperationCanceledException("Source closed during startup.");
                 long elapsed = startup.ElapsedMilliseconds;
                 bool focused = GetForegroundWindow() == hwnd;
-                if (!focused)
-                    focusedSince = -1;
-                else if (focusedSince < 0)
-                    focusedSince = elapsed;
-                if (focused && elapsed - focusedSince >= 100)
+                if (elapsed >= (manual ? 8000 : 2000))
+                    throw new IOException($"Setup timed out. Armed={armed}, foreground={focused}, minimized={IsIconic(hwnd)}.");
+                if (StableFocus(armed, focused, elapsed, ref focusedSince))
                     break;
-                if (elapsed >= 2000)
-                    throw new IOException($"No stable foreground during startup. Foreground={focused}, minimized={IsIconic(hwnd)}.");
                 Thread.Sleep(10);
             }
             var size = form.ClientSize;
+            var origin = form.PointToScreen(System.Drawing.Point.Empty);
+            form.LocationChanged += (_, _) => Note("source moved");
             Note($"foreground stable after {startup.ElapsedMilliseconds} ms, size={size}");
             if (size.Width < 832 || size.Height < 240)
                 throw new IOException($"Source too small for the counter: {size}.");
@@ -136,6 +173,8 @@ internal static partial class PacingFixture
                                 hwnd = hwnd.ToInt64(),
                                 display.Mode,
                                 display.Fps,
+                                left = origin.X,
+                                top = origin.Y,
                                 width = size.Width,
                                 height = size.Height,
                                 frequency = Stopwatch.Frequency,

@@ -11,7 +11,7 @@ internal sealed record ReplayAacCopyPlan(long PrimingSamples, long LogicalSample
     // required, including arbitrary-content/priming behavior and held-outs.
     internal const double ProtectionSeconds = .08;
     internal static ReplayAacCopyPlan Create(IReadOnlyList<ReplayTransportInput> inputs,
-        ReplayHybridPlan video, ReplayInterval interval, Action check = null)
+        ReplayHybridPlan video, ReplayInterval interval, Action check = null, bool microphone = false)
     {
         if (!double.IsFinite(interval.Seconds) || interval.Seconds < 1 - 1e-9 || interval.Seconds > 1800.000001)
             throw new IOException("Invalid replay AAC copy interval.");
@@ -19,7 +19,9 @@ internal sealed record ReplayAacCopyPlan(long PrimingSamples, long LogicalSample
         var frames = new List<ReplayCopiedAudioFrame>();
         foreach (var part in video.Parts.Where(p => p.Audio))
         {
-            check?.Invoke(); var source = inputs[part.Input].Index.AudioFrames;
+            check?.Invoke();
+            var index = inputs[part.Input].Index;
+            var source = microphone ? index.Microphone?.Frames : index.AudioFrames;
             if (source == null || source.Count == 0) throw new NotSupportedException("Replay AAC copy needs protected per-frame coded-byte evidence.");
             foreach (var frame in source)
             {

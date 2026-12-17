@@ -4,7 +4,7 @@ namespace F10Recorder;
 
 internal sealed record ReplayHistoryStatus(int Entries, int Pending, bool Parsing, long OwnedBytes,
     long MetadataBytes, long PreparedSources, long PreparedReadBytes, long PreparedAllocatedBytes,
-    double PreparationMilliseconds, long BorrowedSources);
+    double PreparationMilliseconds, long BorrowedSources, long PreparationFailures);
 
 // One capture session. Disk payloads remain in their original completed files;
 // history refs and request refs share immutable native owners, never file data.
@@ -37,7 +37,7 @@ internal sealed class ReplayCompletedHistory : IDisposable
     string preparingPath;
     Entry active;
     int liveEntries;
-    long bytes, metadata, prepared, readBytes, allocated, borrowed;
+    long bytes, metadata, prepared, readBytes, allocated, borrowed, preparationFailures;
     double milliseconds;
     bool closing, directoryClosed;
     static readonly List<ReplayCompletedHistory> retained = [];
@@ -47,14 +47,14 @@ internal sealed class ReplayCompletedHistory : IDisposable
         if(maximumEntries is <1 or >MaximumEntries || maximumMetadata is <0 or >MaximumMetadata)throw new ArgumentOutOfRangeException(nameof(maximumEntries));
         this.maximumEntries=maximumEntries;this.maximumMetadata=maximumMetadata;
         this.info = info;
-        maximumBytes = checked((long)((info.ReplaySeconds + 30) * (info.BitrateMbps * 1000000L + 192000) / 8d * 1.5));
+        maximumBytes = checked((long)((info.ReplaySeconds + 30) * info.NominalBitsPerSecond / 8d * 1.5));
         var capacity = ReplayStorage.ObserveCapacity(info.Directory);
         directory = new(info.Directory, Native.DirectoryIdentity(info.Directory), capacity.Volume);
         worker = Task.Factory.StartNew(Work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     internal ReplayHistoryStatus Status
-    { get { lock(gate)return new(liveEntries,queue.Count,active!=null,bytes,metadata,prepared,readBytes,allocated,milliseconds,borrowed); } }
+    { get { lock(gate)return new(liveEntries,queue.Count,active!=null,bytes,metadata,prepared,readBytes,allocated,milliseconds,borrowed,preparationFailures); } }
 
     internal void Offer(IEnumerable<Segment> completed)
     {
@@ -122,7 +122,8 @@ internal sealed class ReplayCompletedHistory : IDisposable
                         cancellation.Token.ThrowIfCancellationRequested();
                         if(Stopwatch.GetElapsedTime(started).TotalSeconds>30)throw new TimeoutException("Completed replay preparation deadline exceeded.");
                     }
-                    var index=ReplayTransportReader.Read(source,extent.Length,info.FramesPerSecond,info.RecordAudio,Check);
+                    var index=ReplayTransportReader.ReadForExport(source,extent.Length,info.FramesPerSecond,
+                        info.RecordAudio,info.TrackLayout,Check);
                     long allowance=ReplayPreparedIndexAcquisition.Allowance(index);
                     lock(gate)
                     {
@@ -137,6 +138,17 @@ internal sealed class ReplayCompletedHistory : IDisposable
                 // No failed parse is a healthy metadata hit. A request performs
                 // its ordinary fresh parse; source corruption is not certified
                 // or replaced by an unsupported result from this background job.
+                lock (gate)
+                {
+                    if (error is not OperationCanceledException || !cancellation.IsCancellationRequested)
+                        preparationFailures++;
+                    if (entry?.Index != null)
+                    {
+                        metadata -= entry.Allowance;
+                        entry.Allowance = 0;
+                        entry.Index = null;
+                    }
+                }
             }
             finally
             {

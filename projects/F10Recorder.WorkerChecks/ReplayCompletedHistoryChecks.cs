@@ -146,6 +146,24 @@ internal static class ReplayCompletedHistoryChecks
             });
             Check("metadata-cap-miss-and-cancelled-real-builder",()=>
             {
+                using (var failed = new ReplayCompletedHistory(Info(files)))
+                {
+                    failed.BeforeParseForChecks = _ => throw new IOException("Injected preparation failure.");
+                    failed.Offer([second]);
+                    Wait(() => failed.Status.PreparationFailures == 1 && !failed.Status.Parsing);
+                    using var retry = failed.Acquire([second]);
+                    Require(retry != null && retry.Contains(second.Path) && retry.Index(second.Path) == null
+                        && failed.Status.PreparedSources == 0 && failed.Status.MetadataBytes == 0,
+                        "Failed preparation must preserve the input and require a fresh parse.");
+                    using var registry = new ReplayRootedFiles();
+                    registry.Root(files);
+                    var extent = retry.Extent(second.Path);
+                    registry.AdmitPreparedInput(second.Path, extent, retry);
+                    using var read = registry.DirectoryOwner(files).Native.OpenAsyncRead(Path.GetFileName(second.Path), extent);
+                    var fresh = ReplayTransportReader.ReadForExport(read.Data(), extent.Length, 60, false,
+                        AudioTrackLayout.Mixed, () => Require(clock.Elapsed.TotalSeconds < 60, "Fresh parse timeout."));
+                    Require(fresh.Pictures.Count == 60, "Failed preparation prevented a fresh read of the protected input.");
+                }
                 using(var capped=new ReplayCompletedHistory(Info(files),maximumMetadata:0))
                 {capped.Offer([second]);Wait(()=>capped.Status.PreparedSources==1 && !capped.Status.Parsing);using var miss=capped.Acquire([second]);Require(miss!=null && miss.Index(second.Path)==null && capped.Status.MetadataBytes==0,"Metadata capacity miss was fabricated as a hit.");}
                 using var entered=new ManualResetEventSlim();using var cancelled=new ReplayCompletedHistory(Info(files));

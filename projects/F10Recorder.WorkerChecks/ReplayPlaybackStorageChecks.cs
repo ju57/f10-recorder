@@ -57,6 +57,7 @@ internal static partial class ReplayCalibrationCatalogChecks
             Require(pass, name);
             cases.Add(name);
         }
+        CheckExactAudioCuts(Check);
         if (audioReport != null)
         {
             foreach (var (file, audio) in new[] { (audioReport, true), (videoReport, false) })
@@ -94,6 +95,10 @@ internal static partial class ReplayCalibrationCatalogChecks
         var named = PlaybackFixture(directory, on);
         Write(directory, named.Measurement);
         Check("legacy-same-device", Read(on).Model?.Scope == named.Measurement.Model.Scope);
+        var separate = on with { TrackLayout = AudioTrackLayout.Separate };
+        Check("separate-no-legacy-fallback", Read(separate).Model == null);
+        Reject("separate-refuses-renamed-mix", separate, named);
+        Check("separate-requires-v2", Read(separate).Reason?.Contains("Playback v1 cannot qualify") == true);
         Check("legacy-wrong-device", Read(other).Model == null);
         File.WriteAllText(FileFor(on), "{}");
         Check("bad-selected-file-blocks-legacy", Read(on).Model == null);
@@ -129,6 +134,15 @@ internal static partial class ReplayCalibrationCatalogChecks
         {
             try { work(); } catch (IOException) { cases.Add(name); return; }
             throw new IOException("Unexpected collector acceptance: " + name);
+        }
+        CheckSeparateBatch(root, named, Check, MustFail);
+        foreach (int minutes in new[] { 1, 30 })
+        {
+            string cell = Path.Combine(root, $"dual-{minutes}m");
+            TrustedStorage.CreatePrivateDirectory(cell);
+            CheckSeparateBatch(cell, PlaybackFixture(directory, on with { Minutes = minutes }),
+                (name, pass) => Check(name + "-" + minutes + "m", pass),
+                (name, work) => MustFail(name + "-" + minutes + "m", work));
         }
         Check("assembled-receipt-roundtrip", Assemble(paired).ReceiptHash == video.ReceiptHash);
         string handoff = Path.Combine(root, "controlled-batch.json"), assembled = Path.Combine(root, "controlled-output");
@@ -213,6 +227,14 @@ internal static partial class ReplayCalibrationCatalogChecks
         using var coordinator = new ReplayStorageCoordinator(new(profile, authority), new(authority),
             applicable: Applicable, playbackCatalog: Read);
         coordinator.RequireAdmission(profile, root, settings);
+        bool separateRefused = false;
+        try
+        {
+            coordinator.RequireAdmission(profile, root, new Settings { SystemAudio = true, ReplayMinutes = separate.Minutes,
+                PlaybackEndpointId = separate.Endpoint, AudioTracks = "separate" });
+        }
+        catch (IOException error) when (error.Message.Contains("Playback v1 cannot qualify")) { separateRefused = true; }
+        Check("separate-refuses-admission-before-launch", separateRefused && !coordinator.CapturePending);
         coordinator.RequireResume(profile, root, off);
         Check("waiting-window-to-measured-video-only",
             coordinator.RequirePlaybackModel(null, settings, waitingForWindow: true).Revision == model.Revision);

@@ -20,7 +20,7 @@ $whole=if($retained){if($same){900}else{600}}else{1800};$roles=if($retained){if(
 $admission=if($retained){if($same){'issue83-retained-same-C00-final-minute-v10'}else{'issue83-retained-H03-final-minute-pair-v9'}}else{if($same){'issue83-C00-same-capture-reference-v10'}else{'issue83-C00-current-context-frozen-union-v9'}}
 if($p.FreshCandidateAdmission-cne$admission-or$p.ReplayMinutes-ne$(if($retained){1}else{5})-or$p.DeadlineSeconds-ne$whole-or
  $p.OfflineDeadlineSeconds-ne$(if($same-and-not$retained){900}else{600})-or$p.MaximumChildren-ne$roles-or$p.RetainedChildren-ne0-or$p.RetainedElapsedSeconds-ne0-or$p.RetainedOfflineSeconds-ne0-or
- ($p.Order-join',')-cne'H03'-or$p.FloorBytes-ne60000000000-or$p.ReplayExporterRecipe-cne'replay-avc-aac-owned-completed-history-direct-avcc-with-reserved-staging-exact-fallback-v6'-or
+ ($p.Order-join',')-cne'H03'-or$p.FloorBytes-ne60000000000-or$p.ReplayExporterRecipe-cne'replay-avc-aac-owned-completed-history-direct-avcc-with-reserved-staging-exact-fallback-v7'-or
  $a.parentHandleBudget-ne49152-or$a.maximumSupportChildren-ne1-or$a.maximumOuterRoles-ne1-or$a.creatorProofPolicy-cne'qualification-child-creator-v1'-or$a.creatorProofMilliseconds-ne130000){throw 'Exact finite confirmation shape required'}
 if(-not$retained-and(-not$p.CompositeQualification-or-not$p.CompositeExplicitForegroundRelease-or-not$p.CompositeManualForegroundHandoff)){throw 'C00 requires explicit owned foreground release'}
 if($retained-and-not$Template-and($p.CompositeQualification-or$p.SelectedRetainedFiles.Count-lt1-or$p.SelectedRetainedFiles.Count-gt65-or$a.Inputs.Count-ne$p.SelectedRetainedFiles.Count-or

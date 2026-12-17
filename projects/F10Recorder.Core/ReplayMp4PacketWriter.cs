@@ -14,7 +14,7 @@ internal sealed class ReplayMp4WriteTiming
     public long WrittenBytes { get; internal set; }
     public int Writes { get; internal set; }
 }
-// Unwired packet-mux candidate for finite comparisons. No decoding or success
+// Packet mux for protected sources. No decoding or success
 // decision occurs here. The caller supplies protected samples, retains their
 // independent pre-mux proof and validates the entire closed output separately.
 internal sealed class ReplayMp4PacketWriter
@@ -28,7 +28,7 @@ internal sealed class ReplayMp4PacketWriter
     readonly long firstTicks, audioPriming, logicalSamples, movieOffset, mediaOffset;
     readonly byte[] sps, pps;
     readonly ReplayExpectedAudio[] expectedAudio;
-    readonly List<Sample> video = [], audio = [];
+    readonly List<Sample> video = [], audio = [], microphone;
     readonly int width, height;
     // Completed means final metadata and Flush succeeded. The caller still
     // owns stream disposal and must attest closure before validating output.
@@ -48,7 +48,8 @@ internal sealed class ReplayMp4PacketWriter
 
     internal ReplayMp4PacketWriter(Stream output, int fps, double firstVideoSeconds, ReadOnlySpan<byte> sps,
         ReadOnlySpan<byte> pps, int pictures, long audioPriming, long logicalSamples,
-        IReadOnlyList<ReplayExpectedAudio> audio, Action check = null, ReplayMp4WriteTiming timing = null)
+        IReadOnlyList<ReplayExpectedAudio> audio, Action check = null, ReplayMp4WriteTiming timing = null,
+        AudioTrackLayout layout = AudioTrackLayout.Mixed)
     {
         if (!output.CanWrite || !output.CanSeek || output.Position != 0 || output.Length != 0
             || fps is < 1 or > 120 || MediaScale % fps != 0 || MovieScale % fps != 0
@@ -61,8 +62,11 @@ internal sealed class ReplayMp4PacketWriter
         if (sps[1] is not (66 or 77 or 100)) throw new NotSupportedException("Packet-MP4 AVC profile requires a different configuration writer.");
         this.output = output; this.check = check; this.timing = timing; this.fps = fps; expectedPictures = pictures;
         this.sps = sps.ToArray(); this.pps = pps.ToArray();
-        var layout = new ReplayAvcPictureLayout(); layout.Configuration(7, this.sps); layout.Configuration(8, this.pps);
-        width = layout.Width; height = layout.Height;
+        var avc = new ReplayAvcPictureLayout(); avc.Configuration(7, this.sps); avc.Configuration(8, this.pps);
+        width = avc.Width; height = avc.Height;
+        if (!Enum.IsDefined(layout) || layout == AudioTrackLayout.Separate && (audio == null || fps > 60))
+            throw new IOException("Unsupported packet-MP4 track layout or clock.");
+        if (layout == AudioTrackLayout.Separate) microphone = [];
         expectedAudio = audio?.Take(84401).ToArray(); this.audioPriming = audioPriming; this.logicalSamples = logicalSamples;
         if (expectedAudio == null ? audioPriming != 0 || logicalSamples != 0
             : expectedAudio.Length is < 1 or > 84400 || expectedAudio.Any(a => a == null || a.Duration is < 1 or > 1024)
@@ -105,19 +109,22 @@ internal sealed class ReplayMp4PacketWriter
         }
         catch { State = ReplayMp4WriterState.Poisoned; throw; }
     }
-    internal void Audio(ReadOnlySpan<byte> sample)
+    internal void Audio(ReadOnlySpan<byte> sample) => WriteAudio(sample, audio);
+    internal void Microphone(ReadOnlySpan<byte> sample) => WriteAudio(sample, microphone);
+    void WriteAudio(ReadOnlySpan<byte> sample, List<Sample> track)
     {
         try
         {
-        if (Finished || expectedAudio == null || audio.Count >= expectedAudio.Length || sample.Length is < 1 or > 65536)
+        if (Finished || expectedAudio == null || track == null || track.Count >= expectedAudio.Length || sample.Length is < 1 or > 65536)
             throw Failure("Unexpected packet-MP4 AAC extent/count.");
-        audio.Add(new(output.Position, sample.Length, (uint)expectedAudio[audio.Count].Duration, false)); Write(sample);
+        track.Add(new(output.Position, sample.Length, (uint)expectedAudio[track.Count].Duration, false)); Write(sample);
         }
         catch { State = ReplayMp4WriterState.Poisoned; throw; }
     }
     internal void Complete()
     {
-        if (Finished || video.Count != expectedPictures || audio.Count != (expectedAudio?.Length ?? 0))
+        if (Finished || video.Count != expectedPictures || audio.Count != (expectedAudio?.Length ?? 0)
+            || microphone != null && microphone.Count != audio.Count)
             throw Failure("Incomplete packet-MP4 enabled samples.");
         State = ReplayMp4WriterState.Poisoned; Check(true);
         long end = output.Position;
@@ -137,15 +144,16 @@ internal sealed class ReplayMp4PacketWriter
         uint videoDuration = checked((uint)(firstTicks + videoPresentation));
         uint audioDuration = checked((uint)(logicalSamples * (MovieScale / MediaScale)));
         byte[] header = new byte[100]; Clock(header, MovieScale, Math.Max(videoDuration, audioDuration));
-        Put(header, 20, 65536); header[24] = 1; Matrix(header, 36); Put(header, 96, expectedAudio == null ? 2u : 3u);
-        var tracks = new List<byte[]> { Track(true, videoDuration, videoPresentation) };
-        if (expectedAudio != null) tracks.Add(Track(false, audioDuration, audioDuration));
+        Put(header, 20, 65536); header[24] = 1; Matrix(header, 36); Put(header, 96, expectedAudio == null ? 2u : microphone == null ? 3u : 4u);
+        var tracks = new List<byte[]> { Track(1, video, videoDuration, videoPresentation) };
+        if (expectedAudio != null) tracks.Add(Track(2, audio, audioDuration, audioDuration));
+        if (microphone != null) tracks.Add(Track(3, microphone, audioDuration, audioDuration));
         return Box("moov", [Box("mvhd", header), .. tracks]);
     }
-    byte[] Track(bool isVideo, uint movieDuration, uint presentation)
+    byte[] Track(ushort id, List<Sample> samples, uint movieDuration, uint presentation)
     {
-        Check(); var samples = isVideo ? video : audio;
-        byte[] header = new byte[84]; header[3] = 3; Put(header, 12, isVideo ? 1u : 2u); Put(header, 20, movieDuration);
+        Check(); bool isVideo = id == 1;
+        byte[] header = new byte[84]; header[3] = 3; Put(header, 12, id); Put(header, 20, movieDuration);
         if (!isVideo) header[36] = 1;
         Matrix(header, 40); Put(header, 76, isVideo ? (uint)width << 16 : 0); Put(header, 80, isVideo ? (uint)height << 16 : 0);
         byte[] media = new byte[24]; Clock(media, MediaScale, checked((uint)samples.Sum(s => (long)s.Duration))); media[20] = 0x55; media[21] = 0xc4;
@@ -164,7 +172,7 @@ internal sealed class ReplayMp4PacketWriter
         else
         {
             entry[17] = 2; entry[19] = 16; Put(entry, 24, MediaScale << 16);
-            configuration = Box("esds", new byte[4], Descriptor(3, U16(2), new byte[] { 0 },
+            configuration = Box("esds", new byte[4], Descriptor(3, U16(id), new byte[] { 0 },
                 Descriptor(4, new byte[] { 0x40, 0x15, 0, 0, 0 }, U32(192000), U32(192000), Descriptor(5, new byte[] { 0x11, 0x90 })),
                 Descriptor(6, new byte[] { 2 })));
         }

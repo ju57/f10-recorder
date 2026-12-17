@@ -34,10 +34,16 @@ internal static class WorkerChecks
     {
         if (args.Any(a => a.StartsWith("--notice-", StringComparison.OrdinalIgnoreCase)))
         {
-            if (args is not ["--notice-source", var directory, var display, var fps] ||
+            bool manual = args is ["--notice-loss-source", _, _, _];
+            if (args is not ["--notice-source" or "--notice-loss-source", var directory, var display, var fps] ||
                 string.IsNullOrWhiteSpace(directory) || directory.StartsWith("--", StringComparison.Ordinal)) return 2;
-            try { return PacingFixture.RunNoticeSource(Path.GetFullPath(directory), NoticeDisplay.Parse(display, fps)); }
+            try { return PacingFixture.RunNoticeSource(Path.GetFullPath(directory), NoticeDisplay.Parse(display, fps), manual); }
             catch (ArgumentException) { return 2; }
+        }
+        if (args.Length != 0 && args[0].StartsWith("--audio-tracks-", StringComparison.Ordinal))
+        {
+            try { return ReplayAudioTrackChecks.Run(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
         if (args is ["--engine-download-checks", var downloadRoot]) return EngineDownloadChecks.Run(Path.GetFullPath(downloadRoot));
         if (args is ["--window-measure-plan"]) { Console.WriteLine(WindowMeasurement.Plan); return 0; }
@@ -93,6 +99,29 @@ internal static class WorkerChecks
             return ReplayCalibrationRun.PlaybackAcquisitionChecks(Path.GetFullPath(planChecks));
         if (args is ["--playback-assemble", var evidenceFile, var evidenceHash, var assemblyRoot])
             return ReplayCalibrationRun.AssemblePlaybackFile(Path.GetFullPath(evidenceFile), evidenceHash, Path.GetFullPath(assemblyRoot));
+        if (args.Length > 0 && args[0].StartsWith("--playback-dual-meter-", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.ToneMeterCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args.Length > 0 && args[0].StartsWith("--playback-dual-live-", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.DualLiveCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args.Length > 0 && args[0].StartsWith("--playback-dual-minute-", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.DualMinuteCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args is ["--playback-dual-assemble", var separateFile, var separateHash, var separateRoot])
+            return ReplayCalibrationRun.ReviewSeparateFile(Path.GetFullPath(separateFile), separateHash, Path.GetFullPath(separateRoot), assemble: true);
+        if (args is ["--playback-dual-review", var dualEvidence, var dualHash, var dualReviewRoot])
+            return ReplayCalibrationRun.ReviewSeparateFile(Path.GetFullPath(dualEvidence), dualHash, Path.GetFullPath(dualReviewRoot));
+        if (args is ["--playback-dual-collector-plan"])
+            return ReplayCalibrationRun.SeparateCollectorPlan();
+        if (args is ["--playback-dual-collector-checks", var dualRoot, var dualEngine])
+            return ReplayCalibrationRun.PlaybackCollectorChecks(Path.GetFullPath(dualRoot), Path.GetFullPath(dualEngine), separate: true);
         if (args is ["--playback-collector-plan"])
             return ReplayCalibrationRun.PlaybackCollectorPlan();
         if (args is ["--playback-collector-checks", var collectorRoot, var engineRootForPlayback])
@@ -265,7 +294,7 @@ internal static class WorkerChecks
         if (args.Length == 2 && args[0] == "--replay-capacity-export-checks") return ReplayOutputValidationChecks.RunCapacity(Path.GetFullPath(args[1]));
         if (args.Length == 1 && args[0] == "--replay-capacity-monitoring-plan")
         {
-            Console.WriteLine("Six tiny private native ledger/guard cases; controlled609ms and <=5s released capacity/latch/seal delays, concurrent generation closure, one pending query, own managed supervisor and one empty job; <=20s, <=256KiB, no children/capture/audio/UI/catalog/normal-profile changes. Run --replay-capacity-monitoring-checks <fresh-root>.");
+            Console.WriteLine("Eleven tiny private native ledger/guard cases including shutdown faults; controlled 609ms and <=5s released capacity/latch/seal delays, concurrent generation closure, one pending query, own managed supervisor and one empty job; <=20s, <=256KiB, no children/capture/audio/UI/catalog/normal-profile changes. Run --replay-capacity-monitoring-checks <fresh-root>.");
             return 0;
         }
         if (args.Length == 2 && args[0] == "--replay-capacity-monitoring-checks") return ReplayCapacityMonitoringChecks.Run(Path.GetFullPath(args[1]));
