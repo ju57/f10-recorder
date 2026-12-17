@@ -44,6 +44,16 @@ capture status wins when the owner queue catches up: ended recovery notices may
 be skipped, while diagnostic history remains. Pause confirmations and ordered
 save results remain separate events.
 
+A selected-window loss that ends before owner dispatch leaves one pending
+interruption. Only presentation consumes it. If the target is still missing,
+the current warning covers it. A new minimize after an unobserved return can
+show another warning even when the previous card expired. Repeated polls of
+one uninterrupted loss leave dismissal intact. If capture is starting or buffering again, the
+owner reports the interruption once alongside the latest status. A pause,
+explicit restart, shutdown or engine replacement discards pending history.
+A display change alone does not. This checks delivery to the notification
+callback. It cannot establish fullscreen visibility.
+
 ## Coverage and effects
 
 The suite exercises the production CaptureLifecycle and RecorderDispatch modules

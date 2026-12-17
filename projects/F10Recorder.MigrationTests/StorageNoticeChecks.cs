@@ -233,6 +233,15 @@ internal static class StorageNoticeChecks
         stack.ObserveTarget(CapturePhase.TargetMinimized, loss, false, true, null);
         Require(!stack.Target.HasNotice && problem.HasNotice && stack.Transient.HasNotice,
             "Polling undid target dismissal or cleared another notice.");
+        stack.ObserveTarget(CapturePhase.TargetMinimized, loss, false, true, null, lossEvent: true);
+        Require(stack.Target.HasNotice && !stack.Target.IsVisible && stack.Target.KeepInActions,
+            "A distinct minimize between polls was suppressed or appeared during screenshot preparation.");
+        int refreshed = 0;
+        stack.Target.PresentationChanged += () => refreshed++;
+        stack.ObserveTarget(CapturePhase.TargetMinimized, loss, false, true, null, lossEvent: true);
+        stack.ObserveTarget(CapturePhase.TargetMinimized, loss, false, true, null);
+        Require(refreshed == 1 && !stack.Target.IsVisible,
+            "A distinct loss did not refresh the pending card exactly once.");
         stack.ObserveTarget(CapturePhase.WaitingForTarget, "Multiple matches", false, true, null);
         stack.Target.Dismiss();
         stack.ObserveTarget(CapturePhase.WaitingForTarget, "Video stopped", false, true, null);

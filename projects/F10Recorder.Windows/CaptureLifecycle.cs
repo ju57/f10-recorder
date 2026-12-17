@@ -1,6 +1,6 @@
 namespace F10Recorder;
 
-internal sealed record CaptureStatus(CapturePhase Phase, bool Ready, string Message);
+internal sealed record CaptureStatus(CapturePhase Phase, bool Ready, string Message, bool NewTargetLoss = false);
 internal readonly record struct CaptureAttempt(long Value);
 
 // Capture supervision and status consumers cross this same seam. Replay storage
@@ -10,6 +10,7 @@ internal sealed class CaptureLifecycle
     readonly object gate = new();
     readonly Action<string> diagnostic;
     CaptureStatus status;
+    bool pendingTargetLoss;
     long generation, transition;
     bool paused, closing, restart, environmentRestart, active;
     Func<bool> processAlive;
@@ -105,6 +106,7 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             if (closing) return;
+            pendingTargetLoss = false;
             closing = true; Invalidate();
             log = Set(new(CapturePhase.Stopped, false, "Recorder is stopping."), "shutdown");
         }
@@ -116,6 +118,7 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             if (closing) return;
+            if (!environmentChange) pendingTargetLoss = false;
             environmentRestart = environmentChange && (!restart || environmentRestart);
             restart = true; Invalidate();
             log = Set(new(paused ? CapturePhase.Paused : CapturePhase.Starting, false,
@@ -129,6 +132,7 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             if (closing || paused == value) return;
+            pendingTargetLoss = false;
             paused = value; environmentRestart = false; restart = true; Invalidate();
             log = Set(new(value ? CapturePhase.Paused : CapturePhase.Starting, false,
                 value ? "Paused" : "Starting replay buffer…"), value ? "pause requested" : "resume requested");
@@ -142,7 +146,10 @@ internal sealed class CaptureLifecycle
         catch (InvalidOperationException) { return false; }
         catch (System.ComponentModel.Win32Exception) { return false; }
     }
-    internal CaptureStatus ReadCaptureStatus()
+    internal CaptureStatus ReadCaptureStatus() => ReadStatus(false);
+    internal CaptureStatus TakePresentation() => ReadStatus(true);
+
+    CaptureStatus ReadStatus(bool presenting)
     {
         CaptureStatus result; string log = null;
         lock (gate)
@@ -152,6 +159,14 @@ internal sealed class CaptureLifecycle
             if (status.Ready && (!active || !ProcessAlive()))
                 log = Set(new(CapturePhase.Recovering, false, "Capture process is no longer running."), "process unavailable at status read");
             result = status;
+            // Keep the latest state. A rapid rebound can hide an interruption
+            // before the owner processes even the first queued wake-up.
+            if (presenting && pendingTargetLoss &&
+                (status.Phase is CapturePhase.Starting or CapturePhase.Buffering || RecorderNotifications.TargetHeading(status.Phase) != null))
+            {
+                result = status with { NewTargetLoss = true };
+                pendingTargetLoss = false;
+            }
         }
         if (log != null) Notify(log);
         return result;
@@ -159,6 +174,8 @@ internal sealed class CaptureLifecycle
     string Set(CaptureStatus next, string reason = null)
     {
         bool meaningful = reason != null || status.Phase != next.Phase || status.Ready != next.Ready;
+        if (next.Phase != status.Phase && RecorderNotifications.TargetHeading(next.Phase) != null)
+            pendingTargetLoss = true;
         status = next;
         return meaningful ? $"Capture transition {++transition}; attempt={generation}; phase={next.Phase}; ready={next.Ready}; reason={reason ?? next.Message}" : null;
     }

@@ -55,8 +55,8 @@ internal sealed class StorageNoticeStack : IDisposable
                     if (Target.KeepInActions && Target.HasNotice) Target.Dismiss();
                     return;
                 }
-                heading = "Selected window was unavailable";
-                reason = "Capture was interrupted. Check recording status for current availability.";
+                heading = RecorderNotifications.InterruptionTitle;
+                reason = RecorderNotifications.InterruptionDetail;
             }
             else
             {
@@ -67,7 +67,9 @@ internal sealed class StorageNoticeStack : IDisposable
         else
         {
             // WaitingForTarget covers both stalled video and ambiguous windows.
-            if (phase == targetPhase && reason == targetReason) return;
+            // A second minimize can arrive during expiry, with the entire
+            // restoration between polls. Give that new event its full duration.
+            if (!lossEvent && phase == targetPhase && reason == targetReason) return;
             targetPhase = phase;
         }
         targetReason = reason;

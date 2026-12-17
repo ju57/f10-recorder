@@ -813,7 +813,7 @@ namespace F10Recorder
             add { capture.CaptureStatusChanged += value; }
             remove { capture.CaptureStatusChanged -= value; }
         }
-        internal CaptureStatus ReadCaptureStatus() => capture.ReadCaptureStatus();
+        internal CaptureStatus TakePresentation() => capture.TakePresentation();
         public event Action<string, bool> SaveFinished;
         internal event Action<string, bool> SaveRejected;
         internal event Action<ReplaySaveResult> SaveCompleted;

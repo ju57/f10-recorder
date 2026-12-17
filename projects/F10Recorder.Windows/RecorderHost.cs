@@ -213,8 +213,8 @@ internal sealed class RecorderHost : IWindowsRecorder
             if (!storageWarningPresented) Notification?.Invoke("Replay storage is low", reason, NotificationKind.Warning, 6000);
             storageWarningPresented = true;
         });
-        current.CaptureStatusChanged += () => Dispatch(() => PresentCaptureStatus(current.ReadCaptureStatus()));
-        PresentCaptureStatus(current.ReadCaptureStatus());
+        current.CaptureStatusChanged += () => Dispatch(() => PresentCaptureStatus(current.TakePresentation()));
+        PresentCaptureStatus(current.TakePresentation());
         engine.SaveQueued += () => Dispatch(() => Notification?.Invoke("Replay queued", "Your replay will save after the earlier request.", NotificationKind.Info, 2500));
         engine.SaveStarted += () => Dispatch(notices.SaveStarted);
         engine.SaveRejected += (message, success) =>
@@ -252,7 +252,8 @@ internal sealed class RecorderHost : IWindowsRecorder
             storageHoldPresented = true;
         }
         else storageHoldPresented = false;
-        notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered);
+        notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered,
+            status.NewTargetLoss && !storageHeld);
         Changed?.Invoke();
     }
     public void SampleForeground() => foreground.Sample();
@@ -325,7 +326,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             else engine?.Pause(value);
         }
         savedPauseIntent = value;
-        if (engine != null) PresentCaptureStatus(engine.ReadCaptureStatus());
+        if (engine != null) PresentCaptureStatus(engine.TakePresentation());
         else Changed?.Invoke();
         notices.PauseChanged(value);
     }
@@ -334,7 +335,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     {
         if (Applying || disposed) return;
         if (engine == null) return;
-        engine.Restart(environmentChange); PresentCaptureStatus(engine.ReadCaptureStatus());
+        engine.Restart(environmentChange); PresentCaptureStatus(engine.TakePresentation());
     }
     internal void PersistState(bool userStopped) { if (!ProfileStatus.ActivationRequired) profile.PersistState(savedPauseIntent, userStopped || Paused && profile.State.UserStopped); }
     internal static bool RequiresPlaybackCheck(Settings current, Settings next) =>

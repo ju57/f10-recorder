@@ -29,6 +29,8 @@ namespace F10Recorder
                 if (DateTime.UtcNow - lastRecovery > TimeSpan.FromMinutes(2)) { lastRecovery = DateTime.UtcNow; show("Recording is recovering", message, NotificationKind.Warning, 6000); }
             }
         }
+        internal const string InterruptionTitle = "Selected window was unavailable";
+        internal const string InterruptionDetail = "Capture was interrupted. Check recording status for current availability.";
         internal static string TargetHeading(CapturePhase phase) => phase switch
         {
             CapturePhase.TargetMinimized => "Selected window minimized",
@@ -36,14 +38,17 @@ namespace F10Recorder
             CapturePhase.WaitingForTarget => "Waiting for a window",
             _ => null
         };
-        internal void CaptureChanged(CapturePhase phase, string message, bool ready, bool paused, Settings settings, bool saveShortcutAvailable)
+        internal void CaptureChanged(CapturePhase phase, string message, bool ready, bool paused, Settings settings, bool saveShortcutAvailable,
+            bool newTargetLoss = false)
         {
             if (TargetHeading(phase) is string heading)
             {
                 buffering = false;
-                if (!paused && phase != lastTargetPhase) show(heading, message, NotificationKind.TargetWarning, 4000);
+                if (!paused && (newTargetLoss || phase != lastTargetPhase)) show(heading, message, NotificationKind.TargetWarning, 4000);
                 lastTargetPhase = phase; return;
             }
+            if (newTargetLoss && !paused)
+                show(InterruptionTitle, InterruptionDetail, NotificationKind.TargetWarning, 4000);
             lastTargetPhase = phase;
             StateChanged(phase, message, ready, paused, settings, saveShortcutAvailable);
         }

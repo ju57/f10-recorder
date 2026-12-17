@@ -238,6 +238,93 @@ internal static class CaptureStatusChecks
         Delayed("delayed-ready-after-restart", c => c.Restart(), CapturePhase.Starting);
         Delayed("delayed-ready-after-source-loss", c => c.SourceUnavailable(CapturePhase.TargetClosed, "Closed"), CapturePhase.TargetClosed);
         Delayed("delayed-ready-after-shutdown", c => c.Close(), CapturePhase.Stopped);
+        Check("short-window-loss-before-owner-dispatch", () =>
+        {
+            var queue = new Queue<Action>();
+            var dispatch = new RecorderDispatch(queue.Enqueue).NextGeneration();
+            var capture = new CaptureLifecycle(false, _ => { });
+            var warnings = new List<string>();
+            var notices = new RecorderNotifications((title, _, kind, _) =>
+            {
+                if (kind == NotificationKind.TargetWarning) warnings.Add(title);
+            });
+            capture.TryBeginAttempt("Original", out _);
+            capture.CaptureStatusChanged += () => dispatch(() =>
+            {
+                var current = capture.TakePresentation();
+                Require(current.Phase == CapturePhase.Starting && current.Message == "Restoring",
+                    "An ended outage replaced the latest status.");
+                notices.CaptureChanged(current.Phase, current.Message, current.Ready, false, new Settings(), true, current.NewTargetLoss);
+            });
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Still minimized");
+            capture.TryBeginAttempt("Restoring", out _);
+            Require(!capture.ReadCaptureStatus().Ready, "A query revived readiness.");
+            while (queue.TryDequeue(out var next)) next();
+            Require(warnings.SequenceEqual(new[] { "Selected window was unavailable" }),
+                "The owner lost, duplicated or misrepresented a brief window interruption.");
+        });
+        Check("owner-window-loss-delivery-is-once-only", () =>
+        {
+            foreach (var phase in new[] { CapturePhase.TargetMinimized, CapturePhase.TargetClosed, CapturePhase.WaitingForTarget })
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                capture.SourceUnavailable(phase, "Unavailable");
+                var live = capture.TakePresentation();
+                Require(live.Phase == phase && live.NewTargetLoss, "A fresh loss did not accompany its current status.");
+                capture.SourceUnavailable(phase, "Still unavailable");
+                capture.TryBeginAttempt("Retry", out var attempt);
+                Require(!capture.TakePresentation().NewTargetLoss, "An already delivered loss was repeated on return.");
+
+                capture.SourceUnavailable(phase, "Unavailable again", attempt);
+                capture.TryBeginAttempt("Return", out var rebound);
+                capture.AttachProcess(rebound, () => true);
+                capture.Publish(rebound, CapturePhase.Buffering, "Fresh video", true);
+                Require(capture.ReadCaptureStatus().Ready && !capture.ReadCaptureStatus().NewTargetLoss,
+                    "An ordinary status query consumed a presentation event.");
+                Require(capture.TakePresentation() is { Ready: true, Phase: CapturePhase.Buffering, NewTargetLoss: true } &&
+                    !capture.TakePresentation().NewTargetLoss, "Brief loss was lost, repeated or changed fresh readiness.");
+                capture.SourceUnavailable(phase, "Stale", attempt);
+                Require(!capture.TakePresentation().NewTargetLoss, "A retired attempt queued another interruption.");
+            }
+        });
+        Check("two-minimizations-with-rebound-between-polls", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            var titles = new List<string>();
+            var notices = new RecorderNotifications((title, _, _, _) => titles.Add(title));
+            void Poll()
+            {
+                var current = capture.TakePresentation();
+                notices.CaptureChanged(current.Phase, current.Message, current.Ready, false, new Settings(), true, current.NewTargetLoss);
+            }
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            Poll();
+            capture.TryBeginAttempt("Restoring", out _);
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            Poll();
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            Poll();
+            Require(titles.SequenceEqual(new[] { "Selected window minimized", "Selected window minimized" }),
+                "A new minimize was suppressed or a persistent loss produced duplicate warnings.");
+        });
+        Check("owner-window-loss-respects-newer-commands", () =>
+        {
+            foreach (var command in new Action<CaptureLifecycle>[]
+            {
+                c => { c.Pause(true); c.Pause(false); }, c => c.Restart(), c => c.Close()
+            })
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                capture.SourceUnavailable(CapturePhase.TargetMinimized, "Unavailable");
+                command(capture);
+                Require(!capture.TakePresentation().NewTargetLoss, "A newer command replayed an old loss.");
+            }
+            var changed = new CaptureLifecycle(false, _ => { });
+            changed.SourceUnavailable(CapturePhase.TargetMinimized, "Unavailable");
+            changed.Restart(environmentChange: true);
+            Require(changed.TakePresentation().NewTargetLoss, "A display change swallowed the loss.");
+        });
         Check("old-engine-and-disposed-owner-do-not-even-read-status", () =>
         {
             var queue = new Queue<Action>(); var owner = new RecorderDispatch(queue.Enqueue);
