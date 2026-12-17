@@ -94,27 +94,42 @@ internal static partial class ReplayCalibrationRun
                 "session, retention, clock and selected mix under that same veto. No screen sample or cue. " +
                 "--playback-switch-recovery-only-preflight <stereo.json> <plan-SHA256> <named-receipt-SHA256> <fresh-folder> " +
                 "uses only the selected one-minute receipt under the same veto and limits. " +
+                "--playback-switch-separate-preflight <attended.json> <plan-SHA256> <separate-receipt-SHA256> <fresh-folder> " +
+                "uses a closed worker source, private storage guard and disabled microphone, no hotkeys or capture. " +
+                "--playback-switch-layout-check uses those arguments plus a generated fixture root (ts-separate, ts-mixed). " +
+                "Two offline worker Saves, simulated mixed storage and temporary shortcuts during Apply. Allow 80 MB. " +
                 "--playback-switch-recovery-controls <fresh-folder> tests synthetic private receipts only. " +
                 "No worker or real devices in controls. Allow 5 MB. " +
                 "No account install, volume change, playback or live capture. " +
                 "Allow 25 MB, 90 seconds plus shutdown.");
             return 0;
         }
+        string layouts = null;
+        if (args is ["--playback-switch-layout-check", _, _, _, _, var fixtures])
+        {
+            layouts = Path.GetFullPath(fixtures);
+            args = ["--playback-switch-separate-preflight", .. args[1..5]];
+        }
         var request = PlaybackRequest.Parse(args, recoveryOwner != null);
         if (request == null) return 2;
         var (file, sha, audioHash, folder, video, videoHash) = request;
         string root = Path.GetFullPath(folder);
-        var plan = ReadStereo(Path.GetFullPath(file), sha);
+        bool separate = args[0] == "--playback-switch-separate-preflight";
+        var plan = separate ? SeparatePreflightPlan(Path.GetFullPath(file), sha) : ReadStereo(Path.GetFullPath(file), sha);
         var p = plan.Schedule;
         var endpoint = plan.Endpoint;
         var key = p.Key;
-        Require(!p.CaptureAuthorized && key == new ReplayPlaybackKey(1, true, endpoint.Id)
+        var expectedKey = new ReplayPlaybackKey(1, true, endpoint.Id)
+            { TrackLayout = separate ? AudioTrackLayout.Separate : AudioTrackLayout.Mixed };
+        Require(!p.CaptureAuthorized && key == expectedKey
             && p.Host == ReplayCalibrationCatalog.HostIdentity && p.Exporter == ReplayReferenceModel.ExporterIdentity
             && p.DisplayOutput == Native.PrimaryOutputIndex() && Native.DisplayBounds(IntPtr.Zero) is { Width: 1920, Height: 1080 }
             && !string.IsNullOrWhiteSpace(endpoint.Id), "Measured host, display, product or profile changed.");
         var named = ReplayCalibrationCatalog.ReadEvidence<NamedPlan>(AdmissionInput(plan.NamedFile, plan.NamedHash, 131072));
-        Require(named.Devices.Single(d => d.IdHash == endpoint.IdHash) == endpoint, "Unexpected endpoint.");
-        CheckEndpoint(endpoint, named);
+        var device = named.Devices.Single(d => d.IdHash == endpoint.IdHash);
+        Require(separate ? device with { FileName = key.FileName, Scope = p.Context.Scope(p.Exporter, 1) } == endpoint
+            : device == endpoint, "Unexpected endpoint.");
+        CheckEndpoint(device, named);
         CheckRehearsalPath(p, root);
         if (!request.NamedOnly)
             CheckRehearsalPath(p with { Root = Path.GetDirectoryName(Path.GetFullPath(video)) }, root);
@@ -143,6 +158,7 @@ internal static partial class ReplayCalibrationRun
             "Competing endpoint unexpectedly qualified.");
         var settings = new Settings {
             SystemAudio = true, PlaybackEndpointId = endpoint.Id, PlaybackEndpointName = endpoint.Name,
+            AudioTracks = separate ? "separate" : "mixed",
             ReplayMinutes = 1, OutputDirectory = output, ScreenshotDirectory = pictures,
             DisplayIndex = -1, CaptureMode = "monitor", BitrateMbps = 20, FramesPerSecond = 60, VideoCodec = "h264_nvenc",
             SaveKey = 115, SaveModifiers = 7, OverlayKey = 116, OverlayModifiers = 7, ScreenshotKey = 117, ScreenshotModifiers = 7
@@ -156,6 +172,8 @@ internal static partial class ReplayCalibrationRun
         CaptureSession.StartingForChecks = _ => throw new IOException("Playback switch test forbids acquisition.");
         using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
         RecordingProfile.Load(data).Commit(settings, false, false, false);
+        if (separate)
+            return CheckSeparateAdmission(plan, sha, root, data, receipts, settings, startup, deadline.Token, layouts);
         if (recoveryOwner != null)
             return recoveryOwner(plan, sha, audioHash, root, data, settings, startup, Read, deadline.Token);
         if (take != null)

@@ -28,15 +28,15 @@ internal sealed class ReplayPacketSampleWorkspace : IDisposable
 {
     // One request, one serial reader at a time. Borrowed spans must be consumed
     // before their callback returns; never share/reenter this workspace.
-    internal readonly MemoryStream Video = new(), Audio = new();
+    internal readonly MemoryStream Video = new(), Audio = new(), Microphone = new();
     byte[] coded;
     bool poisoned, disposed;
-    internal long CapacityBytes => Video.Capacity + (long)Audio.Capacity + (coded?.Length ?? 0);
+    internal long CapacityBytes => Video.Capacity + (long)Audio.Capacity + Microphone.Capacity + (coded?.Length ?? 0);
     internal int CodedCapacityBytes => coded?.Length ?? 0;
     internal void Begin()
     {
         if (poisoned || disposed) throw new IOException("Packet sample workspace cannot resume after failure or disposal.");
-        Video.SetLength(0); Audio.SetLength(0);
+        Video.SetLength(0); Audio.SetLength(0); Microphone.SetLength(0);
     }
     internal void Abort() => poisoned = true;
     internal Span<byte> Coded(int bytes)
@@ -53,7 +53,7 @@ internal sealed class ReplayPacketSampleWorkspace : IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; Video.Dispose(); Audio.Dispose();
+        disposed = true; Video.Dispose(); Audio.Dispose(); Microphone.Dispose();
         if (coded != null) { ArrayPool<byte>.Shared.Return(coded); coded = null; }
     }
 }
@@ -66,8 +66,12 @@ internal static class ReplayTransportPacketSamples
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal static void Read(Stream source, ReplayTransportIndex index,
         ReplayVideoSampleConsumer video, ReplayAudioSampleConsumer audio, Action check = null, ReplayPacketSampleWorkspace workspace = null,
-        ReplayPacketExtractionTiming timing = null, ReplayVideoAnnexConsumer annexVideo = null)
+        ReplayPacketExtractionTiming timing = null, ReplayVideoAnnexConsumer annexVideo = null,
+        ReplayAudioSampleConsumer microphone = null)
     {
+        if (index.Microphone != null && (index.Microphone.Frames.Count is < 1 or > 65536 ||
+                (audio == null) != (microphone == null)) || index.Microphone == null && microphone != null)
+            throw new IOException("Packet-sample consumers disagree with the source layout.");
         if (!source.CanRead || index.Bytes <= 0 || index.Bytes > 536870912 || index.Bytes % 188 != 0
             || index.Pictures.Count is < 1 or > 14400 || index.AudioFrames?.Count > 65536 || video != null && annexVideo != null)
             throw new IOException("Invalid indexed packet-sample input.");
@@ -75,7 +79,8 @@ internal static class ReplayTransportPacketSamples
         try
         {
         workspace.Begin();
-        var videoPes = workspace.Video; var audioPes = workspace.Audio;
+        var videoPes = workspace.Video; var audioPes = workspace.Audio; var micPes = workspace.Microphone;
+        int micFrames = 0; bool micActive = false;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         int pictures = 0, frames = 0; long videoOffset = -1, total = 0, offset = 0; bool audioActive = false;
         long checkedAt = 0;
@@ -115,9 +120,10 @@ internal static class ReplayTransportPacketSamples
             }
             videoPes.SetLength(0);
         }
-        void FinishAudio()
+        void FinishAudio(MemoryStream pes, IReadOnlyList<ReplayTransportAudioFrame> expectedFrames,
+            ref int cursor, ReplayAudioSampleConsumer consumer)
         {
-            var bytes = audioPes.GetBuffer().AsSpan(0, (int)audioPes.Length); int position = 0;
+            var bytes = pes.GetBuffer().AsSpan(0, (int)pes.Length); int position = 0;
             while (position < bytes.Length)
             {
                 Check();
@@ -125,15 +131,15 @@ internal static class ReplayTransportPacketSamples
                     throw new IOException("Packet-sample ADTS framing changed.");
                 int header = (bytes[position + 1] & 1) != 0 ? 7 : 9;
                 int length = ((bytes[position + 3] & 3) << 11) | (bytes[position + 4] << 3) | (bytes[position + 5] >> 5);
-                if (length <= header || length > bytes.Length - position || index.AudioFrames == null || frames >= index.AudioFrames.Count
-                    || index.AudioFrames[frames].Bytes != length - header)
+                if (length <= header || length > bytes.Length - position || expectedFrames == null || cursor >= expectedFrames.Count
+                    || expectedFrames[cursor].Bytes != length - header)
                     throw new IOException("Packet-sample AAC extent/count changed.");
-                var expected = index.AudioFrames[frames++]; long consumeAt = timing == null ? 0 : Stopwatch.GetTimestamp();
-                audio?.Invoke(expected, bytes.Slice(position + header, length - header));
+                var expected = expectedFrames[cursor++]; long consumeAt = timing == null ? 0 : Stopwatch.GetTimestamp();
+                consumer?.Invoke(expected, bytes.Slice(position + header, length - header));
                 if (timing != null) timing.AudioConsumerMilliseconds += Stopwatch.GetElapsedTime(consumeAt).TotalMilliseconds;
                 position += length;
             }
-            audioPes.SetLength(0);
+            pes.SetLength(0);
         }
         byte[] buffer = ArrayPool<byte>.Shared.Rent(188 * 1024); int pending = 0;
         try
@@ -163,12 +169,15 @@ internal static class ReplayTransportPacketSamples
                     if (start > 188) throw new IOException("Packet-sample adaptation extent.");
                     if ((control & 1) == 0 || start == 188) continue;
                     int pid = ((packet[1] & 31) << 8) | packet[2];
-                    if (pid is not (256 or 257)) continue;
+                    if (pid is not (256 or 257 or 258)) continue;
+                    if (pid == 258 && index.Microphone == null) throw new IOException("Unexpected microphone packets.");
                     var payload = packet[start..];
-                    var target = pid == 256 ? videoPes : audioPes;
+                    var target = pid == 256 ? videoPes : pid == 257 ? audioPes : micPes;
                     if ((packet[1] & 64) != 0)
                     {
-                        if (pid == 256) { FinishVideo(); videoOffset = offset; } else { FinishAudio(); audioActive = true; }
+                        if (pid == 256) { FinishVideo(); videoOffset = offset; }
+                        else if (pid == 257) { FinishAudio(audioPes, index.AudioFrames, ref frames, audio); audioActive = true; }
+                        else { FinishAudio(micPes, index.Microphone.Frames, ref micFrames, microphone); micActive = true; }
                         if (payload.Length < 14 || payload[0] != 0 || payload[1] != 0 || payload[2] != 1)
                             throw new IOException("Packet-sample PES header changed.");
                         int header = 9 + payload[8];
@@ -176,7 +185,7 @@ internal static class ReplayTransportPacketSamples
                         payload = payload[header..];
                     }
                     else if (pid == 256 && videoOffset < 0) throw new IOException("Packet-sample starts inside a video PES.");
-                    else if (pid == 257 && !audioActive) throw new IOException("Packet-sample starts inside an audio PES.");
+                    else if (pid == 257 && !audioActive || pid == 258 && !micActive) throw new IOException("Packet-sample starts inside an audio PES.");
                     if (target.Length + payload.Length > (pid == 256 ? 16777216 : 65536)) throw new IOException("Packet-sample PES exceeds its bound.");
                     target.Write(payload);
                 }
@@ -186,8 +195,10 @@ internal static class ReplayTransportPacketSamples
                 Check();
             }
             if (pending != 0 || total != index.Bytes) throw new IOException("Packet-sample protected source is truncated.");
-            FinishVideo(); FinishAudio();
+            FinishVideo(); FinishAudio(audioPes, index.AudioFrames, ref frames, audio);
+            if (index.Microphone != null) FinishAudio(micPes, index.Microphone.Frames, ref micFrames, microphone);
             if (pictures != index.Pictures.Count || frames != (index.AudioFrames?.Count ?? 0)
+                || micFrames != (index.Microphone?.Frames.Count ?? 0)
                 || Convert.ToHexString(hash.GetHashAndReset()) != index.Sha256)
                 throw new IOException("Packet-sample source counts or complete source hash changed.");
             Check(true);
