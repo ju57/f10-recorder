@@ -62,18 +62,34 @@ internal static class NoticeFixture
         if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay" or "loss"] ||
             string.IsNullOrWhiteSpace(path) || path.StartsWith("--", StringComparison.Ordinal))
             return 2;
-        NoticeDisplay display;
+        string root = Path.GetFullPath(path);
+        if (Path.Exists(root))
+            return 2;
+        if (args[4] == "loss")
+            return NoticeTrial.Run(root, mode, fps, (display, trial) => RunUi(root, display, "loss", trial));
+        NoticeDisplay other;
         try
         {
-            display = NoticeDisplay.Parse(mode, fps);
+            other = NoticeDisplay.Parse(mode, fps);
         }
         catch (ArgumentException) { return 2; }
-        string root = Path.GetFullPath(path);
-        if (Directory.Exists(root) || File.Exists(root))
-            return 2;
         Directory.CreateDirectory(root);
+        return RunUi(root, other, args[4], null);
+    }
+
+    static int RunUi(string root, NoticeDisplay display, string action, NoticeTrial? trial)
+    {
         using var log = new StreamWriter(new FileStream(Path.Combine(root, "notice.log"), FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
         void Note(string message) => log.WriteLine($"{Stopwatch.GetTimestamp()} {message}");
+        void Fail(Exception error)
+        {
+            trial?.Fail(error);
+            try
+            {
+                Note(error.ToString());
+            }
+            catch (Exception logging) { Console.Error.WriteLine(error); Console.Error.WriteLine(logging); }
+        }
         try
         {
             InitializeUi();
@@ -83,30 +99,30 @@ internal static class NoticeFixture
             {
                 try
                 {
-                    await Exercise(root, display, args[4], Note);
+                    await Exercise(root, display, action, Note, trial);
                     completed = true;
                 }
-                catch (Exception e) { Note(e.ToString()); }
+                catch (Exception e) { Fail(e); }
                 finally { done.Cancel(); }
             });
             Dispatcher.UIThread.MainLoop(done.Token);
             return completed ? 0 : 1;
         }
-        catch (Exception e) { Note(e.ToString()); return 1; }
+        catch (Exception e) { Fail(e); return 1; }
     }
 
-    static async Task Exercise(string root, NoticeDisplay display, string action, Action<string> note)
+    static async Task Exercise(string root, NoticeDisplay display, string action, Action<string> note, NoticeTrial? trial)
     {
-        var witness = action == "loss" ? new NoticeWitness() : null;
-        Task RunSource() => ObserveSource(root, display, action, note, witness);
+        var witness = trial == null ? null : new NoticeWitness();
+        Task RunSource() => ObserveSource(root, display, action, note, witness, trial);
         if (witness == null)
             await RunSource();
         else
             await witness.Observe(RunSource, () => File.ReadLines(Path.Combine(root, "source", "source.log")),
-                json => File.WriteAllText(Path.Combine(root, "witness.json"), json));
+                trial!.WriteWitness);
     }
 
-    static async Task ObserveSource(string root, NoticeDisplay display, string action, Action<string> note, NoticeWitness? witness)
+    static async Task ObserveSource(string root, NoticeDisplay display, string action, Action<string> note, NoticeWitness? witness, NoticeTrial? trial)
     {
         using var stack = new StorageNoticeStack();
         bool interactive = action == "overlay";
@@ -126,13 +142,16 @@ internal static class NoticeFixture
         using var source = Process.Start(launch) ?? throw new IOException("Notice source did not start.");
         try
         {
+            trial?.Started(source.Id);
             note($"pid={source.Id} frequency={Stopwatch.Frequency} mode={display.Mode} interactive={interactive}");
             string ready = Path.Combine(folder, "ready.json");
             var clock = Stopwatch.StartNew();
             while (!File.Exists(ready))
             {
-                if (source.HasExited || clock.ElapsedMilliseconds > (witness == null ? 5000 : 11000))
-                    throw new IOException("Source failed to start.");
+                if (source.HasExited)
+                    throw new IOException($"Source exited during setup ({source.ExitCode}).");
+                if (clock.ElapsedMilliseconds > (witness == null ? 5000 : 11000))
+                    throw new TimeoutException("Source readiness deadline.");
                 await Task.Delay(20);
             }
             var info = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(ready));
@@ -148,9 +167,11 @@ internal static class NoticeFixture
             void Check(nint allowed)
             {
                 GetWindowThreadProcessId(hwnd, out int owner);
-                if (source.HasExited || owner != source.Id || IsIconic(hwnd) || activated ||
+                if (source.HasExited)
+                    throw new IOException($"Source exited during observation ({source.ExitCode}).");
+                if (owner != source.Id || IsIconic(hwnd) || activated ||
                     allowed == 0 || Native.GetForegroundWindow() != allowed)
-                    throw new IOException("Source identity, focus or minimization check failed.");
+                    throw new NoticeObservationException("Source identity, focus or minimization check failed.");
             }
             async Task Watch(int ms)
             {
@@ -210,10 +231,10 @@ internal static class NoticeFixture
                 witness.Show(stack, root);
                 await Watch(4500);
                 if (notice.IsVisible || !notice.HasNotice)
-                    throw new IOException("Loss card did not expire independently of the current problem.");
+                    throw new NoticeAssertionException("Loss card did not expire independently of the current problem.");
                 stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
                 if (notice.HasNotice)
-                    throw new IOException("Restored status left a stale warning.");
+                    throw new NoticeAssertionException("Restored status left a stale warning.");
             }
             else
             {
@@ -235,7 +256,20 @@ internal static class NoticeFixture
             endObservation = Stopwatch.GetTimestamp();
             note("observation complete, visual result required");
         }
+        catch (Exception error)
+        {
+            trial?.Fail(error);
+            throw;
+        }
         finally
+        {
+            if (trial == null)
+                await Shutdown();
+            else
+                await trial.Cleanup(Shutdown);
+        }
+
+        async Task<int> Shutdown()
         {
             if (!source.HasExited)
             {
@@ -243,11 +277,14 @@ internal static class NoticeFixture
                 if (!await Task.Run(() => source.WaitForExit(3000)) && !source.HasExited)
                 {
                     source.Kill();
-                    await Task.Run(() => source.WaitForExit(2000));
+                    if (await Task.Run(() => source.WaitForExit(2000)))
+                        trial?.Exited(source.ExitCode);
                     throw new IOException("Source required forced shutdown. Verify display restoration.");
                 }
             }
+            trial?.Exited(source.ExitCode);
             note($"source exit={source.ExitCode}");
+            return source.ExitCode;
         }
         if (source.ExitCode != 0)
             throw new IOException("Source failed. Check source.log.");
@@ -255,7 +292,7 @@ internal static class NoticeFixture
         if (!interactive && File.ReadLines(Path.Combine(folder, "source.log")).Any(line =>
             line.EndsWith(" deactivated", StringComparison.Ordinal) && long.Parse(line.Split(' ')[0]) >= start &&
             long.Parse(line.Split(' ')[0]) <= endObservation))
-            throw new IOException("Unexpected source deactivation.");
+            throw new NoticeObservationException("Unexpected source deactivation.");
         long last = start;
         foreach (var frame in frames)
         {
@@ -263,7 +300,7 @@ internal static class NoticeFixture
             if (tick < start || tick > endObservation)
                 continue;
             if (!interactive && !bool.Parse(frame[3]))
-                throw new IOException("Source lost focus.");
+                throw new NoticeObservationException("Source lost focus.");
             RequireProgress(last, tick);
             last = tick;
         }
@@ -282,6 +319,7 @@ internal static class NoticeFixture
     {
         NoticeMeasurement.CheckFailure().GetAwaiter().GetResult();
         NoticeWitness.CheckPolicy();
+
         // Each adjacent borderless/fullscreen comparison changes one DXGI decision.
         (string Mode, bool Fullscreen, uint Chain, uint Present)[] cases =
         [
