@@ -215,7 +215,8 @@ internal static class ReplayAudioTrackChecks
     }
 
     // Closed generated input. Its test allowance cannot supply calibration.
-    sealed class GeneratedSource(ReplaySessionInfo info, string output, byte[] boundary, bool stopBeforeEncoder) : IReplaySessionSource
+    internal sealed class GeneratedSource(ReplaySessionInfo info, string output, byte[] boundary, bool stopBeforeEncoder,
+        Action beforeExport = null) : IReplaySessionSource
     {
         internal object Pipeline { get; private set; }
         internal const string ExpectedStop = "Controlled stop before exact encoder.";
@@ -269,7 +270,8 @@ internal static class ReplayAudioTrackChecks
         public void FreezeAt(long timestamp) { }
         public void StopCapture() { }
         public void CheckCaptureHealth(double end) { }
-        public void Dispose() { }
+        internal bool Released { get; private set; }
+        public void Dispose() => Released = true;
         public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection)
         {
             var capacity = ReplayStorage.ObserveCapacity(output);
@@ -283,6 +285,7 @@ internal static class ReplayAudioTrackChecks
             using var activity = lifetime.Begin();
             try
             {
+                beforeExport?.Invoke();
                 if (stopBeforeEncoder)
                 {
                     Partial = request.Partial;

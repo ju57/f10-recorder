@@ -24,7 +24,7 @@ internal static partial class ReplayCalibrationRun
     // Separate playback bypasses the mixed-only CandidateForChecks hook.
     // Use the worker's closed source with the real keyed storage coordinator.
     static int CheckSeparateAdmission(StereoPlan plan, string sha, string root, string data,
-        PlaybackCatalog receipts, Settings settings, string startup, CancellationToken token)
+        PlaybackCatalog receipts, Settings settings, string startup, CancellationToken token, string layouts)
     {
         var key = plan.Schedule.Key;
         var digest = receipts.Request.AudioHash;
@@ -39,6 +39,8 @@ internal static partial class ReplayCalibrationRun
         controls.Check("bound-separate", key.TrackLayout == AudioTrackLayout.Separate
             && model?.Playback?.FileHash == digest && model.Scope == plan.Endpoint.Scope
             && ReplayCalibrationCatalog.CandidateForChecks == null);
+        if (layouts != null)
+            return CheckLayoutSaves(layouts, plan, sha, root, data, receipts, settings, startup, token);
         int reads = 0, starts = 0;
         ReplayCalibrationAvailability Read(ReplayPlaybackKey requested)
         {

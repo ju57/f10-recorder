@@ -557,6 +557,12 @@ private worker pipe, hidden message window and closed input. No hotkeys,
 audio streams, capture, Save or account changes. Allow 25 MB and 90 seconds
 plus shutdown.
 
+The [worker layout check](replay-output-demand.md#worker-saves-across-an-audio-layout-change)
+uses `--playback-switch-layout-check` after the same preview. Allow 80 MB
+and 90 seconds plus shutdown for two closed worker Saves. Apply can register
+temporary Ctrl+Alt+Shift+F4–F6. Allow another 32 MiB per independent score
+with local ffmpeg and ffprobe. No acquisition, playback or activation.
+
 The [coded playback analysis](audio-clock.md#offline-coded-playback-analysis)
 uses Python and local, hash-checked FFmpeg tools. Preview with
 `python -I -B tests/playback_isolation.py plan`. Allow a fresh 40 MB under

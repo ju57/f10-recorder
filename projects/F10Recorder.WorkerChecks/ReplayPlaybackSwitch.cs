@@ -96,11 +96,19 @@ internal static partial class ReplayCalibrationRun
                 "uses only the selected one-minute receipt under the same veto and limits. " +
                 "--playback-switch-separate-preflight <attended.json> <plan-SHA256> <separate-receipt-SHA256> <fresh-folder> " +
                 "uses a closed worker source, private storage guard and disabled microphone, no hotkeys or capture. " +
+                "--playback-switch-layout-check uses those arguments plus a generated fixture root (ts-separate, ts-mixed). " +
+                "Two offline worker Saves, simulated mixed storage and temporary shortcuts during Apply. Allow 80 MB. " +
                 "--playback-switch-recovery-controls <fresh-folder> tests synthetic private receipts only. " +
                 "No worker or real devices in controls. Allow 5 MB. " +
                 "No account install, volume change, playback or live capture. " +
                 "Allow 25 MB, 90 seconds plus shutdown.");
             return 0;
+        }
+        string layouts = null;
+        if (args is ["--playback-switch-layout-check", _, _, _, _, var fixtures])
+        {
+            layouts = Path.GetFullPath(fixtures);
+            args = ["--playback-switch-separate-preflight", .. args[1..5]];
         }
         var request = PlaybackRequest.Parse(args, recoveryOwner != null);
         if (request == null) return 2;
@@ -165,7 +173,7 @@ internal static partial class ReplayCalibrationRun
         using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ResolveExecutable());
         RecordingProfile.Load(data).Commit(settings, false, false, false);
         if (separate)
-            return CheckSeparateAdmission(plan, sha, root, data, receipts, settings, startup, deadline.Token);
+            return CheckSeparateAdmission(plan, sha, root, data, receipts, settings, startup, deadline.Token, layouts);
         if (recoveryOwner != null)
             return recoveryOwner(plan, sha, audioHash, root, data, settings, startup, Read, deadline.Token);
         if (take != null)

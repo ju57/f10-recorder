@@ -610,6 +610,28 @@ admission, Resume and guard arm/release without a producer. Retain
 `admission.json` and the private profile. Live launch, account activation
 and an ordinary worker Save remain outside this check.
 
+### Worker Saves across an audio layout change
+
+Preview `--playback-switch-plan`. Run
+`--playback-switch-layout-check <attended.json> <plan-SHA256> <separate-receipt-SHA256> <fresh-folder> <fixture-root>`
+with the [same receipt](#separate-worker-admission) and the two
+[generated audio histories](audio-clock.md) in `ts-separate` and `ts-mixed`.
+Verify the fixture hashes first. Each folder supplies eleven one-second TS
+chunks numbered from `000000.ts`, at most 8 MB total per folder.
+
+The private worker must reject a change to mixed during a pending separate
+Save, publish that request unchanged, then accept the change and retire
+the old session before a second Save. Keep `layouts.json` and both MP4s.
+Check their hashes against the trace. Independently run
+`python -I -B tests/microphone_mix.py <file> <fresh-score> --replay <layout>`
+for `separate` then `mixed`. Expect 600 pictures and 480,000 stereo frames
+per track, including the scheduled silent intervals.
+
+Separate startup uses the private measured receipt. Mixed admission uses a
+controlled host. Both closed sources use a 12 MiB synthetic output allowance.
+This tests session replacement and publication. Native capture change checks,
+live output demand and account activation remain outside the test.
+
 ## Playback storage checks
 
 Run `F10Recorder.WorkerChecks --playback-storage <fresh-root>` on a fixed
