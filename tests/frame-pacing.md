@@ -67,8 +67,8 @@ display at its existing resolution. Check restoration before starting another ru
   rectangles, after the first 250 ms and by the last stable sample before
   fade. The four-second card must expire while its problem remains, then
   simulated recovery clears it. Preserve the private report and logs even
-  on failure. A rejected click also writes the challenge and sampling interval
-  when verification is reached. Require `clickVerified` and a successful exit
+  on failure. Failed observations and rejected clicks retain the available
+  challenge and sampling interval. A zero challenge means none was issued. Require `clickVerified` and a successful exit
   for click evidence. A missing or mismatched observer report is inconclusive.
   The interval starts at simulated status delivery and ends at source mouse
   dispatch. It includes reading and reaction time. It cannot establish the

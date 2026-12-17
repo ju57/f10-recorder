@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Avalonia;
 
 namespace F10Recorder;
@@ -106,22 +107,18 @@ internal sealed class NoticeWitness
         return tick ?? throw new IOException("No source click.");
     }
 
-    internal void Verify(string root, IEnumerable<string> lines)
-    {
-        VerifyClick(lines, json => File.WriteAllText(Path.Combine(root, "witness.json"), json));
-    }
-
-    void VerifyClick(IEnumerable<string> lines, Action<string> write)
+    internal async Task Observe(Func<Task> run, Func<IEnumerable<string>> read, Action<string> write)
     {
         long? click = null;
         string? failure = null;
         try
         {
+            await run();
             if (lastVisible - shown < Stopwatch.Frequency * 7 / 2)
                 throw new IOException("Insufficient stable card observation.");
-            click = Click(lines, source, card, shown, lastVisible);
+            click = Click(read(), source, card, shown, lastVisible);
         }
-        catch (IOException error)
+        catch (Exception error)
         {
             failure = error.Message;
             throw;
@@ -193,7 +190,8 @@ internal sealed class NoticeWitness
         string report = "";
         try
         {
-            sample.VerifyClick([setup, Valid(4 * now + 1)], json => report = json);
+            sample.Observe(() => Task.CompletedTask, () => [setup, Valid(4 * now + 1)], json => report = json)
+                .GetAwaiter().GetResult();
             throw new InvalidOperationException("Late click passed verification.");
         }
         catch (IOException error) when (error.Message == "Click followed the last verified visible sample.")
@@ -207,6 +205,26 @@ internal sealed class NoticeWitness
                 outcome.GetProperty("simulatedStatusToSourceDispatchMs").ValueKind != JsonValueKind.Null)
                 throw new IOException("Rejected click lost its evidence or produced a timing verdict.");
         }
+        report = "";
+        sample.lastVisible = now;
+        try
+        {
+            sample.Observe(() => Task.FromException(new IOException("Focus lost before verification.")),
+                () => throw new InvalidOperationException("Failed observation must skip click verification."),
+                json => report = json).GetAwaiter().GetResult();
+            throw new InvalidOperationException("Failed observation accepted.");
+        }
+        catch (IOException error) when (error.Message == "Focus lost before verification.")
+        {
+            using var document = JsonDocument.Parse(report);
+            var outcome = document.RootElement;
+            if (outcome.GetProperty("challenge").GetInt32() != 123 ||
+                outcome.GetProperty("lastVisible").GetInt64() != now ||
+                outcome.GetProperty("clickVerified").GetBoolean() ||
+                outcome.GetProperty("failure").GetString() != error.Message)
+                throw new IOException("Partial observation lost on focus failure.");
+        }
+        Console.WriteLine("Focus failure preserved the challenge and partial interval.");
         Console.WriteLine("Rejected click retained its independent challenge and timing evidence.");
         Console.WriteLine("Simulated loss click policy passed focus checks, one control and thirteen rejection cases.");
     }

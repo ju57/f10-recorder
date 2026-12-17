@@ -97,9 +97,19 @@ internal static class NoticeFixture
 
     static async Task Exercise(string root, NoticeDisplay display, string action, Action<string> note)
     {
+        var witness = action == "loss" ? new NoticeWitness() : null;
+        Task RunSource() => ObserveSource(root, display, action, note, witness);
+        if (witness == null)
+            await RunSource();
+        else
+            await witness.Observe(RunSource, () => File.ReadLines(Path.Combine(root, "source", "source.log")),
+                json => File.WriteAllText(Path.Combine(root, "witness.json"), json));
+    }
+
+    static async Task ObserveSource(string root, NoticeDisplay display, string action, Action<string> note, NoticeWitness? witness)
+    {
         using var stack = new StorageNoticeStack();
         bool interactive = action == "overlay";
-        var witness = action == "loss" ? new NoticeWitness() : null;
         var notice = witness == null ? stack.Transient : stack.Target;
         bool activated = false;
         notice.Activated += (_, _) => { activated = true; note("notice activated"); };
@@ -259,7 +269,6 @@ internal static class NoticeFixture
         }
         RequireProgress(last, endObservation);
         note("source progress verified");
-        witness?.Verify(root, File.ReadLines(Path.Combine(folder, "source.log")));
     }
 
     // Reject a frozen source even if the UI thread continued to poll focus.
