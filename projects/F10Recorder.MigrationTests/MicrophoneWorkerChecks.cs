@@ -258,6 +258,7 @@ internal static class MicrophoneWorkerChecks
         config.ScreenshotDirectory = Directory.CreateDirectory(Path.Combine(root, "pictures")).FullName;
         config.PlaybackEndpointId = "render-A";
         config.PlaybackEndpointName = "Studio playback";
+        if (rehearsal == null) config.AudioTracks = "separate";
         config.AdditionalPreferences["RetainMe"] = JsonSerializer.SerializeToElement(47);
         MicrophoneChoice.Load(fresh, devices).Store(config);
         rehearsal?.Prepare(root, path, config, A);
@@ -284,6 +285,12 @@ internal static class MicrophoneWorkerChecks
         {
             var first = await Send(new());
             connected = true;
+            if (rehearsal == null)
+            {
+                var legacy = await Send(new() { Version = 9, Command = "apply", Settings = new Settings() });
+                Check(legacy.Error?.Contains("Unsupported recorder protocol version") == true &&
+                    (await Send(new())).Status.Config.AudioTracks == "separate", "Legacy Apply reached the worker.");
+            }
             Check(first.Error == null && first.Status.Microphone.Audible == (rehearsal == null) && first.Status.Paused &&
                 !first.Status.SaveRegistered && first.Status.MicrophoneShortcut == MicrophoneShortcutStatus.Inactive &&
                 first.Status.Metrics.CaptureProcessId == 0, "Unsafe worker startup.");
@@ -345,10 +352,14 @@ internal static class MicrophoneWorkerChecks
                 trace.Add(new { frame, client.Microphone });
             }
             await Second(true, true);
+            var tracks = Find<ComboBox>("AudioTracks");
+            Check(tracks.SelectedIndex == 1 && client.Config.AudioTracks == "separate", "Worker lost audio layout.");
             PlaybackChecks.Render(panel, root);
             var obsolete = client.Microphone.Revision;
             picker.SelectedIndex = 1;
+            tracks.SelectedIndex = 0;
             await Poll();
+            Check(tracks.SelectedIndex == 0 && Find<TextBlock>("AppliedAudioTracks").Text.Contains("two separate"), "Poll replaced draft or applied tracks.");
             Check(icon.IsEnabled && picker.SelectedIndex == 1, "The draft hid active capture.");
             await Click("Mute current microphone · " + A.Name);
             Check(!icon.IsEnabled && !client.Microphone.Audible, "Mute did not apply to the active device.");
@@ -389,12 +400,12 @@ internal static class MicrophoneWorkerChecks
             await Poll();
             Check(picker.SelectedIndex == 1 && !icon.IsEnabled, "Poll discarded selection draft.");
             Find<Button>("ResetStorageEdits").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(picker.SelectedIndex == 0, "Reset did not restore worker device.");
+            Check(picker.SelectedIndex == 0 && tracks.SelectedIndex == 1, "Reset did not restore worker device and tracks.");
             picker.SelectedIndex = 1;
             Check(await panel.ApplyAsync(), "Selection Apply failed. " + panel.Error);
             Check(client.Microphone.Choice.Id == B.Id && !client.Microphone.Audible, "Selection transferred consent.");
             var saved = RecordingProfile.Load(path);
-            Check(saved.Settings.MicrophoneEndpointId == B.Id && saved.Settings.MicrophoneMode == "disabled" &&
+            Check(saved.Settings.AudioTracks == "separate" && saved.Settings.MicrophoneEndpointId == B.Id && saved.Settings.MicrophoneMode == "disabled" &&
                 saved.State.Paused && saved.State.UserStopped && saved.Status.ActivationRequired &&
                 saved.Settings.AdditionalPreferences["RetainMe"].GetInt32() == 47, "Profile state changed.");
         }

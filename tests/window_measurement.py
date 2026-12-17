@@ -67,6 +67,25 @@ def check_audio_tail(video, audio, first, end, frames):
     require(abs(first - a0) <= tick and -tick <= end - a1 <= 1024*tick, "Decoded AAC coverage changed")
 
 
+# Only the fixed 1920x1080 CounterWindow has this known-empty region.
+# The counters end at x=1088 and the moving square starts at y=400.
+NOTICE_FILTER = "crop=768:384:1152:0,scale=48:24:flags=area"
+NOTICE_BYTES = 48 * 24 * 3
+
+
+def check_notice_region(rgb, expected):
+    """Check every 16x16 tile mean. Never average across time or the whole card."""
+    require(expected > 0 and len(rgb) == expected * NOTICE_BYTES, "Notice region frame count differs")
+    for frame in range(expected):
+        start = frame * NOTICE_BYTES
+        image = rgb[start:start + NOTICE_BYTES]
+        # Allow YUV range/matrix conversion and lossy coding around RGB(32,72,52).
+        for channel, background in enumerate((32, 72, 52)):
+            values = image[channel::3]
+            if min(values) < background - 12 or max(values) > background + 12:
+                raise ValueError(f"Unexpected notice region content at video frame {frame}")
+
+
 def decode(paths, args):
     pictures, samples, first, end = [], array("f"), None, None
     # Each TS resets its transport counters. Decode independently, then
@@ -82,6 +101,11 @@ def decode(paths, args):
         base = [args.ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", path]
         rgb = run(*base, "-map", "0:v:0", "-vf", "crop=1856:1024:0:0,scale=29:16:flags=area",
                   "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
+        # Keep the existing identity and timestamp decoder unchanged. The
+        # privacy check must also cover the rightmost 64 pixels it crops away.
+        region = run(*base, "-map", "0:v:0", "-vf", NOTICE_FILTER, "-fps_mode", "passthrough",
+                     "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
+        check_notice_region(region, sum(f["media_type"] == "video" for f in data["frames"]))
         pcm = array("f", run(*base, "-map", "0:a:0", "-f", "f32le", "-"))
         count = offset = 0
         for frame in data["frames"]:
@@ -171,12 +195,42 @@ def check_playback(source, close):
     return "continuous"
 
 
+def loss_bounds(close, transition, frequency):
+    # The observer can see the new native state before the fixture call returns.
+    start, end = transition["start"], transition["end"]
+    observed = close["lost"]
+    require(frequency == transition["frequency"] > 0 and
+            close["requested"] <= start <= end and start <= observed <= close["absent"],
+            "Invalid fixture transition clock")
+    return dict(signal_to_call_ms=(start-close["requested"])*1000/frequency,
+                detection_min_ms=max(0, observed-end)*1000/frequency,
+                detection_max_ms=(observed-start)*1000/frequency)
+
+
+def notice_overlap(report, close, frequency, output, paints):
+    first, last, presented = (report[key] for key in ("first", "last", "presented"))
+    require(report["accepted"] is True and report["frequency"] == frequency > 0 and
+            0 < first < last <= close["requested"] <= close["lost"] <= presented and
+            last-first >= 3*frequency, "Invalid notice observation")
+    # Use completed source paints, independently of any MP4 timestamp rebasing.
+    overlap = [n for _, n in output if first <= paints[n][0] <= paints[n][1] <= last]
+    require(len(set(overlap)) >= 120 and paints[overlap[-1]][0]-paints[overlap[0]][1] >= 2*frequency,
+            "Insufficient saved picture overlap with notice")
+    return dict(saved_frames=len(overlap), distinct_paints=len(set(overlap)),
+                poll_to_show_return_ms=(presented-close["lost"])*1000/frequency,
+                independent_observer_required=True)
+
+
 def analyze(folder, args, paints):
     source, close = (load(folder/(key+".json")) for key in ("source","closure"))
     freq, epoch = source["QpcFrequency"], source["QpcEpoch"]
     def relative(qpc):
         return (qpc-epoch)/freq
     require(close["CaptureProducerAbsent"], "Unconfirmed producer stop")
+    timing = None
+    if source.get("transitionTimingRequired"):
+        action = {"TargetMinimized": "minimize", "TargetClosed": "close"}[close["phase"]]
+        timing = loss_bounds(close, load(args.root/f"{action}-transition.json"), freq)
     playback = check_playback(source, close)
     stats = allocation(folder, close, freq)
     print(folder.name, stats, flush=True)
@@ -213,6 +267,9 @@ def analyze(folder, args, paints):
     require([n for _,n in expected] == [n for _,n in output], "Picture lineage or count mismatch")
     require(all(abs(float(p)-begin-float(q)) < .000025 for (p,_),(q,_) in zip(expected,output)),
             "Changed output timestamp")
+    observation = None
+    if source.get("noticeRequired"):
+        observation = notice_overlap(load(args.root/"notice-observation.json"), close, freq, output, paints)
     stale_ms = check_freshness(original, paints, epoch, freq, source["BridgeUncertaintyTicks"])
     render = list(csv.reader((folder/"source-render-clock.csv").read_text().splitlines()))[1:]
     clock = [(int(r[1])/int(r[2]), relative(int(r[3])*freq/1e7)) for r in render if int(r[1])]
@@ -253,8 +310,10 @@ def analyze(folder, args, paints):
     repeated = max(len(list(g)) for _,g in groupby(n for _,n in output))
     return dict(session=folder.name, phase=close["phase"], offline_reexport=bool(args.replay_root),
         exit_code=close["CaptureExitCode"], playback=playback,
+        fixture_loss_timing=timing, notice_observation=observation,
         loss_observed_ms=round((close["lost"]-close["requested"])*1000/freq,3),
         drain_ms=round((close["absent"]-close["lost"])*1000/freq,3), saved_seconds=finish-begin,
+        notice_region_source_frames=len(original), notice_region_saved_frames=len(output),
         frames=len(output), max_repeat=repeated, max_stale_ms=stale_ms, markers=markers, storage=stats,
         max_mux_ticks=float(max(abs(p-output[0][0]-Fraction(i,60))*48000 for i,(p,_) in enumerate(output))),
         clip_sha256=sha256(clip.read_bytes()).hexdigest())

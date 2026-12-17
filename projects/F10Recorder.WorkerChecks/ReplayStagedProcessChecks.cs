@@ -59,6 +59,7 @@ internal static class ReplayStagedProcessChecks
     internal static void Run()
     {
         CheckGuardedPacketWrite();
+        CheckUnfedJoinDuringLaunch();
         var tailClock = new Clock(); int tailPumps = 0;
         var neverReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Reject(() => ReplaySavePreparation.WaitForTail(neverReady.Task, tailClock, 0, () => { tailPumps++; tailClock.Ticks += 1000; }, () => "Controlled tail."), "Pending notification outlived original five-second tail budget.");
@@ -227,6 +228,72 @@ internal static class ReplayStagedProcessChecks
             Reject(operation.WaitForReady, "An exited producer was treated as ready.");
         Console.WriteLine("Passed: staged accepted-only preparation, original-owner guards, readiness/early-exit checks, withheld verified input, exact bytes/hash, blocked pipe cancellation, actual simulated joins, expiry, wrong-thread and uncertain-launch retention controls; no child process/native API/media/device/capture.");
     }
+    // Keep the test's own strong reference off the stack during the collection.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static ReplayStagedProcess StartWithBorrowedOwner(ReplayStagedProcess.Launcher launch,
+        out WeakReference<Source> borrowed)
+    {
+        var owner = new Source([42]);
+        borrowed = new(owner);
+        return new ReplayStagedProcess(launch, () => { }, () => { }, 3000, owner, cleanupTimeoutMilliseconds: 30);
+    }
+
+    static void CheckUnfedJoinDuringLaunch()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var operation = StartWithBorrowedOwner((_, _, _) =>
+        {
+            entered.SetResult();
+            Need(release.Task.Wait(10000), "Fake launch gate was never released.");
+            return Receipt();
+        }, out var borrowed);
+
+        IOException original;
+        Source owner;
+        try
+        {
+            Need(entered.Task.Wait(3000), "Fake launch did not reach the gate.");
+            try
+            {
+                operation.Join();
+                throw new IOException("Unfed launch certified a boundary.");
+            }
+            catch (IOException error) when (error.Message == "Unfed or aborted staged process cannot certify a boundary.")
+            {
+                original = error;
+            }
+
+            Need(operation.Timing.Aborted && operation.RetainedForChecks && !operation.Timing.FeedJoined
+                && !operation.Stopped && operation.ObservedReceipt == null,
+                "Failed Join did not retain the pending launch through abort timeout.");
+            GC.Collect();
+            Need(borrowed.TryGetTarget(out owner) && !owner.Closed,
+                "Pending launch lost or closed its borrowed owner.");
+        }
+        finally
+        {
+            release.TrySetResult();
+            WaitUntilCleanup(operation, () => operation.Stopped);
+        }
+
+        Need(operation.ObservedReceipt.Success && operation.Timing.FeedJoined && operation.Timing.Aborted,
+            "Late successful exit did not drain the aborted operation.");
+        Reject(() => operation.Join(), "Late successful exit certified the unfed boundary.");
+        try
+        {
+            operation.Pump();
+        }
+        catch (IOException error) when (ReferenceEquals(error, original))
+        {
+            operation.Dispose();
+            Need(!owner.Closed, "Drain or disposal closed the borrowed owner.");
+            owner.Dispose();
+            return;
+        }
+        throw new IOException("Cleanup lost the original Join failure.");
+    }
+
     sealed class DelayedWrite : MemoryStream
     {
         internal bool Cancelled;

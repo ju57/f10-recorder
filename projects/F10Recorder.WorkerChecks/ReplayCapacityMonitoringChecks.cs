@@ -23,6 +23,112 @@ internal static class ReplayCapacityMonitoringChecks
     static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
     static void Wait(Func<bool> condition, int milliseconds, string reason)
     { Require(SpinWait.SpinUntil(condition, milliseconds), reason); }
+    enum ShutdownCase { Healthy, MissingProof, LateFault, PriorStop, ActiveFault }
+
+    static void CheckShutdown(string directory, ShutdownCase scenario)
+    {
+        const string Fault = "Controlled capacity failure.";
+        const string Prior = "Earlier storage failure.";
+        var files = new Files();
+        string security = Path.Combine(directory, "security");
+        var store = new ReplayVolumeReservations(security);
+        var latch = new ReplayStorageStopLatch(directory, security);
+        using var coordinator = new ReplayStorageCoordinator(latch, store, files, Qualification, (_, _) => true);
+        int stops = 0, releases = 0;
+        coordinator.BeginCapture(Scope, directory, directory, () => Interlocked.Increment(ref stops));
+        store.BeforeReleaseForChecks = () => Interlocked.Increment(ref releases);
+        string owner = latch.Read().HoldId;
+        var probe = new Files();
+        void RequireGrowth()
+        {
+            Require(coordinator.CapturePending && releases == 0 &&
+                store.ObserveUnreserved(directory, probe).Bytes < probe.Free &&
+                store.ObserveUnreserved(directory, probe, owner).Bytes == probe.Free,
+                "The original generation must still own its growth.");
+        }
+
+        // Read the real shutdown barrier and freshness clock without adding product hooks.
+        T Read<T>(string name) => (T)typeof(ReplayStorageCoordinator)
+            .GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .GetValue(coordinator);
+        var finish = Read<ManualResetEventSlim>("finish");
+        var query = Read<ReplayCapacityObservation<ReplayStorageAssessment>>("observation");
+        long fresh = Read<long>("lastFresh");
+        using var entered = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        bool fault = scenario is ShutdownCase.LateFault or ShutdownCase.PriorStop or ShutdownCase.ActiveFault;
+        var failure = new IOException(Fault);
+        files.BeforeCapacity = () =>
+        {
+            entered.Set();
+            Require(resume.Wait(5000), "Capacity query was never released.");
+            if (fault)
+            {
+                throw failure;
+            }
+        };
+        bool absent = scenario != ShutdownCase.MissingProof;
+        Task close = null;
+        Task pending;
+        try
+        {
+            Require(!coordinator.Poll() && entered.Wait(1000), "Capacity query did not park.");
+            pending = (Task)query.GetType()
+                .GetField("pending", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .GetValue(query);
+            if (scenario == ShutdownCase.PriorStop)
+            {
+                coordinator.StopForStorageFailure(Prior);
+            }
+            if (scenario == ShutdownCase.ActiveFault)
+            {
+                resume.Set();
+                Require(query.WaitForClosure(1000) && coordinator.Poll() && coordinator.Stopped &&
+                    coordinator.Hold.Reason == Fault, "Active poll lost the query failure.");
+                RequireGrowth();
+                coordinator.CompleteCapture(true);
+            }
+            else
+            {
+                close = Task.Run(() => coordinator.CompleteCapture(absent));
+                Require(finish.Wait(1000) && query.Running, "Shutdown did not overlap the pending query.");
+                RequireGrowth();
+                Require(!close.IsCompleted, "Closer skipped the drain.");
+            }
+        }
+        finally
+        {
+            resume.Set();
+            close?.GetAwaiter().GetResult();
+            Require(query.WaitForClosure(1000), "Capacity query failed to return.");
+        }
+        Require(fault ? pending.Exception?.InnerException == failure : pending.IsCompletedSuccessfully,
+            "The pending task did not deliver the intended result.");
+        Require(Read<long>("lastFresh") == fresh, "Shutdown or query failure refreshed capacity.");
+        if (!absent)
+        {
+            RequireGrowth();
+            Require(coordinator.Hold.Held && coordinator.Hold.Reason.Contains("producer absence"),
+                "Missing producer proof must stop and retain capture.");
+            coordinator.CompleteCapture(true);
+        }
+        Require(!query.TryComplete(out _), "Closed query was never consumed.");
+        coordinator.CompleteCapture(true);
+        Require(!coordinator.CapturePending && releases == 1 &&
+            store.ObserveUnreserved(directory, probe).Bytes == probe.Free, "Expected exactly one growth release.");
+        var held = latch.Read();
+        bool stopped = scenario is ShutdownCase.MissingProof or ShutdownCase.ActiveFault or ShutdownCase.PriorStop;
+        Require(stops == (stopped ? 1 : 0) && coordinator.Stopped == stopped && held.Held == stopped,
+            "Unexpected stop count or durable hold.");
+        if (stopped)
+        {
+            Require(held.Durable && held.HoldId == owner && held.Reason == coordinator.Hold.Reason &&
+                (scenario == ShutdownCase.MissingProof ? held.Reason.Contains("producer absence") :
+                    held.Reason == (scenario == ShutdownCase.PriorStop ? Prior : Fault)),
+                "Closure replaced the original stop or its generation.");
+        }
+    }
+
     internal static int Run(string root)
     {
         Require(!Directory.Exists(root) && !File.Exists(root), "Monitoring checks need a fresh private root.");
@@ -33,6 +139,10 @@ internal static class ReplayCapacityMonitoringChecks
             string directory = Path.Combine(root, name); Directory.CreateDirectory(directory);
             try { body(directory); rows.Add(new { name, passed = true }); }
             catch (Exception error) { failures++; rows.Add(new { name, passed = false, error = error.ToString() }); }
+        }
+        foreach (var scenario in Enum.GetValues<ShutdownCase>())
+        {
+            Check($"shutdown-{scenario}", directory => CheckShutdown(directory, scenario));
         }
         Check("609ms-capacity-delay-with-qualified-cover", directory =>
         {

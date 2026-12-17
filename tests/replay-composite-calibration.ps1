@@ -8,7 +8,7 @@ if ($raw.Length -gt 65536) { throw 'Plan exceeds64KiB.' }
 $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw))
 $admission=[Text.Encoding]::UTF8.GetString($raw) | ConvertFrom-Json
 $p=$admission.plan
-if (-not $p.CompositeQualification -or $p.ReplayExporterRecipe -ne 'replay-avc-aac-owned-completed-history-direct-avcc-with-reserved-staging-exact-fallback-v6' -or $p.DeadlineSeconds -ne 5400) { throw 'Wrong current composite qualification scope; historical plans require their frozen controller.' }
+if (-not $p.CompositeQualification -or $p.ReplayExporterRecipe -ne 'replay-avc-aac-owned-completed-history-direct-avcc-with-reserved-staging-exact-fallback-v7' -or $p.DeadlineSeconds -ne 5400) { throw 'Wrong current composite qualification scope; historical plans require their frozen controller.' }
 if ($Run -and (-not $ExpectedPlanSha256 -or $hash -ne $ExpectedPlanSha256)) { throw 'Reviewed raw plan required.' }
 if (Test-Path -LiteralPath $p.Root) { throw 'Fresh root required; preserve failed acquisitions.' }
 $workspace=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../artifacts'))+[IO.Path]::DirectorySeparatorChar

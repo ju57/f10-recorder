@@ -2,7 +2,7 @@ using System.Buffers;
 namespace F10Recorder;
 
 internal sealed record ReplayPacketPrepareInput(Stream Stream,ReplayTransportIndex Index,bool Video,bool Audio);
-internal readonly record struct ReplayPreparedPacketEvent(ReplayTransportPicture Picture,ReplayTransportAudioFrame Audio,int Offset,int Length);
+internal readonly record struct ReplayPreparedPacketEvent(ReplayTransportPicture Picture,ReplayTransportAudioFrame Audio,int Offset,int Length,bool Microphone = false);
 
 // Owned coded bodies, not borrowed parser spans. The original owner consumes
 // synchronously, then returns this single bounded result exactly once.
@@ -18,7 +18,8 @@ internal sealed class ReplayPreparedPackets : IDisposable
     internal ReplayPreparedPackets(ReplayPacketPrepareInput input)
     {
         SourceBytes=input.Index.Bytes;
-        int samples=(input.Video?input.Index.Pictures.Count:0)+(input.Audio?input.Index.AudioFrames?.Count??0:0);
+        int samples=(input.Video?input.Index.Pictures.Count:0)
+            + (input.Audio ? (input.Index.AudioFrames?.Count ?? 0) + (input.Index.Microphone?.Frames.Count ?? 0) : 0);
         int limit=ContentBound(input.Index);
         try{body=ArrayPool<byte>.Shared.Rent(Math.Max(1,limit));events=new ReplayPreparedPacketEvent[samples];if(CapacityBytes>16777216)throw new IOException("Rented packet result exceeds bounded slot.");}
         catch{if(body!=null){ArrayPool<byte>.Shared.Return(body);body=null;}throw;}
@@ -26,13 +27,14 @@ internal sealed class ReplayPreparedPackets : IDisposable
     internal static int ContentBound(ReplayTransportIndex index)=>checked((int)index.Bytes+64*index.Pictures.Count);
     internal static bool Eligible(ReplayTransportIndex index)
     {
-        if(index==null||index.Bytes is <188 or >8388608||index.Pictures.Count is <1 or >4096||index.AudioFrames?.Count>4096)return false;
+        if(index==null||index.Bytes is <188 or >8388608||index.Pictures.Count is <1 or >4096||index.AudioFrames?.Count>4096
+            || index.Microphone?.Frames.Count is < 1 or > 4096)return false;
         return ContentBound(index)<=8388608;
     }
-    internal void Add(ReplayTransportPicture picture,ReplayTransportAudioFrame audio,ReadOnlySpan<byte> payload)
+    internal void AddAudio(ReplayTransportAudioFrame audio,ReadOnlySpan<byte> payload,bool microphone)
     {
         if(body==null||SourceHashComplete||count>=events.Length||payload.Length<=0||payload.Length>body.Length-used)throw new IOException("Prepared packet body extent/ownership changed.");
-        payload.CopyTo(body.AsSpan(used));events[count++]=new(picture,audio,used,payload.Length);used+=payload.Length;
+        payload.CopyTo(body.AsSpan(used));events[count++]=new(null,audio,used,payload.Length,microphone);used+=payload.Length;
     }
     internal int AddVideo(ReplayTransportPicture picture,ReadOnlySpan<byte> annex,Action check)
     {
@@ -50,6 +52,8 @@ internal sealed class ReplayPreparedPackets : IDisposable
 
 internal sealed class ReplayPacketPrepareWorker : IDisposable
 {
+    // One video PES and up to two independently buffered AAC PES bodies.
+    internal const int MaximumWorkspaceBytes = 16 * 1024 * 1024 + 2 * 65536;
     readonly ReplayPacketSampleWorkspace workspace=new();
     internal long PeakWorkspaceBytes { get; private set; }
     internal int PeakIntermediateVideoBytes { get; private set; }
@@ -63,9 +67,10 @@ internal sealed class ReplayPacketPrepareWorker : IDisposable
             result=new(input);context.ReportOwnedCapacity(result.CapacityBytes);
             using var access=new ReplayPacketCancellableStream(input.Stream,context.Cancellation);
             ReplayTransportPacketSamples.Read(access,input.Index,null,
-                input.Audio?(frame,bytes)=>result.Add(null,frame,bytes):null,context.Check,workspace,Extraction,
-                input.Video?(picture,annex,throttledCheck)=>Extraction.DirectAvccBytes=checked(Extraction.DirectAvccBytes+result.AddVideo(picture,annex,throttledCheck)):null);
-            if(workspace.CapacityBytes>16842752)throw new IOException("Packet worker workspace exceeded its16MiB+64KiB allowance.");
+                input.Audio?(frame,bytes)=>result.AddAudio(frame,bytes,false):null,context.Check,workspace,Extraction,
+                input.Video?(picture,annex,throttledCheck)=>Extraction.DirectAvccBytes=checked(Extraction.DirectAvccBytes+result.AddVideo(picture,annex,throttledCheck)):null,
+                input.Audio && input.Index.Microphone != null ? (frame,bytes)=>result.AddAudio(frame,bytes,true) : null);
+            if(workspace.CapacityBytes>MaximumWorkspaceBytes)throw new IOException("Packet worker workspace exceeded its PES allowance.");
             result.Complete();var returned=result;result=null;return returned;
         }
         finally

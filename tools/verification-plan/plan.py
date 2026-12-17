@@ -1,0 +1,159 @@
+"""Print an advisory checklist from trusted local Git objects only."""
+import argparse
+import json
+import re
+import subprocess
+import sys
+
+EFFECTS = "tests/test-effects.md"
+LAUNCH = "tests/verification-launch.ps1"
+CI = ".github/workflows/ci.yml"
+STANDARDS = "docs/coding-standards.md"
+MARKDOWN = "tools/markdown-validator/README.md"
+INVENTORIES = ("docs/research/profile-migration-coverage.md",
+               "docs/research/ci-inventory/commands.md")
+
+
+def git(*args):
+    return subprocess.check_output(
+        ["git", "--no-pager", "--no-lazy-fetch", "--no-replace-objects", *args],
+        stderr=subprocess.PIPE, input=b'', timeout=30)
+
+
+def commit(ref):
+    return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
+
+
+def changes(base, tip):
+    # Deletion + addition keeps both names even without rename detection.
+    raw = git("diff-tree", "-r", "--no-commit-id", "--no-renames", "--no-ext-diff",
+              "--no-textconv", "--ignore-submodules=none", "--name-only", "-z", base, tip, "--")
+    return [p.decode("utf-8", "surrogateescape") for p in raw.split(b"\0") if p]
+
+
+def section(source, heading):
+    lines = source.splitlines()
+    if lines.count(heading) != 1:
+        return ""
+    start = lines.index(heading) + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+    return "\n".join(lines[start:end]).strip()
+
+
+def launch_effects(source):
+    return [line.strip() for line in source.splitlines()
+            if any(key in line for key in ("UiWindows=", "DesktopPixels=", "StartupWrites="))]
+
+
+def impact_projects(report):
+    if not isinstance(report, dict) or report.get("uncertainty") != []:
+        raise ValueError
+    projects = report.get("affected")
+    if not isinstance(projects, dict) or not projects:
+        raise ValueError
+    for name, reasons in projects.items():
+        if (not name.strip() or not isinstance(reasons, list) or not reasons
+                or not all(isinstance(reason, str) and reason.strip() for reason in reasons)):
+            raise ValueError
+    return projects
+
+
+def plan(paths, revisions, impact):
+    gaps = []
+    compare = 'BASE and TIP'
+    head = None
+    try:
+        head = commit("HEAD")
+        if revisions:
+            base, tip = map(commit, revisions)
+            paths = changes(base, tip)
+            compare = f"-Base {base} -Candidate {tip}"
+            if tip != head:
+                gaps.append("Range ends outside HEAD. Compare both snapshots manually.")
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        gaps.append("Cannot resolve local history or diff. Recover the full change list.")
+    if not paths:
+        gaps.append("Empty or missing change list.")
+
+    def read(path):
+        if head:
+            try:
+                return git("cat-file", "blob", head + ":" + path).decode("utf-8").removeprefix("\ufeff")
+            except (OSError, subprocess.SubprocessError, UnicodeError):
+                pass
+        gaps.append("Missing or unreadable at HEAD: " + path)
+        return ""
+
+    effects = read(EFFECTS)
+    launch = read(LAUNCH)
+    ci = read(CI)
+    standards = read(STANDARDS)
+    markdown = read(MARKDOWN)
+    routes = section(effects, "## Route index")
+    preview = section(effects, "## UI and capture preview")
+    if (not routes or "-Plan" not in preview or not launch_effects(launch)
+            or "run:" not in ci or "dotnet run" not in standards or "pwsh " not in markdown):
+        gaps.append("Check source layout and restore missing route, launch or workflow details.")
+    hints = []
+    for path in paths:
+        if path.lower().endswith(".md"):
+            hints.append("Review content, anchors and links. Use PowerShell 7.4+ and Markdig for " + MARKDOWN +
+                         ". Replace the example revision pair with " + compare)
+        elif path.lower().endswith(".cs"):
+            hints.append("Inspect owning and linked .csproj files and consumers. Run source and product checks.")
+            if re.fullmatch(r"src/[\w.-]+\.cs", path):
+                hints.append(f'git grep -n -F "../../{path}" HEAD -- "*.csproj"')
+        else:
+            hints.append("Unclassified path. Trace callers, tooling and fixtures manually.")
+        if re.search("capture|worker|window|audio|loopback|replay", path, re.I):
+            hints.append("Review capture and audio boundaries first. Preview worker.ps1 "
+                         "and window-capture.ps1 below. Check Windows/NVENC, bin/ and artifacts/ outputs.")
+    references = {path: read(path).splitlines() for path in INVENTORIES}
+    if impact:
+        try:
+            data = sys.stdin.buffer.read() if impact == "-" else read(impact)
+            references["impact"] = impact_projects(json.loads(data))
+        except (OSError, ValueError, RecursionError):
+            gaps.append("Missing, malformed or uncertain project impact.")
+    else:
+        gaps.append("No project impact supplied.")
+
+    return {
+        "scope": "PLAN ONLY. No permission granted. No CI exclusions. Guidance from committed HEAD only.",
+        "head": head, "range": revisions, "paths": paths,
+        "first_review": list(dict.fromkeys(hints)),
+        "fallback": ("FULL applicable checklist. Effects unknown until checked. Optional evidence cannot "
+                     "prove freshness or complete coverage. Treat mixed, stale and ambiguous inputs as unknown."),
+        "gaps": gaps,
+        "manual": [
+            "Confirm all paths including old names and local edits. Compare both revisions and review missing sources.",
+            "Review content and links. Match affected projects, tools and fixtures against every workflow step and route.",
+            "Use pinned global.json SDK and ./build-avalonia.ps1 for app builds. Restore may need network. "
+            "Allow CPU, RAM, package cache, bin/obj and temporary files. Review OS, shells and setup steps below.",
+            "Use fresh isolated artifacts/ roots instead of CI paths. Budget disk, scratch, retention and time per "
+            "tests/artifact-lifecycle.md. Review each owning procedure and supported preview before native/UI work.",
+            "Check UI, focus, shortcuts, startup, NVIDIA Replay, GPU, devices and cleanup. Preserve settings and holds.",
+            "Stop on unknown effects. Require fresh owner consent immediately before each bounded live recording "
+            "including desktop or system audio. Microphone requires explicit opt-in. Review tests/experiment-contract.md.",
+        ],
+        "local_commands": {
+            MARKDOWN: [line for line in markdown.splitlines() if line.startswith("pwsh ")],
+            STANDARDS: [line for line in standards.splitlines() if line.startswith(("python ", "dotnet "))],
+            EFFECTS: preview.splitlines(),
+            LAUNCH: launch_effects(launch),
+        },
+        "route_checklist": {EFFECTS: routes.splitlines()},
+        "workflow_reference_only": {CI: ci.splitlines()},
+        "unverified_references_only": references,
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--range", nargs=2, metavar=("BASE", "TIP"))
+    parser.add_argument("--impact", help="Impact JSON from stdin (-) or a committed path at HEAD")
+    parser.add_argument("paths", nargs="*")
+    args = parser.parse_args()
+    if args.range and args.paths:
+        parser.error("Choose either --range or explicit paths")
+    print(json.dumps(plan(args.paths, args.range, args.impact), indent=2))
