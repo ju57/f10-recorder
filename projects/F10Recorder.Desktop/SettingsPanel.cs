@@ -11,6 +11,7 @@ namespace F10Recorder;
 
 internal sealed class SettingsPanel : UserControl
 {
+    internal NoticeActions Notices { get; }
     readonly IWindowsRecorder recorder;
     readonly NumericUpDown minutes = Number("ReplayMinutes", 1, 30), bitrate = Number("BitrateMbps", 5, 100), display = Number("DisplayIndex", -1, 31);
     readonly ComboBox fps = new() { Name = "FramesPerSecond", ItemsSource = Settings.SupportedFrameRates }, codec = new() { Name = "VideoCodec", MinWidth = 260 };
@@ -93,6 +94,8 @@ internal sealed class SettingsPanel : UserControl
         var statusText = new StackPanel { Spacing = 5 }; statusText.Children.Add(state); statusText.Children.Add(stateDetail); statusGrid.Children.Add(statusText);
         recording.VerticalAlignment = VerticalAlignment.Center; AutomationProperties.SetName(recording, "Replay recording"); Grid.SetColumn(recording, 1); statusGrid.Children.Add(recording);
         header.Children.Add(new Border { Background = Ui.Surface, BorderBrush = Ui.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(18, 16), Child = statusGrid });
+        Notices = new NoticeActions(recorder);
+        header.Children.Add(Notices);
         profileStatus.Name = "ProfileCompatibility"; profileStatus.Foreground = new SolidColorBrush(Color.Parse("#B8B8B8")); AutomationProperties.SetName(profileStatus, "Recording profile compatibility");
         profileHeading.Name = "ProfileEntryHeading";
         reviewPreferences.Name = "ReviewProfilePreferences"; reviewPreferences.HorizontalAlignment = HorizontalAlignment.Left;

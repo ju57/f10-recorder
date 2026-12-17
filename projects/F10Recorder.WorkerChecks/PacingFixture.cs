@@ -6,7 +6,7 @@ using Forms = System.Windows.Forms;
 
 namespace F10Recorder;
 
-internal static class PacingFixture
+internal static partial class PacingFixture
 {
     internal static void Run(string data, int fps, string mode)
     {
