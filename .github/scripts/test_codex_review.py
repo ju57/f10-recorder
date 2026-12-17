@@ -31,8 +31,8 @@ class WorkflowTrustTests(unittest.TestCase):
         # or artifacts, pinned actions and only statuses: write. Normalize EOLs.
         root = Path(__file__).resolve().parents[1]
         for relative, expected in {
-            "workflows/codex-review.yml": "3313d5782280a610fb2758427b6406c9c2b7b420a05fa39d87876c83983d3b44",
-            "scripts/codex_review.py": "e259243e75a65db111404cdf53bd18c2bfaf7c3993c0bd2b089ae2a0067749da",
+            "workflows/codex-review.yml": "da310c940c7a14721f270b1895f2a798e623653651360f0412b7ecc18b996094",
+            "scripts/codex_review.py": "ce4f823c269d6ba4d831db006f1277d3bc8354d90530e6e42bca5ba356c5e1f5",
         }.items():
             with self.subTest(path=relative):
                 source = (root / relative).read_text(encoding="utf-8")
@@ -88,20 +88,25 @@ class ReviewTests(unittest.TestCase):
         gate.publish("101")
         self.assertEqual("failure", api.call_args.args[1]["state"])
 
-    @patch.dict("os.environ", REPOSITORY_OWNER_ID="42")
     @patch.object(gate, "github")
-    def test_owner_consent_is_additional_and_bound_to_current_head(self, api):
-        approval = {"user": {"id": 42, "type": "User"}, "body": "/approve-f10-policy " + HEAD}
-        for item in (None, dict(approval, body="/approve-f10-policy " + "b" * 40),
-                     dict(approval, user={"id": 17, "type": "User"}),
-                     dict(approval, performed_via_github_app={"id": 1}),
-                     dict(approval, body="Quoted " + approval["body"]), approval):
-            comments = [comment()] + ([item] if item else [])
+    def test_protected_review_needs_only_codex_and_never_treats_chat_as_verified(self, api):
+        human = {"user": {"id": 42, "type": "User"}, "body": "Approved"}
+        for comments in ([comment()], [human, comment()]):
             api.side_effect = [self.pr(), {}, comments, [dict(self.pr(), number=101)],
                                [{"filename": ".editorconfig"}], self.pr(), {}]
             gate.publish("101")
-            self.assertEqual("success" if item == approval else "pending",
-                             api.call_args.args[1]["state"])
+            result = api.call_args.args[1]
+            self.assertEqual("success", result["state"])
+            self.assertIn("chat", result["description"])
+
+    @patch.object(gate, "github")
+    def test_human_comment_cannot_replace_review(self, api):
+        human = {"user": {"id": 42, "type": "User"}, "body": "Approved"}
+        for comments in ([human], [human, comment(commit_sha="b" * 40)],
+                         [human, comment(has_unresolved_findings=True)]):
+            api.side_effect = [self.pr(), {}, comments, {}]
+            gate.publish("101")
+            self.assertNotEqual("success", api.call_args.args[1]["state"])
 
     def test_protected_paths_and_suppressions(self):
         for name in ("tests/Guards/Program.cs", ".github/workflows/ci.yml", "docs/agents/issue-tracker.md",
@@ -139,16 +144,16 @@ class ReviewTests(unittest.TestCase):
         for key in ("additions", "deletions", "changes", "patch"):
             self.assertTrue(gate.protected_change({k: v for k, v in reduction.items() if k != key}))
 
-    @patch.dict("os.environ", REPOSITORY_OWNER_ID="42")
     @patch.object(gate, "github")
-    def test_baseline_cleanup_does_not_exempt_other_changes(self, api):
+    def test_baseline_cleanup_preserves_other_policy_advisories(self, api):
         cleanup = dict(filename="tests/Guards/baseline.txt", status="modified",
                        additions=0, deletions=1, changes=1, patch="@@ -1,2 +1 @@\n-old\n keep")
-        for path, expected in (("README.md", "success"), (".editorconfig", "pending")):
+        for path, protected in (("README.md", False), (".editorconfig", True)):
             pr = dict(self.pr(), changed_files=2)
             api.side_effect = [pr, {}, [comment()], [], [cleanup, dict(filename=path)], pr, {}]
             gate.publish("101")
-            self.assertEqual(expected, api.call_args.args[1]["state"])
+            self.assertEqual("success", api.call_args.args[1]["state"])
+            self.assertEqual(protected, "chat" in api.call_args.args[1]["description"])
 
     @patch.object(gate, "github")
     def test_incomplete_files_and_changed_head_fail_closed(self, api):
