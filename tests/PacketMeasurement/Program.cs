@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using F10Recorder;
 
 Console.Error.WriteLine($"{Environment.Version} {RuntimeInformation.ProcessArchitecture} server={GCSettings.IsServerGC}");
-Console.WriteLine("case,round,copy,packets,frames,bytes,g0,g1,g2,ms");
+Console.WriteLine("layout,case,round,copy,packets,frames,bytes,g0,g1,g2,ms");
 foreach (var fixture in new Fixture[]
 {
     new("short", 240),
@@ -17,11 +17,21 @@ foreach (var fixture in new Fixture[]
 })
 {
     fixture.Measure();
+    (fixture with { Layout = AudioTrackLayout.Separate }).Measure();
 }
 
 internal sealed record Fixture(string Name, int Frames, bool Silent = false, bool Gaps = false, int Delay = 4800)
 {
     private const int Rate = 48000;
+    internal AudioTrackLayout Layout { get; init; }
+
+    private static void MarkMicrophone(byte[] data, int offset, int count, long start)
+    {
+        if (start / 240 % 7 < 3)
+        {
+            MemoryMarshal.Cast<byte, float>(data.AsSpan(offset, count)).Fill(-0.25f);
+        }
+    }
 
     internal void Measure()
     {
@@ -36,17 +46,28 @@ internal sealed record Fixture(string Name, int Frames, bool Silent = false, boo
         }
 
         using var expected = new MemoryStream();
-        var reference = new TimestampedAudio(expected, Rate, 2, "f32le");
+        var reference = new TimestampedAudio(expected, Rate, 2, "f32le", Layout);
+        void WriteExpected(byte[] playback, long start)
+        {
+            if (Layout == AudioTrackLayout.Mixed)
+            {
+                reference.Write(playback, 0, playback.Length, start);
+                return;
+            }
+            var microphone = new byte[playback.Length];
+            MarkMicrophone(microphone, 0, microphone.Length, start);
+            reference.WriteAcquired(playback, 0, playback.Length, start, microphone);
+        }
         long position = 0;
         for (int i = 0; i < 300; i++)
         {
             if (HasGap(i))
             {
-                reference.Write(new byte[3840], 0, 3840, position);
+                WriteExpected(new byte[3840], position);
                 position += 480;
             }
             byte[] data = inputs[i % inputs.Length];
-            reference.Write(data, 0, data.Length, position);
+            WriteExpected(data, position);
             position += Frames;
         }
 
@@ -56,7 +77,7 @@ internal sealed record Fixture(string Name, int Frames, bool Silent = false, boo
             Run(inputs, copy, 300, actual);
             if (!actual.ToArray().AsSpan().SequenceEqual(expected.ToArray()))
             {
-                throw new InvalidDataException(Name);
+                throw new InvalidDataException($"{Layout} {Name} copy={copy}");
             }
             Run(inputs, copy, 5000, Stream.Null);
         }
@@ -84,14 +105,15 @@ internal sealed record Fixture(string Name, int Frames, bool Silent = false, boo
         int g1 = GC.CollectionCount(1) - middle;
         int g2 = GC.CollectionCount(2) - old;
         Console.WriteLine(FormattableString.Invariant(
-            $"{Name},{round},{copy},{packets},{frames},{bytes},{g0},{g1},{g2},{ms:F4}"));
+            $"{Layout},{Name},{round},{copy},{packets},{frames},{bytes},{g0},{g1},{g2},{ms:F4}"));
     }
 
     private bool HasGap(int index) => Gaps && index > 0 && index % 100 == 0;
 
     private long Run(byte[][] inputs, bool copy, int packets, Stream output)
     {
-        var buffer = new AudioPacketBuffer(output, Rate, 2, "f32le", 0);
+        var buffer = new AudioPacketBuffer(output, Rate, 2, "f32le", 0,
+            Layout == AudioTrackLayout.Separate ? MarkMicrophone : null, Layout);
         long position = 0;
         for (int i = 0; i < packets; i++)
         {
