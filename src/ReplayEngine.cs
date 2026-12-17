@@ -128,6 +128,13 @@ namespace F10Recorder
         // Intentional encoder shutdown can break the writer's pipe. Check
         // transport just before stopping, but keep endpoint history afterward.
         internal bool ContinuousPlayback => audio?.ContinuousPlayback == true && (stopped || audio.Failure == null);
+        internal void WaitForWindowPoll()
+        {
+            // Account for time spent maintaining the cache and publishing status.
+            int delay;
+            lock (gate) delay = windowVideo.PollDelayMilliseconds(clock.Elapsed.TotalSeconds);
+            if (delay > 0) Thread.Sleep(delay);
+        }
         internal CaptureHealthSnapshot ReadHealth()
         {
             lock (gate)
@@ -1094,7 +1101,7 @@ namespace F10Recorder
                         if (!health.Healthy) throw new IOException("Window capture stopped advancing. " + current.ErrorTail);
                         double buffered = replays.GetStatus(currentReplay.Value).BufferedSeconds;
                         if (buffered > 0) { failures = 0; capture.Publish(attempt, CapturePhase.Buffering, "Buffering · " + (int)buffered + "s · " + target.ApplicationName, true); }
-                        Thread.Sleep(250);
+                        current.WaitForWindowPoll();
                     }
                     catch (Exception ex)
                     {

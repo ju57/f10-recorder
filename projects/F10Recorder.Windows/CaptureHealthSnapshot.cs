@@ -4,7 +4,7 @@ namespace F10Recorder;
 // pictures separately. Equal pixel values in a static scene are legitimate.
 internal sealed class WindowVideoProgress
 {
-    // Allow two supervisor polls inside the two-second failure budget.
+    // Leave time for the UI to poll and present the loss warning.
     internal const double StallSeconds = 1.5;
     long frames = -1;
     double advancedAt;
@@ -20,6 +20,16 @@ internal sealed class WindowVideoProgress
     // Before the first progress report the encoder may still be starting.
     // A first report of zero starts the deadline. More zeros cannot extend it.
     internal bool Stalled(double elapsed) => frames >= 0 && elapsed - advancedAt >= StallSeconds;
+
+    // Wake for the deadline even when it falls between regular target polls.
+    // The next health read decides whether output actually stopped.
+    internal int PollDelayMilliseconds(double elapsed)
+    {
+        const int interval = 250;
+        if (frames < 0) return interval;
+        double remaining = StallSeconds - (elapsed - advancedAt);
+        return (int)Math.Clamp(Math.Ceiling(remaining * 1000), 0, interval);
+    }
 }
 
 // An observation, retained before shutdown changes process/audio state.
