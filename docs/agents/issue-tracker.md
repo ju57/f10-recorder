@@ -24,6 +24,84 @@ amendments identify the requirement and approval and link back from affected doc
 For multiline content, write the exact text to a temporary file and use
 `--body-file`. Use `docs/agents/triage-labels.md` for triage label names.
 
+## Scope and ownership
+
+Verify the active user grant and remote before any write. These procedures
+confer no permissions. A named issue permits work on that issue alone.
+Read external dependencies and flag sibling opportunities without editing
+them. An epic assignment covers coordination of the epic and its entire
+descendant tree, plus execution of one issue in one session. Supporting
+agents may only investigate, inspect evidence or review that issue read-only.
+They cannot claim, write, publish or record.
+
+At epic entry, on resumption and when a relevant merge is observed, page
+through all native children recursively. Reconcile delivered work and assess
+every candidate, even after the execution slot is spent. No background loop.
+Only the user changes priorities or lifts holds. Recommend changes with
+evidence and keep held work excluded until explicitly released.
+
+Before each mutation refresh state, assignees, comments, linked PRs and
+overlapping branches and worktrees. Check both endpoints of relationships.
+For another session's active issue, only post a nonduplicate evidence comment.
+Skip completed updates. Serialize competing writes where possible, preserve
+intervening changes, re-read after writes and investigate ambiguous results
+before retrying. Incomplete metadata cannot establish eligibility.
+
+## Readiness and selection
+
+1. Compare formal dependencies with the actual requirements on `main`.
+   An unmerged prerequisite or missing indispensable artifact blocks work.
+   Within the assigned epic, document and add proven missing links after
+   checking for cycles. Remove obsolete links only with proof the requirement
+   no longer applies and no conflict with user decisions.
+2. Fill specification gaps from cited authoritative sources, preserving intent
+   and scope. Document changes. Ask the user about genuine product decisions.
+   Check for duplicates before creating necessary missing prerequisites.
+   Give each child explicit criteria and dependencies. Split only oversized
+   unclaimed work into independently valuable, testable deliverables. Preserve
+   every original criterion and relationship. Keep the parent open for
+   coordination and exclude it from execution.
+3. At initial epic assessment find or create one dedicated consolidation
+   issue. Require a separate session and PR covering the epic evidence and
+   integration checks below. Maintain dependencies on all other required
+   work as it evolves. Exclude the consolidation issue itself and avoid
+   cycles. Keep it unready until the prerequisites are satisfied.
+4. Assess every executable issue independently of its labels. Require clear
+   objective and scope, verifiable acceptance criteria, satisfied prerequisites,
+   no pending decision or hold, and understood delivery and verification
+   paths. A known recording procedure awaiting batch consent is compatible
+   with readiness. Add `ready-for-agent` to **all** qualifying issues. Remove
+   it on concrete contrary evidence. Document each change in a short comment
+   with sources. Investigate uncertainty before demotion and skip unknowns.
+5. Among open, unclaimed, ready executable issues follow explicit user
+   direction, then established priority, then the greatest number of unique
+   outstanding downstream issues reachable transitively within the epic,
+   then lowest issue number. Count shared descendants once. If none qualify,
+   report owners, dependencies, pending decisions, evidence gaps, corrections
+   and the smallest action to unblock work. Stop.
+
+Reserve with self-assignment and a GitHub claim comment identifying the
+unique run and intended branch. Recheck before work. A shared account
+cannot identify the owner. Prior active ownership wins, then the earliest
+valid GitHub claim comment in server order. A loser yields without clearing
+the winner's assignment and may reselect only before execution under an
+epic assignment. Use an isolated worktree and unique feature branch. Check
+shared outputs, storage and devices before parallel work across sessions.
+
+Keep ownership through pauses and merge-ready status until merge, explicit
+release, abandonment or authorized handoff. Inactivity never proves release.
+Flag stale claims and skip them. Resume the original session for new findings
+where possible. Never execute a second issue in the same session.
+
+## Recording permission
+
+Prepare offline first. Immediately before each live batch request permission
+for the specific sources, purpose, run count, duration, disk limits, isolated
+outputs and stop conditions. Include desktop and system audio even in
+isolation. Require explicit microphone opt-in. Run approved trials serially
+within those bounds. While waiting, finish independent work on this issue,
+retain ownership and pause. Required recording remains mandatory.
+
 ## Issue checkpoint
 
 For multi-stage work, keep one local `artifacts/i<number>/STATUS.md` per
@@ -105,66 +183,66 @@ review and maintainer authorization remain separate responsibilities.
 
 ## PR and issue closeout
 
-An issue records its accepted deliverable. Release gates and parent epics have
-separate criteria and authorization; completing a task leaves those states
-unchanged unless their own completion is established and authorized.
+### Delivery
 
-1. **Map acceptance before PR preparation or merge review.** Read every original
-   issue referenced by the PR. Map each criterion to delivered behavior or
-   documents, verification evidence and any remaining work. Record required task
-   acceptance; evaluate the entire issue even when CI passes. Include this
-   disposition in an implementation handoff.
+Every execution issue needs a reviewed PR into `main`, including planning,
+investigation, evidence and consolidation. Use `$mattpocock-skills:pr` for
+every PR body. Use the glossary, a compact visual Summary, before/after
+Evidence and Merge Danger covering reversibility and impact. For research,
+show the initial unknown and supported result. Map each original criterion
+to deliverables, verification and gaps. Preserve the agreed scope and
+distinguish task acceptance from release qualification.
 
-2. **Choose the reference that matches the scope.**
+Use only `Refs #123` for issue references. Inspect PR descriptions, commit
+messages and linked issues before merge. Prevent automatic closure even on
+full delivery. Follow [both reviews](#review-before-merge) on the latest
+head. Report evidence, remaining risks, review status and checkpoint.
+Stop at merge-ready without continuous monitoring. Obtain separate user
+authorization for any merge.
 
-   | Original issue outcome | PR body | After an authorized merge |
-   | --- | --- | --- |
-   | All criteria delivered, required acceptance recorded, completed by this merge | `Closes #123` for each completed issue | Verify closure and its completion evidence |
-   | Partial delivery or pending issue acceptance | `Refs #123` | Keep open with remaining criteria, next owner or linked work |
-   | User explicitly requests the issue stay open | `Refs #123` | Keep open and record the reason |
+### Durable evidence
 
-   Before merging, check the PR's closing-issue references and commit messages
-   against this disposition; partial or explicitly kept-open issues must have no
-   automatic closing reference.
+Commit a self-contained report for evidence work. Include candidate identity,
+method, reproduction steps, measurements, findings, limitations, acceptance
+results and implications for dependent work. Identify inconclusive results
+honestly. Keep raw recordings, sensitive information and machine-specific
+artifacts out of Git. For indispensable local evidence give safe identifiers,
+hashes, availability, retention need and release conditions. A future session
+must be able to understand the result without chat history. Keep dependent
+work blocked until required reports reach `main` and essential inputs are
+available.
 
-   Preserve the original criteria. Record gaps as remaining work; moving or
-   reducing that scope requires agreement. A research ticket requesting a draft
-   can complete with the reviewed draft while external approval or operational
-   integration remains pending in the appropriate gate or follow-up work.
+### After merge
 
-3. **Respect the current action authorization.** A ready implementation or
-   completed checklist does not authorize a merge. Once the user authorizes a
-   merge, routine closeout of that PR's fully completed original issues is
-   included, unless the user directs otherwise. Limit state changes to those
-   scoped issues; keep explicitly open issues, release gates and unrelated work
-   in their existing states.
+Within scope, independently verify even another session's delivered issue
+once ownership ends. Check the live merged PR and commit on `main`, every
+original criterion, successful required verification and available deliverables.
+Check for remaining work, unresolved findings, holds and explicit keep-open
+instructions. Any gap prevents closure. Record the gap and next action.
 
-4. **Verify after merge before declaring closeout complete.** Confirm the live
-   merged commit and each original issue's state. Closing keywords may not fire
-   for a PR targeting another branch; older PRs may have used only `Refs`. For a
-   fully completed scoped issue still open, update its checklist and record
-   criterion-to-evidence links, required acceptance, merged PR/commit and material
-   limits, then close as completed:
+- A nested coordination parent may use its children's merged PRs and verified
+  evidence without a separate PR. Track missing integration as separate work.
+- An epic also requires all descendants successfully closed, independently
+  satisfied epic criteria and completed integration and end-to-end checks.
+  Require the merged consolidation report mapping criteria to PRs and
+  evidence, verification results, limitations, agreed deferrals and implications
+  for later epics. Deferrals cannot silently remove requirements.
 
-   ```powershell
-   gh issue close <number> --reason completed
-   gh issue view <number> --json number,state,stateReason,closedAt
-   ```
+Before closing, post a comment mapping every criterion to evidence and
+merged revisions, including the epic completion report where applicable.
+Refresh and verify the comment, ownership and gates, then close as completed
+and verify the resulting state and reason. Reassess affected descendants
+within the assigned epic. Never select already delivered work again.
 
-   For partial work, leave the issue open and record the gaps rather than marking
-   the issue complete. Verify the resulting states, including any explicitly
-   preserved release gates. If a closeout action fails or required acceptance is
-   missing, report the pending disposition and reason. Correct an unexpected
-   closure only within the agreed scope and authorization; otherwise report the
-   discrepancy.
-
-The final handoff reports the merged PR/commit, original issues closed or left
-open with reasons, verification limits and the disposition of affected release
-gates. A merged PR alone is not the closeout completion criterion.
+Reopen a demonstrably incorrect closure with documented proof of the original
+gap. For a later regression after valid delivery, preserve closure and track
+a separate regression issue within epic authority. Otherwise report it.
+Report merged revisions, issues closed or left open and why, verification
+limits and affected release gates. Preserve unrelated work.
 
 ## Skill instructions
 
-When a skill says "publish to the issue tracker", create a GitHub issue.
+Create tracker issues only within the verified assignment and grant.
 When it says "fetch the relevant ticket", read the referenced GitHub issue.
 
 ## Pull requests as a triage surface
