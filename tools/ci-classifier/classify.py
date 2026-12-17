@@ -108,7 +108,10 @@ def classify(raw):
             raise ValueError("unexpected-diff-record")
         old, new, status = match.groups()
         # Deleting any target can break inbound links from unchanged pages.
-        validate |= path.lower().endswith(b".md") or status in (b"D", b"T")
+        # Match the validator's case-insensitive \.(md|markdown)$, including
+        # the position before a final LF. Eligibility still uses exact bytes.
+        name = path.decode("utf-8", errors="replace").lower().removesuffix("\n")
+        validate |= name.endswith((".md", ".markdown")) or status in (b"D", b"T")
         if path in GUIDANCE:
             reasons.add("protected-guidance")
         if path not in REVIEWED:

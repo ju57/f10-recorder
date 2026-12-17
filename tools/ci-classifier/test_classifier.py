@@ -87,15 +87,28 @@ class ClassifierTests(unittest.TestCase):
                 head = self.commit(path, content=b"two")
                 self.compare("pr", self.base, head, validate=path.endswith(".md"))
 
+    def test_validator_suffixes(self):
+        for path in ("docs/new.markdown", "page.MARKDOWN", "tests/Mixed.MarkDown",
+                     "notes.Md", "docs/page.marKdown"):
+            with self.subTest(path=path):
+                self.git("read-tree", self.base)
+                added = self.commit(path)
+                edited = self.commit(path, content=b"two", parents=[added])
+                mixed = self.commit("src/App.cs", parents=[added])
+                self.compare("pr", self.base, added)
+                self.compare("push", added, edited)
+                self.compare("pr", added, mixed)
+
     def test_unusual_bytes(self):
         # Windows rejects control characters in the index. Build trees directly.
         blob = self.git("hash-object", "-w", "--stdin", data=b"one")
         empty = self.git("mktree", data=b"")
         base = self.git("commit-tree", empty, "-m", "empty")
-        for path in (b"other\nREADME.md", b"-odd\t\xff"):
+        for path, validate in ((b"other\nREADME.md", True), (b"-odd\t\xff", False),
+                               (b"page.MarkDown\n", True), (b"page.md\n", True)):
             tree = self.git("mktree", "-z", data=b"100644 blob " + blob.encode() + b"\t" + path + b"\0")
             head = self.git("commit-tree", tree, "-p", base, "-m", "odd")
-            self.compare("push", base, head, validate=path.endswith(b".md"))
+            self.compare("push", base, head, validate=validate)
 
     def test_symlink_and_executable(self):
         for mode in ("120000", "100755"):

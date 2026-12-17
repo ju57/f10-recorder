@@ -39,7 +39,9 @@ report in 280794d against its parent gave the following result.
 - Union reasons across paths. Moves count as deletion plus addition.
   Run documentation validation whenever validate_docs is true, including
   mixed Markdown and code changes and deletions or type changes that could
-  break inbound links. Keep independent protected review on every route.
+  break inbound links. Both .md and .markdown trigger validation regardless
+  of case. Unreviewed paths still require full CI, including every .markdown
+  file. Keep independent protected review on every route.
   The protected-guidance reason is informational and covers the reviewed
   guidance files only.
 - Exit 1 requests full CI and documentation validation with a reason and
