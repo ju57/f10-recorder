@@ -1,3 +1,4 @@
+#nullable enable
 using System.Diagnostics;
 
 namespace F10Recorder;
@@ -44,7 +45,8 @@ internal static partial class ReplayCalibrationRun
                 var transport = new AudioPacketBuffer(Stream.Null, GeneratedRate, 2, "f32le", 120, mixer, AudioTrackLayout.Separate);
                 for (int frame = 0; frame < 66 * GeneratedRate; frame += 480)
                 {
-                    if (frame % GeneratedRate == 0) CheckT01Stop(Path.GetDirectoryName(root));
+                    if (frame % GeneratedRate == 0)
+                        CheckT01Stop(Path.GetDirectoryName(root));
                     transport.Advance(120 + frame + 480);
                 }
                 Require(input.Cursor == 120 + 66 * GeneratedRate && input.Observed == 66 * GeneratedRate,
@@ -65,7 +67,10 @@ internal static partial class ReplayCalibrationRun
         var cases = new List<string>();
         void Reject(string name, Action operation)
         {
-            try { operation(); }
+            try
+            {
+                operation();
+            }
             catch (IOException) { cases.Add(name); return; }
             throw new IOException("Unexpected controller acceptance: " + name);
         }
@@ -75,17 +80,26 @@ internal static partial class ReplayCalibrationRun
             FreshPlaybackFolder(root);
             using var input = new DualInput(root, ControlledDualHash, () => [ControlledDualMic], true);
             Require(input.Control.Attach(true), "Test microphone attachment failed.");
-            try { exercise(input); }
+            try
+            {
+                exercise(input);
+            }
             finally { if (input.Control.Attached) input.Control.Detach(); }
         }
         CheckDualContract(plan, p, plan.Endpoint, false, DualConsent);
         Reject("obsolete-consent", () => CheckDualContract(plan, p, plan.Endpoint, false,
             "--record-six-primary-playback-and-microphone-with-stereo-tones"));
-        void ChangeSignal(int index, GeneratedSignal replacement)
+        void ChangeSignal(int index, GeneratedSignal? replacement)
         {
             var changed = plan.Signals.ToArray();
-            changed[index] = replacement;
-            CheckDualContract(plan with { Signals = changed }, p, plan.Endpoint, false, DualConsent);
+            if (replacement == null)
+                Array.Clear(changed, index, 1);
+            else
+                changed[index] = replacement;
+            CheckDualContract(plan with
+            {
+                Signals = changed
+            }, p, plan.Endpoint, false, DualConsent);
         }
         Reject("generated-H02", () => ChangeSignal(3, plan.Signals[3] with { Case = "H02" }));
         Reject("missing-source", () => ChangeSignal(1, null));
@@ -114,8 +128,15 @@ internal static partial class ReplayCalibrationRun
         {
             string root = Path.Combine(scratch, name);
             FreshPlaybackFolder(root);
-            Write(Path.Combine(root, "named-tone.json"), new { Recipe = recipe, EndpointHash = plan.Endpoint.IdHash,
-                Frames = frames, Queued = 0, Underruns = underruns, Stopped = true });
+            Write(Path.Combine(root, "named-tone.json"), new
+            {
+                Recipe = recipe,
+                EndpointHash = plan.Endpoint.IdHash,
+                Frames = frames,
+                Queued = 0,
+                Underruns = underruns,
+                Stopped = true
+            });
             NamedCalibrationTone.VerifyClosure(root, plan.Endpoint.Id, stereoMarkers: true);
         }
         Tone("complete", NamedCalibrationTone.StereoRecipe);
@@ -162,10 +183,15 @@ internal static partial class ReplayCalibrationRun
             DualPackets(input.Control, 0, 6000, 997);
             Reject("still-attached", input.Finish);
         });
-        var simulated = p with { Root = Path.Combine(scratch, "controlled"), Host = ReplayCalibrationCatalogChecks.ControlledHost };
+        var simulated = p with
+        {
+            Root = Path.Combine(scratch, "controlled"),
+            Host = ReplayCalibrationCatalogChecks.ControlledHost
+        };
         var fixture = ReplayCalibrationCatalogChecks.SeparateFixtureReceipt(scratch, p.Key, p.DisplayOutput);
         int result = RunPlaybackBatch(simulated, plan, sha, null, wall, fixture, plan.Endpoint);
-        if (result != 0) return result;
+        if (result != 0)
+            return result;
         string folder = Path.Combine(simulated.Root, "private-readback");
         Require(ReplayCalibrationCatalog.LoadPlaybackFrom(folder, p.Key, simulated.Host).Model?.Scope == plan.Endpoint.Scope
             && ReplayCalibrationCatalog.LoadPlaybackFrom(folder, p.Key, p.Host).Model == null && !Path.Exists(p.Root),
@@ -177,7 +203,12 @@ internal static partial class ReplayCalibrationRun
         string hash = HashFile(proof);
         VerifyDualCheck(plan, sha, proof, hash);
         Reject("wrong-proof-binding", () => VerifyDualCheck(plan with { InputHash = "other" }, sha, proof, hash));
-        Write(Path.Combine(scratch, "negative-controls.json"), new { cases, capture = false, playback = false });
+        Write(Path.Combine(scratch, "negative-controls.json"), new
+        {
+            cases,
+            capture = false,
+            playback = false
+        });
         Console.WriteLine($"Passed {cases.Count} rejection checks, five generated inputs and simulated H02. No recording. Check SHA256 {hash}");
         return 0;
     }

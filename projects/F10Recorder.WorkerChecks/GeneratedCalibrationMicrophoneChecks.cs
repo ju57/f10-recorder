@@ -1,3 +1,4 @@
+#nullable enable
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -6,7 +7,7 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    static void RequireGeneratedMinute(PlaybackPlan plan, GeneratedSignal signal)
+    static void RequireGeneratedMinute(PlaybackPlan plan, GeneratedSignal? signal)
     {
         Require(plan.Revision == DualPlanRevision && plan.Fixture == DualFixture && !plan.CaptureAuthorized
             && plan.Key is { Minutes: 1, TrackLayout: AudioTrackLayout.Separate, Audio: true }
@@ -52,9 +53,16 @@ internal static partial class ReplayCalibrationRun
                 Require(clock.Elapsed.TotalSeconds < 30, "Generated microphone checks timed out."));
         }
         CheckGeneratedClock(root, first.Seed);
-        Write(Path.Combine(root, "signals.json"), new {
-            digest, p.Helper, p.Fixture, plan.Signals, synthetic = true, qualified = false,
-            physicalCaseSkipped = "H02", overlapAndGapChecked = true
+        Write(Path.Combine(root, "signals.json"), new
+        {
+            digest,
+            p.Helper,
+            p.Fixture,
+            plan.Signals,
+            synthetic = true,
+            qualified = false,
+            physicalCaseSkipped = "H02",
+            overlapAndGapChecked = true
         });
     }
 

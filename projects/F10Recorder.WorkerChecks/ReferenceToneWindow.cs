@@ -1,3 +1,4 @@
+#nullable enable
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -16,9 +17,9 @@ internal static partial class ReplayCalibrationRun
         readonly Forms.Timer timer = new() { Interval = 80 };
         readonly Stopwatch elapsed = new();
         readonly string device;
-        volatile MeterPoint point;
+        volatile MeterPoint? point;
         volatile bool cancelled;
-        Thread owner;
+        Thread? owner;
         internal int ExitCode { get; private set; } = 3;
 
         internal MeterWindow(string root, string inputHash, string name)
@@ -39,18 +40,29 @@ internal static partial class ReplayCalibrationRun
             {
                 cancelled = true;
                 button.Enabled = false;
-                if (owner == null || !owner.IsAlive) Close();
+                if (owner == null || !owner.IsAlive)
+                    Close();
             }
             button.Click += (_, _) =>
             {
-                if (owner != null || elapsed.Elapsed.TotalSeconds >= 30) { Stop(); return; }
+                if (owner != null || elapsed.Elapsed.TotalSeconds >= 30)
+                {
+                    Stop();
+                    return;
+                }
                 elapsed.Restart();
                 SetStop(button);
                 owner = new Thread(() =>
                 {
-                    try { ExitCode = RunMeter(root, inputHash, p => point = p, elapsed, () => cancelled); }
+                    try
+                    {
+                        ExitCode = RunMeter(root, inputHash, p => point = p, elapsed, () => cancelled);
+                    }
                     catch (Exception error) { Console.Error.WriteLine(error.GetType().Name); }
-                }) { Name = "F10 microphone meter" };
+                })
+                {
+                    Name = "F10 microphone meter"
+                };
                 owner.SetApartmentState(ApartmentState.MTA);
                 owner.Start();
                 Invalidate();
@@ -64,17 +76,31 @@ internal static partial class ReplayCalibrationRun
             Shown += (_, _) => { elapsed.Start(); timer.Start(); };
             timer.Tick += (_, _) =>
             {
-                if (owner == null && elapsed.Elapsed.TotalSeconds >= 30) Stop();
-                else if (owner != null && !owner.IsAlive) { owner.Join(); Close(); }
-                else if (owner != null && elapsed.Elapsed.TotalSeconds >= 20) Stop();
-                else Invalidate();
+                if (owner == null && elapsed.Elapsed.TotalSeconds >= 30)
+                    Stop();
+                else if (owner != null && !owner.IsAlive)
+                {
+                    owner.Join();
+                    Close();
+                }
+                else if (owner != null && elapsed.Elapsed.TotalSeconds >= 20)
+                    Stop();
+                else
+                    Invalidate();
             };
         }
 
         static Forms.Button MeterButton()
         {
-            var button = new Forms.Button { Text = "Start", Bounds = new(W - 140, H - 62, 112, 40),
-                BackColor = Signal, ForeColor = Ground, FlatStyle = Forms.FlatStyle.Flat, UseVisualStyleBackColor = false };
+            var button = new Forms.Button
+            {
+                Text = "Start",
+                Bounds = new(W - 140, H - 62, 112, 40),
+                BackColor = Signal,
+                ForeColor = Ground,
+                FlatStyle = Forms.FlatStyle.Flat,
+                UseVisualStyleBackColor = false
+            };
             button.FlatAppearance.BorderSize = 0;
             var font = new Font("Segoe UI Semibold", 15, GraphicsUnit.Pixel);
             button.Font = font;
@@ -92,20 +118,25 @@ internal static partial class ReplayCalibrationRun
             button.ForeColor = TextColor;
         }
 
-        internal static void Preview(string path, MeterPoint p)
+        internal static void Preview(string path, MeterPoint? p)
         {
             using var bitmap = new Bitmap(W, H);
             using (var g = Graphics.FromImage(bitmap))
                 Draw(g, "HyperX · Simulated microphone", p, p != null, false, 5);
             using var button = MeterButton();
-            if (p != null) SetStop(button);
+            if (p != null)
+                SetStop(button);
             button.DrawToBitmap(bitmap, button.Bounds);
             bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { cancelled = true; timer.Dispose(); }
+            if (disposing)
+            {
+                cancelled = true;
+                timer.Dispose();
+            }
             base.Dispose(disposing);
         }
 
@@ -115,7 +146,7 @@ internal static partial class ReplayCalibrationRun
             Draw(e.Graphics, device, point, owner != null, cancelled, (int)elapsed.Elapsed.TotalSeconds);
         }
 
-        internal static void Draw(Graphics g, string device, MeterPoint p, bool running, bool stopping, int seconds)
+        internal static void Draw(Graphics g, string device, MeterPoint? p, bool running, bool stopping, int seconds)
         {
             g.Clear(Ground);
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -124,8 +155,12 @@ internal static partial class ReplayCalibrationRun
             {
                 using var font = new Font(bold ? "Segoe UI Semibold" : "Segoe UI", size, GraphicsUnit.Pixel);
                 using var ink = new SolidBrush(color);
-                using var format = new StringFormat { Alignment = right ? StringAlignment.Far : StringAlignment.Near,
-                    FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+                using var format = new StringFormat
+                {
+                    Alignment = right ? StringAlignment.Far : StringAlignment.Near,
+                    FormatFlags = StringFormatFlags.NoWrap,
+                    Trimming = StringTrimming.EllipsisCharacter
+                };
                 g.DrawString(value, font, ink, new RectangleF(x, y, width, size + 12), format);
             }
             void Bar(int y, string title, string value, double fill, bool ok)

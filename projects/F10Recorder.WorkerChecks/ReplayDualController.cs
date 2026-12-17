@@ -1,3 +1,4 @@
+#nullable enable
 using System.Diagnostics;
 using System.Text.Json;
 
@@ -51,8 +52,12 @@ internal static partial class ReplayCalibrationRun
         Require(input?.Length == 64 && input.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F')
             && input != render && input != ControlledDualHash, "A distinct physical microphone ID hash is required.");
         var metadata = BindDual(source, inventoryHash, render, engine, folder);
-        var p = metadata.Schedule with { Revision = DualLiveRevision, Fixture = DualLiveFixture,
-            Root = Path.Combine(folder, "attended-acquisition") };
+        var p = metadata.Schedule with
+        {
+            Revision = DualLiveRevision,
+            Fixture = DualLiveFixture,
+            Root = Path.Combine(folder, "attended-acquisition")
+        };
         CheckPlaybackPlan(p, p, ReplayStorage.ObserveCapacity(folder).AvailableBytes,
             ReplayStorage.ObserveCapacity(Environment.SystemDirectory).AvailableBytes);
         Require(!Path.Exists(Path.Combine(folder, "attended.spent")), "The attended plan is spent.");
@@ -67,10 +72,15 @@ internal static partial class ReplayCalibrationRun
         return ReplayCalibrationCatalog.ReadEvidence<DualLivePlan>(AdmissionInput(file, sha, 131072));
     }
 
-    static void CheckDualContract(DualLivePlan plan, PlaybackPlan p, NamedEndpoint endpoint, bool simulated, string consent)
+    static void CheckDualContract(DualLivePlan plan, PlaybackPlan p, NamedEndpoint endpoint, bool simulated, string? consent)
     {
-        foreach (string label in Order) SignalFor(plan, label);
-        var expected = simulated ? plan.Schedule with { Root = p.Root, Host = ReplayCalibrationCatalogChecks.ControlledHost }
+        foreach (string label in Order)
+            SignalFor(plan, label);
+        var expected = simulated ? plan.Schedule with
+        {
+            Root = p.Root,
+            Host = ReplayCalibrationCatalogChecks.ControlledHost
+        }
             : plan.Schedule;
         Require((simulated ? consent == null : consent == DualConsent)
             && p.Revision == DualLiveRevision && p.Fixture == DualLiveFixture && !p.CaptureAuthorized
@@ -81,10 +91,10 @@ internal static partial class ReplayCalibrationRun
             "Attended calibration needs matching plan, endpoint and explicit microphone consent.");
     }
 
-    static int DualController(string file, string sha, string scratch, string proof, string reviewed, string consent)
+    static int DualController(string file, string sha, string? scratch, string? proof, string? reviewed, string? consent)
     {
         var wall = Stopwatch.StartNew();
-        string folder = Path.GetDirectoryName(file);
+        string folder = Path.GetDirectoryName(file) ?? throw new IOException("Missing plan folder.");
         using var owner = TrustedStorage.Acquire(folder);
         var plan = ReadDualLive(file, sha);
         var p = plan.Schedule;
@@ -93,19 +103,30 @@ internal static partial class ReplayCalibrationRun
         Require(ReplayReferenceModel.Hash(current) == ReplayReferenceModel.Hash(plan), "Attended plan or environment changed.");
         if (scratch != null)
         {
-            CheckRehearsalPath(p with { Root = folder }, scratch);
-            CheckRehearsalPath(p with { Root = Path.GetDirectoryName(plan.InventoryFile) }, scratch);
+            CheckRehearsalPath(p with
+            {
+                Root = folder
+            }, scratch);
+            CheckRehearsalPath(p with
+            {
+                Root = Path.GetDirectoryName(plan.InventoryFile)
+            }, scratch);
             FreshPlaybackFolder(scratch);
             return CheckDualController(plan, sha, scratch, wall);
         }
 
         CheckDualContract(plan, p, plan.Endpoint, false, consent);
+        Require(proof != null && reviewed != null && consent != null, "Missing reviewed plan or consent.");
         VerifyDualCheck(plan, sha, proof, reviewed);
         CalibrationDesktop.RequireLocalDesktop();
         RequireNamedMix(plan.Endpoint.Id);
         SelectMic(LoopbackAudio.MicrophoneDevices(), plan.InputHash);
         using (var spent = new FileStream(Path.Combine(folder, "attended.spent"), FileMode.CreateNew, FileAccess.Write))
-            JsonSerializer.Serialize(spent, new { sha, reviewed });
+            JsonSerializer.Serialize(spent, new
+            {
+                sha,
+                reviewed
+            });
         return RunPlaybackBatch(p, plan, sha, null, wall, null, plan.Endpoint, consent);
     }
 
@@ -113,7 +134,7 @@ internal static partial class ReplayCalibrationRun
     {
         Require(file.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             && Path.GetFileName(file) == "controller-check.json", "Expected private controller rehearsal.");
-        string folder = Path.GetDirectoryName(file);
+        string folder = Path.GetDirectoryName(file) ?? throw new IOException("Missing plan folder.");
         using var owner = TrustedStorage.Acquire(folder);
         TrustedStorage.ValidateFile(file);
         var proof = ReplayCalibrationCatalog.ReadEvidence<DualCheck>(AdmissionInput(file, reviewed, 16384));
@@ -125,12 +146,13 @@ internal static partial class ReplayCalibrationRun
 
     static int DualFixtureChild(string cell, string challenge, string sha)
     {
-        string root = Path.GetDirectoryName(cell), label = Path.GetFileName(cell);
+        string root = Path.GetDirectoryName(cell) ?? throw new IOException("Missing cell folder."), label = Path.GetFileName(cell);
         if (!Guid.TryParseExact(challenge, "N", out _) || Environment.GetEnvironmentVariable(T01Challenge) != challenge
             || !cell.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || !Order.Contains(label) || Path.GetFileName(root) != "attended-acquisition") return 2;
+            || !Order.Contains(label) || Path.GetFileName(root) != "attended-acquisition")
+            return 2;
         using var owner = TrustedStorage.Acquire(root);
-        string folder = Path.GetDirectoryName(root);
+        string folder = Path.GetDirectoryName(root) ?? throw new IOException("Missing root folder.");
         var plan = ReadDualLive(Path.Combine(folder, "attended.json"), sha);
         using var file = File.OpenRead(Path.Combine(root, "admitted-plan.json"));
         Require(file.Length is > 0 and <= 131072, "Invalid admission.");

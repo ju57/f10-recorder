@@ -1,3 +1,4 @@
+#nullable enable
 using System.Text.Json;
 
 namespace F10Recorder;
@@ -27,17 +28,30 @@ internal static partial class ReplayCalibrationRun
         }
         Review(data);
         PlaybackOutput[] ExcessGrowth(PlaybackOutput[] lane) => lane.Select(o => o.Sample.Label != "H02" ? o :
-            o with { Sample = o.Sample with { CapturePollGrowthBytes = data.Frozen.CaptureHeadroom.PollGrowthBytes + 1 } }).ToArray();
-        reject("H02-above-frozen-growth", () => Review(data with {
-            Packet = ExcessGrowth(data.Packet), Exact = ExcessGrowth(data.Exact)
+            o with
+            {
+                Sample = o.Sample with
+                {
+                    CapturePollGrowthBytes = data.Frozen.CaptureHeadroom.PollGrowthBytes + 1
+                }
+            }).ToArray();
+        reject("H02-above-frozen-growth", () => Review(data with
+        {
+            Packet = ExcessGrowth(data.Packet),
+            Exact = ExcessGrowth(data.Exact)
         }));
         // Replace every proof with its original valid decoder sidecar.
         // The source measurements and T03 freeze must prevent a downgrade.
         PlaybackOutput[] Strip(PlaybackOutput[] lane, int offset) =>
             lane.Select((o, i) => o with { Separate = fixture.Separate.Proofs[i + offset] }).ToArray();
-        var legacy = data with { Packet = Strip(data.Packet, 0), Exact = Strip(data.Exact, 6) };
+        var legacy = data with
+        {
+            Packet = Strip(data.Packet, 0),
+            Exact = Strip(data.Exact, 6)
+        };
         reject("v3-proof-downgrade", () => Review(legacy));
-        reject("v3-output-downgrade", () => Review(legacy with {
+        reject("v3-output-downgrade", () => Review(legacy with
+        {
             Packet = legacy.Packet.Select(o => o with { Sample = o.Sample with { HybridHash = null } }).ToArray(),
             Exact = legacy.Exact.Select(o => o with { Sample = o.Sample with { HybridHash = null } }).ToArray()
         }));
@@ -45,13 +59,23 @@ internal static partial class ReplayCalibrationRun
         var t01 = data.Packet[0];
         void Validate(PlaybackOutput output, HybridSource source)
         {
-            var proof = output.Separate with { Hybrid = source, Digest = null };
+            var proof = output.Separate with
+            {
+                Hybrid = source,
+                Digest = null
+            };
             ReplayCalibrationCatalog.RequireSeparateOutput(
-                output.Sample with { HybridHash = ReplayReferenceModel.Hash(source) }, output.Inventory,
-                proof with { Digest = ReplayReferenceModel.Hash(proof) });
+                output.Sample with
+                {
+                    HybridHash = ReplayReferenceModel.Hash(source)
+                }, output.Inventory,
+                proof with
+                {
+                    Digest = ReplayReferenceModel.Hash(proof)
+                });
         }
-        var physical = h02.Separate.Hybrid;
-        var generated = t01.Separate.Hybrid;
+        var physical = h02.Separate.Hybrid ?? throw new IOException("Missing physical proof.");
+        var generated = t01.Separate.Hybrid ?? throw new IOException("Missing generated proof.");
         reject("wrong-acquisition", () => Validate(h02, physical with { Acquisition = generated.Acquisition }));
         reject("generated-as-physical", () => Validate(h02, generated with { Label = "H02", Acquisition = physical.Acquisition }));
         reject("virtual-as-selected", () => Validate(h02, physical with { Simulated = false }));

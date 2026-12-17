@@ -37,6 +37,16 @@ internal static class WorkerChecks
             try { return ReplayAudioTrackChecks.Run(args); }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
+        if (args is ["--window-measure-plan"]) { Console.WriteLine(WindowMeasurement.Plan); return 0; }
+        if (args is ["--window-measure-plan", var plannedRoot, "close" or "restore" or "minute"])
+        {
+            Console.WriteLine(WindowMeasurement.Preview(Path.GetFullPath(plannedRoot), args[2]));
+            return 0;
+        }
+        if (args is ["--window-storage-plan"]) return ReplayCalibrationRun.WindowStoragePlan();
+        if (args is ["--window-signal-fixture", var visualRoot]) return WindowMeasurement.Fixture(Path.GetFullPath(visualRoot));
+        if (args is ["--window-measure", var measureRoot, "close" or "restore" or "minute"])
+            return WindowMeasurement.Run(Path.GetFullPath(measureRoot), args[2]);
         if (args.Length > 0 && args[0].StartsWith("--microphone-shortcut-", StringComparison.Ordinal))
         {
             try { return ReplayCalibrationRun.MicrophoneShortcutCommand(args); }

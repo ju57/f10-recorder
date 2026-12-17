@@ -4,7 +4,7 @@ namespace F10Recorder;
 
 internal sealed record ReplayHistoryStatus(int Entries, int Pending, bool Parsing, long OwnedBytes,
     long MetadataBytes, long PreparedSources, long PreparedReadBytes, long PreparedAllocatedBytes,
-    double PreparationMilliseconds, long BorrowedSources);
+    double PreparationMilliseconds, long BorrowedSources, long PreparationFailures);
 
 // One capture session. Disk payloads remain in their original completed files;
 // history refs and request refs share immutable native owners, never file data.
@@ -37,7 +37,7 @@ internal sealed class ReplayCompletedHistory : IDisposable
     string preparingPath;
     Entry active;
     int liveEntries;
-    long bytes, metadata, prepared, readBytes, allocated, borrowed;
+    long bytes, metadata, prepared, readBytes, allocated, borrowed, preparationFailures;
     double milliseconds;
     bool closing, directoryClosed;
     static readonly List<ReplayCompletedHistory> retained = [];
@@ -54,7 +54,7 @@ internal sealed class ReplayCompletedHistory : IDisposable
     }
 
     internal ReplayHistoryStatus Status
-    { get { lock(gate)return new(liveEntries,queue.Count,active!=null,bytes,metadata,prepared,readBytes,allocated,milliseconds,borrowed); } }
+    { get { lock(gate)return new(liveEntries,queue.Count,active!=null,bytes,metadata,prepared,readBytes,allocated,milliseconds,borrowed,preparationFailures); } }
 
     internal void Offer(IEnumerable<Segment> completed)
     {
@@ -138,6 +138,17 @@ internal sealed class ReplayCompletedHistory : IDisposable
                 // No failed parse is a healthy metadata hit. A request performs
                 // its ordinary fresh parse; source corruption is not certified
                 // or replaced by an unsupported result from this background job.
+                lock (gate)
+                {
+                    if (error is not OperationCanceledException || !cancellation.IsCancellationRequested)
+                        preparationFailures++;
+                    if (entry?.Index != null)
+                    {
+                        metadata -= entry.Allowance;
+                        entry.Allowance = 0;
+                        entry.Index = null;
+                    }
+                }
             }
             finally
             {

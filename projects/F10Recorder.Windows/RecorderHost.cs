@@ -113,7 +113,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         }
         notices = new RecorderNotifications((title, message, kind, duration) => Notification?.Invoke(title, message, kind, duration));
         shortcuts.Pressed += () => ShortcutAction(SaveReplay); shortcuts.OverlayPressed += () => OverlayRequested?.Invoke(); shortcuts.ScreenshotPressed += TakeScreenshot;
-        shortcuts.EnvironmentChanged += Restart;
+        shortcuts.EnvironmentChanged += () => Restart(environmentChange: true);
         shortcuts.CommandRequested += command => ShortcutAction(() => { switch (command) { case 1: OpenSettingsRequested?.Invoke(); break; case 2: Pause(true); break; case 3: Pause(false); break; case 4: QuitRequested?.Invoke(); break; case 5: OverlayRequested?.Invoke(); break; case 6: TakeScreenshot(); break; } });
         if (closed == null && !virtualMicrophone && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection) Register(Config);
         StartEngine();
@@ -329,11 +329,12 @@ internal sealed class RecorderHost : IWindowsRecorder
         else Changed?.Invoke();
         notices.PauseChanged(value);
     }
-    public void Restart()
+    public void Restart() => Restart(environmentChange: false);
+    void Restart(bool environmentChange)
     {
         if (Applying || disposed) return;
         if (engine == null) return;
-        engine.Restart(); PresentCaptureStatus(engine.ReadCaptureStatus());
+        engine.Restart(environmentChange); PresentCaptureStatus(engine.ReadCaptureStatus());
     }
     internal void PersistState(bool userStopped) { if (!ProfileStatus.ActivationRequired) profile.PersistState(savedPauseIntent, userStopped || Paused && profile.State.UserStopped); }
     internal static bool RequiresPlaybackCheck(Settings current, Settings next) =>

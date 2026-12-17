@@ -1,3 +1,4 @@
+#nullable enable
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
@@ -55,8 +56,14 @@ internal static partial class ReplayCalibrationRun
     sealed class GeneratedMixer(WorkerMicrophone control, uint seed, IncrementalHash observed)
     {
         readonly float[] mono = new float[4800];
-        internal long Cursor { get; private set; }
-        internal long Frames { get; private set; }
+        internal long Cursor
+        {
+            get; private set;
+        }
+        internal long Frames
+        {
+            get; private set;
+        }
 
         internal void Mix(byte[] data, int offset, int count, long start)
         {
@@ -97,7 +104,11 @@ internal static partial class ReplayCalibrationRun
             var transport = new AudioPacketBuffer(output, GeneratedRate, 2, "f32le", 0, mixer, AudioTrackLayout.Separate);
             for (int start = 0; start < GeneratedFrames; start += frames)
             {
-                if (start % GeneratedRate == 0) { check(); input.Check(); }
+                if (start % GeneratedRate == 0)
+                {
+                    check();
+                    input.Check();
+                }
                 var system = MemoryMarshal.AsBytes(stereo.AsSpan(start % GeneratedRate * 2, frames * 2));
                 system.CopyTo(packet);
                 transport.Add(packet, (ulong)start, start, 0, true);

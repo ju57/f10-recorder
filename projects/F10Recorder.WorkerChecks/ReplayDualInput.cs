@@ -1,3 +1,4 @@
+#nullable enable
 using System.Diagnostics;
 using System.Security.Cryptography;
 
@@ -36,12 +37,16 @@ internal static partial class ReplayCalibrationRun
         int offset;
         double power;
         Projection mic, left, right;
-        static ReferenceToneWindow() { } // Initialize before entering the audio writer.
+        static ReferenceToneWindow()
+        {
+        } // Initialize before entering the audio writer.
 
         internal void Skip(long frames)
         {
-            if (frames >= Window - offset) Reset();
-            else offset += (int)frames;
+            if (frames >= Window - offset)
+                Reset();
+            else
+                offset += (int)frames;
         }
 
         internal ToneReading? Add(double v)
@@ -50,13 +55,19 @@ internal static partial class ReplayCalibrationRun
             mic.Add(v, Mic[offset]);
             left.Add(v, Left[offset]);
             right.Add(v, Right[offset]);
-            if (++offset != Window) return null;
+            if (++offset != Window)
+                return null;
             var reading = new ToneReading(power / Window, mic.Power, left.Power, right.Power);
             Reset();
             return reading;
         }
 
-        void Reset() { offset = 0; power = 0; mic = left = right = default; }
+        void Reset()
+        {
+            offset = 0;
+            power = 0;
+            mic = left = right = default;
+        }
     }
 
     // One instance per foreground handoff. The independent decode still
@@ -67,13 +78,19 @@ internal static partial class ReplayCalibrationRun
         readonly ReferenceToneWindow projection = new();
         readonly string root, inputHash;
         readonly bool simulated;
-        readonly GeneratedMixer generator;
-        readonly IncrementalHash generatedHash;
+        readonly GeneratedMixer? generator;
+        readonly IncrementalHash? generatedHash;
         internal long Cursor => cursor;
         internal string VerifiedInputHash => inputHash;
         internal long Observed => observedFrames;
-        internal string GeneratedHash { get; private set; }
-        internal string ClosureHash { get; private set; }
+        internal string? GeneratedHash
+        {
+            get; private set;
+        }
+        internal string? ClosureHash
+        {
+            get; private set;
+        }
         readonly object gate = new();
         internal readonly WorkerMicrophone Control;
         long cursor, lastPacket, started, lastGoodFrame, observedFrames;
@@ -82,12 +99,13 @@ internal static partial class ReplayCalibrationRun
         bool closed, failed;
 
         internal DualInput(string root, string inputHash, Func<MicrophoneDevice[]> inventory, bool simulated,
-            GeneratedSignal signal = null)
+            GeneratedSignal? signal = null)
         {
             this.root = root;
             this.inputHash = inputHash;
             this.simulated = simulated;
-            if (signal == null) Control = StartInput(root, inputHash, inventory, Observe);
+            if (signal == null)
+                Control = StartInput(root, inputHash, inventory, Observe);
             else
             {
                 Require(inputHash == ControlledDualHash && signal.Revision == GeneratedRevision &&
@@ -98,10 +116,10 @@ internal static partial class ReplayCalibrationRun
             }
         }
 
-        void MixGenerated(byte[] data, int offset, int count, long start) => generator.Mix(data, offset, count, start);
+        void MixGenerated(byte[] data, int offset, int count, long start) => (generator ?? throw new IOException("Missing generated mixer.")).Mix(data, offset, count, start);
 
         internal static WorkerMicrophone StartInput(string root, string inputHash, Func<MicrophoneDevice[]> inventory,
-            Action<ReadOnlySpan<float>, long> observe, Action<byte[], int, int, long> mixer = null)
+            Action<ReadOnlySpan<float>, long> observe, Action<byte[], int, int, long>? mixer = null)
         {
             var mic = SelectMic(inventory(), inputHash);
             // Never enable a persisted preference, including the test profile.
@@ -129,8 +147,13 @@ internal static partial class ReplayCalibrationRun
         {
             lock (gate)
             {
-                if (closed || failed) return;
-                if (start < cursor) { failed = true; return; }
+                if (closed || failed)
+                    return;
+                if (start < cursor)
+                {
+                    failed = true;
+                    return;
+                }
                 if (start != cursor)
                 {
                     gaps++;
@@ -144,10 +167,19 @@ internal static partial class ReplayCalibrationRun
                 for (int i = 0; i < samples.Length; i += 2)
                 {
                     long frame = start + i / 2 + 1;
-                    if (stable > 0 && frame - lastGoodFrame > 4 * Window) { failed = true; return; }
+                    if (stable > 0 && frame - lastGoodFrame > 4 * Window)
+                    {
+                        failed = true;
+                        return;
+                    }
                     double v = samples[i];
-                    if (!double.IsFinite(v) || v != samples[i + 1]) { failed = true; return; }
-                    if (projection.Add(v) is not { } reading) continue;
+                    if (!double.IsFinite(v) || v != samples[i + 1])
+                    {
+                        failed = true;
+                        return;
+                    }
+                    if (projection.Add(v) is not { } reading)
+                        continue;
                     windows++;
                     best = Math.Max(best, reading.Fraction);
                     if (reading.Good)
@@ -156,7 +188,8 @@ internal static partial class ReplayCalibrationRun
                         lastGoodFrame = frame;
                         bad = 0;
                     }
-                    else if (++bad >= 4 && stable > 0) failed = true;
+                    else if (++bad >= 4 && stable > 0)
+                        failed = true;
                 }
             }
         }
@@ -169,7 +202,8 @@ internal static partial class ReplayCalibrationRun
             lock (gate)
             {
                 long now = controlledTick ?? Stopwatch.GetTimestamp();
-                if (started == 0) started = now;
+                if (started == 0)
+                    started = now;
                 Require(!closed && !failed && (stable > 0 || Stopwatch.GetElapsedTime(started, now).TotalSeconds < 6)
                     && (lastPacket == 0 || Stopwatch.GetElapsedTime(lastPacket, now).TotalSeconds < 3),
                     generator == null ? "Microphone reference lost or unstable. Stop and inspect the 997 Hz signal."
@@ -185,7 +219,7 @@ internal static partial class ReplayCalibrationRun
             if (generator != null)
             {
                 Require(generator.Frames == observedFrames && generator.Cursor == cursor, "Generated microphone coverage changed.");
-                GeneratedHash = Convert.ToHexString(generatedHash.GetHashAndReset());
+                GeneratedHash = Convert.ToHexString((generatedHash ?? throw new IOException("Missing generated hash.")).GetHashAndReset());
             }
             Close(true);
         }
@@ -194,15 +228,34 @@ internal static partial class ReplayCalibrationRun
 
         void Close(bool complete)
         {
-            if (closed) return;
-            try { Control.Stop(); }
+            if (closed)
+                return;
+            try
+            {
+                Control.Stop();
+            }
             finally { generatedHash?.Dispose(); }
             bool detached = !Control.Attached;
             lock (gate)
             {
                 closed = true;
-                var closure = new { inputHash, simulated, complete, detached, GeneratedHash,
-                    cursor, observedFrames, windows, stable, lastGoodFrame, gaps, best, failed, finalBadWindows = bad };
+                var closure = new
+                {
+                    inputHash,
+                    simulated,
+                    complete,
+                    detached,
+                    GeneratedHash,
+                    cursor,
+                    observedFrames,
+                    windows,
+                    stable,
+                    lastGoodFrame,
+                    gaps,
+                    best,
+                    failed,
+                    finalBadWindows = bad
+                };
                 ClosureHash = ReplayCalibrationCatalog.ByteHash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(closure, Json));
                 Write(Path.Combine(root, "dual-input.json"), closure);
             }

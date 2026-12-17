@@ -12,12 +12,14 @@ LAUNCHERS = {
     "replay-acceptance-pair.ps1": "managed ordinary worker",
     "replay-calibration.ps1": "managed calibration",
     "replay-composite-calibration.ps1": "managed calibration",
+    "window-storage-owner.ps1": "bound selected-window controller with explicit foreground release",
     "replay-confirmation-owner.ps1": "sealed outer controller and managed calibration",
     "confirmation-controller/ProcessController.UnheldControls.ps1": "command-line identity matching only",
     "frame-pacing.ps1": "managed controlled-source frame pacing",
     "game-benchmark.ps1": "experiment contract and bounded guarded operator commands",
 }
 CAPTURE = {
+    "WindowMeasurement.cs": "guarded owned window, coded system audio playback and loopback, private retained export",
     "WindowPrivacyChecks.cs": "guarded owned-window video, system audio only in explicit --window-av-checks, no desktop",
     "ReplayCalibrationRun.cs": "guarded calibration",
     "ReplayCalibrationStartup.cs": "managed startup capture",
@@ -36,6 +38,17 @@ def check_registered(files, pattern, registry):
 
 
 class RecordingBoundaryChecks(unittest.TestCase):
+    def test_selected_window_lifetime_and_limits(self):
+        source = (WORKER / "WindowMeasurement.cs").read_text()
+        for launch in ("Process.Start(start)", "new WindowTones(", "new CaptureSession("):
+            self.assertLess(source.index("footprint.Begin("), source.index(launch))
+        self.assertIn("while (!stopping.Wait(30)) Check();", source)
+        self.assertIn("while (!save.Completion.Wait(30)) Check();", source)
+        self.assertLess(source.index("session.CaptureProducerAbsent"), source.index("cache.TrySave("))
+        self.assertLess(source.index("cache.ConfirmWindowLoss("), source.index("cache.TrySave("))
+        self.assertIn("session.CaptureExitCode == 0", source)
+        self.assertIn("finish.Wait(TimeSpan.FromSeconds(", source)
+
     def test_inventory(self):
         tests = ROOT / "tests"
         check_registered({p.relative_to(tests).as_posix():p.read_text(encoding="utf-8-sig")
@@ -45,6 +58,16 @@ class RecordingBoundaryChecks(unittest.TestCase):
     def test_unregistered_producer_is_rejected(self):
         with self.assertRaisesRegex(AssertionError, "new-launcher"):
             check_registered({"new-launcher":"--replay-calibration-run"}, SELECTORS, {})
+
+    def test_window_owner_binds_one_or_six_before_launch(self):
+        owner = (ROOT / "tests/window-storage-owner.ps1").read_text()
+        launch = owner.index("--replay-calibration-run")
+        for guard in ("$Plan -eq $Run", "$hash -cne $ExpectedPlanSha256",
+                      "$a.effects.realPrimaryMonitor -ne $false", "!$a.effects.selectedFixtureWindow",
+                      "$a.effects.fixture.foregroundHandoffs -ne $captures",
+                      "$grant.approvedCaptures -ne $captures", "$grant.approvedPlanSha256 -cne $hash"):
+            self.assertLess(owner.index(guard), launch)
+        self.assertIn("ProcessController.Flow.ps1", owner[launch:])
 
     def test_owner_checks_precede_launch_and_cover_wait(self):
         source = (ROOT / "tests/confirmation-controller/ProcessController.Flow.ps1").read_text()

@@ -1,0 +1,117 @@
+# Empty exception handlers in the Windows recorder and shared sources
+
+[Issue #115](https://github.com/ju57/f10-recorder/issues/115) audits the
+[guard inventory](../tests/Guards/baseline.txt) at `f1ee0f0`. Start with the
+three ownership checks below. They test what a caller can conclude after a
+second failure. An empty handler alone does not establish a defect.
+
+## Reconcile the baseline
+
+[PR #111](https://github.com/ju57/f10-recorder/pull/111) left 20 entries.
+Run `git diff f2c608c f1ee0f0 -- tests/Guards/baseline.txt` to see the only
+two removals, both in [ReplayExportProcess](../projects/F10Recorder.Windows/ReplayExportProcess.cs)
+under [#114](https://github.com/ju57/f10-recorder/pull/132). Neither needs
+another implementation in #128.
+
+| Removed operation | Earlier outcome and ownership | Current disposition and evidence |
+| --- | --- | --- |
+| RetainUntilExit, 9D356659 | Event registration could throw InvalidOperationException and silently strand the process and protected leases even after exit. | Recheck that handle immediately. On uncertainty retry up to 20 times at 250 ms intervals, then report and retain. ReplayDecodeLeaseChecks injects registration failure and checks protection through GC and release after exit. |
+| ReleaseIfExited, D2C69F35 | After confirmed exit, a filtered process disposal error such as InvalidOperationException was silent. Lease closure still ran. | TryRelease reports disposal failure and continues lease closure. ReplayDecodeLeaseChecks checks concurrent notifications and exactly one release, without injecting process disposal failure. |
+
+The 18 remaining rows below identify operations by source and method.
+[Rules.cs](../tests/Guards/Rules.cs) hashes the enclosing try statement's
+tokens. Hash prefixes distinguish the two FieldIssue blocks. The two
+identical diagnostic calls have distinct owners. Tests are mapped by
+source inspection. “Adjacent” means the test exercises related behavior
+without establishing this exception path. Test names refer to files in
+[WorkerChecks](../projects/F10Recorder.WorkerChecks/) unless qualified.
+No runtime fault injection or live capture was performed for this audit.
+
+## First checks for [#128](https://github.com/ju57/f10-recorder/issues/128)
+
+Use bounded offline doubles. Preserve the first failure and check resource
+ownership separately. Only change behavior in a follow-up with a failing
+control. Keep the existing guard entries until the corresponding operations
+change.
+
+### 1. Staged export
+
+| Operation and expected failure | Caller and owner | Existing evidence and decision |
+| --- | --- | --- |
+| [ReplayStagedProcess.Join](../projects/F10Recorder.Windows/ReplayStagedProcess.cs), IOException from AbortAndJoin on timeout or missing producer proof | Join rethrows the original error. Fail keeps the first error. Abort marks the operation aborted and explicitly retains it on those two paths. Inputs remain borrowed. | ReplayStagedProcessChecks covers failed Join and separately a blocked launch during explicit abort. Check both failures together before deciding whether secondary closure status needs to surface. |
+
+- **Control.** Feed a verified input, join the feeder and observe a successful
+  child exit. Require Stopped, FeedJoined and a successful receipt.
+- **Fault.** Hold launch behind a gate and call Join before feeding on the
+  owner thread. Let abort reach its short test deadline. Require the original
+  unfed error, Aborted, no FeedJoined, no Stopped and RetainedForChecks.
+  Release the gate in a finally block and drain the child. A later exit must
+  never certify the rejected boundary. If the owner can release inputs early,
+  fix retention first. Keep secondary diagnostics separate from the primary error.
+
+### 2. Capacity shutdown
+
+| Operation and expected failure | Caller and owner | Existing evidence and decision |
+| --- | --- | --- |
+| [ReplayStorageCoordinator.CompleteCapture](../projects/F10Recorder.Windows/ReplayStorageCoordinator.cs), late capacity query fault such as IOException | TryComplete clears the completed task before rethrowing. The closer ignores the result and fault. Once the producer is absent and supervisor and query have closed with no seal pending, it can release growth. An existing stop stays held. A previously healthy close can still reach CompleteNormally. | ReplayCapacityMonitoringChecks covers a blocked observer, delayed release and competing closers. CoreChecks/ReplayCapacityObservationChecks verifies that TryComplete propagates an IOException. Distinguish an obsolete fault from one that should have stopped active capture. |
+
+- **Control.** Complete a healthy query during normal shutdown. Require the
+  exact generation's claim to release once after both closure proofs and no
+  spurious stop. Repeat without producer proof and require retention.
+- **Fault.** Park a query, begin completion, then throw IOException inside
+  the drain window. Compare an already stopped generation with a normal
+  shutdown. Require no freshness credit, no release while running and no
+  clearing of a prior hold. Also fault before the active supervisor polls
+  and let it consume the fault before shutdown. Require a stop in that case.
+  If closing can erase an active safety failure, preserve its cause and hold.
+  Do not treat a discarded post-stop result as fresh capacity or infer a leak
+  from a closed task's exception. See [storage admission](storage-admission.md).
+
+### 3. Audio teardown
+
+All three operations are in [LoopbackAudio](../src/LoopbackAudio.cs).
+[ReopenChecks](../projects/F10Recorder.LoopbackChecks/ReopenChecks.cs)
+exercises blocked writes, bounded disposal, endpoint stop counts and
+transport failure. Those checks do not inject the three cleanup faults.
+
+| Operation and expected failure | Caller and owner | Decision and paired checks |
+| --- | --- | --- |
+| Dispose, IOException closing the owned destination | Disposal is marked before stream disposal. A thrown close error is lost and another Dispose returns immediately. The outer worker join waits up to 1500 ms off-worker. ProducerAbsent tests worker liveness, not stream closure. | Compare a close that wakes a blocked writer with one that throws before waking it. Require bounded return and false ProducerAbsent while blocked. Release the writer independently and check eventual absence and actual stream closure. If still open, preserve a cleanup failure and an owner for recovery. |
+| CaptureEndpoint, thrown interop error such as InvalidComObjectException during Stop | Finally continues freeing the format and releasing interfaces. The original capture outcome survives. PreserveSig also allows a failing HRESULT with no exception, currently ignored. | Compare successful Stop against a negative HRESULT and a thrown stop error after Start. Verify one stop attempt, remaining releases and preservation of an injected transport error. Distinguish expected device loss from an unexplained stop failure before reporting either. |
+| Release, invalid wrapper or ArgumentException from ReleaseComObject | A thrown release error is invisible and later releases can proceed. Successful release of that reference is unproven. IsComObject is outside the catch. | Compare normal release with a throwing first release. Count attempts on remaining interfaces, preserve the original failure and check teardown across a reopen. Report uncertain cleanup once if needed. Avoid blind repeated releases of shared wrappers. |
+
+## Other operational paths
+
+| Operation and expected failure | Caller and ownership effect | Evidence and disposition |
+| --- | --- | --- |
+| ReplayExportProcess.Run, filtered Win32Exception or InvalidOperationException on final wait or exit-code read | First cleanup failure remains recorded. A successful wait can prove absence even if reading the code fails. Without proof the process and leases go to RetainUntilExit. | ReplayDecodeLeaseChecks is adjacent. Retain the filter. Compare a confirmed wait with two failed observations and verify transfer only for uncertainty. |
+| [CaptureSession.Dispose](../src/ReplayEngine.cs), InvalidOperationException or Win32Exception on final wait or exit-code read | Process wrapper disposal proceeds. A failed wait cannot prove absence. A completed wait can survive a failed code read. CaptureProducerAbsent also requires audio absence. | PlaybackControllerChecks is adjacent. Keep the conservative flag. Contrast successful exit with a throwing wait and require storage retention on uncertainty. |
+| [ReplayCompletedHistory.Work](../projects/F10Recorder.Windows/ReplayCompletedHistory.cs), filtered read, access, unsupported format, cancellation, deadline or overflow failure | No failed parse supplies a prepared index. Requests can parse afresh. An opened ticket can remain in history without metadata until eviction or retirement. | ReplayCompletedHistoryChecks covers a cancelled builder and metadata misses. Keep fallback. Check good input against a parse timeout with no false hit and balanced ticket release. |
+| [WorkerProtocol.EnsureWorker](../projects/F10Recorder.Windows/WorkerProtocol.cs), IOException, cancellation or timeout except protocol mismatch | A failed probe falls through to launch and another call under the profile launch lock. Mismatch propagates. The child wrapper is disposed independently of worker lifetime. | ProfileWorkerChecks checks reconnect. SecurityChecks rejects an old reply at CallAsync. Keep the filter and compare missing worker with incompatible reply at EnsureWorker, requiring no launch on mismatch. |
+
+## Diagnostics and optional metadata
+
+| Operation and expected failure | Caller and ownership effect | Evidence and disposition |
+| --- | --- | --- |
+| [CaptureLifecycle.Report](../projects/F10Recorder.Windows/CaptureLifecycle.cs), arbitrary diagnostic callback error | A broken sink cannot interrupt status fan-out or own capture lifetime. | CaptureStatusChecks is adjacent. Keep isolation and test a throwing sink with a later healthy observer. |
+| [RecorderWorker.Snapshot](../projects/F10Recorder.Windows/RecorderWorker.cs), InvalidOperationException or Win32Exception sampling a disappearing UI | Status still returns, possibly with partial UI metrics. The worker keeps its attachment lifecycle. | No direct sampling fault check identified. Keep status available. Compare live and exiting UI samples so missing CPU cannot look like a fresh measurement. |
+| [ReplayCache.Maintain](../projects/F10Recorder.Windows/ReplayCache.cs), timing callback throws while timing.Error is set | Original maintenance failure propagates. The callback has no storage authority. Its own exception can propagate on a healthy pass. | ReplayMaintenanceInventoryChecks collects timings. Keep the filter and test a throwing callback on both healthy and failed inventory. |
+| ReplayCache.Report, diagnostic delegate throws | Save or cleanup outcome stands. The sink cannot change publication or release inputs. | ReplayOwnershipChecks covers adjacent trace isolation. Keep isolation and compare normal and throwing sinks after publication. |
+| [ReplaySaveNotifications.Report](../projects/F10Recorder.Windows/ReplaySaveNotifications.cs), exception formatting or reporting fails | Other observers can still run. Reporting cannot reverse a save or take ownership of it. | ReplayOwnershipChecks covers throwing notification observers. Keep isolation and add an exception whose ToString throws alongside a normal one. |
+| [Log.Write](../src/Settings.cs), IOException or UnauthorizedAccessException during directory enumeration, rotation, deletion or append | The caller continues without a durable diagnostic. Old files may remain. No replay ownership changes. | No direct sink fault check identified. Keep best effort and compare writable and denied isolated log paths. Never report recursively to the same sink. |
+| [ApplicationFolders.WindowApplication](../src/ApplicationFolders.cs), process exit or access race such as ArgumentException or Win32Exception | The temporary process wrapper is scoped. DisplayName can use executable metadata, its stem or Unknown application. Folder naming cannot change capture target. | No direct lookup race check identified. Compare live and vanished PID, then narrow to observed lookup failures if fallback remains intact. |
+
+## Filtered path validation
+
+Both [Settings.FieldIssue](../src/Settings.cs) handlers convert
+ArgumentException, NotSupportedException or PathTooLongException to a field
+message. Neither opens a file or reserves storage. Keep both filters.
+
+| Operation | Caller outcome | Existing evidence and proposed check |
+| --- | --- | --- |
+| EB4FBA01, replay cache | Empty selects the default. Invalid path returns “Choose an absolute replay-cache folder.” | CoreChecks/StorageBudgetChecks covers custom and null settings. Compare a valid absolute path with an absolute path containing an embedded NUL. |
+| 0204EE26, output or screenshots | Invalid path returns “Choose a valid save folder.” | CoreChecks/Program covers normalization and blank screenshots. Compare valid and embedded-NUL paths for each field. |
+
+Limit the first remediation pass to the three numbered groups. Keep
+diagnostics off the per-frame path and preserve the [coding standards](coding-standards.md).
+This inventory changes no catch, suppression, guard baseline or release gate.

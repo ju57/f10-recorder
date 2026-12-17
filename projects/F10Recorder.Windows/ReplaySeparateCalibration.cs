@@ -1,3 +1,4 @@
+#nullable enable
 namespace F10Recorder;
 
 // A missing projection must never be treated as measured silence.
@@ -13,13 +14,16 @@ internal sealed record LaneProof(int Stream, long Samples, ChannelProof Left, Ch
 }
 internal sealed record SeparateProof(string Revision, ReplayFileExtent Output, string ProbeHash,
     string ProbeReceiptHash, string DecodeHash, string LogHash, string ArgumentsHash,
-    LaneProof System, LaneProof Microphone, string Digest)
+    LaneProof System, LaneProof Microphone, string? Digest)
 {
     [global::System.Text.Json.Serialization.JsonIgnore(Condition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public HybridSource Hybrid { get; init; }
+    public HybridSource? Hybrid
+    {
+        get; init;
+    }
 }
 
-internal sealed record SeparatePlaybackEvidence(string InputHash, string FrozenHash, SeparateProof[] Proofs);
+internal sealed record SeparatePlaybackEvidence(string? InputHash, string FrozenHash, SeparateProof[] Proofs);
 
 internal static partial class ReplayCalibrationCatalog
 {
@@ -28,9 +32,13 @@ internal static partial class ReplayCalibrationCatalog
     // Positive calibration fixture only. Ordinary recordings have no tone or
     // level requirement. Silent microphone output is tested independently.
     internal const string SeparateRevision = "separate-440-660-997-isolation-v3";
-    static string SeparateRecipeHash => ReplayReferenceModel.Hash(new {
-        baseRecipe = RecipeHash, revision = SeparateMeasurementRevision, reference = SeparateRevision,
-        layout = "system then microphone, 48 kHz stereo AAC-LC", probe = MediaDependency.ProbeSha256
+    static string SeparateRecipeHash => ReplayReferenceModel.Hash(new
+    {
+        baseRecipe = RecipeHash,
+        revision = SeparateMeasurementRevision,
+        reference = SeparateRevision,
+        layout = "system then microphone, 48 kHz stereo AAC-LC",
+        probe = MediaDependency.ProbeSha256
     });
 
     static void ValidateSeparateBatch(SeparatePlaybackEvidence evidence, ReplayCalibrationReceipt measurement)
@@ -64,7 +72,12 @@ internal static partial class ReplayCalibrationCatalog
                 "Invalid separate reference channel.");
             Require(channel.Hz440 != null && channel.Hz660 != null && channel.Hz997 != null,
                 "Missing separate marker measurement.");
-            double energy = frequency switch { 440 => channel.Hz440.Power, 660 => channel.Hz660.Power, _ => channel.Hz997.Power };
+            double energy = frequency switch
+            {
+                440 => channel.Hz440.Power,
+                660 => channel.Hz660.Power,
+                _ => channel.Hz997.Power
+            };
             double fraction = energy / Math.Pow(10, channel.WindowRmsDb / 10);
             Require(stream == 1 ? fraction is >= .98 and <= 1.02 : MicrophoneMarker(energy, fraction),
                 "Separate reference tone missing or on the wrong channel.");
@@ -102,11 +115,15 @@ internal static partial class ReplayCalibrationCatalog
             && proof.Output == sample.QualificationOutput &&
             proof.ProbeHash == ReplayCalibrationCatalog.ByteHash(inventory.Probe) &&
             proof.DecodeHash == sample.Decode.EvidenceHash && Hash(proof.LogHash) && Hash(proof.ArgumentsHash)
-            && Hash(proof.ProbeReceiptHash) && proof.Digest == ReplayReferenceModel.Hash(proof with { Digest = null }),
+            && Hash(proof.ProbeReceiptHash) && proof.Digest == ReplayReferenceModel.Hash(proof with
+            {
+                Digest = null
+            }),
             "Substituted separate audio evidence.");
         Require(sample.HybridHash == (proof.Hybrid == null ? null : ReplayReferenceModel.Hash(proof.Hybrid)),
             "The measurement and microphone method differ.");
-        if (proof.Hybrid != null) CheckHybridSource(sample, proof.Hybrid);
+        if (proof.Hybrid != null)
+            CheckHybridSource(sample, proof.Hybrid);
         long length = checked((long)Math.Round(sample.ExportSeconds * 48000));
         RequireIsolatedMarkers(proof.System, proof.Microphone, length);
         Require(sample.AudioRmsDb == proof.System.PeakChannelRmsDb, "Different system level.");

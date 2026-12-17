@@ -32,6 +32,10 @@ namespace F10Recorder
 
         private volatile bool unavailable;
         internal bool Unavailable => unavailable;
+        // Availability can recover between qualification polls. Retain the
+        // fact that this session had to substitute silence at least once.
+        private volatile bool playbackInterrupted;
+        internal bool ContinuousPlayback => !playbackInterrupted && !unavailable && !incompatible;
         private volatile bool incompatible;
         internal bool Incompatible => incompatible;
 
@@ -67,7 +71,7 @@ namespace F10Recorder
                 Release(enumerator);
             }
             if (mix == null && requireDevice) throw new IOException("No active playback device.");
-            unavailable = mix == null;
+            playbackInterrupted = unavailable = mix == null;
             SampleRate = mix?.Rate ?? 48000;
             Channels = mix?.Channels ?? 2;
             FfmpegFormat = mix?.Format ?? "f32le";
@@ -154,7 +158,7 @@ namespace F10Recorder
                     if (stopping || failure != null) break;
                     retrying = true;
                     // Keep the original mux stream and common epoch through a known absence.
-                    unavailable = true;
+                    playbackInterrupted = unavailable = true;
                     long retry = Position() + SampleRate;
                     while (!stopping && Position() < retry)
                     {

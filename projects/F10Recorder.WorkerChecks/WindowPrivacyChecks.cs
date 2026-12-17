@@ -250,6 +250,10 @@ internal static class WindowPrivacyChecks
                     "Capture closure or completed footage missing.");
                 Note(transition + (live ? " observed, test stopped standalone capture in " : " observed without capture in ") +
                     (clock.Elapsed - at).TotalMilliseconds.ToString("F1") + " ms.");
+                // A forced stop also releases the producer and can leave valid
+                // segments. Check the exit before restoring the window.
+                if (live) Check(session.CaptureExitCode == 0,
+                    $"Encoder did not shut down cleanly after {transition} (exit {session.CaptureExitCode}).");
             }
             Observe("minimize", CapturePhase.TargetMinimized);
             Shot(false);

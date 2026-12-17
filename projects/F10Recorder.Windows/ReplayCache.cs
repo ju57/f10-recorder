@@ -829,6 +829,8 @@ internal sealed partial class ReplayCache : IDisposable
                 if (session.WindowLostAt.HasValue)
                 {
                     if (session.FrozenWindowEnd is not double frozen) return new(0, session.Bytes);
+                    if (session.History != null && session.Info.RecordAudio)
+                        start = ReplayHybridPlan.WindowStart(start, session.Info.FramesPerSecond);
                     end = Math.Min(end, frozen);
                     if (onlyNewFootage && session.PublishedEnd is double saved) start = Math.Max(start, saved);
                 }
@@ -1012,7 +1014,11 @@ internal sealed partial class ReplayCache : IDisposable
             {
                 ReplayInterval RequestedInterval()
                 {
-                    var full = ReplayInterval.AtRequest(available, end, session.Info.ReplaySeconds);
+                    var full = session.WindowLostAt is long loss && triggerTimestamp >= loss &&
+                        session.History != null && session.Info.RecordAudio && available.Count > 0
+                        ? ReplayHybridPlan.WindowInterval(available.Min(s => s.Start), end,
+                            session.Info.ReplaySeconds, session.Info.FramesPerSecond)
+                        : ReplayInterval.AtRequest(available, end, session.Info.ReplaySeconds);
                     return onlyNewFootage ? full.Since(session.PublishedEnd) : full;
                 }
                 intervalAtAdmission = RequestedInterval();

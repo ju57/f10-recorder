@@ -3,6 +3,7 @@ try{
  Bounds -Full
  $env:DOTNET_CLI_HOME=Join-Path $private cli;$env:TEMP=Join-Path $private tmp;$env:TMP=$env:TEMP;$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0';$env:DOTNET_GENERATE_ASPNET_CERTIFICATE='false';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1';$env:DOTNET_NOLOGO='1';[IO.Directory]::CreateDirectory($env:TEMP)|Out-Null
  $start=[Diagnostics.ProcessStartInfo]::new($runtime[0]);$start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
+ if($a.controllerKind -ceq 'issue19-window-cohort-v1'){$start.WorkingDirectory=Split-Path -Parent (Split-Path -Parent $a.entryPath)}
  foreach($arg in $controllerArguments){$start.ArgumentList.Add($arg)}
  $owned=[Diagnostics.Process]::Start($start);Register-ControllerCreatedRoot $owned;$actualRootHandle=Read-ControllerHandle $owned;$startTime=Read-ControllerBirth $owned
  if($null-eq$actualRootHandle-or$actualRootHandle.IsInvalid-or$actualRootHandle.IsClosed-or$null-eq$startTime){throw 'Held collector handle/birth unavailable'};$birth=$startTime.ToUniversalTime();Register-ControllerRoot $owned $birth

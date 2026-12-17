@@ -1607,6 +1607,93 @@ internal static class ReplayOwnershipChecks
             }
         });
 
+        await Check("window-unavailable-display-reset-respects-owner", path =>
+        {
+            var owner = new CaptureLifecycle(false, _ => { });
+            owner.Restart(environmentChange: true);
+            long previous = owner.ResetRequest;
+            owner.Restart(environmentChange: true);
+            owner.AcknowledgeUnavailableEnvironmentChange(previous);
+            Require(!owner.AllowsReplaySave, "Stale observation consumed a newer display reset.");
+            owner.AcknowledgeUnavailableEnvironmentChange(owner.ResetRequest);
+            owner.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            Require(owner.AllowsReplaySave && !owner.ReadCaptureStatus().Ready,
+                "Display reset discarded a retained replay or reported live capture.");
+            owner.Restart();
+            owner.Restart(environmentChange: true);
+            owner.AcknowledgeUnavailableEnvironmentChange(owner.ResetRequest);
+            Require(owner.RestartPending && !owner.AllowsReplaySave, "Display reset erased an explicit reset.");
+            owner.CompleteReset(owner.ResetRequest);
+            owner.Pause(true);
+            owner.Restart(environmentChange: true);
+            owner.AcknowledgeUnavailableEnvironmentChange(owner.ResetRequest);
+            Require(owner.Paused && !owner.AllowsReplaySave, "Display reset bypassed pause.");
+            return Task.CompletedTask;
+        });
+
+        await Check("window-zero-output-after-progress-starts", path =>
+        {
+            var video = new WindowVideoProgress();
+            Require(!video.Stalled(8), "Startup before the first frame report timed out.");
+            video.Observe(0, 8);
+            video.Observe(0, 9.25);
+            Require(!video.Stalled(9.49), "Zero-output detection fired early.");
+            var health = new CaptureHealthSnapshot(false, null, null, 9.5, 0, 9.5, 0, 9.5, 0, "")
+                { VideoStalled = video.Stalled(9.5) };
+            Require(!health.Healthy && health.WindowVideoInterrupted,
+                "Repeated zero-frame reports hid a stalled window.");
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 71, Generation = 7 };
+            long? interrupted = null;
+            Require(!WindowReplayProfile.CheckDelivery(target, ref interrupted, health.WindowVideoInterrupted).Available,
+                "A zero-output window stayed available.");
+
+            var slow = new WindowVideoProgress();
+            slow.Observe(0, 8);
+            slow.Observe(1, 9.25);
+            Require(!slow.Stalled(9.5) && slow.Stalled(10.75),
+                "First video output did not reset the deadline.");
+            return Task.CompletedTask;
+        });
+
+        await Check("window-stalled-video-retains-save-until-restore", async path =>
+        {
+            using var f = new Fixture(path);
+            var video = new WindowVideoProgress();
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 71, Generation = 7 };
+            long? interrupted = null;
+            Require(!video.Stalled(3), "Startup was mistaken for a stalled session.");
+            video.Observe(30, 3);
+            video.Observe(60, 4);
+            video.Observe(60, 5);
+            Require(!video.Stalled(5.49) && video.Stalled(5.50),
+                "A repeated progress sample moved the frame deadline.");
+            var health = new CaptureHealthSnapshot(false, null, null, 5.5, 5, .5, 4, 1.5, 60, "")
+                { VideoStalled = video.Stalled(5.5) };
+            Require(!health.Healthy && health.WindowVideoInterrupted, "Audio progress hid stalled video.");
+            var broken = health with { AudioFailure = "Broken pipe" };
+            Require(!broken.WindowVideoInterrupted && !broken.Healthy, "Live audio failure bypassed recovery.");
+            Require((broken with { HasExited = true, VideoStalled = false }).WindowVideoInterrupted,
+                "A broken pipe masked encoder exit.");
+            var lost = WindowReplayProfile.CheckDelivery(target, ref interrupted, health.WindowVideoInterrupted);
+            Require(!lost.Available && lost.Phase == CapturePhase.WaitingForTarget && interrupted == 7,
+                "A live window hid interrupted video.");
+            video.Observe(61, 5.51);
+            var resumed = health with { VideoStalled = video.Stalled(5.52) };
+            Require(resumed.Healthy && !WindowReplayProfile.CheckDelivery(target, ref interrupted,
+                resumed.WindowVideoInterrupted).Available, "A late frame erased a detected stall before the next poll.");
+            await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
+            Require(!f.Save(5).Accepted, "Save opened before confirmed producer and storage closure.");
+            f.Cache.ConfirmWindowLoss(f.Id);
+            Require(!WindowReplayProfile.CheckDelivery(target, ref interrupted, false).Available &&
+                (await Finish(f.Save(6))).Succeeded, "Idle HWND replaced retained footage.");
+            var minimized = new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Generation = 8 };
+            Require(WindowReplayProfile.CheckDelivery(minimized, ref interrupted, false) == minimized,
+                "The actual source state was hidden.");
+            target.Generation = 8;
+            Require(WindowReplayProfile.CheckDelivery(target, ref interrupted, false).Available && interrupted == null,
+                "Restored original was unable to start a fresh session.");
+        });
+
         await Check("window-loss-waits-for-confirmed-drain", async path =>
         {
             using var f = new Fixture(path);

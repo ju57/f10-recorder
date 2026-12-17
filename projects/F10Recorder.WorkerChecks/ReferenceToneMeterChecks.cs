@@ -1,3 +1,4 @@
+#nullable enable
 namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
@@ -17,7 +18,7 @@ internal static partial class ReplayCalibrationRun
             "Reference thresholds changed.");
 
         var results = new List<object>();
-        MeterSamples Scenario(string name, bool pass, Type expected = null)
+        MeterSamples Scenario(string name, bool pass, Type? expected = null)
         {
             string folder = Path.Combine(root, name);
             FreshPlaybackFolder(folder);
@@ -39,7 +40,9 @@ internal static partial class ReplayCalibrationRun
                 int window = meter.Points.Count;
                 double amount = name == "recover" ? window switch
                 {
-                    0 => 0, 1 => .0005, _ => .04
+                    0 => 0,
+                    1 => .0005,
+                    _ => .04
                 } : name == "lost" && window == MeterWindows - 1 ? 0 : .04;
                 double interference = name == "recover" && window == 2 ? .5 : 0;
                 for (int i = 0; i < mono.Length; i++)
@@ -51,7 +54,7 @@ internal static partial class ReplayCalibrationRun
                 }
                 control.Mix(stereo, start, mono, start, lease);
             }
-            Type failure = null;
+            Type? failure = null;
             var shown = new List<MeterPoint>();
             try
             {
@@ -67,7 +70,13 @@ internal static partial class ReplayCalibrationRun
                 && !control.Attached && !control.TryAcquire(out _, out _)
                 && RecordingProfile.Load(Path.Combine(folder, "input-profile")).Settings.MicrophoneMode == "disabled",
                 $"Unexpected {name} meter result or lingering microphone consent.");
-            results.Add(new { name, ready = meter.Ready, failure = failure?.Name, readings = shown });
+            results.Add(new
+            {
+                name,
+                ready = meter.Ready,
+                failure = failure?.Name,
+                readings = shown
+            });
             return meter;
         }
 
@@ -89,6 +98,10 @@ internal static partial class ReplayCalibrationRun
         MeterWindow.Preview(Path.Combine(root, "interference.png"), points[2]);
         MeterWindow.Preview(Path.Combine(root, "steady.png"), points[7]);
         MeterWindow.Preview(Path.Combine(root, "acoustic.png"), acoustic[4]);
-        Write(Path.Combine(root, "controls.json"), new { simulated = true, results });
+        Write(Path.Combine(root, "controls.json"), new
+        {
+            simulated = true,
+            results
+        });
     }
 }

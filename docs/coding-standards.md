@@ -1,0 +1,106 @@
+# F10 coding standards
+
+Use these conventions for new and changed code. Keep unrelated formatting and migrations out of the diff. The [glossary](../GLOSSARY.md) defines names, the [ADRs](adr/) explain design decisions and the [beta specification](beta-spec.md) owns product requirements.
+
+## Choose the owner first
+
+| If the change concerns | Put it in | Check it with |
+| --- | --- | --- |
+| Portable settings rules, interval selection, clock arithmetic or media parsing | [Core](../projects/F10Recorder.Core/) | [CoreChecks](../projects/F10Recorder.CoreChecks/) with deterministic inputs |
+| Capture, audio devices, native handles or engine interaction | [Windows](../projects/F10Recorder.Windows/) | Focused [worker](../projects/F10Recorder.WorkerChecks/) or [loopback](../projects/F10Recorder.LoopbackChecks/) checks |
+| Avalonia controls, commands and worker integration | [Desktop](../projects/F10Recorder.Desktop/) | Presentation checks and the affected native flow from [test effects](../tests/test-effects.md) |
+
+Inspect the consuming project files before changing linked files under `src/`. For example, [Settings.cs](../src/Settings.cs) compiles into [Core](../projects/F10Recorder.Core/F10Recorder.Core.csproj). Keep platform discovery outside portable validation. Pass the discovered values to the rule so tests can supply them directly.
+
+Keep capture and export alive independently of UI controls. Send commands asynchronously and display worker results on the UI thread. Keep frame buffers, blocking I/O and waits for worker shutdown off that thread.
+
+## Write readable C#
+
+- Follow [.editorconfig](../.editorconfig) and [.gitattributes](../.gitattributes). Use four spaces, one statement per line and braces on their own lines around control flow, including single statements. Match the file's namespace style. Aim for 120 columns, wrapping long calls and object initializers at logical boundaries.
+- Use PascalCase for types, methods, properties and constants, an `I` prefix for interfaces, and camelCase for parameters and locals. Name private instance fields `_camelCase` and private static fields `s_camelCase`. Keep names fixed by contracts, including serialization and native interop. Leave unrelated legacy names alone.
+- Name functions for their effect and booleans as predicates such as `canSave`. Prefer focused methods, early returns and pure rules with explicit inputs. Explain the constraint behind a non-obvious branch, lock or limit.
+- Use the narrowest useful visibility. Keep implementation types internal. Prefer immutable inputs and group related values in a named type when swapping them could change the result. A `readonly` reference still allows mutation of the referenced object.
+- Start new C# files under `projects/` and `src/` with `#nullable enable` on the first line. Model absence explicitly, for example `string?` for an optional label. Validate external data at entry. Avoid using `!` to silence a warning without establishing why the value exists. Migrate legacy files separately.
+- Name units and clock domains at boundaries. In [ReplaySaveClock](../src/ReplaySaveClock.cs), `triggerQpc` and `EpochQpc` share a counter. Subtract them before converting the elapsed ticks to seconds using the counter frequency. Keep wall time for human timestamps.
+
+## Handle asynchronous work and errors
+
+- Return `Task` or `Task<T>` for asynchronous operations and use the `Async` suffix unless an existing contract fixes the name. Reserve `async void` for callbacks that require it. Observe their failures at the callback boundary. Give background work an owner that observes completion, errors and shutdown.
+- Await work without blocking the UI with `.Result`, `.Wait()` or `.GetAwaiter().GetResult()`. Forward the caller's cancellation token when supported. If an operation must finish despite cancellation, make that choice explicit and explain the boundary. Consume a `ValueTask` only once.
+- Catch specific exceptions where recovery is possible. Distinguish cancellation from failure, preserve the stack with `throw;` when rethrowing, and give the caller an actionable diagnostic. Explain intentionally ignored failures. Avoid repeated logging on every captured frame.
+
+## Run the C# checks
+
+From the repository root with the [pinned SDK](../global.json) on PATH, run the same source check as [Core checks on Ubuntu](../.github/workflows/ci.yml).
+
+```sh
+python tests/lint_csharp.py
+```
+
+The [checker](../tests/lint_csharp.py) compares paths against the fixed pre-adoption commit `be2a00d`. Use a checkout containing that commit. It checks tracked and non-ignored untracked C# files under `projects/` and `src/` that were absent there. New files stay covered in later changes. Moving a legacy file to a new path opts it in. Existing paths remain exempt from this formatting and nullable migration.
+
+The check requires the nullable directive, a final newline and clean `dotnet format whitespace` output. It verifies temporary copies. To format a new file, run `dotnet format whitespace --folder --include projects/F10Recorder.Core/Example.cs` with its actual path. Review the diff before staging.
+
+Build the consuming project too. [Project builds](../projects/Directory.Build.props) treat warnings as errors. Analyzer rules apply to compiled code including existing files.
+
+| Diagnostic | What to fix | Scope |
+| --- | --- | --- |
+| CA2012 | Unsafe consumption of a ValueTask | projects and src |
+| CA2200 | Lost stack information on rethrow | projects and src |
+| CA2016 | Missed cancellation forwarding | Core, Windows, Desktop and src |
+
+Private field naming and brace insertion are editor suggestions. Reviewers check those conventions, resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Explain any narrowly scoped suppression in review and keep the shared checks enabled.
+
+## Check product behaviour
+
+From the repository root on Windows, build the Release app before running the [product checks](../tests/Guards/Program.cs). These checks use the SDK compiler and the evaluated project inputs, including linked source. They inspect the ordinary Release configuration. Check other build variants separately when affected.
+
+```sh
+dotnet restore projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj --locked-mode
+dotnet build projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+dotnet run --project tests/Guards -c Release
+```
+
+[Windows CI](../.github/workflows/ci.yml) runs the same checks. Unlike the new-file formatting check, these [rules](../tests/Guards/Rules.cs) apply inside existing product files.
+
+| Area | Blocking check |
+| --- | --- |
+| Dependencies | Core targets portable .NET 10 with no project references. Windows may reference Core. Desktop may reference Windows and Core. Only Desktop may take direct Avalonia packages. |
+| Platform boundaries | Core cannot declare P/Invoke or COM imports or directly use identified Windows, registry, native loader or Avalonia types. |
+| Asynchronous work | Desktop cannot introduce synchronous task waits, including `Task.Result` and task awaiter `GetResult()`. This covers Desktop helpers too. |
+| Failures and capacity | Reject empty catch-all and empty `System.Exception` handlers and calls to `Channel.CreateUnbounded`. |
+| Diagnostics | Keep analyzers and warnings as errors enabled. Check warning pragmas, suppression attributes and project warning exclusions. |
+| Replay | Inspect actual segment output arguments for all three codecs with synthetic input and real-input command variants with and without system audio. Reject `-segment_wrap`. The test constructs commands without recording. |
+
+The [baseline](../tests/Guards/baseline.txt) identifies existing cases by operation, location and count. It includes a bounded command-line wait before UI startup. A changed operation may need reassessment. Delete the matching entry when fixing a finding. Duplicate, new and stale entries fail. Never regenerate the baseline to clear CI. Follow the [owner approval process](agents/issue-tracker.md#owner-approval-for-enforcement-changes) for exceptions. Every new rule needs a passing example and a failing example in the [sensitivity tests](../tests/Guards/GuardTests.cs).
+
+Inspect advisories about allocations, waits, I/O, task creation and logging in the audio capture loop and packet handlers. Review other capture paths manually for the same costs, uncontrolled background work and unbounded queues. Measure before claiming an improvement. These diagnostics identify review sites and cannot establish a performance regression.
+
+## Keep the design proportionate
+
+Start with the simplest change that meets the current behaviour and failure cases. Explain the current need for a new interface, factory, dependency injection framework or external package. Prefer an existing .NET facility when it meets the requirements. Reviewers should ask which concrete boundary, test seam or alternative implementation justifies the extra code. Defer speculative extension points.
+
+## Preserve identity and lifetime
+
+- Separate persisted intent, applied values and transient identities. A saved preference can be pending. Bind the selected window to its original lifetime. Windows can reuse the same numeric handle for a replacement window. A device label can match multiple endpoints. Test replacement and loss without silently widening capture.
+- Keep profile ownership and control access within the [account boundary](adr/0001-windows-account-security-boundary.md). Follow the [profile lease rules](adr/0003-protected-profile-ownership.md) across aliases and sessions. Use the [managed engine](adr/0002-managed-recording-engine.md).
+- Identify who releases every handle, buffer, reservation and temporary file. Use scoped disposal for local resources. When transferring ownership to queued work, cover rejection, cancellation, failure and normal completion. Retain shared inputs until the last reader releases them.
+- Make competing state transitions explicit. Keep locks short, keep callbacks outside critical sections where possible and avoid waiting for external work under a lock. Bound queues and background work. Define what the caller sees when capacity runs out.
+- Validate lengths, offsets and counts before allocating or seeking. Check arithmetic for overflow. Reject incomplete data with an actionable diagnostic. After publication, report cleanup problems separately and keep the save successful. Before publication, report Failed if uncertain resource release prevents confirming a cancellation or skip.
+
+## Review a replay change
+
+Use the [session ownership decision](adr/0005-replay-save-and-session-ownership.md), [save validation contract](replay-save-validation.md) and [storage admission rules](storage-admission.md) together.
+
+1. Freeze the original request identity, time, source, session, policy and destination. Use the shared acquisition clock for audio and video. Protect independently decodable completed segments before pruning or export. Never use `-segment_wrap`.
+2. Exercise two queued saves. If A fails, B's new-footage start still uses the last published checkpoint. If A succeeds, B uses A's endpoint in the same session. Protect enough history for either outcome.
+3. Test cancellation on both sides of publication. A canceled job leaves the checkpoint unchanged. Once the final file is published, preserve Saved even if cancellation arrives or the notice fails. Check the file, the result and the owning session's checkpoint together. See [queue implementation](../projects/F10Recorder.Windows/ReplayCache.Queue.cs) and [ownership checks](../tests/replay-ownership.md).
+
+## Make verification reproducible
+
+- In scripts, declare inputs and output locations, check native exit codes and return failure on invalid or incomplete results. Keep evidence separate from user media. Restrict cleanup to owned resources and preserve failed results.
+- Pair a behavior change with a check that distinguishes the previous behavior from the new one. Include the relevant boundary or failure case. For audio layout changes, verify the exported track count, order, timing and independently decoded content. Distinguish known silence from missing or corrupt audio.
+- Use the [pinned SDK](../global.json), [build script](../build-avalonia.ps1) and applicable [CI commands](../.github/workflows/ci.yml). Keep dependency changes and corresponding lock files together. Follow [agent guidance](../AGENTS.md) for recording authorization, test budgets and evidence retention.
+- For performance claims report end-to-end request-to-publication latency alongside capture CPU, GPU, RAM and disk I/O. Include work moved to acquisition or background preparation. State the tested build, duration, workload and evidence limits.
+
+When a change introduces a shared product term or changes its meaning, update the glossary in the same change. Keep implementation details in code or [architecture](architecture.md). Flag conflicts with an ADR for explicit resolution.

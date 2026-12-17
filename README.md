@@ -23,6 +23,8 @@ For the Issue #83 Windows qualification build, pass `-QueueEnginePath <path-to-f
 
 The [production queue patch](patches/ffmpeg-9.0.2-queue.patch) applies to FFmpeg 9.0.2. Its [Windows layout check](tests/ffmpeg-queue-layout.c) reads the desktop filter’s options before queue initialization, while the queue lock is held, and after teardown without opening a capture device. The [sampler checks](tests/ffmpeg-delay-capture.c) cover long sessions, bounded queues and the clocked and legacy frame-rate paths.
 
+For selected-window minimize testing, use the [window shutdown build](tests/window-capture.md#window-shutdown-build) with `-QueueEnginePath`. It includes the queue patch and lets the encoder finish when a minimized window stops delivering frames. The original queue and stock builds remain separate. Each application build accepts one exact engine digest at runtime.
+
 Without `-Publish`, the build goes to `bin/avalonia`; publishing produces the self-contained Windows application. End users do not need a separate .NET runtime. The prototype installer requires 64-bit Windows 10/11 and an NVIDIA GPU with NVENC; codec availability depends on the actual GPU, driver and engine build.
 
 ```powershell
@@ -51,7 +53,11 @@ Replays are MP4 files in an application-name subfolder below the recordings root
 
 The overlay offers Save replay, Screenshot, Pause/Resume and Recording settings. Escape, its close button or the backdrop dismisses it. Tray actions and `F10Recorder.exe --overlay` / `--screenshot` invoke the corresponding controls. Wait for the final save result before quitting: request acceptance is distinct from a checked, published MP4. Warm-up saves disclose available/requested history and require at least one second.
 
-True exclusive fullscreen, HDR fidelity, source/device transitions and NVIDIA coexistence are not broadly qualified. Showing capture-excluded F10 surfaces interrupted NVIDIA Instant Replay in a controlled comparison, including paused UI. See [window capture](tests/window-capture.md) and [the architecture](docs/architecture.md) for the precise limits. The [accepted visual direction](docs/brand-guidelines.md) describes the intended UI rebuild.
+### Fullscreen compatibility
+
+F10 targets Windowed, Borderless and modern optimized Fullscreen for beta. A game's Fullscreen label alone cannot tell you how Windows displays it. In genuine exclusive fullscreen, recording can freeze or leave you without a replay. If that happens, try Borderless or Windowed Fullscreen and check that a short saved clip shows moving gameplay before relying on replay.
+
+See the [beta coverage decision](docs/beta-spec.md#fullscreen-coverage) and [post-beta work](https://github.com/ju57/f10-recorder/issues/106). Game compatibility, HDR fidelity, source/device transitions and NVIDIA coexistence are not broadly qualified. Showing capture-excluded F10 surfaces interrupted NVIDIA Instant Replay in a controlled comparison, including paused UI. See [window capture](tests/window-capture.md) and [the architecture](docs/architecture.md) for the precise limits. The [accepted visual direction](docs/brand-guidelines.md) describes the intended UI rebuild.
 
 ## Verify
 
@@ -67,9 +73,11 @@ Use the [effects index](tests/test-effects.md) to find worker, migration, securi
 
 ## Contributing
 
+Follow the [coding standards](docs/coding-standards.md) and use the [glossary](GLOSSARY.md) for shared terms.
+
 Use a feature branch and open a pull request against `main`. Every PR needs [independent local review and GitHub Codex code review](docs/agents/issue-tracker.md#review-before-merge). Mark the draft ready to start GitHub review. After pushing changes, check that Codex reviewed the latest commit. A previous review cannot clear a new commit.
 
-Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. The maintainer controls merges. No second maintainer approval is required.
+Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. The maintainer can authorize an agent to merge the reviewed revision by voice or text in chat. [Protected changes](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes) require explicit consent in that chat. One message may authorize both the change and its merge.
 
 CI runs portable core checks on Linux and builds the Windows Avalonia app. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
 
@@ -90,6 +98,7 @@ Initial hardware scope is NVIDIA on Windows and Linux; AMD and Intel are outside
 | Current GitHub issue | Agreed delivery scope, acceptance and live completion/dependency state |
 | [Beta specification](docs/beta-spec.md) | Accepted product requirements, numerical gates and release criteria |
 | [ADRs](docs/adr/) and [glossary](GLOSSARY.md) | Architectural decisions and shared terminology |
+| [Coding standards](docs/coding-standards.md) | Code organization, C# conventions, resource ownership and verification |
 | [Brand guide](docs/brand-guidelines.md) | Approved visual direction; [design skill](skills/f10-design/SKILL.md) routes UI work |
 | [Architecture](docs/architecture.md) | Runtime mechanisms and candidate-specific limitations |
 | [Test-effects index](tests/test-effects.md) and linked test pages | Verification procedures, effects, bounds and evidence limits |

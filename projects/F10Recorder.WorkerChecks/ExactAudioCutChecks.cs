@@ -1,3 +1,4 @@
+#nullable enable
 namespace F10Recorder;
 
 internal static partial class ReplayCalibrationCatalogChecks
@@ -9,7 +10,10 @@ internal static partial class ReplayCalibrationCatalogChecks
         {
             foreach (var layout in new[] { AudioTrackLayout.Mixed, AudioTrackLayout.Separate })
             {
-                var args = ReplayExactExport.Arguments(info with { TrackLayout = layout },
+                var args = ReplayExactExport.Arguments(info with
+                {
+                    TrackLayout = layout
+                },
                     new(start, start + seconds, seconds), origin, "concat", "out");
                 string filter = args[args.IndexOf("-af") + 1];
                 var suffix = FormattableString.Invariant($"aselect=concatdec_select,asettb=1/48000,atrim=start_pts={first}:end_pts={stop},asetpts=PTS-{first}");
@@ -24,7 +28,10 @@ internal static partial class ReplayCalibrationCatalogChecks
         Cut("half", 0, .00003125, 60, 2, 2880002);
         Cut("near-zero", 0, .000001, 60, 0, 2880000);
         Cut("fractional-length", 0, .000009, 1.000009, 0, 48000);
-        var silent = ReplayExactExport.Arguments(info with { RecordAudio = false },
+        var silent = ReplayExactExport.Arguments(info with
+        {
+            RecordAudio = false
+        },
             new(0, 60, 60), 0, "concat", "out");
         check("exact-video-only", silent.Contains("-an") && !silent.Contains("-af"));
     }

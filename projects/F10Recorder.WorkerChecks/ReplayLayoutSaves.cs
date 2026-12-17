@@ -1,3 +1,4 @@
+#nullable enable
 using System.Diagnostics;
 using System.Text.Json;
 using GeneratedSource = F10Recorder.ReplayAudioTrackChecks.GeneratedSource;
@@ -6,7 +7,7 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    static GeneratedSource LayoutHistory(string fixtures, string cache, string output, string layout, Action gate)
+    static GeneratedSource LayoutHistory(string fixtures, string cache, string output, string layout, Action? gate)
     {
         string input = Path.Combine(fixtures, "ts-" + layout);
         Require(input.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar,
@@ -28,7 +29,9 @@ internal static partial class ReplayCalibrationRun
         string manifest = Path.Combine(session, "segments.csv");
         File.WriteAllLines(manifest, rows);
         var info = new ReplaySessionInfo(session, manifest, 10, 20, 60, "h264_nvenc", ".ts", false, true)
-            { TrackLayout = layout == "separate" ? AudioTrackLayout.Separate : AudioTrackLayout.Mixed };
+        {
+            TrackLayout = layout == "separate" ? AudioTrackLayout.Separate : AudioTrackLayout.Mixed
+        };
         return new(info, output, null, false, gate);
     }
 
@@ -36,7 +39,10 @@ internal static partial class ReplayCalibrationRun
         PlaybackCatalog receipts, Settings settings, string startup, CancellationToken token)
     {
         var separate = receipts.Key;
-        var mixed = separate with { TrackLayout = AudioTrackLayout.Mixed };
+        var mixed = separate with
+        {
+            TrackLayout = AudioTrackLayout.Mixed
+        };
         string controlled = Path.Combine(root, "controlled-mixed");
         TrustedStorage.CreatePrivateDirectory(controlled);
         var fixture = ReplayCalibrationCatalogChecks.PlaybackFixture(root, mixed, plan.Schedule.DisplayOutput);
@@ -61,7 +67,11 @@ internal static partial class ReplayCalibrationRun
         var ready = new[] { new TaskCompletionSource<Guid>(), new TaskCompletionSource<Guid>() };
         int starts = 0;
         var closed = new ClosedReplayCheck(guard, () => Interlocked.Increment(ref starts) switch
-            { 1 => first, 2 => second, _ => null }, (cache, id, closing) =>
+            {
+                1 => first,
+                2 => second,
+                _ => null
+            }, (cache, id, closing) =>
         {
             int index = starts - 1;
             while (!closing() && !token.IsCancellationRequested)
@@ -93,7 +103,11 @@ internal static partial class ReplayCalibrationRun
                 WorkerReply ack;
                 try
                 {
-                    ack = call(new() { Command = "save", AfterEvent = status.Sequence });
+                    ack = call(new()
+                    {
+                        Command = "save",
+                        AfterEvent = status.Sequence
+                    });
                     Require(ack.ReplayAccepted == true && ack.ReplaySessionId == session && ack.ReplayRequestId != null
                         && ack.ReplayRequestStart == 1 && ack.ReplayRequestEnd == 11, "Unexpected Save: " + ack.ReplayRejection);
                     if (index == 0)
@@ -104,24 +118,40 @@ internal static partial class ReplayCalibrationRun
                         Require(denied.EngineCapabilityContext == status.EngineCapabilityContext && denied.Saving
                             && denied.ReplayRequests.Any(r => r.RequestId == ack.ReplayRequestId) && !first.Released,
                             "Rejected Apply disturbed the active Save.");
-                        trace.Add(new { denied.CompletedApply, protectedRequest = ack.ReplayRequestId });
+                        trace.Add(new
+                        {
+                            denied.CompletedApply,
+                            protectedRequest = ack.ReplayRequestId
+                        });
                     }
                 }
                 finally { if (index == 0) release.Set(); }
-                WorkerEvent done = null;
+                WorkerEvent? done = null;
                 WaitSwitch(() =>
                 {
-                    done = call(new() { AfterEvent = status.Sequence }).Status.Events.SingleOrDefault(e =>
+                    done = call(new()
+                    {
+                        AfterEvent = status.Sequence
+                    }).Status.Events.SingleOrDefault(e =>
                         e.Kind == "saved" && e.ReplayRequestId == ack.ReplayRequestId);
                     return done != null;
                 }, token);
+                Require(done != null, "Missing Saved event.");
                 CheckSaved(ack, done, Stopwatch.GetTimestamp(), status.Sequence);
                 Require(source.Pipeline != null && File.Exists(done.Message) && !files.Contains(done.Message)
                     && Path.GetExtension(done.Message) == ".mp4" && !done.Message.EndsWith(".partial.mp4")
                     && Directory.EnumerateFiles(receipts.Output, "*", SearchOption.AllDirectories)
                         .ToHashSet().SetEquals(files.Append(done.Message)), "Unexpected published files.");
                 files.Add(done.Message);
-                trace.Add(new { layout, session, ack.ReplayRequestId, done.Message, hash = HashFile(done.Message), source.Pipeline });
+                trace.Add(new
+                {
+                    layout,
+                    session,
+                    ack.ReplayRequestId,
+                    done.Message,
+                    hash = HashFile(done.Message),
+                    source.Pipeline
+                });
             }
             Save(0, first, "separate");
             string original = HashFile(files[0]);
@@ -139,10 +169,20 @@ internal static partial class ReplayCalibrationRun
         Require(starts == 2 && second.Released && first.OutputProducerStopped && second.OutputProducerStopped
             && ledger.RootElement.GetProperty("Owners").GetArrayLength() == 0
             && ProfileCorrectionChecks.StartupFingerprint() == startup, "Worker cleanup incomplete.");
-        Write(Path.Combine(root, "layouts.json"), new { sha, receipts.Request.AudioHash, trace, files,
-            plan.Schedule.Exporter, helper = HashFile(typeof(ReplayCalibrationRun).Assembly.Location),
-            syntheticHistory = true, controlledMixedStorage = true, syntheticOutputDemand = true,
-            capture = false, activated = false });
+        Write(Path.Combine(root, "layouts.json"), new
+        {
+            sha,
+            receipts.Request.AudioHash,
+            trace,
+            files,
+            plan.Schedule.Exporter,
+            helper = HashFile(typeof(ReplayCalibrationRun).Assembly.Location),
+            syntheticHistory = true,
+            controlledMixedStorage = true,
+            syntheticOutputDemand = true,
+            capture = false,
+            activated = false
+        });
         Console.WriteLine("Passed two worker Saves across layout replacement. Independent decode required.");
         return 0;
     }

@@ -1,3 +1,4 @@
+#nullable enable
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -20,8 +21,8 @@ internal static partial class ReplayCalibrationRun
         var receipt = AssembleSeparate(bytes, expectedHash, host);
         var proofs = receipt.Separate.Proofs;
         return new(proofs[0].Revision, expectedHash, receipt.Measurement.ReceiptHash,
-            receipt.Measurement.Model.Revision, proofs.Take(Order.Length).Select(o => o.Digest).ToArray(),
-            proofs.Skip(Order.Length).Select(o => o.Digest).ToArray(), false);
+            receipt.Measurement.Model.Revision, proofs.Take(Order.Length).Select(o => o.Digest ?? throw new IOException("Missing proof digest.")).ToArray(),
+            proofs.Skip(Order.Length).Select(o => o.Digest ?? throw new IOException("Missing proof digest.")).ToArray(), false);
     }
 
     internal static int ReviewSeparateFile(string path, string expectedHash, string root, bool assemble = false)
@@ -81,7 +82,7 @@ internal static partial class ReplayCalibrationRun
             $"val(1)*sin(2*PI*{hz}*t)|val(1)*cos(2*PI*{hz}*t):c=quad," +
             $"astats@{role}Tone{hz}=measure_perchannel=DC_offset:measure_overall=Number_of_samples";
         // DecodeArguments already maps the system stream once.
-        var args = new List<string> { "-map","0:a:1","-filter:a:0",Full("system"), "-filter:a:1",Full("microphone") };
+        var args = new List<string> { "-map", "0:a:1", "-filter:a:0", Full("system"), "-filter:a:1", Full("microphone") };
         int output = 2;
         foreach (int hz in new[] { 440, 660, 997 })
         {
@@ -144,7 +145,10 @@ internal static partial class ReplayCalibrationRun
             observation.ProbeReceiptHash, HashFile(prefix + ".decode.json"), ReplayCalibrationCatalog.ByteHash(Encoding.UTF8.GetBytes(log)),
             HashFile(prefix + ".decode-arguments.json"), ReadLane("system", 1, 440, 660), ReadLane("microphone", 2, 997, 997), null);
         ReplayCalibrationCatalog.RequireIsolatedMarkers(proof.System, proof.Microphone, length);
-        return proof with { Digest = ReplayReferenceModel.Hash(proof) };
+        return proof with
+        {
+            Digest = ReplayReferenceModel.Hash(proof)
+        };
     }
 
 }

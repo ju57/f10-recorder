@@ -320,8 +320,7 @@ internal static class ReplayTransportReader
                 if (section[position] == 27 && identity == 256 && !video) video = true;
                 else if (section[position] == 15)
                 {
-                    // A schema mismatch must not choose the exact fallback,
-                    // which currently maps only the first audio stream.
+                    // Reject a schema mismatch before exact fallback can map the declared layout.
                     if (audio >= audioTracks || identity != 257 + audio)
                         throw new IOException("Replay AAC track count or order differs from the declared layout.");
                     audio++;

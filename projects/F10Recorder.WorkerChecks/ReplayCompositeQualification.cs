@@ -45,6 +45,31 @@ internal static partial class ReplayCalibrationRun
             "-map", "0:v:0", "-vf", select + ",crop=576:48:16:8,scale=24:2:flags=neighbor,format=gray", "-frames:v", "3", "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", evidence + ".barcodes.raw",
             "-map", "0:v:0", "-vf", select + ",crop=1920:984:0:96,scale=64:36:flags=neighbor,format=rgb24", "-frames:v", "3", "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", evidence + ".pictures.raw"];
     }
+    // Only the thirty-minute selected-window dummy workload is paced.
+    // Keep a single allowance across files and discard unused time after stalls.
+    sealed class RehearsalWritePacer
+    {
+        internal const int BurstBytes = 4 * 1024 * 1024;
+        internal static readonly TimeSpan Period = TimeSpan.FromMilliseconds(62.5);
+        TimeSpan nextBurst;
+        int remaining;
+        internal static RehearsalWritePacer For(CalibrationPlan plan) =>
+            WindowQualification(plan) && plan.ReplayMinutes == 30 ? new() : null;
+
+        internal TimeSpan Reserve(int bytes, TimeSpan now)
+        {
+            if (bytes <= 0 || bytes > BurstBytes) throw new ArgumentOutOfRangeException(nameof(bytes));
+            if (remaining < bytes)
+            {
+                if (now < nextBurst) return nextBurst - now;
+                nextBurst = now + Period;
+                remaining = BurstBytes;
+            }
+            remaining -= bytes;
+            return TimeSpan.Zero;
+        }
+    }
+
     internal static int RehearseComposite(string path, string expectedHash)
     {
         Require(new FileInfo(path).Length <= 65536 && HashFile(path) == expectedHash, "Reviewed composite rehearsal plan changed.");
@@ -95,10 +120,11 @@ internal static partial class ReplayCalibrationRun
                         samplerStartMilliseconds = sampleAt, samplerEndMilliseconds = sampler.ElapsedSeconds * 1000, milliseconds });
             }
         }
+        var pacer = RehearsalWritePacer.For(plan);
         object Diagnostics() => new { flushPolicy = "buffered-Flush-matches-managed-packet-writer", checkCount, metricQueryCount, requestedMetricQueryIntervalMilliseconds = 100,
             maximumMetricQueryAgeMilliseconds, terminalMetricQueryAgeMilliseconds = lastMetricQuery == 0 ? (double?)null : Stopwatch.GetElapsedTime(lastMetricQuery).TotalMilliseconds,
             samplerCheckMilliseconds, processQueryMilliseconds, peakRam, peakHandles, parentHandleBudget,
-            frequency = Stopwatch.Frequency, checkpoints,
+            frequency = Stopwatch.Frequency, checkpoints, pacedWrites = pacer != null,
             stages = stages.ToDictionary(p => p.Key, p => new { p.Value.Count, p.Value.Total, p.Value.Maximum, p.Value.Path }),
             outputOperations = sampler.OutputOperationTimings };
         void Check()
@@ -129,7 +155,22 @@ internal static partial class ReplayCalibrationRun
             try
             {
                 Stage("write", file, () => {
-                    while (bytes > 0) { Check(); int count = (int)Math.Min(bytes, block.Length); output.Write(block, 0, count); bytes -= count; }
+                    while (bytes > 0)
+                    {
+                        Check();
+                        int count = (int)Math.Min(bytes, block.Length);
+                        if (pacer != null)
+                        {
+                            var delay = pacer.Reserve(count, clock.Elapsed);
+                            if (delay > TimeSpan.Zero)
+                            {
+                                Thread.Sleep((int)Math.Ceiling(delay.TotalMilliseconds));
+                                continue; // Check coverage and the original deadline again before writing.
+                            }
+                        }
+                        output.Write(block, 0, count);
+                        bytes -= count;
+                    }
                     return true;
                 });
                 Stage("flush", file, () => { output.Flush(); return true; }); Check();
@@ -285,7 +326,7 @@ internal static partial class ReplayCalibrationRun
                 replayMinutes = plan.ReplayMinutes, rehearsalSeconds, currentByteCeiling = currentBytes,
                 observations, outputReadOwnership, publicationPath, publicationControls, ownerClosures, seconds = clock.Elapsed.TotalSeconds, sampler.MaximumActiveGap, sampler.PeakUsed, diagnostics = Diagnostics(),
                 mediaChildren = 0, capture = false, empiricalModel = false,
-                limits = "Non-playable full-size paired dummy writes and real native accounting only. Optional declared qualification-shaped output reader is released, reobserved and timed inside ACTIVE500ms coverage. Optional actual RetainFiles publication uses a simulated normal owner without a validator: no media-validation claim. Source-pair ownership is not modeled. No encoder, capture, audio, UI, profile or catalog. Does not predict ordinary Save, qualify codec growth or replace live training/heldouts." };
+                limits = "Non-playable full-size paired dummy writes and real native accounting only. Optional declared qualification-shaped output reader is released, reobserved and timed inside the active storage coverage limit. Optional actual RetainFiles publication uses a simulated normal owner without a validator: no media-validation claim. Source-pair ownership is not modeled. No encoder, capture, audio, UI, profile or catalog. Does not predict ordinary Save, qualify codec growth or replace live training/heldouts." };
         }
         catch (Exception error)
         {

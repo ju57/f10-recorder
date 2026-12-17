@@ -29,7 +29,11 @@ namespace F10Recorder
         internal static string RootDirectory = TrustedStorage.DefaultRoot;
 #if F10_QUEUE_ENGINE
         internal static bool SupportsDelayedDesktop => true;
+#if F10_WINDOW_STOP_ENGINE
+        internal const string ExecutableSha256 = "c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d";
+#else
         internal const string ExecutableSha256 = "ac62892e9cf5f384b25ed2bbec7f7db3cf31f7c65c144e39b2c1c42b4f0d61b2";
+#endif
 #else
         internal static bool SupportsDelayedDesktop => false;
         internal const string ExecutableSha256 = "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec";

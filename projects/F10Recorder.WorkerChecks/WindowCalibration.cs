@@ -1,0 +1,164 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text.Json;
+
+namespace F10Recorder;
+
+internal static partial class ReplayCalibrationRun
+{
+    const string WindowAdmission = "issue19-selected-window-fresh-v1";
+    const string WindowController = "issue19-window-cohort-v1";
+    static IEnumerable<string> WindowControllerFiles()
+    {
+        yield return Path.GetFullPath(Path.Combine("tests", "window-storage-owner.ps1"));
+        foreach (var name in new[] { "Operations", "CreatorProof", "UnheldControls", "Common", "Arguments", "Storage", "State", "Result", "Flow" })
+            yield return Path.GetFullPath(Path.Combine("tests", "confirmation-controller", $"ProcessController.{name}.ps1"));
+    }
+
+    // The usual trusted-storage lease rejects foreign writes. Audio and raw
+    // commands also require confidentiality, including inherited read access.
+    static IDisposable PrivateWindowDirectory(string path)
+    {
+        var pin = TrustedStorage.Acquire(path);
+        try
+        {
+            using var user = WindowsIdentity.GetCurrent();
+            var acl = new DirectoryInfo(path).GetAccessControl(AccessControlSections.Access);
+            foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+                if (rule.AccessControlType == AccessControlType.Allow)
+                    Require(rule.IdentityReference.Value == user.User.Value || rule.IdentityReference.Value is "S-1-5-18" or "S-1-5-32-544",
+                        "A private directory is required for window measurement evidence.");
+            return pin;
+        }
+        catch { pin.Dispose(); throw; }
+    }
+    static bool WindowQualification(CalibrationPlan plan) => plan?.FreshCandidateAdmission is WindowAdmission or WindowRecoveryAdmission;
+
+    // The controller runs under dotnet. A separate, bound apphost lets the
+    // production picker exclude its own image without excluding the fixture.
+    static string WindowFixtureHost => Path.Combine(AppContext.BaseDirectory, "F10Recorder.WorkerChecks.exe");
+
+    static string[] WindowTemplate(string handle) => CaptureGraphTemplate("gfxcapture=hwnd=" + handle
+        + ":capture_cursor=1:capture_border=0:width=1920:height=1080:resize_mode=scale_aspect:max_framerate=120");
+
+    static string WindowArgumentsHash()
+    {
+        var normalized = WindowTemplate("<window>").Select(a => a.Replace("<clock>", "<common-clock-filter>")).ToArray();
+        normalized[^1] = "<session>/chunk-%09d.ts";
+        return ReplayReferenceModel.Hash(normalized);
+    }
+
+    static WindowReplayProfile WindowBinding(string endpoint)
+    {
+        Require(!string.IsNullOrWhiteSpace(endpoint), "Missing selected-window audio endpoint.");
+        return new(WindowArgumentsHash(), ReplayReferenceModel.Hash(endpoint));
+    }
+
+    static void BindWindowPlayback(Settings settings, string endpoint, WindowReplayProfile profile)
+    {
+        Require(settings.SystemAudio && WindowBinding(endpoint) == profile,
+            "The reviewed playback endpoint must match the selected-window profile.");
+        settings.PlaybackEndpointId = endpoint;
+    }
+
+    static object WindowEffects(CalibrationPlan plan, object effects)
+    {
+        var result = JsonSerializer.SerializeToNode(effects).AsObject();
+        result["selectedFixtureWindow"] = true;
+        result["fixture"] = JsonSerializer.SerializeToNode(new {
+            executable = Path.GetFileName(WindowFixtureHost), topmost = true,
+            playback = "Quiet chirps loop from window display, before readiness and capture release, until fixture shutdown.",
+            lifetimeSecondsPerSource = FixtureSeconds(plan),
+            foregroundHandoffs = plan.Order.Length, handoffSecondsPerSource = CalibrationForeground.UserHandoffSeconds,
+            release = "Require matching case, nonce, process and window plus verified foreground before every capture.",
+            onLoss = "Stop the trial and retain evidence. No automatic retry."
+        });
+        return result;
+    }
+
+    static object WindowStorageCell(int minutes)
+    {
+        var plan = DurationPreview(WindowAdmission, minutes);
+        Require(DurationEnvelopeValid(plan), "Invalid selected-window duration envelope.");
+        var disk = RecordingFootprint.Declare(plan.Root, plan.BudgetBytes, plan.StopBytes, plan.FloorBytes);
+        long output = QualificationFreeRequirement(plan);
+        const long owner = 1_000_000_000L;
+        long ownerFree = checked(plan.FloorBytes + plan.BudgetBytes + owner);
+        return new { minutes, effects = Effects(plan), plan.Order, plan.StopBytes,
+            initialFreeBytes = new {
+                sharedVolume = Math.Max(ownerFree, checked(output + disk.ScratchBudget)),
+                separateVolumes = new { output = Math.Max(ownerFree, output), launcherScratch = checked(disk.MinimumFree + disk.ScratchBudget) }
+            },
+            ownerOnOutputVolumeBytes = owner, rawChildByteLimit = Math.Min(768L << 20, 4L * (2L * plan.DeadlineSeconds + 2) * 4096),
+            launcherScratchBytes = disk.ScratchBudget, launcherScratchShutdownBytes = disk.ScratchShutdown,
+            newCohortBytes = NewCohortBytes(plan), newCohortFiles = QualificationFileForecast(plan),
+            plan.SourceComponentBytes, plan.OutputComponentBytes, plan.CopyFallbackReserveBytes,
+            exportScratchBytes = QualificationScratchBytes(plan), traceBytes = QualificationTraceBytes(plan) };
+    }
+
+    internal static int WindowStoragePlan()
+    {
+        var cells = new[] { 1, 5, 30 }.Select(WindowStorageCell);
+        Console.WriteLine(JsonSerializer.Serialize(new {
+            kind = WindowAdmission, controllerKind = WindowController, previewOnly = true, captureStarted = false, cells,
+            recipeHash = ReplayCalibrationCatalog.RecipeHash, exporterRecipe = ReplaySaveExport.PolicyIdentity,
+            observationMilliseconds = ReplayCapacityPolicy.CoverageMilliseconds,
+            captureArguments = WindowTemplate("<window>"), argumentsHash = WindowArgumentsHash(),
+            approval = "Each duration needs a separate reviewed final plan and recording grant. No activation.",
+            outputs = "Paired packet and exact exports from each of three training and three held-out sources."
+        }, new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
+
+    static void CheckWindowPlan(CalibrationPlan plan, JsonElement root, string host)
+    {
+        var environment = root.GetProperty("environment");
+        _ = WindowBinding(environment.GetProperty("EndpointId").GetString());
+        Require(DurationEnvelopeValid(plan) && plan.Files.ContainsKey(WindowFixtureHost)
+            && string.Equals(Path.GetFileName(host), "dotnet.exe", StringComparison.OrdinalIgnoreCase)
+            && environment.GetProperty("FfmpegFormat").GetString() == "f32le"
+            && JsonElement.DeepEquals(root.GetProperty("effects"), JsonSerializer.SerializeToElement(Effects(plan)))
+            && JsonElement.DeepEquals(root.GetProperty("recipe"), JsonSerializer.SerializeToElement(Recipe(plan))),
+            "The reviewed fixture host, audio or selected-window capture recipe changed.");
+    }
+
+    static void CheckWindowCommand(IReadOnlyList<string> arguments, string root, long handle)
+    {
+        Require(handle != 0 && ReplayCalibrationStartup.NormalizeCaptureArguments(arguments, root)
+            .SequenceEqual(WindowTemplate(handle.ToString(CultureInfo.InvariantCulture))),
+            "Capture must use only the selected fixture window and the frozen recording recipe.");
+    }
+
+    sealed class CalibrationWindow : IDisposable
+    {
+        readonly WindowCaptureTarget target;
+        internal readonly WindowTargetSnapshot Original;
+
+        internal CalibrationWindow(Process fixture, IntPtr hwnd, Settings settings)
+        {
+            var choice = WindowCaptureTarget.Inspect(hwnd);
+            Require(choice != null && choice.ProcessId == fixture.Id
+                && choice.ProcessStartedUtcTicks == fixture.StartTime.ToUniversalTime().Ticks
+                && string.Equals(choice.Executable, WindowFixtureHost, StringComparison.OrdinalIgnoreCase),
+                "The calibration window must belong to this trial's fixture.");
+            settings.CaptureMode = "window";
+            settings.WindowExecutable = choice.Executable;
+            settings.WindowClass = choice.ClassName;
+            using var picker = new WindowPickerItem(choice);
+            target = new WindowCaptureTarget(settings, picker.Selection);
+            try
+            {
+                Original = target.Read();
+                Require(Original.Available && Original.Handle == choice.Handle && Original.ProcessId == fixture.Id
+                    && WindowReplayProfile.ReferenceSize(Original), "A unique 1080p fixture is required.");
+            }
+            catch { target.Dispose(); throw; }
+        }
+
+        internal bool Valid() => ScreenshotCapture.SameTarget(Original, target.Read())
+            && WindowReplayProfile.ReferenceSize(Original);
+        public void Dispose() => target.Dispose();
+    }
+}

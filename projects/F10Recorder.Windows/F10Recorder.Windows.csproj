@@ -18,7 +18,14 @@
     <GetFileHash Files="$(F10QueueEnginePath)" Algorithm="SHA256">
       <Output TaskParameter="Hash" PropertyName="QueueEngineHash" />
     </GetFileHash>
-    <Error Condition="'$(QueueEngineHash)' != 'AC62892E9CF5F384B25ED2BBEC7F7DB3CF31F7C65C144E39B2C1C42B4F0D61B2'" Text="The supplied queue engine differs from the approved binary." />
+    <!-- Each build trusts just its own engine. Preserve the existing queue
+         build for measurements bound to the original executable. -->
+    <Error Condition="'$(QueueEngineHash)' != 'AC62892E9CF5F384B25ED2BBEC7F7DB3CF31F7C65C144E39B2C1C42B4F0D61B2'
+                  and '$(QueueEngineHash)' != 'C8B8529BB1BD69EC70FCF8E4B96E90E63C941AD1CB8D64D31FD9C861BFE18B0D'"
+           Text="The supplied queue engine does not match a pinned build." />
+    <PropertyGroup Condition="'$(QueueEngineHash)' == 'C8B8529BB1BD69EC70FCF8E4B96E90E63C941AD1CB8D64D31FD9C861BFE18B0D'">
+      <DefineConstants>$(DefineConstants);F10_WINDOW_STOP_ENGINE</DefineConstants>
+    </PropertyGroup>
   </Target>
   <ItemGroup>
     <InternalsVisibleTo Include="F10Recorder.WorkerChecks" />

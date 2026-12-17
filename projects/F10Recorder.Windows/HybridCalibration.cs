@@ -1,10 +1,11 @@
+#nullable enable
 namespace F10Recorder;
 
 // Storage evidence only. Never used as microphone consent or as evidence
 // of physical input quality. Each source is shared by its two decoded saves.
-internal sealed record HybridSource(string Label, string Kind, string PlanHash, string HelperHash, string Acquisition,
-    string InputHash, string ObservedInputHash, uint Seed, string ReferenceHash, string DeliveredHash, long Frames, long Cursor,
-    string ClosureHash, bool Simulated);
+internal sealed record HybridSource(string Label, string Kind, string PlanHash, string HelperHash, string? Acquisition,
+    string? InputHash, string? ObservedInputHash, uint Seed, string? ReferenceHash, string? DeliveredHash, long Frames, long Cursor,
+    string? ClosureHash, bool Simulated);
 
 internal static partial class ReplayCalibrationCatalog
 {
@@ -50,14 +51,15 @@ internal static partial class ReplayCalibrationCatalog
 
     static void CheckHybridBatch(SeparateProof[] proofs, ReplayCalibrationReceipt measurement)
     {
-        if (proofs.All(p => p.Hybrid == null)) return;
-        var first = proofs[0].Hybrid;
-        Require(first != null && measurement.Model.ReplayMinutes == 1 &&
-            proofs.All(p => p.Hybrid != null && p.Hybrid.PlanHash == first.PlanHash &&
-                p.Hybrid.HelperHash == first.HelperHash && p.Hybrid.Simulated == first.Simulated) &&
-            proofs.Take(6).Select(p => p.Hybrid).SequenceEqual(proofs.Skip(6).Select(p => p.Hybrid)) &&
-            proofs.Take(6).Select(p => p.Hybrid.ClosureHash).Distinct().Count() == 6 &&
-            proofs.Take(6).Where(p => p.Hybrid.Label != "H02").Select(p => p.Hybrid.DeliveredHash).Distinct().Count() == 5,
+        if (proofs.All(p => p.Hybrid == null))
+            return;
+        var sources = proofs.Select(p => p.Hybrid ?? throw new IOException("Missing hybrid microphone source.")).ToArray();
+        var first = sources[0];
+        Require(measurement.Model.ReplayMinutes == 1 &&
+            sources.All(h => h.PlanHash == first.PlanHash && h.HelperHash == first.HelperHash && h.Simulated == first.Simulated) &&
+            sources.Take(6).SequenceEqual(sources.Skip(6)) &&
+            sources.Take(6).Select(h => h.ClosureHash).Distinct().Count() == 6 &&
+            sources.Take(6).Where(h => h.Label != "H02").Select(h => h.DeliveredHash).Distinct().Count() == 5,
             "Mixed or reused calibration microphone sources.");
         Require(!first.Simulated || measurement.HostIdentity != HostIdentity,
             "A simulated microphone rehearsal cannot qualify this machine.");

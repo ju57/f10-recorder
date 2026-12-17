@@ -11,7 +11,7 @@ internal sealed class CaptureLifecycle
     readonly Action<string> diagnostic;
     CaptureStatus status;
     long generation, transition;
-    bool paused, closing, restart, active;
+    bool paused, closing, restart, environmentRestart, active;
     Func<bool> processAlive;
     internal event Action CaptureStatusChanged;
     internal CaptureLifecycle(bool paused, Action<string> diagnostic = null)
@@ -30,7 +30,15 @@ internal sealed class CaptureLifecycle
     internal long ResetRequest { get { lock (gate) return restart ? generation : 0; } }
     internal void CompleteReset(long request)
     {
-        lock (gate) if (request != 0 && generation == request) restart = false;
+        lock (gate) if (request != 0 && generation == request) restart = environmentRestart = false;
+    }
+    // A mode change can accompany minimizing or closing a game. There is
+    // nothing to restart while unavailable. Never consume a newer command.
+    internal void AcknowledgeUnavailableEnvironmentChange(long request)
+    {
+        lock (gate)
+            if (request != 0 && request == generation && environmentRestart && !paused && !closing)
+                restart = environmentRestart = false;
     }
     bool Current(CaptureAttempt attempt) => active && !paused && !closing && attempt.Value == generation;
     internal bool IsCurrent(CaptureAttempt attempt) { lock (gate) return Current(attempt); }
@@ -42,7 +50,7 @@ internal sealed class CaptureLifecycle
         {
             attempt = default;
             if (paused || closing) return false;
-            attempt = new(++generation); active = true; restart = false; processAlive = null;
+            attempt = new(++generation); active = true; restart = environmentRestart = false; processAlive = null;
             log = Set(new(CapturePhase.Starting, false, message), "begin attempt");
         }
         Notify(log); return true;
@@ -102,12 +110,13 @@ internal sealed class CaptureLifecycle
         }
         Notify(log);
     }
-    internal void Restart()
+    internal void Restart(bool environmentChange = false)
     {
         string log;
         lock (gate)
         {
             if (closing) return;
+            environmentRestart = environmentChange && (!restart || environmentRestart);
             restart = true; Invalidate();
             log = Set(new(paused ? CapturePhase.Paused : CapturePhase.Starting, false,
                 paused ? "Paused" : "Restarting replay buffer…"), "restart requested");
@@ -120,7 +129,7 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             if (closing || paused == value) return;
-            paused = value; restart = true; Invalidate();
+            paused = value; environmentRestart = false; restart = true; Invalidate();
             log = Set(new(value ? CapturePhase.Paused : CapturePhase.Starting, false,
                 value ? "Paused" : "Starting replay buffer…"), value ? "pause requested" : "resume requested");
         }

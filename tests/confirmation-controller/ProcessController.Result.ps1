@@ -1,6 +1,16 @@
 function Assert-ControllerCompleted {
  Assert-ObservedArgumentEvidence
  if($pendingControlImages.Count-or$pendingCreatorImages.Count){throw 'Unresolved creator proof prevents completion'}
+ if($a.controllerKind -ceq 'issue19-window-cohort-v1'){
+  $expectedLabels = if ($p.FreshCandidateAdmission -ceq 'issue19-selected-window-h03-recovery-v1') { 'H03' } else { 'T01,T02,T03,H02,H01,H03' }
+  if($released.Count -ne $expectedLabels.Split(',').Length -or $handoffs.Count -ne $released.Count -or ($handoffs.label -join ',') -cne $expectedLabels){throw 'Incomplete window handoffs'}
+  $result=[Text.Encoding]::UTF8.GetString((Read-Bounded (Join-Path $p.Root result.json) 131072))|ConvertFrom-Json
+  $review=[Text.Encoding]::UTF8.GetString((Read-Bounded (Join-Path $p.Root window-review.json) 131072))|ConvertFrom-Json
+  if($result.result -cne 'window-measurements-pending-independent-review' -or $result.samples.Count -ne 6 -or
+     $review.status -cne 'pending-independent-command-lifetime-and-motion-review' -or
+     $review.candidate.Sources.Count -ne 6 -or $review.candidate.LegacyOutputs.Count -ne 6){throw 'Missing window pairs or review evidence'}
+  return
+ }
  if(-not$retained-and($released.Count-ne1-or-not$released.Contains('H03'))){throw 'C00 lacks its current controlled foreground release'}
  if($retained-and$released.Count-ne0){throw 'Retained operation must not acquire foreground'}
  $result=[Text.Encoding]::UTF8.GetString((Read-Bounded (Join-Path $p.Root result.json) 1048576))|ConvertFrom-Json

@@ -1,6 +1,6 @@
 # F10 Windows + NVIDIA beta specification
 
-Version **1.0**, 25 October 2026. Consolidates accepted product decisions through **Q158**, approved screen/state reviews and ADRs 0001–0006. The maintainer confirmed the testing boundaries on the same date. Later accepted refinements take precedence over earlier interview wording and historical prototype behaviour.
+Version **1.1**, 16 December 2026. The 25 October 2026 baseline consolidates accepted product decisions through **Q158**, approved screen/state reviews and ADRs 0001–0006. The maintainer confirmed the testing boundaries on the same date. Later accepted refinements take precedence over earlier interview wording and historical prototype behaviour.
 
 Published tracker: [consolidated specification #10](https://github.com/ju57/f10-recorder/issues/10), labelled ready-for-agent. **M0 planning is complete under Q158; implementation and release qualification remain open.**
 
@@ -8,7 +8,7 @@ This is the M0 planning baseline. It specifies intended behaviour, not completed
 
 ## Document responsibility and approved amendments
 
-The requirements below retain their version 1.0 baseline. Current issue state and
+Version 1.1 applies the amendments below to the version 1.0 baseline. Current issue state and
 scoped delivery belong to the tracker; current runtime mechanisms are described in
 [architecture](architecture.md). The [documentation map](../README.md#documentation)
 defines the other document roles. Historical interview wording and reports retain
@@ -20,7 +20,14 @@ evidence do not establish issue acceptance or waive a mandatory gate.
 
 | Affected requirement | Explicit amendment/source | Remaining obligations |
 | --- | --- | --- |
+| Q37, story 7 and G-CAP | [Maintainer decision, 16 December 2026](#fullscreen-coverage) and [specification #10](https://github.com/ju57/f10-recorder/issues/10) | Both sources retain all supported-mode, privacy, freshness, failure, recovery and coexistence gates. |
 | Replay publication validation, issue #83 criterion 4 | [Normal-packet, exact-fallback and qualification contract](replay-save-validation.md#acceptance-reconciliation), with its recorded maintainer approval and published criterion | Preserve declared corruption/timing rejection, exact boundaries, ownership, full qualification decoding and every other issue/release requirement; normal packet saves do not claim fresh semantic decoding of every picture. |
+
+### Fullscreen coverage
+
+The maintainer approved the Q37 and G-CAP amendment on 16 December 2026 (capture interview Q2–Q3). For both sources, defer sustained genuine exclusive fullscreen to [#106](https://github.com/ju57/f10-recorder/issues/106) for review at the first planning session after public beta. Before beta, demonstrate reliable capture in representative popular games under standard configurations, including ordinary Fullscreen settings. Revisit this decision before release if common configurations fail. Publish verified combinations, limitations and a borderless workaround where available. On capture loss, including entry into an unsupported mode, show failure within 2 seconds, preserve footage and source privacy, and restore healthy capture within 10 seconds of supported source return subject to pause and manual restart rules.
+
+See the [source and presentation matrix](../tests/beta-qualification-plan.md#source-and-presentation-rows) and [player guidance](../README.md#fullscreen-compatibility).
 
 ## Problem Statement
 
@@ -30,7 +37,7 @@ An attractive interface, a successful capture API call or a playable file alone 
 
 ## Solution
 
-Deliver **F10**, a local Windows + NVIDIA replay and manual recorder using the maintained C#/.NET/Avalonia application and independent worker. Support whole-display and selected-application capture, qualifying windowed, borderless and genuine exclusive fullscreen separately. Offer exact-duration rolling replays and optional new-footage-only saves, manual recording, screenshots, named audio inputs and one mixed or exactly two ordered audio tracks.
+Deliver **F10**, a local Windows + NVIDIA replay and manual recorder using the maintained C#/.NET/Avalonia application and independent worker. Support whole-display and selected-application capture, qualifying windowed, borderless and optimized fullscreen separately. Offer exact-duration rolling replays and optional new-footage-only saves, manual recording, screenshots, named audio inputs and one mixed or exactly two ordered audio tracks.
 
 Provide the accepted setup, seven-section desktop, edge overlay, optional passive indicator, tray, notifications, recovery and safe-exit flows. Preserve existing preferences and media. Package verified runtime/engine dependencies in a signed per-user installer, qualify the complete supported matrix, run a small voluntary external beta and release only after the maintainer approves the exact candidate.
 
@@ -44,7 +51,7 @@ Unresolved mechanisms become owned engineering work with pass conditions. They d
 4. As a user, I want a named display or application-window selection, so that the capture target is explicit.
 5. As a privacy-conscious user, I want selected-window capture never to fall back to the desktop, so that an unavailable target cannot broaden what is recorded.
 6. As a display-capture user, I want recording to continue when a foreground app closes or minimizes, so that desktop capture remains continuous.
-7. As a gamer, I want supported traditional fullscreen and borderless applications recorded correctly, so that capture does not depend on an undisclosed presentation-mode restriction.
+7. As a gamer, I want supported fullscreen and borderless applications recorded correctly, so that capture does not depend on an undisclosed presentation-mode restriction.
 8. As a user, I want F10 controls absent from footage and compatible with the supported NVIDIA recording configuration, so that opening controls does not corrupt capture or unexpectedly stop another recorder.
 9. As a user, I want unavailable sources identified truthfully, so that a black or stale picture is not presented as healthy recording.
 10. As a user, I want the original selected source restored safely after it returns, so that recovery does not choose a different source without my action.
@@ -192,7 +199,7 @@ Setup uses the approved logo and Initial F10 setup title, concise labels, Video 
 
 - Whole-display capture records visible display content continuously across application close/minimize. Selected-window loss/minimize stops that source, retains footage and reports unavailability; no desktop fallback or silently recorded black/stale output. Restoring the original source may resume replay in a fresh session. Replacement selection requires user action.
 - Display loss retains footage and reports Display unavailable. Returning the same display may restore replay in a fresh session; a changed primary designation alone never retargets capture. Deliberate pause and low-storage stops remain respected.
-- Require true exclusive fullscreen as well as windowed/borderless coverage for both capture intents. Native overlay focus, clean-footage exclusion and NVIDIA coexistence require separate measured evidence. The failure tracked in issue #9 remains unresolved.
+- Require windowed, borderless and optimized fullscreen coverage for both capture intents. Verify actual presentation independently of game menu labels. Defer sustained genuine exclusive fullscreen to [#106](https://github.com/ju57/f10-recorder/issues/106). Native overlay focus, clean-footage exclusion and NVIDIA coexistence require separate measured evidence. The failure tracked in issue #9 remains unresolved.
 - Video choices are Native/720p/1080p/1440p/2160p, 24/30/60/120 FPS, 5–100 Mbps, and H.264/HEVC/AV1 where the exact engine/GPU combination is qualified. Enumeration alone is insufficient.
 - A 1280×960 game visibly stretched across 1920×1080 must be recordable with that stretched appearance. Preserve visible aspect-ratio borders. Resolve Native at each recording/replay session start; keep that canvas fixed. Fit later source resizing without cropping/new stretching, permitting padding only when actual displayed aspect ratio changes.
 - Manual recording shares selected settings with replay but has independent controls and no replay-duration cap. An active replay and a newly started manual recording may resolve Native at different source sizes; encoder sharing must not force either onto the wrong canvas.
@@ -326,7 +333,7 @@ Freeze exact cold/warm definitions, quantile calculation, sample order/windows, 
 
 - Full/new-footage/warm-up/minimum-duration/expired-history requests; FIFO capacity and storage rejection; failure/cancel predecessors; queued policy/source/destination edits; retirement/UI crash/worker failure; publication/cancel races and valid final-file preservation.
 - Concurrent manual/replay/screenshot/save, replay pause/resume, new manual canvases after source resize, no thirty-minute manual cap, session-ending interruption and explicit manual restart.
-- Explicit monitor/window identities, minimize/close/handle reuse, monitor loss/return/primary change, rotation/scaling/stretched 4:3 presentation, fixed-canvas resize, genuine fullscreen transitions, clean F10 surfaces and NVIDIA coexistence for each claimed route.
+- Explicit monitor/window identities, minimize/close/handle reuse, monitor loss/return/primary change, rotation/scaling/stretched 4:3 presentation, fixed-canvas resize, supported fullscreen transitions and safe loss and return across unsupported intervals, clean F10 surfaces and NVIDIA coexistence for each claimed route.
 - No audio/either input/both inputs; one/two tracks; mute/disable/permission; same-device return versus new identity/default changes; hold-to-talk/focus/lock/suspend; device-format/clock changes, silence versus corrupt/missing audio and two-hour content synchronization.
 - Cache-budget changes, high-demand profiles, same/different volumes, path/permission/quota/full-disk/copy-fallback failures, protected extents, retained recovery, safe stop/resume and destination ownership.
 - New setup/draft/retry, existing and partially invalid profile migration, preserved pause/startup, desired versus applied changes, deferred apply after success/failure, crash/power-loss boundaries and rollback compatibility.
@@ -340,7 +347,7 @@ Every row is open until the exact candidate has its required retained evidence a
 
 | Gate | Owner and validation responsibility | Clear pass condition | Current evidence / unresolved work |
 | --- | --- | --- | --- |
-| G-CAP: fullscreen and freshness | Codex investigation; ju57 accepts scope/candidate and names validator | Both capture intents record sustained fresh intended pictures in qualified required presentation modes; actual acquisition/source/encoded timing and transitions satisfy the contract | **Blocked/deferred**, [issue #9](https://github.com/ju57/f10-recorder/issues/9). DDA recreation returned stale transition pictures; monitor WGC passed a windowed control but stalled during traditional fullscreen. No backend chosen. |
+| G-CAP: fullscreen and freshness | Codex investigation; ju57 accepts scope/candidate and names validator | Both capture intents record sustained fresh intended pictures in qualified required presentation modes; actual acquisition/source/encoded timing and transitions satisfy the contract | **Open**, [issue #9](https://github.com/ju57/f10-recorder/issues/9). Verify representative games, freshness, timely loss and recovery for both sources. Sustained genuine exclusive capture moves to [#106](https://github.com/ju57/f10-recorder/issues/106). |
 | G-COEX: clean surfaces/focus | Codex native implementation; ju57 live/design validation | F10 UI/indicator/notices excluded from footage while required fullscreen focus and NVIDIA coexistence work, with real fresh output and restoration evidence | Open. Global capture affinity interrupted NVIDIA Replay in a controlled setup; source acquisition success alone cannot close this gate. Related to #9, not assumed fixed by it. |
 | G-REPLAY: exact fast saves and independent manual | Codex engine/media verification; ju57 acceptance | Full/new-footage/FIFO/cancellation/retirement and manual independence pass; actual source boundaries and cold/warm request-to-file targets pass during live capture on exact shipping engine/profile | Open. Controlled indexed-reader/AAC packet-copy experiment met its measured warm five-minute targets; this is feasibility evidence, not live integration or full codec/track/profile acceptance. |
 | G-AV: audio/clock/encoding | Codex audio/media checks; ju57 live acceptance | Named inputs, optionality/mix/two-track/silence/mute/hold/reconnection, fixed-canvas concurrency and calibrated 50 ms/20 ms content alignment/drift all pass; sharing/separate encoding is selected from measured isolation/resource results | Open. Endpoint normalization, precise clock mapping and shared-versus-additional encoding choice remain engineering work. |

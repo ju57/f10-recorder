@@ -282,7 +282,7 @@ internal static partial class ReplayCalibrationCatalog
     }
 
     static string HashReceipt(ReplayCalibrationReceipt receipt) => ReplayReferenceModel.Hash(receipt with { ReceiptHash = null });
-    static void Require(bool condition, string reason = null) { if (!condition) throw new IOException("Incomplete reference qualification." + (reason == null ? "" : " " + reason)); }
+    static void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool condition, string reason = null) { if (!condition) throw new IOException("Incomplete reference qualification." + (reason == null ? "" : " " + reason)); }
     static bool Hash(string value) => value?.Length == 64 && value.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
     static bool Gap(double value) => double.IsFinite(value) && value > 0 && value <= ReplayCapacityPolicy.CoverageMilliseconds;
     static bool Process(ReplayCalibrationProcessReceipt process) => process != null && Hash(process.EvidenceHash)
