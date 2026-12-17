@@ -28,7 +28,7 @@ This tool makes no workflow or job decisions.
 ## Model and maintenance
 
 [inputs.txt](inputs.txt) pins the reviewed Git blob IDs and paths for all
-12 C# projects and shared build inputs. Compare with
+13 C# projects and shared build inputs. Compare with
 `git ls-tree -r HEAD` after any drift. Review the build semantics before
 updating the tab-separated inventory, extend the model and tests as needed,
 then rerun both commands. Any new, missing or modified recognized build

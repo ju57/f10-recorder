@@ -9,6 +9,7 @@ import impact
 AUDIO = "src/LoopbackAudio.cs"
 MP4 = "projects/F10Recorder.CoreChecks/ReplayMp4Checks.cs"
 WORKER = "projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj"
+PACKET = "tests/PacketMeasurement/PacketMeasurement.csproj"
 
 
 class ImpactTests(unittest.TestCase):
@@ -32,6 +33,15 @@ class ImpactTests(unittest.TestCase):
         reasons = self.check_paths([AUDIO, MP4], audio | mp4)
         self.assertEqual(len(reasons[WORKER]), 2)
         self.assertIn("linked Compile: " + MP4, reasons[WORKER])
+
+    def test_packet_measurement_default_and_shared_audio(self):
+        source = "tests/PacketMeasurement/Program.cs"
+        audio = ["src/AudioPacketBuffer.cs", "src/AudioPacketClock.cs", "src/TimestampedAudio.cs"]
+        result = impact.analyze(self.files, [source, *audio])
+        self.assertFalse(result["uncertainty"])
+        self.assertEqual(result["affected"][PACKET],
+                         ["default Compile: " + source] + ["linked Compile: " + p for p in audio])
+        self.assertEqual(len(result["affected"][WORKER]), 3)
 
     def test_uncertain_inputs_keep_every_project(self):
         for paths in ([], [""], [AUDIO, "unknown"], [MP4, "new/name.cs"],
@@ -63,7 +73,7 @@ class ImpactTests(unittest.TestCase):
                 self.assert_drift(self.files | {WORKER: oid}, WORKER)
 
     def test_incomplete_or_expanded_tree(self):
-        for path in (AUDIO, MP4, WORKER, "projects/Directory.Build.props"):
+        for path in (AUDIO, MP4, WORKER, PACKET, "projects/Directory.Build.props"):
             files = self.files.copy()
             del files[path]
             self.assert_drift(files, path)
