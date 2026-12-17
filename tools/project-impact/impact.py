@@ -1,4 +1,5 @@
 """Advisory C# project reachability for one committed F10 tree."""
+import hashlib
 import json
 import os
 import posixpath
@@ -8,6 +9,17 @@ import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict, deque
 from pathlib import Path
+
+# Reviewed 6cfb5a5 predates PacketMeasurement. Never infer that layout
+# from a missing project alone, which could also be incomplete input.
+PRE_PACKET = "07fca72a9fd736f47625f715ef84207a81a1ae976321bab9e5402273ab65fb64"
+PACKET = "tests/PacketMeasurement/PacketMeasurement.csproj"
+
+
+def snapshot_digest(files):
+    rows = (f"{oid}\t{path}\n" for path, oid in sorted(files.items())
+            if not path.startswith("tools/project-impact/"))
+    return hashlib.sha256("".join(rows).encode()).hexdigest()
 
 
 def git_executable():
@@ -72,6 +84,8 @@ def build_input(path):
 
 def graph(files):
     pins = reviewed_inputs()
+    if PACKET not in files and snapshot_digest(files) == PRE_PACKET:
+        del pins[PACKET]
     actual = {p: oid for p, oid in files.items() if build_input(p)}
     drift = sorted(p for p in pins.keys() | actual.keys() if pins.get(p) != actual.get(p))
     if drift or not pins:

@@ -35,6 +35,14 @@ then rerun both commands. Any new, missing or modified recognized build
 input invalidates the graph. Supplying even a pinned build path as changed
 also includes every project.
 
+The tool also recognizes the 12-project snapshot at `6cfb5a5` for historical
+comparisons. It omits the PacketMeasurement pin only when the SHA-256 of
+all sorted path records outside `tools/project-impact/` matches that snapshot.
+Each record is a Git blob ID, tab, repository path and LF. Any other tree
+missing PacketMeasurement reports drift. [PacketMeasurement.xml](PacketMeasurement.xml)
+is a test fixture matching the pinned project blob, so the three shared
+audio links can be tested even in a shallow checkout of the older snapshot.
+
 The script reads Git objects without checkout, fetching or MSBuild evaluation.
 Use a trusted Git installation, absolute PATH entries, local Git configuration and tool copy
 (including the pins) when inspecting untrusted trees. Only reviewed project

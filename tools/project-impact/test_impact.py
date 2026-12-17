@@ -1,7 +1,9 @@
 import contextlib
+import hashlib
 import io
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import impact
@@ -16,6 +18,16 @@ class ImpactTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.files = impact.snapshot()
+        cls.current = cls.files.copy()
+        if PACKET not in cls.files:
+            cls.current[PACKET] = impact.reviewed_inputs()[PACKET]
+            cls.current["tests/PacketMeasurement/Program.cs"] = "0" * 40
+
+    def test_missing_packet_outside_reviewed_snapshot(self):
+        incomplete = {p: oid for p, oid in self.current.items()
+                      if not p.startswith("tests/PacketMeasurement/")}
+        incomplete[AUDIO] = "1" * 40
+        self.assert_drift(incomplete, PACKET)
 
     def check_paths(self, paths, expected):
         result = impact.analyze(self.files, paths)
@@ -37,7 +49,19 @@ class ImpactTests(unittest.TestCase):
     def test_packet_measurement_default_and_shared_audio(self):
         source = "tests/PacketMeasurement/Program.cs"
         audio = ["src/AudioPacketBuffer.cs", "src/AudioPacketClock.cs", "src/TimestampedAudio.cs"]
-        result = impact.analyze(self.files, [source, *audio])
+        # Exercise the newer layout even on a shallow pre-PacketMeasurement checkout.
+        xml = Path(__file__).with_name("PacketMeasurement.xml").read_text("ascii").encode()
+        oid = hashlib.sha1(b"blob %d\0" % len(xml) + xml).hexdigest()
+        self.assertEqual(self.current[PACKET], oid)
+        git = impact.git
+
+        def read_blob(*args):
+            if PACKET not in self.files and args == ("cat-file", "blob", oid):
+                return xml
+            return git(*args)
+
+        with patch.object(impact, "git", side_effect=read_blob):
+            result = impact.analyze(self.current, [source, *audio])
         self.assertFalse(result["uncertainty"])
         self.assertEqual(result["affected"][PACKET],
                          ["default Compile: " + source] + ["linked Compile: " + p for p in audio])
@@ -62,7 +86,6 @@ class ImpactTests(unittest.TestCase):
         self.assertIn(expected, result["uncertainty"][0])
 
     def test_removed_reference_or_link_rejected_before_parsing(self):
-        import hashlib
         original = impact.git("cat-file", "blob", self.files[WORKER])
         for item in (b"<ProjectReference ", b"<Compile "):
             lines = original.splitlines(keepends=True)
@@ -74,11 +97,11 @@ class ImpactTests(unittest.TestCase):
 
     def test_incomplete_or_expanded_tree(self):
         for path in (AUDIO, MP4, WORKER, PACKET, "projects/Directory.Build.props"):
-            files = self.files.copy()
+            files = self.current.copy()
             del files[path]
             self.assert_drift(files, path)
         for path in ("Directory.Build.targets", "extra.csproj", "tests/Guards/obj/X.cs"):
-            self.assert_drift(self.files | {path: "0" * 40}, path)
+            self.assert_drift(self.current | {path: "0" * 40}, path)
 
     def test_non_regular_or_ambiguous_tree(self):
         for data in (b"120000 blob abc\tlink\0", b"100644 blob a\tx\000100644 blob b\tX\0",
