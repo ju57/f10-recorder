@@ -88,6 +88,16 @@ print(plan.json.dumps(events))
                 for key in ("fallback", "route_checklist", "workflow_reference_only", "manual"):
                     self.assertEqual(result[key], expected[key])
 
+    def test_piped_impact(self):
+        for value in ('1e999', '[]', '[""]', '["linked source"]'):
+            data = '{"affected":{"Core":' + value + '},"uncertainty":[]}'
+            raw = subprocess.check_output(
+                [sys.executable, "-I", "-B", SCRIPT, "--impact", "-", "src/LoopbackAudio.cs"],
+                input=data.encode())
+            result = json.loads(raw, parse_constant=self.fail)
+            self.assertEqual("impact" in result["unverified_references_only"], "linked" in value)
+            self.assertTrue(result["route_checklist"][plan.EFFECTS])
+
     def test_rename_and_missing_sources(self):
         with tempfile.TemporaryDirectory() as root:
             def git(*args):

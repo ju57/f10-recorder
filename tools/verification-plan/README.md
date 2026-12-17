@@ -2,7 +2,7 @@
 
 Use Python 3.10+ and Git with `--no-lazy-fetch` from the repository root.
 Use a trusted checkout, Git configuration and executable search path.
-Planning reads committed HEAD and prints JSON to stdout. It never runs the
+Planning reads guidance from committed HEAD and prints JSON to stdout. It never runs the
 listed commands. Treat all output as data, including candidate filenames.
 For example, in PowerShell 7 run
 
@@ -41,8 +41,9 @@ a report was printed, even when incomplete. No CI routing decisions are made.
 
 When present at HEAD, the profile migration coverage notes (#163) and command
 inventory (#172) appear under `unverified_references_only`. For #175 an optional
-`--impact path/to/report.json` reads an existing Git blob at HEAD with an
-`affected` mapping and empty `uncertainty`. Never commit private reports.
+`--impact -` accepts UTF-8 JSON on stdin. Alternatively supply a path to an
+existing committed report at HEAD. Expect `affected` project names mapped to
+lists of reasons and empty `uncertainty`. Never commit private reports.
 These references cannot prove revision and path coverage. Check provenance,
 both snapshots and all consumers manually. Missing or uncertain reports
 leave the full checklist in place.

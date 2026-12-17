@@ -3,6 +3,7 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 
 EFFECTS = "tests/test-effects.md"
 LAUNCH = "tests/verification-launch.ps1"
@@ -42,6 +43,19 @@ def section(source, heading):
 def launch_effects(source):
     return [line.strip() for line in source.splitlines()
             if any(key in line for key in ("UiWindows=", "DesktopPixels=", "StartupWrites="))]
+
+
+def impact_projects(report):
+    if not isinstance(report, dict) or report.get("uncertainty") != []:
+        raise ValueError
+    projects = report.get("affected")
+    if not isinstance(projects, dict) or not projects:
+        raise ValueError
+    for name, reasons in projects.items():
+        if (not name.strip() or not isinstance(reasons, list) or not reasons
+                or not all(isinstance(reason, str) and reason.strip() for reason in reasons)):
+            raise ValueError
+    return projects
 
 
 def plan(paths, revisions, impact):
@@ -97,18 +111,15 @@ def plan(paths, revisions, impact):
     references = {path: read(path).splitlines() for path in INVENTORIES}
     if impact:
         try:
-            report = json.loads(read(impact))
-            if (not isinstance(report, dict) or not isinstance(report.get("affected"), dict)
-                    or not report["affected"] or report.get("uncertainty") != []):
-                raise ValueError
-            references["impact"] = report["affected"]
-        except (ValueError, RecursionError):
+            data = sys.stdin.buffer.read() if impact == "-" else read(impact)
+            references["impact"] = impact_projects(json.loads(data))
+        except (OSError, ValueError, RecursionError):
             gaps.append("Missing, malformed or uncertain project impact.")
     else:
         gaps.append("No project impact supplied.")
 
     return {
-        "scope": "PLAN ONLY. No permission granted. No CI exclusions. Sources from committed HEAD only.",
+        "scope": "PLAN ONLY. No permission granted. No CI exclusions. Guidance from committed HEAD only.",
         "head": head, "range": revisions, "paths": paths,
         "first_review": list(dict.fromkeys(hints)),
         "fallback": ("FULL applicable checklist. Effects unknown until checked. Optional evidence cannot "
@@ -140,7 +151,7 @@ def plan(paths, revisions, impact):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--range", nargs=2, metavar=("BASE", "TIP"))
-    parser.add_argument("--impact", help="Optional committed impact JSON path at HEAD")
+    parser.add_argument("--impact", help="Impact JSON from stdin (-) or a committed path at HEAD")
     parser.add_argument("paths", nargs="*")
     args = parser.parse_args()
     if args.range and args.paths:
