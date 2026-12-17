@@ -59,11 +59,11 @@ public sealed class App : Application
         Recorder.Notification += PresentNotice;
         Recorder.PreparingScreenshot += () => { SettingsWindow.DismissOverlayForScreenshot(); noticeStack.HideForScreenshot(); };
         SettingsWindow.VisibilityChanged += () => { noticeStack.Reposition(SettingsWindow); Update(); };
-        var menu = new NativeMenu(); statusItem = new NativeMenuItem(Recorder.Paused ? "Paused" : "Starting replay bufferâ€¦") { IsEnabled = false }; menu.Items.Add(statusItem);
+        var menu = new NativeMenu(); statusItem = new NativeMenuItem(Recorder.Paused ? "Paused" : "Starting replay buffer…") { IsEnabled = false }; menu.Items.Add(statusItem);
         void Item(string name, Action action) { var item = new NativeMenuItem(name); item.Click += (_, _) => action(); menu.Items.Add(item); }
         Item("Save replay", Recorder.SaveReplay); Item("Take screenshot", Recorder.TakeScreenshot);
         Item("Open screenshots", () => OpenFolder(Recorder.Config.ScreenshotDirectory)); Item("Open clips", () => OpenFolder(Recorder.Config.OutputDirectory));
-        Item("Settingsâ€¦", OpenSettings); Item("Open overlay", ToggleOverlay);
+        Item("Settings…", OpenSettings); Item("Open overlay", ToggleOverlay);
         pauseItem = new NativeMenuItem("Pause recording"); pauseItem.Click += (_, _) => Recorder.Pause(!Recorder.Paused); menu.Items.Add(pauseItem);
         Item("Restart buffer", Recorder.Restart);
         Item("Repair recording engine", async () =>
@@ -104,7 +104,7 @@ public sealed class App : Application
         var status = ReplayPresentation.Describe(Recorder.Phase, Recorder.State, Recorder.Paused, Recorder.Ready, Recorder.CanSave, Recorder.Applying, Recorder.Saving, Recorder.SaveRegistered, Recorder.Metrics?.BufferedSeconds ?? 0, Recorder.CanQueueReplay);
         SettingsWindow.UpdateState(); statusItem.Header = status.Heading;
         pauseItem.Header = Recorder.Paused ? "Resume recording" : "Pause recording";
-        tray.ToolTipText = "F10 Recorder Â· " + status.Heading; tray.Icon = Ui.TrayIcon(status.Healthy && Recorder.SaveRegistered);
+        tray.ToolTipText = "F10 Recorder · " + status.Heading; tray.Icon = Ui.TrayIcon(status.Healthy && Recorder.SaveRegistered);
         WriteStatus();
     }
     internal Task CompleteStatusAsync() => _statusWriter?.CompleteAsync() ?? Task.CompletedTask;
