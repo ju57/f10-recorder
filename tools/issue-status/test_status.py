@@ -136,3 +136,12 @@ class Observations(unittest.TestCase):
                           refs if cmd == "for-each-ref" else self.git(cmd, *args)):
             row, = self.snapshot()
         self.assertEqual([x["head"] for x in row["branches"]], [HEAD])
+
+    def test_blank_checkpoint_state(self):
+        self.file.write_text("| Criterion | State | Evidence | Dependency |\n"
+                             "| --- | :---: | --- | --- |\n"
+                             "| x | Verified | secret | |\n"
+                             "| y | | | |\n")
+        row, = self.snapshot()
+        self.assertEqual(row["checkpoints"][0]["reported"], {"verified": 1, "unknown": 1})
+        self.assertIn("checkpoint needs inspection", row["pending"])

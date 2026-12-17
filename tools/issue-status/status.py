@@ -83,10 +83,13 @@ def checkpoint(root, issue):
             return "oversized"
         states = Counter()
         for line in raw.decode("utf-8-sig").splitlines():
-            cells = [x.strip().lower() for x in line.strip().strip("|").split("|")]
-            if len(cells) >= 3 and cells[1] not in ("state", "status") and cells[1].strip("-: "):
-                state = cells[1]
-                states[state if state in ("passed", "verified", "pending", "blocked",
+            content = line.strip().removeprefix("|").removesuffix("|")
+            cells = [x.strip().lower() for x in content.split("|")]
+            if len(cells) < 2 or all(re.fullmatch(r":?-+:?", x) for x in cells):
+                continue
+            if cells[1] not in ("state", "status"):
+                state = cells[1] or "unknown"
+                states[state if state in ("unknown", "passed", "verified", "pending", "blocked",
                                           "unverified", "failed", "simulated only",
                                           "complete", "met") else "other"] += 1
         return dict(states) or "unparsed"
