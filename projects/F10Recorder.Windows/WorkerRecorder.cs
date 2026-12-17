@@ -98,12 +98,39 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 case "settings": OpenSettingsRequested?.Invoke(); break;
                 case "overlay": OverlayRequested?.Invoke(); break;
                 case "quit": QuitRequested?.Invoke(); break;
-                case "prepareScreenshot": PreparingScreenshot?.Invoke(); Fire("screenshotPrepared"); break;
+                case "prepareScreenshot": PrepareScreenshot(item); break;
                 case "notification": Notification?.Invoke(item.Title, item.Message, (NotificationKind)item.NotificationKind, item.Duration); break;
                 case "saved": Saved?.Invoke(item.Message, item.Success); break;
             }
         }
         Changed?.Invoke();
+    }
+    internal bool CorrelatedScreenshots => status.CorrelatedScreenshots;
+    internal Func<Task> WaitForNoticeExit { get; set; }
+    long preparingSequence;
+
+    // The remote worker already times out after three seconds. If the presenter
+    // has not exited, withhold acknowledgement and let the screenshot fail.
+    async void PrepareScreenshot(WorkerEvent item)
+    {
+        preparingSequence = item.Sequence;
+        string instance = status.Instance;
+        try
+        {
+            PreparingScreenshot?.Invoke();
+            if (WaitForNoticeExit != null)
+            {
+                await WaitForNoticeExit().WaitAsync(TimeSpan.FromMilliseconds(1500), lifetime.Token);
+                if (disposed || instance != status.Instance || !ScreenshotInProgress || (CorrelatedScreenshots && string.IsNullOrEmpty(item.Message)) ||
+                    preparingSequence != item.Sequence || item.CreatedQpc <= 0 ||
+                    System.Diagnostics.Stopwatch.GetElapsedTime(item.CreatedQpc) >= TimeSpan.FromSeconds(2))
+                    return;
+            }
+            if (!disposed && !stopping)
+                await Command(new WorkerRequest { Command = "screenshotPrepared", OperationId = item.Message });
+        }
+        catch (OperationCanceledException) when (disposed) { }
+        catch (Exception error) { Log.Write($"Screenshot preparation failed ({error.GetType().Name})."); }
     }
     async Task Poll()
     {

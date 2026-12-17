@@ -286,11 +286,87 @@ internal static class NoticeFixture
             throw new IOException("Source progress gap exceeded 250 ms or clock reversed.");
     }
 
+    static async Task CheckHostAsync()
+    {
+        if (FullscreenNotice.Installed() != null || FullscreenNotice.CoversMonitor(0))
+            throw new IOException("An unpackaged fixture must retain the ordinary presenter.");
+        var guid = Guid.ParseExact("0123456789abcdef0123456789abcdef", "N");
+        if (FullscreenNotice.RequestId(unchecked((nint)0x89abcdef), guid) !=
+            "89abcdef0123456789abcdef0123456789abcdef")
+            throw new IOException("Host request format changed.");
+        var id = FullscreenNotice.RequestId(1, Guid.NewGuid());
+        using var stop = FullscreenNotice.CreateStop(id);
+        using var reader = EventWaitHandle.OpenExisting(@"Local\F10.Loss." + id);
+        if (reader.WaitOne(0))
+            throw new IOException("Host started cancelled.");
+        bool rejected = false;
+        try
+        {
+            using var other = FullscreenNotice.CreateStop(id);
+        }
+        catch (IOException) { rejected = true; }
+        stop.Set();
+        if (!rejected || !reader.WaitOne(0))
+            throw new IOException("Cancellation was not isolated.");
+        using var image = new MemoryStream([1, 2, 3]);
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image.ToArray()));
+        if (!FullscreenNotice.Matches(image, digest))
+            throw new IOException("Matching image rejected.");
+        image.Position = 0;
+        image.WriteByte(4);
+        image.Position = 0;
+        if (FullscreenNotice.Matches(image, digest))
+            throw new IOException("Modified image accepted.");
+
+        var hidden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var acknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var recorder = new WorkerRecorder(new WorkerStatus { Instance = "test" }, request =>
+        {
+            if (RecorderWorker.MatchesScreenshot("current", request) &&
+                !RecorderWorker.MatchesScreenshot("previous", request) &&
+                !RecorderWorker.MatchesScreenshot(null, request))
+                acknowledged.TrySetResult();
+            return Task.FromResult(new WorkerReply());
+        });
+        if (recorder.CorrelatedScreenshots || !new WorkerRequest { AttachUi = true }.ForDispatch().CorrelateScreenshots)
+            throw new IOException("Unexpected screenshot negotiation.");
+        recorder.WaitForNoticeExit = () => hidden.Task;
+        recorder.Update(new WorkerStatus
+        {
+            Instance = "test",
+            ScreenshotInProgress = true,
+            CorrelatedScreenshots = true,
+            Events = [new WorkerEvent { Kind = "prepareScreenshot", Message = "current", Sequence = 1, CreatedQpc = Stopwatch.GetTimestamp() }]
+        });
+        if (acknowledged.Task.IsCompleted)
+            throw new IOException("Screenshot acknowledged before host exit.");
+        hidden.SetResult();
+        await acknowledged.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        var legacyAck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var legacy = new WorkerRecorder(new WorkerStatus { Instance = "legacy" }, request =>
+        {
+            if (RecorderWorker.MatchesScreenshot(null, request) &&
+                !RecorderWorker.MatchesScreenshot("current", request))
+                legacyAck.TrySetResult();
+            return Task.FromResult(new WorkerReply());
+        });
+        legacy.WaitForNoticeExit = () => Task.CompletedTask;
+        legacy.Update(new WorkerStatus
+        {
+            Instance = "legacy",
+            ScreenshotInProgress = true,
+            Events = [new WorkerEvent { Kind = "prepareScreenshot", Sequence = 1, CreatedQpc = Stopwatch.GetTimestamp() }]
+        });
+        await legacyAck.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Console.WriteLine("Notification host fallback, digest, cancellation, legacy and correlated screenshot ordering passed.");
+    }
+
     static int CheckPolicy()
     {
         NoticeMeasurement.CheckFailure().GetAwaiter().GetResult();
         NoticeWitness.CheckPolicy();
         NoticePresenter.CheckProtocol();
+        CheckHostAsync().GetAwaiter().GetResult();
         // Each adjacent borderless/fullscreen comparison changes one DXGI decision.
         (string Mode, bool Fullscreen, uint Chain, uint Present)[] cases =
         [

@@ -7,6 +7,11 @@ namespace F10Recorder;
 
 internal static class RecorderWorker
 {
+    // Older v10 clients send an untagged acknowledgement. New clients echo
+    // a per-request ID so a late reply cannot release a subsequent capture.
+    internal static bool MatchesScreenshot(string pending, WorkerRequest reply) =>
+        reply.Command == "screenshotPrepared" && pending == reply.OperationId;
+
     internal static int Run(string data, bool paused, string uiExecutable = null, bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null, bool nativeMicrophone = false)
     {
         data = WorkerIdentity.DataPath(data); RecorderHost.Initialize(data);
@@ -30,6 +35,8 @@ internal static class RecorderWorker
         Process attachedUi = null;
         bool stopping = false;
         TaskCompletionSource screenshotPrepared = null;
+        bool correlateScreenshots = false;
+        string screenshotId = null;
         int ticks = 0;
         var metricsClock = Stopwatch.StartNew();
         double workerCpuAt = 0, workerCpuSeconds = 0, workerCpuPercent = 0;
@@ -99,7 +106,7 @@ internal static class RecorderWorker
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             }
-            return new WorkerStatus { ReplayRequests = host.ReplayRequests, Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext, Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused, Ready = host.Ready && metrics.CaptureProcessId != 0, Phase = host.Phase, CanSave = host.CanSave, Applying = host.Applying, Saving = host.Saving, ScreenshotInProgress = host.ScreenshotInProgress,
+            return new WorkerStatus { CorrelatedScreenshots = correlateScreenshots, ReplayRequests = host.ReplayRequests, Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext, Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused, Ready = host.Ready && metrics.CaptureProcessId != 0, Phase = host.Phase, CanSave = host.CanSave, Applying = host.Applying, Saving = host.Saving, ScreenshotInProgress = host.ScreenshotInProgress,
                 Microphone = host.Microphone?.State, MicrophoneDevices = host.Microphone?.Devices,
                 MicrophoneError = host.Microphone?.Error,
                 MicrophoneShortcut = host.MicrophoneShortcutState,
@@ -122,9 +129,10 @@ internal static class RecorderWorker
         {
             if (!UiAlive()) return;
             screenshotPrepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Event("prepareScreenshot");
+            screenshotId = correlateScreenshots ? Guid.NewGuid().ToString("N") : null;
+            Event("prepareScreenshot", screenshotId);
             try { await screenshotPrepared.Task.WaitAsync(TimeSpan.FromSeconds(3)); }
-            finally { screenshotPrepared = null; }
+            finally { screenshotPrepared = null; screenshotId = null; }
         };
         async Task<WorkerReply> Handle(WorkerRequest request, int clientPid, CancellationToken token)
         {
@@ -139,6 +147,7 @@ internal static class RecorderWorker
                     throw new InvalidOperationException("The virtual input worker only accepts microphone checks.");
                 if (request.AttachUi)
                 {
+                    correlateScreenshots = request.CorrelateScreenshots;
                     if (attachedUi == null || attachedUi.Id != clientPid || !UiAlive())
                     {
                         attachedUi?.Dispose(); attachedUi = Process.GetProcessById(clientPid);
@@ -164,7 +173,9 @@ internal static class RecorderWorker
                     case "repairMedia": await host.RepairMediaAsync(); break;
                     case "probeMedia": capabilities = await host.ProbeMediaAsync(); break;
                     case "screenshot": host.TakeScreenshot(); break;
-                    case "screenshotPrepared": screenshotPrepared?.TrySetResult(); break;
+                    case "screenshotPrepared":
+                        if (MatchesScreenshot(screenshotId, request)) screenshotPrepared?.TrySetResult();
+                        break;
                     case "quit": await host.StopAsync(); stopping = true; PersistPause(true); break;
                     default: throw new ArgumentException("Unknown recorder command.");
                 }

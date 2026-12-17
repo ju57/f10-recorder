@@ -12,6 +12,7 @@
     <ProjectReference Include="../F10Recorder.Windows/F10Recorder.Windows.csproj" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
+    <AssemblyMetadata Include="F10NoticeHostSha256" Value="$(F10NoticeHostSha256)" Condition="'$(F10NoticeHostSha256)' != ''" />
     <AvaloniaResource Include="Assets/*.png" />
     <InternalsVisibleTo Include="F10Recorder.MigrationTests" />
     <None Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

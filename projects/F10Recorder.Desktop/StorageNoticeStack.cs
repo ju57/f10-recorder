@@ -7,6 +7,8 @@ internal sealed class StorageNoticeStack : IDisposable
     internal NoticeWindow Transient { get; } = new();
     internal NoticeWindow Problem { get; } = new();
     internal NoticeWindow Target { get; } = new();
+    readonly FullscreenNotice fullscreen = FullscreenNotice.Installed();
+    WorkerRecorder noticeWorker;
     CapturePhase targetPhase;
     string targetReason;
     bool deferredTarget;
@@ -19,6 +21,11 @@ internal sealed class StorageNoticeStack : IDisposable
     internal StorageNoticeStack()
     {
         cards = [Problem, Target, Transient];
+        Target.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == Avalonia.Visual.IsVisibleProperty && !Target.IsVisible)
+                fullscreen?.Dismiss();
+        };
         Transient.Dismissed += () => Reposition(settings);
         Target.Dismissed += () => { deferredTarget = false; Reposition(settings); };
         Problem.Dismissed += () => { dismissedHold = observedHold; Reposition(settings); };
@@ -79,8 +86,14 @@ internal sealed class StorageNoticeStack : IDisposable
         if (!deferredTarget)
         {
             Reposition(currentSettings, Target);
-            Target.ShowPrepared(TargetDuration);
+            ShowTarget();
         }
+    }
+    void ShowTarget()
+    {
+        // Keep the ordinary card and action available even if the host fails.
+        Target.ShowPrepared(TargetDuration);
+        if (noticeWorker?.CorrelatedScreenshots == true) fullscreen.Present();
     }
     internal void Observe(bool storageHeld, bool screenshotInProgress, SettingsWindow currentSettings, string reason = null, string currentHoldId = null)
     {
@@ -108,11 +121,19 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             Reposition(currentSettings, restoring: true);
             if (!Problem.IsVisible) Problem.ShowPrepared(0);
-            if (deferredTarget) Target.ShowPrepared(TargetDuration);
+            if (deferredTarget) ShowTarget();
             deferredTarget = false;
             Transient.ShowPrepared(deferredDuration);
         }
         Reposition(currentSettings);
+    }
+    internal void AttachScreenshotGuard(IWindowsRecorder recorder)
+    {
+        if (fullscreen != null && recorder is WorkerRecorder worker)
+        {
+            noticeWorker = worker;
+            worker.WaitForNoticeExit = fullscreen.DismissAsync;
+        }
     }
     internal void HideForScreenshot()
     {
@@ -162,5 +183,5 @@ internal sealed class StorageNoticeStack : IDisposable
             offset += card.Height + 12;
         }
     }
-    public void Dispose() { Transient.Close(); Target.Close(); Problem.Close(); }
+    public void Dispose() { fullscreen?.Dispose(); Transient.Close(); Target.Close(); Problem.Close(); }
 }

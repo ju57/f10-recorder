@@ -49,13 +49,16 @@ internal sealed class WorkerRequest
     public WindowSelection WindowSelection;
     public bool Value;
     public bool AttachUi;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CorrelateScreenshots;
     public long AfterEvent = -1;
 
     internal WorkerRequest ForDispatch()
     {
-        if (Command != "save") return this;
+        if (Command != "save" && !AttachUi) return this;
         var outgoing = (WorkerRequest)MemberwiseClone();
-        outgoing.ReplayTriggerQpc = Stopwatch.GetTimestamp();
+        if (AttachUi) outgoing.CorrelateScreenshots = true;
+        if (Command == "save") outgoing.ReplayTriggerQpc = Stopwatch.GetTimestamp();
         return outgoing;
     }
 
@@ -91,6 +94,8 @@ internal sealed record ReplayRequestStatus(Guid RequestId, Guid SessionId, long 
 internal sealed class WorkerStatus
 {
     public string Instance;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CorrelatedScreenshots;
     public string CompletedApply;
     public string EngineCapabilityContext;
     public long Revision;
