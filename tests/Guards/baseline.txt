@@ -16,5 +16,3 @@ EmptyBroadCatch src/ReplayEngine.cs F10Recorder.CaptureSession.Dispose() 0B78D07
 EmptyBroadCatch src/Settings.cs F10Recorder.Log.Write(string) 2836F4A45C0B99A9
 EmptyBroadCatch src/Settings.cs F10Recorder.Settings.FieldIssue(string) 0204EE269B6D6D93
 EmptyBroadCatch src/Settings.cs F10Recorder.Settings.FieldIssue(string) EB4FBA01CA0D5892
-Suppression Windows SYSLIB0014
-Suppression Windows SYSLIB0050

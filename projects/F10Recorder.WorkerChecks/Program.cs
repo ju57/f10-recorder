@@ -37,6 +37,7 @@ internal static class WorkerChecks
             try { return ReplayAudioTrackChecks.Run(args); }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
+        if (args is ["--engine-download-checks", var downloadRoot]) return EngineDownloadChecks.Run(Path.GetFullPath(downloadRoot));
         if (args is ["--window-measure-plan"]) { Console.WriteLine(WindowMeasurement.Plan); return 0; }
         if (args is ["--window-measure-plan", var plannedRoot, "close" or "restore" or "minute"])
         {

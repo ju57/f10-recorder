@@ -3,7 +3,6 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
-    <NoWarn>$(NoWarn);SYSLIB0014;SYSLIB0050</NoWarn>
   </PropertyGroup>
   <PropertyGroup Condition="'$(F10QueueEnginePath)' != ''">
     <DefineConstants>$(DefineConstants);F10_QUEUE_ENGINE</DefineConstants>
