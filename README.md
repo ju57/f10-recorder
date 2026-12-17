@@ -110,3 +110,5 @@ An approved amendment identifies the requirement it changes, records its approva
 ## Uninstall
 
 Quit from the tray menu, then run `./uninstall.ps1`. This removes the app, its managed FFmpeg package and private ownership state; external FFmpeg installations are preserved. Add `-RemoveSettings` to remove configuration, logs, and temporary cache as well. Saved MP4 clips are preserved.
+
+[CI verification guide](docs/ci-events-missing-162.md)
