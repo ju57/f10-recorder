@@ -5,7 +5,6 @@ namespace F10Recorder;
 internal static class WindowStyles
 {
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] internal static extern nint Get(nint window, int index);
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern nint Set(nint window, int index, nint value);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowDisplayAffinity(nint window, uint affinity);
     public static bool ExcludeFromCapture(nint window) => SetCaptureExclusion(window, true);
     public static bool SetCaptureExclusion(nint window, bool exclude)
@@ -16,10 +15,21 @@ internal static class WindowStyles
         Log.Write("UI capture exclusion could not be applied; Win32 error " + Marshal.GetLastWin32Error());
         return false;
     }
-    public static void Passive(nint window, bool interactive = false)
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool SetLayeredWindowAttributes(nint window, uint colorKey, byte alpha, uint flags);
+
+    internal static bool InitializeNotice(nint window)
     {
-        nint styles = Get(window, -20) | 0x08000000 | 0x00000080 | 0x00080000;
-        Set(window, -20, interactive ? styles & ~0x00000020 : styles | 0x00000020);
-        Native.SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, 0x73);
+        const uint alpha = 2;
+        // A layered HWND needs an explicit alpha before its first show. Avalonia
+        // handles the content fade independently of this native opacity.
+        return window != 0 && SetLayeredWindowAttributes(window, 0, byte.MaxValue, alpha);
     }
+
+    const uint NoActivate = 0x08000000, ToolWindow = 0x80, Layered = 0x80000, Transparent = 0x20;
+
+    // Windows passes mouse input through a layered window with WS_EX_TRANSPARENT.
+    // Preserve Avalonia's other flags, including visibility and topmost state.
+    internal static (uint, uint) Passive(uint style, uint extendedStyle) =>
+        (style, extendedStyle | NoActivate | ToolWindow | Layered | Transparent);
 }

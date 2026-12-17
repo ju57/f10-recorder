@@ -2,6 +2,30 @@ using System.Runtime.InteropServices;
 
 namespace F10Recorder;
 
+// RecorderHost replaces the engine on explicit selection. Within one engine,
+// restoration can change generation but never the original window lifetime.
+// WindowCaptureTarget still verifies the per-window marker on every read.
+internal sealed class WindowReplayBinding
+{
+    (long Handle, int Process, long Birth)? original;
+
+    internal WindowTargetSnapshot Verify(WindowTargetSnapshot target)
+    {
+        if (target != null && !target.Available) return target;
+        if (target is { Available: true, ProcessId: > 0, ProcessStartedUtcTicks: > 0, Generation: > 0 })
+        {
+            var identity = (target.Handle, target.ProcessId, target.ProcessStartedUtcTicks);
+            original ??= identity;
+            if (original.Value == identity) return target;
+        }
+        return new WindowTargetSnapshot
+        {
+            Phase = CapturePhase.TargetClosed,
+            Reason = "Application unavailable. Select the window again to resume."
+        };
+    }
+}
+
 // Only the per-session values are variable. The selected HWND remains mandatory
 // in the live graph, but neither a handle nor a user's endpoint goes in this binding.
 internal sealed record WindowReplayProfile(string ArgumentsHash, string EndpointHash)
