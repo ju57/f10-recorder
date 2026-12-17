@@ -9,6 +9,7 @@ namespace F10Recorder;
 // Quick actions are separate from Settings so opening the overlay never commits edits.
 internal sealed class OverlayPanel : UserControl
 {
+    internal NoticeActions Notices { get; }
     readonly IWindowsRecorder recorder;
     readonly TextBlock state = Ui.Label("", 19, null, FontWeight.SemiBold);
     readonly TextBlock detail = Ui.Label("", 13, Ui.Muted), saveHint = Ui.Label("", 12, Ui.Muted);
@@ -33,6 +34,8 @@ internal sealed class OverlayPanel : UserControl
         var status = new StackPanel { Spacing = 8 }; status.Children.Add(state); status.Children.Add(detail);
         body.Children.Add(new Border { Background = Ui.Surface, BorderBrush = Ui.Border, BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8), Padding = new Thickness(20), Child = status, Margin = new Thickness(0, 0, 0, 12) });
+        Notices = new NoticeActions(recorder, dismiss);
+        body.Children.Add(Notices);
         save = Action("Save replay", saveHint, recorder.SaveReplay, true); save.Name = "OverlaySaveReplay"; body.Children.Add(save);
         screenshot = Action("Screenshot", Ui.Label("Save a PNG of the capture source", 12, Ui.Muted), recorder.TakeScreenshot); screenshot.Name = "OverlayScreenshot"; body.Children.Add(screenshot);
         pause = Action("Pause replay", Ui.Label("Saved clips stay in place", 12, Ui.Muted), () => recorder.Pause(!recorder.Paused)); pause.Name = "OverlayPause"; body.Children.Add(pause);
