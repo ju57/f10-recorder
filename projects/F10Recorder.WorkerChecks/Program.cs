@@ -32,6 +32,7 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--engine-download-checks", var downloadRoot]) return EngineDownloadChecks.Run(Path.GetFullPath(downloadRoot));
         if (args is ["--window-measure-plan"]) { Console.WriteLine(WindowMeasurement.Plan); return 0; }
         if (args is ["--window-measure-plan", var plannedRoot, "close" or "restore" or "minute"])
         {

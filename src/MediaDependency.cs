@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -243,14 +243,33 @@ namespace F10Recorder
                 }
             }
         }
-        static void Download(Uri uri, string destination)
+        internal static void Download(Uri uri, string destination)
         {
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            using (var client = new DownloadClient()) { client.Headers[HttpRequestHeader.UserAgent] = "F10Recorder-Setup/1.0"; client.DownloadFile(uri, destination); }
+            DownloadAsync(uri, destination).GetAwaiter().GetResult();
         }
-        sealed class DownloadClient : WebClient
+
+        static async Task DownloadAsync(Uri uri, string destination)
         {
-            protected override WebRequest GetWebRequest(Uri address) { var request = base.GetWebRequest(address); request.Timeout = 120000; return request; }
+            using var client = new HttpClient(new HttpClientHandler { UseCookies = false })
+            {
+                Timeout = TimeSpan.FromSeconds(120)
+            };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("F10Recorder-Setup/1.0");
+            using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            using var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            using var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            // Match the former request's five-minute read timeout without limiting total transfer time.
+            using var idle = new CancellationTokenSource();
+            var buffer = new byte[81920];
+            while (true)
+            {
+                idle.CancelAfter(TimeSpan.FromMinutes(5));
+                int count = await input.ReadAsync(buffer.AsMemory(), idle.Token).ConfigureAwait(false);
+                idle.CancelAfter(Timeout.InfiniteTimeSpan);
+                if (count == 0) break;
+                output.Write(buffer, 0, count);
+            }
         }
     }
 }
