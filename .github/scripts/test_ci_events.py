@@ -33,6 +33,26 @@ class CiEvents(unittest.TestCase):
                 patterns = events["push"][kind]
                 self.assertEqual(any(fnmatchcase(ref, p) for p in patterns), expected)
 
+    def test_required_routes(self):
+        jobs = CI["jobs"]
+        gate = jobs["required"]
+        self.assertEqual(gate["if"], "always()")
+        self.assertEqual(gate["needs"], ["route", "core-ubuntu", "windows-build"])
+        self.assertEqual(gate["strategy"]["fail-fast"], "false")
+        self.assertEqual(gate["name"], "${{ matrix.context }}")
+        self.assertEqual(gate["strategy"]["matrix"]["include"], [
+            {"context": "Core checks (Ubuntu)", "suite": "core-ubuntu"},
+            {"context": "Windows build", "suite": "windows-build"},
+        ])
+        self.assertEqual(gate["steps"][0]["env"]["RESULT"], "${{ needs[matrix.suite].result }}")
+        for job in ("route", "required"):
+            self.assertEqual(jobs[job]["runs-on"], "ubuntu-latest")
+            self.assertNotIn("dotnet", str(jobs[job]))
+        for suite in ("core-ubuntu", "windows-build"):
+            self.assertEqual(jobs[suite]["needs"], "route")
+            self.assertEqual(jobs[suite]["if"], "always() && !cancelled() && "
+                             "(needs.route.result != 'success' || needs.route.outputs.selection != 'docs-only')")
+
     def test_concurrency(self):
         # Pin the expression, then exercise its truth table without evaluating YAML as code.
         automatic = "github.event_name == 'pull_request' && github.run_attempt == '1'"

@@ -34,6 +34,4 @@ Heading generation can differ from GitHub for unusual markup.
 Formatting requires closed code fences, a final newline on nonempty
 documents and no trailing spaces or tabs except two spaces for a hard break.
 
-For integration (Refs #162), pass both revisions even on mixed changes.
-No workflow or classification is enabled here. Hosted timing and integration
-remain separate. To roll back before wiring, remove this directory.
+See [hosted routing](../ci-classifier/README.md#hosted-routing) for mixed changes and rollback.

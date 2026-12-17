@@ -19,8 +19,128 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 
 jobs:
+  route:
+    name: Classify changes and validate Markdown
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      selection: ${{ steps.select.outputs.selection }}
+    steps:
+      - name: Fetch complete history without checking out candidate files
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          git init -q
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+      - name: Select suites from the complete event range
+        id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.after }}
+          FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        shell: python3 -I -B {0}
+        run: |
+          import json, os, re, subprocess, sys
+          from pathlib import Path
+
+          env = os.environ
+          event = env["GITHUB_EVENT_NAME"]
+          selection = "full"
+          reasons = [event, "no comparison range"]
+          def report(message):
+              with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  print(message, file=summary)
+
+          if event == "pull_request" or (event == "push" and env["GITHUB_REF"] == "refs/heads/main"):
+              kind = "pr" if event == "pull_request" else "push"
+              base, head = env["BASE"], env["HEAD_SHA"]
+              def oid(value):
+                  return re.fullmatch("[0-9a-f]{40}", value) and value != "0"*40
+
+              if not oid(base) or not oid(head):
+                  sys.exit("Missing comparison endpoint")
+              def trusted(path):
+                  target = Path(env["RUNNER_TEMP"]) / Path(path).name
+                  target.write_bytes(subprocess.check_output(["git", "show", base + ":" + path]))
+                  return str(target)
+
+              script = trusted("tools/ci-classifier/classify.py")
+              result = json.loads(subprocess.check_output([sys.executable, "-I", "-B", script, kind, base, head]))
+              selection, reasons = result["classification"], result["reasons"]
+              start = result["base"]
+              if (not oid(start) or result["head"] != head or (kind == "push" and start != base)
+                      or selection not in ("docs-only", "full") or type(result["validate_docs"]) != bool
+                      or not isinstance(reasons, list) or not reasons
+                      or not all(re.fullmatch("[a-z-]+", r) for r in reasons)
+                      or (selection == "docs-only" and (not result["validate_docs"]
+                          or set(reasons) - {"reviewed-markdown", "protected-guidance"}
+                          or "reviewed-markdown" not in reasons))):
+                  sys.exit("Invalid classification")
+              if env["FORCE_FULL"] == "true":
+                  selection = "full"
+                  reasons.append("full-ci")
+              report(f"Compared `{start}` to `{head}`. Classified **{result['classification']}**.")
+              report(f"Selected **{selection}** ({', '.join(reasons)}).")
+              if result["validate_docs"]:
+                  validator = trusted("tools/markdown-validator/validate.ps1")
+                  ranges = [(start, head)]
+                  if kind == "pr" and base != start:
+                      ranges.append((base, env["GITHUB_SHA"]))
+                  for old, new in ranges:
+                      code = subprocess.call(["pwsh", "-NoProfile", "-File", validator, "-Base", old, "-Candidate", new])
+                      report(f"Markdown on `{new}` — {'failed' if code else 'passed'}.")
+                      if code:
+                          sys.exit(code)
+              else:
+                  report("Markdown skipped. No Markdown changes or removed targets.")
+          else:
+              report(f"Selected **full** ({', '.join(reasons)}). Markdown comparison skipped.")
+          with open(env["GITHUB_OUTPUT"], "a") as output:
+              print("selection=" + selection, file=output)
+      - name: Explain fallback
+        if: failure()
+        run: echo 'Selection or validation failed. Run full suites and block merge.' >> "$GITHUB_STEP_SUMMARY"
+
+  required:
+    needs: [route, core-ubuntu, windows-build]
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - context: Core checks (Ubuntu)
+            suite: core-ubuntu
+          - context: Windows build
+            suite: windows-build
+    name: ${{ matrix.context }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require validation and the expected suite outcome
+        env:
+          ROUTE: ${{ needs.route.result }}
+          SELECTION: ${{ needs.route.outputs.selection }}
+          SUITE: ${{ matrix.suite }}
+          RESULT: ${{ needs[matrix.suite].result }}
+        shell: bash
+        run: |
+          echo "Routing $ROUTE. Selection ${SELECTION:-unknown}. $SUITE $RESULT." >> "$GITHUB_STEP_SUMMARY"
+          [[ "$ROUTE" == success ]]
+          case "$SELECTION:$RESULT" in
+            full:success|docs-only:skipped) exit 0 ;;
+            *) exit 1 ;;
+          esac
+
+
   core-ubuntu:
-    name: Core checks (Ubuntu)
+    name: Portable suite
+    needs: route
+    if: always() && !cancelled() && (needs.route.result != 'success' || needs.route.outputs.selection != 'docs-only')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -31,6 +151,11 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: 10.0.401
+      - name: Verify routing and Markdown regressions
+        run: |
+          python3 -I -B tools/ci-classifier/test_classifier.py
+          python3 -I -B tools/markdown-validator/test_validator.py
+          python3 -I -B .github/scripts/test_ci_routing.py
       - name: Check new C# sources and lint regression tests
         run: |
           python3 -B tests/lint_csharp.py
@@ -45,7 +170,9 @@ jobs:
         run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_codex_review.py' -v
 
   windows-build:
-    name: Windows build
+    name: Windows suite
+    needs: route
+    if: always() && !cancelled() && (needs.route.result != 'success' || needs.route.outputs.selection != 'docs-only')
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
