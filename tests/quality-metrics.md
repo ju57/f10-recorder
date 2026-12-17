@@ -1,7 +1,7 @@
 # Advisory C# report
 
 Run from a clean checkout with Git history, Python 3 and the [pinned SDK](../global.json).
-The last step of [Core checks (Ubuntu)](../.github/workflows/ci.yml) runs these
+On full runs the last step of the [Portable suite](../.github/workflows/ci.yml) runs these
 commands and logs elapsed time. Compare the SHA-256 of the UTF-8 report
 with LF endings on the same checkout. Check the checkout SHA separately.
 A broken tool or failed fixture fails the step. No metric has a pass threshold.
