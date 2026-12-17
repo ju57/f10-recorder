@@ -7,7 +7,7 @@
 
 ## Work on the issue
 
-- Never weaken enforcement, add suppressions, expand the diagnostic baseline or reduce test coverage without explicit owner approval. Explain the reason, alternatives and narrowest exception first. Never post, edit or simulate owner approval. Follow the [approval procedure](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes).
+- Never weaken enforcement, add suppressions, expand the diagnostic baseline or reduce test coverage without explicit owner approval in chat. Explain the reason, alternatives and narrowest exception first. Verify consent for protected changes before merging. Never post, edit or simulate owner approval. Follow the [approval procedure](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes).
 - Run the [C# source and product checks](docs/coding-standards.md#run-the-c-checks) for affected changes. Review capture-path advisories and justify new abstractions or dependencies with a present use case.
 
 - Follow [scope and ownership](docs/agents/issue-tracker.md#scope-and-ownership) and use `$f10-issue` with the current user grant. Coordinate only within the assignment. Execute one issue per session.
