@@ -12,6 +12,7 @@ internal static partial class ReplayCalibrationRun
         {
             (true, ["--playback-switch-recovery-owner", var f, var p, var a, var r]) => new(f, p, a, r),
             (false, ["--playback-switch-recovery-only-preflight", var f, var p, var a, var r]) => new(f, p, a, r),
+            (false, ["--playback-switch-separate-preflight", var f, var p, var a, var r]) => new(f, p, a, r),
             (false, ["--playback-switch-check" or "--playback-switch-prelaunch" or "--playback-switch-recovery-preflight",
                 var f, var p, var a, var v, var h, var r]) when !string.IsNullOrWhiteSpace(v) && !string.IsNullOrWhiteSpace(h)
                 => new(f, p, a, r, v, h),

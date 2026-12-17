@@ -7,22 +7,31 @@ namespace F10Recorder;
 // the capture recipe. An empty enabled ID still needs initial selection.
 internal readonly record struct ReplayPlaybackKey(int Minutes, bool Audio, string Endpoint)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public AudioTrackLayout TrackLayout { get; init; }
     internal static ReplayPlaybackKey From(Settings settings) =>
-        new(settings.ReplayMinutes, settings.SystemAudio, settings.SystemAudio ? settings.PlaybackEndpointId : "");
+        new(settings.ReplayMinutes, settings.SystemAudio, settings.SystemAudio ? settings.PlaybackEndpointId : "")
+        { TrackLayout = settings.AppliedAudioLayout };
     internal static ReplayPlaybackKey Legacy(int minutes) => new(minutes, true, "");
-    internal string FileName => $"playback-{Minutes}m-{(Audio ? ReplayReferenceModel.Hash(Endpoint) : "video-only")}-v1.json";
+    internal string FileName => $"playback-{Minutes}m-{(Audio ? ReplayReferenceModel.Hash(Endpoint) : "video-only")}"
+        + (TrackLayout == AudioTrackLayout.Separate ? "-separate-v3.json" : "-v1.json");
 }
 
-internal sealed record ReplayPlaybackBinding(string Directory, ReplayPlaybackKey Key, string FileHash);
-internal sealed record ReplayPlaybackTraining(string Root, ReplayPlaybackKey Key, string FrozenHash)
+internal sealed record ReplayPlaybackBinding(string Directory, ReplayPlaybackKey Key, string FileHash, string Revision);
+internal sealed record ReplayPlaybackTraining(string Root, ReplayPlaybackKey Key, string FrozenHash, int DisplayOutput = -1)
 {
     internal const string FileName = "frozen-training-model.json";
 
     internal bool Applies(ReplayReferenceModel model, string destination, string host)
     {
-        if (Key != new ReplayPlaybackKey(1, false, "") || model.ReplayMinutes != Key.Minutes
+        bool separate = Key is { Minutes: 1, Audio: true, TrackLayout: AudioTrackLayout.Separate };
+        if (separate && (string.IsNullOrWhiteSpace(Key.Endpoint) || DisplayOutput is < 0 or > 31
+            || model.Scope != CaptureSession.ReferenceRecipe(Key, DisplayOutput).Scope(ReplayReferenceModel.ExporterIdentity, 1)))
+            return false;
+        if ((!separate && Key != new ReplayPlaybackKey(1, false, "")) || model.ReplayMinutes != Key.Minutes
             || model.Playback != null || model.Coverage != null || model.PrivateReceipt != null
-            || model.Revision != ReplayCalibrationCatalog.PlaybackModelRevision(model, false, host)
+            || model.WindowProfile != null
+            || model.Revision != ReplayCalibrationCatalog.PlaybackModelRevision(model, Key.Audio, host, Key.TrackLayout)
             || FrozenHash != ReplayReferenceModel.Hash(model)) return false;
         // Only the three held-out directories and their cache descendants.
         string relative = Path.GetRelativePath(Root, Path.GetFullPath(destination));
@@ -37,7 +46,11 @@ internal sealed record ReplayPlaybackTraining(string Root, ReplayPlaybackKey Key
 }
 internal sealed record ReplayStreamInventory(string SampleHash, string DecodeHash, byte[] Probe, string InventoryHash);
 internal sealed record ReplayPlaybackReceipt(string Revision, int DisplayOutput, ReplayQualificationContext Context,
-    ReplayCalibrationReceipt Measurement, ReplayStreamInventory[] Inventories, string ReceiptHash);
+    ReplayCalibrationReceipt Measurement, ReplayStreamInventory[] Inventories, string ReceiptHash)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SeparatePlaybackEvidence Separate { get; init; }
+}
 
 internal static partial class ReplayCalibrationCatalog
 {
@@ -50,7 +63,7 @@ internal static partial class ReplayCalibrationCatalog
 
     internal static ReplayCalibrationAvailability LoadPlayback(ReplayPlaybackKey key)
     {
-        if (key.Audio && CandidateForChecks is { } candidate) return candidate(key.Minutes);
+        if (key.Audio && key.TrackLayout == AudioTrackLayout.Mixed && CandidateForChecks is { } candidate) return candidate(key.Minutes);
         return LoadPlaybackFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), key);
     }
 
@@ -60,6 +73,7 @@ internal static partial class ReplayCalibrationCatalog
     {
         try
         {
+            Require(Enum.IsDefined(key.TrackLayout), "Invalid audio layout.");
             if (key.Audio && (string.IsNullOrEmpty(key.Endpoint) || !ReplayReferenceModel.SupportedMinutes(key.Minutes)))
                 return Missing();
             Require(ReplayReferenceModel.SupportedMinutes(key.Minutes), "This duration needs independent video-only evidence.");
@@ -70,7 +84,7 @@ internal static partial class ReplayCalibrationCatalog
             var envelope = ReadEvidence<ReplayPlaybackReceipt>(bytes);
             ValidatePlayback(envelope, key, host ?? HostIdentity);
             var model = envelope.Measurement.Model;
-            var binding = new ReplayPlaybackBinding(Path.GetFullPath(directory), key, ByteHash(bytes));
+            var binding = new ReplayPlaybackBinding(Path.GetFullPath(directory), key, ByteHash(bytes), envelope.Revision);
             return new(model with { Playback = binding, Revision = PlaybackRevisionHash(model.Revision, binding) }, null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception
@@ -81,6 +95,8 @@ internal static partial class ReplayCalibrationCatalog
 
         ReplayCalibrationAvailability Missing()
         {
+            if (key.TrackLayout == AudioTrackLayout.Separate)
+                return new(null, "Separate audio tracks require a matching two-track storage measurement.");
             if (!key.Audio) return new(null, "Video-only capture requires a matching storage measurement.");
             var legacy = LoadFrom(directory, host, key.Minutes);
             if (legacy.Model is not { } model || string.IsNullOrEmpty(key.Endpoint)) return legacy;
@@ -109,33 +125,42 @@ internal static partial class ReplayCalibrationCatalog
         return bytes;
     }
 
+    static string EnvelopeRevision(ReplayPlaybackKey key, SeparatePlaybackEvidence separate) =>
+        key.TrackLayout != AudioTrackLayout.Separate ? PlaybackRevision :
+        separate?.Proofs?.Any(p => p?.Hybrid != null) == true ? HybridPlaybackRevision : SeparatePlaybackRevision;
+
     static string PlaybackRevisionHash(string measuredRevision, ReplayPlaybackBinding binding) =>
-        ReplayReferenceModel.Hash(new { PlaybackRevision, measuredRevision, binding.Key, binding.FileHash });
+        ReplayReferenceModel.Hash(new { PlaybackRevision = binding.Revision, measuredRevision, binding.Key, binding.FileHash });
 
     static bool PlaybackApplicable(ReplayReferenceModel model, ReplayPlaybackBinding binding, string host)
     {
-        string measured = PlaybackModelRevision(model, binding.Key.Audio, host);
+        string measured = PlaybackModelRevision(model, binding.Key.Audio, host, binding.Key.TrackLayout);
         return model.ReplayMinutes == binding.Key.Minutes && model.PrivateReceipt == null && model.Coverage == null
             && model.Revision == PlaybackRevisionHash(measured, binding)
             && ByteHash(ReadPlaybackFile(binding.Directory, binding.Key)) == binding.FileHash;
     }
 
-    internal static string PlaybackModelRevision(ReplayReferenceModel model, bool audio, string host) =>
-        MeasurementModelRevision(model, audio ? RecipeHash : VideoOnlyRecipeHash, ReplayReferenceModel.ExporterIdentity, host, false);
+    internal static string PlaybackModelRevision(ReplayReferenceModel model, bool audio, string host,
+        AudioTrackLayout layout = AudioTrackLayout.Mixed) =>
+        MeasurementModelRevision(model, layout == AudioTrackLayout.Separate ? SeparateRecipeHash : audio ? RecipeHash : VideoOnlyRecipeHash,
+            ReplayReferenceModel.ExporterIdentity, host, false);
 
     // ffprobe -show_entries stream=index,codec_type,codec_name -of json
     // Keep the entire unfiltered stream list so the loader recomputes layout.
     sealed record StreamEntry(int index, string codec_type, string codec_name);
     sealed record ProbeReport(StreamEntry[] streams, JsonElement[] programs = null, JsonElement[] stream_groups = null);
 
-    internal static void ValidatePlaybackStreams(byte[] bytes, bool audio)
+    internal static void ValidatePlaybackStreams(byte[] bytes, bool audio, AudioTrackLayout layout = AudioTrackLayout.Mixed)
     {
+        bool separate = layout == AudioTrackLayout.Separate;
+        Require(Enum.IsDefined(layout) && (!separate || audio), "Invalid playback stream layout.");
         Require(bytes is { Length: > 0 and <= 2048 }, "Missing or oversized stream inventory.");
         var report = ReadEvidence<ProbeReport>(bytes);
         Require(report.programs is null or [] && report.stream_groups is null or []
-            && report.streams?.Length == (audio ? 2 : 1)
+            && report.streams?.Length == (separate ? 3 : audio ? 2 : 1)
             && report.streams[0] is { index: 0, codec_type: "video", codec_name: "h264" }
-            && (!audio || report.streams[1] is { index: 1, codec_type: "audio", codec_name: "aac" }),
+            && (!audio || report.streams[1] is { index: 1, codec_type: "audio", codec_name: "aac" })
+            && (!separate || report.streams[2] is { index: 2, codec_type: "audio", codec_name: "aac" }),
             "The complete stream inventory differs from the capture profile.");
     }
 
@@ -145,9 +170,11 @@ internal static partial class ReplayCalibrationCatalog
         }));
 
     internal static ReplayPlaybackReceipt CreatePlaybackReceipt(ReplayPlaybackKey key, int output,
-        ReplayQualificationContext context, ReplayCalibrationReceipt measurement, ReplayStreamInventory[] inventories)
+        ReplayQualificationContext context, ReplayCalibrationReceipt measurement, ReplayStreamInventory[] inventories,
+        SeparatePlaybackEvidence separate = null)
     {
-        var receipt = new ReplayPlaybackReceipt(PlaybackRevision, output, context, measurement, inventories, null);
+        var receipt = new ReplayPlaybackReceipt(EnvelopeRevision(key, separate), output, context, measurement, inventories, null)
+            { Separate = separate };
         receipt = receipt with { ReceiptHash = ReplayReferenceModel.Hash(receipt) };
         ValidatePlayback(receipt, key, measurement?.HostIdentity);
         Require(JsonSerializer.SerializeToUtf8Bytes(receipt, Json).Length <= MaximumBytes);
@@ -156,8 +183,12 @@ internal static partial class ReplayCalibrationCatalog
 
     static void ValidatePlayback(ReplayPlaybackReceipt receipt, ReplayPlaybackKey key, string host)
     {
+        bool separate = key.TrackLayout == AudioTrackLayout.Separate;
+        Require(Enum.IsDefined(key.TrackLayout) && (!separate || key.Audio), "Invalid playback layout.");
+        Require(!separate || receipt?.Revision != PlaybackRevision, "Playback v1 cannot qualify separate audio tracks.");
         Require(ReplayReferenceModel.SupportedMinutes(key.Minutes) && key.Audio == !string.IsNullOrEmpty(key.Endpoint));
-        Require(receipt?.Revision == PlaybackRevision && receipt.ReceiptHash == ReplayReferenceModel.Hash(receipt with { ReceiptHash = null }),
+        Require(receipt?.Revision == EnvelopeRevision(key, receipt?.Separate) && (receipt.Separate != null) == separate
+            && receipt.ReceiptHash == ReplayReferenceModel.Hash(receipt with { ReceiptHash = null }),
             "The playback receipt changed.");
         var measurement = receipt.Measurement;
         Require(measurement?.Model?.CaptureHeadroom != null && measurement.Model.ReplayMinutes == key.Minutes,
@@ -170,7 +201,8 @@ internal static partial class ReplayCalibrationCatalog
         Require(context.Arguments != null && context.Arguments.SequenceEqual(expected.Arguments)
             && context.Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes) == measurement.Model.Scope,
             "Capture arguments or scope differ from this playback profile.");
-        Validate(measurement, host, videoOnly: !key.Audio);
+        Validate(measurement, host, videoOnly: !key.Audio, separate: separate);
+        if (separate) ValidateSeparateBatch(receipt.Separate, measurement);
         Require(measurement.Sources.Select(s => (s.Capture.ProcessId, s.Capture.StartedUtcTicks)).Distinct().Count() == 6,
             "Each acquisition requires an independent capture.");
         foreach (var sample in measurement.Sources)
@@ -187,10 +219,11 @@ internal static partial class ReplayCalibrationCatalog
         {
             var output = outputs[i];
             var inventory = receipt.Inventories[i];
-            ValidatePlaybackStreams(inventory?.Probe, key.Audio);
+            ValidatePlaybackStreams(inventory?.Probe, key.Audio, key.TrackLayout);
             Require(inventory.SampleHash == output.SampleHash && inventory.DecodeHash == output.Decode.EvidenceHash
                 && inventory.InventoryHash == PlaybackInventory(output, inventory.Probe).InventoryHash,
                 "Substituted output stream evidence.");
+            if (separate) RequireSeparateOutput(output, inventory, receipt.Separate.Proofs[i]);
         }
     }
 }

@@ -8,7 +8,7 @@ internal sealed class NamedCalibrationTone : IDisposable
 {
     internal const string Recipe = "GDI texture320x180-nearest-scale barcode25000 named-WASAPI-stereo-f32-48k-chirp220-440-1200peak-v1";
     const int Rate = 48000;
-    const string StereoRecipe = "microphone-witness-left440-right660-1200peak-v1";
+    internal const string StereoRecipe = "microphone-witness-left440-right660-1200peak-v1";
     readonly float[] samples;
     readonly string recipe;
     readonly string file, endpointHash;
