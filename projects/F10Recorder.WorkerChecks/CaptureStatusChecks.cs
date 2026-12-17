@@ -23,6 +23,31 @@ internal static class CaptureStatusChecks
             Require(WindowCaptureTarget.RedactHandle(error) == "gfxcapture=hwnd=[redacted]:fps=30 failed (hwnd=[redacted])",
                 "Capture diagnostics disclosed a window handle or lost the surrounding message.");
         });
+        Check("selected-window-lifetime-across-recovery", () =>
+        {
+            static WindowTargetSnapshot Source(long handle = 9, int pid = 5, long birth = 100, long generation = 1) =>
+                new() { Phase = CapturePhase.Starting, Handle = handle, ProcessId = pid,
+                    ProcessStartedUtcTicks = birth, Generation = generation, ApplicationName = "same" };
+            var binding = new WindowReplayBinding();
+            Require(!binding.Verify(null).Available && !binding.Verify(Source(pid: 0)).Available &&
+                !binding.Verify(Source(birth: 0)).Available && !binding.Verify(Source(generation: 0)).Available,
+                "Incomplete acquisition identity was admitted.");
+            var initial = Source();
+            Require(binding.Verify(initial).Available, "Valid selection rejected.");
+            var lost = new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Generation = 2 };
+            Require(binding.Verify(lost) == lost, "Loss phase was replaced.");
+            foreach (var other in new[] { Source(handle: 10), Source(pid: 6), Source(birth: 101), Source(handle: 10, generation: 2) })
+            {
+                Require(!ScreenshotCapture.SameTarget(initial, other), "Replacement passed launch admission.");
+                var rejected = binding.Verify(other);
+                Require(rejected.Phase == CapturePhase.TargetClosed && rejected.Handle == 0,
+                    "Replacement reached acquisition after loss.");
+            }
+            var restored = Source(generation: 2);
+            Require(!ScreenshotCapture.SameTarget(initial, restored) && binding.Verify(restored).Available,
+                "Restoration must permit a fresh session only.");
+            Require(new WindowReplayBinding().Verify(Source(handle: 10)).Available, "New selection inherited old binding.");
+        });
         Check("delayed-ready-after-pause", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });

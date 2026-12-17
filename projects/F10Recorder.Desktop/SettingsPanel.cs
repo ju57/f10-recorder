@@ -11,6 +11,7 @@ namespace F10Recorder;
 
 internal sealed class SettingsPanel : UserControl
 {
+    internal NoticeActions Notices { get; }
     readonly IWindowsRecorder recorder;
     readonly NumericUpDown minutes = Number("ReplayMinutes", 1, 30), bitrate = Number("BitrateMbps", 5, 100), display = Number("DisplayIndex", -1, 31);
     readonly ComboBox fps = new() { Name = "FramesPerSecond", ItemsSource = Settings.SupportedFrameRates }, codec = new() { Name = "VideoCodec", MinWidth = 260 };
@@ -40,6 +41,9 @@ internal sealed class SettingsPanel : UserControl
     readonly Border profileCard = new() { Name = "ProfileEntryPresentation", Background = new SolidColorBrush(Color.Parse("#1E1E1E")), BorderBrush = new SolidColorBrush(Color.Parse("#3D3D3D")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16) };
     readonly Button reviewPreferences = Ui.Button("Review preferences");
     readonly TextBlock audioFormat = Ui.Label("", 13, Ui.Muted);
+    readonly ComboBox audioTracks = new() { Name = "AudioTracks", ItemsSource = new[] { "One mixed track", "Two separate tracks" }, HorizontalAlignment = HorizontalAlignment.Stretch };
+    readonly TextBlock trackWarning = Ui.Label("Two tracks require a matching storage calibration for this playback device.", 13, Ui.Muted);
+    readonly TextBlock appliedTracks = Ui.Label("", 13, Ui.Muted);
     readonly TextBlock microphoneShortcut = Ui.Label("", 14);
     readonly PlaybackSelector playback = new();
     readonly MicrophoneSelector microphone;
@@ -93,6 +97,8 @@ internal sealed class SettingsPanel : UserControl
         var statusText = new StackPanel { Spacing = 5 }; statusText.Children.Add(state); statusText.Children.Add(stateDetail); statusGrid.Children.Add(statusText);
         recording.VerticalAlignment = VerticalAlignment.Center; AutomationProperties.SetName(recording, "Replay recording"); Grid.SetColumn(recording, 1); statusGrid.Children.Add(recording);
         header.Children.Add(new Border { Background = Ui.Surface, BorderBrush = Ui.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(18, 16), Child = statusGrid });
+        Notices = new NoticeActions(recorder);
+        header.Children.Add(Notices);
         profileStatus.Name = "ProfileCompatibility"; profileStatus.Foreground = new SolidColorBrush(Color.Parse("#B8B8B8")); AutomationProperties.SetName(profileStatus, "Recording profile compatibility");
         profileHeading.Name = "ProfileEntryHeading";
         reviewPreferences.Name = "ReviewProfilePreferences"; reviewPreferences.HorizontalAlignment = HorizontalAlignment.Left;
@@ -130,6 +136,7 @@ internal sealed class SettingsPanel : UserControl
         recording.PropertyChanged += (_, e) => { if (!updating && e.Property == ToggleButton.IsCheckedProperty && ProfileEntry.Describe(recorder).CanEdit && !recorder.Applying && recorder.ProfileStatus?.RequiresCorrection == false) recorder.Pause(recording.IsChecked != true); };
         minutes.PropertyChanged += (_, e) => { if (e.Property == NumericUpDown.ValueProperty) Estimate(); }; bitrate.PropertyChanged += (_, e) => { if (e.Property == NumericUpDown.ValueProperty) Estimate(); };
         audio.PropertyChanged += (_, e) => { if (e.Property == ToggleButton.IsCheckedProperty) UpdateAudioSummary(); };
+        audioTracks.SelectionChanged += (_, _) => UpdateAudioSummary();
         captureMode.SelectionChanged += (_, _) => { if (captureMode.SelectedIndex != 1) ClearWindowChoice(); UpdateSourceSummary(); };
         codec.SelectionChanged += (_, _) => { if (!probing && ProfileEntry.Describe(recorder).CanEdit && codec.SelectedItem is EncoderOption chosen) codecDraft = chosen.Codec; };
         window.SelectionChanged += (_, _) => UpdateSourceSummary();
@@ -175,6 +182,7 @@ internal sealed class SettingsPanel : UserControl
         selectedExecutable = config.WindowExecutable; selectedClass = config.WindowClass; captureMode.SelectedIndex = config.CaptureMode == "window" ? 1 : 0;
         codecDraft = config.VideoCodec;
         playback.Load(config);
+        audioTracks.SelectedIndex = config.AudioTracks == "separate" ? 1 : 0;
         RefreshMicrophone(reset: true);
         audio.IsChecked = config.SystemAudio; clips.Text = config.OutputDirectory; screenshots.Text = config.ScreenshotDirectory;
         loadingStorage = true;
@@ -231,9 +239,9 @@ internal sealed class SettingsPanel : UserControl
         Row(body, "Playback device", "F10 keeps this device when the Windows default changes.", playback);
         if (microphone != null)
             Row(body, "Microphone", "Apply the device selection before enabling it.", microphone);
-        Row(body, "Saved audio", microphone == null
-            ? "Fixed output format when system audio is enabled. Microphone capture is not available."
-            : "Turn on system audio to include the microphone in the same track.", audioFormat);
+        appliedTracks.Name = "AppliedAudioTracks";
+        Row(body, "Audio tracks", "Separate tracks put system audio first and the microphone second. The microphone track stays silent when off.",
+            new StackPanel { Spacing = 5, Children = { audioTracks, audioFormat, appliedTracks, trackWarning } });
         return body;
     }
     StackPanel ControlsPage()
@@ -371,6 +379,7 @@ internal sealed class SettingsPanel : UserControl
     public void UpdateState()
     {
         RefreshMicrophone();
+        UpdateAppliedTracks();
         if (probing && (!ProfileEntry.Describe(recorder).CanEdit || recorder.Applying || recorder.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown)) probeInvalidated = true;
         if (!probing && capabilityContext != null && (capabilityContext != recorder.EngineCapabilityContext || recorder.Applying || recorder.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown))
         {
@@ -505,13 +514,23 @@ internal sealed class SettingsPanel : UserControl
     void UpdateAudioSummary()
     {
         bool enabled = audio.IsChecked == true;
-        audioFormat.Text = enabled ? "AAC · stereo · 48 kHz · 192 kbps" : "Off · no audio track";
+        audioTracks.IsEnabled = enabled && recorder is WorkerRecorder;
+        trackWarning.IsVisible = enabled && audioTracks.SelectedIndex == 1;
+        audioFormat.Text = !enabled ? "Off · no audio track" : "AAC · stereo · 48 kHz · 192 kbps" +
+            (audioTracks.SelectedIndex == 1 ? " per track" : "");
         playback.Enable(enabled);
         Estimate();
     }
+    void UpdateAppliedTracks()
+    {
+        var saved = recorder.Config;
+        appliedTracks.Text = !ProfileEntry.HasUsableConfig(saved) ? "No applied profile" :
+            !saved.SystemAudio ? "Applied · no audio track" : saved.AudioTracks == "separate"
+                ? "Applied · two separate tracks" : "Applied · one mixed track";
+    }
     void Estimate()
     {
-        decimal audioMbps = audio.IsChecked == true ? 0.192m : 0;
+        decimal audioMbps = audio.IsChecked != true ? 0 : audioTracks.SelectedIndex == 1 ? 0.384m : 0.192m;
         decimal megabytes = ((minutes.Value ?? 5) * 60 + 10) * ((bitrate.Value ?? 20) + audioMbps) / 8;
         estimate.Text = "Estimated cache ≈ " + megabytes.ToString("0") + " MB";
     }
@@ -536,6 +555,7 @@ internal sealed class SettingsPanel : UserControl
             try { budget = StorageBudget(); } catch (Exception ex) { budgetError.Text = ex.Message; throw; }
             var next = new Settings { CaptureMode = captureMode.SelectedIndex == 1 ? "window" : "monitor", WindowExecutable = selectedExecutable, WindowClass = selectedClass, ReplayMinutes = (int)(minutes.Value ?? 5), OnlyNewFootage = onlyNewFootage.IsChecked == true, BitrateMbps = (int)(bitrate.Value ?? 20), DisplayIndex = (int)(display.Value ?? -1), FramesPerSecond = (int)fps.SelectedItem, VideoCodec = chosen.Codec, SystemAudio = audio.IsChecked == true, OutputDirectory = clips.Text, ScreenshotDirectory = screenshots.Text, SaveKey = saveShortcut.Key, SaveModifiers = saveShortcut.Modifiers, OverlayKey = overlayShortcut.Key, OverlayModifiers = overlayShortcut.Modifiers, ScreenshotKey = screenshotShortcut.Key, ScreenshotModifiers = screenshotShortcut.Modifiers };
             playback.Store(next);
+            next.AudioTracks = audioTracks.SelectedIndex == 1 ? "separate" : "mixed";
             MicrophoneChoice.From(recorder.Config, recorder.ProfileStatus.RequiresCorrection).Store(next);
             next.ReplayCacheBudgetBytes = budget;
             next.ReplayCacheDirectory = string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(cacheFolder.Text)), Path.TrimEndingDirectorySeparator(ReplayCacheLocations.Default(recorder.DataDirectory)), StringComparison.OrdinalIgnoreCase) ? "" : cacheFolder.Text;

@@ -43,6 +43,9 @@ internal static class ReplayActionChecks
                 client.Notification += (title, message, kind, _) => notices.Add((title, message, kind));
                 client.Saved += (_, success) => { if (success) successful++; else failed++; };
                 var panel = new SettingsPanel(client); client.Changed += panel.UpdateState; panel.UpdateState();
+                var overlay = new OverlayPanel(client, () => { }, () => { });
+                var surfaces = new[] { panel.Notices, overlay.Notices };
+                Require(surfaces.All(a => !a.IsVisible), "Replay actions appeared before publication.");
                 var save = panel.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "QuickSaveReplay");
                 Require(save.IsEnabled, "Ready desktop action was unavailable.");
                 static CheckBox Policy(SettingsPanel settings) =>
@@ -58,6 +61,7 @@ internal static class ReplayActionChecks
                     "Admission was displayed as publication or left Save active.");
                 save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Require(commands == 1, "Busy action submitted a second save.");
+                Require(surfaces.All(a => !a.IsVisible), "Accepted replay offered file actions.");
                 checks.Add("actual-settings-action-admission-is-not-publication-and-blocks-busy-click");
 
                 string path = Path.Combine(root, "controlled-final.mp4");
@@ -69,6 +73,20 @@ internal static class ReplayActionChecks
                 Require(successful == 1 && failed == 0 && !client.Saving && save.IsEnabled
                     && notices.Last().Kind == NotificationKind.Success && notices.Last().Message.Contains("Earlier history unavailable"),
                     "Validated publication did not reach the actual desktop client/action.");
+                foreach (var surface in surfaces)
+                {
+                    Require(surface.IsVisible && surface.GetLogicalDescendants().OfType<TextBlock>()
+                        .Any(t => t.Text?.Contains("controlled-final.mp4") == true), "Published file missing on an interactive surface.");
+                    var open = surface.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, "Open file"));
+                    Require(surface.GetLogicalDescendants().OfType<Button>().Any(b => Equals(b.Content, "Open folder")),
+                        "Published replay folder action missing.");
+                    open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    for (int i = 0; i < 100 && !surface.GetLogicalDescendants().OfType<TextBlock>()
+                        .Any(t => t.Text?.Contains("unavailable") == true); i++) await Task.Delay(10);
+                    Require(surface.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("unavailable") == true),
+                        "Missing replay did not report an error.");
+                }
+                checks.Add("desktop-and-overlay-actions-only-after-publication");
                 checks.Add("validated-publication-restores-action-and-discloses-warmup");
 
                 response = new WorkerReply { ReplayAccepted = false, ReplayRejection = "Controlled storage rejection.", Status = Status(false) };
@@ -87,6 +105,8 @@ internal static class ReplayActionChecks
                 Require(commands == 3 && successful == 1 && failed == 1 && save.IsEnabled
                     && notices.Last().Kind == NotificationKind.Warning && notices.Last().Title == "Replay not saved",
                     "Validation failure became a success event or left the action stuck.");
+                Require(surfaces.All(a => a.GetLogicalDescendants().OfType<TextBlock>()
+                    .Any(t => t.Text?.Contains("controlled-final.mp4") == true)), "Failed save displaced the last published file.");
                 checks.Add("accepted-then-validation-failure-is-not-published-success");
                 var queue = Status(true);
                 var active = new ReplayRequestStatus(Guid.NewGuid(), Guid.NewGuid(), 100, 1, "Exporting")
@@ -202,6 +222,7 @@ internal static class ReplayActionChecks
                     "Delayed acknowledgement changed the order or timestamps of rapid presses.");
                 checks.Add("press-time-and-bounded-ordered-dispatch");
                 checks.Add("quit-and-apply-cannot-strand-or-overtake-presses");
+                await DesktopStatusChecks.RunAsync(root, checks);
                 passed = true;
 
                 WorkerStatus Status(bool saving) => new() { Instance = "replay-action-controlled-worker", Revision = ++sequence,
