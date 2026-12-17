@@ -52,9 +52,12 @@ display at its existing resolution. Check restoration before starting another ru
 * **Notice.** Watch the top right after three seconds. The real four-second startup
   card uses simulated state. No recorder runs. A click on the harmless source
   through the card can be compared with the logged screen bounds and timestamps.
-* **Loss (windowed only).** Use `windowed 60 loss` in place of
+* **Loss.** Use `windowed 60 loss` in place of
   `borderless 200 notice`. Click the setup prompt within eight seconds to give
-  the source focus. This initial click is separate from the measured click.
+  the source focus. For matched comparisons, use the same FPS and action
+  in each separately approved mode. Setup precedes the DXGI fullscreen
+  request. Record presentation evidence separately before classifying a
+  fullscreen run as optimized or exclusive. This initial click is separate from the measured click.
   A controlled worker-client update simulates a
   minimized target after three seconds. Read the three digits and left-click
   once near the middle of the warning while it covers the moving test source.

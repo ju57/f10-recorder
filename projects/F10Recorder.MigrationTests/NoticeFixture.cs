@@ -25,7 +25,7 @@ internal static class NoticeFixture
         Visible primary D3D11 source, temporary DXGI fullscreen request only in fullscreen.
         Notice: 3 s of focus then one startup card (4 s plus fade). Overlay: press O in the
         source to open the disconnected F10 overlay and close it with Esc or the close button.
-        Loss: windowed only. Click the setup prompt within 8 s, then read the digits
+        Loss: click the setup prompt within 8 s, then read the digits
         on the simulated warning and left-click its center once.
         Esc in source aborts. Render loop limit 18 s. Use a 25 s process-tree deadline.
         Overlay reads startup status. No recorder, global hotkeys, preference writes or ETW.
@@ -35,8 +35,23 @@ internal static class NoticeFixture
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out int pid);
 
+    internal static void InitializeUi()
+    {
+        AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
+        var app = Application.Current ?? throw new InvalidOperationException("Avalonia initialization failed.");
+        app.RequestedThemeVariant = ThemeVariant.Dark;
+        app.Styles.Add(new FluentTheme());
+        app.Resources["SystemAccentColor"] = Color.Parse("#53C58B");
+        app.Resources["SystemControlHighlightAccentBrush"] = new SolidColorBrush(Color.Parse("#53C58B"));
+        Ui.AddStyles(app.Styles);
+        CaptureVisibility.Configure(new Settings { CaptureMode = "window" });
+    }
+
     internal static int Run(string[] args)
     {
+        if (args is ["--notice-measure-plan" or "--notice-measure-close", var output] &&
+            !string.IsNullOrWhiteSpace(output) && !output.StartsWith("--", StringComparison.Ordinal))
+            return NoticeMeasurement.Run(Path.GetFullPath(output), args[0] == "--notice-measure-plan");
         if (args is ["--notice-fixture", "--plan"])
         {
             Console.WriteLine(Plan);
@@ -45,7 +60,6 @@ internal static class NoticeFixture
         if (args is ["--notice-fixture", "--check"])
             return CheckPolicy();
         if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay" or "loss"] ||
-            args[4] == "loss" && mode != "windowed" ||
             string.IsNullOrWhiteSpace(path) || path.StartsWith("--", StringComparison.Ordinal))
             return 2;
         NoticeDisplay display;
@@ -62,14 +76,7 @@ internal static class NoticeFixture
         void Note(string message) => log.WriteLine($"{Stopwatch.GetTimestamp()} {message}");
         try
         {
-            AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
-            var app = Application.Current ?? throw new InvalidOperationException("Avalonia initialization failed.");
-            app.RequestedThemeVariant = ThemeVariant.Dark;
-            app.Styles.Add(new FluentTheme());
-            app.Resources["SystemAccentColor"] = Color.Parse("#53C58B");
-            app.Resources["SystemControlHighlightAccentBrush"] = new SolidColorBrush(Color.Parse("#53C58B"));
-            Ui.AddStyles(app.Styles);
-            CaptureVisibility.Configure(new Settings { CaptureMode = "window" });
+            InitializeUi();
             using var done = new CancellationTokenSource();
             bool completed = false;
             Dispatcher.UIThread.Post(async () =>

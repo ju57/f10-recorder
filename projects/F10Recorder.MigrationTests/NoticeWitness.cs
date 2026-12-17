@@ -86,6 +86,9 @@ internal sealed class NoticeWitness
             }
             if (line.EndsWith(" source moved", StringComparison.Ordinal))
                 throw new IOException("Source moved.");
+            if (line.EndsWith(" deactivated", StringComparison.Ordinal) &&
+                (!long.TryParse(line.Split(' ')[0], out long whenLost) || whenLost >= shown && whenLost <= lastVisible))
+                throw new IOException("Source lost focus during the warning.");
             if (!line.Contains(" pointer-down ", StringComparison.Ordinal))
                 continue;
             var fields = line.Split(' ');
@@ -167,7 +170,7 @@ internal sealed class NoticeWitness
             throw new IOException("Valid click lost.");
         string[][] invalid = [[setup], [setup, good, good], [setup, Valid(1)], [setup, Valid(now + 1)],
             [setup, Valid(now, -301)], [setup, Valid(now, 1)], [setup, Valid(now, -100, "Right")],
-            [setup, good, "1 source moved"], [setup, "bad pointer-down data"], [good], [setup, setup, good],
+            [setup, good, "1 source moved"], [setup, good, "3 deactivated"], [setup, "bad pointer-down data"], [good], [setup, setup, good],
             ["3 manual setup complete", good]];
         foreach (var rows in invalid)
         {
@@ -205,6 +208,6 @@ internal sealed class NoticeWitness
                 throw new IOException("Rejected click lost its evidence or produced a timing verdict.");
         }
         Console.WriteLine("Rejected click retained its independent challenge and timing evidence.");
-        Console.WriteLine("Simulated loss click policy passed focus checks, one control and twelve rejection cases.");
+        Console.WriteLine("Simulated loss click policy passed focus checks, one control and thirteen rejection cases.");
     }
 }
