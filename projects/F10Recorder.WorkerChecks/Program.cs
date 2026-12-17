@@ -41,6 +41,11 @@ internal static class WorkerChecks
             try { return PacingFixture.RunNoticeSource(Path.GetFullPath(directory), NoticeDisplay.Parse(display, fps), manual); }
             catch (ArgumentException) { return 2; }
         }
+        if (args.Length != 0 && args[0].StartsWith("--audio-tracks-", StringComparison.Ordinal))
+        {
+            try { return ReplayAudioTrackChecks.Run(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         if (args is ["--engine-download-checks", var downloadRoot]) return EngineDownloadChecks.Run(Path.GetFullPath(downloadRoot));
         if (args is ["--window-measure-plan"]) { Console.WriteLine(WindowMeasurement.Plan); return 0; }
         if (args is ["--window-measure-plan", var plannedRoot, "close" or "restore" or "minute"])
@@ -95,6 +100,29 @@ internal static class WorkerChecks
             return ReplayCalibrationRun.PlaybackAcquisitionChecks(Path.GetFullPath(planChecks));
         if (args is ["--playback-assemble", var evidenceFile, var evidenceHash, var assemblyRoot])
             return ReplayCalibrationRun.AssemblePlaybackFile(Path.GetFullPath(evidenceFile), evidenceHash, Path.GetFullPath(assemblyRoot));
+        if (args.Length > 0 && args[0].StartsWith("--playback-dual-meter-", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.ToneMeterCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args.Length > 0 && args[0].StartsWith("--playback-dual-live-", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.DualLiveCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args.Length > 0 && args[0].StartsWith("--playback-dual-minute-", StringComparison.Ordinal))
+        {
+            try { return ReplayCalibrationRun.DualMinuteCommand(args); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if (args is ["--playback-dual-assemble", var separateFile, var separateHash, var separateRoot])
+            return ReplayCalibrationRun.ReviewSeparateFile(Path.GetFullPath(separateFile), separateHash, Path.GetFullPath(separateRoot), assemble: true);
+        if (args is ["--playback-dual-review", var dualEvidence, var dualHash, var dualReviewRoot])
+            return ReplayCalibrationRun.ReviewSeparateFile(Path.GetFullPath(dualEvidence), dualHash, Path.GetFullPath(dualReviewRoot));
+        if (args is ["--playback-dual-collector-plan"])
+            return ReplayCalibrationRun.SeparateCollectorPlan();
+        if (args is ["--playback-dual-collector-checks", var dualRoot, var dualEngine])
+            return ReplayCalibrationRun.PlaybackCollectorChecks(Path.GetFullPath(dualRoot), Path.GetFullPath(dualEngine), separate: true);
         if (args is ["--playback-collector-plan"])
             return ReplayCalibrationRun.PlaybackCollectorPlan();
         if (args is ["--playback-collector-checks", var collectorRoot, var engineRootForPlayback])

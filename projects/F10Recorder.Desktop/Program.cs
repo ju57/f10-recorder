@@ -40,7 +40,7 @@ internal static class Program
             catch (OperationCanceledException) { return args.Contains("--quit") ? 0 : 1; }
             catch (IOException ex) { Log.Write(ex.ToString()); return 1; }
         }
-        using var ownership = ProfileOwnership.TryAcquireUi(data, out string boundData);
+        var ownership = ProfileOwnership.TryAcquireUi(data, out string boundData);
         if (boundData != null) data = boundData;
         Log.DirectoryPath = data;
         suffix = !string.Equals(data, defaultData, StringComparison.OrdinalIgnoreCase) ? "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToUpperInvariant())))[..16] : "";
@@ -52,9 +52,35 @@ internal static class Program
             return window != IntPtr.Zero && Native.PostMessage(window, HotkeyWindow.CommandMessage, new IntPtr(command), IntPtr.Zero) ? 0 : 1;
         }
         App.DataDirectory = data; App.ControlTitle = controlTitle; App.Arguments = args;
-        try { return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args); }
+        var builder = BuildAvaloniaApp();
+        try { return builder.StartWithClassicDesktopLifetime(args); }
         catch (Exception ex) { Log.Write(ex.ToString()); return 1; }
+        finally
+        {
+            // On timeout or forced desktop exit keep the profile pinned
+            // until the writer finishes or the process exits, without waiting on the STA.
+            _ = ReleaseProfileAsync(ownership, builder.Instance as App);
+        }
     }
+
+    private static async Task ReleaseProfileAsync(IDisposable ownership, App app)
+    {
+        try
+        {
+            using (ownership)
+            {
+                if (app != null)
+                {
+                    await app.CompleteStatusAsync().ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceError("UI profile shutdown failed: {0}", error.Message);
+        }
+    }
+
     static string Argument(string[] args, string name) { int i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
 }
