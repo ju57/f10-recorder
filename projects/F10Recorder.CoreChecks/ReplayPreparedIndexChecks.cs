@@ -14,6 +14,39 @@ internal static class ReplayPreparedIndexChecks
     static Exception Fail(Action work){try{work();}catch(Exception error){return error;}throw new Exception("Expected failure.");}
     internal static void Run()
     {
+        var pair = ReplayTransportChecks.Fixture(separate: true, audioBlocks: 2);
+        var original = ReplayTransportReader.ReadSeparate(new MemoryStream(pair), pair.Length, 60).ForPacketExport();
+        var copy = ReplayPreparedIndexAcquisition.Copy(original);
+        var changedMic = pair.ToArray();
+        changedMic[^1] ^= 1;
+        var reparsed = ReplayTransportReader.ReadSeparate(new MemoryStream(changedMic), changedMic.Length, 60).ForPacketExport();
+        ReplayPreparedIndexAcquisition.RequireFreshSeparate(copy, original);
+        Require(reparsed.AudioFrames.SequenceEqual(copy.AudioFrames) &&
+            !reparsed.Microphone.Frames.SequenceEqual(copy.Microphone.Frames) &&
+            Fail(() => ReplayPreparedIndexAcquisition.RequireFreshSeparate(copy, reparsed)) is IOException &&
+            Fail(() => ReplayTransportPacketSamples.Read(new MemoryStream(changedMic), copy, null, null)) is IOException,
+            "A changed mic payload passed exact fallback or omitted-preroll verification.");
+        Require(!ReferenceEquals(copy.Microphone.Frames, original.Microphone.Frames) &&
+            !ReferenceEquals(copy.Microphone.Packets, original.Microphone.Packets) &&
+            ReplayPreparedIndexAcquisition.Allowance(copy) > ReplayPreparedIndexAcquisition.Allowance(copy with { Microphone = null }),
+            "Microphone evidence escaped metadata ownership or accounting.");
+        using (var hit = new Observed(pair))
+        using (var miss = new Observed(pair))
+        {
+            var acquisition = new ReplayPreparedIndexAcquisition();
+            var readers = new ReplayWorkerLifetime();
+            var dual = acquisition.Read([new(hit, pair.Length), new(miss, pair.Length)], [copy, null],
+                60, true, null, new(), readers, AudioTrackLayout.Separate);
+            Require(acquisition.Complete && acquisition.Hits == 1 && acquisition.Misses == 1 &&
+                readers.Started && readers.Joined && hit.Reads == 0 && miss.Reads > 0 &&
+                dual[1].Microphone.Frames.SequenceEqual(copy.Microphone.Frames), "Dual hit/miss changed lanes or reread a hit.");
+            foreach (var layout in new[] { AudioTrackLayout.Mixed, AudioTrackLayout.Separate })
+            {
+                var wrong = layout == AudioTrackLayout.Mixed ? copy : copy with { Microphone = null };
+                Require(Fail(() => new ReplayPreparedIndexAcquisition().Read([new(hit, pair.Length)], [wrong],
+                    60, true, null, new(), new(), layout)) is IOException, "Wrong cached track layout accepted.");
+            }
+        }
         byte[] sequence=ReplayTransportChecks.VideoSequence(60,253500);
         var sequenceIndex=ReplayTransportReader.Read(new MemoryStream(sequence),sequence.Length,60,false);
         Require(sequenceIndex.Pictures.Count==60 && sequenceIndex.Pictures[0].Pts==253500 && sequenceIndex.Pictures[^1].Pts==342000,

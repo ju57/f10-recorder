@@ -339,7 +339,8 @@ internal sealed class RecorderHost : IWindowsRecorder
     internal void PersistState(bool userStopped) { if (!ProfileStatus.ActivationRequired) profile.PersistState(savedPauseIntent, userStopped || Paused && profile.State.UserStopped); }
     internal static bool RequiresPlaybackCheck(Settings current, Settings next) =>
         next.CaptureMode != current.CaptureMode || next.ReplayMinutes != current.ReplayMinutes
-        || next.SystemAudio != current.SystemAudio || next.SystemAudio && next.PlaybackEndpointId != current.PlaybackEndpointId;
+        || next.SystemAudio != current.SystemAudio || next.AppliedAudioLayout != current.AppliedAudioLayout
+        || next.SystemAudio && next.PlaybackEndpointId != current.PlaybackEndpointId;
     public async Task ApplyAsync(Settings next, bool startup, WindowSelection selection = null)
     {
         if (Applying || disposed) throw new InvalidOperationException("Wait for the current settings change.");

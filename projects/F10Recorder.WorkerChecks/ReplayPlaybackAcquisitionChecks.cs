@@ -13,8 +13,15 @@ internal static partial class ReplayCalibrationRun
     }
 
     internal static int RehearsePlaybackMinute(string planFile, string digest, string source, string sourceDigest, string root)
+        => RehearseMinute(ReadPlaybackPlan(planFile, digest), digest, source, sourceDigest, root);
+
+    static int RehearseMinute(PlaybackPlan plan, string digest, string source, string sourceDigest, string root,
+        GeneratedSignal generated = null)
     {
-        var plan = ReadPlaybackPlan(planFile, digest);
+        bool dual = plan.Key.TrackLayout == AudioTrackLayout.Separate;
+        if (dual) RequireGeneratedMinute(plan, generated);
+        else Require(generated == null, "Generated microphone requires a separate offline minute.");
+        long limit = dual ? 64_000_000 : 10_000_000;
         CheckRehearsalPath(plan, root);
         Require(source.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             && Path.GetExtension(source).Equals(".mp4", StringComparison.OrdinalIgnoreCase),
@@ -25,9 +32,9 @@ internal static partial class ReplayCalibrationRun
         void Check()
         {
             var capacity = ReplayStorage.ObserveCapacity(root);
-            Require(capacity.Volume == plan.Volume && capacity.AvailableBytes >= plan.Limits.OutputReserve + 10_000_000
+            Require(capacity.Volume == plan.Volume && capacity.AvailableBytes >= plan.Limits.OutputReserve + limit
                 && ReplayStorage.ObserveCapacity(Environment.SystemDirectory).AvailableBytes >= SystemFloor
-                && Directory.EnumerateFiles(root).Sum(p => new FileInfo(p).Length) < 10_000_000,
+                && Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Sum(p => new FileInfo(p).Length) < limit,
                 "Synthetic inspection budget or volume changed.");
         }
         void Admit() { Check(); Require(++children <= 3, "Synthetic child limit exceeded."); }
@@ -35,23 +42,51 @@ internal static partial class ReplayCalibrationRun
         {
             MediaDependency.RootDirectory = plan.EngineRoot;
             string partial = Path.Combine(root, "minute.partial.mp4"), file = Path.Combine(root, "minute.mp4");
+            string pcm = Path.Combine(root, "generated.mka");
+            string[] audio = dual
+                ? ["-protocol_whitelist", "file", "-f", "matroska", "-i", pcm, "-map", "0:v:0", "-map", "1:a:0", "-map", "1:a:1",
+                    "-af", AudioPacketClock.ResamplerFilter, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
+                : ["-map", "0:v:0", "-an"];
             string[] args = ["-n", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file",
-                "-stream_loop", "59", "-f", "mov", "-i", source, "-map", "0:v:0", "-an", "-c:v", "copy", "-fs", "2000000", partial];
+                "-stream_loop", "59", "-f", "mov", "-i", source, ..audio, "-c:v", "copy", "-fs", dual ? "8000000" : "2000000", partial];
+            // Both inputs must survive an uncertain process exit.
+            var inputs = new ReplayExportInputLease();
             var lease = new ReplayDecodeLease(source);
+            inputs.Add(lease);
+            ReplayDecodeLease signal = null;
+            string signalHash = null;
             bool absent = true;
             try
             {
                 Require(lease.CheckedIdentity.Length is > 0 and <= 2_000_000 && HashFile(source) == sourceDigest,
                     "Generated input differs from its reviewed digest.");
+                if (dual)
+                {
+                    Check();
+                    using (var stream = new FileStream(pcm, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        WriteDualSignal(root, stream, generated, Check);
+                        Require(stream.Length < 48_000_000, "Oversized generated minute.");
+                        // Bind the bytes before releasing exclusive ownership.
+                        stream.Flush();
+                        stream.Position = 0;
+                        signalHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+                    }
+                    signal = new ReplayDecodeLease(pcm);
+                    inputs.Add(signal);
+                    RequireGeneratedBytes(pcm, signalHash);
+                    Write(Path.Combine(root, "signal.json"), new { plan.Fixture, generated, signal.CheckedIdentity, sha256 = signalHash });
+                }
                 Write(Path.Combine(root, "remux-arguments.json"), new { digest, sourceDigest, args });
                 Admit();
                 var remux = ReplayExportProcess.Run(MediaDependency.ExecutablePath, args, root, null,
-                    producerStopped: stopped => absent = stopped, timeoutMilliseconds: 15000, inputLease: lease);
+                    producerStopped: stopped => absent = stopped, timeoutMilliseconds: dual ? 30000 : 15000, inputLease: inputs);
                 Write(Path.Combine(root, "remux.json"), SaveProcess(root, "remux", remux));
                 Require(remux.Success, "Generated stream copy failed: " + remux.StandardError);
                 lease.VerifyUnchanged();
+                signal?.VerifyUnchanged();
             }
-            finally { if (absent) lease.Dispose(); }
+            finally { if (absent) inputs.Dispose(); }
             using var publisher = new ReplayPublicationLease(partial);
             var owner = new ReplayPublicationLease(partial);
             try
@@ -61,14 +96,25 @@ internal static partial class ReplayCalibrationRun
                     var retained = owner;
                     owner = null;
                     return CollectPlaybackOutput(root, file, "T01", 60, plan.Key.Audio, publisher.CheckedIdentity,
-                        retained, plan.Limits.DecodeSeconds, before);
+                        retained, plan.Limits.DecodeSeconds, before, plan.Key.TrackLayout);
                 });
                 Check();
-                Require(children == 3 && result.Playback.Audio == false && result.Playback.Output == publisher.CheckedIdentity,
-                    "Incorrect video-only inspection.");
+                Require(children == 3 && result.Playback.Audio == dual && result.Playback.Output == publisher.CheckedIdentity
+                    && (!dual || result.Playback.Separate?.Output == publisher.CheckedIdentity)
+                    && !Path.Exists(plan.Root), "Incorrect synthetic minute inspection.");
+                string outputHash = HashFile(file);
+                if (dual)
+                {
+                    Write(Path.Combine(root, "generated-minute.json"), new {
+                        source = "offline-generated", plan.Fixture, plan.Helper, digest, sourceDigest,
+                        generated, signalHash, outputHash, publisher.CheckedIdentity, result.Playback.Separate,
+                        qualified = false
+                    });
+                    Check();
+                }
                 Write(Path.Combine(root, "result.json"), new { digest, sourceDigest, children, frames = 3600, result.Ids,
-                    outputHash = HashFile(file), result.Process.ElapsedMilliseconds, synthetic = true, qualified = false });
-                Console.WriteLine("Passed 3600-frame synthetic minute under the planned video-only inspection limits.");
+                    outputHash, result.Process.ElapsedMilliseconds, synthetic = true, qualified = false });
+                Console.WriteLine("Passed 3600-frame synthetic minute under the planned " + (dual ? "two-track" : "video-only") + " inspection limits.");
                 return 0;
             }
             finally { owner?.Dispose(); }

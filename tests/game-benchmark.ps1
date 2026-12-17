@@ -61,7 +61,7 @@ function Call-Worker([string]$command = 'status', [bool]$value = $false, [long]$
     $pipe = New-Object IO.Pipes.NamedPipeClientStream('.',('F10Recorder.v1.'+$scope),[IO.Pipes.PipeDirection]::InOut,[IO.Pipes.PipeOptions]::Asynchronous)
     try {
         $pipe.Connect(5000)
-        $protocolVersion = 9
+        $protocolVersion = 10
         $request = @{Version=$protocolVersion;Command=$command;Value=$value;AfterEvent=$after} | ConvertTo-Json -Compress
         $bytes = [Text.Encoding]::UTF8.GetBytes($request)
         $header = [BitConverter]::GetBytes([int]$bytes.Length)

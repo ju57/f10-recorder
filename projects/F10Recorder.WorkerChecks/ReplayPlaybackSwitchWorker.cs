@@ -28,7 +28,8 @@ internal static partial class ReplayCalibrationRun
             Key = key;
             calibration = model;
             this.scope = scope;
-            ReplayInfo = new(directory, Path.Combine(directory, "segments.csv"), 60, 20, 60, "h264_nvenc", ".ts", false, key.Audio);
+            ReplayInfo = new(directory, Path.Combine(directory, "segments.csv"), 60, 20, 60, "h264_nvenc", ".ts", false, key.Audio)
+                { TrackLayout = key.TrackLayout };
             for (int i = 0; i < 5; i++)
             {
                 string path = Path.Combine(directory, $"chunk-{i:D9}.ts");
@@ -135,10 +136,11 @@ internal static partial class ReplayCalibrationRun
     }
 
     static WorkerStatus ApplySwitch(Func<WorkerRequest, WorkerReply> call, bool audio,
-        string endpoint = null, string expectedError = null)
+        string endpoint = null, string expectedError = null, string layout = null)
     {
         var next = call(new()).Status.Config;
         next.SystemAudio = audio;
+        if (layout != null) next.AudioTracks = layout;
         if (endpoint != null) next.PlaybackEndpointId = endpoint; // keep the same display label
         string operation = Guid.NewGuid().ToString("N");
         var reply = call(new() { Command = "apply", OperationId = operation, Settings = next, Value = WindowsStartup.Enabled });

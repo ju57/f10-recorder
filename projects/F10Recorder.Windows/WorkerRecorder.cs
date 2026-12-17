@@ -231,7 +231,8 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             if (reply.Error != null) throw new InvalidOperationException(reply.Error);
             if (reply.Status == null || reply.Status.Instance != instance || reply.Status.Revision <= revision ||
                 reply.Status.CompletedApply != request.OperationId || reply.Status.Applying ||
-                status.Instance != instance || status.CompletedApply != request.OperationId || status.Applying)
+                status.Instance != instance || status.CompletedApply != request.OperationId || status.Applying ||
+                request.Settings != null && status.Config?.AudioTracks != request.Settings.AudioTracks)
                 throw new IOException("The recorder did not confirm this settings change. Your edits are retained; reconnect and check the applied settings before retrying.");
         }
         finally { applying = false; Changed?.Invoke(); }
