@@ -50,20 +50,20 @@ class Routing(unittest.TestCase):
                  "commit", "--no-gpg-sign", "-qm", "snapshot")
         return self.git("rev-parse", "HEAD")
 
-    def check(self, head, expected, event="pull_request", ref="refs/heads/main", force=False):
+    def check(self, head, expected, event="pull_request", ref="refs/heads/main", force=False, merge=None):
         output = self.root / "output"
         summary = self.root / "summary"
         output.write_bytes(b"")
         summary.write_bytes(b"")
         env = dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_REF=ref, BASE=self.base,
-                   HEAD_SHA=head, GITHUB_SHA=head, FORCE_FULL=str(force).lower(),
+                   HEAD_SHA=head, GITHUB_SHA=merge or head, FORCE_FULL=str(force).lower(),
                    GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary), RUNNER_TEMP=str(self.root))
         started = time.monotonic()
         result = subprocess.run([sys.executable, "-I", "-B", "-c", SELECT], env=env,
                                 cwd=self.repo, capture_output=True)
         if expected == "docs-only":
             print(f"{event} docs-only fixture verification {time.monotonic()-started:.2f}s")
-        self.assertEqual(result.returncode == 0, bool(expected), result.stderr)
+        self.assertEqual(result.returncode == 0, expected not in ("", "invalid-docs"), result.stderr)
         self.assertEqual(output.read_text().strip(), "selection=" + expected if expected else "")
         return summary.read_text(encoding="utf-8")
 
@@ -79,10 +79,22 @@ class Routing(unittest.TestCase):
         self.check("", "full", "push", "refs/tags/example")
         self.check("f"*40, "")
 
+    def test_base_rename_into_tests(self):
+        head = self.commit({"README.md": "edited\n"})
+        self.git("checkout", "-q", "--detach", self.base)
+        self.base = self.commit({"README.md": None, "tests/input.md": "[file](target)\n"})
+        self.git("-c", "user.name=CI", "-c", "user.email=ci@example.invalid",
+                 "merge", "--no-gpg-sign", "-qm", "merge", head)
+        self.assertEqual(self.git("show", "HEAD:tests/input.md"), "edited")
+        self.check(head, "full", merge=self.git("rev-parse", "HEAD"))
+
     def test_guidance_and_frozen(self):
         head = self.commit({"AGENTS.md": "instructions\n"})
         self.assertIn("protected-guidance", self.check(head, "docs-only", "push"))
         self.check(self.commit({"tests/replay-acceptance-accounting.md": "input\n"}), "full")
+
+    def test_invalid_docs(self):
+        self.check(self.commit({"README.md": "[bad](missing)\n"}), "invalid-docs")
 
     def test_inbound_and_untrusted_tools(self):
         head = self.commit({"target": None, "tools/markdown-validator/validate.ps1": "exit 0",

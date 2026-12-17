@@ -70,30 +70,39 @@ jobs:
                   return str(target)
 
               script = trusted("tools/ci-classifier/classify.py")
-              result = json.loads(subprocess.check_output([sys.executable, "-I", "-B", script, kind, base, head]))
-              selection, reasons = result["classification"], result["reasons"]
-              start = result["base"]
-              if (not oid(start) or result["head"] != head or (kind == "push" and start != base)
-                      or selection not in ("docs-only", "full") or type(result["validate_docs"]) != bool
-                      or not isinstance(reasons, list) or not reasons
-                      or not all(re.fullmatch("[a-z-]+", r) for r in reasons)
-                      or (selection == "docs-only" and (not result["validate_docs"]
-                          or set(reasons) - {"reviewed-markdown", "protected-guidance"}
-                          or "reviewed-markdown" not in reasons))):
-                  sys.exit("Invalid classification")
+              def classify(kind, head):
+                  result = json.loads(subprocess.check_output([sys.executable, "-I", "-B", script, kind, base, head]))
+                  selection, reasons = result["classification"], result["reasons"]
+                  start = result["base"]
+                  if (not oid(start) or result["head"] != head or (kind == "push" and start != base)
+                          or selection not in ("docs-only", "full") or type(result["validate_docs"]) != bool
+                          or not isinstance(reasons, list) or not reasons
+                          or not all(re.fullmatch("[a-z-]+", r) for r in reasons)
+                          or (selection == "docs-only" and (not result["validate_docs"]
+                              or set(reasons) - {"reviewed-markdown", "protected-guidance"}
+                              or "reviewed-markdown" not in reasons))):
+                      sys.exit("Invalid classification")
+                  report(f"Compared `{start}` to `{head}`. Classified **{selection}** ({', '.join(reasons)}).")
+                  return result
+
+              changes = [classify(kind, head)]
+              if kind == "pr" and base != changes[0]["base"]:
+                  # A base-side rename can move the candidate edit outside reviewed docs.
+                  changes.append(classify("push", env["GITHUB_SHA"]))
+              selection = "docs-only" if all(c["classification"] == "docs-only" for c in changes) else "full"
               if env["FORCE_FULL"] == "true":
                   selection = "full"
-                  reasons.append("full-ci")
-              report(f"Compared `{start}` to `{head}`. Classified **{result['classification']}**.")
-              report(f"Selected **{selection}** ({', '.join(reasons)}).")
-              if result["validate_docs"]:
+                  report("full-ci override requested.")
+              report(f"Selected **{selection}**.")
+              if any(c["validate_docs"] for c in changes):
                   validator = trusted("tools/markdown-validator/validate.ps1")
-                  ranges = [(start, head)]
-                  if kind == "pr" and base != start:
-                      ranges.append((base, env["GITHUB_SHA"]))
-                  for old, new in ranges:
+                  for change in changes:
+                      old, new = change["base"], change["head"]
                       code = subprocess.call(["pwsh", "-NoProfile", "-File", validator, "-Base", old, "-Candidate", new])
-                      report(f"Markdown on `{new}` — {'failed' if code else 'passed'}.")
+                      report(f"Markdown on `{new}` - {'failed' if code else 'passed'}.")
+                      if code == 1 and selection == "docs-only":
+                          with open(env["GITHUB_OUTPUT"], "a") as output:
+                              print("selection=invalid-docs", file=output)
                       if code:
                           sys.exit(code)
               else:
@@ -103,7 +112,7 @@ jobs:
           with open(env["GITHUB_OUTPUT"], "a") as output:
               print("selection=" + selection, file=output)
       - name: Explain fallback
-        if: failure()
+        if: failure() && steps.select.outputs.selection != 'invalid-docs'
         run: echo 'Selection or validation failed. Run full suites and block merge.' >> "$GITHUB_STEP_SUMMARY"
 
   required:
@@ -140,7 +149,7 @@ jobs:
   core-ubuntu:
     name: Portable suite
     needs: route
-    if: always() && !cancelled() && (needs.route.result != 'success' || needs.route.outputs.selection != 'docs-only')
+    if: always() && !cancelled() && needs.route.outputs.selection != 'invalid-docs' && (needs.route.result != 'success' || needs.route.outputs.selection != 'docs-only')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -172,7 +181,7 @@ jobs:
   windows-build:
     name: Windows suite
     needs: route
-    if: always() && !cancelled() && (needs.route.result != 'success' || needs.route.outputs.selection != 'docs-only')
+    if: always() && !cancelled() && needs.route.outputs.selection != 'invalid-docs' && (needs.route.result != 'success' || needs.route.outputs.selection != 'docs-only')
     runs-on: windows-latest
     timeout-minutes: 15
     steps:

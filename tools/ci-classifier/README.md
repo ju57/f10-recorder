@@ -59,15 +59,16 @@ filename bytes, missing history and ambiguous ancestry.
 
 [CI](../../.github/workflows/ci.yml) fetches the event commit with complete
 ancestry and no checkout in the selection job. Both tools come from the PR
-base tip or the main push before commit. PR validation also checks the merge
+base tip or the main push before commit. PR classification and validation also check the merge
 against the base tip if the branch diverged. No candidate tool runs in that
 job. The full suites still test the candidate in separate read-only jobs.
 
 Reviewed documentation alone runs [Markdown validation](../markdown-validator/README.md)
 without Windows or .NET. Both required names run on Ubuntu and require a
 successful decision and the expected suite outcome (skipped for docs,
-successful otherwise). An unavailable range or failed validation requests
-both suites and fails both gates. Codex review and protected consent remain
+successful otherwise). An unavailable range or validation error requests
+both suites and fails both gates. New defects in reviewed docs alone fail
+both gates without starting either suite. Codex review and protected consent remain
 independent. See the run summary for reasons and outcomes.
 
 For a full PR run, apply the full-ci label before the next update. Adding

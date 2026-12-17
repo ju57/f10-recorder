@@ -51,6 +51,7 @@ class CiEvents(unittest.TestCase):
         for suite in ("core-ubuntu", "windows-build"):
             self.assertEqual(jobs[suite]["needs"], "route")
             self.assertEqual(jobs[suite]["if"], "always() && !cancelled() && "
+                             "needs.route.outputs.selection != 'invalid-docs' && "
                              "(needs.route.result != 'success' || needs.route.outputs.selection != 'docs-only')")
 
     def test_concurrency(self):
