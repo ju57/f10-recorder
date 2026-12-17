@@ -27,6 +27,12 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(counts["seconds", "cancelled"], 30)
         self.assertFalse(samples)
 
+    def test_unknown_conclusion(self):
+        rows = pair()
+        rows[1]["result"] = "timed_out"
+        with self.assertRaisesRegex(ValueError, "unsupported job conclusion"):
+            analyze(rows)
+
     def test_missing_end(self):
         rows = pair()
         rows[1]["end"] = ""

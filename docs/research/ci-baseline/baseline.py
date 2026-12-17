@@ -19,6 +19,8 @@ def analyze(rows):
     for row in rows:
         if row["job"] in ids:
             raise ValueError("duplicate job ID")
+        if row["result"] not in {"success", "failure", "cancelled"}:
+            raise ValueError("unsupported job conclusion")
         ids.add(row["job"])
         groups[row["run"], int(row["attempt"])].append(row)
 
