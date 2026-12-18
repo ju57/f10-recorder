@@ -230,10 +230,15 @@ External pushes and merges remain possible. Rehearse the
 
 Every pull request into `main` needs both reviews, regardless of size or file type.
 
-1. Have an independent local reviewer check the diff against the criteria,
-   failure paths and user-visible behavior. When the issue requires naming a
-   reviewer before implementation and tests, do so. Record the reviewer,
-   evidence and limits in the PR. Address findings and recheck fixes locally.
+1. Use Matt Pocock’s `$mattpocock-skills:code-review` for every local PR
+   review, including rechecks after fixes. If the skill is unavailable, report
+   the blocker and leave local review pending. When the issue requires naming
+   reviewers before implementation and tests, do so.
+   Run two independent read-only reviewers in parallel on the same base-to-head
+   diff and evidence. **Standards** checks repository conventions. **Spec**
+   checks the issue criteria (or the user’s request for untracked work),
+   failure paths and user-visible behavior. Record the skill, reviewers,
+   revision, separate results, evidence and limits in the PR.
 2. With publication authorized, mark the draft ready for [GitHub Codex code
    review](https://learn.chatgpt.com/docs/third-party/github). Check the Codex
    Review Summary for the current PR head. If review does not start or a push
