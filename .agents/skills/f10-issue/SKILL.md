@@ -36,6 +36,12 @@ Read [AGENTS.md](../../../AGENTS.md), the [issue tracker](../../../docs/agents/i
    Verify integration early. Before live trials follow the full
    [recording permission procedure](../../../docs/agents/issue-tracker.md#recording-permission).
 
+4. For code changes, including resumed work and review fixes, use
+   [`$f10-implement`](../f10-implement/SKILL.md) after verifying ownership
+   and the worktree. Keep the same writer and acceptance matrix. Return
+   here with evidence and gaps. Planning, documentation, investigation
+   and evidence-only work retain their existing routes.
+
 ## Decide when to open a PR
 
 At assignment and resumption, classify the issue by its agreed outcome. Standalone CI, code quality, investigation and evidence issues keep their existing workflow.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "F10 Implementation"
+  short_description: "Implement and verify one owned F10 issue"
+  default_prompt: "Use $f10-implement to implement the current owned F10 issue one observable behavior at a time."
