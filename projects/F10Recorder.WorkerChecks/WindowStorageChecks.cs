@@ -112,6 +112,7 @@ internal static partial class ReplayCalibrationCatalogChecks
         storage.RequireAdmission(root, root, settings);
         storage.RequireResume(root, root, key, window: true);
         CheckWindowClientScope(profile, model, key, root, security, () => Read(), cases);
+        CheckMeasuredClient(profile, key, root, security, cases);
         Reject(() => storage.BeginCapture(Bind(456, "other").Scope(5), root, root, () => { }, playback: key, window: true));
         Require(!storage.CapturePending && storage.Hold.Held, "A mismatched window must stop retries before acquiring a capture guard.");
         cases.Add("window-admission-resume-and-prelaunch-recheck");
@@ -157,5 +158,104 @@ internal static partial class ReplayCalibrationCatalogChecks
                 "A different client must fail the scope check before acquiring a capture guard.");
         }
         cases.Add("window-fixed-canvas-does-not-transfer-client-size");
+    }
+
+    // Nonmedia experiment only. No account catalog reader or issuer accepts this format.
+    sealed record ClientObservation(string Acquisition, string Command, int Width, int Height);
+    sealed record ClientFixture(ClientObservation[] Observations, ReplayCalibrationReceipt Measurement);
+
+    static bool MatchesClient(ClientFixture candidate, WindowReplayProfile profile, ReplayPlaybackKey key, int width, int height)
+    {
+        var observed = candidate.Observations;
+        var receipt = candidate.Measurement;
+        if (observed is not { Length: 6 } || receipt.Sources is not { Length: 6 }
+            || receipt.Model.CaptureHeadroom == null || receipt.Model.ReplayMinutes != key.Minutes
+            || receipt.Model.Scope != profile.ScopeForClient(key.Minutes, width, height)
+            || receipt.ObservationHash != ReplayReferenceModel.Hash(observed)
+            || observed.Select(s => s.Command).Distinct().Count() != 6) return false;
+        for (int i = 0; i < observed.Length; i++)
+        {
+            var sample = observed[i];
+            var source = receipt.Sources[i];
+            if (sample.Width != width || sample.Height != height || sample.Acquisition != source.AcquisitionIdentity
+                || sample.Command != source.CaptureArgumentsHash) return false;
+        }
+        return true;
+    }
+
+    static void CheckMeasuredClient(WindowReplayProfile profile, ReplayPlaybackKey key,
+        string root, string security, List<string> cases)
+    {
+        string directory = Path.Combine(root, "client-1600x900");
+        TrustedStorage.CreatePrivateDirectory(directory);
+        string scope = profile.ScopeForClient(key.Minutes, 1600, 900);
+        var fixture = Fixture(directory, key.Minutes);
+        var observations = fixture.Sources.Select(s => new ClientObservation(
+            Hash("client acquisition " + s.Label), Hash("client command " + s.Label), 1600, 900)).ToArray();
+        ReplayCalibrationSourceReceipt Sample(ReplayCalibrationSourceReceipt s, int index) => s with
+        {
+            Scope = scope, AcquisitionIdentity = observations[index].Acquisition,
+            CaptureArgumentsHash = observations[index].Command, SampleHash = Hash("client sample " + s.SampleHash),
+            CapturePollGrowthBytes = 8192, CaptureStopGrowthBytes = 12288,
+            CaptureVolume = s.Volume, CaptureObservationMilliseconds = ReplayCapacityPolicy.CoverageMilliseconds,
+            MaximumCapacityGapMs = 100
+        };
+        var packet = fixture.Sources.Select(Sample).ToArray();
+        var exact = fixture.LegacyOutputs.Select(Sample).ToArray();
+        var training = Enumerable.Range(0, 3).Select(i => ReplayCalibrationCatalog.PairHash(packet[i], exact[i])).ToArray();
+        var model = fixture.Model;
+        var headroom = new ReplayCaptureHeadroom(scope, model.Volume, model.AllocationUnit,
+            ReplayReferenceModel.CaptureAllowance(8192, model.AllocationUnit),
+            ReplayReferenceModel.CaptureAllowance(12288, model.AllocationUnit), ReplayCapacityPolicy.CoverageMilliseconds);
+        model = model with { Scope = scope, CaptureHeadroom = headroom, TrainingReceipts = training,
+            Revision = ReplayCalibrationCatalog.ModelRevision(scope, model.Volume, model.AllocationUnit, model.FinalResidual,
+                model.SampledFinalizationExtra, training, ControlledHost, headroom, key.Minutes) };
+        ReplayCalibrationReceipt Measure(ClientObservation[] observed) => ReplayCalibrationCatalog.CreateReceipt(
+            model, packet, 100, ReplayReferenceModel.Hash(observed), Hash("controlled client admission"),
+            ControlledHost, exact, ControlledHostFacts);
+
+        var candidate = new ClientFixture(observations, Measure(observations));
+        bool Matches(ClientFixture value) => MatchesClient(value, profile, key, 1600, 900);
+        Require(Matches(candidate) && !MatchesClient(candidate, profile, key, 1920, 1080)
+            && !MatchesClient(candidate, profile, key, 900, 1600), "Controlled client did not require its exact dimensions.");
+        for (int i = 0; i < observations.Length; i++)
+        {
+            var changed = observations.ToArray();
+            changed[i] = changed[i] with { Width = 1920, Height = 1080 };
+            Require(!Matches(new(changed, Measure(changed))), "Rehashing an inconsistent client size was accepted.");
+            changed[i] = observations[i] with { Acquisition = observations[(i + 1) % 6].Acquisition };
+            Require(!Matches(new(changed, Measure(changed))), "Another acquisition supplied the client size.");
+            changed[i] = observations[i] with { Command = Hash("different command") };
+            Require(!Matches(new(changed, Measure(changed))), "Another capture command supplied the client size.");
+        }
+        Require(!Matches(new(observations[..5], Measure(observations[..5]))), "Missing client observation was accepted.");
+        Require(!Matches(new(observations, Measure(observations.Reverse().ToArray()))),
+            "The receipt did not bind the supplied client observations.");
+        cases.Add("window-client-rejects-mixed-geometry-and-foreign-observations");
+
+        // The shipping reader must never admit a different client under the v1 filename.
+        string file = Path.Combine(directory, "window-5m-v1.json");
+        File.WriteAllBytes(file, JsonSerializer.SerializeToUtf8Bytes(new WindowReplayReceipt(profile, candidate.Measurement)));
+        var ordinary = ReplayCalibrationCatalog.LoadFrom(directory, ControlledHost, key.Minutes, window: true);
+        Require(ordinary.Model == null && ordinary.Reason?.Contains("Selected-window evidence does not match the capture profile") == true,
+            "Expected the ordinary catalog to reject the experimental client scope. " + ordinary.Reason);
+        cases.Add("window-client-cannot-enter-v1");
+
+        // Use the fixture seam only after validation. The storage coordinator still owns
+        // the volume claim, guard, revision checks and response to withdrawal.
+        ReplayCalibrationAvailability Read() => Matches(candidate)
+            ? new(candidate.Measurement.Model with { WindowProfile = profile }, null)
+            : new(null, "Missing client evidence.");
+        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(directory, security),
+            new ReplayVolumeReservations(security), catalog: Read, applicable: Applicable);
+        bool stopped = false;
+        storage.BeginCapture(scope, directory, directory, () => stopped = true, playback: key,
+            expectedRevision: model.Revision, window: true);
+        Require(storage.CapturePending && !stopped, "The measured fixture failed storage admission.");
+        candidate = candidate with { Observations = observations[..5] };
+        Require(SpinWait.SpinUntil(() => storage.Poll(), 3000) && stopped && storage.Stopped
+            && storage.Hold.Reason.Contains("withdrawn"), "Withdrawal of client evidence did not stop capture.");
+        storage.CompleteCapture(true);
+        cases.Add("window-client-controlled-admission-and-withdrawal");
     }
 }

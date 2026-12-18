@@ -484,6 +484,23 @@ request. The [identity check](../../tests/window-capture.md#isolated-window-iden
 also rejected a previously matching scope after a real resize. These are
 nonmedia checks. The catalog still accepts only its existing v1 format.
 
+**Controlled 1600 × 900 experiment.** A digest alone could describe six
+observations even when one came from a 1920 × 1080 client. The generic
+receipt builder validates the paired export metadata but cannot inspect
+the rectangles behind that digest. The test therefore checks each rectangle
+against the requested dimensions and links it to the acquisition identity
+and capture command at the same position in the receipt. Substituting any
+one of those three fields at each of the six positions failed even after
+recomputing the digest. Missing observations and a digest over a different
+order also failed.
+
+The ordinary reader rejected the synthetic receipt specifically because
+its scope differed from the v1 profile. In a separate test, a controlled
+catalog callback supplied the matching model to the storage coordinator.
+Removing one observation caused the coordinator to request a safety stop
+on withdrawal. This exercises the guard without starting a producer.
+It neither measures capacity nor establishes the origin of real observations.
+
 **Proposed first additional measurement.** Keep a 1600 × 900 client with
 explicit 1080p output separate from Native at 1600 × 900. Native needs its
 own output recipe and evidence. For the fixed-output case:

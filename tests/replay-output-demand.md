@@ -1393,6 +1393,11 @@ No engine/probe/capture/GPU workload/audio/visible UI/startup write/install occu
 
 `--replay-calibration-catalog-checks` uses bounded controlled receipts and private
 ACL/file fixtures with controlled host metadata and read-only native volume observation. This does not qualify hardware or media.
+The [client size experiment](../docs/research/capture-presentation.md#separating-client-size-from-output-size)
+checks six synthetic acquisition and command bindings, rejection by the v1
+window reader and a storage stop after withdrawal through a test callback.
+It does not install a receipt or enable another client size.
+
 `--replay-staging-evidence-costs-plan` previews a smaller follow-up component.
 `--replay-staging-evidence-costs <fresh-artifact-root>` executes four fixed
 301-call local/full/full/local loops on an idle private Cache's unchanged native
