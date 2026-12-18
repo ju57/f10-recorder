@@ -445,3 +445,90 @@ jobs:
 
 # Hardware/UI acceptance is a separate local suite. Hosted runners do not
 # establish NVIDIA capture, fullscreen behavior, or driver performance.
+
+  independent:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.401
+      - name: Restore locked worker checks
+        run: dotnet restore projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj --locked-mode
+      - name: Build worker checks
+        run: dotnet build projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      - name: Verify coordinated completed-segment publication without media
+        run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-manifest-stream artifacts/replay-manifest-ci
+
+  producer:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    outputs:
+      hash: ${{ steps.pack.outputs.hash }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.401
+      - name: Restore locked dependencies
+        run: dotnet restore projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj --locked-mode
+      - name: Build Avalonia app
+        run: dotnet build projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      - name: Check architecture, replay arguments and C# behaviour
+        run: dotnet run --project tests/Guards -c Release
+      - name: Restore locked worker checks
+        run: dotnet restore projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj --locked-mode
+      - name: Build worker checks
+        run: dotnet build projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      - name: Restore locked offscreen entry checks
+        run: dotnet restore projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj --locked-mode -p:NuGetAudit=true -p:NuGetAuditMode=all
+      - name: Build offscreen entry checks
+        run: dotnet build projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      - name: Pack only WorkerChecks runtime
+        id: pack
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'revision' }
+          $dir = 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows'
+          tar -cf worker.tar -C $dir .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Item worker.tar
+          "hash=$((Get-FileHash worker.tar).Hash)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: worker-${{ github.sha }}-${{ github.run_attempt }}
+          path: worker.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  reuse:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    needs: producer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.401
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: worker-${{ github.sha }}-${{ github.run_attempt }}
+      - name: Verify and unpack
+        env:
+          EXPECTED: ${{ needs.producer.outputs.hash }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (Get-FileHash worker.tar).Hash -ne $env:EXPECTED) { throw 'identity' }
+          $dir = 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows'
+          New-Item -ItemType Directory -Path $dir
+          tar -xf worker.tar -C $dir
+      - name: Verify coordinated completed-segment publication without media
+        run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-manifest-stream artifacts/replay-manifest-ci
