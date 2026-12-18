@@ -17,7 +17,7 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 | SRC-D-WIN | [Monitor WGC control](../m0-review/wgc-monitor-comparison-20261025.md) decoded 171 distinct IDs over 5.984362 s | Production Desktop Duplication, chosen monitor and actual acquisition clock |
 | SRC-D-BFL | No qualifying input reviewed | Borderless coverage, marker, transition and timing |
 | SRC-D-OPT | No qualifying input reviewed | Verified ordinary Fullscreen setting and actual presentation through capture |
-| SRC-W-WIN | Controlled file checks cover loss policy | Moving window, original identity, background exclusion and timing |
+| SRC-W-WIN | Two archived 1008 × 660 moving-window samples exported on 1f0340b with all 75 eligible marker positions in order | Live original identity, background exclusion and timing |
 | SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. Rate conversion yielded 355 distinct IDs directly and 358 via lavfi in 360 frames each. All excluded the marker. CS2 on 1232ed1, 1,171 frames. Separate 1eeae94 fixture recovered in 3.0015 s | Same-build privacy, timing and visible warning |
 | SRC-W-OPT | CS2 Fullscreen on 1232ed1, 814 decoded frames. Later CS2 Practice startup was interrupted. League of Legends diagnostic sustained 680 handoffs and 360 decoded frames | Production worker, displayed identity, timing, transitions and privacy |
 
@@ -148,6 +148,25 @@ ID 365 occupied frames 3–5. ID 372 followed. Five source returns and five Pres
 
 The timing of demand differed from the direct trial. After handoff three, demand resumed in 0.0827 ms and the queue was empty. WAIT to the next CALLBACK took 48.0645 ms. Two callbacks arrived close together. The next two raw timestamps still advanced by about 8.34 ms each. The 41.712 ms gap followed those two timestamps. The first encoder SEND started after the fifth dequeue. Thus the raw gap and callback delay occurred at different positions in the trace. The observer cannot distinguish delayed notification from delayed execution of the callback. These two single trials do not establish that switching routes improves freshness.
 
+## Retained replay and interruption disclosure
+
+The [selected-window storage contract](../storage-admission.md#selected-window-evidence) prevents reusing the one-minute measurement from the 1eeae94 recovery trial. The actual catalog loader rejected it on the current host with the pinned window-stop engine. The engine and policy matched, but Core and Windows assembly hashes differed. An intentionally wrong host identity failed the earlier host check. No receipt was activated. The old build also contained supervisor and notification changes outside the current main branch. Its warning and recovery timings cannot qualify this build.
+
+On 1f0340b a successful Save requested at or after confirmed window loss identifies missing footage after loss and reports the saved duration. A request timestamped before loss keeps its own endpoint and message. Previously a short retained save reported only limited earlier history. Two [ownership cases](../../projects/F10Recorder.WorkerChecks/ReplayOwnershipChecks.cs) reproduced that omission. The suite passed 104/104 after the change, including a complete interval requested at the loss boundary. This checks the notification text generated from the completed request. It does not measure when a user sees the warning, identify the precise first missing frame or disclose every possible gap.
+
+For the [closed sample checks](../../tests/window-capture.md#retained-replay-from-closed-samples), verify the archived segment digests, simulate loss 250 ms beyond the last listed segment, exclude the warmup segment, request Save and check publication identity, producer closure and rejection after retirement. Run the independent decoder on the eligible source pictures and each saved file. The first sandbox attempt failed at hard-link creation. It was retained separately. The following runs used fresh directories with native hard-link access.
+
+| Private input | Eligible start (s) | Listed end (s) | Saved end (s) | Ordered pictures |
+| --- | ---: | ---: | ---: | ---: |
+| i19-08, 3374, video only | 1.300 | 2.700 | 2.700 | 42 at 30 Hz |
+| i19-08, d71b, video only | 1.300 | 2.400 | 2.400 | 33 at 30 Hz |
+| i19-02, 14a8, stereo | 1.600 | 2.600 | 2.600 | 60 at 60 Hz |
+| i19-02, 1620, stereo | 1.433333 | 2.783333 | 2.683333 | 75 at 60 Hz |
+
+All four MP4 hashes matched before and after the notice change. The scaled marker positions matched exactly. The 1080p stereo outputs had equal audio and video track durations. In the last case the independently derived AAC boundary excluded the final 100 ms of video. These are bounded exports with a test reservation. They establish neither live worker admission nor perceptual synchronization.
+
+The current [measurement analyzer](../../tests/window_measurement.py) also rechecked 59 hash-bound files from i19-07 on 827c69d. Each of the two historical saves had 372 pictures, at most two consecutive copies and zero excess stale time under the next-paint test with its one-frame and clock allowances. The largest coded A/V bound was 39.346 ms. The archived runs lack transition call brackets, playback continuity observations and a paired notice observation. Controller detection alone cannot fill those gaps.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -195,3 +214,9 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | Separate input MP4 | f97e5d2db5032896ec3ef530c2621ca5a6f401ff6881c8b738db72cc93acdb46 |
 | Separate input trace | f5d5345d910bcf3414ae5d1e040cbfd1950d8b7be46f83d6fb635fb3a044617c |
 | Separate input filter log | 5dfd5e85dac96547eb9991ed66331db35aa00959c9177de768eefb15ae2aca55 |
+| Queue build Core on 1f0340b | c983fe75f8874cf3705e39bd3bbbba71ec9f43c97f9da647c2f147c6f54868bb |
+| Queue build Windows on 1f0340b | 7302d94c6168278ea4812a978bb50358e8ea649e40d88698ba221570b1deb4ee |
+| i19-08 inventory | a5d13ba1b34fe89acd68d14f7914247772a038eda5224300ec16a1eaf575e482 |
+| i19-02 A/V inventory, cross-checked against closed07 and closed08 | 591cda1d449d3aaba93867d9afe9b92a6057fe94729427dac60b7e3b09e1f466 |
+| Paired closed export reports | 90b87c952f4bf61158ae5a11e16850c21af92c498a692bb26325b11af09690bf |
+| i19-07 inventory | 394f1d315fd80d7c59ddc2513934b58a59f1f7119b252a588d4f1ac419a27982 |
