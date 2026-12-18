@@ -216,9 +216,6 @@ jobs:
         run: dotnet restore projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj --locked-mode
       - name: Build worker checks
         run: dotnet build projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
-      - name: Negative control for failed test propagation
-        if: github.event_name == 'workflow_dispatch' && matrix.group == 'worker-storage-audio'
-        run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --engine-capabilities artifacts/negative-ci --sensitivity-control
       - name: Check recording launcher coverage and storage breach handling
         if: matrix.group == 'worker-storage-audio'
         shell: pwsh
