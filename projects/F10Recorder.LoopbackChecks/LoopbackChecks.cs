@@ -33,6 +33,7 @@ public sealed partial class LoopbackAudio
     {
         if (args is not [var path] || Directory.Exists(path)) return 2;
         Log.DirectoryPath = Directory.CreateDirectory(path).FullName;
+        CheckTeardown();
         CheckRecovery(Scenario.Missing);
         CheckRecovery(Scenario.Loss);
         CheckRecovery(Scenario.Loss, unchecked((int)0x88890026));

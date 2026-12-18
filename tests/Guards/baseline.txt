@@ -9,9 +9,6 @@ EmptyBroadCatch projects/F10Recorder.Windows/ReplayStagedProcess.cs F10Recorder.
 EmptyBroadCatch projects/F10Recorder.Windows/ReplayStorageCoordinator.cs F10Recorder.ReplayStorageCoordinator.CompleteCapture(bool) 3E93E3F60C351A14
 EmptyBroadCatch projects/F10Recorder.Windows/WorkerProtocol.cs F10Recorder.WorkerProtocol.EnsureWorker(string, bool, string, bool) 726CB2136A3B55C5
 EmptyBroadCatch src/ApplicationFolders.cs F10Recorder.ApplicationFolders.WindowApplication(nint, int) 4FEC69273446489C
-EmptyBroadCatch src/LoopbackAudio.cs F10Recorder.LoopbackAudio.CaptureEndpoint(F10Recorder.AudioPacketBuffer, bool) 06864F4E7CFC0BD0
-EmptyBroadCatch src/LoopbackAudio.cs F10Recorder.LoopbackAudio.Dispose() 341C8F492036CA72
-EmptyBroadCatch src/LoopbackAudio.cs F10Recorder.LoopbackAudio.Release(object) EEF524285578E16F
 EmptyBroadCatch src/ReplayEngine.cs F10Recorder.CaptureSession.Dispose() 0B78D07181D9940A
 EmptyBroadCatch src/Settings.cs F10Recorder.Log.Write(string) 2836F4A45C0B99A9
 EmptyBroadCatch src/Settings.cs F10Recorder.Settings.FieldIssue(string) 0204EE269B6D6D93

@@ -80,6 +80,27 @@ transport failure. Those checks do not inject the three cleanup faults.
 | CaptureEndpoint, thrown interop error such as InvalidComObjectException during Stop | Finally continues freeing the format and releasing interfaces. The original capture outcome survives. PreserveSig also allows a failing HRESULT with no exception, currently ignored. | Compare successful Stop against a negative HRESULT and a thrown stop error after Start. Verify one stop attempt, remaining releases and preservation of an injected transport error. Distinguish expected device loss from an unexplained stop failure before reporting either. |
 | Release, invalid wrapper or ArgumentException from ReleaseComObject | A thrown release error is invisible and later releases can proceed. Successful release of that reference is unproven. IsComObject is outside the catch. | Compare normal release with a throwing first release. Count attempts on remaining interfaces, preserve the original failure and check teardown across a reopen. Report uncertain cleanup once if needed. Avoid blind repeated releases of shared wrappers. |
 
+#### Teardown controls after the audit
+
+[TeardownChecks](../projects/F10Recorder.LoopbackChecks/TeardownChecks.cs)
+runs the linked recorder loop with virtual endpoints. A failed close leaves
+the writer live until independently released. The test models the final
+pipe disposal by [CaptureSession](../src/ReplayEngine.cs). Worker absence
+alone cannot certify closure. The join budget excludes time inside the
+stream and synchronous log I/O.
+
+For each started client the controls count one Stop and four interface
+release attempts. The virtual endpoint shares one object across interfaces.
+These counts cannot establish native reference counts or successful release
+after an exception. Cleanup continues without retrying a shared wrapper.
+A transport failure retains its identity. The recovery control checks the
+reopened PCM timeline byte for byte.
+
+Unexpected close, Stop and release failures now log the first HRESULT per
+operation per process, subject to log availability. Known device loss at
+Stop follows the existing recovery policy without a cleanup warning.
+Cleanup diagnostics leave capture and save outcomes unchanged.
+
 ## Other operational paths
 
 | Operation and expected failure | Caller and ownership effect | Evidence and disposition |
