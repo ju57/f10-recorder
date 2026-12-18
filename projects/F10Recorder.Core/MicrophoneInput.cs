@@ -15,7 +15,7 @@ internal sealed record MicrophoneChoice(string Id, string Name, string Mode)
         {
             var defaults = devices.Where(d => d.Default).Take(2).ToArray();
             if (defaults is [var first] && !string.IsNullOrWhiteSpace(first.Id))
-                return new(first.Id, first.Name, first.Access == MicrophoneAccess.Available ? "enabled" : "disabled");
+                { return new(first.Id, first.Name, first.Access == MicrophoneAccess.Available ? "enabled" : "disabled"); }
         }
         bool denied = devices.Any(d => d.Id == s.MicrophoneEndpointId && d.Access == MicrophoneAccess.Denied);
         return From(s, denied || profile.Status.Outcome != "current");
@@ -76,9 +76,9 @@ internal sealed class MicrophoneInput
 
     internal bool Select(MicrophoneRevision expected, string id, IReadOnlyList<MicrophoneDevice> devices, long frame)
     {
-        if (expected != State.Revision || string.IsNullOrWhiteSpace(id) || id == choice.Id) return false;
+        if (expected != State.Revision || string.IsNullOrWhiteSpace(id) || id == choice.Id) { return false; }
         var selected = devices.SingleOrDefault(d => d.Id == id);
-        if (selected == null) return false;
+        if (selected == null) { return false; }
         Transition(new(id, selected.Name, "disabled"), selected.Access, frame);
         return true;
     }
@@ -90,16 +90,16 @@ internal sealed class MicrophoneInput
         // Losing permission revokes intent. Reconnecting an absent device preserves it.
         var next = choice with { Name = device?.Name ?? choice.Name,
             Mode = current == MicrophoneAccess.Denied ? "disabled" : choice.Mode };
-        if (choice != next || access != current) Transition(next, current, frame);
+        if (choice != next || access != current) { Transition(next, current, frame); }
     }
 
     internal bool Apply(MicrophoneCommand command, long frame)
     {
         var state = State;
-        if (command?.TargetMode == null || command.Expected != state.Revision) return false;
+        if (command?.TargetMode == null || command.Expected != state.Revision) { return false; }
         if (command.Action != MicrophoneAction.Disable &&
-            (command.Action != state.Action || !(state.CanMix || state.CanMute))) return false;
-        if (choice.Mode == command.TargetMode) return false;
+            (command.Action != state.Action || !(state.CanMix || state.CanMute))) { return false; }
+        if (choice.Mode == command.TargetMode) { return false; }
         Transition(choice with { Mode = command.TargetMode }, access, frame);
         return true;
     }
@@ -123,7 +123,7 @@ internal sealed class MicrophoneInput
 
     void Transition(MicrophoneChoice next, MicrophoneAccess availability, long frame)
     {
-        if (frame < 0) throw new ArgumentOutOfRangeException(nameof(frame));
+        if (frame < 0) { throw new ArgumentOutOfRangeException(nameof(frame)); }
         choice = next;
         access = availability;
         peak = null;
@@ -138,19 +138,19 @@ internal sealed class MicrophoneInput
         long acquiredAt, MicrophoneRevision lease)
     {
         if (stereo.Length == 0 || stereo.Length % 2 != 0 || start < nextFrame)
-            throw new ArgumentException("Expected an advancing stereo block.");
+            { throw new ArgumentException("Expected an advancing stereo block."); }
         nextFrame = checked(start + stereo.Length / 2);
         peak = null;
         if (unsupportedPlayback || lease.Session != session || lease.Number != revision || access != MicrophoneAccess.Available ||
-            choice.Mode != "enabled" || mono.IsEmpty || acquiredAt < 0 || acquiredAt >= nextFrame) return;
+            choice.Mode != "enabled" || mono.IsEmpty || acquiredAt < 0 || acquiredAt >= nextFrame) { return; }
 
         long first = Math.Max(Math.Max(start, allowedFrom), acquiredAt);
-        if (first >= nextFrame || first - acquiredAt >= mono.Length) return;
+        if (first >= nextFrame || first - acquiredAt >= mono.Length) { return; }
         int offset = (int)(first - acquiredAt);
         int count = (int)Math.Min(mono.Length - offset, nextFrame - first);
         var input = mono.Slice(offset, count);
         foreach (float sample in input)
-            if (!float.IsFinite(sample)) return;
+            { if (!float.IsFinite(sample)) { return; } }
         float level = 0;
         int channel = (int)(first - start) * 2;
         foreach (float sample in input)

@@ -19,7 +19,7 @@ namespace F10Recorder
             if (paused) { buffering = false; recovering = false; return; }
             if (ready)
             {
-                if (!buffering) show(recovering ? "Replay recording recovered" : "Replay recording active", "Up to " + settings.ReplayMinutes + " minutes · " + (saveShortcutAvailable ? settings.HotkeyText + " to save" : "Save from the overlay"), NotificationKind.Success, 4000);
+                if (!buffering) { show(recovering ? "Replay recording recovered" : "Replay recording active", "Up to " + settings.ReplayMinutes + " minutes · " + (saveShortcutAvailable ? settings.HotkeyText + " to save" : "Save from the overlay"), NotificationKind.Success, 4000); }
                 buffering = true; recovering = false; return;
             }
             buffering = false;
@@ -41,7 +41,7 @@ namespace F10Recorder
             if (TargetHeading(phase) is string heading)
             {
                 buffering = false;
-                if (!paused && phase != lastTargetPhase) show(heading, message, NotificationKind.TargetWarning, 4000);
+                if (!paused && phase != lastTargetPhase) { show(heading, message, NotificationKind.TargetWarning, 4000); }
                 lastTargetPhase = phase; return;
             }
             lastTargetPhase = phase;
@@ -61,10 +61,10 @@ namespace F10Recorder
             {
                 string duration = metrics.LastSaveAvailableSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
                 if (metrics.LastSaveLimitedHistory)
-                    detail = "Saved " + duration + " s of " + metrics.LastSaveRequestedSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
-                        + (metrics.LastSaveEarlierFootageExpired ? " s. Earlier unsaved footage expired." : " s. Earlier history unavailable.");
+                    { detail = "Saved " + duration + " s of " + metrics.LastSaveRequestedSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                        + (metrics.LastSaveEarlierFootageExpired ? " s. Earlier unsaved footage expired." : " s. Earlier history unavailable."); }
                 else if (metrics.LastSaveOnlyNewFootage)
-                    detail = "Saved " + duration + " s of new footage.";
+                    { detail = "Saved " + duration + " s of new footage."; }
             }
             show(success ? "Replay saved" : "Replay not saved", detail, success ? NotificationKind.Success : NotificationKind.Warning, success ? 4000 : 6000);
         }

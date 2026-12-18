@@ -47,10 +47,10 @@ namespace F10Recorder
                     default: result.Heading = "Starting replay recording"; break;
                 }
                 result.Detail = string.IsNullOrWhiteSpace(reason) ? "Waiting for completed footage. Replay is enabled." : reason;
-                if (result.CanSave) result.Detail += " Previously buffered footage can still be saved.";
+                if (result.CanSave) { result.Detail += " Previously buffered footage can still be saved."; }
             }
-            if (saving) result.Detail = "Saving the available replay footage. " + (ready ? "Recording continues." : "No new footage is currently being buffered.");
-            if (ready && !shortcutAvailable) result.Detail += " Save shortcut unavailable; use Save replay here.";
+            if (saving) { result.Detail = "Saving the available replay footage. " + (ready ? "Recording continues." : "No new footage is currently being buffered."); }
+            if (ready && !shortcutAvailable) { result.Detail += " Save shortcut unavailable; use Save replay here."; }
             return result;
         }
     }

@@ -37,10 +37,10 @@ internal sealed class ReplayMp4PacketWriter
     long checkedAt;
     void Check(bool force = false)
     {
-        if (!force && Stopwatch.GetElapsedTime(checkedAt).TotalMilliseconds < 100) return;
+        if (!force && Stopwatch.GetElapsedTime(checkedAt).TotalMilliseconds < 100) { return; }
         long at = timing == null ? 0 : Stopwatch.GetTimestamp();
         try { check?.Invoke(); }
-        finally { if (timing != null) timing.GuardMilliseconds += Stopwatch.GetElapsedTime(at).TotalMilliseconds; }
+        finally { if (timing != null) { timing.GuardMilliseconds += Stopwatch.GetElapsedTime(at).TotalMilliseconds; } }
         checkedAt = Stopwatch.GetTimestamp();
     }
     IOException Failure(string reason) { State = ReplayMp4WriterState.Poisoned; return new(reason); }
@@ -56,23 +56,23 @@ internal sealed class ReplayMp4PacketWriter
             || pictures < fps || pictures > fps * 1800 || !double.IsFinite(firstVideoSeconds)
             || firstVideoSeconds < 0 || firstVideoSeconds > 1d / fps + .000022
             || audioPriming is < 0 or > 8192 || audio?.Count > 84400)
-            throw new IOException("Invalid bounded packet-MP4 construction plan.");
+            { throw new IOException("Invalid bounded packet-MP4 construction plan."); }
         if (sps.Length is < 4 or > ushort.MaxValue || pps.Length is < 1 or > ushort.MaxValue)
-            throw new IOException("Packet-MP4 configuration extent.");
-        if (sps[1] is not (66 or 77 or 100)) throw new NotSupportedException("Packet-MP4 AVC profile requires a different configuration writer.");
+            { throw new IOException("Packet-MP4 configuration extent."); }
+        if (sps[1] is not (66 or 77 or 100)) { throw new NotSupportedException("Packet-MP4 AVC profile requires a different configuration writer."); }
         this.output = output; this.check = check; this.timing = timing; this.fps = fps; expectedPictures = pictures;
         this.sps = sps.ToArray(); this.pps = pps.ToArray();
         var avc = new ReplayAvcPictureLayout(); avc.Configuration(7, this.sps); avc.Configuration(8, this.pps);
         width = avc.Width; height = avc.Height;
         if (!Enum.IsDefined(layout) || layout == AudioTrackLayout.Separate && (audio == null || fps > 60))
-            throw new IOException("Unsupported packet-MP4 track layout or clock.");
-        if (layout == AudioTrackLayout.Separate) microphone = [];
+            { throw new IOException("Unsupported packet-MP4 track layout or clock."); }
+        if (layout == AudioTrackLayout.Separate) { microphone = []; }
         expectedAudio = audio?.Take(84401).ToArray(); this.audioPriming = audioPriming; this.logicalSamples = logicalSamples;
         if (expectedAudio == null ? audioPriming != 0 || logicalSamples != 0
             : expectedAudio.Length is < 1 or > 84400 || expectedAudio.Any(a => a == null || a.Duration is < 1 or > 1024)
                 || expectedAudio.Take(expectedAudio.Length - 1).Any(a => a.Duration != 1024)
                 || logicalSamples is < 48000 or > 86400000 || expectedAudio.Sum(a => a.Duration) - audioPriming != logicalSamples)
-            throw new IOException("Packet-MP4 AAC sample plan is incomplete.");
+            { throw new IOException("Packet-MP4 AAC sample plan is incomplete."); }
         firstTicks = checked((long)Math.Round(firstVideoSeconds * MovieScale));
         reserve = pictures > fps * 300 ? 4 * 1048576 : 1048576;
         Write(Box("ftyp", Encoding.ASCII.GetBytes("isom"), U32(512), Encoding.ASCII.GetBytes("isomiso2avc1mp41")));
@@ -95,7 +95,7 @@ internal sealed class ReplayMp4PacketWriter
             if (timing != null) { timing.WriteMilliseconds += Stopwatch.GetElapsedTime(at).TotalMilliseconds; timing.WrittenBytes += count; timing.Writes++; }
             Check();
         }
-        if (output.Position > 64L * 1024 * 1024 * 1024) throw new IOException("Packet-MP4 output bound.");
+        if (output.Position > 64L * 1024 * 1024 * 1024) { throw new IOException("Packet-MP4 output bound."); }
         }
         catch { State = ReplayMp4WriterState.Poisoned; throw; }
     }
@@ -104,7 +104,7 @@ internal sealed class ReplayMp4PacketWriter
         try
         {
         if (Finished || video.Count >= expectedPictures || sample.Length is < 5 or > 16777216 || video.Count == 0 && !idr)
-            throw Failure("Unexpected packet-MP4 picture extent/order.");
+            { throw Failure("Unexpected packet-MP4 picture extent/order."); }
         video.Add(new(output.Position, sample.Length, MediaScale / (uint)fps, idr)); Write(sample);
         }
         catch { State = ReplayMp4WriterState.Poisoned; throw; }
@@ -116,7 +116,7 @@ internal sealed class ReplayMp4PacketWriter
         try
         {
         if (Finished || expectedAudio == null || track == null || track.Count >= expectedAudio.Length || sample.Length is < 1 or > 65536)
-            throw Failure("Unexpected packet-MP4 AAC extent/count.");
+            { throw Failure("Unexpected packet-MP4 AAC extent/count."); }
         track.Add(new(output.Position, sample.Length, (uint)expectedAudio[track.Count].Duration, false)); Write(sample);
         }
         catch { State = ReplayMp4WriterState.Poisoned; throw; }
@@ -125,17 +125,17 @@ internal sealed class ReplayMp4PacketWriter
     {
         if (Finished || video.Count != expectedPictures || audio.Count != (expectedAudio?.Length ?? 0)
             || microphone != null && microphone.Count != audio.Count)
-            throw Failure("Incomplete packet-MP4 enabled samples.");
+            { throw Failure("Incomplete packet-MP4 enabled samples."); }
         State = ReplayMp4WriterState.Poisoned; Check(true);
         long end = output.Position;
         long metadataAt = timing == null ? 0 : Stopwatch.GetTimestamp(); byte[] movie = Movie();
-        if (timing != null) timing.MetadataMilliseconds += Stopwatch.GetElapsedTime(metadataAt).TotalMilliseconds;
-        if (movie.Length > reserve - 8) throw new IOException("Packet-MP4 movie metadata exceeded its reservation.");
+        if (timing != null) { timing.MetadataMilliseconds += Stopwatch.GetElapsedTime(metadataAt).TotalMilliseconds; }
+        if (movie.Length > reserve - 8) { throw new IOException("Packet-MP4 movie metadata exceeded its reservation."); }
         output.Position = movieOffset; Write(movie);
         Write(U32(checked((uint)(reserve - movie.Length)))); Write(Encoding.ASCII.GetBytes("free"));
         output.Position = mediaOffset + 8; Write(U64(checked((ulong)(end - mediaOffset))));
         output.Position = end; long flushAt = timing == null ? 0 : Stopwatch.GetTimestamp(); output.Flush();
-        if (timing != null) timing.FlushMilliseconds += Stopwatch.GetElapsedTime(flushAt).TotalMilliseconds;
+        if (timing != null) { timing.FlushMilliseconds += Stopwatch.GetElapsedTime(flushAt).TotalMilliseconds; }
         Check(true); State = ReplayMp4WriterState.Completed;
     }
     byte[] Movie()
@@ -146,15 +146,15 @@ internal sealed class ReplayMp4PacketWriter
         byte[] header = new byte[100]; Clock(header, MovieScale, Math.Max(videoDuration, audioDuration));
         Put(header, 20, 65536); header[24] = 1; Matrix(header, 36); Put(header, 96, expectedAudio == null ? 2u : microphone == null ? 3u : 4u);
         var tracks = new List<byte[]> { Track(1, video, videoDuration, videoPresentation) };
-        if (expectedAudio != null) tracks.Add(Track(2, audio, audioDuration, audioDuration));
-        if (microphone != null) tracks.Add(Track(3, microphone, audioDuration, audioDuration));
+        if (expectedAudio != null) { tracks.Add(Track(2, audio, audioDuration, audioDuration)); }
+        if (microphone != null) { tracks.Add(Track(3, microphone, audioDuration, audioDuration)); }
         return Box("moov", [Box("mvhd", header), .. tracks]);
     }
     byte[] Track(ushort id, List<Sample> samples, uint movieDuration, uint presentation)
     {
         Check(); bool isVideo = id == 1;
         byte[] header = new byte[84]; header[3] = 3; Put(header, 12, id); Put(header, 20, movieDuration);
-        if (!isVideo) header[36] = 1;
+        if (!isVideo) { header[36] = 1; }
         Matrix(header, 40); Put(header, 76, isVideo ? (uint)width << 16 : 0); Put(header, 80, isVideo ? (uint)height << 16 : 0);
         byte[] media = new byte[24]; Clock(media, MediaScale, checked((uint)samples.Sum(s => (long)s.Duration))); media[20] = 0x55; media[21] = 0xc4;
         byte[] handler = new byte[25]; Encoding.ASCII.GetBytes(isVideo ? "vide" : "soun").CopyTo(handler, 8);
@@ -180,9 +180,9 @@ internal sealed class ReplayMp4PacketWriter
         int position = 0;
         foreach (var sample in samples)
         {
-            if ((position++ & 255) == 0) Check();
-            if (runs.Count != 0 && runs[^1].Duration == sample.Duration) runs[^1] = (runs[^1].Count + 1, sample.Duration);
-            else runs.Add((1, sample.Duration));
+            if ((position++ & 255) == 0) { Check(); }
+            if (runs.Count != 0 && runs[^1].Duration == sample.Duration) { runs[^1] = (runs[^1].Count + 1, sample.Duration); }
+            else { runs.Add((1, sample.Duration)); }
         }
         var tables = new List<byte[]> {
             Box("stsd", new byte[4], U32(1), Box(isVideo ? "avc1" : "mp4a", entry, configuration)),
@@ -210,9 +210,9 @@ internal sealed class ReplayMp4PacketWriter
     static byte[] U32(uint value) { byte[] bytes = new byte[4]; Put(bytes, 0, value); return bytes; }
     static byte[] U64(ulong value) { byte[] bytes = new byte[8]; BinaryPrimitives.WriteUInt64BigEndian(bytes, value); return bytes; }
     static byte[] Join(IEnumerable<byte[]> parts)
-    { using var stream = new MemoryStream(); foreach (byte[] part in parts) stream.Write(part); return stream.ToArray(); }
+    { using var stream = new MemoryStream(); foreach (byte[] part in parts) { stream.Write(part); } return stream.ToArray(); }
     static byte[] Box(string kind, params byte[][] parts)
     { byte[] body = Join(parts); return Join([U32(checked((uint)body.Length + 8)), Encoding.ASCII.GetBytes(kind), body]); }
     static byte[] Descriptor(byte tag, params byte[][] parts)
-    { byte[] body = Join(parts); if (body.Length >= 128) throw new IOException("Packet-MP4 descriptor bound."); return Join([new[] { tag, (byte)body.Length }, body]); }
+    { byte[] body = Join(parts); if (body.Length >= 128) { throw new IOException("Packet-MP4 descriptor bound."); } return Join([new[] { tag, (byte)body.Length }, body]); }
 }

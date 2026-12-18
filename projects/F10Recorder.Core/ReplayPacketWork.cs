@@ -25,9 +25,9 @@ internal static class ReplayPacketWork
         readonly Action guard;readonly Action<long> report;readonly int workerThread=Environment.CurrentManagedThreadId;
         volatile bool active=true;
         internal Context(CancellationToken token,int worker,Action guard,Action<long> report){Cancellation=token;Worker=worker;this.guard=guard;this.report=report;}
-        void Require(){if(!active)throw new IOException("Expired packet-work borrow.");if(Environment.CurrentManagedThreadId!=workerThread)throw new IOException("Packet borrow escaped its worker thread.");}
-        internal void Check(){Require();if(!active)throw new IOException("Expired packet-work borrow.");Cancellation.ThrowIfCancellationRequested();guard();Cancellation.ThrowIfCancellationRequested();}
-        internal void ReportOwnedCapacity(long bytes){Require();if(!active)throw new IOException("Expired packet buffer borrow.");report(bytes);}
+        void Require(){if(!active){ throw new IOException("Expired packet-work borrow."); }if(Environment.CurrentManagedThreadId!=workerThread){ throw new IOException("Packet borrow escaped its worker thread."); }}
+        internal void Check(){Require();if(!active){ throw new IOException("Expired packet-work borrow."); }Cancellation.ThrowIfCancellationRequested();guard();Cancellation.ThrowIfCancellationRequested();}
+        internal void ReportOwnedCapacity(long bytes){Require();if(!active){ throw new IOException("Expired packet buffer borrow."); }report(bytes);}
         internal void End()=>active=false;
     }
     sealed class Slot<T> where T:class,IDisposable
@@ -47,7 +47,7 @@ internal static class ReplayPacketWork
         ArgumentNullException.ThrowIfNull(consume);ArgumentNullException.ThrowIfNull(guard);ArgumentNullException.ThrowIfNull(timing);
         double deadlineMs=(deadline??TimeSpan.FromSeconds(30)).TotalMilliseconds;
         if(inputs.Count is <1 or >65536||workers is <1 or >4||maximumResultBytes is <1 or >16777216
-            ||!double.IsFinite(deadlineMs)||deadlineMs<=0||deadlineMs>120000)throw new ArgumentException("Finite packet-work bounds required.");
+            ||!double.IsFinite(deadlineMs)||deadlineMs<=0||deadlineMs>120000){ throw new ArgumentException("Finite packet-work bounds required."); }
         lifetime ??= new();
         var jobs=inputs.ToArray();int count=Math.Min(workers,jobs.Length),next=0,consumed=0,active=0;
         var gate=new object();var slots=Enumerable.Range(0,count).Select(_=>new Slot<TResult>()).ToArray();
@@ -57,7 +57,7 @@ internal static class ReplayPacketWork
         ExceptionDispatchInfo ownerFailure=null,firstFailure=null,cleanupFailure=null,cancellationFailure=null;
         int ownerThread=Environment.CurrentManagedThreadId;
         timing.OwnerThread=ownerThread;timing.ReservedResultBytes=checked(count*maximumResultBytes);
-        void SelectFailure(ExceptionDispatchInfo failure){if(firstFailure==null||firstFailure.SourceException is NotSupportedException&&failure.SourceException is not NotSupportedException)firstFailure=failure;}
+        void SelectFailure(ExceptionDispatchInfo failure){if(firstFailure==null||firstFailure.SourceException is NotSupportedException&&failure.SourceException is not NotSupportedException){ firstFailure=failure; }}
         void SignalCancellation()
         {
             try{cancellation.Cancel();}
@@ -65,11 +65,11 @@ internal static class ReplayPacketWork
         }
         void Fail(Exception error,bool owner=false)
         {
-            lock(gate){var failure=ExceptionDispatchInfo.Capture(error);SelectFailure(failure);if(owner)ownerFailure??=failure;Monitor.PulseAll(gate);}
+            lock(gate){var failure=ExceptionDispatchInfo.Capture(error);SelectFailure(failure);if(owner){ ownerFailure??=failure; }Monitor.PulseAll(gate);}
             SignalCancellation(); // Registered callbacks may throw; never bypass final joins.
         }
-        void RecordCleanup(Exception error){lock(gate)cleanupFailure??=ExceptionDispatchInfo.Capture(error);Fail(error);}
-        void OwnerOnly(){if(Environment.CurrentManagedThreadId!=ownerThread)throw new IOException("Packet guard migrated from its owner thread.");}
+        void RecordCleanup(Exception error){lock(gate){ cleanupFailure??=ExceptionDispatchInfo.Capture(error); }Fail(error);}
+        void OwnerOnly(){if(Environment.CurrentManagedThreadId!=ownerThread){ throw new IOException("Packet guard migrated from its owner thread."); }}
         void OwnerGuard()
         {
             OwnerOnly();timing.OwnerCallbacks++;guard();lastOwnerCheck=Stopwatch.GetTimestamp();
@@ -81,31 +81,31 @@ internal static class ReplayPacketWork
             foreach(var slot in slots)
             {
                 long requested;ExceptionDispatchInfo rejected;
-                lock(gate){if(!slot.GuardPending)continue;requested=slot.GuardStarted;rejected=firstFailure;}
+                lock(gate){if(!slot.GuardPending){ continue; }requested=slot.GuardStarted;rejected=firstFailure;}
                 ExceptionDispatchInfo failure=rejected;
                 if(failure==null)
                 {
-                    try{OwnerGuard();if(Stopwatch.GetElapsedTime(requested).TotalMilliseconds>500)throw new IOException("Packet guard exceeded500ms including dispatch wait and checking.");}
+                    try{OwnerGuard();if(Stopwatch.GetElapsedTime(requested).TotalMilliseconds>500){ throw new IOException("Packet guard exceeded500ms including dispatch wait and checking."); }}
                     catch(Exception error){failure=ExceptionDispatchInfo.Capture(error);Fail(error,true);}
                 }
                 long duration=Stopwatch.GetTimestamp()-requested;
                 lock(gate){failure??=firstFailure;slot.GuardFailure=failure;slot.GuardPending=false;waitTicks+=duration;maximumRoundTripTicks=Math.Max(maximumRoundTripTicks,duration);Monitor.PulseAll(gate);}
             }
-            if(propagate){ExceptionDispatchInfo failure;lock(gate)failure=firstFailure;failure?.Throw();}
+            if(propagate){ExceptionDispatchInfo failure;lock(gate){ failure=firstFailure; }failure?.Throw();}
         }
         void ServiceGuards()=>PumpGuards(true);
         void PulseOwner()
         {
             ServiceGuards();
             if(Stopwatch.GetElapsedTime(started).TotalMilliseconds>deadlineMs){timing.DeadlineExceeded=true;throw new TimeoutException("Packet-work phase read deadline exceeded.");}
-            if(lastOwnerCheck==0||Stopwatch.GetElapsedTime(lastOwnerCheck).TotalMilliseconds>=50)OwnerGuard();
+            if(lastOwnerCheck==0||Stopwatch.GetElapsedTime(lastOwnerCheck).TotalMilliseconds>=50){ OwnerGuard(); }
         }
         void RequestGuard(Slot<TResult> slot,int ordinal)
         {
             token.ThrowIfCancellationRequested();ExceptionDispatchInfo failure;Exception expired=null;
             lock(gate)
             {
-                if(slot.Ordinal!=ordinal||slot.State!=1||slot.GuardPending)throw new IOException("Packet guard outside active exclusive work.");
+                if(slot.Ordinal!=ordinal||slot.State!=1||slot.GuardPending){ throw new IOException("Packet guard outside active exclusive work."); }
                 slot.GuardFailure=null;slot.GuardStarted=Stopwatch.GetTimestamp();slot.GuardPending=true;timing.CallbackRequests++;Monitor.PulseAll(gate);
                 while(slot.GuardPending&&firstFailure==null&&!token.IsCancellationRequested)
                 {
@@ -128,17 +128,17 @@ internal static class ReplayPacketWork
                     int ordinal;Slot<TResult> slot;
                     lock(gate)
                     {
-                        while(!token.IsCancellationRequested&&firstFailure==null&&next<jobs.Length&&next>=consumed+count)Monitor.Wait(gate,50);
-                        if(token.IsCancellationRequested||firstFailure!=null||next>=jobs.Length)return;
-                        ordinal=next++;slot=slots[ordinal%count];if(slot.State!=0)throw new IOException("Packet ordinal progress slot reused early.");
+                        while(!token.IsCancellationRequested&&firstFailure==null&&next<jobs.Length&&next>=consumed+count){ Monitor.Wait(gate,50); }
+                        if(token.IsCancellationRequested||firstFailure!=null||next>=jobs.Length){ return; }
+                        ordinal=next++;slot=slots[ordinal%count];if(slot.State!=0){ throw new IOException("Packet ordinal progress slot reused early."); }
                         slot.Ordinal=ordinal;slot.State=1;active++;timing.PeakActive=Math.Max(timing.PeakActive,active);
                     }
-                    TResult result=null;var context=new Context(token,worker,()=>RequestGuard(slot,ordinal),bytes=>{lock(gate){if(slot.Ordinal!=ordinal||slot.State!=1)throw new IOException("Expired packet allocation epoch.");if(bytes<0||bytes>maximumResultBytes)throw new IOException("Building packet result exceeds byte allowance.");ownedBytes=checked(ownedBytes+bytes-slot.Bytes);slot.Bytes=bytes;timing.PeakOwnedBytes=Math.Max(timing.PeakOwnedBytes,ownedBytes);}});
+                    TResult result=null;var context=new Context(token,worker,()=>RequestGuard(slot,ordinal),bytes=>{lock(gate){if(slot.Ordinal!=ordinal||slot.State!=1){ throw new IOException("Expired packet allocation epoch."); }if(bytes<0||bytes>maximumResultBytes){ throw new IOException("Building packet result exceeds byte allowance."); }ownedBytes=checked(ownedBytes+bytes-slot.Bytes);slot.Bytes=bytes;timing.PeakOwnedBytes=Math.Max(timing.PeakOwnedBytes,ownedBytes);}});
                     try
                     {
                         result=prepare(jobs[ordinal],context);context.End();token.ThrowIfCancellationRequested();
-                        long bytes=result==null?-1:capacity(result);if(bytes<0||bytes>maximumResultBytes)throw new IOException("Prepared packet result exceeds its byte allowance.");
-                        lock(gate){if(firstFailure!=null)firstFailure.Throw();slot.Result=result;ownedBytes=checked(ownedBytes+bytes-slot.Bytes);slot.Bytes=bytes;timing.PeakOwnedBytes=Math.Max(timing.PeakOwnedBytes,ownedBytes);slot.State=2;timing.Prepared++;result=null;Monitor.PulseAll(gate);}
+                        long bytes=result==null?-1:capacity(result);if(bytes<0||bytes>maximumResultBytes){ throw new IOException("Prepared packet result exceeds its byte allowance."); }
+                        lock(gate){if(firstFailure!=null){ firstFailure.Throw(); }slot.Result=result;ownedBytes=checked(ownedBytes+bytes-slot.Bytes);slot.Bytes=bytes;timing.PeakOwnedBytes=Math.Max(timing.PeakOwnedBytes,ownedBytes);slot.State=2;timing.Prepared++;result=null;Monitor.PulseAll(gate);}
                     }
                     catch(OperationCanceledException error)when(token.IsCancellationRequested&&error.CancellationToken==token){}
                     catch(Exception error){failures[ordinal]=ExceptionDispatchInfo.Capture(error);Fail(error);}
@@ -176,14 +176,14 @@ internal static class ReplayPacketWork
             }
             PulseOwner();
         }
-        catch(Exception error){bool owner;lock(gate)owner=firstFailure==null||!ReferenceEquals(error,firstFailure.SourceException);Fail(error,owner);}
+        catch(Exception error){bool owner;lock(gate){ owner=firstFailure==null||!ReferenceEquals(error,firstFailure.SourceException); }Fail(error,owner);}
         finally
         {
-            SignalCancellation();lock(gate)Monitor.PulseAll(gate);
+            SignalCancellation();lock(gate){ Monitor.PulseAll(gate); }
             while(tasks.Any(t=>!t.IsCompleted))
             {
-                try{PumpGuards(false);if(lastOwnerCheck==0||Stopwatch.GetElapsedTime(lastOwnerCheck).TotalMilliseconds>=50)OwnerGuard();}catch(Exception error){Fail(error,true);}
-                lock(gate)Monitor.Wait(gate,10);
+                try{PumpGuards(false);if(lastOwnerCheck==0||Stopwatch.GetElapsedTime(lastOwnerCheck).TotalMilliseconds>=50){ OwnerGuard(); }}catch(Exception error){Fail(error,true);}
+                lock(gate){ Monitor.Wait(gate,10); }
             }
             PumpGuards(false);
             foreach(var slot in slots){try{slot.Result?.Dispose();}catch(Exception error){RecordCleanup(error);}slot.Result=null;}
@@ -195,6 +195,6 @@ internal static class ReplayPacketWork
             timing.GuardWaitMilliseconds=waitTicks*1000d/Stopwatch.Frequency;timing.MaximumGuardRoundTripMilliseconds=maximumRoundTripTicks*1000d/Stopwatch.Frequency;
         }
         (firstFailure??cleanupFailure??cancellationFailure)?.Throw();
-        if(!lifetime.Joined||consumed!=jobs.Length)throw new IOException("Packet work did not finish and join every ordinal.");
+        if(!lifetime.Joined||consumed!=jobs.Length){ throw new IOException("Packet work did not finish and join every ordinal."); }
     }
 }

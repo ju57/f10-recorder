@@ -13,7 +13,7 @@ namespace F10Recorder
         internal readonly long BridgeUncertaintyTicks;
         internal MediaClock(long qpc, long frequency, long unixMicroseconds, long uncertainty)
         {
-            if (frequency <= 0) throw new ArgumentOutOfRangeException("frequency");
+            if (frequency <= 0) { throw new ArgumentOutOfRangeException("frequency"); }
             QpcEpoch = qpc; QpcFrequency = frequency; UnixMicroseconds = unixMicroseconds;
             BridgeUncertaintyTicks = uncertainty;
         }

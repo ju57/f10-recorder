@@ -13,7 +13,7 @@ namespace F10Recorder
         long? stoppedAt;
         internal ReplaySaveClock(MediaClock mediaClock)
         {
-            if (mediaClock == null) throw new ArgumentNullException("mediaClock");
+            if (mediaClock == null) { throw new ArgumentNullException("mediaClock"); }
             clock = mediaClock;
         }
         internal double PositionAt(long triggerQpc)
@@ -21,14 +21,14 @@ namespace F10Recorder
             lock (gate)
             {
                 // A trigger predating a replacement session cannot save its footage.
-                if (triggerQpc < clock.QpcEpoch) return 0;
+                if (triggerQpc < clock.QpcEpoch) { return 0; }
                 long end = stoppedAt.HasValue ? Math.Min(triggerQpc, stoppedAt.Value) : triggerQpc;
                 return (end - clock.QpcEpoch) / (double)clock.QpcFrequency;
             }
         }
         internal void StopAt(long qpc)
         {
-            lock (gate) if (!stoppedAt.HasValue) stoppedAt = Math.Max(clock.QpcEpoch, qpc);
+            lock (gate) { if (!stoppedAt.HasValue) { stoppedAt = Math.Max(clock.QpcEpoch, qpc); } }
         }
     }
 }

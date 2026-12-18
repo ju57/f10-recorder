@@ -46,17 +46,17 @@ namespace F10Recorder
 
         public void Validate()
         {
-            foreach (var field in StoredFields) { string issue = FieldIssue(field.Name); if (issue != null) throw new ArgumentException(issue); }
+            foreach (var field in StoredFields) { string issue = FieldIssue(field.Name); if (issue != null) { throw new ArgumentException(issue); } }
             if (MicrophoneMode != "disabled" && MicrophoneEndpointId.Length == 0)
-                throw new ArgumentException("Choose a microphone before enabling it.");
+                { throw new ArgumentException("Choose a microphone before enabling it."); }
             // A necessary video-only lower bound, not calibrated admission headroom.
             long videoBytes = ReplayMinutes * 60L * BitrateMbps * 1_000_000 / 8;
-            if (videoBytes > ReplayCacheBudgetBytes) throw new ArgumentException("Replay-cache budget cannot hold even the nominal video history. Increase the budget or explicitly change replay length/bitrate. Audio, container and burst margins remain uncalibrated.");
-            if (SaveKey == OverlayKey && SaveModifiers == OverlayModifiers) throw new ArgumentException("Use different shortcuts for saving and opening the overlay.");
-            if (ScreenshotKey == SaveKey && ScreenshotModifiers == SaveModifiers || ScreenshotKey == OverlayKey && ScreenshotModifiers == OverlayModifiers) throw new ArgumentException("Use different shortcuts for screenshots, replays, and the overlay.");
+            if (videoBytes > ReplayCacheBudgetBytes) { throw new ArgumentException("Replay-cache budget cannot hold even the nominal video history. Increase the budget or explicitly change replay length/bitrate. Audio, container and burst margins remain uncalibrated."); }
+            if (SaveKey == OverlayKey && SaveModifiers == OverlayModifiers) { throw new ArgumentException("Use different shortcuts for saving and opening the overlay."); }
+            if (ScreenshotKey == SaveKey && ScreenshotModifiers == SaveModifiers || ScreenshotKey == OverlayKey && ScreenshotModifiers == OverlayModifiers) { throw new ArgumentException("Use different shortcuts for screenshots, replays, and the overlay."); }
             OutputDirectory = Path.GetFullPath(OutputDirectory);
             ScreenshotDirectory = Path.GetFullPath(ScreenshotDirectory);
-            if (ReplayCacheDirectory.Length > 0) ReplayCacheDirectory = Path.GetFullPath(ReplayCacheDirectory);
+            if (ReplayCacheDirectory.Length > 0) { ReplayCacheDirectory = Path.GetFullPath(ReplayCacheDirectory); }
         }
         internal static readonly FieldInfo[] StoredFields = typeof(Settings).GetFields(BindingFlags.Instance | BindingFlags.Public).Where(f => f.Name != nameof(AdditionalPreferences)).ToArray();
         internal string FieldIssue(string field)
@@ -77,7 +77,7 @@ namespace F10Recorder
                 case nameof(ReplayMinutes): return ReplayMinutes >= 1 && ReplayMinutes <= 30 ? null : "Replay length must be 1–30 minutes.";
                 case nameof(ReplayCacheBudgetBytes): return ReplayCacheBudgetBytes > 0 ? null : "Replay-cache budget must be a positive number of decimal bytes.";
                 case nameof(ReplayCacheDirectory):
-                    try { if (ReplayCacheDirectory != null && (ReplayCacheDirectory.Length == 0 || !string.IsNullOrWhiteSpace(ReplayCacheDirectory) && Path.IsPathFullyQualified(ReplayCacheDirectory))) { if (ReplayCacheDirectory.Length > 0) Path.GetFullPath(ReplayCacheDirectory); return null; } }
+                    try { if (ReplayCacheDirectory != null && (ReplayCacheDirectory.Length == 0 || !string.IsNullOrWhiteSpace(ReplayCacheDirectory) && Path.IsPathFullyQualified(ReplayCacheDirectory))) { if (ReplayCacheDirectory.Length > 0) { Path.GetFullPath(ReplayCacheDirectory); } return null; } }
                     catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException) { }
                     return "Choose an absolute replay-cache folder.";
                 case nameof(FramesPerSecond): return SupportedFrameRates.Contains(FramesPerSecond) ? null : "Choose 24, 30, 60, or 120 FPS.";
@@ -124,7 +124,7 @@ namespace F10Recorder
         public static string FileName = "recorder.log";
         public static void Write(string message)
         {
-            lock (Gate) { try { string path = Path.Combine(DirectoryPath, FileName); if (File.Exists(path) && new FileInfo(path).Length > 2000000) File.Move(path, path + "." + DateTime.UtcNow.Ticks + ".old"); foreach (string old in Directory.GetFiles(DirectoryPath, FileName + ".*.old")) if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-2)) File.Delete(old); File.AppendAllText(path, DateTime.Now.ToString("O") + " " + message + Environment.NewLine); } catch { } }
+            lock (Gate) { try { string path = Path.Combine(DirectoryPath, FileName); if (File.Exists(path) && new FileInfo(path).Length > 2000000) { File.Move(path, path + "." + DateTime.UtcNow.Ticks + ".old"); } foreach (string old in Directory.GetFiles(DirectoryPath, FileName + ".*.old")) { if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-2)) { File.Delete(old); } } File.AppendAllText(path, DateTime.Now.ToString("O") + " " + message + Environment.NewLine); } catch { } }
         }
     }
 }

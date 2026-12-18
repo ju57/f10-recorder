@@ -26,7 +26,7 @@ namespace F10Recorder
         {
             if (layout == AudioTrackLayout.Separate)
             {
-                if (mix == null) throw new ArgumentNullException(nameof(mix));
+                if (mix == null) { throw new ArgumentNullException(nameof(mix)); }
                 microphone = Array.Empty<byte>();
             }
             this.mix = mix;
@@ -43,29 +43,29 @@ namespace F10Recorder
 
         internal void Add(byte[] data, ulong devicePosition, long qpcSample, uint flags, bool timestampValid)
         {
-            if (data == null || data.Length == 0 || data.Length % align != 0) throw new IOException("Invalid native PCM payload.");
+            if (data == null || data.Length == 0 || data.Length % align != 0) { throw new IOException("Invalid native PCM payload."); }
             // Some loopback endpoints pause their device frame counter while
             // idle. Once idle PCM has been emitted, a trustworthy QPC must
             // reanchor resumed audio even if the counter resumes contiguously.
             var time = clock.Map(devicePosition, data.Length / align, qpcSample, timestampValid, (flags & 1) != 0 || (emittedIdle && packets.Count == 0));
             emittedIdle = false;
-            if ((flags & 2) != 0) FillSilence(data);
+            if ((flags & 2) != 0) { FillSilence(data); }
             packets.Enqueue(new Packet { Start = time.Start, Data = data, Boundary = time.Boundary });
-            if (packets.Count > 1000) throw new IOException("Audio output cannot keep up with capture.");
+            if (packets.Count > 1000) { throw new IOException("Audio output cannot keep up with capture."); }
         }
 
         internal void Advance(long target)
         {
-            if (target - Math.Max(written, initial) > rate * 2L) throw new IOException("Audio capture fell behind the system clock; capture must restart.");
+            if (target - Math.Max(written, initial) > rate * 2L) { throw new IOException("Audio capture fell behind the system clock; capture must restart."); }
             while (packets.Count > 0 && packets.Peek().Start <= target)
             {
                 Packet packet = packets.Dequeue();
                 int frames = packet.Data.Length / align;
                 int offset = packet.Start < 0 ? (int)Math.Min(frames, -packet.Start) : 0;
-                if (offset == frames) continue;
+                if (offset == frames) { continue; }
                 long start = packet.Start + offset;
-                if (start < idleEnd) throw new IOException("Native audio arrived after its idle range was emitted; capture must restart.");
-                if (packet.Boundary) WriteSilence(start);
+                if (start < idleEnd) { throw new IOException("Native audio arrived after its idle range was emitted; capture must restart."); }
+                if (packet.Boundary) { WriteSilence(start); }
                 WritePacket(packet.Data, offset * align, (frames - offset) * align, start);
                 written = start + frames - offset;
             }
@@ -82,13 +82,13 @@ namespace F10Recorder
 
         void WritePacket(byte[] playback, int offset, int count, long start)
         {
-            if (microphone == null) mix?.Invoke(playback, offset, count, start);
+            if (microphone == null) { mix?.Invoke(playback, offset, count, start); }
             else
             {
                 // The input mixer adds only authorized samples. Start at silence
                 // for every packet, including overlaps and disabled intervals.
-                if (microphone.Length < count) microphone = new byte[count];
-                else Array.Clear(microphone, 0, count);
+                if (microphone.Length < count) { microphone = new byte[count]; }
+                else { Array.Clear(microphone, 0, count); }
                 mix(microphone, 0, count, start);
             }
             transport.WriteAcquired(playback, offset, count, start, microphone);
@@ -103,7 +103,7 @@ namespace F10Recorder
                 {
                     // This scratch block is reused, including immediately after mute.
                     Array.Clear(silence, 0, count * align);
-                    if (unsigned) FillSilence(silence);
+                    if (unsigned) { FillSilence(silence); }
                 }
                 WritePacket(silence, 0, count * align, written);
                 written += count;
@@ -111,7 +111,7 @@ namespace F10Recorder
         }
         void FillSilence(byte[] data)
         {
-            if (unsigned) for (int i = 0; i < data.Length; i++) data[i] = 128;
+            if (unsigned) { for (int i = 0; i < data.Length; i++) { data[i] = 128; } }
         }
     }
 }

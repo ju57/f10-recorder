@@ -33,7 +33,7 @@ internal sealed class ReplayStorageObservationGate
     {
         if (observe == null || !double.IsFinite(intervalMilliseconds) || !double.IsFinite(maximumGapMilliseconds)
             || intervalMilliseconds <= 0 || intervalMilliseconds >= maximumGapMilliseconds || frequency < 0)
-            throw new ArgumentException("Invalid storage observation cadence.");
+            { throw new ArgumentException("Invalid storage observation cadence."); }
         this.observe = observe; interval = intervalMilliseconds; maximumGap = maximumGapMilliseconds;
         this.timestamp = timestamp ?? Stopwatch.GetTimestamp; this.frequency = frequency == 0 ? Stopwatch.Frequency : frequency;
         this.error = error ?? (message => new IOException(message)); this.timing = timing ?? new();
@@ -44,18 +44,18 @@ internal sealed class ReplayStorageObservationGate
     long ReadTimestamp()
     {
         long now = timestamp();
-        if (now < lastReadAt) throw error("Storage observation clock moved backwards; evidence is retained.");
+        if (now < lastReadAt) { throw error("Storage observation clock moved backwards; evidence is retained."); }
         lastReadAt = now; return now;
     }
     double Age(long now)
     {
-        if (now < observedAt) throw error("Storage observation clock moved backwards; evidence is retained.");
+        if (now < observedAt) { throw error("Storage observation clock moved backwards; evidence is retained."); }
         return (now - (double)observedAt) * 1000 / frequency;
     }
     void RequireFresh(long now)
     {
-        if (Age(now) > maximumGap) throw error("Replay export storage observation exceeded "
-            + maximumGap.ToString(System.Globalization.CultureInfo.InvariantCulture) + " ms including filesystem work; evidence is retained.");
+        if (Age(now) > maximumGap) { throw error("Replay export storage observation exceeded "
+            + maximumGap.ToString(System.Globalization.CultureInfo.InvariantCulture) + " ms including filesystem work; evidence is retained."); }
     }
     internal void MarkChanged() => dirty = true;
     internal void RequireFreshness() => RequireFresh(ReadTimestamp());
@@ -88,13 +88,13 @@ internal sealed class ReplayStorageObservationGate
         if (!complete)
         {
             timing.Deferred++;
-            if (force || Age(now) >= maximumGap) throw error("Required replay storage observation could not complete; evidence is retained.");
+            if (force || Age(now) >= maximumGap) { throw error("Required replay storage observation could not complete; evidence is retained."); }
             return;
         }
         long evidenceAt = completedEvidenceAt?.Invoke() ?? now;
-        if (evidenceAt < observedAt || evidenceAt > now) throw error("Storage observation evidence epoch is invalid.");
-        if (evidenceAt != observedAt || timing.Observations == 0) timing.Observations++;
-        else timing.Coalesced++;
+        if (evidenceAt < observedAt || evidenceAt > now) { throw error("Storage observation evidence epoch is invalid."); }
+        if (evidenceAt != observedAt || timing.Observations == 0) { timing.Observations++; }
+        else { timing.Coalesced++; }
         observedAt = evidenceAt; RequireFresh(now);
         lastWorkCompletedAt = now; dirty = false;
     }

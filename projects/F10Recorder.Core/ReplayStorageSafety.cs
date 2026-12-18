@@ -34,24 +34,24 @@ internal static class ReplayStorageSafety
     {
         ReplayStorageAssessment Stop(string reason) => new(ReplayStorageSafetyKind.Stop, false, false, reason, capacity, headroom, false);
         if (capacity == null || !ValidVolume(capacity.Volume) || !ValidUnit(capacity.AllocationUnit) || capacity.Bytes < 0)
-            return Stop("Unreserved storage capacity or its volume identity is unavailable or invalid.");
+            { return Stop("Unreserved storage capacity or its volume identity is unavailable or invalid."); }
         bool warn = capacity.Bytes < WarningBytes;
         if (headroom == null)
         {
             if (capacity.Bytes <= MinimumBytes)
-                return new(ReplayStorageSafetyKind.Stop, warn, false, "Capture headroom is unmeasured and unreserved storage is at or below the necessary two decimal GB floor.", capacity, null, false);
+                { return new(ReplayStorageSafetyKind.Stop, warn, false, "Capture headroom is unmeasured and unreserved storage is at or below the necessary two decimal GB floor.", capacity, null, false); }
             return new(ReplayStorageSafetyKind.Unmeasured, warn, false, "Capture poll and stop growth have not been qualified for this scope and volume.", capacity, null, false);
         }
         if (!ValidScope(headroom.Scope) || !ValidVolume(headroom.Volume) || !ValidUnit(headroom.AllocationUnit)
             || !string.Equals(capacity.Volume, headroom.Volume, StringComparison.OrdinalIgnoreCase)
             || capacity.AllocationUnit != headroom.AllocationUnit || headroom.PollGrowthBytes < 0 || headroom.StopGrowthBytes < 0
             || headroom.ObservationMilliseconds != ReplayCapacityPolicy.CoverageMilliseconds)
-            return Stop("Capture headroom is invalid or does not match the observed volume and allocation unit.");
+            { return Stop("Capture headroom is invalid or does not match the observed volume and allocation unit."); }
         long threshold;
         try { threshold = checked(MinimumBytes + headroom.PollGrowthBytes + headroom.StopGrowthBytes); }
         catch (OverflowException) { return Stop("Qualified capture headroom exceeds the supported byte range."); }
         if (capacity.Bytes <= threshold)
-            return new(ReplayStorageSafetyKind.Stop, warn, false, "Unreserved storage has reached the qualified capture stop boundary.", capacity, headroom, true);
+            { return new(ReplayStorageSafetyKind.Stop, warn, false, "Unreserved storage has reached the qualified capture stop boundary.", capacity, headroom, true); }
         return new(warn ? ReplayStorageSafetyKind.Warning : ReplayStorageSafetyKind.Safe, warn, true,
             warn ? "Unreserved storage is below five decimal GB." : "Unreserved storage exceeds the qualified capture stop boundary.", capacity, headroom, true);
     }

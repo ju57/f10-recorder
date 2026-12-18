@@ -28,16 +28,16 @@ internal static class ReplayTransportBatchIndex
         ReplayWorkerLifetime lifetime = null, AudioTrackLayout layout = AudioTrackLayout.Mixed)
     {
         if (!Enum.IsDefined(layout) || !audio && layout == AudioTrackLayout.Separate)
-            throw new IOException("Invalid replay input track layout.");
+            { throw new IOException("Invalid replay input track layout."); }
         ArgumentNullException.ThrowIfNull(inputs); ArgumentNullException.ThrowIfNull(timing);
         double deadlineMs = (readDeadline ?? TimeSpan.FromSeconds(30)).TotalMilliseconds;
-        if (!double.IsFinite(deadlineMs) || deadlineMs is <= 0 or > 120000) throw new ArgumentOutOfRangeException(nameof(readDeadline));
+        if (!double.IsFinite(deadlineMs) || deadlineMs is <= 0 or > 120000) { throw new ArgumentOutOfRangeException(nameof(readDeadline)); }
         if (workers is < 1 or > 4 || inputs.Count is < 1 or > 4096)
-            throw new ArgumentException("Bounded replay index requires1–4 workers and1–4096 independent inputs.");
+            { throw new ArgumentException("Bounded replay index requires1–4 workers and1–4096 independent inputs."); }
         var sources = inputs.ToArray();
         if (sources.Any(s => s?.Stream == null || !s.Stream.CanRead || !s.Stream.CanSeek || s.Stream.Position != 0)
             || sources.Select(s => s.Stream).Distinct(ReferenceEqualityComparer.Instance).Count() != sources.Length)
-            throw new IOException("Replay batch requires independent readable streams positioned at zero.");
+            { throw new IOException("Replay batch requires independent readable streams positioned at zero."); }
         lifetime ??= new();
         long started = Stopwatch.GetTimestamp(), allocated = GC.GetTotalAllocatedBytes(precise: true);
         timing.CancellableReads = cancellableReads; timing.ReadDeadlineMilliseconds = deadlineMs;
@@ -68,9 +68,9 @@ internal static class ReplayTransportBatchIndex
             {
                 while (!token.IsCancellationRequested)
                 {
-                    int n = Interlocked.Increment(ref next); if (n >= sources.Length) return;
+                    int n = Interlocked.Increment(ref next); if (n >= sources.Length) { return; }
                     int current = Interlocked.Increment(ref active), peak;
-                    do { peak = Volatile.Read(ref timing.PeakActive); if (peak >= current) break; }
+                    do { peak = Volatile.Read(ref timing.PeakActive); if (peak >= current) { break; } }
                     while (Interlocked.CompareExchange(ref timing.PeakActive, current, peak) != peak);
                     try
                     {
@@ -130,7 +130,7 @@ internal static class ReplayTransportBatchIndex
         // NotSupported result mask an actual source/reader failure.
         (failures.FirstOrDefault(f => f != null && f.SourceException is not NotSupportedException)
             ?? failures.FirstOrDefault(f => f != null))?.Throw();
-        if (!lifetime.Joined || results.Any(r => r == null)) throw new IOException("Replay batch indexing did not complete every source.");
+        if (!lifetime.Joined || results.Any(r => r == null)) { throw new IOException("Replay batch indexing did not complete every source."); }
         return results;
     }
 

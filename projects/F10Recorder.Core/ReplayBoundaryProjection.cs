@@ -33,7 +33,7 @@ internal sealed class ReplayBoundaryProjection
     internal static ReplayBoundaryProjection Create(int input, ReplayTransportInput source,
         ReplayTransportIndex configuration, ReplayInterval interval, int fps)
     {
-        if (input < 0) throw new IOException("Invalid boundary source ordinal.");
+        if (input < 0) { throw new IOException("Invalid boundary source ordinal."); }
         ReplayHybridPlan.RequireInterval(interval, fps);
         ReplayHybridPlan.RequireSourceShape(source);
         ReplayHybridPlan.RequireConfiguration(source.Index, configuration);
@@ -48,7 +48,7 @@ internal sealed class ReplayBoundaryProjection
             || plan == null || plan.FirstFrame != requestedFirst || plan.EndFrame != requestedEnd || plan.ClockShift != clockShift
             || source?.Index == null || source.Start != start || source.End != end
             || source.Index.Bytes != bytes || source.Index.Sha256 != sourceHash
-            || !source.Index.Sps.Span.SequenceEqual(sps) || !source.Index.Pps.Span.SequenceEqual(pps)) return false;
+            || !source.Index.Sps.Span.SequenceEqual(sps) || !source.Index.Pps.Span.SequenceEqual(pps)) { return false; }
         var parts = plan.Parts.Where(part => part.Input == Input).ToArray();
         return parts.Length == 1 && parts[0].First == First && parts[0].Count == Count && parts[0].FirstFrame == FirstFrame;
     }

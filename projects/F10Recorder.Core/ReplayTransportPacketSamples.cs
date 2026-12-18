@@ -35,24 +35,24 @@ internal sealed class ReplayPacketSampleWorkspace : IDisposable
     internal int CodedCapacityBytes => coded?.Length ?? 0;
     internal void Begin()
     {
-        if (poisoned || disposed) throw new IOException("Packet sample workspace cannot resume after failure or disposal.");
+        if (poisoned || disposed) { throw new IOException("Packet sample workspace cannot resume after failure or disposal."); }
         Video.SetLength(0); Audio.SetLength(0); Microphone.SetLength(0);
     }
     internal void Abort() => poisoned = true;
     internal Span<byte> Coded(int bytes)
     {
-        if (bytes is < 1 or > 16777216) throw new IOException("Packet sample workspace extent.");
+        if (bytes is < 1 or > 16777216) { throw new IOException("Packet sample workspace extent."); }
         if (coded == null || coded.Length < bytes)
         {
             byte[] next = ArrayPool<byte>.Shared.Rent(bytes);
-            if (coded != null) ArrayPool<byte>.Shared.Return(coded);
+            if (coded != null) { ArrayPool<byte>.Shared.Return(coded); }
             coded = next;
         }
         return coded.AsSpan(0, bytes);
     }
     public void Dispose()
     {
-        if (disposed) return;
+        if (disposed) { return; }
         disposed = true; Video.Dispose(); Audio.Dispose(); Microphone.Dispose();
         if (coded != null) { ArrayPool<byte>.Shared.Return(coded); coded = null; }
     }
@@ -71,10 +71,10 @@ internal static class ReplayTransportPacketSamples
     {
         if (index.Microphone != null && (index.Microphone.Frames.Count is < 1 or > 65536 ||
                 (audio == null) != (microphone == null)) || index.Microphone == null && microphone != null)
-            throw new IOException("Packet-sample consumers disagree with the source layout.");
+            { throw new IOException("Packet-sample consumers disagree with the source layout."); }
         if (!source.CanRead || index.Bytes <= 0 || index.Bytes > 536870912 || index.Bytes % 188 != 0
             || index.Pictures.Count is < 1 or > 14400 || index.AudioFrames?.Count > 65536 || video != null && annexVideo != null)
-            throw new IOException("Invalid indexed packet-sample input.");
+            { throw new IOException("Invalid indexed packet-sample input."); }
         bool ownsWorkspace = workspace == null; workspace ??= new ReplayPacketSampleWorkspace();
         try
         {
@@ -90,21 +90,21 @@ internal static class ReplayTransportPacketSamples
             {
                 long at = timing == null ? 0 : Stopwatch.GetTimestamp();
                 try { check?.Invoke(); }
-                finally { if (timing != null) timing.GuardMilliseconds += Stopwatch.GetElapsedTime(at).TotalMilliseconds; }
+                finally { if (timing != null) { timing.GuardMilliseconds += Stopwatch.GetElapsedTime(at).TotalMilliseconds; } }
                 checkedAt = Stopwatch.GetTimestamp();
             }
         }
         void FinishVideo()
         {
-            if (videoOffset < 0) return;
+            if (videoOffset < 0) { return; }
             if (pictures >= index.Pictures.Count || index.Pictures[pictures].PacketOffset != videoOffset)
-                throw new IOException("Packet-sample picture association changed.");
+                { throw new IOException("Packet-sample picture association changed."); }
             var expected = index.Pictures[pictures++];
             var annex = videoPes.GetBuffer().AsSpan(0, (int)videoPes.Length);
             if (annexVideo != null)
             {
                 long convertAt = timing == null ? 0 : Stopwatch.GetTimestamp(); annexVideo(expected, annex, () => Check());
-                if (timing != null) timing.AvccMilliseconds += Stopwatch.GetElapsedTime(convertAt).TotalMilliseconds;
+                if (timing != null) { timing.AvccMilliseconds += Stopwatch.GetElapsedTime(convertAt).TotalMilliseconds; }
             }
             else if (video != null)
             {
@@ -112,11 +112,11 @@ internal static class ReplayTransportPacketSamples
                 Span<(int Start, int Length)> extents = stackalloc (int, int)[64];
                 int count = Layout(annex, extents, () => Check(), out int totalBytes);
                 var converted = workspace.Coded(totalBytes); Copy(annex, extents[..count], converted);
-                if (timing != null) timing.AvccMilliseconds += Stopwatch.GetElapsedTime(convertAt).TotalMilliseconds;
+                if (timing != null) { timing.AvccMilliseconds += Stopwatch.GetElapsedTime(convertAt).TotalMilliseconds; }
                 // Borrowed only for this synchronous callback. Consumers must
                 // copy explicitly if they need to retain any coded body.
                 long consumeAt = timing == null ? 0 : Stopwatch.GetTimestamp(); video(expected, converted);
-                if (timing != null) timing.VideoConsumerMilliseconds += Stopwatch.GetElapsedTime(consumeAt).TotalMilliseconds;
+                if (timing != null) { timing.VideoConsumerMilliseconds += Stopwatch.GetElapsedTime(consumeAt).TotalMilliseconds; }
             }
             videoPes.SetLength(0);
         }
@@ -128,15 +128,15 @@ internal static class ReplayTransportPacketSamples
             {
                 Check();
                 if (bytes.Length - position < 7 || bytes[position] != 255 || (bytes[position + 1] & 0xf6) != 0xf0)
-                    throw new IOException("Packet-sample ADTS framing changed.");
+                    { throw new IOException("Packet-sample ADTS framing changed."); }
                 int header = (bytes[position + 1] & 1) != 0 ? 7 : 9;
                 int length = ((bytes[position + 3] & 3) << 11) | (bytes[position + 4] << 3) | (bytes[position + 5] >> 5);
                 if (length <= header || length > bytes.Length - position || expectedFrames == null || cursor >= expectedFrames.Count
                     || expectedFrames[cursor].Bytes != length - header)
-                    throw new IOException("Packet-sample AAC extent/count changed.");
+                    { throw new IOException("Packet-sample AAC extent/count changed."); }
                 var expected = expectedFrames[cursor++]; long consumeAt = timing == null ? 0 : Stopwatch.GetTimestamp();
                 consumer?.Invoke(expected, bytes.Slice(position + header, length - header));
-                if (timing != null) timing.AudioConsumerMilliseconds += Stopwatch.GetElapsedTime(consumeAt).TotalMilliseconds;
+                if (timing != null) { timing.AudioConsumerMilliseconds += Stopwatch.GetElapsedTime(consumeAt).TotalMilliseconds; }
                 position += length;
             }
             pes.SetLength(0);
@@ -151,26 +151,26 @@ internal static class ReplayTransportPacketSamples
                 int read = source.Read(buffer, pending, buffer.Length - pending);
                 if (timing != null) { timing.ReadMilliseconds += Stopwatch.GetElapsedTime(readAt).TotalMilliseconds; timing.ReadBytes += read; timing.Reads++; }
                 Check();
-                if (read == 0) break;
+                if (read == 0) { break; }
                 long hashAt = timing == null ? 0 : Stopwatch.GetTimestamp(); hash.AppendData(buffer, pending, read);
-                if (timing != null) timing.HashMilliseconds += Stopwatch.GetElapsedTime(hashAt).TotalMilliseconds;
+                if (timing != null) { timing.HashMilliseconds += Stopwatch.GetElapsedTime(hashAt).TotalMilliseconds; }
                 total = checked(total + read);
-                if (total > index.Bytes) throw new IOException("Packet-sample protected source grew.");
+                if (total > index.Bytes) { throw new IOException("Packet-sample protected source grew."); }
                 int count = pending + read, complete = count / 188 * 188;
                 long loopAt = timing == null ? 0 : Stopwatch.GetTimestamp();
                 for (int at = 0; at < complete; at += 188, offset += 188)
                 {
                     var packet = buffer.AsSpan(at, 188);
                     if (packet[0] != 0x47 || (packet[1] & 128) != 0 || (packet[3] & 192) != 0)
-                        throw new IOException("Packet-sample TS header changed.");
+                        { throw new IOException("Packet-sample TS header changed."); }
                     int control = packet[3] >> 4 & 3, start = 4;
-                    if (control == 0) throw new IOException("Packet-sample TS adaptation control.");
-                    if ((control & 2) != 0) start += 1 + packet[4];
-                    if (start > 188) throw new IOException("Packet-sample adaptation extent.");
-                    if ((control & 1) == 0 || start == 188) continue;
+                    if (control == 0) { throw new IOException("Packet-sample TS adaptation control."); }
+                    if ((control & 2) != 0) { start += 1 + packet[4]; }
+                    if (start > 188) { throw new IOException("Packet-sample adaptation extent."); }
+                    if ((control & 1) == 0 || start == 188) { continue; }
                     int pid = ((packet[1] & 31) << 8) | packet[2];
-                    if (pid is not (256 or 257 or 258)) continue;
-                    if (pid == 258 && index.Microphone == null) throw new IOException("Unexpected microphone packets.");
+                    if (pid is not (256 or 257 or 258)) { continue; }
+                    if (pid == 258 && index.Microphone == null) { throw new IOException("Unexpected microphone packets."); }
                     var payload = packet[start..];
                     var target = pid == 256 ? videoPes : pid == 257 ? audioPes : micPes;
                     if ((packet[1] & 64) != 0)
@@ -179,34 +179,34 @@ internal static class ReplayTransportPacketSamples
                         else if (pid == 257) { FinishAudio(audioPes, index.AudioFrames, ref frames, audio); audioActive = true; }
                         else { FinishAudio(micPes, index.Microphone.Frames, ref micFrames, microphone); micActive = true; }
                         if (payload.Length < 14 || payload[0] != 0 || payload[1] != 0 || payload[2] != 1)
-                            throw new IOException("Packet-sample PES header changed.");
+                            { throw new IOException("Packet-sample PES header changed."); }
                         int header = 9 + payload[8];
-                        if (header > payload.Length || header < 14) throw new IOException("Packet-sample PES header extent.");
+                        if (header > payload.Length || header < 14) { throw new IOException("Packet-sample PES header extent."); }
                         payload = payload[header..];
                     }
-                    else if (pid == 256 && videoOffset < 0) throw new IOException("Packet-sample starts inside a video PES.");
-                    else if (pid == 257 && !audioActive || pid == 258 && !micActive) throw new IOException("Packet-sample starts inside an audio PES.");
-                    if (target.Length + payload.Length > (pid == 256 ? 16777216 : 65536)) throw new IOException("Packet-sample PES exceeds its bound.");
+                    else if (pid == 256 && videoOffset < 0) { throw new IOException("Packet-sample starts inside a video PES."); }
+                    else if (pid == 257 && !audioActive || pid == 258 && !micActive) { throw new IOException("Packet-sample starts inside an audio PES."); }
+                    if (target.Length + payload.Length > (pid == 256 ? 16777216 : 65536)) { throw new IOException("Packet-sample PES exceeds its bound."); }
                     target.Write(payload);
                 }
-                if (timing != null) timing.PayloadLoopMilliseconds += Stopwatch.GetElapsedTime(loopAt).TotalMilliseconds;
+                if (timing != null) { timing.PayloadLoopMilliseconds += Stopwatch.GetElapsedTime(loopAt).TotalMilliseconds; }
                 pending = count - complete;
-                if (pending != 0) Buffer.BlockCopy(buffer, complete, buffer, 0, pending);
+                if (pending != 0) { Buffer.BlockCopy(buffer, complete, buffer, 0, pending); }
                 Check();
             }
-            if (pending != 0 || total != index.Bytes) throw new IOException("Packet-sample protected source is truncated.");
+            if (pending != 0 || total != index.Bytes) { throw new IOException("Packet-sample protected source is truncated."); }
             FinishVideo(); FinishAudio(audioPes, index.AudioFrames, ref frames, audio);
-            if (index.Microphone != null) FinishAudio(micPes, index.Microphone.Frames, ref micFrames, microphone);
+            if (index.Microphone != null) { FinishAudio(micPes, index.Microphone.Frames, ref micFrames, microphone); }
             if (pictures != index.Pictures.Count || frames != (index.AudioFrames?.Count ?? 0)
                 || micFrames != (index.Microphone?.Frames.Count ?? 0)
                 || Convert.ToHexString(hash.GetHashAndReset()) != index.Sha256)
-                throw new IOException("Packet-sample source counts or complete source hash changed.");
+                { throw new IOException("Packet-sample source counts or complete source hash changed."); }
             Check(true);
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
         }
         catch { workspace.Abort(); throw; }
-        finally { if (ownsWorkspace) workspace.Dispose(); }
+        finally { if (ownsWorkspace) { workspace.Dispose(); } }
     }
     internal static byte[] Avcc(ReadOnlySpan<byte> annex, Action check = null)
     {
@@ -218,28 +218,28 @@ internal static class ReplayTransportPacketSamples
     {
         Span<(int Start, int Length)> extents = stackalloc (int, int)[64];
         int count = Layout(annex, extents, check, out int total);
-        if (destination.Length < total) throw new IOException("Prepared AVCC destination is too small.");
+        if (destination.Length < total) { throw new IOException("Prepared AVCC destination is too small."); }
         Copy(annex, extents[..count], destination[..total]); return total;
     }
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     static int Layout(ReadOnlySpan<byte> annex, Span<(int Start, int Length)> extents, Action check, out int total)
     {
-        if (annex.Length is < 4 or > 16777216) throw new IOException("Bounded AVC access unit required.");
+        if (annex.Length is < 4 or > 16777216) { throw new IOException("Bounded AVC access unit required."); }
         ReadOnlySpan<byte> prefix = [0, 0, 1];
         int first = annex.IndexOf(prefix);
-        if (first < 0 || first + 3 >= annex.Length || annex[..first].IndexOfAnyExcept((byte)0) >= 0) throw new IOException("AVC access unit has no leading AnnexB delimiter.");
+        if (first < 0 || first + 3 >= annex.Length || annex[..first].IndexOfAnyExcept((byte)0) >= 0) { throw new IOException("AVC access unit has no leading AnnexB delimiter."); }
         int count = 0, start = first + 3; total = 0;
         while (start < annex.Length)
         {
             check?.Invoke(); int next = annex[start..].IndexOf(prefix), end = next < 0 ? annex.Length : start + next;
-            while (end > start && annex[end - 1] == 0) { end--; if ((end & 65535) == 0) check?.Invoke(); }
-            if (end <= start || count >= extents.Length) throw new IOException("AVC NAL extent/count bound.");
+            while (end > start && annex[end - 1] == 0) { end--; if ((end & 65535) == 0) { check?.Invoke(); } }
+            if (end <= start || count >= extents.Length) { throw new IOException("AVC NAL extent/count bound."); }
             extents[count++] = (start, end - start); total = checked(total + 4 + end - start);
-            if (next < 0) break;
+            if (next < 0) { break; }
             start += next + 3;
-            if (start == annex.Length) throw new IOException("AVC access unit ends inside a delimiter.");
+            if (start == annex.Length) { throw new IOException("AVC access unit ends inside a delimiter."); }
         }
-        if (total > 16777216) throw new IOException("AVCC sample exceeds its bound.");
+        if (total > 16777216) { throw new IOException("AVCC sample exceeds its bound."); }
         return count;
     }
     static void Copy(ReadOnlySpan<byte> annex, ReadOnlySpan<(int Start, int Length)> extents, Span<byte> result)

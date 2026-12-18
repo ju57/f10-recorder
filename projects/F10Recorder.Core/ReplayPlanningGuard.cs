@@ -15,7 +15,7 @@ internal sealed class ReplayPlanningGuard
 
     internal ReplayPlanningGuard(Action check, Func<long> timestamp = null, long frequency = 0)
     {
-        if (frequency < 0) throw new ArgumentOutOfRangeException(nameof(frequency));
+        if (frequency < 0) { throw new ArgumentOutOfRangeException(nameof(frequency)); }
         this.check = check;
         this.timestamp = timestamp ?? Stopwatch.GetTimestamp;
         this.frequency = frequency == 0 ? Stopwatch.Frequency : frequency;
@@ -26,19 +26,19 @@ internal sealed class ReplayPlanningGuard
     internal void CheckNow() => Observe(true);
     void Observe(bool force)
     {
-        if (failed) throw new IOException("Replay planning cannot resume after a failed guard.");
+        if (failed) { throw new IOException("Replay planning cannot resume after a failed guard."); }
         try
         {
             long now = timestamp();
-            if (now < lastRead) throw new IOException("Replay planning clock moved backwards.");
+            if (now < lastRead) { throw new IOException("Replay planning clock moved backwards."); }
             lastRead = now;
-            if (!force && checkedOnce && (now - (double)started) * 1000 / frequency < 100) return;
+            if (!force && checkedOnce && (now - (double)started) * 1000 / frequency < 100) { return; }
             // Start cadence includes the callback's lock/filesystem work. A
             // skipped call does not renew either this clock or storage evidence.
             started = now;
             check?.Invoke();
             long completed = timestamp();
-            if (completed < lastRead) throw new IOException("Replay planning clock moved backwards during observation.");
+            if (completed < lastRead) { throw new IOException("Replay planning clock moved backwards during observation."); }
             lastRead = completed;
             checkedOnce = true;
         }

@@ -12,7 +12,7 @@ internal sealed class ReplayPreparedIndexAcquisition
     {
         if (cached.Microphone == null || fresh.Microphone == null || cached.Bytes != fresh.Bytes ||
             cached.Sha256 != fresh.Sha256)
-            throw new IOException("Prepared two-track fallback source changed.");
+            { throw new IOException("Prepared two-track fallback source changed."); }
     }
 
     internal ReplayTransportIndex[] Read(IReadOnlyList<ReplayTransportSource> sources,
@@ -21,7 +21,7 @@ internal sealed class ReplayPreparedIndexAcquisition
     {
         if (Complete || sources.Count == 0 || sources.Count != prepared.Count ||
             !Enum.IsDefined(layout) || !audio && layout == AudioTrackLayout.Separate)
-            throw new IOException("Prepared replay acquisition requires one complete request selection.");
+            { throw new IOException("Prepared replay acquisition requires one complete request selection."); }
         var result = new ReplayTransportIndex[sources.Count];
         var missing = new List<int>();
         var guard = new ReplayPlanningGuard(check);
@@ -31,12 +31,12 @@ internal sealed class ReplayPreparedIndexAcquisition
             guard.Check();
             if (prepared[n] is { } index)
             {
-                if (index.Bytes != sources[n].Bytes) throw new IOException("Prepared replay extent differs from its protected source.");
+                if (index.Bytes != sources[n].Bytes) { throw new IOException("Prepared replay extent differs from its protected source."); }
                 if ((index.Microphone != null) != (layout == AudioTrackLayout.Separate))
-                    throw new IOException("Prepared replay audio layout differs from its session.");
+                    { throw new IOException("Prepared replay audio layout differs from its session."); }
                 result[n] = index; Hits++;
             }
-            else missing.Add(n);
+            else { missing.Add(n); }
         }
         Misses = missing.Count;
         if (missing.Count != 0)
@@ -44,10 +44,10 @@ internal sealed class ReplayPreparedIndexAcquisition
             var parsed = ReplayTransportBatchIndex.Read(missing.Select(n => sources[n]).ToArray(),
                 fps, audio, 4, check, timing, cancellableReads: true,
                 readDeadline: TimeSpan.FromSeconds(30), lifetime: readers, layout: layout);
-            for (int n = 0; n < missing.Count; n++) result[missing[n]] = parsed[n];
+            for (int n = 0; n < missing.Count; n++) { result[missing[n]] = parsed[n]; }
         }
         guard.CheckNow();
-        if (!readers.Joined || result.Any(i => i == null)) throw new IOException("Prepared replay acquisition did not join every real reader.");
+        if (!readers.Joined || result.Any(i => i == null)) { throw new IOException("Prepared replay acquisition did not join every real reader."); }
         Complete = true;
         return result;
     }
