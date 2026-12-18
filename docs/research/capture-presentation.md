@@ -18,7 +18,7 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 | SRC-D-BFL | No qualifying input reviewed | Borderless coverage, marker, transition and timing |
 | SRC-D-OPT | No qualifying input reviewed | Verified ordinary Fullscreen setting and actual presentation through capture |
 | SRC-W-WIN | Controlled file checks cover loss policy | Moving window, original identity, background exclusion and timing |
-| SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. With rate conversion, 355 distinct IDs in 360 frames and a five-frame startup hold. Both excluded the marker. CS2 on 1232ed1, 1,171 frames. Separate 1eeae94 fixture recovered in 3.0015 s | Same-build privacy, timing and visible warning |
+| SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. Rate conversion yielded 355 distinct IDs directly and 358 via lavfi in 360 frames each. All excluded the marker. CS2 on 1232ed1, 1,171 frames. Separate 1eeae94 fixture recovered in 3.0015 s | Same-build privacy, timing and visible warning |
 | SRC-W-OPT | CS2 Fullscreen on 1232ed1, 814 decoded frames. Later CS2 Practice startup was interrupted. League of Legends diagnostic sustained 680 handoffs and 360 decoded frames | Production worker, displayed identity, timing, transitions and privacy |
 
 Historical CS2 borderless and Fullscreen traces contained 13,585 and 5,378 non-dropped Independent Flip events respectively across their **entire** files, one swap chain each. These totals include time outside capture. The Fullscreen trace lacked the final 0.501 s of worker coverage. Both clips decoded through EOF including audio. Decoded video PTS matched sorted packet PTS exactly, with strictly increasing decode timestamps. This cannot identify the original picture or establish its absolute acquisition time. The [older transition test](../m0-review/capture-recovery-20261025.md) found two stale pictures despite orderly timestamps. Use checksummed source IDs and independent display evidence. Do not assign identity by nearest timestamp or reject static scenes.
@@ -138,6 +138,16 @@ The last row used copyts and a 0.4 s 48 kHz sine input first, queue sizes 64 and
 
 The archived Legacy Flip traces provide a separate check. Relative to the second HANDOFF_DONE, i19-45 and i19-46 reached DEMAND at 0.7370 and 0.6160 ms, EMPTY at 0.7660 and 0.6445 ms, and first SEND at 59.0420 and 44.6432 ms respectively. Both continued to request frames after SEND. The i19-44 worker log also shows the segment header before repeated zero-frame progress reports. Encoder startup alone cannot account for the sustained lack of pictures in the two observer traces.
 
+### Separate video input on the numbered window
+
+On 69cefb3 the observer used the same window and encoder configuration with `-copyts -thread_queue_size 32 -f lavfi` and timestamped debug logging. This isolates the video input arrangement used with system audio. The run omitted audio, worker, segmentation and Save. The 1,096 submissions validated. PresentMon identified the fixture despite the same privilege warning. Its single chain had 761 Hardware Composed: Independent Flip events during the engine interval, none marked dropped. All seven processes exited and the tracker session closed.
+
+All 704 raw timestamps advanced. Handoff deltas, filter input times, output ticks 17–376, packets, mux rescaling and decoded timestamps agreed. The RTC offset was 284,560 µs with a 5 µs epoch bracket. The 360 decoded frames contained 358 distinct ordered IDs, including 103 before the marker, 120 during and 135 after. Focus stayed with the fixture. The full 240 × 160 marker rectangle contained zero magenta pixels. Relative video PTS minus Present-return time ranged from −1.0838 to 41.6003 ms after subtracting the first value of each series.
+
+ID 365 occupied frames 3–5. ID 372 followed. Five source returns and five PresentMon events fell in the 41.712 ms gap between raw timestamps five and six. Offline ordinal replay with the measured offset and all 704 deltas reproduced all 360 ticks and both repeats at frames 4 and 5.
+
+The timing of demand differed from the direct trial. After handoff three, demand resumed in 0.0827 ms and the queue was empty. WAIT to the next CALLBACK took 48.0645 ms. Two callbacks arrived close together. The next two raw timestamps still advanced by about 8.34 ms each. The 41.712 ms gap followed those two timestamps. The first encoder SEND started after the fifth dequeue. Thus the raw gap and callback delay occurred at different positions in the trace. The observer cannot distinguish delayed notification from delayed execution of the callback. These two single trials do not establish that switching routes improves freshness.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -180,3 +190,8 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | Live rate conversion observer trace | 068b6f8aeff99f95939fc1071fa0377b5f4d0e4f5f0b6d6100068dbbf7cff16d |
 | Live rate conversion filter log | 3f2c8fe7f09689a040ba7d08bc953a2225ec00093b20a80eaa13bc81bf07dfbf |
 | Synthetic startup measurements and manifest digests | 235c1d87f71df3b849af7ed528575697b25828c3d35e01e7f1b9ae40a7aed85b |
+| Separate input plan | 9ee1c470d3cf339a394b1eb7494ef15ed81d612d3f5115010c89b3f82072ac41 |
+| Separate input manifest | 862ee751b107517e5ae94c7fe67d56a1889187502fa7dbd7a8d4ebadf1b7dfe7 |
+| Separate input MP4 | f97e5d2db5032896ec3ef530c2621ca5a6f401ff6881c8b738db72cc93acdb46 |
+| Separate input trace | f5d5345d910bcf3414ae5d1e040cbfd1950d8b7be46f83d6fb635fb3a044617c |
+| Separate input filter log | 5dfd5e85dac96547eb9991ed66331db35aa00959c9177de768eefb15ae2aca55 |
