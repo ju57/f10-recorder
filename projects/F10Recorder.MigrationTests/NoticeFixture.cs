@@ -286,8 +286,28 @@ internal static class NoticeFixture
             throw new IOException("Source progress gap exceeded 250 ms or clock reversed.");
     }
 
+    static void CheckRejectedImage<T>(string path, string digest) where T : Exception
+    {
+        try
+        {
+            using var unexpected = FullscreenNotice.OpenVerified(path, digest);
+        }
+        catch (T) { return; }
+        throw new IOException($"Expected host rejection with {typeof(T).Name}.");
+    }
+
     static async Task CheckHostAsync()
     {
+        // A verifier that always rejects would also pass every negative case.
+        var runtime = Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "coreclr.dll");
+        using var sample = File.OpenRead(runtime);
+        var trustedPin = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(sample));
+        using var verified = FullscreenNotice.OpenVerified(runtime, trustedPin);
+        var fixture = typeof(NoticeFixture).Assembly.Location;
+        var pin = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(fixture)));
+        CheckRejectedImage<FileNotFoundException>(fixture + Guid.NewGuid().ToString("N"), pin);
+        CheckRejectedImage<InvalidDataException>(fixture, new string('0', 64));
+        CheckRejectedImage<UnauthorizedAccessException>(fixture, pin);
         if (FullscreenNotice.Installed() != null || FullscreenNotice.CoversMonitor(0))
             throw new IOException("An unpackaged fixture must retain the ordinary presenter.");
         var guid = Guid.ParseExact("0123456789abcdef0123456789abcdef", "N");

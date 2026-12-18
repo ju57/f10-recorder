@@ -103,6 +103,24 @@ internal sealed class FullscreenNotice : IDisposable
     internal static bool Matches(Stream file, string sha256) =>
         string.Equals(Convert.ToHexString(SHA256.HashData(file)), sha256, StringComparison.OrdinalIgnoreCase);
 
+    internal static FileStream OpenVerified(string path, string digest)
+    {
+        var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            if (!Matches(file, digest))
+                throw new InvalidDataException("Unexpected notice host image.");
+            if (!NoticeHostTrust.IsTrusted(file))
+                throw new UnauthorizedAccessException("Untrusted notice host.");
+            return file;
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+    }
+
     async Task PresentAsync(nint foreground, CancellationToken token)
     {
         try
@@ -110,9 +128,7 @@ internal sealed class FullscreenNotice : IDisposable
             token.ThrowIfCancellationRequested();
             if (exitUnconfirmed)
                 return;
-            using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (!Matches(file, digest))
-                throw new IOException("Unexpected notice host image.");
+            using var file = OpenVerified(path, digest);
             var id = RequestId(foreground, Guid.NewGuid());
             using var stop = CreateStop(id);
             using var registration = token.Register(() => stop.Set());
