@@ -1018,9 +1018,9 @@ namespace F10Recorder
             {
                 while (!capture.Closing)
                 {
+                    long reset = capture.ResetRequest;
                     try
                     {
-                        long reset = capture.ResetRequest;
                         // Pause must drain the old session even if window discovery fails.
                         // Only a real observation can acknowledge a source change.
                         WindowTargetSnapshot target = null;
@@ -1144,7 +1144,14 @@ namespace F10Recorder
                         lock (gate) recoveries++;
                         Log.Write(ex.ToString()); failures++;
                         int delay = RetryDelaySeconds(failures);
-                        for (int i = 0; i < delay * 10 && !capture.Closing && !capture.Paused && !capture.RestartPending; i++) Thread.Sleep(100);
+                        // Discovery can fail before the pending reset is consumed.
+                        // Only a newer reset should interrupt this retry wait.
+                        for (int i = 0; i < delay * 10 && !capture.Closing && !capture.Paused; i++)
+                        {
+                            long pending = capture.ResetRequest;
+                            if (pending != 0 && pending != reset) break;
+                            Thread.Sleep(100);
+                        }
                     }
                 }
             }

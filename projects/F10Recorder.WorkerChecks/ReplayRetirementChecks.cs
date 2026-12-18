@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace F10Recorder;
 
 // Tiny nonmedia sources exercise the production supervisor retirement boundary.
-// The engine stays paused; no capture/session constructor or engine process runs.
+// No available target, capture/session constructor or engine process is needed.
 internal static class ReplayRetirementChecks
 {
     enum FailureStage { None, ManifestDrain, DiagnosticsDrain, Disposal }
@@ -79,6 +79,33 @@ internal static class ReplayRetirementChecks
             "Paused environment reset depended on window discovery.");
     }
 
+    static void CheckResumeDiscovery(string root)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, "resume-window")).FullName;
+        var settings = new Settings { CaptureMode = "window", SystemAudio = false, OutputDirectory = profile };
+        var timer = new System.Diagnostics.Stopwatch();
+        using var retried = new ManualResetEventSlim();
+        WindowTargetSnapshot Discover()
+        {
+            if (!timer.IsRunning && !retried.IsSet)
+            {
+                timer.Start();
+                throw new IOException("Window discovery failed during resume.");
+            }
+            timer.Stop();
+            retried.Set();
+            return new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Reason = "Minimized" };
+        }
+        using var engine = new ReplayEngine(settings, profile, true, false, Discover);
+        engine.Pause(false);
+        Require(retried.Wait(TimeSpan.FromSeconds(6)), "No retry after resume discovery failed.");
+        Require(timer.Elapsed >= TimeSpan.FromSeconds(1.8),
+            $"Resume skipped the discovery retry delay ({timer.Elapsed.TotalMilliseconds:F0} ms).");
+        var capture = Field<CaptureLifecycle>(engine, "capture");
+        Require(SpinWait.SpinUntil(() => capture.ReadCaptureStatus() is { Phase: CapturePhase.TargetMinimized, Ready: false },
+            TimeSpan.FromSeconds(2)), "Resume did not observe the unavailable target.");
+    }
+
     internal static int Run(string root)
     {
         if (Directory.Exists(root)) throw new IOException("Fresh retirement evidence root required.");
@@ -90,6 +117,8 @@ internal static class ReplayRetirementChecks
             ProfileOwnership.RootDirectory = Path.Combine(root, "authority"); Log.DirectoryPath = root;
             CheckPausedWindow(root);
             results.Add(new { name = "paused-window-reset-without-discovery", passed = true });
+            CheckResumeDiscovery(root);
+            results.Add(new { name = "resume-window-discovery-backoff", passed = true });
             foreach (var (stage, failExport) in new[] { (FailureStage.ManifestDrain, false),
                 (FailureStage.DiagnosticsDrain, false), (FailureStage.Disposal, false),
                 (FailureStage.ManifestDrain, true), (FailureStage.None, false) })

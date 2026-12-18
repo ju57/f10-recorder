@@ -17,7 +17,7 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 | SRC-D-WIN | [Framed desktop diagnostic](#numbered-window-on-the-primary-desktop) confirmed margins, title strip, external marker and 359 distinct IDs. [CS2 Windowed](#cs2-windowed-in-practice) decoded 360 frames. [Earlier WGC control](../m0-review/wgc-monitor-comparison-20261025.md) used a different backend | Worker, acquisition clock, game picture identity and transitions |
 | SRC-D-BFL | [Primary monitor diagnostic](#numbered-borderless-desktop) confirmed 358 distinct IDs and separate marker inclusion. [CS2 Practice](#cs2-fullscreen-windowed-in-practice) decoded 360 frames | Worker, acquisition clock, game picture identity and transitions |
 | SRC-D-OPT | [League of Legends desktop diagnostic](#league-of-legends-primary-monitor-diagnostic) sustained Independent Flip and decoded 360 frames | Worker, exact picture identity, acquisition clock and transitions |
-| SRC-W-WIN | [Framed window diagnostic](#selected-client-of-the-numbered-window) confirmed 360 distinct IDs and excluded both sampled markers. [CS2 Windowed](#cs2-windowed-in-practice) delivered 660 raw timestamps. Two archived moving-window exports on 1f0340b retained all 75 eligible marker positions | Worker, game picture identity, privacy and transitions |
+| SRC-W-WIN | [Framed window diagnostic](#selected-client-of-the-numbered-window) confirmed 360 distinct IDs and excluded both sampled markers. [CS2 Windowed](#cs2-windowed-in-practice) delivered 660 raw timestamps. Two archived moving-window exports on 1f0340b retained all 75 eligible marker positions | [New sessions wait at 1600 × 900](#production-verification-boundary). Worker, game picture identity, privacy and transitions remain open |
 | SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. Rate conversion yielded 355 distinct IDs directly and 358 via lavfi in 360 frames each. All excluded the marker. [CS2 Practice](#cs2-fullscreen-windowed-in-practice) showed an initial 58.3991 ms acquisition gap. Private restore controller observed a healthy segment within 2.710 s | Same-build worker recovery, privacy, timing and visible warning |
 | SRC-W-OPT | CS2 Fullscreen on 1232ed1, 814 decoded frames. Later CS2 Practice startup was interrupted. League of Legends diagnostic sustained 680 handoffs and 360 decoded frames | Production worker, displayed identity, timing, transitions and privacy |
 
@@ -323,6 +323,14 @@ reject stale readiness after a simulated minimize, pause and resume. The
 supervisor with a throwing provider. Both regressions failed before their
 respective fixes. Neither check acquired media.
 
+On resume, a discovery exception before the reset completed left that
+request pending. The supervisor treated the same request as a new command
+and retried after just 20 ms in the regression run. It now distinguishes
+the request present at entry from a later request. The nonmedia resume
+check exercises the normal first retry delay, then confirms the supervisor
+reports the minimized window without granting readiness. Pause and shutdown
+still interrupt the wait.
+
 ## What desktop output timestamps establish
 
 The CPU replay in [the native delay controls](../../tests/ffmpeg-delay-capture.c)
@@ -420,11 +428,30 @@ audio, source loss or recovery.
 
 ## Production verification boundary
 
+**The selected-window worker cannot start at the tested 1600 × 900 client
+size.** The observer scaled that client to 1920 × 1080. The worker's
+[session check](../../projects/F10Recorder.Windows/WindowReplayProfile.cs)
+requires a 1920 × 1080 client at startup and after a generation change.
+An already running session can fit a resize into its fixed canvas. A new
+session waits for the reference size, including after a supported window
+returns smaller. This limitation affects both initial capture and recovery.
+Changing it requires addressing the measured scope in the
+[selected-window storage contract](../storage-admission.md#selected-window-evidence).
+
+The [identity-only check](../../tests/window-capture.md#isolated-window-identity-checks)
+ran with the paused worker and its real control channel after the resume
+fix. The fixture passed the geometry check at the reference size and failed
+it after resize. Restoration produced a fresh generation. A substitute
+window in the same process with the same title required explicit selection.
+The worker and fixture closed normally. This check acquired no media and
+could not measure live recovery or visible warning time.
+
 Every row now has a game diagnostic. The monitor probes bypassed the
 worker and did not expose raw acquisition timestamps. Rechecking the
 one-minute window receipt with the 99e42cf queue build still failed in
 the catalog loader. The engine and policy matched, but Windows and Core
-assembly identities differed. The ordinary storage coordinator requires
+assembly identities differed. The same rejection occurred on the queue
+build with the resume fix. The ordinary storage coordinator requires
 qualified headroom before acquisition. No receipt was activated and no
 storage check was relaxed. A production run requires matching evidence.
 Keep the six rows open pending the remaining source, transition and timing
