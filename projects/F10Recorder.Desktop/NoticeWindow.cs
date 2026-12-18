@@ -18,8 +18,14 @@ internal sealed class NoticeWindow : Window
     internal event Action PresentationChanged;
     internal event Action Dismissed;
     int presentation;
-    internal bool KeepInActions { get; set; }
-    internal bool HasNotice { get; private set; }
+    internal bool KeepInActions
+    {
+        get; set;
+    }
+    internal bool HasNotice
+    {
+        get; private set;
+    }
     public string Heading => title.Text;
     public NoticeWindow()
     {
@@ -27,17 +33,54 @@ internal sealed class NoticeWindow : Window
         // during Show, so a one-time native style write can be overwritten.
         Win32Properties.AddWindowStylesCallback(this, WindowStyles.Passive);
         IsHitTestVisible = false;
-        Title = "F10 Recorder Notification"; Width = 360; Height = 112; CanResize = false; ShowInTaskbar = false; ShowActivated = false; Topmost = true;
-        WindowDecorations = WindowDecorations.None; Background = Ui.Background;
-        Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(160), Easing = new CubicEaseOut() } };
-        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("44,*"), ColumnSpacing = 14, Margin = new Thickness(16, 15, 20, 15) };
-        symbol.VerticalAlignment = VerticalAlignment.Center; symbol.HorizontalAlignment = HorizontalAlignment.Center; content.Children.Add(symbol);
+        Title = "F10 Recorder Notification";
+        Width = 360;
+        Height = 112;
+        CanResize = false;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Topmost = true;
+        WindowDecorations = WindowDecorations.None;
+        Background = Ui.Background;
+        Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = OpacityProperty,
+                Duration = TimeSpan.FromMilliseconds(160),
+                Easing = new CubicEaseOut()
+            }
+        };
+        var content = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("44,*"),
+            ColumnSpacing = 14,
+            Margin = new Thickness(16, 15, 20, 15)
+        };
+        symbol.VerticalAlignment = VerticalAlignment.Center;
+        symbol.HorizontalAlignment = HorizontalAlignment.Center;
+        content.Children.Add(symbol);
         var text = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-        title.MaxLines = 2; detail.MaxLines = 2; title.TextTrimming = TextTrimming.CharacterEllipsis; detail.TextTrimming = TextTrimming.CharacterEllipsis;
-        text.Children.Add(title); text.Children.Add(detail); Grid.SetColumn(text, 1); content.Children.Add(text);
-        frame = new Border { Background = Ui.Background, BorderBrush = Ui.Accent, BorderThickness = new Thickness(5, 0, 0, 0), Child = content }; Content = frame;
+        title.MaxLines = 2;
+        detail.MaxLines = 2;
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        detail.TextTrimming = TextTrimming.CharacterEllipsis;
+        text.Children.Add(title);
+        text.Children.Add(detail);
+        Grid.SetColumn(text, 1);
+        content.Children.Add(text);
+        frame = new Border
+        {
+            Background = Ui.Background,
+            BorderBrush = Ui.Accent,
+            BorderThickness = new Thickness(5, 0, 0, 0),
+            Child = content
+        };
+        Content = frame;
         if (!WindowStyles.InitializeNotice(TryGetPlatformHandle()?.Handle ?? 0))
-            { Log.Write("Could not initialize the passive notification layer."); }
+        {
+            Log.Write("Could not initialize the passive notification layer.");
+        }
         CaptureVisibility.Exclude(this);
         dismiss.Tick += (_, _) => Expire();
     }
@@ -45,16 +88,25 @@ internal sealed class NoticeWindow : Window
     {
         ++presentation;
         dismiss.Stop();
-        title.Text = heading; detail.Text = message; frame.BorderBrush = kind == NotificationKind.Warning ? Ui.Warning : Ui.Accent;
+        title.Text = heading;
+        detail.Text = message;
+        frame.BorderBrush = kind == NotificationKind.Warning ? Ui.Warning : Ui.Accent;
         bool expanded = message.Length > 90 || heading.Length > 45;
-        Height = expanded ? 144 : 112; detail.MaxLines = expanded ? 4 : 2;
+        Height = expanded ? 144 : 112;
+        detail.MaxLines = expanded ? 4 : 2;
         symbol.Text = kind == NotificationKind.Warning ? "!" : kind == NotificationKind.Success ? "✓" : "↻";
         symbol.Foreground = frame.BorderBrush;
         AutomationProperties.SetName(this, heading + ". " + message);
         HasNotice = true;
         PresentationChanged?.Invoke();
     }
-    public void Present(string heading, string message, NotificationKind kind, int duration, SettingsWindow settings, double offset = 0)
+    public void Present(
+        string heading,
+        string message,
+        NotificationKind kind,
+        int duration,
+        SettingsWindow settings,
+        double offset = 0)
     {
         Prepare(heading, message, kind);
         var area = Native.DisplayBounds(Native.GetForegroundWindow());
@@ -73,21 +125,42 @@ internal sealed class NoticeWindow : Window
 
     internal void ShowPrepared(int duration)
     {
-        if (!HasNotice) { return; }
+        if (!HasNotice)
+        {
+            return;
+        }
         // Present readable content immediately, including after screenshot preparation.
         Opacity = 1;
-        if (!IsVisible) { Show(); }
-        if (duration > 0) { dismiss.Interval = TimeSpan.FromMilliseconds(duration); dismiss.Start(); }
+        if (!IsVisible)
+        {
+            Show();
+        }
+        if (duration > 0)
+        {
+            dismiss.Interval = TimeSpan.FromMilliseconds(duration);
+            dismiss.Start();
+        }
     }
     void Expire()
     {
-        dismiss.Stop(); int current = ++presentation; Opacity = 0;
+        dismiss.Stop();
+        int current = ++presentation;
+        Opacity = 0;
         DispatcherTimer.RunOnce(() =>
-        {
-            if (presentation != current) { return; }
-            if (KeepInActions) { Hide(); }
-            else { Dismiss(); }
-        }, TimeSpan.FromMilliseconds(160));
+            {
+                if (presentation != current)
+                {
+                    return;
+                }
+                if (KeepInActions)
+                {
+                    Hide();
+                }
+                else
+                {
+                    Dismiss();
+                }
+            }, TimeSpan.FromMilliseconds(160));
     }
     // Screenshot preparation must hide synchronously, without waiting for a fade.
     public void Dismiss()
