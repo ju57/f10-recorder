@@ -9,7 +9,7 @@ their deferred reply. A fresh paused status keeps mutable settings local.
 
 ## Reproduce
 
-Compare fd92457 with the revised runner (Git blob 6d368665187f456215ff0843da14b805a70fa51a).
+Compare 96623df with the revised runner (Git blob 6d368665187f456215ff0843da14b805a70fa51a).
 Use SDK 10.0.401 on Windows in separate clean checkouts with cached packages.
 Choose a fresh output directory for each revision.
 
