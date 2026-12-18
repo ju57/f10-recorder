@@ -1,6 +1,6 @@
 # Windows capture investigation for [#9](https://github.com/ju57/f10-recorder/issues/9)
 
-18 December 2026 · Offline checkpoint on 2763072160d8eaaf421857d0b93d3ec7592f9f90. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
+18 December 2026 · Offline checks and presentation baseline for 2763072160d8eaaf421857d0b93d3ec7592f9f90. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
 ## What stopped advancing
 
@@ -25,6 +25,12 @@ Historical CS2 borderless and Fullscreen traces contained 13,585 and 5,378 non-d
 
 On 1eeae94 the selected-window fixture reported loss at 262.61 ms, Save eligibility by 490.62 ms and distinct producer sessions. Retained and recovered clips decoded 433 and 494 pictures. UI status and native window observations lack optical timing. A separate notice-only CS2 trial reproduced minimization without recording. This does not isolate a cause or demonstrate acquisition failure.
 
+## League of Legends presentation baseline
+
+The owner reported ordinary Fullscreen in Practice Tool. With F10 capture absent from the trial, one eight-second PresentMon 2.6.0 observation returned 1,918 events over 7.9965273 s from a single game PID and swap chain. All were Hardware: Independent Flip, none marked dropped. The longest interval between Present calls was 6.7506 ms at 10 MHz QPC. The foreground window and process lifetime matched at each sampled check. PresentMon warned about short-lived or other-account processes. All rows identified the intended game. The observer exited normally and its named trace session was absent on recheck.
+
+To reproduce with separate authorization, keep the same game setting and observe the foreground gameplay PID with PresentMon v1 metrics and QPC time for eight seconds, with input and GPU tracking disabled. Group rows by process, swap chain, mode and drop flag. Check the first and last QPC and all adjacent deltas. This baseline supports testing both OPT rows. Recheck presentation throughout recording, since capture or notices may change it. No pictures or sound were collected and no F10 behavior was tested.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -45,3 +51,4 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | CS2 borderless clip | 3d396184986139a0d7164492e2ae85a3880159541c565e575c366c25e7b4e085 |
 | CS2 Fullscreen clip | 98969a05240c094eded3a1cadd235f57f856c8785a220f01a7cf7af4298c1b53 |
 | Native ownership result | B841942DAF3D0E066B3B04824558578A41327FEB304FEB8D3904EC2F44B4B47A |
+| League of Legends presentation CSV | 3ca3f60e4933d2b2da53a1f38433ce3300da14e02bfb1d057bf5dcf52f6846c6 |
