@@ -111,6 +111,7 @@ internal static class RecorderWorker
                 MicrophoneError = host.Microphone?.Error,
                 MicrophoneShortcut = host.MicrophoneShortcutState,
                 SaveRegistered = host.SaveRegistered, OverlayRegistered = host.OverlayRegistered, ScreenshotRegistered = host.ScreenshotRegistered,
+                TargetDisplay = host.TargetDisplay,
                 State = host.State, LastScreenshot = host.LastScreenshot, ApplicationName = host.ApplicationName, WorkerProcessId = Environment.ProcessId,
                 Sequence = sequence, Metrics = metrics, Stopping = stopping, Events = after < 0 ? [] : events.Where(e => e.Sequence > after).Take(16).ToArray() }.ForClient();
         }

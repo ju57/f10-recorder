@@ -25,6 +25,14 @@ internal static class WindowCaptureChecks
             try { action = File.ReadAllText(command); File.Delete(command); } catch (IOException) { return; }
             switch (action)
             {
+                case "moveAndMinimize":
+                    var currentScreen = Forms.Screen.FromControl(form);
+                    var otherScreen = Forms.Screen.AllScreens.First(screen => screen.DeviceName != currentScreen.DeviceName);
+                    var area = otherScreen.WorkingArea;
+                    form.Bounds = new System.Drawing.Rectangle(area.Location, new System.Drawing.Size(
+                        Math.Min(820, area.Width), Math.Min(540, area.Height)));
+                    form.WindowState = Forms.FormWindowState.Minimized;
+                    break;
                 case "minimize": form.WindowState = Forms.FormWindowState.Minimized; break;
                 case "restore": form.WindowState = Forms.FormWindowState.Normal; break;
                 case "resize": form.Size = new System.Drawing.Size(820, 540); break;

@@ -117,6 +117,21 @@ internal static class StorageNoticeChecks
     {
         var foreground = Native.GetForegroundWindow();
         Require(foreground != 0, "No foreground window for focus check.");
+        var active = Native.DisplayBounds(foreground);
+        var screens = stack.Target.Screens.All;
+        var other = screens.FirstOrDefault(screen => screen.Bounds.X != active.Left || screen.Bounds.Y != active.Top);
+        var bounds = (other ?? screens.First()).Bounds;
+        Console.WriteLine($"Notification placement across displays: {other != null}.");
+        var location = Native.DisplayAt(bounds.Center.X, bounds.Center.Y);
+        var initial = new WorkerStatus { Config = new Settings { CaptureMode = "window" }, TargetDisplay = location };
+        var wire = JsonSerializer.SerializeToUtf8Bytes(initial.ForClient(), WorkerProtocol.Json);
+        var received = JsonSerializer.Deserialize<WorkerStatus>(wire, WorkerProtocol.Json);
+        using var client = new WorkerRecorder(received, _ => throw new IOException("Unexpected action."));
+        Require(location != null && client.TargetDisplay == location, "Worker status lost the selected display.");
+        stack.AttachRecorder(client);
+        var primary = screens.Single(screen => screen.IsPrimary).Bounds;
+        var fallback = stack.NoticeBounds("disconnected-test-display");
+        Require(fallback.Left == primary.X && fallback.Top == primary.Y, "Missing display did not fall back to primary.");
         const string reason = "Test only · Restore the selected window to resume.";
         void Observe(bool screenshot)
         {
@@ -136,6 +151,8 @@ internal static class StorageNoticeChecks
             if (clock.ElapsedMilliseconds < 3900)
                 Require(stack.Target.IsVisible && stack.Target.Opacity == 1 && stack.Transient.IsVisible &&
                     stack.Transient.Position.Y >= stack.Target.Position.Y + stack.Target.Height * stack.Target.RenderScaling, "Loss and result did not remain visible together.");
+            Require(bounds.Contains(stack.Transient.Position) && bounds.Contains(stack.Target.Position),
+                "A notification followed foreground focus away from the selected display.");
             CheckPassive(stack.Target);
         }
         Require(!stack.Target.IsVisible && stack.Target.HasNotice && stack.Transient.IsVisible,
@@ -143,6 +160,13 @@ internal static class StorageNoticeChecks
         Observe(true);
         Observe(false);
         Require(!stack.Target.IsVisible, "Screenshot restoration revived an expired card.");
+        received.TargetDisplay = Native.DisplayAt(active.Left, active.Top);
+        stack.Present("Replay saved", "Test only · The selected window moved.", NotificationKind.Success, 4000, null);
+        Require(stack.Transient.Position.X >= active.Left && stack.Transient.Position.X < active.Right &&
+            stack.Transient.Position.Y >= active.Top && stack.Transient.Position.Y < active.Bottom,
+            "The next result did not follow the updated display.");
+        received.Config.CaptureMode = "monitor";
+        Require(client.TargetDisplay == null, "Monitor mode retained the last window location.");
         stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
         Require(!stack.Target.HasNotice, "Recovery left a stale action.");
     }

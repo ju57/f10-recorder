@@ -55,6 +55,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool OverlayRegistered => shortcuts.OverlayRegistered;
     public bool ScreenshotRegistered => shortcuts.ScreenshotRegistered;
     public string ApplicationName => Config.CaptureMode == "window" ? Path.GetFileNameWithoutExtension(Config.WindowExecutable) : foreground.ApplicationName;
+    public string TargetDisplay => windowTarget?.LastDisplay;
     public int CaptureProcessId => engine?.CaptureProcessId ?? 0;
     public RecorderMetrics Metrics
     {

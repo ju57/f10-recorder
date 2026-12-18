@@ -141,6 +141,19 @@ namespace F10Recorder
             var info = new MonitorInformation(); info.Size = Marshal.SizeOf(typeof(MonitorInformation));
             if (!GetMonitorInformation(handle, ref info)) throw new System.ComponentModel.Win32Exception(); return info;
         }
+        // MonitorFromWindow also uses the pre-minimize rectangle of an iconic window.
+        internal static IntPtr WindowMonitor(IntPtr window) => MonitorFromWindow(window, 0);
+
+        internal static string DisplayDevice(IntPtr monitor)
+        {
+            var info = new MonitorInformation { Size = Marshal.SizeOf<MonitorInformation>() };
+            return GetMonitorInformation(monitor, ref info) ? info.DeviceName : null;
+        }
+
+        internal static string DisplayAt(int x, int y) =>
+            DisplayDevice(MonitorFromPoint(new DesktopPoint { X = x, Y = y }, 0));
+
+        internal static DesktopRectangle PrimaryBounds() => Monitor(MonitorFromPoint(new DesktopPoint(), 1)).Bounds;
         static string PrimaryDisplayName() { return Monitor(MonitorFromPoint(new DesktopPoint(), 1)).DeviceName; }
         internal static DesktopRectangle DisplayBounds(IntPtr window) { return Monitor(MonitorFromWindow(window, 2)).Bounds; }
         [StructLayout(LayoutKind.Sequential)] struct BasicLimit

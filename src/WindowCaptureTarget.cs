@@ -54,6 +54,9 @@ namespace F10Recorder
         readonly WindowSelection bound;
         bool lost, disposed, available;
         long generation = 1;
+        IntPtr _monitor;
+        volatile string _lastDisplay;
+        internal string LastDisplay => _lastDisplay;
         internal string MarkerProperty => bound?.Property;
 
         internal static string RedactHandle(string text) => text.Contains("hwnd", StringComparison.OrdinalIgnoreCase)
@@ -153,9 +156,20 @@ namespace F10Recorder
                     return Missing(CapturePhase.WaitingForTarget, "Multiple matching windows are open. Close the extra windows to resume.");
                 if (candidates.Count != 1 || !SameWindow(bound, candidates[0]))
                     return Missing(CapturePhase.TargetClosed, "Application unavailable. Restore the original window or select another.");
-                if (IsIconic(new IntPtr(bound.Handle)))
-                    return Missing(CapturePhase.TargetMinimized, "Application unavailable. Restore the selected window to resume.");
+                var window = new IntPtr(bound.Handle);
+                bool minimized = IsIconic(window);
+                var monitor = Native.WindowMonitor(window);
                 if (!Present(bound)) return Missing(CapturePhase.TargetClosed, "Application unavailable. Select another window.");
+                // Only marshal the device name when this selection changes monitors.
+                if (monitor != IntPtr.Zero && monitor != _monitor && Native.DisplayDevice(monitor) is string device)
+                {
+                    _monitor = monitor;
+                    _lastDisplay = device;
+                }
+                if (minimized)
+                {
+                    return Missing(CapturePhase.TargetMinimized, "Application unavailable. Restore the selected window to resume.");
+                }
                 available = true;
                 return new WindowTargetSnapshot { Handle = bound.Handle, ProcessId = bound.ProcessId,
                     ProcessStartedUtcTicks = bound.ProcessStartedUtcTicks, Generation = generation,

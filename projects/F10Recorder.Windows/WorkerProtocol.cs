@@ -96,6 +96,8 @@ internal sealed class WorkerStatus
     public string Instance;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool CorrelatedScreenshots;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string TargetDisplay;
     public string CompletedApply;
     public string EngineCapabilityContext;
     public long Revision;

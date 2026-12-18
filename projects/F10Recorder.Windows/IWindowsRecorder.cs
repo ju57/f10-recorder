@@ -22,6 +22,7 @@ internal interface IWindowsRecorder : IDisposable
     bool OverlayRegistered { get; }
     bool ScreenshotRegistered { get; }
     string ApplicationName { get; }
+    string TargetDisplay => null;
     int CaptureProcessId { get; }
     RecorderMetrics Metrics { get; }
     string EngineCapabilityContext { get; }

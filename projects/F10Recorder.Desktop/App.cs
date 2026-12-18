@@ -57,7 +57,7 @@ public sealed class App : Application
         SettingsWindow.Overlay.Notices.Attach(noticeStack);
         Recorder.Changed += Update; Recorder.OpenSettingsRequested += OpenSettings; Recorder.OverlayRequested += ToggleOverlay; Recorder.QuitRequested += Quit;
         Recorder.Notification += PresentNotice;
-        noticeStack.AttachScreenshotGuard(Recorder);
+        noticeStack.AttachRecorder(Recorder);
         Recorder.PreparingScreenshot += () => { SettingsWindow.DismissOverlayForScreenshot(); noticeStack.HideForScreenshot(); };
         SettingsWindow.VisibilityChanged += () => { noticeStack.Reposition(SettingsWindow); Update(); };
         var menu = new NativeMenu(); statusItem = new NativeMenuItem(Recorder.Paused ? "Paused" : "Starting replay buffer…") { IsEnabled = false }; menu.Items.Add(statusItem);

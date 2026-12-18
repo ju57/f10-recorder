@@ -71,6 +71,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public bool OverlayRegistered => status.OverlayRegistered;
     public bool ScreenshotRegistered => status.ScreenshotRegistered;
     public string ApplicationName => status.ApplicationName;
+    public string TargetDisplay => status.Config?.CaptureMode == "window" ? status.TargetDisplay : null;
     public int CaptureProcessId => status.Metrics?.CaptureProcessId ?? 0;
     public RecorderMetrics Metrics => status.Metrics;
     public string EngineCapabilityContext => status.Instance + ":" + status.EngineCapabilityContext;

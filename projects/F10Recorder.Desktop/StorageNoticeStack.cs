@@ -9,6 +9,7 @@ internal sealed class StorageNoticeStack : IDisposable
     internal NoticeWindow Target { get; } = new();
     readonly FullscreenNotice fullscreen = FullscreenNotice.Installed();
     WorkerRecorder noticeWorker;
+    IWindowsRecorder _recorder;
     CapturePhase targetPhase;
     string targetReason;
     bool deferredTarget;
@@ -93,7 +94,10 @@ internal sealed class StorageNoticeStack : IDisposable
     {
         // Keep the ordinary card and action available even if the host fails.
         Target.ShowPrepared(TargetDuration);
-        if (noticeWorker?.CorrelatedScreenshots == true) fullscreen.Present();
+        if (noticeWorker?.CorrelatedScreenshots == true)
+        {
+            fullscreen.Present(noticeWorker.TargetDisplay);
+        }
     }
     internal void Observe(bool storageHeld, bool screenshotInProgress, SettingsWindow currentSettings, string reason = null, string currentHoldId = null)
     {
@@ -127,8 +131,9 @@ internal sealed class StorageNoticeStack : IDisposable
         }
         Reposition(currentSettings);
     }
-    internal void AttachScreenshotGuard(IWindowsRecorder recorder)
+    internal void AttachRecorder(IWindowsRecorder recorder)
     {
+        _recorder = recorder;
         if (fullscreen != null && recorder is WorkerRecorder worker)
         {
             noticeWorker = worker;
@@ -148,6 +153,27 @@ internal sealed class StorageNoticeStack : IDisposable
         }
         Transient.Dismiss();
     }
+    internal Native.DesktopRectangle NoticeBounds(string device)
+    {
+        if (device == null)
+        {
+            return Native.DisplayBounds(Native.GetForegroundWindow());
+        }
+        // Resolve in the UI DPI context. A disconnected display must not strand the cards.
+        foreach (var screen in Target.Screens.All)
+        {
+            var bounds = screen.Bounds;
+            if (Native.DisplayAt(bounds.Center.X, bounds.Center.Y) == device)
+            {
+                return new Native.DesktopRectangle
+                {
+                    Left = bounds.X, Top = bounds.Y, Right = bounds.Right, Bottom = bounds.Bottom
+                };
+            }
+        }
+        return Native.PrimaryBounds();
+    }
+
     internal void Reposition(SettingsWindow currentSettings, NoticeWindow opening = null, bool restoring = false)
     {
         settings = currentSettings;
@@ -163,7 +189,7 @@ internal sealed class StorageNoticeStack : IDisposable
             tallest = Math.Max(tallest, card.Height);
         }
         if (total <= 0) return;
-        var area = Native.DisplayBounds(Native.GetForegroundWindow());
+        var area = NoticeBounds(_recorder?.TargetDisplay);
         double scale = Problem.DisplayScale(area.Left, area.Top);
         double available = area.Height / scale;
         // On very short displays, continue to the left instead of hiding a result below the screen.

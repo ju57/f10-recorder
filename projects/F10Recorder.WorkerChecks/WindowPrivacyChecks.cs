@@ -16,7 +16,8 @@ internal static class WindowPrivacyChecks
         --window-identity-checks: owned visible moving window and same-title duplicate,
         focus, minimize, restore, close, temporary private window properties, paused
         worker with isolated profile, temporary shortcuts and startup writer stub.
-        Identity-only mode checks a borderless 1920x1080 client, unsupported resize
+        Identity-only mode also moves the owned window when multiple monitors exist.
+        It checks a borderless 1920x1080 client, unsupported resize
         and prelaunch rejection after source loss. No encoder launch in that mode.
         --window-screenshot-checks adds owned-window PNGs to the identity checks.
         --window-privacy-checks includes those PNGs and additionally takes two bounded
@@ -280,11 +281,27 @@ internal static class WindowPrivacyChecks
                 if (live) Check(session.CaptureExitCode == 0,
                     $"Encoder did not shut down cleanly after {transition} (exit {session.CaptureExitCode}).");
             }
+            var display = target.LastDisplay;
+            Check(display != null && display == Native.DisplayDevice(Native.WindowMonitor(fixture.MainWindowHandle)),
+                "Selected display missing before minimization.");
             Observe("minimize", CapturePhase.TargetMinimized);
+            Check(target.LastDisplay == display, "Minimization lost the selected display.");
             Shot(false);
             Send("restore");
             Until(() => target.Read().Available, "Original failed to restore.");
             Check(target.Read().Generation != initial.Generation, "Restore reused stale generation.");
+            if (!screenshots && !live && System.Windows.Forms.Screen.AllScreens.Length > 1)
+            {
+                Send("moveAndMinimize");
+                Until(() => target.Read().Phase == CapturePhase.TargetMinimized, "Moved window did not minimize.");
+                var moved = target.LastDisplay;
+                Check(moved != null && moved != display && moved == Native.DisplayDevice(Native.WindowMonitor(fixture.MainWindowHandle)),
+                    "Immediate minimization lost the new display.");
+                Send("restore");
+                Until(() => target.Read().Available, "Moved window failed to restore.");
+                Check(target.LastDisplay == moved, "Restoration changed the selected display.");
+                Note("Selected window moved to another monitor and immediately minimized. Display retained.");
+            }
             Note("Original restored with a fresh generation.");
             Observe("duplicate", CapturePhase.WaitingForTarget);
             Send("removeDuplicate");

@@ -293,7 +293,12 @@ python tests/window_privacy.py artifacts/window-video --ffmpeg (Get-Command ffmp
 The identity route shows moving windows, may change focus and runs the paused
 worker with private settings, temporary shortcuts and a fixture startup writer.
 Identity-only mode also checks the borderless fixture at 1920×1080 and after
-resize. After minimize and ambiguity it passes the last valid selection to
+resize. With multiple monitors it moves the owned window to another display,
+immediately minimizes it and checks the selected display through restore.
+Only the display device name travels with worker status for notice placement.
+The stack stays on that display through loss and falls back to primary if
+the display disappears. Placement never changes the capture target.
+After minimize and ambiguity it passes the last valid selection to
 the capture constructor and checks that the actual source loss reaches the
 attempt before encoder admission. Audio is off and independent cancellation
 and admission guards block launch. Running sessions keep their canvas. A new session needs a matching
