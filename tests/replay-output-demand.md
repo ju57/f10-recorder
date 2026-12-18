@@ -268,6 +268,12 @@ Run these WorkerChecks modes in order, using fresh private directories below
    checking the host or starting a child.
 2. `--playback-acquisition-checks <fresh-folder>` exercises the schedule
    with controlled metadata and 60 small placeholder files per acquisition.
+   It also checks the exact delayed timing message and rejects extra or
+   malformed lines. The pinned window-stop queue build requires one such
+   line for the one-minute video-only primary display recipe, after the
+   diagnostic reader drains and the capture producer exits normally.
+   The standard build rejects this message. The tests use simulated
+   closure evidence and cannot qualify an actual capture.
    The existing literal receipt fixture needs 4096-byte NTFS allocation units.
    Real private guards, claims, file reads and capacity checks apply.
    The supplied child counts, input identities and output records are simulated.

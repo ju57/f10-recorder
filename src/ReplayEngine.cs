@@ -23,6 +23,10 @@ namespace F10Recorder
         readonly string directory, manifest;
         readonly ReplayManifestStream manifestStream;
         readonly TaskCompletionSource diagnosticsCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Count before bridge parsing, redaction and tail truncation. EOF makes
+        // the count final even when the process exits ahead of its reader.
+        long diagnosticLines;
+        internal bool HasSingleDiagnosticLine => diagnosticsCompleted.Task.IsCompletedSuccessfully && diagnosticLines == 1;
         bool stdoutStarted, stderrStarted;
         readonly object gate = new object();
         readonly object producerGate = new object();
@@ -306,6 +310,7 @@ namespace F10Recorder
                 process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
                 {
                     if (e.Data == null) { diagnosticsCompleted.TrySetResult(); return; }
+                    diagnosticLines++;
                     double bridge;
                     string bridgeText = Regex.Match(e.Data, @"(?:^|\]\s+)([0-9]{15,17}(?:\.0+)?)$").Groups[1].Value;
                     if (mediaClock != null && !videoBridgeLogged && double.TryParse(bridgeText, NumberStyles.Float, CultureInfo.InvariantCulture, out bridge) && bridge > 1000000000000000)

@@ -118,6 +118,31 @@ internal static partial class ReplayCalibrationRun
         Require(normalized.Select(s => s.Replace("<clock>", "<common-clock-filter>")).SequenceEqual(plan.Context.Arguments),
             "Capture arguments differ from the T01 reference.");
 
+    static void CheckCaptureClosure(PlaybackPlan plan, bool exited, bool absent, int? exit, bool singleLine, string diagnostics)
+    {
+        Require(exited && exit == 0, "Capture did not exit normally; source is not eligible.");
+        // This pinned filter confirms the required surface at warning level.
+        // CheckT01Arguments already bound the actual command to this schedule.
+        // Keep the original line in capture-exit.json for both export paths.
+        if (plan?.Key == VideoCell && plan.Revision == "issue22-video-only-offline-v1"
+            && plan.EngineHash == "c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d"
+            && plan.EngineHash == MediaDependency.ExecutableSha256)
+        {
+            string graph = CaptureSession.DelayedDesktopGraph(plan.DisplayOutput.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "<qpc-epoch>", "<utc-us>", true);
+            Require(absent && plan.Context.Arguments.Contains(graph + "[video]"),
+                "Unconfirmed producer closure or incorrect delayed display recipe.");
+            CheckDelayedConfirmation(singleLine, diagnostics);
+            return;
+        }
+        Require(string.IsNullOrWhiteSpace(diagnostics), "Unexpected capture diagnostics; source is not eligible.");
+    }
+
+    static void CheckDelayedConfirmation(bool singleLine, string diagnostics) =>
+        Require(singleLine && diagnostics != null && System.Text.RegularExpressions.Regex.IsMatch(diagnostics,
+            @"\A\n\[Parsed_ddagrab_0 @ [0-9a-fA-F]{16}\] F10 desktop timing: delayed\z"),
+            "Expected exactly one delayed desktop timing confirmation from the video-only capture.");
+
     static PlaybackContext BeginT01(PlaybackPlan p, Sampler sampler, int children)
     {
         var capacity = ReplayStorage.ObserveCapacity(p.Root);

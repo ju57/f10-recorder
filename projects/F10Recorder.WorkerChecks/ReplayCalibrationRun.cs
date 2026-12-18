@@ -1970,8 +1970,8 @@ internal static partial class ReplayCalibrationRun
             diagnostic?.DualMicrophone?.Finish(root);
             if (windowProfile != null) Require(capture.ContinuousPlayback, "Selected-window playback changed before capture stopped.");
             Require(SourceValid(), "Selected fixture changed before capture stopped.");
-            Require(capture.HasExited && capture.CaptureExitCode == 0 && string.IsNullOrWhiteSpace(capture.ErrorTail),
-                "Capture did not exit normally with empty diagnostics; source is not eligible.");
+            CheckCaptureClosure(diagnostic?.Schedule, capture.HasExited, capture.CaptureProducerAbsent,
+                capture.CaptureExitCode, capture.HasSingleDiagnosticLine, capture.ErrorTail);
             Require(captureStorage?.Stopped != true, "Production storage supervision stopped this held-out source; no qualification.");
             Require(result.Succeeded, result.Error);
             var selection = capture.LastOutputSelection;

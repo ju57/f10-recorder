@@ -74,8 +74,8 @@ The [pinned filter](../../patches/ffmpeg-9.0.2-queue.patch) writes
 `F10 desktop timing: delayed` at warning level when it selects the
 supported surface. That line was the entire nonblank capture diagnostic.
 The [collector](../../projects/F10Recorder.WorkerChecks/ReplayCalibrationRun.cs)
-requires empty diagnostics. Repeating the same command would encounter
-the same incompatibility. Preserve the failed trial and its original exit
+required empty diagnostics. Repeating the same command would encounter
+the same incompatibility on that build. Preserve the failed trial and its original exit
 record. No calibration receipt or account activation resulted.
 
 Independent offline decode of the sole MP4 returned all 3,600 frames,
@@ -85,6 +85,18 @@ All barcode and complement pairs decoded to the expected static ID
 3,476,224. A static pattern cannot demonstrate motion freshness. This
 inspection cannot replace the missing paired export or qualify recovery.
 Peak sampled allocation was 534,502,064 bytes against a 5 GB stop.
+
+The revised [one-minute collector](../../projects/F10Recorder.WorkerChecks/ReplayPlaybackT01.cs)
+requires exactly one delayed timing confirmation for this pinned video-only
+monitor recipe. The reader counts lines before timestamp parsing and tail
+truncation and must reach EOF. The raw confirmation stays in the closure
+record. A second line, an incomplete drain, an unexpected surface or an
+unsuccessful exit rejects the sample. Other recipes still require empty
+diagnostics. Storage limits and receipt validation are unchanged.
+
+The recorded line passed the new parser in isolation and failed with
+incomplete line evidence. The earlier capture predates the line counter
+and lacks the second export. Only a fresh pair can test the revised path.
 
 ## Evidence by source
 

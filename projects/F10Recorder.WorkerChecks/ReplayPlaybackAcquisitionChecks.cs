@@ -140,6 +140,42 @@ internal static partial class ReplayCalibrationRun
         }
         void Review(PlaybackPlan proposed) => CheckPlaybackPlan(proposed, plan, limits.RequiredFree, systemFree);
         Review(ReplayCalibrationCatalog.ReadEvidence<PlaybackPlan>(JsonSerializer.SerializeToUtf8Bytes(plan)));
+        const string marker = "\n[Parsed_ddagrab_0 @ 000001b012345678] F10 desktop timing: delayed";
+        CheckDelayedConfirmation(true, marker);
+        void Invalid(string name, string text) =>
+            Reject(name, () => CheckDelayedConfirmation(true, text));
+        Invalid("missing-confirmation", "");
+        Invalid("legacy-surface", marker.Replace("delayed", "legacy"));
+        Invalid("unavailable-surface", marker.Replace("delayed", "required delay unavailable"));
+        Invalid("duplicate-confirmation", marker + marker);
+        Invalid("extra-warning", marker + "\nwarning");
+        Invalid("earlier-warning", "warning" + marker);
+        Invalid("truncated-confirmation", marker[..^1]);
+        Invalid("trailing-newline", marker + "\n");
+        Invalid("wrong-filter", marker.Replace("ddagrab_0", "ddagrab_1"));
+        Invalid("invalid-address", marker.Replace("000001b", "000001z"));
+        Reject("hidden-line-or-incomplete-drain", () => CheckDelayedConfirmation(false, marker));
+        if (plan.EngineHash == "c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d")
+        {
+            CheckCaptureClosure(plan, true, true, 0, true, marker);
+            cases.Add("delayed-display-confirmation");
+            Reject("silent-delayed-capture", () => CheckCaptureClosure(plan, true, true, 0, false, ""));
+            Reject("multiple-diagnostic-lines", () => CheckCaptureClosure(plan, true, true, 0, false, marker));
+            Reject("failed-exit", () => CheckCaptureClosure(plan, true, true, 1, true, marker));
+            Reject("missing-exit", () => CheckCaptureClosure(plan, false, true, 0, true, marker));
+            Reject("producer-still-present", () => CheckCaptureClosure(plan, true, false, 0, true, marker));
+            Reject("other-engine", () => CheckCaptureClosure(plan with { EngineHash = "other" }, true, true, 0, true, marker));
+            Reject("other-profile", () => CheckCaptureClosure(plan with { Key = new(1, true, "device") }, true, true, 0, true, marker));
+            Reject("other-duration", () => CheckCaptureClosure(plan with { Key = new(5, false, "") }, true, true, 0, true, marker));
+            Reject("different-output", () => CheckCaptureClosure(plan with { DisplayOutput = 1 }, true, true, 0, true, marker));
+            Reject("other-revision", () => CheckCaptureClosure(plan with { Revision = "other" }, true, true, 0, true, marker));
+        }
+        else
+        {
+            CheckCaptureClosure(plan, true, true, 0, false, "");
+            Reject("unexpected-timing-confirmation", () => CheckCaptureClosure(plan, true, true, 0, true, marker));
+        }
+        Reject("unrelated-calibration", () => CheckCaptureClosure(null, true, true, 0, true, marker));
         Check("continuation-requires-explicit-run-mode",
             ContinuationCommand(["--playback-continuation-run", "invalid", "invalid"]) == 2
             && ContinuationCommand(["--playback-continuation-fixture", folder, "invalid"]) == 2);
