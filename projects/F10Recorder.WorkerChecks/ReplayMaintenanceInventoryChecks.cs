@@ -35,7 +35,10 @@ internal static class ReplayMaintenanceInventoryChecks
         internal override ReplayFileExtent ObserveInventory(string path, ReplayFileExtent enumerated)
         {
             Reads++;
-            if (Fail) throw Failure;
+            if (Fail)
+            {
+                throw Failure;
+            }
             return base.ObserveInventory(path, enumerated);
         }
     }
