@@ -238,11 +238,6 @@ internal static class ReplayOwnershipChecks
         internal void Advance() => ticks += 1000;
     }
 
-    sealed class UnprintableFailure : Exception
-    {
-        public override string ToString() => throw new InvalidOperationException("Formatting failed.");
-    }
-
     sealed class Fixture : IDisposable
     {
         internal readonly string Root, Destination, Existing;
@@ -252,14 +247,13 @@ internal static class ReplayOwnershipChecks
         internal readonly ReplayCache Cache;
         internal readonly ReplaySessionId Id;
         internal Fixture(string root, string codec = "h264_nvenc", bool audio = false,
-            TimeProvider time = null, Func<Task> wait = null, long budget = 10_000_000_000, ReplayVolumeReservations reservations = null, int replaySeconds = 60, double age = 200,
-            Action<string> diagnostic = null)
+            TimeProvider time = null, Func<Task> wait = null, long budget = 10_000_000_000, ReplayVolumeReservations reservations = null, int replaySeconds = 60, double age = 200)
         {
             Root = root; Destination = Path.Combine(root, "clips"); Directory.CreateDirectory(Destination);
             Existing = Path.Combine(Destination, "existing.mp4"); File.WriteAllText(Existing, "preserve this saved video");
             Source = new(Path.Combine(root, "buffer", "session-fixture"), codec, audio, replaySeconds: replaySeconds, age: age);
             Source.Segments(0, 3);
-            Cache = new(Files, time, wait, diagnostic ?? Diagnostics.Enqueue, Path.Combine(root, "buffer"), budget, volumeReservations: reservations); Id = Cache.RegisterSession(Source);
+            Cache = new(Files, time, wait, Diagnostics.Enqueue, Path.Combine(root, "buffer"), budget, volumeReservations: reservations); Id = Cache.RegisterSession(Source);
         }
         internal void EnableQueueDemand()
         {
@@ -468,48 +462,6 @@ internal static class ReplayOwnershipChecks
 
 
 
-        await Check("save-path-validation", path =>
-        {
-            foreach (bool invalid in new[] { false, true })
-            {
-                string value = invalid ? path + '\0' : path;
-                var settings = new Settings { ReplayCacheDirectory = value, OutputDirectory = value, ScreenshotDirectory = value };
-                Require(settings.FieldIssue(nameof(Settings.ReplayCacheDirectory)) ==
-                    (invalid ? "Choose an absolute replay-cache folder." : null), "Unexpected cache validation.");
-                foreach (string field in new[] { nameof(Settings.OutputDirectory), nameof(Settings.ScreenshotDirectory) })
-                {
-                    Require(settings.FieldIssue(field) == (invalid ? "Choose a valid save folder." : null), field);
-                }
-            }
-            return Task.CompletedTask;
-        });
-        await Check("optional-save-metadata-and-log", path =>
-        {
-            Directory.CreateDirectory(path);
-            string missing = Path.Combine(path, "missing.exe");
-            Require(ApplicationFolders.DisplayName(missing, "game") == "game"
-                && ApplicationFolders.DisplayName(missing, null) == "missing"
-                && ApplicationFolders.DisplayName(null, null) == "Unknown application", "Application fallback lost.");
-            string original = Log.DirectoryPath;
-            try
-            {
-                Log.DirectoryPath = path;
-                Log.Write("before");
-                string file = Path.Combine(path, Log.FileName);
-                string first = File.ReadAllText(file);
-                Log.DirectoryPath = file;
-                Log.Write("blocked");
-                Require(first.Contains("before") && File.ReadAllText(file) == first, "Invalid sink changed the log.");
-                Log.DirectoryPath = path;
-                Log.Write("after");
-                Require(File.ReadAllText(file).Contains("after"), "Logging did not recover.");
-            }
-            finally
-            {
-                Log.DirectoryPath = original;
-            }
-            return Task.CompletedTask;
-        });
         await Check("loaded-catalog-reaches-replay-and-status-with-withdrawal", async path =>
         {
             using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")), replaySeconds: 300);
@@ -1925,35 +1877,12 @@ internal static class ReplayOwnershipChecks
             Require(f.Source.Arguments[trim + 1].Contains("trim=start=2.5:end=62.5,"), "Replay length or frozen fractional end changed.");
         });
 
-        foreach (bool broken in new[] { false, true })
-        {
-            await Check($"publication-diagnostic-broken-{broken}", async path =>
-            {
-                int reports = 0;
-                using var f = new Fixture(path, diagnostic: message =>
-                {
-                    if (message.StartsWith("Saved ", StringComparison.Ordinal))
-                    {
-                        reports++;
-                        if (broken)
-                        {
-                            throw new IOException("Diagnostic unavailable.");
-                        }
-                    }
-                });
-                var result = await Finish(f.Save());
-                Require(reports == 1 && result.Succeeded && File.Exists(result.File) && !f.Cache.IsSaving,
-                    "Publication diagnostic lost or changed the save outcome.");
-            });
-        }
-
         await Check("throwing-notification-observers", async path =>
         {
             using var f = new Fixture(path);
             int started = 0, finished = 0;
             Action start = () => throw new IOException("controlled start observer failure"); start += () => started++;
             Action<string, bool> finish = (_, _) => throw new IOException("controlled finish observer failure");
-            finish += (_, _) => throw new UnprintableFailure();
             finish += (_, success) => { Require(success, "Observer saw an incorrect result."); finished++; };
             var save = f.Save();
             var observed = new ReplaySaveNotifications().Observe(save.Completion, start, finish);

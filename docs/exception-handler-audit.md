@@ -164,16 +164,17 @@ The controls exercise the unchanged product. No new exemption is needed.
 
 | Original operation | Disposition and offline evidence |
 | --- | --- |
-| 12. CaptureLifecycle.Report | Retain. CaptureStatusChecks compares working and throwing sinks. Both deliver the Starting transition once. |
+| 12. CaptureLifecycle.Report | Retain. The transition check compares working and throwing sinks. Both deliver the Starting transition once. |
 | 13. RecorderWorker.Snapshot | Retain status availability. A UI exit between Refresh and CPU sampling can leave partial metrics. There is no injected process sampler. Treat those metrics as optional and do not infer fresh CPU data or attachment loss. |
 | 14. ReplayCache.Maintain | Retain the error filter. ReplayMaintenanceInventoryChecks sees the observer exception on a healthy pass and the exact inventory exception when both throw. |
-| 15. ReplayCache.Report | Retain. ReplayOwnershipChecks compares normal and throwing Saved diagnostics. Both leave one report, published output and cleared busy state. |
+| 15. ReplayCache.Report | Retain. The publication check compares normal and throwing Saved diagnostics. Both leave one report, published output and cleared busy state. |
 | 16. ReplaySaveNotifications.Report | Retain. Ordinary and unprintable exceptions precede a healthy finish observer. It receives success once and another save succeeds. |
 | 17. Log.Write | Retain best effort. A file in place of the log directory prevents a write without altering the first entry. Restoring the directory allows the next write. This does not guarantee durable logging. |
 | 18. ApplicationFolders.WindowApplication | Retain optional naming. Missing executable metadata falls back to process name, stem or Unknown application. A disappearing PID between window lookup and process access requires a native timing race. Only the fallback was exercised. |
 | 19. Settings.FieldIssue EB4FBA01 | Retain filtered cache validation. An absolute path passes and an embedded NUL yields the cache-specific message. |
 | 20. Settings.FieldIssue 0204EE26 | Retain filtered save validation. Both output and screenshot folders pass with valid paths and reject embedded NUL with the save-folder message. |
 
-Rows 15–20 use [ReplayOwnershipChecks](../projects/F10Recorder.WorkerChecks/ReplayOwnershipChecks.cs).
+Rows 12 and 15–20 run in the Windows CI `--replay-output-validation` route
+via [ExceptionHandlerChecks](../projects/F10Recorder.WorkerChecks/ExceptionHandlerChecks.cs).
 These fixtures use synthetic files and controlled export outcomes. They cannot
 establish playable output, native termination reliability or live A/V quality.
