@@ -10,9 +10,13 @@ internal static class ReplayCodedPacketHash
 {
     internal static void Append(IncrementalHash packet, long bytes, ReadOnlySpan<byte> digest)
     {
-        if (bytes <= 0 || bytes > uint.MaxValue || digest.Length != 32) { throw new IOException("Invalid coded NAL evidence."); }
+        if (bytes <= 0 || bytes > uint.MaxValue || digest.Length != 32)
+        {
+            throw new IOException("Invalid coded NAL evidence.");
+        }
         Span<byte> framed = stackalloc byte[36];
-        BinaryPrimitives.WriteUInt32BigEndian(framed, (uint)bytes); digest.CopyTo(framed[4..]);
+        BinaryPrimitives.WriteUInt32BigEndian(framed, (uint)bytes);
+        digest.CopyTo(framed[4..]);
         packet.AppendData(framed);
     }
 }

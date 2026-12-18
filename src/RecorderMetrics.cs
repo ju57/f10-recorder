@@ -27,10 +27,12 @@ namespace F10Recorder
         // Missing fields from an older worker never imply measured output demand.
         public string ReplayOutputDemandKind = "Unmeasured";
         public string ReplayOutputDemandRevision;
-        public string ReplayOutputDemandReason = "Output/finalization calibration is not available for this recording profile.";
+        public string ReplayOutputDemandReason =
+            "Output/finalization calibration is not available for this recording profile.";
         public string ReplayStorageError;
         public string ReplayStorageSafetyKind = "Unmeasured";
-        public string ReplayStorageSafetyReason = "Capture poll and stop growth have not been qualified for this recording profile.";
+        public string ReplayStorageSafetyReason =
+            "Capture poll and stop growth have not been qualified for this recording profile.";
         public bool ReplayStorageSafetyHeld;
         public string ReplayStorageSafetyHoldId;
         public bool ReplayStorageSafetyWarning;

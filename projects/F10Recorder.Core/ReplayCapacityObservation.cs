@@ -28,16 +28,29 @@ internal sealed class ReplayCapacityObservation<T>
     // owner's stop lock, and no cancellation pretends to establish query absence.
     internal bool Start()
     {
-        if (pending != null) { return false; }
+        if (pending != null)
+        {
+            return false;
+        }
         long started = timestamp();
-        Volatile.Write(ref lastStarted, started); Volatile.Write(ref lastFinished, 0);
+        Volatile.Write(ref lastStarted, started);
+        Volatile.Write(ref lastFinished, 0);
         pending = Task.Run(() =>
         {
             T value;
-            try { value = observe(); }
-            finally { Volatile.Write(ref lastFinished, timestamp()); }
+            try
+            {
+                value = observe();
+            }
+            finally
+            {
+                Volatile.Write(ref lastFinished, timestamp());
+            }
             long finished = LastFinished;
-            if (finished < started) { throw new IOException("Capacity observation clock moved backwards."); }
+            if (finished < started)
+            {
+                throw new IOException("Capacity observation clock moved backwards.");
+            }
             return new Completed(value, started, finished);
         });
         return true;
@@ -45,15 +58,30 @@ internal sealed class ReplayCapacityObservation<T>
     internal bool Running => Volatile.Read(ref pending) is { IsCompleted: false };
     internal bool WaitForClosure(int milliseconds)
     {
-        if (milliseconds < 0) { throw new ArgumentOutOfRangeException(nameof(milliseconds)); }
-        if (pending == null) { return true; }
-        try { return pending.Wait(milliseconds); }
-        catch (AggregateException) { return true; } // TryComplete observes the original error.
+        if (milliseconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(milliseconds));
+        }
+        if (pending == null)
+        {
+            return true;
+        }
+        try
+        {
+            return pending.Wait(milliseconds);
+        }
+        catch (AggregateException)
+        {
+            return true;
+        } // TryComplete observes the original error.
     }
     internal bool TryComplete(out Completed completed)
     {
         completed = null;
-        if (pending == null || !pending.IsCompleted) { return false; }
+        if (pending == null || !pending.IsCompleted)
+        {
+            return false;
+        }
         var finished = pending;
         pending = null;
         completed = finished.GetAwaiter().GetResult();
