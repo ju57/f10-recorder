@@ -26,7 +26,7 @@ Independent reviewers report findings without writing.
 
 - Use [`$f10-pr`](skills/f10-pr/SKILL.md) for every PR, including evidence reports. Use `Refs` only and verify [post-merge evidence](docs/agents/issue-tracker.md#after-merge) before closing.
 - Use a feature branch and follow the [PR workflow](README.md#contributing).
-- Every PR needs independent local review and GitHub Codex code review. Have a separate read-only reviewer check the diff, fixes and evidence. Follow the [merge checks](docs/agents/issue-tracker.md#review-before-merge) on the latest commit, including for documentation and workflow changes. Never merge while review is pending or findings remain unresolved.
+- Use Matt Pocock’s `$mattpocock-skills:code-review` for every local PR review and recheck, including documentation and workflow changes. Run independent read-only Standards and Spec reviewers in parallel. Every PR also requires GitHub Codex code review. Follow the [merge checks](docs/agents/issue-tracker.md#review-before-merge) on the latest commit. Never merge while either review is incomplete or findings remain unresolved.
 - Deliver the issue's agreed criteria through implementation, integration, verification and review fixes. Exercise the application path early and repair failures. Keep supporting changes with the complete, testable behavior they enable; justify separate prerequisite PRs.
 - Report milestones as progress updates and continue in the same turn. Before stopping, ask what you would do if the user said “go ahead”. If already authorized, do it, including gathering missing evidence.
 - For a [technical blocker](docs/agents/issue-tracker.md#blocker-recovery), try at least two distinct approaches when feasible. Continue while a promising authorized path remains.
