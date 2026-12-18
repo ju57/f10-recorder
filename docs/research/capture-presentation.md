@@ -16,7 +16,7 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 | --- | --- | --- |
 | SRC-D-WIN | [Framed desktop diagnostic](#numbered-window-on-the-primary-desktop) confirmed margins, title strip, external marker and 359 distinct IDs. [Earlier WGC control](../m0-review/wgc-monitor-comparison-20261025.md) used a different backend | Worker, acquisition clock, representative games and transitions |
 | SRC-D-BFL | [Primary monitor diagnostic](#numbered-borderless-desktop): 358 distinct IDs in 360 frames, separate marker included for 120 frames | Worker, acquisition clock, representative games and transitions |
-| SRC-D-OPT | No qualifying input reviewed | Verified ordinary Fullscreen setting and actual presentation through capture |
+| SRC-D-OPT | [League of Legends desktop diagnostic](#league-of-legends-primary-monitor-diagnostic) sustained Independent Flip and decoded 360 frames | Worker, exact picture identity, acquisition clock and transitions |
 | SRC-W-WIN | [Framed window diagnostic](#selected-client-of-the-numbered-window) confirmed 360 distinct IDs and excluded both sampled markers. Two archived moving-window exports on 1f0340b retained all 75 eligible marker positions | Worker, representative games and transitions |
 | SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. Rate conversion yielded 355 distinct IDs directly and 358 via lavfi in 360 frames each. All excluded the marker. CS2 on 1232ed1, 1,171 frames. Private restore controller observed a healthy segment within 2.710 s | Same-build worker recovery, privacy, timing and visible warning |
 | SRC-W-OPT | CS2 Fullscreen on 1232ed1, 814 decoded frames. Later CS2 Practice startup was interrupted. League of Legends diagnostic sustained 680 handoffs and 360 decoded frames | Production worker, displayed identity, timing, transitions and privacy |
@@ -30,6 +30,33 @@ On 1eeae94 the selected-window fixture reported loss at 262.61 ms, Save eligibil
 The owner reported ordinary Fullscreen in Practice Tool. With F10 capture absent from the trial, one eight-second PresentMon 2.6.0 observation returned 1,918 events over 7.9965273 s from a single game PID and swap chain. All were Hardware: Independent Flip, none marked dropped. The longest interval between Present calls was 6.7506 ms at 10 MHz QPC. The foreground window and process lifetime matched at each sampled check. PresentMon warned about short-lived or other-account processes. All rows identified the intended game. The observer exited normally and its named trace session was absent on recheck.
 
 To reproduce with separate authorization, keep the same game setting and observe the foreground gameplay PID with PresentMon v1 metrics and QPC time for eight seconds, with input and GPU tracking disabled. Group rows by process, swap chain, mode and drop flag. Check the first and last QPC and all adjacent deltas. This baseline supports testing both OPT rows. Recheck presentation throughout recording, since capture or notices may change it. No pictures or sound were collected and no F10 behavior was tested.
+
+## League of Legends primary monitor diagnostic
+
+The owner reported ordinary Fullscreen in Practice Tool. The foreground
+game process, window and 1920 × 1080 primary bounds matched at each check.
+Primary output lookup agreed before and after the run. The same delayed
+Desktop Duplication diagnostic as the numbered desktop tests used the
+99e42cf graph. PresentMon reported one game PID and swap chain throughout,
+despite its general privilege warning. All events were Hardware: Independent
+Flip. Of the 3,997 events, 492 preceded the engine interval, 1,452 fell
+within it and 2,053 followed it. The only event marked dropped occurred
+after engine exit. The largest spacing between non-dropped events during
+the 6.3619858 s engine interval was 12.6396 ms.
+
+The video-only MP4 decoded through all 360 H.264 frames at 60 fps. Decoded
+PTS matched packet PTS, DTS increased and relative timing followed selector
+ticks 17 through 376 within 1 µs. All 360 grayscale 96 × 54 thumbnails
+differed. Applying the same reduction to the central 960 × 540 region
+gave 359 distinct thumbnails. This shows variation, without proving the
+identity or acquisition time of any game picture. All 11 job processes
+exited normally and the named ETW session closed.
+
+Together with the selected-window observation, this covers both capture
+intents on one ordinary Fullscreen game in separate runs. Neither run
+establishes a fix for Legacy Flip or a reason to change a game's settings.
+The windowed and borderless numbered tests still need representative game
+evidence. There is no verified general borderless workaround yet.
 
 ## League of Legends selected-window diagnostic
 
@@ -316,6 +343,18 @@ on the filter model. The packet clock survived muxing with a constant
 −333 µs offset. This video-only observer run did not exercise the worker,
 audio, source loss or recovery.
 
+## Production verification boundary
+
+Every row now has diagnostic evidence. The monitor probes bypassed the
+worker and did not expose raw acquisition timestamps. Rechecking the
+one-minute window receipt with the 99e42cf queue build still failed in
+the catalog loader. The engine and policy matched, but Windows and Core
+assembly identities differed. The ordinary storage coordinator requires
+qualified headroom before acquisition. No receipt was activated and no
+storage check was relaxed. A production run requires matching evidence.
+Keep the six rows open pending the remaining source, transition and timing
+checks. The independent release checks remain separate.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -384,3 +423,5 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | Framed desktop MP4 | 03b4e4c8cabaa83bee082cfab6909189077b4142ce53f03080c1649599f71991 |
 | Selected client manifest | 72863880a46859c67ee764ff4dda514c70864f06674dec30fffe8397832cf899 |
 | Selected client MP4 | a8c901be2759aab102d6a2a220574a18d7e653d1441910290cfed27c90cb7a24 |
+| League of Legends desktop manifest | 46aba8a58e0b0c51c45928e3cd293d9f5ccee48c68990ff52079f9d25bea87fb |
+| League of Legends desktop MP4 | 745d1abd78b61401046ea84862906c7e52cf50c02e78d66b9ad1a4d0f759a2d5 |
