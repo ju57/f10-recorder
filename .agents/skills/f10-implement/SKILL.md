@@ -38,9 +38,11 @@ side effects and recording decisions with the owner.
    Exercise the authorized application path early. Use what it reveals to
    choose the next case. Keep all slices in the same issue and feature PR.
 
-For example, queue saves A and B. When A fails, verify B starts from the
-last published checkpoint. Change only A's outcome and verify B now uses
-A's endpoint. Observe the saved result through the existing suite.
+For example, start with a published checkpoint still in the buffer. While
+save A exports, queue new-footage save B in the same capture session with
+at least one second of footage after A's requested endpoint. If A fails
+before publication, verify B starts at the prior checkpoint. Change only
+A's outcome to successful publication and verify B starts at A's endpoint.
 
 If the case already passes, check whether the criterion is satisfied or the
 test misses the failure. If a deterministic failing test is infeasible, explain
