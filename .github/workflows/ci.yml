@@ -6,6 +6,7 @@ on:
     branches: [main]
     tags: ['**']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
 
 permissions:
   contents: read
@@ -25,6 +26,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       selection: ${{ steps.select.outputs.selection }}
+      lightweight: ${{ steps.select.outputs.lightweight }}
     steps:
       - name: Fetch complete history without checking out candidate files
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
@@ -42,6 +44,8 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.after }}
+          ACTION: ${{ github.event.action }}
+          DRAFT: ${{ toJSON(github.event.pull_request.draft) }}
           FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         shell: python3 -I -B {0}
         run: |
@@ -93,7 +97,13 @@ jobs:
               if env["FORCE_FULL"] == "true":
                   selection = "full"
                   report("full-ci override requested.")
-              report(f"Selected **{selection}**.")
+              lightweight = (kind == "pr" and env["DRAFT"] == "true"
+                             and env["ACTION"] != "ready_for_review" and env["FORCE_FULL"] == "false")
+              if kind == "pr":
+                  report(f'PR event {env["ACTION"]}, draft={env["DRAFT"]}.')
+              report(f"Applicable suites **{selection}**. " + (
+                  "Draft quality checks only. Suites deferred until ready." if lightweight
+                  else "Run applicable checks now."))
               if any(c["validate_docs"] for c in changes):
                   validator = trusted("tools/markdown-validator/validate.ps1")
                   for change in changes:
@@ -107,6 +117,9 @@ jobs:
                           sys.exit(code)
               else:
                   report("Markdown skipped. No Markdown changes or removed targets.")
+              if lightweight:
+                  with open(env["GITHUB_OUTPUT"], "a") as output:
+                      print("lightweight=true", file=output)
           else:
               report(f"Selected **full** ({', '.join(reasons)}). Markdown comparison skipped.")
           with open(env["GITHUB_OUTPUT"], "a") as output:
@@ -114,6 +127,21 @@ jobs:
       - name: Explain fallback
         if: failure() && steps.select.outputs.selection != 'invalid-docs'
         run: echo 'Selection or validation failed. Run full suites and block merge.' >> "$GITHUB_STEP_SUMMARY"
+
+  draft-quality:
+    name: Draft quality checks
+    needs: route
+    if: needs.route.outputs.lightweight == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check artifact accounting and review decisions offline
+        run: |
+          python3 -B -m unittest discover -s tests -p 'test_artifact_*.py' -v
+          python3 -I -B -m unittest discover -s .github/scripts -p 'test_codex_review.py' -v
 
   required:
     needs: [route, core-ubuntu, windows-build]
@@ -126,12 +154,19 @@ jobs:
             suite: core-ubuntu
           - context: Windows build
             suite: windows-build
-    name: ${{ matrix.context }}
+    # Only a fresh ready PR event can produce branch protection contexts.
+    name: >-
+      ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
+      && toJSON(github.event.pull_request.draft) == 'false' && matrix.context
+      || format('Diagnostic / {0}', matrix.context) }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require validation and the expected suite outcome
         env:
+          LIGHTWEIGHT: ${{ needs.route.outputs.lightweight }}
+          DRAFT: ${{ toJSON(github.event.pull_request.draft) }}
+          FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           ROUTE: ${{ needs.route.result }}
           SELECTION: ${{ needs.route.outputs.selection }}
           SUITE: ${{ matrix.suite }}
@@ -140,16 +175,25 @@ jobs:
         run: |
           echo "Routing $ROUTE. Selection ${SELECTION:-unknown}. $SUITE $RESULT." >> "$GITHUB_STEP_SUMMARY"
           [[ "$ROUTE" == success ]]
+          if [[ "$FORCE_FULL" == true ]]; then
+            [[ "$SELECTION" == full && "$LIGHTWEIGHT" != true ]]
+          fi
+          if [[ "$LIGHTWEIGHT" == true ]]; then
+            [[ "$DRAFT" == true && "$RESULT" == skipped ]]
+            exit 0
+          fi
           case "$SELECTION:$RESULT" in
             full:success|docs-only:skipped) exit 0 ;;
             *) exit 1 ;;
           esac
-
+      - name: Reject a superseded run even if its suites already finished
+        if: cancelled()
+        run: exit 1
 
   core-ubuntu:
     name: Portable suite
     needs: route
-    if: always() && !cancelled() && needs.route.outputs.selection != 'invalid-docs' && (needs.route.result != 'success' || needs.route.outputs.selection != 'docs-only')
+    if: always() && !cancelled() && needs.route.outputs.selection != 'invalid-docs' && (needs.route.result != 'success' || (needs.route.outputs.lightweight != 'true' && needs.route.outputs.selection != 'docs-only'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -189,7 +233,7 @@ jobs:
   windows-build:
     name: Windows suite
     needs: route
-    if: always() && !cancelled() && needs.route.outputs.selection != 'invalid-docs' && (needs.route.result != 'success' || needs.route.outputs.selection != 'docs-only')
+    if: always() && !cancelled() && needs.route.outputs.selection != 'invalid-docs' && (needs.route.result != 'success' || (needs.route.outputs.lightweight != 'true' && needs.route.outputs.selection != 'docs-only'))
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
