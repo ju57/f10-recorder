@@ -72,7 +72,10 @@ namespace F10Recorder
                 {
                     _activeAnnounced = false;
                 }
-                if (!paused && (newTargetLoss || phase != lastTargetPhase)) show(heading, message, NotificationKind.TargetWarning, 4000);
+                if (!paused && (newTargetLoss || phase != lastTargetPhase))
+                {
+                    show(heading, message, NotificationKind.TargetWarning, 4000);
+                }
                 lastTargetPhase = phase; return;
             }
             if (newTargetLoss && !paused)

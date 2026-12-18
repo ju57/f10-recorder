@@ -45,6 +45,19 @@ internal sealed class NoticeWindow : Window
     {
         ++presentation;
         dismiss.Stop();
+        SetContent(heading, message, kind);
+    }
+
+    // Keep the remaining timer and the already running fullscreen presenter.
+    internal void MarkInterrupted()
+    {
+        KeepInActions = false;
+        SetContent(RecorderNotifications.InterruptionTitle, RecorderNotifications.InterruptionDetail,
+            NotificationKind.Warning);
+    }
+
+    void SetContent(string heading, string message, NotificationKind kind)
+    {
         title.Text = heading; detail.Text = message; frame.BorderBrush = kind == NotificationKind.Warning ? Ui.Warning : Ui.Accent;
         bool expanded = message.Length > 90 || heading.Length > 45;
         Height = expanded ? 144 : 112; detail.MaxLines = expanded ? 4 : 2;

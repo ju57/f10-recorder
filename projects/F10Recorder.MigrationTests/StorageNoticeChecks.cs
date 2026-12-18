@@ -165,12 +165,24 @@ internal static class StorageNoticeChecks
         Require(stack.Transient.Position.X >= active.Left && stack.Transient.Position.X < active.Right &&
             stack.Transient.Position.Y >= active.Top && stack.Transient.Position.Y < active.Bottom,
             "The next result did not follow the updated display.");
-        stack.ObserveTarget(CapturePhase.TargetMinimized, reason, false, false, null, lossEvent: true);
-        Require(stack.Target.IsVisible, "A new minimize lost its warning.");
         stack.ObserveTarget(CapturePhase.Starting, "Restoring", false, false, null);
         stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
         Require(!stack.Target.HasNotice && stack.Transient.IsVisible && stack.Transient.Heading == "Replay saved",
             "Automatic restore added a second warning or removed the Save result.");
+        stack.ObserveTarget(CapturePhase.TargetMinimized, reason, false, false, null, lossEvent: true);
+        Require(stack.Target.IsVisible, "A new minimize lost its warning.");
+        int dismissals = 0;
+        stack.Target.Dismissed += () => dismissals++;
+        stack.ObserveTarget(CapturePhase.Starting, "Restoring", false, false, null);
+        stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
+        Require(dismissals == 0 && stack.Target.IsVisible && !stack.Target.KeepInActions &&
+            stack.Target.Heading == RecorderNotifications.InterruptionTitle &&
+            stack.Transient.IsVisible && stack.Transient.Heading == "Replay saved",
+            "Fast restore hid a warning, left stale instructions or displaced the Save result.");
+        received.TargetSelection = Guid.NewGuid();
+        stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
+        Require(dismissals == 1 && !stack.Target.HasNotice && stack.Transient.IsVisible,
+            "Changing selected windows kept the old warning or suppressed a Save.");
         received.Config.CaptureMode = "monitor";
         Require(client.TargetDisplay == null, "Monitor mode retained the last window location.");
         stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);

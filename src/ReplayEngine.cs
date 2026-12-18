@@ -132,8 +132,14 @@ namespace F10Recorder
         {
             // Account for time spent maintaining the cache and publishing status.
             int delay;
-            lock (gate) delay = windowVideo.PollDelayMilliseconds(clock.Elapsed.TotalSeconds);
-            if (delay > 0) Thread.Sleep(delay);
+            lock (gate)
+            {
+                delay = windowVideo.PollDelayMilliseconds(clock.Elapsed.TotalSeconds);
+            }
+            if (delay > 0)
+            {
+                Thread.Sleep(delay);
+            }
         }
         internal CaptureHealthSnapshot ReadHealth()
         {
@@ -1028,6 +1034,16 @@ namespace F10Recorder
                         target = WindowReplayProfile.CheckDelivery(target, ref interruptedGeneration,
                             capturing && target.Available && target.Generation == generation && current.ReadHealth().WindowVideoInterrupted);
                         target = WindowReplayProfile.ForSession(target, capturing ? generation : null);
+                        if (!capturing)
+                        {
+                            int wait = binding.RetryWaitMilliseconds(Environment.TickCount64, target.Available,
+                                capture.Paused || capture.RestartPending);
+                            if (wait > 0)
+                            {
+                                Thread.Sleep(wait);
+                                continue;
+                            }
+                        }
                         if (capture.Paused || capture.RestartPending || !target.Available || (capturing && target.Generation != generation))
                         {
                             Task stopping = null;
@@ -1135,11 +1151,15 @@ namespace F10Recorder
                         capturing = false;
                         // Launch loss invalidated this attempt before producer drain.
                         // Re-read the original window without encoder retry backoff.
-                        if (ex is WindowLaunchInterruptedException) continue;
+                        if (ex is WindowLaunchInterruptedException)
+                        {
+                            continue;
+                        }
                         lock (gate) recoveries++;
                         Log.Write(ex.ToString()); failures++;
-                        int delay = Math.Min(30, 1 << Math.Min(5, failures));
-                        for (int i = 0; i < delay * 10 && !capture.Closing && !capture.Paused && !capture.RestartPending; i++) Thread.Sleep(100);
+                        binding.DelayEncoderRetry(Environment.TickCount64, failures);
+                        // Also bound retries if inspecting the window itself threw.
+                        Thread.Sleep(100);
                     }
                 }
             }

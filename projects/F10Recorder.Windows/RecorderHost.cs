@@ -55,6 +55,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool OverlayRegistered => shortcuts.OverlayRegistered;
     public bool ScreenshotRegistered => shortcuts.ScreenshotRegistered;
     public string ApplicationName => Config.CaptureMode == "window" ? Path.GetFileNameWithoutExtension(Config.WindowExecutable) : foreground.ApplicationName;
+    public Guid TargetSelection { get; private set; } = Guid.NewGuid();
     public string TargetDisplay => windowTarget?.LastDisplay;
     public int CaptureProcessId => engine?.CaptureProcessId ?? 0;
     public RecorderMetrics Metrics
@@ -327,7 +328,10 @@ internal sealed class RecorderHost : IWindowsRecorder
             else engine?.Pause(value);
         }
         savedPauseIntent = value;
-        if (engine != null) PresentCaptureStatus(engine.TakePresentation());
+        if (engine != null)
+        {
+            PresentCaptureStatus(engine.TakePresentation());
+        }
         else Changed?.Invoke();
         notices.PauseChanged(value);
     }
@@ -425,6 +429,7 @@ internal sealed class RecorderHost : IWindowsRecorder
                 {
                     windowTarget?.Dispose();
                     windowTarget = pendingTarget;
+                    TargetSelection = Guid.NewGuid();
                     notices.ResetConfirmation();
                     pendingTarget = null;
                 }

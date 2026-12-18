@@ -21,7 +21,9 @@ internal static class NoticePresenter
     static bool Handshake(Func<int> read, Action prepare, Action ready)
     {
         if (read() != Start)
+        {
             return false;
+        }
         prepare();
         ready();
         return read() == Loss;
@@ -39,7 +41,9 @@ internal static class NoticePresenter
                     () => events += "prepare", () => events += "ready");
                 if (accepted != (first == 1 && second == 3) ||
                     reads != (first == 1 ? 2 : 1) || events != (first == 1 ? "prepareready" : ""))
+                {
                     throw new IOException("Unexpected presenter handshake.");
+                }
             }
         }
     }
@@ -50,7 +54,9 @@ internal static class NoticePresenter
     internal static int Run()
     {
         if (!Console.IsInputRedirected || !Console.IsOutputRedirected)
+        {
             return 2;
+        }
         using var input = Console.OpenStandardInput();
         using var output = Console.OpenStandardOutput();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
@@ -63,7 +69,9 @@ internal static class NoticePresenter
                 output.WriteByte(Ready);
                 output.Flush();
             }))
+            {
                 return 2;
+            }
             var disconnect = Task.Run(input.ReadByte);
             using var stack = new StorageNoticeStack();
             var card = stack.Target;
@@ -74,23 +82,31 @@ internal static class NoticePresenter
             {
                 StorageNoticeChecks.CheckPassive(card);
                 if (handle == 0 || activated || !GetWindowDisplayAffinity(handle, out var affinity) || affinity != 0x11)
+                {
                     throw new IOException("Passive style or capture exclusion missing.");
+                }
             }
             Verify();
             if (disconnect.IsCompleted || source == 0 || Native.GetForegroundWindow() != source)
+            {
                 return 2;
+            }
             var duration = Stopwatch.StartNew();
             bool early = false;
             card.PropertyChanged += (_, change) =>
             {
                 if (change.Property == Avalonia.Visual.IsVisibleProperty && !card.IsVisible && duration.ElapsedMilliseconds < 4000)
+                {
                     early = true;
+                }
             };
             deadline.Token.ThrowIfCancellationRequested();
             stack.ObserveTarget(CapturePhase.TargetMinimized, "Test only · Restore the selected window to resume.", false, false, null);
             Verify();
             if (!card.IsVisible)
+            {
                 return 1;
+            }
             output.WriteByte(Opened);
             output.Flush();
             // EOF on controller death must also retire the card.
@@ -101,7 +117,9 @@ internal static class NoticePresenter
             finished.GetAwaiter().GetResult();
             Verify();
             if (early || !expiry.IsCompletedSuccessfully || disconnect.IsCompleted || card.IsVisible || !card.HasNotice)
+            {
                 return 1;
+            }
             stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
             return card.HasNotice ? 1 : 0;
         }
@@ -134,17 +152,25 @@ internal static class NoticePresenter
                 child.StandardInput.BaseStream.Flush();
                 var reply = Task.Run(child.StandardOutput.BaseStream.ReadByte);
                 while (!reply.IsCompleted && clock.ElapsedMilliseconds < 2000)
+                {
                     await watch(10);
+                }
                 if (!reply.IsCompleted || await reply != expected || clock.ElapsedMilliseconds >= 2000)
+                {
                     throw new IOException("Missing or late presenter acknowledgement.");
+                }
             }
             await Exchange(Start, Ready);
             await Exchange(Loss, Opened);
             note($"presenter acknowledged after {clock.ElapsedMilliseconds} ms, visibility unknown");
             while (!child.HasExited && clock.ElapsedMilliseconds < 8000)
+            {
                 await watch(10);
+            }
             if (!child.HasExited || child.ExitCode != 0)
+            {
                 throw new IOException("Presenter did not complete expiry and recovery.");
+            }
             note($"presenter exit=0 cpu={child.TotalProcessorTime.TotalMilliseconds} ms");
         }
         finally

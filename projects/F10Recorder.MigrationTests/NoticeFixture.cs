@@ -51,7 +51,9 @@ internal static class NoticeFixture
     internal static int Run(string[] args)
     {
         if (args is ["--notice-presenter"])
+        {
             return NoticePresenter.Run();
+        }
         if (args is ["--notice-measure-plan" or "--notice-measure-close", var output] &&
             !string.IsNullOrWhiteSpace(output) && !output.StartsWith("--", StringComparison.Ordinal))
             return NoticeMeasurement.Run(Path.GetFullPath(output), args[0] == "--notice-measure-plan");
@@ -64,7 +66,9 @@ internal static class NoticeFixture
             return CheckPolicy();
         if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay" or "loss" or "presenter"] ||
             string.IsNullOrWhiteSpace(path) || path.StartsWith("--", StringComparison.Ordinal))
+        {
             return 2;
+        }
         NoticeDisplay display;
         try
         {
@@ -286,6 +290,37 @@ internal static class NoticeFixture
             throw new IOException("Source progress gap exceeded 250 ms or clock reversed.");
     }
 
+    static async Task CheckStalledScreenshotAsync()
+    {
+        int acknowledgements = 0;
+        var drain = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var recorder = new WorkerRecorder(new WorkerStatus { Instance = "held" }, _ =>
+        {
+            Interlocked.Increment(ref acknowledgements);
+            return Task.FromResult(new WorkerReply());
+        });
+        WorkerStatus Request(int sequence) => new()
+        {
+            Instance = "held",
+            ScreenshotInProgress = true,
+            CorrelatedScreenshots = true,
+            Events = [new WorkerEvent { Kind = "prepareScreenshot", Message = "pending",
+                Sequence = sequence, CreatedQpc = Stopwatch.GetTimestamp() }]
+        };
+        recorder.WaitForNoticeExit = () => drain.Task;
+        recorder.Update(Request(1));
+        recorder.Update(Request(2));
+        await Task.Delay(1700);
+        drain.SetResult(true);
+        await Task.Delay(100);
+        recorder.WaitForNoticeExit = () => Task.FromResult(false);
+        recorder.Update(Request(3));
+        if (Volatile.Read(ref acknowledgements) != 0)
+        {
+            throw new IOException("A stalled or unconfirmed helper allowed a screenshot.");
+        }
+    }
+
     static void CheckRejectedImage<T>(string path, string digest) where T : Exception
     {
         try
@@ -309,16 +344,22 @@ internal static class NoticeFixture
         CheckRejectedImage<InvalidDataException>(fixture, new string('0', 64));
         CheckRejectedImage<UnauthorizedAccessException>(fixture, pin);
         if (FullscreenNotice.Installed() != null || FullscreenNotice.CoversMonitor(0))
+        {
             throw new IOException("An unpackaged fixture must retain the ordinary presenter.");
+        }
         var guid = Guid.ParseExact("0123456789abcdef0123456789abcdef", "N");
         if (FullscreenNotice.RequestId(unchecked((nint)0x89abcdef), guid) !=
             "89abcdef0123456789abcdef0123456789abcdef")
+        {
             throw new IOException("Host request format changed.");
+        }
         var id = FullscreenNotice.RequestId(1, Guid.NewGuid());
         using var stop = FullscreenNotice.CreateStop(id);
         using var reader = EventWaitHandle.OpenExisting(@"Local\F10.Loss." + id);
         if (reader.WaitOne(0))
+        {
             throw new IOException("Host started cancelled.");
+        }
         bool rejected = false;
         try
         {
@@ -327,29 +368,39 @@ internal static class NoticeFixture
         catch (IOException) { rejected = true; }
         stop.Set();
         if (!rejected || !reader.WaitOne(0))
+        {
             throw new IOException("Cancellation was not isolated.");
+        }
         using var image = new MemoryStream([1, 2, 3]);
         var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image.ToArray()));
         if (!FullscreenNotice.Matches(image, digest))
+        {
             throw new IOException("Matching image rejected.");
+        }
         image.Position = 0;
         image.WriteByte(4);
         image.Position = 0;
         if (FullscreenNotice.Matches(image, digest))
+        {
             throw new IOException("Modified image accepted.");
+        }
 
-        var hidden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hidden = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var acknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var recorder = new WorkerRecorder(new WorkerStatus { Instance = "test" }, request =>
         {
             if (RecorderWorker.MatchesScreenshot("current", request) &&
                 !RecorderWorker.MatchesScreenshot("previous", request) &&
                 !RecorderWorker.MatchesScreenshot(null, request))
+            {
                 acknowledged.TrySetResult();
+            }
             return Task.FromResult(new WorkerReply());
         });
         if (recorder.CorrelatedScreenshots || !new WorkerRequest { AttachUi = true }.ForDispatch().CorrelateScreenshots)
+        {
             throw new IOException("Unexpected screenshot negotiation.");
+        }
         recorder.WaitForNoticeExit = () => hidden.Task;
         recorder.Update(new WorkerStatus
         {
@@ -359,18 +410,22 @@ internal static class NoticeFixture
             Events = [new WorkerEvent { Kind = "prepareScreenshot", Message = "current", Sequence = 1, CreatedQpc = Stopwatch.GetTimestamp() }]
         });
         if (acknowledged.Task.IsCompleted)
+        {
             throw new IOException("Screenshot acknowledged before host exit.");
-        hidden.SetResult();
+        }
+        hidden.SetResult(true);
         await acknowledged.Task.WaitAsync(TimeSpan.FromSeconds(2));
         var legacyAck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var legacy = new WorkerRecorder(new WorkerStatus { Instance = "legacy" }, request =>
         {
             if (RecorderWorker.MatchesScreenshot(null, request) &&
                 !RecorderWorker.MatchesScreenshot("current", request))
+            {
                 legacyAck.TrySetResult();
+            }
             return Task.FromResult(new WorkerReply());
         });
-        legacy.WaitForNoticeExit = () => Task.CompletedTask;
+        legacy.WaitForNoticeExit = () => Task.FromResult(true);
         legacy.Update(new WorkerStatus
         {
             Instance = "legacy",
@@ -378,6 +433,7 @@ internal static class NoticeFixture
             Events = [new WorkerEvent { Kind = "prepareScreenshot", Sequence = 1, CreatedQpc = Stopwatch.GetTimestamp() }]
         });
         await legacyAck.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await CheckStalledScreenshotAsync();
         Console.WriteLine("Notification host fallback, digest, cancellation, legacy and correlated screenshot ordering passed.");
     }
 

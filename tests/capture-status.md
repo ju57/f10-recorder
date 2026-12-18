@@ -31,6 +31,18 @@ The controlled checks cover minimization, ambiguity, same-title replacement,
 a new generation of the original window and superseding commands. They do
 not time process shutdown or visible notification delivery.
 
+After an encoder failure the selected-window supervisor continues to verify the
+original window while delaying the next encoder launch. Loss, pause or restart
+ends that delay. A healthy window retains the two-to-thirty-second retry schedule.
+The offline check exercises those deadlines with a controlled clock.
+
+The worker tags queued target warnings with the current selection. Explicit
+replacement invalidates that tag, even for the same title or process. Other
+events, including accepted Save results, remain deliverable. A quick restore
+updates an open minimize card in place without restarting its expiry. The UI
+waits directly on the shared fullscreen host shutdown task before acknowledging
+a screenshot. A timeout or unconfirmed exit withholds that acknowledgement.
+
 The status module keeps transition/freshness rules together. The host owns queue
 dispatch and presentation, without inspecting PID, pause or restart details to
 validate an observation. Monitor and selected-window acquisition remain distinct.

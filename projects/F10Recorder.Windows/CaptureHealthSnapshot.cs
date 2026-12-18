@@ -26,7 +26,10 @@ internal sealed class WindowVideoProgress
     internal int PollDelayMilliseconds(double elapsed)
     {
         const int interval = 250;
-        if (frames < 0) return interval;
+        if (frames < 0)
+        {
+            return interval;
+        }
         double remaining = StallSeconds - (elapsed - advancedAt);
         return (int)Math.Clamp(Math.Ceiling(remaining * 1000), 0, interval);
     }

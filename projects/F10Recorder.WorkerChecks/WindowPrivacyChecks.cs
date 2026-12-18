@@ -155,6 +155,8 @@ internal static class WindowPrivacyChecks
             using var target = new WindowCaptureTarget(config, proof);
             var applied = Apply(proof);
             Check(applied.Error == null, "Window Apply failed. " + applied.Error);
+            var selection = applied.Status.TargetSelection;
+            Check(selection != Guid.Empty && selection != proof.Marker, "Selection tag missing or exposed the window marker.");
             row.Dispose();
             Check(Apply(proof).Error != null, "Expired UI proof accepted.");
             Check(!File.ReadAllText(Path.Combine(data, "settings.json")).Contains(proof.Marker.ToString()), "Transient identity persisted.");
@@ -205,6 +207,7 @@ internal static class WindowPrivacyChecks
             var edited = Apply(null);
             Check(edited.Error == null && edited.Status.Config.FramesPerSecond == 24, "Unrelated Apply failed. " + edited.Error);
             config.FramesPerSecond = 30; // Keep standalone video at its declared rate.
+            Check(edited.Status.TargetSelection == selection, "An unrelated edit replaced the notice selection.");
             Note("Rejected a different window after commit and applied an unrelated setting.");
             Shot(true);
             string firstScope = null;
@@ -275,7 +278,10 @@ internal static class WindowPrivacyChecks
                     "Capture closure or completed footage missing.");
                 Note(transition + (live ? " observed, test stopped standalone capture in " : " observed without capture in ") +
                     (clock.Elapsed - at).TotalMilliseconds.ToString("F1") + " ms.");
-                if (!live && !screenshots) CheckRejectedLaunch(current, expected);
+                if (!live && !screenshots)
+                {
+                    CheckRejectedLaunch(current, expected);
+                }
                 // A forced stop also releases the producer and can leave valid
                 // segments. Check the exit before restoring the window.
                 if (live) Check(session.CaptureExitCode == 0,
@@ -319,6 +325,8 @@ internal static class WindowPrivacyChecks
             proof = WindowCaptureTarget.Select(next);
             var selected = Apply(proof);
             Check(selected.Error == null, "Explicit replacement failed. " + selected.Error);
+            Check(selected.Status.TargetSelection != Guid.Empty && selected.Status.TargetSelection != selection,
+                "Same-title replacement inherited the previous notice selection.");
             using var replacement = new WindowCaptureTarget(config, proof);
             WindowCaptureTarget.Release(proof);
             Check(replacement.Read().Available && !target.Read().Available, "Selection crossed window lifetimes.");

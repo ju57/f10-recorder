@@ -7,6 +7,9 @@ namespace F10Recorder;
 
 internal static class RecorderWorker
 {
+    internal static WorkerEvent[] ReadEvents(IEnumerable<WorkerEvent> events, long after, Guid selection) =>
+        after < 0 ? [] : events.Where(e => e.Sequence > after && e.AppliesTo(selection)).Take(16).ToArray();
+
     // Older v10 clients send an untagged acknowledgement. New clients echo
     // a per-request ID so a late reply cannot release a subsequent capture.
     internal static bool MatchesScreenshot(string pending, WorkerRequest reply) =>
@@ -43,6 +46,10 @@ internal static class RecorderWorker
         double uiCpuAt = 0, uiCpuSeconds = 0, uiCpuPercent = 0;
         void Enqueue(WorkerEvent item)
         {
+            if (item.Kind == "notification" && item.NotificationKind == (int)NotificationKind.TargetWarning)
+            {
+                item.TargetSelection = host.TargetSelection;
+            }
             item.Sequence = ++sequence;
             item.CreatedQpc = Stopwatch.GetTimestamp();
             events.Enqueue(item);
@@ -112,8 +119,10 @@ internal static class RecorderWorker
                 MicrophoneShortcut = host.MicrophoneShortcutState,
                 SaveRegistered = host.SaveRegistered, OverlayRegistered = host.OverlayRegistered, ScreenshotRegistered = host.ScreenshotRegistered,
                 TargetDisplay = host.TargetDisplay,
+                TargetSelection = host.TargetSelection,
                 State = host.State, LastScreenshot = host.LastScreenshot, ApplicationName = host.ApplicationName, WorkerProcessId = Environment.ProcessId,
-                Sequence = sequence, Metrics = metrics, Stopping = stopping, Events = after < 0 ? [] : events.Where(e => e.Sequence > after).Take(16).ToArray() }.ForClient();
+                Sequence = sequence, Metrics = metrics, Stopping = stopping,
+                Events = ReadEvents(events, after, host.TargetSelection) }.ForClient();
         }
         void Stop()
         {
@@ -133,7 +142,11 @@ internal static class RecorderWorker
             screenshotId = correlateScreenshots ? Guid.NewGuid().ToString("N") : null;
             Event("prepareScreenshot", screenshotId);
             try { await screenshotPrepared.Task.WaitAsync(TimeSpan.FromSeconds(3)); }
-            finally { screenshotPrepared = null; screenshotId = null; }
+            finally
+            {
+                screenshotPrepared = null;
+                screenshotId = null;
+            }
         };
         async Task<WorkerReply> Handle(WorkerRequest request, int clientPid, CancellationToken token)
         {
@@ -175,7 +188,10 @@ internal static class RecorderWorker
                     case "probeMedia": capabilities = await host.ProbeMediaAsync(); break;
                     case "screenshot": host.TakeScreenshot(); break;
                     case "screenshotPrepared":
-                        if (MatchesScreenshot(screenshotId, request)) screenshotPrepared?.TrySetResult();
+                        if (MatchesScreenshot(screenshotId, request))
+                        {
+                            screenshotPrepared?.TrySetResult();
+                        }
                         break;
                     case "quit": await host.StopAsync(); stopping = true; PersistPause(true); break;
                     default: throw new ArgumentException("Unknown recorder command.");

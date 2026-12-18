@@ -71,6 +71,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public bool OverlayRegistered => status.OverlayRegistered;
     public bool ScreenshotRegistered => status.ScreenshotRegistered;
     public string ApplicationName => status.ApplicationName;
+    public Guid TargetSelection => status.TargetSelection;
     public string TargetDisplay => status.Config?.CaptureMode == "window" ? status.TargetDisplay : null;
     public int CaptureProcessId => status.Metrics?.CaptureProcessId ?? 0;
     public RecorderMetrics Metrics => status.Metrics;
@@ -99,7 +100,9 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 case "settings": OpenSettingsRequested?.Invoke(); break;
                 case "overlay": OverlayRequested?.Invoke(); break;
                 case "quit": QuitRequested?.Invoke(); break;
-                case "prepareScreenshot": PrepareScreenshot(item); break;
+                case "prepareScreenshot":
+                    _ = PrepareScreenshotAsync(item);
+                    break;
                 case "notification": Notification?.Invoke(item.Title, item.Message, (NotificationKind)item.NotificationKind, item.Duration); break;
                 case "saved": Saved?.Invoke(item.Message, item.Success); break;
             }
@@ -107,28 +110,36 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         Changed?.Invoke();
     }
     internal bool CorrelatedScreenshots => status.CorrelatedScreenshots;
-    internal Func<Task> WaitForNoticeExit { get; set; }
-    long preparingSequence;
+    internal Func<Task<bool>> WaitForNoticeExit { get; set; }
+    long _preparingSequence;
 
     // The remote worker already times out after three seconds. If the presenter
     // has not exited, withhold acknowledgement and let the screenshot fail.
-    async void PrepareScreenshot(WorkerEvent item)
+    async Task PrepareScreenshotAsync(WorkerEvent item)
     {
-        preparingSequence = item.Sequence;
+        _preparingSequence = item.Sequence;
         string instance = status.Instance;
         try
         {
             PreparingScreenshot?.Invoke();
             if (WaitForNoticeExit != null)
             {
-                await WaitForNoticeExit().WaitAsync(TimeSpan.FromMilliseconds(1500), lifetime.Token);
-                if (disposed || instance != status.Instance || !ScreenshotInProgress || (CorrelatedScreenshots && string.IsNullOrEmpty(item.Message)) ||
-                    preparingSequence != item.Sequence || item.CreatedQpc <= 0 ||
-                    System.Diagnostics.Stopwatch.GetElapsedTime(item.CreatedQpc) >= TimeSpan.FromSeconds(2))
+                bool exited = await WaitForNoticeExit().WaitAsync(TimeSpan.FromMilliseconds(1500), lifetime.Token);
+                if (!exited)
+                {
                     return;
+                }
+                if (disposed || instance != status.Instance || !ScreenshotInProgress || (CorrelatedScreenshots && string.IsNullOrEmpty(item.Message)) ||
+                    _preparingSequence != item.Sequence || item.CreatedQpc <= 0 ||
+                    System.Diagnostics.Stopwatch.GetElapsedTime(item.CreatedQpc) >= TimeSpan.FromSeconds(2))
+                {
+                    return;
+                }
             }
             if (!disposed && !stopping)
+            {
                 await Command(new WorkerRequest { Command = "screenshotPrepared", OperationId = item.Message });
+            }
         }
         catch (OperationCanceledException) when (disposed) { }
         catch (Exception error) { Log.Write($"Screenshot preparation failed ({error.GetType().Name})."); }

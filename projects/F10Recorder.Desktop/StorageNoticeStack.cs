@@ -7,12 +7,13 @@ internal sealed class StorageNoticeStack : IDisposable
     internal NoticeWindow Transient { get; } = new();
     internal NoticeWindow Problem { get; } = new();
     internal NoticeWindow Target { get; } = new();
-    readonly FullscreenNotice fullscreen = FullscreenNotice.Installed();
-    WorkerRecorder noticeWorker;
+    readonly FullscreenNotice _fullscreen = FullscreenNotice.Installed();
+    WorkerRecorder _noticeWorker;
     IWindowsRecorder _recorder;
-    CapturePhase targetPhase;
-    string targetReason;
-    bool deferredTarget;
+    Guid _targetSelection;
+    CapturePhase _targetPhase;
+    string _targetReason;
+    bool _deferredTarget;
     const int TargetDuration = 4000;
     readonly NoticeWindow[] cards;
     SettingsWindow settings;
@@ -25,10 +26,12 @@ internal sealed class StorageNoticeStack : IDisposable
         Target.PropertyChanged += (_, change) =>
         {
             if (change.Property == Avalonia.Visual.IsVisibleProperty && !Target.IsVisible)
-                fullscreen?.Dismiss();
+            {
+                _fullscreen?.Dismiss();
+            }
         };
         Transient.Dismissed += () => Reposition(settings);
-        Target.Dismissed += () => { deferredTarget = false; Reposition(settings); };
+        Target.Dismissed += () => { _deferredTarget = false; Reposition(settings); };
         Problem.Dismissed += () => { dismissedHold = observedHold; Reposition(settings); };
     }
     internal void Present(string title, string message, NotificationKind kind, int duration, SettingsWindow currentSettings)
@@ -49,20 +52,39 @@ internal sealed class StorageNoticeStack : IDisposable
         SettingsWindow currentSettings, bool lossEvent = false)
     {
         if (screenshot) HideForScreenshot();
+        if (_recorder != null && _targetSelection != _recorder.TargetSelection)
+        {
+            _targetSelection = _recorder.TargetSelection;
+            _targetPhase = CapturePhase.Unknown;
+            _deferredTarget = false;
+            if (Target.HasNotice)
+            {
+                Target.Dismiss();
+            }
+        }
         var heading = paused ? null : RecorderNotifications.TargetHeading(phase);
         if (heading == null)
         {
             // A brief outage can start and end within one worker poll. Report
             // the interruption without telling the user to restore a healthy window.
-            bool minimizeShown = targetPhase == CapturePhase.TargetMinimized && Target.IsVisible;
-            bool recent = lossEvent || targetPhase != CapturePhase.Unknown && !minimizeShown &&
-                (Target.IsVisible || deferredTarget);
-            targetPhase = CapturePhase.Unknown;
+            bool returning = !lossEvent && _targetPhase == CapturePhase.TargetMinimized && Target.IsVisible;
+            bool recent = lossEvent || _targetPhase != CapturePhase.Unknown && (Target.IsVisible || _deferredTarget);
+            _targetPhase = CapturePhase.Unknown;
             if (!paused && phase is CapturePhase.Starting or CapturePhase.Buffering)
             {
+                if (returning)
+                {
+                    _targetReason = RecorderNotifications.InterruptionDetail;
+                    Target.MarkInterrupted();
+                    Reposition(currentSettings);
+                    return;
+                }
                 if (!recent)
                 {
-                    if (Target.KeepInActions && Target.HasNotice) Target.Dismiss();
+                    if (Target.KeepInActions && Target.HasNotice)
+                    {
+                        Target.Dismiss();
+                    }
                     return;
                 }
                 heading = RecorderNotifications.InterruptionTitle;
@@ -70,7 +92,10 @@ internal sealed class StorageNoticeStack : IDisposable
             }
             else
             {
-                if (Target.HasNotice) Target.Dismiss();
+                if (Target.HasNotice)
+                {
+                    Target.Dismiss();
+                }
                 return;
             }
         }
@@ -79,14 +104,17 @@ internal sealed class StorageNoticeStack : IDisposable
             // WaitingForTarget covers both stalled video and ambiguous windows.
             // A second minimize can arrive during expiry, with the entire
             // restoration between polls. Give that new event its full duration.
-            if (!lossEvent && phase == targetPhase && reason == targetReason) return;
-            targetPhase = phase;
+            if (!lossEvent && phase == _targetPhase && reason == _targetReason)
+            {
+                return;
+            }
+            _targetPhase = phase;
         }
-        targetReason = reason;
-        Target.KeepInActions = targetPhase != CapturePhase.Unknown;
+        _targetReason = reason;
+        Target.KeepInActions = _targetPhase != CapturePhase.Unknown;
         Target.Prepare(heading, reason, NotificationKind.Warning);
-        deferredTarget = screenshotPreparing;
-        if (!deferredTarget)
+        _deferredTarget = screenshotPreparing;
+        if (!_deferredTarget)
         {
             Reposition(currentSettings, Target);
             ShowTarget();
@@ -96,9 +124,9 @@ internal sealed class StorageNoticeStack : IDisposable
     {
         // Keep the ordinary card and action available even if the host fails.
         Target.ShowPrepared(TargetDuration);
-        if (noticeWorker?.CorrelatedScreenshots == true)
+        if (_noticeWorker?.CorrelatedScreenshots == true)
         {
-            fullscreen.Present(noticeWorker.TargetDisplay);
+            _fullscreen.Present(_noticeWorker.TargetDisplay);
         }
     }
     internal void Observe(bool storageHeld, bool screenshotInProgress, SettingsWindow currentSettings, string reason = null, string currentHoldId = null)
@@ -127,8 +155,11 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             Reposition(currentSettings, restoring: true);
             if (!Problem.IsVisible) Problem.ShowPrepared(0);
-            if (deferredTarget) ShowTarget();
-            deferredTarget = false;
+            if (_deferredTarget)
+            {
+                ShowTarget();
+            }
+            _deferredTarget = false;
             Transient.ShowPrepared(deferredDuration);
         }
         Reposition(currentSettings);
@@ -136,10 +167,10 @@ internal sealed class StorageNoticeStack : IDisposable
     internal void AttachRecorder(IWindowsRecorder recorder)
     {
         _recorder = recorder;
-        if (fullscreen != null && recorder is WorkerRecorder worker)
+        if (_fullscreen != null && recorder is WorkerRecorder worker)
         {
-            noticeWorker = worker;
-            worker.WaitForNoticeExit = fullscreen.DismissAsync;
+            _noticeWorker = worker;
+            worker.WaitForNoticeExit = _fullscreen.DismissAsync;
         }
     }
     internal void HideForScreenshot()
@@ -149,9 +180,9 @@ internal sealed class StorageNoticeStack : IDisposable
         Problem.Hide(); // Temporary capture preparation is not user dismissal.
         if (Target.IsVisible)
         {
-            deferredTarget = true;
+            _deferredTarget = true;
             Target.Hide();
-            Target.Prepare(Target.Heading, targetReason, NotificationKind.Warning);
+            Target.Prepare(Target.Heading, _targetReason, NotificationKind.Warning);
         }
         Transient.Dismiss();
     }
@@ -180,7 +211,7 @@ internal sealed class StorageNoticeStack : IDisposable
     {
         settings = currentSettings;
         bool Include(NoticeWindow card) => card.IsVisible || card == opening ||
-            restoring && card.HasNotice && (card != Target || deferredTarget);
+            restoring && card.HasNotice && (card != Target || _deferredTarget);
         int count = 0;
         double total = -12, tallest = 0;
         foreach (var card in cards)
@@ -211,5 +242,5 @@ internal sealed class StorageNoticeStack : IDisposable
             offset += card.Height + 12;
         }
     }
-    public void Dispose() { fullscreen?.Dispose(); Transient.Close(); Target.Close(); Problem.Close(); }
+    public void Dispose() { _fullscreen?.Dispose(); Transient.Close(); Target.Close(); Problem.Close(); }
 }

@@ -55,10 +55,19 @@ internal sealed class WorkerRequest
 
     internal WorkerRequest ForDispatch()
     {
-        if (Command != "save" && !AttachUi) return this;
+        if (Command != "save" && !AttachUi)
+        {
+            return this;
+        }
         var outgoing = (WorkerRequest)MemberwiseClone();
-        if (AttachUi) outgoing.CorrelateScreenshots = true;
-        if (Command == "save") outgoing.ReplayTriggerQpc = Stopwatch.GetTimestamp();
+        if (AttachUi)
+        {
+            outgoing.CorrelateScreenshots = true;
+        }
+        if (Command == "save")
+        {
+            outgoing.ReplayTriggerQpc = Stopwatch.GetTimestamp();
+        }
         return outgoing;
     }
 
@@ -75,6 +84,9 @@ internal sealed class WorkerEvent
 {
     public long Sequence;
     public long CreatedQpc;
+    // Server-only queue tag. Never expose the window handle or its lifetime marker.
+    internal Guid? TargetSelection { get; set; }
+    internal bool AppliesTo(Guid selection) => !TargetSelection.HasValue || TargetSelection == selection;
     public string Kind, Title, Message;
     public Guid? ReplayRequestId;
     public long? ReplayRequestedQpc;
@@ -98,6 +110,7 @@ internal sealed class WorkerStatus
     public bool CorrelatedScreenshots;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string TargetDisplay;
+    public Guid TargetSelection;
     public string CompletedApply;
     public string EngineCapabilityContext;
     public long Revision;

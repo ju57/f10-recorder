@@ -9,12 +9,33 @@ internal sealed class WindowReplayBinding
 {
     (long Handle, int Process, long Birth)? original;
 
+    long _retryAt;
+
+    internal void DelayEncoderRetry(long now, int failures)
+    {
+        int seconds = Math.Min(30, 1 << Math.Min(5, failures));
+        _retryAt = now + seconds * 1000;
+    }
+
+    // Back off encoder launches, never observation of the original window.
+    internal int RetryWaitMilliseconds(long now, bool available, bool reset)
+    {
+        if (!available || reset || now >= _retryAt)
+        {
+            _retryAt = 0;
+            return 0;
+        }
+        return (int)Math.Min(100, _retryAt - now);
+    }
+
     internal bool CheckLaunch(WindowTargetSnapshot expected, WindowTargetSnapshot actual,
         CaptureLifecycle capture, CaptureAttempt attempt)
     {
         var observed = Verify(actual);
         if (!ScreenshotCapture.SameTarget(expected, observed))
+        {
             throw new WindowLaunchInterruptedException(capture, attempt, observed);
+        }
         return true;
     }
 
@@ -39,19 +60,19 @@ internal sealed class WindowReplayBinding
 // out of that lock before notifying observers, but publish before disposal waits.
 internal sealed class WindowLaunchInterruptedException : OperationCanceledException
 {
-    readonly CaptureLifecycle capture;
-    readonly CaptureAttempt attempt;
-    readonly CapturePhase phase;
+    readonly CaptureLifecycle _capture;
+    readonly CaptureAttempt _attempt;
+    readonly CapturePhase _phase;
 
     internal WindowLaunchInterruptedException(CaptureLifecycle capture, CaptureAttempt attempt, WindowTargetSnapshot observed)
         : base(observed.Available ? "The selected window changed during startup. Checking it again." : observed.Reason)
     {
-        this.capture = capture;
-        this.attempt = attempt;
-        phase = observed.Available ? CapturePhase.WaitingForTarget : observed.Phase;
+        _capture = capture;
+        _attempt = attempt;
+        _phase = observed.Available ? CapturePhase.WaitingForTarget : observed.Phase;
     }
 
-    internal void ReportLoss() => capture.SourceUnavailable(phase, Message, attempt);
+    internal void ReportLoss() => _capture.SourceUnavailable(_phase, Message, _attempt);
 }
 
 // Only the per-session values are variable. The selected HWND remains mandatory

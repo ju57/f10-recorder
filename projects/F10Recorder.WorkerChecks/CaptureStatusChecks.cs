@@ -48,6 +48,27 @@ internal static class CaptureStatusChecks
                 "Restoration must permit a fresh session only.");
             Require(new WindowReplayBinding().Verify(Source(handle: 10)).Available, "New selection inherited old binding.");
         });
+        Check("encoder-backoff-does-not-block-window-loss", () =>
+        {
+            var binding = new WindowReplayBinding();
+            foreach (int failures in new[] { 1, 2, 3, 4, 5, 25 })
+            {
+                const long start = 1_000_000;
+                long deadline = start + Math.Min(30, 1 << Math.Min(5, failures)) * 1000;
+                binding.DelayEncoderRetry(start, failures);
+                Require(binding.RetryWaitMilliseconds(start, true, false) == 100 &&
+                    binding.RetryWaitMilliseconds(deadline - 1, true, false) == 1 &&
+                    binding.RetryWaitMilliseconds(deadline, true, false) == 0,
+                    "Healthy target lost the encoder retry deadline.");
+                binding.DelayEncoderRetry(start, failures);
+                Require(binding.RetryWaitMilliseconds(start + 100, false, false) == 0 &&
+                    binding.RetryWaitMilliseconds(start + 200, true, false) == 0,
+                    "Source loss or the original's return waited for the old encoder retry.");
+                binding.DelayEncoderRetry(start, failures);
+                Require(binding.RetryWaitMilliseconds(start + 100, true, true) == 0,
+                    "Pause or restart did not supersede the retry.");
+            }
+        });
         Check("window-launch-loss-survives-recovery-cleanup", () =>
         {
             var original = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 9,
@@ -72,18 +93,36 @@ internal static class CaptureStatusChecks
                 catch (WindowLaunchInterruptedException loss)
                 {
                     Require(capture.IsCurrent(attempt), "Loss was published before ReportLoss.");
-                    if (command == "close") capture.Close();
-                    if (command == "pause") capture.Pause(true);
-                    if (command == "restart") capture.Restart();
-                    if (command == "replace") Require(capture.TryBeginAttempt("New", out _), "New attempt refused.");
+                    if (command == "close")
+                    {
+                        capture.Close();
+                    }
+                    if (command == "pause")
+                    {
+                        capture.Pause(true);
+                    }
+                    if (command == "restart")
+                    {
+                        capture.Restart();
+                    }
+                    if (command == "replace")
+                    {
+                        Require(capture.TryBeginAttempt("New", out _), "New attempt refused.");
+                    }
                     loss.ReportLoss();
                     Require(!capture.IsCurrent(attempt), "Launch loss left the attempt live.");
                     capture.Publish(attempt, CapturePhase.Recovering, "Retry", false);
                     capture.EndAttempt(attempt);
                     var status = capture.ReadCaptureStatus();
                     Require(status.Phase == phase && !status.Ready, "Launch cleanup overwrote loss or a newer command.");
-                    if (command == "replace") Require(status.Message == "New", "Stale loss replaced the next attempt.");
-                    if (command == "" && observed == minimized) Require(status.Message == "Minimized", "Loss reason changed.");
+                    if (command == "replace")
+                    {
+                        Require(status.Message == "New", "Stale loss replaced the next attempt.");
+                    }
+                    if (command == "" && observed == minimized)
+                    {
+                        Require(status.Message == "Minimized", "Loss reason changed.");
+                    }
                 }
             }
             Lose(minimized, CapturePhase.TargetMinimized);
@@ -201,6 +240,29 @@ internal static class CaptureStatusChecks
             capture.CompleteReset(request);
             Require(capture.RestartPending && capture.ReadCaptureStatus().Phase == CapturePhase.Paused, "Old cleanup acknowledged a newer command.");
         });
+        Check("queued-loss-belongs-to-selected-window", () =>
+        {
+            var original = Guid.NewGuid();
+            var replacement = Guid.NewGuid();
+            var loss = new WorkerEvent { Kind = "notification", TargetSelection = original };
+            var saved = new WorkerEvent { Kind = "saved" };
+            Require(loss.AppliesTo(original) && !loss.AppliesTo(replacement) && saved.AppliesTo(replacement),
+                "A queued loss followed another selection or a Save result disappeared.");
+            var events = Enumerable.Range(1, 16).Select(i => new WorkerEvent
+            {
+                Sequence = i, Kind = "notification", TargetSelection = original
+            }).ToList();
+            saved.Sequence = 17;
+            events.Add(saved);
+            Require(RecorderWorker.ReadEvents(events, 0, original).Length == 16 &&
+                RecorderWorker.ReadEvents(events, 0, replacement).SequenceEqual(new[] { saved }) &&
+                RecorderWorker.ReadEvents(events, saved.Sequence, replacement).Length == 0 &&
+                RecorderWorker.ReadEvents(events, -1, replacement).Length == 0,
+                "Old losses blocked pagination, replayed at attach or duplicated a Save.");
+            string wire = JsonSerializer.Serialize(loss, WorkerProtocol.Json);
+            Require(!wire.Contains(nameof(WorkerEvent.TargetSelection), StringComparison.Ordinal),
+                "A server-only queue tag escaped into the event payload.");
+        });
         Check("automatic-window-return-keeps-first-confirmation-only", () =>
         {
             var titles = new List<string>();
@@ -284,7 +346,10 @@ internal static class CaptureStatusChecks
             var warnings = new List<string>();
             var notices = new RecorderNotifications((title, _, kind, _) =>
             {
-                if (kind == NotificationKind.TargetWarning) warnings.Add(title);
+                if (kind == NotificationKind.TargetWarning)
+                {
+                    warnings.Add(title);
+                }
             });
             capture.TryBeginAttempt("Original", out _);
             capture.CaptureStatusChanged += () => dispatch(() =>
@@ -298,7 +363,10 @@ internal static class CaptureStatusChecks
             capture.SourceUnavailable(CapturePhase.TargetMinimized, "Still minimized");
             capture.TryBeginAttempt("Restoring", out _);
             Require(!capture.ReadCaptureStatus().Ready, "A query revived readiness.");
-            while (queue.TryDequeue(out var next)) next();
+            while (queue.TryDequeue(out var next))
+            {
+                next();
+            }
             Require(warnings.SequenceEqual(new[] { "Selected window was unavailable" }),
                 "The owner lost, duplicated or misrepresented a brief window interruption.");
         });

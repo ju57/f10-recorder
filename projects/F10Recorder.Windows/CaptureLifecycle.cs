@@ -10,7 +10,7 @@ internal sealed class CaptureLifecycle
     readonly object gate = new();
     readonly Action<string> diagnostic;
     CaptureStatus status;
-    bool pendingTargetLoss;
+    bool _pendingTargetLoss;
     long generation, transition;
     bool paused, closing, restart, environmentRestart, active;
     Func<bool> processAlive;
@@ -93,7 +93,10 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             // A source observation cannot overwrite a newer owner command.
-            if (paused || closing || restart || (attempt.HasValue && !Current(attempt.Value))) return;
+            if (paused || closing || restart || (attempt.HasValue && !Current(attempt.Value)))
+            {
+                return;
+            }
             bool invalidated = active;
             if (invalidated) Invalidate();
             log = Set(new(phase, false, message), invalidated ? "source unavailable" : null);
@@ -106,7 +109,7 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             if (closing) return;
-            pendingTargetLoss = false;
+            _pendingTargetLoss = false;
             closing = true; Invalidate();
             log = Set(new(CapturePhase.Stopped, false, "Recorder is stopping."), "shutdown");
         }
@@ -118,7 +121,10 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             if (closing) return;
-            if (!environmentChange) pendingTargetLoss = false;
+            if (!environmentChange)
+            {
+                _pendingTargetLoss = false;
+            }
             environmentRestart = environmentChange && (!restart || environmentRestart);
             restart = true; Invalidate();
             log = Set(new(paused ? CapturePhase.Paused : CapturePhase.Starting, false,
@@ -132,7 +138,7 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             if (closing || paused == value) return;
-            pendingTargetLoss = false;
+            _pendingTargetLoss = false;
             paused = value; environmentRestart = false; restart = true; Invalidate();
             log = Set(new(value ? CapturePhase.Paused : CapturePhase.Starting, false,
                 value ? "Paused" : "Starting replay buffer…"), value ? "pause requested" : "resume requested");
@@ -161,11 +167,11 @@ internal sealed class CaptureLifecycle
             result = status;
             // Keep the latest state. A rapid rebound can hide an interruption
             // before the owner processes even the first queued wake-up.
-            if (presenting && pendingTargetLoss &&
+            if (presenting && _pendingTargetLoss &&
                 (status.Phase is CapturePhase.Starting or CapturePhase.Buffering || RecorderNotifications.TargetHeading(status.Phase) != null))
             {
                 result = status with { NewTargetLoss = true };
-                pendingTargetLoss = false;
+                _pendingTargetLoss = false;
             }
         }
         if (log != null) Notify(log);
@@ -175,7 +181,9 @@ internal sealed class CaptureLifecycle
     {
         bool meaningful = reason != null || status.Phase != next.Phase || status.Ready != next.Ready;
         if (next.Phase != status.Phase && RecorderNotifications.TargetHeading(next.Phase) != null)
-            pendingTargetLoss = true;
+        {
+            _pendingTargetLoss = true;
+        }
         status = next;
         return meaningful ? $"Capture transition {++transition}; attempt={generation}; phase={next.Phase}; ready={next.Ready}; reason={reason ?? next.Message}" : null;
     }
