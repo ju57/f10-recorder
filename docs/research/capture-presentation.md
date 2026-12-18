@@ -17,7 +17,7 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 | SRC-D-WIN | [Framed desktop diagnostic](#numbered-window-on-the-primary-desktop) confirmed margins, title strip, external marker and 359 distinct IDs. [Earlier WGC control](../m0-review/wgc-monitor-comparison-20261025.md) used a different backend | Worker, acquisition clock, representative games and transitions |
 | SRC-D-BFL | [Primary monitor diagnostic](#numbered-borderless-desktop): 358 distinct IDs in 360 frames, separate marker included for 120 frames | Worker, acquisition clock, representative games and transitions |
 | SRC-D-OPT | No qualifying input reviewed | Verified ordinary Fullscreen setting and actual presentation through capture |
-| SRC-W-WIN | Two archived 1008 × 660 moving-window samples exported on 1f0340b with all 75 eligible marker positions in order | Live original identity, background exclusion and timing |
+| SRC-W-WIN | [Framed window diagnostic](#selected-client-of-the-numbered-window) confirmed 360 distinct IDs and excluded both sampled markers. Two archived moving-window exports on 1f0340b retained all 75 eligible marker positions | Worker, representative games and transitions |
 | SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. Rate conversion yielded 355 distinct IDs directly and 358 via lavfi in 360 frames each. All excluded the marker. CS2 on 1232ed1, 1,171 frames. Private restore controller observed a healthy segment within 2.710 s | Same-build worker recovery, privacy, timing and visible warning |
 | SRC-W-OPT | CS2 Fullscreen on 1232ed1, 814 decoded frames. Later CS2 Practice startup was interrupted. League of Legends diagnostic sustained 680 handoffs and 360 decoded frames | Production worker, displayed identity, timing, transitions and privacy |
 
@@ -288,6 +288,34 @@ The output timestamp minus the corresponding Present return had median
 5.884 ms and maximum 18.877 ms. The same timing and worker limitations
 as in the borderless diagnostic apply.
 
+## Selected client of the numbered window
+
+The WGC observer targeted the original window handle throughout a separate
+run of the framed fixture. The reference graph captured the 1600 × 900 client
+without its border and scaled it to 1920 × 1080. The fixture retained focus
+and windowed DXGI state. During the engine interval PresentMon logged 761
+Hardware Composed: Independent Flip events on the fixture swap chain with
+none marked dropped.
+
+All 360 decoded frames had different, increasing checksummed IDs (362 to
+1080), each confirmed by DXGI statistics using the submission count.
+The source logged 105 of these IDs before the separate panel, 120 while
+it was visible and 135 after. Neither the magenta panel nor the teal
+background appeared in the 96 × 54 grid sampled on every frame. The
+projected panel interior also had zero magenta samples. The same grid
+detected both colors in the [monitor recording](#numbered-window-on-the-primary-desktop)
+(9,520 magenta and 505,205 teal samples). This tests the chosen markers,
+not every possible disclosure.
+
+All 672 increasing raw timestamps reached the rate filter. The longest
+interval was 20.8561 ms. The first timestamp was 281.134 ms after the
+epoch midpoint. The filter model selected 360 different inputs. Pairing
+those timestamps with the decoded IDs gave a median 11.328 ms from
+Present return to raw timestamp (3.219–20.664 ms). This pairing depends
+on the filter model. The packet clock survived muxing with a constant
+−333 µs offset. This video-only observer run did not exercise the worker,
+audio, source loss or recovery.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -354,3 +382,5 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | Borderless desktop MP4 | 804e7994568db64ed2802b0ad11c4834951629782ea671921f1642e7d73bfeff |
 | Framed desktop manifest | 2ae091c28ec1d6f492e8dd8bb4fcc49f41002bc30ecd595769c3ee12184959cd |
 | Framed desktop MP4 | 03b4e4c8cabaa83bee082cfab6909189077b4142ce53f03080c1649599f71991 |
+| Selected client manifest | 72863880a46859c67ee764ff4dda514c70864f06674dec30fffe8397832cf899 |
+| Selected client MP4 | a8c901be2759aab102d6a2a220574a18d7e653d1441910290cfed27c90cb7a24 |
