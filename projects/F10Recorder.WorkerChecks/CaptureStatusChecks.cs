@@ -17,6 +17,24 @@ internal static class CaptureStatusChecks
             try { body(); checks.Add(new { name, result = "passed" }); }
             catch (Exception ex) { failed++; checks.Add(new { name, result = "failed", error = ex.ToString() }); }
         }
+        Check("transition-diagnostics-cannot-block-status", () =>
+        {
+            foreach (bool broken in new[] { false, true })
+            {
+                int reports = 0, delivered = 0;
+                var capture = new CaptureLifecycle(false, _ =>
+                {
+                    reports++;
+                    if (broken)
+                    {
+                        throw new IOException("Diagnostic unavailable.");
+                    }
+                });
+                capture.CaptureStatusChanged += () => delivered++;
+                Require(capture.TryBeginAttempt("Starting", out _) && reports == 1 && delivered == 1
+                    && capture.ReadCaptureStatus().Phase == CapturePhase.Starting, "Transition lost.");
+            }
+        });
         Check("window-diagnostics-redact-source-handles", () =>
         {
             const string error = "gfxcapture=hwnd=123456:fps=30 failed (HWND = 0xffc)";

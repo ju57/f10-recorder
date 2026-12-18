@@ -136,3 +136,44 @@ message. Neither opens a file or reserves storage. Keep both filters.
 Limit the first remediation pass to the three numbered groups. Keep
 diagnostics off the per-frame path and preserve the [coding standards](coding-standards.md).
 This inventory changes no catch, suppression, guard baseline or release gate.
+
+## Reconciliation for [#149](https://github.com/ju57/f10-recorder/issues/149)
+
+The tables above preserve the original findings and proposed experiments.
+At `87d14c3`, six of the original 20 entries have left the baseline.
+The other 14 still protect specific outcomes or have the constraints below.
+The controls exercise the unchanged product. No new exemption is needed.
+
+### Ownership and recovery
+
+| Original operation | Disposition and offline evidence |
+| --- | --- |
+| 1. ReplayExportProcess.RetainUntilExit | Removed by [#132](https://github.com/ju57/f10-recorder/pull/132). ReplayDecodeLeaseChecks forces registration failure. Protected bytes survive GC until the exact benign child exits. |
+| 2. ReplayExportProcess.ReleaseIfExited | Removed by #132. Concurrent exit callbacks release once. Disposal errors are reported separately. The test does not force Process.Dispose to throw. |
+| 3. ReplayStagedProcess.Join | Retain. [#153](https://github.com/ju57/f10-recorder/pull/153) and ReplayStagedProcessChecks compare successful feeding with an unfed Join and timed-out abort. The original rejection survives, the borrowed input stays live and late exit cannot certify the boundary. See [retention limits](staged-export-retention.md). |
+| 4. ReplayStorageCoordinator.CompleteCapture | Retain. [#169](https://github.com/ju57/f10-recorder/pull/169) and ReplayCapacityMonitoringChecks distinguish healthy, missing-proof, late-fault, prior-stop and active-fault shutdown. A discarded drain fault grants no freshness. Active faults stop capture, prior holds survive and missing producer proof prevents release. |
+| 5. LoopbackAudio.Dispose | Removed by [#202](https://github.com/ju57/f10-recorder/pull/202). TeardownChecks compares successful close with failure before wake. The blocked writer still needs independent release. |
+| 6. LoopbackAudio.CaptureEndpoint | Removed by #202. A negative Stop HRESULT or thrown error leaves the transport failure intact and remaining releases attempted. Expected loss is handled separately. |
+| 7. LoopbackAudio.Release | Removed by #202. A failed release does not skip later attempts. Virtual reopen checks preserve PCM. The three process-wide diagnostic flags limit reporting to the first unexpected failure per operation outside packet processing. Native COM release remains unproven. |
+| 8. ReplayExportProcess.Run | Retain the filtered second observation. The first wait error remains on the receipt. A successful wait proves absence even if reading the code fails. ReplayDecodeLeaseChecks covers retention downstream. The concrete process handle has no deterministic double for two failed observations. |
+| 9. CaptureSession.Dispose | Retain. A failed final wait cannot supply producer proof. A successful wait still needs audio absence. Capacity checks exercise the missing-proof consequence. No live engine termination or exit-code race was induced. |
+| 10. ReplayCompletedHistory.Work | Removed by [#158](https://github.com/ju57/f10-recorder/pull/158). ReplayCompletedHistoryChecks contrasts prepared hits with injected I/O failure. The failure count advances, no index or metadata bytes appear, and the protected input yields 60 pictures on fresh parse. |
+| 11. WorkerProtocol.EnsureWorker | Retain recovery under the launch lock. The filter excludes protocol mismatch even though it derives from IOException. SecurityChecks covers mismatch at CallAsync. Launch and reconnect require a profile and child process, outside these isolated controls. |
+
+### Diagnostics and validation
+
+| Original operation | Disposition and offline evidence |
+| --- | --- |
+| 12. CaptureLifecycle.Report | Retain. CaptureStatusChecks compares working and throwing sinks. Both deliver the Starting transition once. |
+| 13. RecorderWorker.Snapshot | Retain status availability. A UI exit between Refresh and CPU sampling can leave partial metrics. There is no injected process sampler. Treat those metrics as optional and do not infer fresh CPU data or attachment loss. |
+| 14. ReplayCache.Maintain | Retain the error filter. ReplayMaintenanceInventoryChecks sees the observer exception on a healthy pass and the exact inventory exception when both throw. |
+| 15. ReplayCache.Report | Retain. ReplayOwnershipChecks compares normal and throwing Saved diagnostics. Both leave one report, published output and cleared busy state. |
+| 16. ReplaySaveNotifications.Report | Retain. Ordinary and unprintable exceptions precede a healthy finish observer. It receives success once and another save succeeds. |
+| 17. Log.Write | Retain best effort. A file in place of the log directory prevents a write without altering the first entry. Restoring the directory allows the next write. This does not guarantee durable logging. |
+| 18. ApplicationFolders.WindowApplication | Retain optional naming. Missing executable metadata falls back to process name, stem or Unknown application. A disappearing PID between window lookup and process access requires a native timing race. Only the fallback was exercised. |
+| 19. Settings.FieldIssue EB4FBA01 | Retain filtered cache validation. An absolute path passes and an embedded NUL yields the cache-specific message. |
+| 20. Settings.FieldIssue 0204EE26 | Retain filtered save validation. Both output and screenshot folders pass with valid paths and reject embedded NUL with the save-folder message. |
+
+Rows 15–20 use [ReplayOwnershipChecks](../projects/F10Recorder.WorkerChecks/ReplayOwnershipChecks.cs).
+These fixtures use synthetic files and controlled export outcomes. They cannot
+establish playable output, native termination reliability or live A/V quality.
