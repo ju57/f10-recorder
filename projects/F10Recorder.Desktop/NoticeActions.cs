@@ -76,7 +76,9 @@ internal sealed class NoticeActions : StackPanel
     {
         if (!success || string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) ||
             !string.Equals(Path.GetExtension(path), ".mp4", StringComparison.OrdinalIgnoreCase))
+        {
             return;
+        }
         publishedPath = path;
         file.Text = "Last saved replay · " + Path.GetFileName(path);
         ToolTip.SetTip(file, path);
@@ -91,25 +93,35 @@ internal sealed class NoticeActions : StackPanel
     {
         var owner = TopLevel.GetTopLevel(this) as Window;
         if (publishedPath is not string replay)
+        {
             return;
+        }
         try
         {
             await Task.Run(() =>
-            {
-                var path = folder ? Path.GetDirectoryName(replay) ?? throw new IOException("The save folder is unavailable.") : replay;
-                if (folder ? !Directory.Exists(path) : !File.Exists(path))
-                    throw new IOException(folder ? "The save folder is unavailable." : "The saved replay is unavailable.");
-                using var launched = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-            });
+                {
+                    var path = folder ? Path.GetDirectoryName(replay) ?? throw new IOException("The save folder is unavailable.") : replay;
+                    if (folder ? !Directory.Exists(path) : !File.Exists(path))
+                    {
+                        throw new IOException(folder ? "The save folder is unavailable." : "The saved replay is unavailable.");
+                    }
+                    using var launched = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                });
             if (publishedPath == replay)
+            {
                 error.IsVisible = false;
+            }
             if (owner?.IsVisible == true && TopLevel.GetTopLevel(this) == owner)
+            {
                 closeOverlay?.Invoke();
+            }
         }
         catch (Exception ex)
         {
             if (publishedPath != replay)
+            {
                 return;
+            }
             error.Text = ex.Message;
             error.IsVisible = true;
         }
@@ -123,7 +135,8 @@ internal sealed class NoticeActions : StackPanel
         closeCanvas.Children.Add(new Avalonia.Controls.Shapes.Path
         {
             Fill = Ui.Text,
-            Data = Geometry.Parse("M208.49,191.51a12,12,0,0,1-17,17L128,145,64.49,208.49a12,12,0,0,1-17-17L111,128,47.51,64.49a12,12,0,0,1,17-17L128,111l63.51-63.52a12,12,0,0,1,17,17L145,128Z")
+            Data = Geometry.Parse(
+                    "M208.49,191.51a12,12,0,0,1-17,17L128,145,64.49,208.49a12,12,0,0,1-17-17L111,128,47.51,64.49a12,12,0,0,1,17-17L128,111l63.51-63.52a12,12,0,0,1,17,17L145,128Z")
         });
         var button = Ui.Button("", dismiss);
         button.Content = new Viewbox { Width = 20, Height = 20, Stretch = Stretch.Uniform, Child = closeCanvas };

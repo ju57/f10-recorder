@@ -56,9 +56,11 @@ internal sealed class DesktopStatusWriter
         try
         {
             using (stream)
-            using (var writer = new StreamWriter(stream))
             {
-                writer.Write(json);
+                using (var writer = new StreamWriter(stream))
+                {
+                    writer.Write(json);
+                }
             }
 
             // Existing Windows readers briefly deny replacement. Retry the rename only, off the UI thread.

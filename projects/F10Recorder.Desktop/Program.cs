@@ -9,16 +9,28 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
-        string defaultData = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder")));
+        string defaultData = Path.TrimEndingDirectorySeparator(
+            Path.GetFullPath(
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder")));
         string data = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Argument(args, "--data-dir") ?? defaultData));
         RecorderHost.Initialize(data);
         data = WorkerIdentity.DataPath(data);
         defaultData = WorkerIdentity.DataPath(defaultData);
-        if (args.Contains("--ensure-media")) return MediaDependency.Install(data, !args.Contains("--no-download"));
+        if (args.Contains("--ensure-media"))
+        {
+            return MediaDependency.Install(data, !args.Contains("--no-download"));
+        }
         if (args.Contains("--recorder-worker"))
         {
-            try { return RecorderWorker.Run(data, args.Contains("--paused"), nativeMicrophone: true); }
-            catch (Exception ex) { Log.Write(ex.ToString()); return 1; }
+            try
+            {
+                return RecorderWorker.Run(data, args.Contains("--paused"), nativeMicrophone: true);
+            }
+            catch (Exception ex)
+            {
+                Log.Write(ex.ToString());
+                return 1;
+            }
         }
         string suffix = !string.Equals(data, defaultData, StringComparison.OrdinalIgnoreCase) ? "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToUpperInvariant())))[..16] : "";
         string controlTitle = HotkeyWindow.ControlTitle + suffix;
@@ -27,21 +39,47 @@ internal static class Program
             if (args.Contains("--quit"))
             {
                 var ui = Native.FindWindow(null, controlTitle + ".UI");
-                if (ui != IntPtr.Zero) return Native.PostMessage(ui, HotkeyWindow.CommandMessage, new IntPtr(4), IntPtr.Zero) ? 0 : 1;
-                if (Native.FindWindow(null, controlTitle) == IntPtr.Zero) return 0;
+                if (ui != IntPtr.Zero)
+                {
+                    return Native.PostMessage(ui, HotkeyWindow.CommandMessage, new IntPtr(4), IntPtr.Zero) ? 0 : 1;
+                }
+                if (Native.FindWindow(null, controlTitle) == IntPtr.Zero)
+                {
+                    return 0;
+                }
             }
             try
             {
-                if (!args.Contains("--quit")) WorkerProtocol.EnsureWorker(data, args.Contains("--pause"), attachUi: false);
+                if (!args.Contains("--quit"))
+                {
+                    WorkerProtocol.EnsureWorker(data, args.Contains("--pause"), attachUi: false);
+                }
                 using var deadline = new CancellationTokenSource(args.Contains("--quit") ? 40000 : 5000);
-                var reply = WorkerProtocol.CallAsync(data, new WorkerRequest { Command = args.Contains("--quit") ? "quit" : "pause", Value = args.Contains("--pause") }, deadline.Token).GetAwaiter().GetResult();
+                var reply = WorkerProtocol.CallAsync(
+                    data,
+                    new WorkerRequest
+                    {
+                        Command = args.Contains("--quit") ? "quit" : "pause",
+                        Value = args.Contains("--pause")
+                    },
+                    deadline.Token).GetAwaiter().GetResult();
                 return reply.Error == null ? 0 : 1;
             }
-            catch (OperationCanceledException) { return args.Contains("--quit") ? 0 : 1; }
-            catch (IOException ex) { Log.Write(ex.ToString()); return 1; }
+            catch (OperationCanceledException)
+            {
+                return args.Contains("--quit") ? 0 : 1;
+            }
+            catch (IOException ex)
+            {
+                Log.Write(ex.ToString());
+                return 1;
+            }
         }
         var ownership = ProfileOwnership.TryAcquireUi(data, out string boundData);
-        if (boundData != null) data = boundData;
+        if (boundData != null)
+        {
+            data = boundData;
+        }
         Log.DirectoryPath = data;
         suffix = !string.Equals(data, defaultData, StringComparison.OrdinalIgnoreCase) ? "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToUpperInvariant())))[..16] : "";
         controlTitle = HotkeyWindow.ControlTitle + suffix;
@@ -51,10 +89,19 @@ internal static class Program
             var window = Native.FindWindow(null, controlTitle + ".UI");
             return window != IntPtr.Zero && Native.PostMessage(window, HotkeyWindow.CommandMessage, new IntPtr(command), IntPtr.Zero) ? 0 : 1;
         }
-        App.DataDirectory = data; App.ControlTitle = controlTitle; App.Arguments = args;
+        App.DataDirectory = data;
+        App.ControlTitle = controlTitle;
+        App.Arguments = args;
         var builder = BuildAvaloniaApp();
-        try { return builder.StartWithClassicDesktopLifetime(args); }
-        catch (Exception ex) { Log.Write(ex.ToString()); return 1; }
+        try
+        {
+            return builder.StartWithClassicDesktopLifetime(args);
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex.ToString());
+            return 1;
+        }
         finally
         {
             // On timeout or forced desktop exit keep the profile pinned
@@ -81,6 +128,10 @@ internal static class Program
         }
     }
 
-    static string Argument(string[] args, string name) { int i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+    static string Argument(string[] args, string name)
+    {
+        int i = Array.IndexOf(args, name);
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+    }
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
 }
