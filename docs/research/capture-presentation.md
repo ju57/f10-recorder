@@ -201,6 +201,43 @@ Both post-loss saves followed confirmed producer exit and passed publication ide
 
 The last decoded source ID before loss was 553. The fixture finished painting ID 554 before minimization. It produced no paints while minimized and resumed at 555. The second source began at 587, painted 489.9885–498.1663 ms after the restore call started. These are publication times, not capture latency. The controller observed its first healthy closed segment **2.7093658 s** after the call started, including the 7.949 ms restore call. This meets the ten-second diagnostic check. The separate saves do not bridge the missing interval. This run did not measure a visible warning, exercise a production worker or test pause and manual restart.
 
+## Retry and pause controls
+
+After consecutive startup failures the monitor and window supervisors could
+wait 8, 16 and then 30 seconds between attempts. A source returning at the
+start of a long wait could miss the 10-second recovery deadline before any
+new acquisition. Both now wait two seconds after the first failure and at
+most four seconds thereafter. This reserves a nominal six seconds for the
+rest of recovery at the cost of more retries during persistent failures.
+Shutdown, scheduling, initialization and the first usable segment still
+need end-to-end timing.
+
+The paused window supervisor also used to query the target before completing
+a pending reset. An exception there could prevent cleanup and bypass the
+retry wait while paused. The supervisor now drains without polling while
+paused and checks the target again on resume. The [state checks](../../tests/capture-status.md)
+reject stale readiness after a simulated minimize, pause and resume. The
+[retirement check](../../tests/replay-ownership.md) exercises the actual paused
+supervisor with a throwing provider. Both regressions failed before their
+respective fixes. Neither check acquired media.
+
+## What desktop output timestamps establish
+
+The CPU replay in [the native delay controls](../../tests/ffmpeg-delay-capture.c)
+used five seconds at 10 MHz with 120 input pictures per second, each ready
+1 ms after its timestamp. The selector matched the predicted newest eligible
+input at each of 300 output slots. With only the first input, all 300 slots
+repeated it. Removing inputs from 1 s up to 3.5 s still gave 300 outputs,
+including 150 consecutive uses of one picture before new input at slot 210.
+Withholding all inputs until 2.5 s yielded only slots 150 through 299.
+
+Desktop Duplication can time out on an unchanged screen. Once a picture
+exists, regular output timestamps alone cannot establish that acquisition
+continued. Repeated pixels alone cannot establish failure either. These
+controls exercise the selector, without measuring any monitor or game.
+A changing numbered source and an independent presentation trace can
+distinguish stale pictures from a static scene.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).

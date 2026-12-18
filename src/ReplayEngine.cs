@@ -952,6 +952,15 @@ namespace F10Recorder
                 }
             }
         }
+        // A supported source can return just as the retry wait begins. Leave
+        // six of the ten seconds for acquisition, encoding and healthy output.
+        internal static int RetryDelaySeconds(int failures) => failures switch
+        {
+            <= 0 => 0,
+            1 => 2,
+            _ => 4
+        };
+
         void Run()
         {
             if (!synthetic && settings.CaptureMode == "window") { RunWindow(); return; }
@@ -990,7 +999,7 @@ namespace F10Recorder
                     lock (gate) { session = null; sessionId = null; }
                     RetireCapture(currentReplay);
                 }
-                int delay = failures == 0 ? 0 : Math.Min(30, 1 << Math.Min(5, failures));
+                int delay = RetryDelaySeconds(failures);
                 for (int i = 0; i < delay * 10 && !capture.Closing && !capture.RestartPending; i++) Thread.Sleep(100);
             }
         }
@@ -1012,11 +1021,19 @@ namespace F10Recorder
                     try
                     {
                         long reset = capture.ResetRequest;
-                        var target = windowTarget == null ? new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Window capture is available only through the independent Windows worker." } : binding.Verify(windowTarget());
-                        target = WindowReplayProfile.CheckDelivery(target, ref interruptedGeneration,
-                            capturing && target.Available && target.Generation == generation && current.ReadHealth().WindowVideoInterrupted);
-                        target = WindowReplayProfile.ForSession(target, capturing ? generation : null);
-                        if (capture.Paused || capture.RestartPending || !target.Available || (capturing && target.Generation != generation))
+                        // Pause must drain the old session even if window discovery fails.
+                        // Only a real observation can acknowledge a source change.
+                        WindowTargetSnapshot target = null;
+                        if (!capture.Paused)
+                        {
+                            target = windowTarget == null
+                                ? new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Window capture is available only through the independent Windows worker." }
+                                : binding.Verify(windowTarget());
+                            target = WindowReplayProfile.CheckDelivery(target, ref interruptedGeneration,
+                                capturing && target.Available && target.Generation == generation && current.ReadHealth().WindowVideoInterrupted);
+                            target = WindowReplayProfile.ForSession(target, capturing ? generation : null);
+                        }
+                        if (capture.Paused || capture.RestartPending || target?.Available != true || (capturing && target.Generation != generation))
                         {
                             Task stopping = null;
                             if (capturing)
@@ -1025,12 +1042,15 @@ namespace F10Recorder
                                 PreserveStorageSession(currentReplay);
                                 stopping = replays.StopWindowAcquisitionAsync(currentReplay.Value, lostAt);
                             }
-                            if (!target.Available) capture.AcknowledgeUnavailableEnvironmentChange(reset);
-                            capture.SourceUnavailable(target.Available ? CapturePhase.Starting : target.Phase, target.Reason);
+                            if (target != null)
+                            {
+                                if (!target.Available) capture.AcknowledgeUnavailableEnvironmentChange(reset);
+                                capture.SourceUnavailable(target.Available ? CapturePhase.Starting : target.Phase, target.Reason);
+                            }
                             if (stopping != null) { stopping.GetAwaiter().GetResult(); CompleteStorageCapture(); capturing = false; }
                             // Encoder exit can precede the first unavailable poll.
                             // Keep the first freeze time through that recovery path.
-                            if (!target.Available && awaitingLoss && currentReplay.HasValue &&
+                            if (target is { Available: false } && awaitingLoss && currentReplay.HasValue &&
                                 current.CaptureProducerAbsent && storageSession == null && !storage.CapturePending &&
                                 capture.AllowsReplaySave && !storage.Stopped && !storage.Hold.Held)
                             {
@@ -1046,12 +1066,12 @@ namespace F10Recorder
                                 lock (gate) { session = null; sessionId = null; }
                                 if (currentReplay.HasValue) { RetireCapture(currentReplay); current = null; currentReplay = null; }
                                 capture.CompleteReset(reset);
-                                if (!target.Available) capture.SourceUnavailable(target.Phase, target.Reason);
+                                if (target is { Available: false }) capture.SourceUnavailable(target.Phase, target.Reason);
                                 // Refresh geometry and generation after a reset
                                 // before launching on a formerly active canvas.
-                                if (!capture.Paused && target.Available) continue;
+                                if (!capture.Paused && target?.Available == true) continue;
                             }
-                            if (capture.Paused || !target.Available) { Thread.Sleep(250); continue; }
+                            if (capture.Paused || target?.Available != true) { Thread.Sleep(250); continue; }
                         }
                         if (!capturing)
                         {
@@ -1123,7 +1143,7 @@ namespace F10Recorder
                         capturing = false;
                         lock (gate) recoveries++;
                         Log.Write(ex.ToString()); failures++;
-                        int delay = Math.Min(30, 1 << Math.Min(5, failures));
+                        int delay = RetryDelaySeconds(failures);
                         for (int i = 0; i < delay * 10 && !capture.Closing && !capture.Paused && !capture.RestartPending; i++) Thread.Sleep(100);
                     }
                 }

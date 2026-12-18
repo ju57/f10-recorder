@@ -59,6 +59,26 @@ internal static class ReplayRetirementChecks
     }
     static T Field<T>(ReplayEngine engine, string name) => (T)typeof(ReplayEngine)
         .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(engine);
+
+    static void CheckPausedWindow(string root)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, "paused-window")).FullName;
+        var settings = new Settings { CaptureMode = "window", SystemAudio = false, OutputDirectory = profile };
+        using var queried = new ManualResetEventSlim();
+        WindowTargetSnapshot Unavailable()
+        {
+            queried.Set();
+            throw new IOException("Unexpected discovery while paused.");
+        }
+        using var engine = new ReplayEngine(settings, profile, true, false, Unavailable);
+        var capture = Field<CaptureLifecycle>(engine, "capture");
+        engine.Restart(environmentChange: true);
+        Require(SpinWait.SpinUntil(() => queried.IsSet || !capture.RestartPending, TimeSpan.FromSeconds(5)),
+            "Paused supervisor did not finish the environment reset.");
+        Require(!queried.IsSet && capture.ReadCaptureStatus() is { Phase: CapturePhase.Paused, Ready: false },
+            "Paused environment reset depended on window discovery.");
+    }
+
     internal static int Run(string root)
     {
         if (Directory.Exists(root)) throw new IOException("Fresh retirement evidence root required.");
@@ -68,6 +88,8 @@ internal static class ReplayRetirementChecks
         try
         {
             ProfileOwnership.RootDirectory = Path.Combine(root, "authority"); Log.DirectoryPath = root;
+            CheckPausedWindow(root);
+            results.Add(new { name = "paused-window-reset-without-discovery", passed = true });
             foreach (var (stage, failExport) in new[] { (FailureStage.ManifestDrain, false),
                 (FailureStage.DiagnosticsDrain, false), (FailureStage.Disposal, false),
                 (FailureStage.ManifestDrain, true), (FailureStage.None, false) })

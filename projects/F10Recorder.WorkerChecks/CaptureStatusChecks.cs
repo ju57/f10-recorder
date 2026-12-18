@@ -48,6 +48,41 @@ internal static class CaptureStatusChecks
                 "Restoration must permit a fresh session only.");
             Require(new WindowReplayBinding().Verify(Source(handle: 10)).Available, "New selection inherited old binding.");
         });
+        Check("capture-retry-leaves-time-for-supported-return", () =>
+        {
+            Require(ReplayEngine.RetryDelaySeconds(0) == 0 && ReplayEngine.RetryDelaySeconds(1) == 2,
+                "A clean reset or first retry changed its delay.");
+            foreach (int failures in new[] { 2, 3, 4, 5, 6, 32, int.MaxValue })
+            {
+                int delay = ReplayEngine.RetryDelaySeconds(failures);
+                Require(delay == 4, $"After {failures} failures the supervisor waits {delay} s before retrying.");
+            }
+        });
+        Check("restored-window-cannot-override-pause", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            Require(capture.TryBeginAttempt("Starting", out var original), "Initial attempt rejected.");
+            capture.AttachProcess(original, () => true);
+            capture.Publish(original, CapturePhase.Buffering, "Active", true);
+            Require(capture.ReadCaptureStatus().Ready, "Missing initial readiness.");
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            capture.Pause(true);
+            capture.Restart(environmentChange: true);
+            capture.CompleteReset(capture.ResetRequest);
+            capture.Publish(original, CapturePhase.Buffering, "Late frame", true);
+            Require(!capture.TryBeginAttempt("Restored", out _) &&
+                capture.ReadCaptureStatus() is { Phase: CapturePhase.Paused, Ready: false },
+                "Restoration started acquisition during pause.");
+            capture.Pause(false);
+            capture.CompleteReset(capture.ResetRequest);
+            Require(capture.TryBeginAttempt("Resuming", out var fresh) && fresh != original,
+                "Resume did not start a fresh attempt.");
+            capture.Publish(original, CapturePhase.Buffering, "Old buffer", true);
+            Require(!capture.ReadCaptureStatus().Ready, "Resume reused retired readiness.");
+            capture.AttachProcess(fresh, () => true);
+            capture.Publish(fresh, CapturePhase.Buffering, "Fresh buffer", true);
+            Require(capture.ReadCaptureStatus().Ready, "Fresh output after resume was rejected.");
+        });
         Check("delayed-ready-after-pause", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });

@@ -148,7 +148,10 @@ Read the selected route's complete effects and bounds before execution.
 
 `F10Recorder.WorkerChecks --replay-retirement <fresh-root>` exercises the real
 supervisor retirement method with tiny nonmedia files and an isolated account
-authority. The production supervisor stays paused. A controlled export thread
+authority. The production supervisor stays paused. An environment reset must
+finish without consulting a window provider that throws on every query.
+The check also verifies that the supervisor remains paused and unready.
+A controlled export thread
 waits while source metadata/diagnostic closure fails, then verifies accepted
 work drains, failed inputs remain and a hold is reported. A healthy control
 still retires its inputs. No capture-session constructor, engine child, audio,

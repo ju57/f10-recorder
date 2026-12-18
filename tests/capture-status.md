@@ -8,6 +8,11 @@ used. Windows CI runs the dedicated `--capture-status` route.
 
 ## Contract
 
+The retry checks cover both supervisors' shared delay after repeated failures.
+The pause check simulates minimization, a display reset and late output. Only
+an explicit resume and a fresh attempt can restore readiness. These checks do
+not time a real source return.
+
 Capture supervision owns the current immutable phase/readiness/message snapshot.
 Its status-changed event is a wake-up signal: the owner-thread callback reads the
 latest status at delivery, after the engine-generation/disposal guard. Historical
