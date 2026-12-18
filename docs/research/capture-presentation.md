@@ -18,7 +18,7 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 | SRC-D-BFL | No qualifying input reviewed | Borderless coverage, marker, transition and timing |
 | SRC-D-OPT | No qualifying input reviewed | Verified ordinary Fullscreen setting and actual presentation through capture |
 | SRC-W-WIN | Controlled file checks cover loss policy | Moving window, original identity, background exclusion and timing |
-| SRC-W-BFL | CS2 on 1232ed1, 1,171 decoded frames. Separate 1eeae94 fixture recovered in 3.0015 s | Same-build privacy, timing and visible warning |
+| SRC-W-BFL | Numbered diagnostic, 359 distinct pictures and no marker leakage. CS2 on 1232ed1, 1,171 frames. Separate 1eeae94 fixture recovered in 3.0015 s | Same-build privacy, timing and visible warning |
 | SRC-W-OPT | CS2 Fullscreen on 1232ed1, 814 decoded frames. Later CS2 Practice startup was interrupted. League of Legends diagnostic sustained 680 handoffs and 360 decoded frames | Production worker, displayed identity, timing, transitions and privacy |
 
 Historical CS2 borderless and Fullscreen traces contained 13,585 and 5,378 non-dropped Independent Flip events respectively across their **entire** files, one swap chain each. These totals include time outside capture. The Fullscreen trace lacked the final 0.501 s of worker coverage. Both clips decoded through EOF including audio. Decoded video PTS matched sorted packet PTS exactly, with strictly increasing decode timestamps. This cannot identify the original picture or establish its absolute acquisition time. The [older transition test](../m0-review/capture-recovery-20261025.md) found two stale pictures despite orderly timestamps. Use checksummed source IDs and independent display evidence. Do not assign identity by nearest timestamp or reject static scenes.
@@ -68,7 +68,19 @@ For the League of Legends diagnostic, the first RTC reading minus the supplied e
 
 A separate archived production experiment on 36fc18d (i19-62) supplied a control for the picture reader. Run [submission validation](../../tests/validate-frame-submissions.py) on the original source inventory. Decode the 768 × 64 pixel region at (32, 32) to 32 × 2 grayscale cells using nearest-neighbor sampling. Verify complementary rows and the XOR checksum of the three ID bytes with 0xA7. The 2,197 submissions validated. All 508 decoded IDs matched the retained barcode bytes, with 484 distinct IDs and at most two consecutive frames per ID. Both single-bit corruption and a complementary pair with a wrong checksum were rejected. After subtracting the first value of each series, video PTS minus the corresponding Present-return time ranged from −9.9245 to 33.0797 ms. The [submission counter](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getlastpresentcount) and [frame statistics](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics) do not by themselves identify a captured image. This older trial still failed its tracker exit, presentation-mode and strict cadence checks.
 
-The next diagnostic should preserve the native timestamps without rate conversion and decode numbered pictures from the same observation. This separates acquisition from resampling. Keep production acceptance open even if that comparison succeeds.
+## Numbered borderless window and exclusion
+
+**The diagnostic passed for this source and marker.** The first attempt stopped during the initial foreground or geometry check before capture. The second stopped on foreground loss just after the marker appeared. Its 104 handoffs and 48-byte MP4 cannot establish exclusion. No foreground recipient was identified. The third attempt used an explicit click, native nonactivating marker placement and a show/hide focus check before acquisition. Each attempt had separate permission.
+
+Reproduce with the pinned two-slot observer and a 1920 × 1080 borderless D3D11 source drawing checksummed IDs at 120 Hz on the 240 Hz primary. Bind the original HWND. Disable cursor and capture border, cap WGC at 60 Hz and pass through the native relative timestamps with a microsecond encoder and MP4 time base. Use H.264 NVENC without B frames and a six-second cutoff. Omit the production RTC anchor, rate conversion, audio, rolling segments and Save to isolate acquisition. Use PID-scoped PresentMon, record source IDs and Present-return QPC, and validate the submission inventory and barcode using the procedure above.
+
+- All 1,099 source submissions validated across the fixture lifetime. The engine interval contained 766 Hardware Composed: Independent Flip events on one swap chain, none marked dropped. The general PresentMon privilege warning was present. All measured rows named the fixture.
+- All 360 raw timestamps advanced. The first 359 yielded 359 decoded pictures with distinct increasing IDs from 364 to 1,083. The last handoff was at 6.0061237 s, beyond the cutoff. The largest raw gap was 33.3726 ms. Subtracting the first raw value reproduced every handoff timestamp. MP4 PTS differed from the corresponding relative acquisition values by at most 0.5 µs. PTS and DTS strictly increased.
+- After subtracting the first value of each series, video PTS minus the matching source Present-return time ranged from −3.4149 to 9.0701 ms, with a 3.0268 ms median. The observer read QPC earlier than the raw value on 304 of 360 events. No optical display time or absolute latency follows from these measurements.
+- The separate 240 × 160 magenta window at (1380, 640) reported a paint and passed center hit tests. Foreground checks stayed on the source. Of the saved IDs, 102 preceded the marker phase, 120 belonged to it and 137 followed. Full-resolution RGB decoding found no pixel in that rectangle in any frame with red and blue above 190 and green below 70. Maximum red was 89. This covers that specific occluder, not every possible privacy boundary.
+- The first offline rawvideo conversion emitted non-monotonic DTS warnings. Repeating with -enc_time_base demux preserved the input precision and produced no warnings. Barcode and marker sample bytes were identical in both conversions. The original MP4 remained unchanged. The earlier 508-frame control and both corrupted barcode checks still behaved as expected.
+
+All seven task processes exited without forced termination and the named ETW session was absent. The production rate conversion, worker lifecycle, clock alignment with audio, visible warning and recovery across mode changes still require independent evidence.
 
 ## Recheck and acceptance
 
@@ -101,3 +113,7 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | i19-46 live manifest | f34a838129eaac3d71901a5c6f4bffccbfe6ae037b586ba19c992bc751f282b8 |
 | October window observer messages | a7f230787dd4640a225144278decc896261118319a7ef292a476dbd254fb43ff |
 | i19-62 numbered clip | 823afbb4cc574d050d8cdf6c186ec96c4d8f65a31e581198abe52e1658aa5338 |
+| Numbered window plan | 8f191af0db46e47ac187a42191ca665e724d1d896bdf3a83499b9a74907a0df2 |
+| Numbered window manifest | 4477376FE22CBC09A5CE02B2C3D4D65B54F7E24D3F0473B90D5581862E3AC395 |
+| Numbered window clip | 371f80e13b6e0ba47fc3205b8ebd37e36ebf6827d019da93d9adbcab10ea6c08 |
+| Numbered window observer trace | 524806e6ad5c8f1829d70dabac2a3cb4d81ad69e7cd2e6d195bb6328f5e1704d |
