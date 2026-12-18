@@ -82,6 +82,26 @@ Reproduce with the pinned two-slot observer and a 1920 × 1080 borderless D3D11 
 
 All seven task processes exited without forced termination and the named ETW session was absent. The production rate conversion, worker lifecycle, clock alignment with audio, visible warning and recovery across mode changes still require independent evidence.
 
+## Offline replay of the 60 FPS selection
+
+The [window acquisition policy](../../tests/window-capture.md#acquisition-and-output-rates) requests up to 120 acquisitions per second for 60 FPS output. The numbered diagnostic above capped acquisition at 60 and bypassed rate conversion. Use its saved IDs to check the filter separately. Use the League trace to test a real 120 Hz ceiling with synthetic labels because its raw images are unavailable.
+
+1. Obtain clock-filter.txt from the pinned SDK Release CoreChecks run. Follow the [clock test](../../tests/audio-clock.ps1) to substitute the first RTC reading and a different value on later frames. Supply the timestamp differences recorded at HANDOFF in a 1/10,000,000 time base. Verify them against raw times minus the first value.
+2. Feed one 32 × 2 grayscale barcode per input to the pinned window-stop queue engine. Use the original decoded cells of the numbered MP4 and check each corresponding relative timestamp within half a microsecond. Exclude the last acquisition beyond the recording cutoff. For League, encode ordinal labels 1 through 680 instead of game pixels.
+3. Apply the clock expression and fps=fps=60:round=near. Inspect timestamps on both sides. For each output tick, predict the last input whose rounded tick does not exceed it. Compare all output barcode identities with that prediction. Reject an altered final ID and a shifted final tick.
+
+| Inputs | First delivery offset (µs) | Output ticks | Distinct output labels |
+| --- | ---: | --- | ---: |
+| 680 League ordinal labels | 334,952 | 20–379 | 359 |
+| 359 numbered pictures | 0 | 0–358 | 356 |
+| Same pictures | 334,952 | 20–378 | 356 |
+| Same pictures | 434,952 | 26–384 | 356 |
+| Same pictures | 343,285 | 21–379 | 351 |
+
+All input intervals survived the clock expression exactly. Every output label matched the prediction. The longest hold was two frames. All 360 simulated League output ticks matched the recorded packet ticks. This cannot identify the original game picture selected at each tick. The numbered offsets are controlled inputs. Increasing the offset by 100 ms moved the sequence by six ticks without changing any ID. Increasing it by 8,333 µs instead changed the ID at 194 of 358 shared ticks. The first clock reading can therefore affect sampling even when all relative input intervals survive. This is insufficient grounds for a clock correction.
+
+A synthetic run of the diagnostic observer also logged 120 filter inputs and 60 outputs. The reader rejected changed input and output times. The next comparison needs the actual delivery anchor, acquisition and filter events and decoded source IDs in one run. Replaying a 60 Hz capped source cannot establish which pictures a live 120 Hz acquisition would supply.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -117,3 +137,4 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | Numbered window manifest | 4477376FE22CBC09A5CE02B2C3D4D65B54F7E24D3F0473B90D5581862E3AC395 |
 | Numbered window clip | 371f80e13b6e0ba47fc3205b8ebd37e36ebf6827d019da93d9adbcab10ea6c08 |
 | Numbered window observer trace | 524806e6ad5c8f1829d70dabac2a3cb4d81ad69e7cd2e6d195bb6328f5e1704d |
+| Window-stop queue engine for offline replay | c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d |
