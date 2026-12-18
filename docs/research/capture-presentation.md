@@ -1,6 +1,6 @@
 # Windows capture investigation for [#9](https://github.com/ju57/f10-recorder/issues/9)
 
-18 December 2026 · Game diagnostics through 99e42cf, offline recovery checks and a monitor calibration attempt on 27c57db. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
+18 December 2026 · Game diagnostics through 99e42cf, offline recovery checks and a verified monitor training pair on 81bb43b. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
 ## What stopped advancing
 
@@ -96,7 +96,26 @@ diagnostics. Storage limits and receipt validation are unchanged.
 
 The recorded line passed the new parser in isolation and failed with
 incomplete line evidence. The earlier capture predates the line counter
-and lacks the second export. Only a fresh pair can test the revised path.
+and lacks the second export.
+
+### First verified monitor pair on 81bb43b
+
+A fresh attended T01 run completed in 92.85 seconds. The capture process
+exited normally with the required delayed timing line, and the controller
+confirmed producer absence. The packet export and exact fallback each
+decoded through 3,600 frames of silent 1080p60 video from the same
+protected minute. Both outputs carried static ID 3,476,224 at all three
+sample positions. This checks source lineage at those positions only.
+
+Peak sampled allocation was 674,210,040 bytes. Maximum active and capacity
+sampling gaps were 114.07 and 253.96 ms respectively, rounded up. The
+writer persisted all 854 entries. The [retained pair review](../../tests/replay-output-demand.md#reviewing-an-existing-t01-pair)
+verified the original evidence and admitted it to an offline T02 rehearsal.
+The [continuation rehearsal](../../tests/replay-output-demand.md#continuing-after-a-verified-t01)
+also passed with simulated data. T02 and T03 still need actual acquisitions
+before the model can be frozen. H02, H01 and H03 must then validate it.
+No account catalog was activated. Neither moving content nor interruption
+and return were exercised by this static case.
 
 ## Evidence by source
 
