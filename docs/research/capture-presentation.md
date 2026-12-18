@@ -1,6 +1,6 @@
 # Windows capture investigation for [#9](https://github.com/ju57/f10-recorder/issues/9)
 
-18 December 2026 · Offline checks and live diagnostics through 99e42cf. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
+18 December 2026 · Offline checks through 9fa668d and live diagnostics through 99e42cf. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
 ## What stopped advancing
 
@@ -9,6 +9,37 @@ Four prior selected-window production starts in Legacy Flip produced no history.
 Replaying the two independent observer traces at their recorded polling times reproduced a two-second handoff stall in each. Both two-slot and four-slot Windows Graphics Capture pools yielded two handoffs then 19 empty dequeues. Between the last handoff and the watchdog decision the source produced 240 and 242 non-dropped Legacy Flip events respectively. These counts use the watchdog interval only. Positive demand and completed dispatch, render and reference scopes narrow the first observed break to frame availability. Neither increasing capacity nor a later encoder timeout restored acquisition. Local release does not prove resource reclamation. The underlying Windows or driver mechanism remains unknown.
 
 The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the selected-window deadline on a zero report. Feeding the current Windows assembly 54 archived zero counts with FFmpeg elapsed times flagged the first stall at a sampled 1.81 s. A simulated constant count of one did the same. Increasing counts never flagged. Before the first report the general health check still allows startup at 14.99 s and fails at 15 s without setting the window interruption flag. These are modeled observations. The live worker uses arrival time and polls separately. No visible warning time can be inferred.
+
+### Monitor failure detection after startup
+
+The [progress handler](../../src/ReplayEngine.cs) updates the shared media
+clock on increasing `out_time_us`. Only window capture feeds frame counts
+to the [video watchdog](../../projects/F10Recorder.Windows/CaptureHealthSnapshot.cs).
+The monitor supervisor checks general health every 500 ms plus loop work.
+
+To isolate that distinction, start at elapsed 10 s with a completed
+segment ending at 10 s and 600 encoded frames. Every 250 ms for 15 s,
+advance the media clock, leave the last segment unchanged and construct
+a health snapshot with a live process, no audio error and zero progress
+age. Feed frame counts to the watchdog only for the window cases, as in
+the handler. Set the snapshot's video stall flag from that watchdog.
+
+| Simulated input | First unhealthy snapshot after last segment |
+| --- | --- |
+| Monitor, fixed count | 15 s, still healthy at 14.75 s |
+| Window, fixed count | 1.5 s |
+| Window, 15 more frames per sample | 15 s from segment age |
+
+This tests the compiled health predicate and models the input routing.
+It does not show that a game produced this sequence or time the UI.
+The monitor path cannot rely on general progress to meet the 2 s gate.
+Simply throwing earlier would clear the active replay ID and retire the
+session. Accepted saves drain, but a new Save cannot select that history.
+For [#18](https://github.com/ju57/f10-recorder/issues/18), verify a
+separate video deadline together with a retained cutoff, source identity
+and return to a new session. Test both a silent video stream and repeated
+old pictures with advancing counts. Only independent acquisition and
+display observations can distinguish the latter from a static scene.
 
 ## Evidence by source
 
