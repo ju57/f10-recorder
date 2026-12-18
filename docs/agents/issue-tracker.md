@@ -273,7 +273,7 @@ review and maintainer authorization remain separate responsibilities.
 
 Every execution issue needs a reviewed PR into `main`, including planning,
 investigation, evidence and consolidation. Use the
-[F10 PR skill](../../skills/f10-pr/SKILL.md) for every body. Open with the
+[F10 PR skill](../../.agents/skills/f10-pr/SKILL.md) for every body. Open with the
 owning issue reference when applicable. Follow with Summary, Acceptance,
 Evidence, Verification and Merge Danger. Distinguish the observed change
 from the checks performed and keep task acceptance separate from release

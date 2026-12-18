@@ -11,9 +11,9 @@ Start from the user's request. Standing permission alone starts no work.
 Questions, retrospectives and read-only investigations stay advisory.
 Independent reviewers report findings without writing.
 
-- For explicit orchestration, follow [F10 orchestration](skills/f10-orchestrator/SKILL.md).
+- For explicit orchestration, follow [F10 orchestration](.agents/skills/f10-orchestrator/SKILL.md).
   Coordination alone does not claim an execution issue.
-- For assigned issue selection, delivery or resumption, use `$f10-issue`
+- For assigned issue selection, delivery or resumption, use [`$f10-issue`](.agents/skills/f10-issue/SKILL.md)
   and verify the current user grant and [scope](docs/agents/issue-tracker.md#scope-and-ownership).
   Execute at most one issue per session. Keep a feature together through
   verification before opening a PR. Standalone maintenance and investigation
@@ -24,7 +24,7 @@ Independent reviewers report findings without writing.
 - Never weaken enforcement, add suppressions, expand the diagnostic baseline or reduce test coverage without explicit owner approval in chat. Explain the reason, alternatives and narrowest exception first. Verify consent for protected changes before merging. Never post, edit or simulate owner approval. Follow the [approval procedure](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes).
 - Run the [C# source and product checks](docs/coding-standards.md#run-the-c-checks) for affected changes. Review capture-path advisories and justify new abstractions or dependencies with a present use case.
 
-- Use [`$f10-pr`](skills/f10-pr/SKILL.md) for every PR, including evidence reports. Use `Refs` only and verify [post-merge evidence](docs/agents/issue-tracker.md#after-merge) before closing.
+- Use [`$f10-pr`](.agents/skills/f10-pr/SKILL.md) for every PR, including evidence reports. Use `Refs` only and verify [post-merge evidence](docs/agents/issue-tracker.md#after-merge) before closing.
 - Use a feature branch and follow the [PR workflow](README.md#contributing).
 - Use Matt Pocock’s `$mattpocock-skills:code-review` for every local PR review and recheck, including documentation and workflow changes. Run independent read-only Standards and Spec reviewers in parallel. Every PR also requires GitHub Codex code review. Follow the [merge checks](docs/agents/issue-tracker.md#review-before-merge) on the latest commit. Never merge while either review is incomplete or findings remain unresolved.
 - Deliver the issue's agreed criteria through implementation, integration, verification and review fixes. Exercise the application path early and repair failures. Keep supporting changes with the complete, testable behavior they enable; justify separate prerequisite PRs.
@@ -57,7 +57,7 @@ Independent reviewers report findings without writing.
 - Scope and document roles: [README](README.md#documentation), current issue and [beta spec](docs/beta-spec.md). Check settings/code for implemented behavior and defaults; historical reports describe their bound candidates.
 - Issue operations and PR closeout: [issue tracker](docs/agents/issue-tracker.md). Triage changes: [label vocabulary](docs/agents/triage-labels.md).
 - Follow the [coding standards](docs/coding-standards.md) when writing or reviewing code. Update the glossary when shared product terms change.
-- Terminology/architecture: [glossary](GLOSSARY.md) and relevant [ADRs](docs/adr/). Use established terms, flag real gaps, and identify/explain any proposed ADR contradiction. UI/identity: [F10 design skill](skills/f10-design/SKILL.md).
+- Terminology/architecture: [glossary](GLOSSARY.md) and relevant [ADRs](docs/adr/). Use established terms, flag real gaps, and identify/explain any proposed ADR contradiction. UI/identity: [F10 design skill](.agents/skills/f10-design/SKILL.md).
 - Builds: use the SDK pinned in [global.json](global.json) and `./build-avalonia.ps1`. Select checks for changed paths from [CI](.github/workflows/ci.yml) and focused `tests/` scripts. Documentation changes need content/link review.
 - Native/UI checks: read [test effects](tests/test-effects.md) and preview supported `-Plan` routes before execution. Clock changes: [audio-clock checks](tests/audio-clock.md). Gaming/pacing measurements: [benchmark](tests/game-benchmark.md) and [frame lineage](tests/frame-lineage.md); expensive batches also require [experiment admission](tests/experiment-contract.md).
 - Replay validation/storage changes: [save-validation contract](docs/replay-save-validation.md) and [storage admission](docs/storage-admission.md), then the relevant [test route](tests/test-effects.md).

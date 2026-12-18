@@ -1,0 +1,4 @@
+interface:
+  display_name: "F10 Issue Delivery"
+  short_description: "Take one F10 issue through verified delivery"
+  default_prompt: "Use $f10-issue to work within the assigned F10 issue or epic and deliver at most one issue per session."
