@@ -19,6 +19,14 @@ GATE = textwrap.dedent(
     WORKFLOW.split("  required:\n", 1)[1].split("        run: |\n", 1)[1].split("\n      - name:", 1)[0])
 
 
+class CandidateImpact(unittest.TestCase):
+    def test_project_and_suite_regressions(self):
+        # The route runs trusted base code. Exercise candidate code only here,
+        # in the existing credential-free portable suite.
+        subprocess.run([sys.executable, "-I", "-B", "-m", "unittest", "discover",
+                        "-s", "tools/project-impact", "-v"], cwd=ROOT, check=True)
+
+
 class Routing(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -108,6 +116,25 @@ class Routing(unittest.TestCase):
         self.check("", "full", "workflow_dispatch")
         self.check("", "full", "push", "refs/tags/example")
         self.check("f"*40, "")
+
+    def test_shadow_uses_trusted_ranges_and_cannot_select(self):
+        path = "tools/project-impact/shadow.py"
+        self.base = self.commit({
+            path: "import sys\nprint('selection=docs-only', *sys.argv[1:])",
+            "tools/project-impact/impact.py": "",
+            "tools/project-impact/inputs.txt": "",
+        })
+        start = self.base
+        head = self.commit({path: "raise Exception()", "app.cs": "code"})
+        expected = f"selection=docs-only {start} {head}"
+        self.assertIn(expected, self.check(head, "full", "push"))
+        self.assertIn("Shadow bypassed", self.check(head, "full", force=True))
+        self.git("checkout", "-q", "--detach", start)
+        self.base = self.commit({"other.cs": "other"})
+        self.git("-c", "user.name=CI", "-c", "user.email=ci@example.invalid",
+                 "merge", "--no-gpg-sign", "-qm", "merge", head)
+        merge = self.git("rev-parse", "HEAD")
+        self.assertIn(f"{expected} {self.base} {merge}", self.check(head, "full", merge=merge))
 
     def test_base_rename_into_tests(self):
         head = self.commit({"README.md": "edited\n"})

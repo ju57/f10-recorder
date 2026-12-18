@@ -40,8 +40,8 @@ def git(*args):
     )
 
 
-def snapshot():
-    entries = git("ls-tree", "-rz", "--full-tree", "HEAD").split(b"\0")
+def snapshot(revision="HEAD"):
+    entries = git("ls-tree", "-rz", "--full-tree", revision).split(b"\0")
     if entries.pop() or not entries:
         raise ValueError("incomplete Git tree")
     files = {}
