@@ -1631,6 +1631,34 @@ internal static class ReplayOwnershipChecks
             return Task.CompletedTask;
         });
 
+        await Check("window-poll-respects-video-deadline", path =>
+        {
+            var video = new WindowVideoProgress();
+            Require(video.PollDelayMilliseconds(8) == 250, "No-report startup changed cadence.");
+            video.Observe(0, 8);
+            video.Observe(0, 9.25);
+            Require(video.PollDelayMilliseconds(9.25) == 250, "Ordinary poll shortened.");
+            for (int offset = 1; offset <= 250; offset++)
+            {
+                double now = 9.5 - offset / 1000d;
+                int delay = video.PollDelayMilliseconds(now);
+                Require(delay >= offset && delay <= Math.Min(250, offset + 1) && !video.Stalled(now),
+                    "A poll slept through the deadline or declared a stall early.");
+            }
+            Require(video.PollDelayMilliseconds(9.4999) == 1 &&
+                video.PollDelayMilliseconds(9.5) == 0 && video.PollDelayMilliseconds(11) == 0,
+                "An expired deadline added another wait.");
+            video.Observe(1, 11);
+            Require(!video.Stalled(11.01) && video.PollDelayMilliseconds(11.01) == 250,
+                "The wait decision latched a loss before the supervisor checked delivery.");
+            video.Observe(1, 12.375);
+            Require(video.PollDelayMilliseconds(12.375) == 125, "Repeated frames moved the deadline.");
+            video.Observe(2, 12.4375);
+            Require(!video.Stalled(12.5) && video.PollDelayMilliseconds(12.5) == 250,
+                "Fresh video during a short wait did not restore normal polling.");
+            return Task.CompletedTask;
+        });
+
         await Check("window-zero-output-after-progress-starts", path =>
         {
             var video = new WindowVideoProgress();
