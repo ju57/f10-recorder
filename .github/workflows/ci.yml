@@ -231,7 +231,11 @@ jobs:
           }
 
   windows-build:
-    name: Windows suite
+    name: Windows suite (${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [desktop-calibration, worker-storage-audio]
     needs: route
     if: always() && !cancelled() && needs.route.outputs.selection != 'invalid-docs' && (needs.route.result != 'success' || (needs.route.outputs.lightweight != 'true' && needs.route.outputs.selection != 'docs-only'))
     runs-on: windows-latest
@@ -244,16 +248,20 @@ jobs:
         with:
           dotnet-version: 10.0.401
       - name: Restore locked dependencies
+        if: matrix.group == 'desktop-calibration'
         run: dotnet restore projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj --locked-mode
       - name: Build Avalonia app
+        if: matrix.group == 'desktop-calibration'
         run: dotnet build projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
       - name: Check architecture, replay arguments and C# behaviour
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project tests/Guards -c Release
       - name: Restore locked worker checks
         run: dotnet restore projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj --locked-mode
       - name: Build worker checks
         run: dotnet build projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
       - name: Check recording launcher coverage and storage breach handling
+        if: matrix.group == 'worker-storage-audio'
         shell: pwsh
         run: |
           python -m unittest discover -s tests -p test_recording_launch_coverage.py -v
@@ -272,6 +280,7 @@ jobs:
           if ($LASTEXITCODE -ne 1) { throw 'Expected partial retirement requiring review' }
           exit 0
       - name: Verify static confirmation packages with generated metadata
+        if: matrix.group == 'desktop-calibration'
         shell: pwsh
         timeout-minutes: 2
         run: |
@@ -293,6 +302,7 @@ jobs:
           "F10_CONFIRMATION_MANAGED_AVAILABLE=$integrated" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           python -m unittest discover -s tests -p test_confirmation_package.py -v
       - name: Verify pure confirmation regressions without devices or media
+        if: matrix.group == 'desktop-calibration'
         shell: pwsh
         timeout-minutes: 6
         run: |
@@ -304,10 +314,13 @@ jobs:
           ./tests/replay-confirmation-pure-checks.ps1 -Plan -Scope $scope -Root $output -Sdk $sdk -AssemblyPath $assembly
           ./tests/replay-confirmation-pure-checks.ps1 -Scope $scope -Root $output -Sdk $sdk -AssemblyPath $assembly
       - name: Restore locked offscreen entry checks
+        if: matrix.group == 'desktop-calibration'
         run: dotnet restore projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj --locked-mode -p:NuGetAudit=true -p:NuGetAuditMode=all
       - name: Build offscreen entry checks
+        if: matrix.group == 'desktop-calibration'
         run: dotnet build projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
       - name: Verify profile entry without native windows or capture
+        if: matrix.group == 'desktop-calibration'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -321,18 +334,25 @@ jobs:
           ./tests/verify-profile-entry-report.ps1 -ReportPath "$output/sensitivity/verification.json" -RunExitCode $controlExit -Mode Sensitivity
           exit 0
       - name: Verify Storage controls without capture or GPU
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/storage-controls-ci --storage-controls-ui
       - name: Verify persistent storage problem dismissal without capture
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/storage-notice-ci --storage-notice-ui
       - name: Verify playback selection and profile round trips without endpoint access
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/playback-ui-ci --playback-ui
       - name: Verify microphone controls and virtual input gating without endpoint access
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/microphone-ui-ci --microphone-ui
       - name: Verify microphone actions over the paused worker pipe with simulated devices
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/microphone-worker-ci --microphone-worker
       - name: Verify replay desktop admission and publication without capture
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.MigrationTests/F10Recorder.MigrationTests.csproj -c Release --no-build -- artifacts/replay-actions-ci --replay-action-checks
       - name: Verify replay ownership without capture or GPU
+        if: matrix.group == 'worker-storage-audio'
         shell: pwsh
         run: |
           dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-ownership artifacts/replay-ownership-ci
@@ -343,12 +363,16 @@ jobs:
           }
           exit $code
       - name: Verify coordinated completed-segment publication without media
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-manifest-stream artifacts/replay-manifest-ci
       - name: Verify supplied replay output reservations without capture or GPU
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-output-validation artifacts/replay-output-ci
       - name: Verify exact replay native admission limits without media
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-issue14-checks artifacts/replay-exact-admission-ci
       - name: Verify sampler and atomic storage claims without capture or GPU
+        if: matrix.group == 'desktop-calibration'
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
@@ -358,54 +382,79 @@ jobs:
           if (Test-Path -LiteralPath $receipt) { Get-Content -LiteralPath $receipt -Raw }
           exit $code
       - name: Verify frozen calibration resource admission without media
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-foreground-checks artifacts/replay-resource-ci
       - name: Verify independent capture closure evidence without media
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-capture-evidence-checks artifacts/replay-capture-evidence-ci
       - name: Verify worker pilot ownership and normal closure without processes
+        if: matrix.group == 'desktop-calibration'
         run: ./tests/replay-worker-latency-controller-checks.ps1
       - name: Verify reserved staging admission and workspace without media
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-staging-admission-checks artifacts/replay-staging-admission-ci
       - name: Verify staged process guards and readiness without native processes
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --staged-process-checks
       - name: Verify calibration startup diagnostics without media or power effects
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-startup-checks artifacts/replay-startup-ci
       - name: Verify cross-process fixture readiness publication without media
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-fixture-publication-checks artifacts/replay-fixture-publication-ci
       - name: Verify manifest observation races without capture or GPU
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-storage-races artifacts/replay-storage-races-ci
       - name: Verify sealed snapshot metadata without capture or GPU
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-snapshot-inventory-checks artifacts/replay-snapshot-inventory-ci
       - name: Verify read-only calibration history without capture or GPU
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-frozen-history-checks artifacts/replay-frozen-history-ci
       - name: Verify snapshot evidence archive without capture or GPU
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-archive-checks artifacts/replay-archive-ci
       - name: Verify sampler timing without capture or GPU
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-timing-checks artifacts/replay-sampler-timing-ci
       - name: Verify reference output estimate arithmetic without capture or GPU
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-model-checks artifacts/replay-model-ci
       - name: Verify duration-specific qualification admission without native or media
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-duration-admission-checks
       - name: Verify qualified reference catalog with controlled host metadata
+        if: matrix.group == 'desktop-calibration'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-catalog-checks artifacts/replay-catalog-ci
       - name: Check playback-specific storage admission without capture
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --playback-storage artifacts/playback-storage-ci
       - name: Rehearse playback acquisition limits without capture
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --playback-acquisition-checks artifacts/playback-acquisition-ci
       - name: Verify shared volume reservations without capture or GPU
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-volume-reservations artifacts/replay-volume-ci
       - name: Verify accepted replay and capture ledger contention without media
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-storage-contention artifacts/replay-contention-ci
       - name: Verify active and offline storage phases without media
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-calibration-phase-checks artifacts/replay-phases-ci
       - name: Verify durable storage holds and explicit Resume without media
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-storage-safety artifacts/replay-storage-safety-ci
       - name: Verify capture storage supervision with controlled producers
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-storage-runtime artifacts/replay-storage-runtime-ci
       - name: Verify supervisor containment and accepted-save retirement without media
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-retirement artifacts/replay-retirement-ci
       - name: Verify host Pause after explicit storage Resume without media
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-storage-host-resume artifacts/replay-storage-host-resume-ci
       - name: Verify producer crash recovery without media
+        if: matrix.group == 'worker-storage-audio'
         shell: pwsh
         run: |
           dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-producer-recovery artifacts/replay-producer-recovery-ci
@@ -416,20 +465,28 @@ jobs:
           }
           exit $code
       - name: Verify capture status without capture or GPU
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --capture-status artifacts/capture-status-ci
       - name: Verify selected playback timestamps with generated audio
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --playback-packets artifacts/playback-packets-ci
       - name: Verify playback recovery and microphone capture with virtual endpoints
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.LoopbackChecks/F10Recorder.LoopbackChecks.csproj -c Release -p:ContinuousIntegrationBuild=true -- artifacts/loopback-recovery-ci
       - name: Verify playback recovery and switching calibration requirements
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --playback-switch-recovery-controls artifacts/playback-recovery-catalog-ci
       - name: Rehearse one playback interruption without capture
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --playback-recovery-check artifacts/playback-recovery-ci
       - name: Check continuous polling during simulated playback
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --playback-recovery-monitor-check artifacts/playback-monitor-ci
       - name: Verify bounded profile status without native recorder or GPU
+        if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --profile-status-transport artifacts/profile-status-transport-ci
       - name: Verify settings acknowledgements without native recorder or GPU
+        if: matrix.group == 'worker-storage-audio'
         shell: pwsh
         run: |
           dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --apply-acknowledgements artifacts/apply-acknowledgements-ci
@@ -443,6 +500,7 @@ jobs:
           }
           exit 0
       - name: Verify engine capability responses without capture or GPU
+        if: matrix.group == 'worker-storage-audio'
         shell: pwsh
         run: |
           dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --engine-capabilities artifacts/engine-capabilities-ci
@@ -456,20 +514,24 @@ jobs:
           }
           exit 0
       - name: Verify test launch effects without UI or capture
+        if: matrix.group == 'desktop-calibration'
         shell: pwsh
         run: ./tests/verification-launch-checks.ps1
       - name: Verify experiment admission without capture
+        if: matrix.group == 'desktop-calibration'
         shell: pwsh
         run: |
           python -m unittest discover -s tests -p test_experiment_contract.py -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests/experiment-runtime-checks.ps1
       - name: Verify pilot preparation without media
+        if: matrix.group == 'desktop-calibration'
         shell: pwsh
         run: |
           python -m unittest discover -s tests -p test_pilot_collector.py -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Verify native pilot storage without capture
+        if: matrix.group == 'worker-storage-audio'
         shell: pwsh
         run: |
           ./tests/pilot-storage-launch-checks.ps1
@@ -479,6 +541,7 @@ jobs:
           ./tests/pilot-storage.ps1 -Checks -NoBuild -Sdk (Get-Command dotnet).Source -AssemblyPath $assembly -ExpectedAssemblySha256 $assemblySha256
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Verify one guarded process stage with tiny nonmedia fixtures
+        if: matrix.group == 'worker-storage-audio'
         shell: pwsh
         run: |
           $assembly = Join-Path $PWD 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10Recorder.WorkerChecks.dll'
