@@ -30,8 +30,30 @@ steps, accounting for all 63 Windows steps. No shared writable directory
 or binary crosses runners. The job predicate still applies before matrix
 expansion. Both legs must succeed for a full Windows result. Disabling
 fail-fast lets the other leg finish when one fails. There is no automatic
-retry. Use **Re-run failed jobs** for diagnostics and verify required
-contexts on the current ready head separately.
+retry. Use **Re-run failed jobs** for diagnostics.
+After Refs #197 only the latest automatic first-attempt ready PR run
+can supply required CI results. Confirm its head, event, labels and
+outcomes using the [rollout guide](../../ci-events.md).
+
+### Integration on 7ab0d58
+
+Refs #197 added draft quality checks, overrides, event handling and
+diagnostic gate names. The split preserves the entire workflow outside
+Windows allocation, including the lightweight predicate on both suites.
+The two draft discovery commands repeat the artifact and review tests
+on a separate route. They cannot replace full verification.
+Refs #198 changed the [acknowledgement fixtures](../apply-acknowledgements.md)
+inside step 65. Keep the 13 normal cases, the separate sensitivity run,
+its exact single failure and exit checks. Refs #199 and Refs #200 updated
+Core and Desktop sources without changing the job inputs or selectors.
+Use the current checkout for all builds and tests.
+
+The [ready PR before migration](https://github.com/ju57/f10-recorder/actions/runs/50276324873)
+took 389 Windows seconds. The [main push](https://github.com/ju57/f10-recorder/actions/runs/50277895532)
+took 438, including 145 seconds for Desktop restore versus 16 on the PR.
+Compare ready runs first. Report both summed Windows durations and the
+interval from first Windows start to last finish. The earlier dispatch
+measurements below describe their own revisions.
 
 ## Build decision
 
@@ -75,7 +97,15 @@ attempt cannot assume that archive still exists. Independent builds avoid
 that failure mode and avoid serializing the jobs. Keep two groups to
 limit repeated SDK setup. The first carries the product and UI builds,
 the second carries the long replay ownership, storage and polling checks.
-One sample cannot establish typical savings or hardware performance.
+The single job avoids the extra setup on every successful run and
+remains the lower-cost rollback if failures are rare. At the full-run
+timings below, a worker retry costs 220 seconds versus 303 for a full
+monolithic retry. Recovering 112 extra seconds per run at that rate
+would require about 135 worker retries per 100 full runs. No such
+retry rate has been established. Refs #136 prioritizes runner cost
+over latency. This split buys failure isolation with measurable overhead.
+More groups would repeat setup again. One sample cannot establish
+typical savings or hardware performance.
 
 ## Failure and coverage checks
 
@@ -99,15 +129,16 @@ One sample cannot establish typical savings or hardware performance.
 - For an offline cross-check use a checkout with history, Python and
   PyYAML. Run `python -B docs/research/ci-inventory/test_migration.py`
   at the migration revision. It compares each group's complete ordered
-  step objects against fd92457, including shell, timeouts, selector
+  step objects against 7ab0d58, including shell, timeouts, selector
   arguments, inline report checks and handoffs. This is a migration
   snapshot. Reconcile later inventory changes before using it again.
   Run `python -B .github/scripts/test_ci_events.py` and
   `python -I -B .github/scripts/test_ci_routing.py` for event and gate
-  cases. Both passed on this layout and in a disposable three-way
+  cases. The original checks passed in a disposable three-way
   combination with f1416ca (Refs #140), including full failures, bad
-  skips, draft deferral, override and cancellation. The combined check
-  was offline only.
+  skips, draft deferral, override and cancellation. That preliminary combination
+  was offline only. The migration test now also compares all event,
+  routing, draft, portable and gate definitions with 7ab0d58.
 
 ## Full workflow result and rollback
 
@@ -126,7 +157,7 @@ runner minutes, 220 seconds wall). This sample saved 83 seconds of
 Windows wall time but **added 112 runner seconds** per successful full
 run. It does not meet the parent CI runner-minute reduction target on
 this workload. A worker-only retry avoids 195 seconds of desktop work
-at these timings. Compare more runs before extrapolating. The initial
+compared with repeating both split groups. Compare more runs before extrapolating. The initial
 run had concurrent probes and setup times varied. These are elapsed
 times excluding queue, unrelated jobs and billing adjustments.
 

@@ -7,10 +7,13 @@ import yaml
 
 
 WORKFLOW = ".github/workflows/ci.yml"
-BASE = "fd92457b3aa75f236c7ea2e83ec01bf5c6d9d54d"
-OLD = yaml.load(subprocess.check_output(["git", "show", f"{BASE}:{WORKFLOW}"]),
-                Loader=yaml.BaseLoader)["jobs"]
-NEW = yaml.load(Path(WORKFLOW).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
+BASE = "7ab0d587e38601966391739323ae85fe9034dfcb"
+BASELINE = yaml.load(subprocess.check_output(["git", "show", f"{BASE}:{WORKFLOW}"]),
+                     Loader=yaml.BaseLoader)
+CANDIDATE = yaml.load(Path(WORKFLOW).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+OLD = BASELINE["jobs"]
+NEW = CANDIDATE["jobs"]
 
 # Global step numbers in commands.md, before the #188 additions on Ubuntu.
 COMMON = {9, 10, 14, 15}
@@ -45,6 +48,15 @@ class Migration(unittest.TestCase):
         self.assertEqual(current["runs-on"], "windows-latest")
         self.assertEqual(current["timeout-minutes"], "15")
         self.assertNotIn("continue-on-error", current)
+
+    def test_only_windows_allocation_changes(self):
+        def unchanged(workflow):
+            jobs = workflow["jobs"].copy()
+            windows = jobs.pop("windows-build")
+            settings = {k: v for k, v in windows.items() if k not in ("name", "steps", "strategy")}
+            return {**workflow, "jobs": jobs}, settings
+
+        self.assertEqual(unchanged(CANDIDATE), unchanged(BASELINE))
 
     def test_portable_and_gate_inputs(self):
         self.assertEqual(NEW["core-ubuntu"]["steps"], OLD["core-ubuntu"]["steps"])
