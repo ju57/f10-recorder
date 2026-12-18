@@ -79,4 +79,4 @@ The base direction and selected keycap logo are accepted. The screen-by-screen l
 
 ## Reusable F10 design skill
 
-The reusable [F10 design skill](../skills/f10-design/SKILL.md) is created from this approved visual baseline. It routes agents to this guide, the canonical asset/provenance and accepted screen decisions. It does not freeze unfinished native behavior or replace the user’s authority to change the design.
+The reusable [F10 design skill](../.agents/skills/f10-design/SKILL.md) is created from this approved visual baseline. It routes agents to this guide, the canonical asset/provenance and accepted screen decisions. It does not freeze unfinished native behavior or replace the user’s authority to change the design.

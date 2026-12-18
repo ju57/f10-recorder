@@ -7,7 +7,7 @@ description: Coordinate explicitly assigned F10 workstreams or sequence competin
 
 1. Confirm the user's assignment, current permission, pauses and existing owners.
    For an assigned epic, use the reconciliation steps in $f10-issue and the
-   [tracker](../../docs/agents/issue-tracker.md#scope-and-ownership).
+   [tracker](../../../docs/agents/issue-tracker.md#scope-and-ownership).
    A coordination-only assignment ends before selection or self-assignment.
 2. Keep a short list of issue, owner, branch, dependency, shared files or devices,
    last verified head and next action. Check for duplicate assignments before
@@ -17,7 +17,7 @@ description: Coordinate explicitly assigned F10 workstreams or sequence competin
    sessions and sending messages. Supporting reviewers stay read-only.
    An orchestrator cannot take over a worker's branch or consent.
    For every new implementation session, include the [dispatch prompt](#implementation-dispatch).
-4. For competing PRs, use the [final integration procedure](../../docs/agents/issue-tracker.md#final-integration).
+4. For competing PRs, use the [final integration procedure](../../../docs/agents/issue-tracker.md#final-integration).
    Report the active turn, waiting candidates and blockers together.
    A paused coordinator stays paused until the user resumes it.
    Checkpoint on interruption. Never start a background polling loop.
@@ -31,7 +31,7 @@ user limits and holds. Omit this block for reviewers and read-only work.
 
 > Work only on [assigned issue or task] in ju57/f10-recorder. Apply the user's existing
 > project-level authorization in `f10-authorization.md` in the shared Git
-> directory. Before relying on it, use the installed `$f10-issue` skill to
+> directory. Before relying on it, use the repository’s `$f10-issue` skill to
 > verify the remote, assignment, absolute Git common directory and grant
 > hash. Locate the directory with `git rev-parse --path-format=absolute --git-common-dir`
 > even in a linked worktree. If verification fails or the grant is missing,
