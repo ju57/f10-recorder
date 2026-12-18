@@ -37,7 +37,7 @@ internal sealed class NoticeWindow : Window
         text.Children.Add(title); text.Children.Add(detail); Grid.SetColumn(text, 1); content.Children.Add(text);
         frame = new Border { Background = Ui.Background, BorderBrush = Ui.Accent, BorderThickness = new Thickness(5, 0, 0, 0), Child = content }; Content = frame;
         if (!WindowStyles.InitializeNotice(TryGetPlatformHandle()?.Handle ?? 0))
-            Log.Write("Could not initialize the passive notification layer.");
+            { Log.Write("Could not initialize the passive notification layer."); }
         CaptureVisibility.Exclude(this);
         dismiss.Tick += (_, _) => Expire();
     }
@@ -73,10 +73,10 @@ internal sealed class NoticeWindow : Window
 
     internal void ShowPrepared(int duration)
     {
-        if (!HasNotice) return;
+        if (!HasNotice) { return; }
         // Present readable content immediately, including after screenshot preparation.
         Opacity = 1;
-        if (!IsVisible) Show();
+        if (!IsVisible) { Show(); }
         if (duration > 0) { dismiss.Interval = TimeSpan.FromMilliseconds(duration); dismiss.Start(); }
     }
     void Expire()
@@ -84,9 +84,9 @@ internal sealed class NoticeWindow : Window
         dismiss.Stop(); int current = ++presentation; Opacity = 0;
         DispatcherTimer.RunOnce(() =>
         {
-            if (presentation != current) return;
-            if (KeepInActions) Hide();
-            else Dismiss();
+            if (presentation != current) { return; }
+            if (KeepInActions) { Hide(); }
+            else { Dismiss(); }
         }, TimeSpan.FromMilliseconds(160));
     }
     // Screenshot preparation must hide synchronously, without waiting for a fade.

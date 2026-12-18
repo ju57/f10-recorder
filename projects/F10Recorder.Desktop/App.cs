@@ -48,7 +48,7 @@ public sealed class App : Application
         DataDirectory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
         string directory = DataDirectory;
         _statusWriter = new DesktopStatusWriter(json => DesktopStatusWriter.Replace(directory, json));
-        Action<Action> dispatch = action => Dispatcher.UIThread.Post(() => { if (!exiting) action(); });
+        Action<Action> dispatch = action => Dispatcher.UIThread.Post(() => { if (!exiting) { action(); } });
         // Production always uses the independent worker; verification supplies its direct host here.
         Recorder = RecorderFactory?.Invoke(DataDirectory, dispatch, Arguments.Contains("--paused"), ControlTitle) ?? new WorkerRecorder(DataDirectory, dispatch, Arguments.Contains("--paused"), ControlTitle);
         CaptureVisibility.Configure(Recorder.Config, Recorder.CaptureModeKnown);
@@ -76,10 +76,10 @@ public sealed class App : Application
         TrayIcon.SetIcons(this, new TrayIcons { tray });
         timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         timer.Tick += (_, _) => { Recorder.SampleForeground(); WriteStatus(); }; timer.Start();
-        desktop.Exit += (_, _) => { if (!exiting) DisposeRecorder(); };
-        if (Arguments.Contains("--settings") || !Recorder.SaveRegistered || !Recorder.OverlayRegistered || !Recorder.ScreenshotRegistered) OpenSettings();
-        if (Arguments.Contains("--overlay")) ToggleOverlay();
-        if (Arguments.Contains("--screenshot")) Recorder.TakeScreenshot();
+        desktop.Exit += (_, _) => { if (!exiting) { DisposeRecorder(); } };
+        if (Arguments.Contains("--settings") || !Recorder.SaveRegistered || !Recorder.OverlayRegistered || !Recorder.ScreenshotRegistered) { OpenSettings(); }
+        if (Arguments.Contains("--overlay")) { ToggleOverlay(); }
+        if (Arguments.Contains("--screenshot")) { Recorder.TakeScreenshot(); }
         Update(); base.OnFrameworkInitializationCompleted(); Started?.Invoke(this);
     }
     internal void OpenSettings() { Recorder.SampleForeground(); SettingsWindow.ShowSettings(); Update(); }
@@ -89,9 +89,9 @@ public sealed class App : Application
         // A worker batch may already include recovery. Use the current snapshot
         // for target warnings, including on attach when old events are skipped.
         if (kind == NotificationKind.TargetWarning)
-            noticeStack.ObserveTarget(Recorder.Phase, Recorder.State, Recorder.Paused, Recorder.ScreenshotInProgress, SettingsWindow, true);
+            { noticeStack.ObserveTarget(Recorder.Phase, Recorder.State, Recorder.Paused, Recorder.ScreenshotInProgress, SettingsWindow, true); }
         else
-            noticeStack.Present(title, message, kind, duration, SettingsWindow);
+            { noticeStack.Present(title, message, kind, duration, SettingsWindow); }
         Update();
     }
     internal void Update()
@@ -154,7 +154,7 @@ public sealed class App : Application
     void OpenFolder(string path) { try { RecorderHost.OpenFolder(path); } catch (Exception ex) { PresentNotice("Folder could not open", ex.Message, NotificationKind.Warning, 6000); } }
     internal async void Quit()
     {
-        if (exiting || quitting || Recorder.Applying) return;
+        if (exiting || quitting || Recorder.Applying) { return; }
         quitting = true;
         try { await Recorder.StopAsync(); }
         catch (Exception ex) { quitting = false; Log.Write(ex.ToString()); PresentNotice("Recorder could not stop", ex.Message, NotificationKind.Warning, 6000); return; }

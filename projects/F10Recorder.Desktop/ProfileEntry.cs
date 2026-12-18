@@ -14,7 +14,7 @@ internal sealed record ProfileEntry(ProfileEntryKind Kind, string Heading, strin
         // Validate normalizes folder paths. Validate only a throwaway copy so
         // admission cannot change the worker's settings or the editor's draft.
         var copy = new Settings();
-        foreach (var field in Settings.StoredFields) field.SetValue(copy, field.GetValue(config));
+        foreach (var field in Settings.StoredFields) { field.SetValue(copy, field.GetValue(config)); }
         try { copy.Validate(); return true; }
         catch (ArgumentException) { return false; }
     }
@@ -26,7 +26,7 @@ internal sealed record ProfileEntry(ProfileEntryKind Kind, string Heading, strin
         ProfileEntry Blocked() => new(ProfileEntryKind.Unavailable, "Recording profile unavailable", unavailable
             ? "Recorder unavailable. Your recording preferences and edits are kept."
             : "Recording preferences could not be verified. " + (profile?.Issues?.Length > 0 ? string.Join(" ", profile.Issues) : "Your edits are kept."), false, true, false);
-        if (unavailable || profile?.Issues == null || !HasUsableConfig(recorder.Config) || profile.ActivationRequired && !recorder.Paused) return Blocked();
+        if (unavailable || profile?.Issues == null || !HasUsableConfig(recorder.Config) || profile.ActivationRequired && !recorder.Paused) { return Blocked(); }
         bool ordinary = profile.CanWrite && !profile.RequiresCorrection && profile.Issues.Length == 0 && FullyValid(recorder.Config);
         switch (profile.Outcome)
         {

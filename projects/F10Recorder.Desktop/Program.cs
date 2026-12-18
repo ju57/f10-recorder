@@ -14,7 +14,7 @@ internal static class Program
         RecorderHost.Initialize(data);
         data = WorkerIdentity.DataPath(data);
         defaultData = WorkerIdentity.DataPath(defaultData);
-        if (args.Contains("--ensure-media")) return MediaDependency.Install(data, !args.Contains("--no-download"));
+        if (args.Contains("--ensure-media")) { return MediaDependency.Install(data, !args.Contains("--no-download")); }
         if (args.Contains("--recorder-worker"))
         {
             try { return RecorderWorker.Run(data, args.Contains("--paused"), nativeMicrophone: true); }
@@ -27,12 +27,12 @@ internal static class Program
             if (args.Contains("--quit"))
             {
                 var ui = Native.FindWindow(null, controlTitle + ".UI");
-                if (ui != IntPtr.Zero) return Native.PostMessage(ui, HotkeyWindow.CommandMessage, new IntPtr(4), IntPtr.Zero) ? 0 : 1;
-                if (Native.FindWindow(null, controlTitle) == IntPtr.Zero) return 0;
+                if (ui != IntPtr.Zero) { return Native.PostMessage(ui, HotkeyWindow.CommandMessage, new IntPtr(4), IntPtr.Zero) ? 0 : 1; }
+                if (Native.FindWindow(null, controlTitle) == IntPtr.Zero) { return 0; }
             }
             try
             {
-                if (!args.Contains("--quit")) WorkerProtocol.EnsureWorker(data, args.Contains("--pause"), attachUi: false);
+                if (!args.Contains("--quit")) { WorkerProtocol.EnsureWorker(data, args.Contains("--pause"), attachUi: false); }
                 using var deadline = new CancellationTokenSource(args.Contains("--quit") ? 40000 : 5000);
                 var reply = WorkerProtocol.CallAsync(data, new WorkerRequest { Command = args.Contains("--quit") ? "quit" : "pause", Value = args.Contains("--pause") }, deadline.Token).GetAwaiter().GetResult();
                 return reply.Error == null ? 0 : 1;
@@ -41,7 +41,7 @@ internal static class Program
             catch (IOException ex) { Log.Write(ex.ToString()); return 1; }
         }
         var ownership = ProfileOwnership.TryAcquireUi(data, out string boundData);
-        if (boundData != null) data = boundData;
+        if (boundData != null) { data = boundData; }
         Log.DirectoryPath = data;
         suffix = !string.Equals(data, defaultData, StringComparison.OrdinalIgnoreCase) ? "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToUpperInvariant())))[..16] : "";
         controlTitle = HotkeyWindow.ControlTitle + suffix;

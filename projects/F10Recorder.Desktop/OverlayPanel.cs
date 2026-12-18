@@ -54,7 +54,7 @@ internal sealed class OverlayPanel : UserControl
     {
         var content = new StackPanel { Spacing = 5 };
         content.Children.Add(Ui.Label(title, 15, primary ? Ui.Background : Ui.Text, FontWeight.SemiBold));
-        if (primary) description.Foreground = Ui.Background;
+        if (primary) { description.Foreground = Ui.Background; }
         content.Children.Add(description);
         var button = Ui.Button("", callback, primary); button.Content = content;
         button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left;
@@ -69,7 +69,7 @@ internal sealed class OverlayPanel : UserControl
         detail.Text = status.Detail;
         saveHint.Text = recorder.Config.HotkeyText + " · MP4 video";
         save.IsEnabled = status.CanSave;
-        foreach (var label in ((StackPanel)save.Content).Children.OfType<TextBlock>()) label.Foreground = save.IsEnabled ? Ui.Background : Ui.Muted;
+        foreach (var label in ((StackPanel)save.Content).Children.OfType<TextBlock>()) { label.Foreground = save.IsEnabled ? Ui.Background : Ui.Muted; }
         screenshot.IsEnabled = !recorder.Applying && !recorder.ScreenshotInProgress;
         pause.IsEnabled = !recorder.Applying;
         var title = ((StackPanel)pause.Content).Children.OfType<TextBlock>().First();

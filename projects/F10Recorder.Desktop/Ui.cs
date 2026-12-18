@@ -15,7 +15,7 @@ internal static class Ui
     public static Button Button(string text, Action action = null, bool primary = false)
     {
         var button = new Button { Content = text, Padding = new Thickness(16, 10), HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center };
-        if (primary) button.Classes.Add("primary"); if (action != null) button.Click += (_, _) => action(); return button;
+        if (primary) { button.Classes.Add("primary"); } if (action != null) { button.Click += (_, _) => action(); } return button;
     }
     public static void AddStyles(Styles styles)
     {

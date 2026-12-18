@@ -44,16 +44,16 @@ internal sealed class MicrophoneSelector : StackPanel
         AutomationProperties.SetName(picker, "Microphone");
         AutomationProperties.SetName(meter, "Microphone level");
         for (int i = 0; i < meter.Columns; i++)
-            meter.Children.Add(new Border { CornerRadius = new CornerRadius(2), Margin = new Thickness(1,0) });
+            { meter.Children.Add(new Border { CornerRadius = new CornerRadius(2), Margin = new Thickness(1,0) }); }
         button.Name = "MicrophoneAction";
         button.Content = icon;
         button.Padding = new Thickness(8);
         button.IsEnabled = false;
         button.Click += (_, _) =>
         {
-            if (button.IsEnabled && current != null) Requested?.Invoke(new(current.Revision, current.Action));
+            if (button.IsEnabled && current != null) { Requested?.Invoke(new(current.Revision, current.Action)); }
         };
-        picker.SelectionChanged += (_, _) => { if (!updating) ShowState(); };
+        picker.SelectionChanged += (_, _) => { if (!updating) { ShowState(); } };
         var line = new Grid { ColumnDefinitions = new("Auto,10,*") };
         Grid.SetColumn(meter, 2);
         line.Children.Add(button);
@@ -70,7 +70,7 @@ internal sealed class MicrophoneSelector : StackPanel
     {
         if (!reset && current?.Revision.Session == state.Revision.Session)
         {
-            if (state.Revision.Number < current.Revision.Number) return;
+            if (state.Revision.Number < current.Revision.Number) { return; }
             if (current.Choice.Id == state.Choice.Id && inventory.SequenceEqual(devices))
             {
                 Update(state);
@@ -85,7 +85,7 @@ internal sealed class MicrophoneSelector : StackPanel
         {
             string label = device.Name;
             if (devices.Count(d => d.Name == device.Name) > 1)
-                label += " · " + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(device.Id)))[..6];
+                { label += " · " + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(device.Id)))[..6]; }
             label += device.Access switch
             {
                 MicrophoneAccess.Denied => " · access denied",
@@ -95,9 +95,9 @@ internal sealed class MicrophoneSelector : StackPanel
             items.Add(new(device.Id, label));
         }
         if (state.Choice.Id.Length > 0 && !items.Any(d => d.Id == state.Choice.Id))
-            items.Insert(0, new(state.Choice.Id, state.Choice.Name + " · unavailable"));
+            { items.Insert(0, new(state.Choice.Id, state.Choice.Name + " · unavailable")); }
         if (draft != null && items.All(d => d.Id != draft.Id))
-            items.Add(new(draft.Id, "Selected microphone · unavailable"));
+            { items.Add(new(draft.Id, "Selected microphone · unavailable")); }
         updating = true;
         try
         {
@@ -113,14 +113,14 @@ internal sealed class MicrophoneSelector : StackPanel
     internal void Update(MicrophoneState state)
     {
         if (current == null || state.Revision.Session != current.Revision.Session ||
-            state.Revision.Number < current.Revision.Number || current.Choice.Id != state.Choice.Id) return;
+            state.Revision.Number < current.Revision.Number || current.Choice.Id != state.Choice.Id) { return; }
         current = state;
         ShowState();
     }
 
     void ShowState()
     {
-        if (current == null) return;
+        if (current == null) { return; }
         bool selected = SelectedId == current.Choice.Id;
         // A pending device change must not hide an open mic or remove Mute.
         bool available = current.CanMute || selected && current.CanMix;
@@ -146,7 +146,7 @@ internal sealed class MicrophoneSelector : StackPanel
         float? level = active ? current.Peak : null;
         int bars = (int)Math.Ceiling((level ?? 0) * meter.Columns);
         for (int i = 0; i < meter.Children.Count; i++)
-            ((Border)meter.Children[i]).Background = i < bars ? Active : Ui.Border;
+            { ((Border)meter.Children[i]).Background = i < bars ? Active : Ui.Border; }
         AutomationProperties.SetHelpText(meter, level.HasValue ? $"{level:P0}" : "Inactive");
     }
 }

@@ -76,7 +76,7 @@ internal sealed class NoticeActions : StackPanel
     {
         if (!success || string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) ||
             !string.Equals(Path.GetExtension(path), ".mp4", StringComparison.OrdinalIgnoreCase))
-            return;
+            { return; }
         publishedPath = path;
         file.Text = "Last saved replay · " + Path.GetFileName(path);
         ToolTip.SetTip(file, path);
@@ -91,25 +91,25 @@ internal sealed class NoticeActions : StackPanel
     {
         var owner = TopLevel.GetTopLevel(this) as Window;
         if (publishedPath is not string replay)
-            return;
+            { return; }
         try
         {
             await Task.Run(() =>
             {
                 var path = folder ? Path.GetDirectoryName(replay) ?? throw new IOException("The save folder is unavailable.") : replay;
                 if (folder ? !Directory.Exists(path) : !File.Exists(path))
-                    throw new IOException(folder ? "The save folder is unavailable." : "The saved replay is unavailable.");
+                    { throw new IOException(folder ? "The save folder is unavailable." : "The saved replay is unavailable."); }
                 using var launched = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
             });
             if (publishedPath == replay)
-                error.IsVisible = false;
+                { error.IsVisible = false; }
             if (owner?.IsVisible == true && TopLevel.GetTopLevel(this) == owner)
-                closeOverlay?.Invoke();
+                { closeOverlay?.Invoke(); }
         }
         catch (Exception ex)
         {
             if (publishedPath != replay)
-                return;
+                { return; }
             error.Text = ex.Message;
             error.IsVisible = true;
         }

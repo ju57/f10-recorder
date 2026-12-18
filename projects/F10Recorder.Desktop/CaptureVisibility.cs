@@ -9,15 +9,15 @@ internal static class CaptureVisibility
     internal static void Configure(Settings settings, bool known = true)
     {
         bool next = !known || settings == null || settings.CaptureMode != "window";
-        if (exclude == next) return;
+        if (exclude == next) { return; }
         exclude = next;
         windows.RemoveAll(reference => !reference.TryGetTarget(out _));
-        foreach (var reference in windows) if (reference.TryGetTarget(out var window)) Apply(window);
+        foreach (var reference in windows) { if (reference.TryGetTarget(out var window)) { Apply(window); } }
     }
     static void Apply(Window window)
     {
         var handle = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        if (handle != IntPtr.Zero) WindowStyles.SetCaptureExclusion(handle, exclude);
+        if (handle != IntPtr.Zero) { WindowStyles.SetCaptureExclusion(handle, exclude); }
     }
     internal static void Exclude(Window window)
     {

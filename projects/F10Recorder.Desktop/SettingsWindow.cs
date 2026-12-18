@@ -27,9 +27,9 @@ internal sealed class SettingsWindow : Window
     }
     internal void ShowSettings()
     {
-        if (OverlayVisible) Dismiss();
+        if (OverlayVisible) { Dismiss(); }
         Content = Panel;
-        if (!IsVisible) Show(); BringForward(this); UpdateState(); VisibilityChanged?.Invoke();
+        if (!IsVisible) { Show(); } BringForward(this); UpdateState(); VisibilityChanged?.Invoke();
     }
     internal void UpdateState() { Panel.UpdateState(); Overlay.UpdateState(); }
     static void BringForward(Window window)
@@ -50,7 +50,7 @@ internal sealed class SettingsWindow : Window
         overlay.Closing += (_, e) => { if (!dismissingOverlay) { e.Cancel = true; Dismiss(); } };
         UpdateState();
         backdrop = new Window { Title = "F10 Recorder Overlay Backdrop", WindowDecorations = WindowDecorations.None, ShowInTaskbar = false, Topmost = true, ShowActivated = false, Background = Brushes.Black, Opacity = 0.16, Width = area.Width / scale, Height = area.Height / scale, Position = new PixelPoint(area.Left, area.Top), CanResize = false };
-        backdrop.PointerPressed += (_, e) => { if (e.GetCurrentPoint(backdrop).Properties.IsLeftButtonPressed) Dismiss(); };
+        backdrop.PointerPressed += (_, e) => { if (e.GetCurrentPoint(backdrop).Properties.IsLeftButtonPressed) { Dismiss(); } };
         CaptureVisibility.Exclude(backdrop); CaptureVisibility.Exclude(overlay);
         backdrop.Show(); overlay.Show(); BringForward(overlay); Overlay.FocusInitial(); VisibilityChanged?.Invoke();
     }
@@ -70,12 +70,12 @@ internal sealed class SettingsWindow : Window
             bool activate = ShowActivated; ShowActivated = false;
             try { Show(); } finally { ShowActivated = activate; }
         }
-        if (restoreFocus && Native.IsWindow(previousWindow)) Native.SetForegroundWindow(previousWindow);
+        if (restoreFocus && Native.IsWindow(previousWindow)) { Native.SetForegroundWindow(previousWindow); }
         VisibilityChanged?.Invoke();
     }
     internal void DismissOverlayForScreenshot()
     {
-        if (OverlayVisible) Dismiss();
+        if (OverlayVisible) { Dismiss(); }
         // A previously visible Settings window is also excluded from the screenshot.
         if (IsVisible) { Panel.ClearWindowChoice(); Hide(); } VisibilityChanged?.Invoke();
     }
