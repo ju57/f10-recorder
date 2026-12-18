@@ -336,7 +336,12 @@ internal sealed class RecorderHost : IWindowsRecorder
     {
         if (Applying || disposed) return;
         if (engine == null) return;
-        engine.Restart(environmentChange); PresentCaptureStatus(engine.TakePresentation());
+        engine.Restart(environmentChange);
+        if (!environmentChange)
+        {
+            notices.ResetConfirmation();
+        }
+        PresentCaptureStatus(engine.TakePresentation());
     }
     internal void PersistState(bool userStopped) { if (!ProfileStatus.ActivationRequired) profile.PersistState(savedPauseIntent, userStopped || Paused && profile.State.UserStopped); }
     internal static bool RequiresPlaybackCheck(Settings current, Settings next) =>
@@ -420,6 +425,7 @@ internal sealed class RecorderHost : IWindowsRecorder
                 {
                     windowTarget?.Dispose();
                     windowTarget = pendingTarget;
+                    notices.ResetConfirmation();
                     pendingTarget = null;
                 }
                 Config = next; profile = committed;

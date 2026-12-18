@@ -5,24 +5,49 @@ namespace F10Recorder
     internal sealed class RecorderNotifications
     {
         readonly Action<string, string, NotificationKind, int> show;
-        bool buffering, recovering;
+        bool _activeAnnounced, recovering;
         DateTime lastRecovery = DateTime.MinValue;
         CapturePhase lastTargetPhase = CapturePhase.Unknown;
+
+        internal void ResetConfirmation()
+        {
+            _activeAnnounced = false;
+            recovering = false;
+            lastTargetPhase = CapturePhase.Unknown;
+        }
+
         internal RecorderNotifications(Action<string, string, NotificationKind, int> present) { show = present; }
         internal void PauseChanged(bool paused)
         {
-            buffering = false; recovering = false; lastTargetPhase = CapturePhase.Unknown;
+            ResetConfirmation();
             show(paused ? "Replay recording paused" : "Starting replay recording", paused ? "Replay buffering is off until you resume." : "Preparing your replay buffer…", paused ? NotificationKind.Warning : NotificationKind.Info, 4000);
         }
         internal void StateChanged(CapturePhase phase, string message, bool ready, bool paused, Settings settings, bool saveShortcutAvailable)
         {
-            if (paused) { buffering = false; recovering = false; return; }
+            if (paused)
+            {
+                ResetConfirmation();
+                return;
+            }
             if (ready)
             {
-                if (!buffering) show(recovering ? "Replay recording recovered" : "Replay recording active", "Up to " + settings.ReplayMinutes + " minutes · " + (saveShortcutAvailable ? settings.HotkeyText + " to save" : "Save from the overlay"), NotificationKind.Success, 4000);
-                buffering = true; recovering = false; return;
+                if (!_activeAnnounced)
+                {
+                    show(recovering ? "Replay recording recovered" : "Replay recording active",
+                        "Up to " + settings.ReplayMinutes + " minutes · " +
+                        (saveShortcutAvailable ? settings.HotkeyText + " to save" : "Save from the overlay"),
+                        NotificationKind.Success, 4000);
+                }
+                _activeAnnounced = true;
+                recovering = false;
+                return;
             }
-            buffering = false;
+            // Display changes can publish Starting before minimize. Keep the confirmation
+            // for the same window through automatic startup, but reset on a genuine fault.
+            if (settings.CaptureMode != "window" || phase is not (CapturePhase.Starting or CapturePhase.Buffering))
+            {
+                _activeAnnounced = false;
+            }
             if (phase == CapturePhase.Recovering)
             {
                 recovering = true;
@@ -43,12 +68,18 @@ namespace F10Recorder
         {
             if (TargetHeading(phase) is string heading)
             {
-                buffering = false;
+                if (paused || phase != CapturePhase.TargetMinimized)
+                {
+                    _activeAnnounced = false;
+                }
                 if (!paused && (newTargetLoss || phase != lastTargetPhase)) show(heading, message, NotificationKind.TargetWarning, 4000);
                 lastTargetPhase = phase; return;
             }
             if (newTargetLoss && !paused)
+            {
+                // Both loss and return may have happened between worker polls.
                 show(InterruptionTitle, InterruptionDetail, NotificationKind.TargetWarning, 4000);
+            }
             lastTargetPhase = phase;
             StateChanged(phase, message, ready, paused, settings, saveShortcutAvailable);
         }

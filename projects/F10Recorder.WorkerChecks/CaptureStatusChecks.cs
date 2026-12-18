@@ -201,6 +201,44 @@ internal static class CaptureStatusChecks
             capture.CompleteReset(request);
             Require(capture.RestartPending && capture.ReadCaptureStatus().Phase == CapturePhase.Paused, "Old cleanup acknowledged a newer command.");
         });
+        Check("automatic-window-return-keeps-first-confirmation-only", () =>
+        {
+            var titles = new List<string>();
+            var notices = new RecorderNotifications((title, _, _, _) => titles.Add(title));
+            var settings = new Settings { CaptureMode = "window" };
+            void Observe(CapturePhase phase) =>
+                notices.CaptureChanged(phase, "state", phase == CapturePhase.Buffering, false, settings, true);
+            Observe(CapturePhase.Buffering);
+            for (int i = 0; i < 2; i++)
+            {
+                if (i == 1)
+                {
+                    Observe(CapturePhase.Starting); // A display change preceded the second minimize.
+                }
+                Observe(CapturePhase.TargetMinimized);
+                Observe(CapturePhase.Starting);
+                Observe(CapturePhase.Buffering);
+            }
+            notices.CaptureChanged(CapturePhase.Starting, "Returning", false, false, settings, true, true);
+            Observe(CapturePhase.Buffering);
+            Observe(CapturePhase.Recovering);
+            Observe(CapturePhase.Buffering);
+            notices.SaveFinished("clip.mp4", true);
+            Require(titles.SequenceEqual(new[] { "Replay recording active", "Selected window minimized",
+                "Selected window minimized", "Selected window was unavailable", "Recording is recovering",
+                "Replay recording recovered", "Replay saved" }),
+                "Automatic return repeated confirmation or suppressed a warning or Save.");
+            titles.Clear();
+            Observe(CapturePhase.TargetMinimized);
+            notices.ResetConfirmation();
+            Observe(CapturePhase.Starting);
+            Observe(CapturePhase.Buffering);
+            notices.PauseChanged(true);
+            notices.PauseChanged(false);
+            Observe(CapturePhase.Buffering);
+            Require(titles.SequenceEqual(new[] { "Selected window minimized", "Replay recording active", "Replay recording paused",
+                "Starting replay recording", "Replay recording active" }), "Explicit recording confirmation missing.");
+        });
         Check("typed-recovery-notification-does-not-parse-message", () =>
         {
             var titles = new List<string>();

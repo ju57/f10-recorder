@@ -54,7 +54,9 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             // A brief outage can start and end within one worker poll. Report
             // the interruption without telling the user to restore a healthy window.
-            bool recent = lossEvent || targetPhase != CapturePhase.Unknown && (Target.IsVisible || deferredTarget);
+            bool minimizeShown = targetPhase == CapturePhase.TargetMinimized && Target.IsVisible;
+            bool recent = lossEvent || targetPhase != CapturePhase.Unknown && !minimizeShown &&
+                (Target.IsVisible || deferredTarget);
             targetPhase = CapturePhase.Unknown;
             if (!paused && phase is CapturePhase.Starting or CapturePhase.Buffering)
             {
