@@ -15,15 +15,57 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 | Reference row | Prior evidence | Remaining proof on current production |
 | --- | --- | --- |
 | SRC-D-WIN | [Framed desktop diagnostic](#numbered-window-on-the-primary-desktop) confirmed margins, title strip, external marker and 359 distinct IDs. [Earlier WGC control](../m0-review/wgc-monitor-comparison-20261025.md) used a different backend | Worker, acquisition clock, representative games and transitions |
-| SRC-D-BFL | [Primary monitor diagnostic](#numbered-borderless-desktop): 358 distinct IDs in 360 frames, separate marker included for 120 frames | Worker, acquisition clock, representative games and transitions |
+| SRC-D-BFL | [Primary monitor diagnostic](#numbered-borderless-desktop) confirmed 358 distinct IDs and separate marker inclusion. [CS2 Practice](#cs2-fullscreen-windowed-in-practice) decoded 360 frames | Worker, acquisition clock, game picture identity and transitions |
 | SRC-D-OPT | [League of Legends desktop diagnostic](#league-of-legends-primary-monitor-diagnostic) sustained Independent Flip and decoded 360 frames | Worker, exact picture identity, acquisition clock and transitions |
 | SRC-W-WIN | [Framed window diagnostic](#selected-client-of-the-numbered-window) confirmed 360 distinct IDs and excluded both sampled markers. Two archived moving-window exports on 1f0340b retained all 75 eligible marker positions | Worker, representative games and transitions |
-| SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. Rate conversion yielded 355 distinct IDs directly and 358 via lavfi in 360 frames each. All excluded the marker. CS2 on 1232ed1, 1,171 frames. Private restore controller observed a healthy segment within 2.710 s | Same-build worker recovery, privacy, timing and visible warning |
+| SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. Rate conversion yielded 355 distinct IDs directly and 358 via lavfi in 360 frames each. All excluded the marker. [CS2 Practice](#cs2-fullscreen-windowed-in-practice) showed an initial 58.3991 ms acquisition gap. Private restore controller observed a healthy segment within 2.710 s | Same-build worker recovery, privacy, timing and visible warning |
 | SRC-W-OPT | CS2 Fullscreen on 1232ed1, 814 decoded frames. Later CS2 Practice startup was interrupted. League of Legends diagnostic sustained 680 handoffs and 360 decoded frames | Production worker, displayed identity, timing, transitions and privacy |
 
 Historical CS2 borderless and Fullscreen traces contained 13,585 and 5,378 non-dropped Independent Flip events respectively across their **entire** files, one swap chain each. These totals include time outside capture. The Fullscreen trace lacked the final 0.501 s of worker coverage. Both clips decoded through EOF including audio. Decoded video PTS matched sorted packet PTS exactly, with strictly increasing decode timestamps. This cannot identify the original picture or establish its absolute acquisition time. The [older transition test](../m0-review/capture-recovery-20261025.md) found two stale pictures despite orderly timestamps. Use checksummed source IDs and independent display evidence. Do not assign identity by nearest timestamp or reject static scenes.
 
 On 1eeae94 the selected-window fixture reported loss at 262.61 ms, Save eligibility by 490.62 ms and distinct producer sessions. Retained and recovered clips decoded 433 and 494 pictures. UI status and native window observations lack optical timing. A separate notice-only CS2 trial reproduced minimization without recording. This does not isolate a cause or demonstrate acquisition failure.
+
+## CS2 Fullscreen Windowed in Practice
+
+The owner reported Fullscreen Windowed. Two serial video-only trials used
+the same CS2 process lifetime, foreground window and primary display bounds.
+The first targeted the window by handle. The second explicitly targeted
+the whole primary display after the first trial closed and passed its
+checks. Neither route switched sources. PresentMon identified the game
+despite its general privilege warning. Each trace contained one swap chain,
+only Hardware: Independent Flip events and zero marked drops.
+
+| Observation | Selected window | Primary monitor |
+| --- | ---: | ---: |
+| Engine interval | 6.4285594 s | 6.3796080 s |
+| Present events in that interval | 1,705 | 1,507 |
+| Maximum interval between those events | 14.2903 ms | 16.4080 ms |
+| Present events in the full trace | 4,640 | 4,486 |
+| Decoded 1920 × 1080 frames | 360 | 360 |
+| Output ticks at 60 Hz | 22–381 | 17–376 |
+
+The WGC observer delivered 644 increasing raw timestamps over 5.9915201 s.
+The largest gap was 58.3991 ms after the fourth input. Fourteen game
+Present calls fell inside that raw timestamp interval. Replaying all input
+deltas with numbered substitutes and the recorded 372,177 µs RTC offset
+reproduced the 360 packet ticks with 356 distinct inputs. Input 4 occupied
+outputs 3–6 and input 312 occupied outputs 176–177 (one-based). The latter
+preceded a 20.853 ms gap. The MP4 applied a constant −667 µs offset.
+
+All 360 grayscale thumbnails differed in each clip. To check for small
+compression differences, reduce the central 960 × 540 region to 96 × 54
+grayscale and count pixels changing by at least eight levels between
+neighbors. Only window outputs 4, 5, 6 and 177 had zero such changes,
+matching the repeated inputs in the offline replay. The monitor clip had
+59 pairs below that threshold. The scenes were different and the delayed
+desktop selector did not expose raw timestamps. This pixel check alone
+cannot identify a stale frame or rank the routes.
+
+Both clips decoded through EOF with ordered packet and frame timestamps.
+All 16 helper processes exited normally and both trace sessions closed.
+These short observations support testing Fullscreen Windowed on this
+setup. They do not establish continuous freshness, worker recovery or a
+general workaround for exclusive presentation.
 
 ## League of Legends presentation baseline
 
@@ -55,8 +97,7 @@ exited normally and the named ETW session closed.
 Together with the selected-window observation, this covers both capture
 intents on one ordinary Fullscreen game in separate runs. Neither run
 establishes a fix for Legacy Flip or a reason to change a game's settings.
-The windowed and borderless numbered tests still need representative game
-evidence. There is no verified general borderless workaround yet.
+The normal windowed tests still need representative game evidence.
 
 ## League of Legends selected-window diagnostic
 
@@ -425,3 +466,7 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | Selected client MP4 | a8c901be2759aab102d6a2a220574a18d7e653d1441910290cfed27c90cb7a24 |
 | League of Legends desktop manifest | 46aba8a58e0b0c51c45928e3cd293d9f5ccee48c68990ff52079f9d25bea87fb |
 | League of Legends desktop MP4 | 745d1abd78b61401046ea84862906c7e52cf50c02e78d66b9ad1a4d0f759a2d5 |
+| CS2 Fullscreen Windowed WGC manifest | 3771d8d84d4c98e2f801c373301f35f39354107ce7a6d7aad8cd996cd54e2b61 |
+| CS2 Fullscreen Windowed WGC MP4 | 056ade66f267b0248d1d78f92aca44a2e91fe6a94915ff572908305c150fcdda |
+| CS2 Fullscreen Windowed desktop manifest | bd7b031eb7dbea791cdd42ff3327b5dcf35678d065044f75371c2f1dc8ec127b |
+| CS2 Fullscreen Windowed desktop MP4 | 17ad532173004f2044e87db87b59e57926971d38c80d6a8d907e31d07c71f11c |
