@@ -18,7 +18,7 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 | SRC-D-BFL | No qualifying input reviewed | Borderless coverage, marker, transition and timing |
 | SRC-D-OPT | No qualifying input reviewed | Verified ordinary Fullscreen setting and actual presentation through capture |
 | SRC-W-WIN | Two archived 1008 × 660 moving-window samples exported on 1f0340b with all 75 eligible marker positions in order | Live original identity, background exclusion and timing |
-| SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. Rate conversion yielded 355 distinct IDs directly and 358 via lavfi in 360 frames each. All excluded the marker. CS2 on 1232ed1, 1,171 frames. Separate 1eeae94 fixture recovered in 3.0015 s | Same-build privacy, timing and visible warning |
+| SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. Rate conversion yielded 355 distinct IDs directly and 358 via lavfi in 360 frames each. All excluded the marker. CS2 on 1232ed1, 1,171 frames. Private restore controller observed a healthy segment within 2.710 s | Same-build worker recovery, privacy, timing and visible warning |
 | SRC-W-OPT | CS2 Fullscreen on 1232ed1, 814 decoded frames. Later CS2 Practice startup was interrupted. League of Legends diagnostic sustained 680 handoffs and 360 decoded frames | Production worker, displayed identity, timing, transitions and privacy |
 
 Historical CS2 borderless and Fullscreen traces contained 13,585 and 5,378 non-dropped Independent Flip events respectively across their **entire** files, one swap chain each. These totals include time outside capture. The Fullscreen trace lacked the final 0.501 s of worker coverage. Both clips decoded through EOF including audio. Decoded video PTS matched sorted packet PTS exactly, with strictly increasing decode timestamps. This cannot identify the original picture or establish its absolute acquisition time. The [older transition test](../m0-review/capture-recovery-20261025.md) found two stale pictures despite orderly timestamps. Use checksummed source IDs and independent display evidence. Do not assign identity by nearest timestamp or reject static scenes.
@@ -185,6 +185,22 @@ The previous analyzer accepted the i19-07 pair even when the second source gener
 
 The old archive cannot bound healthy return. The updated controller records when it first observes a closed segment after checking the original target, playback and session health. The analyzer compares it with the start of the restore call and verifies the first recovered picture was painted after the call completed. Synthetic controls accept exactly ten seconds and reject one millisecond beyond it, a changed process, a reused session and a stale picture. This is a private acquisition check. Worker readiness, manual restart and pause during a live transition require separate evidence.
 
+### Live minimize and restore
+
+The bb7b2c9 controller used the same Core and Windows binaries as the attended close trial. One authorized sequence captured the original borderless 1920 × 1080 fixture with stereo loopback, minimized it, saved the retained interval, restored it, then closed it and saved the new interval. Both commands had one selected-window source and no desktop source. The fixture identity and reference scope matched. The generation advanced from 1 to 2 with distinct session directories.
+
+| Observation | Minimize | Close after restore |
+| --- | ---: | ---: |
+| Controller detection bracket (ms) | 5.0014–22.2400 | 0–23.4601 |
+| Detection to producer absence (ms) | 252.5263 | 202.5767 |
+| Decoded source / saved pictures | 492 / 372 | 493 / 373 |
+| Saved duration (s) | 6.200 | 6.217 |
+| Largest coded A/V bound (ms) | 38.319 | 42.657 |
+
+Both post-loss saves followed confirmed producer exit and passed publication identity and full decode checks. The first publication preceded the restore call by 16.4713 ms. Playback checks passed through both shutdowns. Each source had at most three consecutive copies of a picture and zero excess stale time under the analyzer allowances. The four complete audio markers met the 50 ms bound. Both encoders and the fixture exited successfully.
+
+The last decoded source ID before loss was 553. The fixture finished painting ID 554 before minimization. It produced no paints while minimized and resumed at 555. The second source began at 587, painted 489.9885–498.1663 ms after the restore call started. These are publication times, not capture latency. The controller observed its first healthy closed segment **2.7093658 s** after the call started, including the 7.949 ms restore call. This meets the ten-second diagnostic check. The separate saves do not bridge the missing interval. This run did not measure a visible warning, exercise a production worker or test pause and manual restart.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -242,3 +258,8 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | Notice challenge and timing | 8a0f9b170496edf9a3da68212a8cdb172af620fd3a8a1d3c6dce26b92ed0ea3e |
 | Attended close MP4 | 0f730a77eba0e9353f6cd938a73d75546d249dd18b8b98bc82ac814646cd4d65 |
 | Attended close decoder report | 49f327bcdfab0ad70383cdb0d7376d4de8f9c08ccdb73b90bb36b7827955f06d |
+| Restore controller assembly | b2b9455b785a7671c055a672762924e0e13ae411f763d2ac001655518b5c3bf1 |
+| Restore manifest | 299abc4b22d5a62bafd4c0b153c58eb4b179ab03c37ce6bd4e62f4445f31c01d |
+| Retained MP4 after minimization | aab2d5b1976fdd29cfeeeb94a9595d6aff91f941424667540b08c7d1860472e3 |
+| New session MP4 after restore | 0f864052830389ec267be184147edbef577d4ea3dde113fc65a0f4f0ff9cbe96 |
+| Restore decoder report | bcf311b22df4a3bddca850fb715a38550852cf9c6957e03276b493aba63bce52 |
