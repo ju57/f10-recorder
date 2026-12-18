@@ -1,6 +1,6 @@
 # Windows capture investigation for [#9](https://github.com/ju57/f10-recorder/issues/9)
 
-18 December 2026 · Game diagnostics through 99e42cf, offline recovery checks and a verified monitor training pair on 81bb43b. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
+18 December 2026 · Game diagnostics through 99e42cf, offline recovery checks and private monitor calibration on 81bb43b. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
 ## What stopped advancing
 
@@ -112,10 +112,43 @@ sampling gaps were 114.07 and 253.96 ms respectively, rounded up. The
 writer persisted all 854 entries. The [retained pair review](../../tests/replay-output-demand.md#reviewing-an-existing-t01-pair)
 verified the original evidence and admitted it to an offline T02 rehearsal.
 The [continuation rehearsal](../../tests/replay-output-demand.md#continuing-after-a-verified-t01)
-also passed with simulated data. T02 and T03 still need actual acquisitions
-before the model can be frozen. H02, H01 and H03 must then validate it.
-No account catalog was activated. Neither moving content nor interruption
+also passed with simulated data. Neither moving content nor interruption
 and return were exercised by this static case.
+
+### Completed private monitor calibration on 81bb43b
+
+The attended continuation used the same binaries and the original T01
+pair. T02 and T03 completed training. H02, H01 and H03 passed against
+the frozen model. The six independent acquisitions produced twelve
+one-minute outputs, each decoded through 3,600 frames. Packet and exact
+exports agreed on the source IDs at frames 15, 1,800 and 3,585.
+
+| Case | Sampled IDs in both exports | Poll growth (bytes) | Stop growth (bytes) |
+| --- | --- | ---: | ---: |
+| T01 | 3476224, 3476224, 3476224 | 14,622,720 | 4,096 |
+| T02 | 3476293, 3477388, 3478477 | 14,032,896 | 4,096 |
+| T03 | 3476317, 3477401, 3478489 | 14,884,864 | 364,544 |
+| H02 | 6318172, 6319253, 6320341 | 13,172,928 | 1,064,960 |
+| H01 | 6318080, 6318080, 6318080 | 15,212,544 | 659,456 |
+| H03 | 6318153, 6319239, 6320330 | 12,059,416 | 1,052,672 |
+
+The model allows 31,662,080 bytes during polling and 17,141,760 bytes
+during shutdown. The controller reported 554.45 seconds including T01,
+5,217,905,664 bytes peak usage and a maximum capacity sampling gap of
+261.60 ms rounded up. The private readback succeeded. All five continuation
+manifests matched the retained files.
+
+The [admission check](../../projects/F10Recorder.WorkerChecks/ReplayPlaybackAdmissionChecks.cs)
+passed 24 checks with 61 retained H03 inputs. Removing only the private
+copy triggered one safety stop. Restoring it required explicit Resume.
+The account lookup still refused launch without a matching measurement.
+The original receipt remained intact and was never installed.
+
+This evidence covers one minute of primary monitor video at 1080p60,
+20 Mbps H.264 NVENC, without audio, on the measured host and volume.
+It cannot admit other durations, audio or selected windows. The patterns
+do not establish continuous game freshness, actual warning visibility or
+worker recovery after a display interruption.
 
 ## Evidence by source
 
