@@ -75,7 +75,7 @@ Use the [effects index](tests/test-effects.md) to find worker, migration, securi
 
 Follow the [coding standards](docs/coding-standards.md) and use the [glossary](GLOSSARY.md) for shared terms.
 
-Use a feature branch and open a pull request against `main`. Every PR needs [independent local review and GitHub Codex code review](docs/agents/issue-tracker.md#review-before-merge). Mark the draft ready to start GitHub review. After pushing changes, check that Codex reviewed the latest commit. A previous review cannot clear a new commit.
+Use a feature branch and open a pull request against `main`. Every PR requires [local review with Matt Pocock’s `$mattpocock-skills:code-review` and GitHub Codex code review](docs/agents/issue-tracker.md#review-before-merge). Mark the draft ready to start GitHub review. After pushing changes, check that Codex reviewed the latest commit. A previous review cannot clear a new commit.
 
 Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. The maintainer can authorize an agent to merge the reviewed revision by voice or text in chat. [Protected changes](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes) require explicit consent in that chat. One message may authorize both the change and its merge.
 
