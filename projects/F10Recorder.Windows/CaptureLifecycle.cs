@@ -34,11 +34,14 @@ internal sealed class CaptureLifecycle
     }
     // A mode change can accompany minimizing or closing a game. There is
     // nothing to restart while unavailable. Never consume a newer command.
-    internal void AcknowledgeUnavailableEnvironmentChange(long request)
+    internal bool AcknowledgeUnavailableEnvironmentChange(long request)
     {
         lock (gate)
-            if (request != 0 && request == generation && environmentRestart && !paused && !closing)
-                restart = environmentRestart = false;
+        {
+            if (request == 0 || request != generation || !environmentRestart || paused || closing) return false;
+            restart = environmentRestart = false;
+            return true;
+        }
     }
     bool Current(CaptureAttempt attempt) => active && !paused && !closing && attempt.Value == generation;
     internal bool IsCurrent(CaptureAttempt attempt) { lock (gate) return Current(attempt); }

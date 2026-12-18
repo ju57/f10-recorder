@@ -1,6 +1,6 @@
 # Windows capture investigation for [#9](https://github.com/ju57/f10-recorder/issues/9)
 
-18 December 2026 · Offline checks through 9fa668d and live diagnostics through 99e42cf. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
+18 December 2026 · Offline monitor recovery checks and live diagnostics through 99e42cf for the earlier capture graph. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
 ## What stopped advancing
 
@@ -13,9 +13,9 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 ### Monitor failure detection after startup
 
 The [progress handler](../../src/ReplayEngine.cs) updates the shared media
-clock on increasing `out_time_us`. Only window capture feeds frame counts
+clock on increasing `out_time_us`. At 9fa668d only window capture fed frame counts
 to the [video watchdog](../../projects/F10Recorder.Windows/CaptureHealthSnapshot.cs).
-The monitor supervisor checks general health every 500 ms plus loop work.
+The monitor supervisor checked general health every 500 ms plus loop work.
 
 To isolate that distinction, start at elapsed 10 s with a completed
 segment ending at 10 s and 600 encoded frames. Every 250 ms for 15 s,
@@ -24,22 +24,42 @@ a health snapshot with a live process, no audio error and zero progress
 age. Feed frame counts to the watchdog only for the window cases, as in
 the handler. Set the snapshot's video stall flag from that watchdog.
 
-| Simulated input | First unhealthy snapshot after last segment |
-| --- | --- |
-| Monitor, fixed count | 15 s, still healthy at 14.75 s |
-| Window, fixed count | 1.5 s |
-| Window, 15 more frames per sample | 15 s from segment age |
+| Simulated input | First unhealthy snapshot at 9fa668d | After sharing the video watchdog |
+| --- | --- | --- |
+| Monitor, fixed count | 15 s, still healthy at 14.75 s | 1.5 s |
+| Window, fixed count | 1.5 s | 1.5 s |
+| Window, 15 more frames per sample | 15 s from segment age | 15 s from segment age |
 
 This tests the compiled health predicate and models the input routing.
 It does not show that a game produced this sequence or time the UI.
-The monitor path cannot rely on general progress to meet the 2 s gate.
-Simply throwing earlier would clear the active replay ID and retire the
-session. Accepted saves drain, but a new Save cannot select that history.
-For [#18](https://github.com/ju57/f10-recorder/issues/18), verify a
-separate video deadline together with a retained cutoff, source identity
-and return to a new session. Test both a silent video stream and repeated
-old pictures with advancing counts. Only independent acquisition and
-display observations can distinguish the latter from a static scene.
+The monitor supervisor now samples health between cache maintenance passes.
+The two 250 ms waits preserve the previous half-second maintenance interval
+plus work. Delivery of the first frame report, scheduling, drain time and
+visible warning latency remain unbounded by this measurement. A controlled
+notification test reproduced suppression of a second outage within two
+minutes. Reaching readiness now rearms the warning for a new interruption.
+
+On video stall or producer exit the monitor supervisor reports recovery,
+freezes the cutoff and waits for producer and storage closure before making
+completed history available. A display change may invalidate the attempt
+before the next poll. Pause, explicit restart and storage holds take
+precedence. The [controlled handover](../../tests/replay-ownership.md#monitor-interruption)
+kept Save on the old history while the replacement was below one second.
+The first request ended at the last complete segment and disclosed display
+loss. A request on the replacement used its own session and no loss notice.
+
+For the primary monitor recipe, the [launch binding](../../projects/F10Recorder.Windows/MonitorReplayBinding.cs)
+compares the DXGI output index and monitor interface path before and after
+storage admission. A native metadata query accepted the current index,
+rejected a different index and accepted the original again. The same index
+with a different identity failed a simulated retry. This guard lasts for
+the engine lifetime. It cannot prove physical continuity across reconnection,
+prevent a change after the last sample or follow a display that is no
+longer primary. [#18](https://github.com/ju57/f10-recorder/issues/18)
+still needs the full display lifecycle. The next live check must distinguish
+a silent video stream from repeated old pictures with advancing counts.
+Only independent acquisition and display observations can distinguish the
+latter from a static scene.
 
 ## Evidence by source
 

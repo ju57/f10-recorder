@@ -166,6 +166,14 @@ notifications.CaptureChanged(CapturePhase.WaitingForTarget, "No matching window.
 notifications.PauseChanged(true); notifications.PauseChanged(false);
 notifications.CaptureChanged(CapturePhase.WaitingForTarget, "No matching window.", false, false, settings, true);
 Require(notices.Last() == "Waiting for a window", "Resuming without a target must replace the preparing-buffer notice with the actual waiting state.");
+for (int outage = 1; outage <= 2; outage++)
+{
+    notifications.CaptureChanged(CapturePhase.Buffering, "", true, false, settings, true);
+    for (int retry = 0; retry < 3; retry++)
+        notifications.CaptureChanged(CapturePhase.Recovering, "Display capture interrupted.", false, false, settings, true);
+    Require(notices.Count(title => title == "Recording is recovering") == outage,
+        "Each new interruption needs a warning even if the previous recovery was recent.");
+}
 string windowSettings = Path.Combine(data, "window-settings.json");
 File.WriteAllText(windowSettings, legacy.TrimEnd('}') + ",\"CaptureMode\":\"window\",\"WindowExecutable\":\"\",\"WindowClass\":\"\"}");
 var waiting = Settings.Load(windowSettings);

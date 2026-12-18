@@ -1,5 +1,7 @@
 namespace F10Recorder
 {
+    internal enum ReplaySourceLoss { Window, Display }
+
     // Measurements from encoder progress and owned processes, not GPU-wide estimates.
     public sealed class RecorderMetrics
     {
@@ -45,7 +47,7 @@ namespace F10Recorder
         public double LastSaveRequestedSeconds, LastSaveAvailableSeconds, LastSaveStart, LastSaveEnd;
         public bool LastSaveLimitedHistory;
         public bool LastSaveOnlyNewFootage, LastSaveEarlierFootageExpired;
-        internal bool LastSaveAfterWindowLoss { get; set; }
+        internal ReplaySourceLoss? LastSaveAfterSourceLoss { get; set; }
         public string LastSaveValidation;
         public long LastSaveDecodedFrames;
         public long LastSaveCodedPictures, LastSaveAudioPackets;

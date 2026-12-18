@@ -1631,9 +1631,47 @@ internal static class ReplayOwnershipChecks
             return Task.CompletedTask;
         });
 
+        await Check("monitor-retry-keeps-original-display", path =>
+        {
+            var monitor = new MonitorReplayBinding();
+            Require(!monitor.Accept(1, 0, "other") && !monitor.Accept(0, 0, null)
+                && monitor.Accept(0, 0, "original") && !monitor.Accept(0, 0, "other")
+                && !monitor.Accept(0, 1, "original") && monitor.Accept(1, 1, "original"),
+                "A retry changed display identity or ignored the selected output.");
+            return Task.CompletedTask;
+        });
+
+        await Check("monitor-video-stall-retains-completed-history", async path =>
+        {
+            using var f = new Fixture(path);
+            var video = new CaptureVideoProgress();
+            video.Observe(600, 10);
+            video.Observe(600, 11.25);
+            var health = new CaptureHealthSnapshot(false, null, null, 11.5, 11.5, 0, 10, 1.5, 600, "")
+                { VideoStalled = video.Stalled(11.5) };
+            Require(!health.Healthy && !video.Stalled(11.49), "Advancing audio masked stalled monitor video.");
+            await f.Cache.StopSourceAcquisitionAsync(f.Id, f.Source.Trigger(3.25), ReplaySourceLoss.Display);
+            Require(!f.Save(5).Accepted, "Monitor history opened before confirmed closure.");
+            f.Cache.ConfirmSourceLoss(f.Id);
+            var next = new Source(Path.Combine(path, "buffer", "session-return"));
+            var fresh = f.Cache.RegisterSession(next);
+            ReplaySessionId Selected(double buffered) => MonitorReplayBinding.SaveSource(f.Id, fresh, buffered);
+            Require(Selected(0) == f.Id && Selected(.99) == f.Id, "An empty replacement displaced retained footage.");
+            var saved = await Finish(f.Cache.TrySave(Selected(0), f.Source.Trigger(6), f.Destination));
+            Require(saved.Succeeded && saved.Request.End == 3 && SavedNotice(saved).Contains("No footage after display loss."),
+                "The retained Save must disclose display loss and end at the last complete segment.");
+            next.Segments(0, 3);
+            Require(Selected(1) == fresh && Selected(f.Cache.GetStatus(fresh).BufferedSeconds) == fresh,
+                "A healthy new session failed to replace the frozen history.");
+            await f.Cache.RetireSessionAsync(f.Id);
+            var resumed = await Finish(f.Cache.TrySave(fresh, next.Trigger(3), f.Destination));
+            Require(resumed.Succeeded && resumed.Request.SessionId == fresh.Value && !resumed.Request.AfterSourceLoss.HasValue,
+                "The next session inherited the display interruption.");
+        });
+
         await Check("window-zero-output-after-progress-starts", path =>
         {
-            var video = new WindowVideoProgress();
+            var video = new CaptureVideoProgress();
             Require(!video.Stalled(8), "Startup before the first frame report timed out.");
             video.Observe(0, 8);
             video.Observe(0, 9.25);
@@ -1647,7 +1685,7 @@ internal static class ReplayOwnershipChecks
             Require(!WindowReplayProfile.CheckDelivery(target, ref interrupted, health.WindowVideoInterrupted).Available,
                 "A zero-output window stayed available.");
 
-            var slow = new WindowVideoProgress();
+            var slow = new CaptureVideoProgress();
             slow.Observe(0, 8);
             slow.Observe(1, 9.25);
             Require(!slow.Stalled(9.5) && slow.Stalled(10.75),
@@ -1658,7 +1696,7 @@ internal static class ReplayOwnershipChecks
         await Check("window-stalled-video-retains-save-until-restore", async path =>
         {
             using var f = new Fixture(path);
-            var video = new WindowVideoProgress();
+            var video = new CaptureVideoProgress();
             var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 71, Generation = 7 };
             long? interrupted = null;
             Require(!video.Stalled(3), "Startup was mistaken for a stalled session.");

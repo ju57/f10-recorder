@@ -12,6 +12,18 @@ SDK and locked dependencies are used. Evidence is written to a unique ignored
 The hard-link check needs ordinary filesystem access; a restricted sandbox can
 deny links with Win32 error 5 even when the copy fallback works.
 
+### Monitor interruption
+
+The monitor cases use synthetic frame counts, display identities and files.
+With a moving media clock, the same count at 10 and 11.25 seconds must
+signal a stall at 11.5 seconds. A Save during drain must wait. After closure,
+a Save at 6 seconds following loss at 3.25 seconds ends at 3 seconds and
+reports the gap. A replacement with 0.99 seconds cannot displace the
+retained history. At one second the new session owns subsequent requests.
+These cases do not launch a producer or time the visible warning.
+
+### Cache budget
+
 The storage slice uses `ReplayCacheBudgetBytes`, a positive decimal-byte
 preference defaulting to 10,000,000,000 bytes. Portable Settings validation
 rejects a budget below the nominal video-only history requirement; that is an

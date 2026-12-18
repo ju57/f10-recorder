@@ -102,18 +102,6 @@ internal static partial class ReplayCalibrationCatalog
             && index.FinishedSources==a.Misses && index.Joined && index.CancellableReads && index.ReadDeadlineMilliseconds==30000;
     }
     // Native metadata only: no device context, probe, renderer or encoder starts.
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    struct DisplayDevice
-    {
-        internal uint Size;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] internal string Name;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Description;
-        internal uint Flags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Identity;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Key;
-    }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    static extern bool EnumDisplayDevices(string device, uint index, ref DisplayDevice display, uint flags);
     internal static ReplayHostFacts CaptureHostFacts()
     {
             using var account = WindowsIdentity.GetCurrent();
@@ -121,8 +109,8 @@ internal static partial class ReplayCalibrationCatalog
             for (uint index = 0; ; index++)
             {
                 Require(index < 32);
-                var display = new DisplayDevice { Size = (uint)Marshal.SizeOf<DisplayDevice>() };
-                if (!EnumDisplayDevices(null, index, ref display, 0)) break;
+                var display = new Native.DisplayDevice { Size = (uint)Marshal.SizeOf<Native.DisplayDevice>() };
+                if (!Native.EnumDisplayDevices(null, index, ref display, 0)) break;
                 if (!display.Identity.StartsWith(@"PCI\", StringComparison.OrdinalIgnoreCase)) continue;
                 const string prefix = @"\Registry\Machine\";
                 Require(display.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));

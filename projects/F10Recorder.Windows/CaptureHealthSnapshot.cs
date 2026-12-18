@@ -2,7 +2,7 @@ namespace F10Recorder;
 
 // A shared mux clock can keep advancing on audio alone. Count encoded
 // pictures separately. Equal pixel values in a static scene are legitimate.
-internal sealed class WindowVideoProgress
+internal sealed class CaptureVideoProgress
 {
     // Allow two supervisor polls inside the two-second failure budget.
     internal const double StallSeconds = 1.5;

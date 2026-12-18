@@ -105,8 +105,21 @@ namespace F10Recorder
         {
             return Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(Marshal.ReadIntPtr(self), slot * IntPtr.Size), typeof(T)) as T;
         }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        internal struct DisplayDevice
+        {
+            internal uint Size;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] internal string Name;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Description;
+            internal uint Flags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Identity;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Key;
+        }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern bool EnumDisplayDevices(string device, uint index, ref DisplayDevice display, uint flags);
         // FFmpeg ddagrab uses adapter 0. Match its outputs to Windows' actual primary display.
-        internal static int PrimaryOutputIndex()
+        internal static int PrimaryOutputIndex() => PrimaryOutputIndex(out _);
+        internal static int PrimaryOutputIndex(out string primary)
         {
             IntPtr factory = IntPtr.Zero, adapter = IntPtr.Zero;
             try
@@ -114,7 +127,7 @@ namespace F10Recorder
                 Guid iid = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
                 Marshal.ThrowExceptionForHR(CreateDXGIFactory1(ref iid, out factory));
                 Marshal.ThrowExceptionForHR(Method<Enumerate>(factory, 12)(factory, 0, out adapter));
-                string primary = PrimaryDisplayName();
+                primary = PrimaryDisplayName();
                 for (uint i = 0; i < 32; i++)
                 {
                     IntPtr output;

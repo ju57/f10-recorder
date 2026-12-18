@@ -46,6 +46,8 @@ namespace F10Recorder
                 }
                 buffering = true;
                 recovering = false;
+                // Throttle retries within one outage, never the next loss.
+                lastRecovery = DateTime.MinValue;
                 return;
             }
             buffering = false;
@@ -111,13 +113,14 @@ namespace F10Recorder
                 {
                     detail = "Saved " + duration + " s of new footage.";
                 }
-                else if (metrics.LastSaveAfterWindowLoss)
+                else if (metrics.LastSaveAfterSourceLoss.HasValue)
                 {
                     detail = "Saved " + duration + " s.";
                 }
-                if (metrics.LastSaveAfterWindowLoss)
+                if (metrics.LastSaveAfterSourceLoss is ReplaySourceLoss loss)
                 {
-                    detail = "No footage after window loss. " + detail;
+                    detail = (loss == ReplaySourceLoss.Display
+                        ? "No footage after display loss. " : "No footage after window loss. ") + detail;
                 }
             }
             show(success ? "Replay saved" : "Replay not saved", detail,

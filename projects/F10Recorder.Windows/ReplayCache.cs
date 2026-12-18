@@ -80,14 +80,14 @@ internal sealed record ReplaySaveResult(bool Succeeded, string File, string Erro
         metrics.LastSaveLimitedHistory = Interval?.LimitedHistory ?? false;
         metrics.LastSaveEarlierFootageExpired = Interval?.EarlierFootageExpired ?? false;
         metrics.LastSaveOnlyNewFootage = Request?.OnlyNewFootage ?? false;
-        metrics.LastSaveAfterWindowLoss = Request?.AfterWindowLoss ?? false;
+        metrics.LastSaveAfterSourceLoss = Request?.AfterSourceLoss;
     }
 }
 internal sealed record ReplayRequestInfo(Guid RequestId, Guid SessionId, long RequestedQpc, double End, string Destination)
 {
     internal DateTimeOffset RequestedUtc { get; init; }
     internal bool OnlyNewFootage { get; init; }
-    internal bool AfterWindowLoss { get; init; }
+    internal ReplaySourceLoss? AfterSourceLoss { get; init; }
 }
 internal sealed record SaveSubmission(string Rejection, Task<ReplaySaveResult> Completion, ReplayOutputDemand AdmissionDemand = null, ReplayInterval Interval = null)
 {
@@ -163,8 +163,9 @@ internal sealed partial class ReplayCache : IDisposable
         internal bool PreserveEvidence;
         internal bool PreserveAllSnapshots;
         internal Task Stop, Retirement;
-        internal long? WindowLostAt;
-        internal double? FrozenWindowEnd;
+        internal long? SourceLostAt;
+        internal ReplaySourceLoss Loss;
+        internal double? FrozenSourceEnd;
         internal readonly HashSet<Task> Saves = [];
         internal ReplayCompletedHistory History;
         internal double LastEnd;
@@ -828,9 +829,9 @@ internal sealed partial class ReplayCache : IDisposable
                 }
                 if (segments.Count == 0) return new(0, session.Bytes);
                 double start = segments[0].Start, end = segments[^1].End;
-                if (session.WindowLostAt.HasValue)
+                if (session.SourceLostAt.HasValue)
                 {
-                    if (session.FrozenWindowEnd is not double frozen) return new(0, session.Bytes);
+                    if (session.FrozenSourceEnd is not double frozen) return new(0, session.Bytes);
                     if (session.History != null && session.Info.RecordAudio)
                         start = ReplayHybridPlan.WindowStart(start, session.Info.FramesPerSecond);
                     end = Math.Min(end, frozen);
@@ -985,17 +986,17 @@ internal sealed partial class ReplayCache : IDisposable
             }
             if (!sessions.TryGetValue(id, out var session) || session.Retiring)
                 return new("The replay buffer is warming up or recovering.", null);
-            if (session.WindowLostAt.HasValue && !session.FrozenWindowEnd.HasValue)
-                return new("Wait for the selected window's completed footage to finish closing.", null);
+            if (session.SourceLostAt.HasValue && !session.FrozenSourceEnd.HasValue)
+                return new("Wait for the completed footage to finish closing.", null);
             double end = session.Source.SaveCutoffAt(triggerTimestamp);
             if (end <= 0) return new("The replay buffer is warming up or recovering.", null);
             var available = ReadSegments(session);
-            // A window can stop producing frames before we observe its loss.
+            // A source can stop producing frames before we observe its loss.
             // Only a new press after loss requests the completed history.
             // Previously accepted requests retain their exact endpoints.
-            if (session.WindowLostAt is long lostAt && session.FrozenWindowEnd is double retainedEnd)
+            if (session.SourceLostAt is long lostAt && session.FrozenSourceEnd is double retainedEnd)
             {
-                if (retainedEnd <= 0 || available.Count == 0) return new("No completed window footage is available.", null);
+                if (retainedEnd <= 0 || available.Count == 0) return new("No completed footage is available.", null);
                 double limit = Math.Min(available[^1].End, retainedEnd);
                 if (triggerTimestamp < lostAt && end > limit) return new("Capture stopped before the requested replay endpoint.", null);
                 end = Math.Min(end, limit);
@@ -1007,7 +1008,7 @@ internal sealed partial class ReplayCache : IDisposable
             var request = new ReplayRequestInfo(Guid.NewGuid(), id.Value, triggerTimestamp, end, root)
             {
                 OnlyNewFootage = onlyNewFootage,
-                AfterWindowLoss = session.WindowLostAt is long loss && triggerTimestamp >= loss,
+                AfterSourceLoss = session.SourceLostAt is long loss && triggerTimestamp >= loss ? session.Loss : null,
                 RequestedUtc = DateTimeOffset.UtcNow - Stopwatch.GetElapsedTime(triggerTimestamp)
             };
             string snapshot = Path.Combine(session.Info.Directory, "save-" + request.RequestId.ToString("N"));
@@ -1017,7 +1018,7 @@ internal sealed partial class ReplayCache : IDisposable
             {
                 ReplayInterval RequestedInterval()
                 {
-                    var full = request.AfterWindowLoss &&
+                    var full = request.AfterSourceLoss.HasValue &&
                         session.History != null && session.Info.RecordAudio && available.Count > 0
                         ? ReplayHybridPlan.WindowInterval(available.Min(s => s.Start), end,
                             session.Info.ReplaySeconds, session.Info.FramesPerSecond)
@@ -1105,11 +1106,18 @@ internal sealed partial class ReplayCache : IDisposable
     }
 
     internal Task StopWindowAcquisitionAsync(ReplaySessionId id, long lostAt)
+        => StopSourceAcquisitionAsync(id, lostAt, ReplaySourceLoss.Window);
+
+    internal Task StopSourceAcquisitionAsync(ReplaySessionId id, long lostAt, ReplaySourceLoss loss)
     {
         lock (gate)
         {
             if (!sessions.TryGetValue(id, out var session)) return Task.CompletedTask;
-            session.WindowLostAt ??= lostAt;
+            if (!session.SourceLostAt.HasValue)
+            {
+                session.Loss = loss;
+                session.SourceLostAt = lostAt;
+            }
             return Stop(session);
         }
     }
@@ -1117,6 +1125,9 @@ internal sealed partial class ReplayCache : IDisposable
     // The supervisor confirms both producer absence and release of the
     // capture storage guard. Completing StopCapture alone proves neither.
     internal void ConfirmWindowLoss(ReplaySessionId id)
+        => ConfirmSourceLoss(id);
+
+    internal void ConfirmSourceLoss(ReplaySessionId id)
     {
         Session session;
         Segment[] tails = [];
@@ -1124,15 +1135,15 @@ internal sealed partial class ReplayCache : IDisposable
         lock (gate)
         {
             if (!sessions.TryGetValue(id, out session) || session.Retiring ||
-                session.WindowLostAt is not long lostAt || session.Stop?.IsCompletedSuccessfully != true ||
-                !session.Source.Stopped) throw new IOException("Window capture has not finished closing.");
-            if (session.FrozenWindowEnd.HasValue) return;
+                session.SourceLostAt is not long lostAt || session.Stop?.IsCompletedSuccessfully != true ||
+                !session.Source.Stopped) throw new IOException("Capture has not finished closing.");
+            if (session.FrozenSourceEnd.HasValue) return;
             frozen = session.Source.SaveCutoffAt(lostAt);
             List<Segment> available;
             try { available = ReadSegments(session); }
             catch (Exception error) when (StorageFailure(error))
             {
-                Report("Window manifest could not be verified: " + error.Message);
+                Report("Capture manifest could not be verified: " + error.Message);
                 available = [];
             }
             if (available.Count == 0) frozen = 0;
@@ -1153,14 +1164,14 @@ internal sealed partial class ReplayCache : IDisposable
                 {
                     // A very short final row may have no AAC. Use the preceding
                     // verified boundary only, never the unverified video end.
-                    Report("Window tail could not be verified: " + error.Message);
+                    Report("Capture tail could not be verified: " + error.Message);
                 }
             }
             frozen = Math.Min(frozen, covered);
         }
         lock (gate)
         {
-            if (!session.Retiring && sessions.ContainsKey(id)) session.FrozenWindowEnd ??= frozen;
+            if (!session.Retiring && sessions.ContainsKey(id)) session.FrozenSourceEnd ??= frozen;
         }
     }
 
@@ -1173,7 +1184,7 @@ internal sealed partial class ReplayCache : IDisposable
     {
         if (session.Stop != null) return session.Stop;
         // Freeze at request time, before asynchronous process draining.
-        session.Source.FreezeAt(session.WindowLostAt ?? Stopwatch.GetTimestamp());
+        session.Source.FreezeAt(session.SourceLostAt ?? Stopwatch.GetTimestamp());
         return session.Stop = Task.Run(session.Source.StopCapture);
     }
 
