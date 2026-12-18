@@ -11,12 +11,20 @@ internal sealed class ReplayWorkerLifetime
     internal void Begin()
     {
         if (Interlocked.CompareExchange(ref state, 1, 0) != 0)
+        {
             throw new IOException("Replay worker lifetime is single-use.");
+        }
     }
 
     internal void Complete(bool joined)
     {
-        if (!joined) Volatile.Write(ref state, 3);
-        else Interlocked.CompareExchange(ref state, 2, 1);
+        if (!joined)
+        {
+            Volatile.Write(ref state, 3);
+        }
+        else
+        {
+            Interlocked.CompareExchange(ref state, 2, 1);
+        }
     }
 }

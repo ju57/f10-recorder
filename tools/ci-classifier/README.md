@@ -63,21 +63,42 @@ base tip or the main push before commit. PR classification and validation also c
 against the base tip if the branch diverged. No candidate tool runs in that
 job. The full suites still test the candidate in separate read-only jobs.
 
-Reviewed documentation alone runs [Markdown validation](../markdown-validator/README.md)
-without Windows or .NET. Both required names run on Ubuntu and require a
-successful decision and the expected suite outcome (skipped for docs,
-successful otherwise). An unavailable range or validation error requests
-both suites and fails both gates. New defects in reviewed docs alone fail
-both gates without starting either suite. Codex review and protected consent remain
-independent. See the run summary for reasons and outcomes.
+Every PR opening, update, reopen, draft conversion, ready transition and
+label change compares the complete PR again, even at the same head.
+Drafts run classification, applicable [Markdown validation](../markdown-validator/README.md)
+and offline artifact and review tests on Ubuntu. The selection output
+still describes the applicable suites. A separate lightweight flag defers
+them until ready. A routing failure requests both suites and blocks success.
+Invalid reviewed docs alone fail without starting either suite.
 
-For a full PR run, apply the full-ci label before the next update. Adding
-a label alone does not trigger CI. Dispatch and tags always run both suites
-without a change range. To disable selection, force selection to full after
-classification in a reviewed change. For a broken router, restore the two
-original job names and unconditional jobs, retaining all subsequent suite
-steps, and remove the routing and reporting jobs and routing-specific tests
-together under protected review. Keep branch protection unchanged.
+Ready PRs and main pushes run both suites unless only reviewed documentation
+changed. Applying the full-ci label immediately requests both suites, even
+on drafts or docs. Updates while labeled retain that override. Removing it
+starts a fresh decision under ordinary policy. Other label changes also
+recompute the decision so they cannot cancel a run without replacing it.
+Manual dispatch and tags run both suites without a comparison range.
+
+Only first-attempt ready PR events use the required names Core checks
+(Ubuntu) and Windows build. Each requires successful routing and its own
+successful suite, or an intentional skip for reviewed docs. Other events
+and retries use diagnostic names. Automatic PR events supersede earlier
+runs for that PR. Retries and manual runs have isolated concurrency groups.
+Cancellation fails the final gate even if the suites already succeeded.
+
+Before merge, match both required jobs to the **latest automatic PR run**
+for the current head, ready state and labels in Actions. Check its event in
+the summary, run ID and successful conclusion. A historical green result
+can remain visible on the same SHA. Read-only CI cannot revoke it. Reject
+missing, pending, cancelled, failed or mismatched runs. Trigger a fresh PR
+event if needed. Codex review and protected consent remain independent.
+
+Verify transitions by opening a draft with a workflow change, checking
+that neither suite started, then marking it ready without pushing. Confirm
+a distinct run on that head with both suites and both required names.
+If transitions prove unreliable, disable draft deferral and force full
+selection for every PR in a reviewed change. For a broken router restore
+unconditional suites under the two required names on ready PRs, retaining
+all suite steps and isolation of diagnostic runs. Keep protection unchanged.
 
 Run the fixture suites above and in the validator guide, then run
 `python -I -B .github/scripts/test_ci_routing.py` (Git Bash on Windows)

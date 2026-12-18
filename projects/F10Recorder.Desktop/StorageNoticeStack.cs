@@ -20,17 +20,36 @@ internal sealed class StorageNoticeStack : IDisposable
     {
         cards = [Problem, Target, Transient];
         Transient.Dismissed += () => Reposition(settings);
-        Target.Dismissed += () => { deferredTarget = false; Reposition(settings); };
-        Problem.Dismissed += () => { dismissedHold = observedHold; Reposition(settings); };
+        Target.Dismissed += () =>
+        {
+            deferredTarget = false;
+            Reposition(settings);
+        };
+        Problem.Dismissed += () =>
+        {
+            dismissedHold = observedHold;
+            Reposition(settings);
+        };
     }
-    internal void Present(string title, string message, NotificationKind kind, int duration, SettingsWindow currentSettings)
+    internal void Present(
+        string title,
+        string message,
+        NotificationKind kind,
+        int duration,
+        SettingsWindow currentSettings)
     {
         var window = kind == NotificationKind.Warning && duration <= 0 ? Problem : Transient;
-        if (window == Problem && observedHold && dismissedHold) return;
+        if (window == Problem && observedHold && dismissedHold)
+        {
+            return;
+        }
         if (screenshotPreparing)
         {
             window.Prepare(title, message, kind);
-            if (window == Transient) deferredDuration = duration;
+            if (window == Transient)
+            {
+                deferredDuration = duration;
+            }
             return;
         }
         window.Prepare(title, message, kind);
@@ -40,7 +59,10 @@ internal sealed class StorageNoticeStack : IDisposable
     internal void ObserveTarget(CapturePhase phase, string reason, bool paused, bool screenshot,
         SettingsWindow currentSettings, bool lossEvent = false)
     {
-        if (screenshot) HideForScreenshot();
+        if (screenshot)
+        {
+            HideForScreenshot();
+        }
         var heading = paused ? null : RecorderNotifications.TargetHeading(phase);
         if (heading == null)
         {
@@ -52,7 +74,10 @@ internal sealed class StorageNoticeStack : IDisposable
             {
                 if (!recent)
                 {
-                    if (Target.KeepInActions && Target.HasNotice) Target.Dismiss();
+                    if (Target.KeepInActions && Target.HasNotice)
+                    {
+                        Target.Dismiss();
+                    }
                     return;
                 }
                 heading = "Selected window was unavailable";
@@ -60,14 +85,20 @@ internal sealed class StorageNoticeStack : IDisposable
             }
             else
             {
-                if (Target.HasNotice) Target.Dismiss();
+                if (Target.HasNotice)
+                {
+                    Target.Dismiss();
+                }
                 return;
             }
         }
         else
         {
             // WaitingForTarget covers both stalled video and ambiguous windows.
-            if (phase == targetPhase && reason == targetReason) return;
+            if (phase == targetPhase && reason == targetReason)
+            {
+                return;
+            }
             targetPhase = phase;
         }
         targetReason = reason;
@@ -80,33 +111,53 @@ internal sealed class StorageNoticeStack : IDisposable
             Target.ShowPrepared(TargetDuration);
         }
     }
-    internal void Observe(bool storageHeld, bool screenshotInProgress, SettingsWindow currentSettings, string reason = null, string currentHoldId = null)
+    internal void Observe(
+        bool storageHeld,
+        bool screenshotInProgress,
+        SettingsWindow currentSettings,
+        string reason = null,
+        string currentHoldId = null)
     {
         bool restore = screenshotPreparing && !screenshotInProgress;
-        if (screenshotInProgress && !screenshotPreparing) HideForScreenshot();
+        if (screenshotInProgress && !screenshotPreparing)
+        {
+            HideForScreenshot();
+        }
         screenshotPreparing = screenshotInProgress;
         if (storageHeld)
         {
             if (!observedHold || holdId != null && currentHoldId != null && holdId != currentHoldId)
             {
-                observedHold = true; dismissedHold = false;
+                observedHold = true;
+                dismissedHold = false;
                 holdId = currentHoldId;
                 Present("Replay recording paused for storage",
                     string.IsNullOrWhiteSpace(reason) ? "Check storage, then resume recording explicitly." : reason,
                     NotificationKind.Warning, 0, currentSettings);
             }
-            else holdId ??= currentHoldId; // Missing identity is not evidence of a new hold.
+            else
+            {
+                holdId ??= currentHoldId;
+            } // Missing identity is not evidence of a new hold.
         }
         else if (observedHold)
         {
-            observedHold = false; dismissedHold = false; holdId = null;
+            observedHold = false;
+            dismissedHold = false;
+            holdId = null;
             Problem.Dismiss();
         }
         if (restore)
         {
             Reposition(currentSettings, restoring: true);
-            if (!Problem.IsVisible) Problem.ShowPrepared(0);
-            if (deferredTarget) Target.ShowPrepared(TargetDuration);
+            if (!Problem.IsVisible)
+            {
+                Problem.ShowPrepared(0);
+            }
+            if (deferredTarget)
+            {
+                Target.ShowPrepared(TargetDuration);
+            }
             deferredTarget = false;
             Transient.ShowPrepared(deferredDuration);
         }
@@ -114,7 +165,10 @@ internal sealed class StorageNoticeStack : IDisposable
     }
     internal void HideForScreenshot()
     {
-        if (screenshotPreparing) return;
+        if (screenshotPreparing)
+        {
+            return;
+        }
         screenshotPreparing = true;
         Problem.Hide(); // Temporary capture preparation is not user dismissal.
         if (Target.IsVisible)
@@ -134,12 +188,18 @@ internal sealed class StorageNoticeStack : IDisposable
         double total = -12, tallest = 0;
         foreach (var card in cards)
         {
-            if (!Include(card)) continue;
+            if (!Include(card))
+            {
+                continue;
+            }
             count++;
             total += card.Height + 12;
             tallest = Math.Max(tallest, card.Height);
         }
-        if (total <= 0) return;
+        if (total <= 0)
+        {
+            return;
+        }
         var area = Native.DisplayBounds(Native.GetForegroundWindow());
         double scale = Problem.DisplayScale(area.Left, area.Top);
         double available = area.Height / scale;
@@ -151,14 +211,25 @@ internal sealed class StorageNoticeStack : IDisposable
         int index = 0;
         foreach (var card in cards)
         {
-            if (!Include(card)) continue;
+            if (!Include(card))
+            {
+                continue;
+            }
             int column = index / rows;
-            if (index++ % rows == 0) offset = 0;
+            if (index++ % rows == 0)
+            {
+                offset = 0;
+            }
             card.Width = width;
             card.Position = new Avalonia.PixelPoint(area.Right - (int)((width + column * (width + 12)) * scale),
                 area.Top + (int)(NoticeWindow.StackY(available, total, offset) * scale));
             offset += card.Height + 12;
         }
     }
-    public void Dispose() { Transient.Close(); Target.Close(); Problem.Close(); }
+    public void Dispose()
+    {
+        Transient.Close();
+        Target.Close();
+        Problem.Close();
+    }
 }
