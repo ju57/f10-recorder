@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace F10Recorder;
 
 // Independent behavioral fixtures. No playable media or native producer exists.
-internal static class ReplayOutputValidationChecks
+internal static partial class ReplayOutputValidationChecks
 {
     static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
     static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
@@ -149,7 +149,8 @@ internal static class ReplayOutputValidationChecks
         internal readonly ReplaySessionId Id;
         internal readonly ReplayVolumeReservations Reservations;
         internal readonly ConcurrentQueue<string> Diagnostics = new();
-        internal Fixture(string root, Func<Task> wait = null, bool sharedLedger = false)
+        internal Fixture(string root, Func<Task> wait = null, bool sharedLedger = false,
+            Action<string> diagnostic = null)
         {
             root = Path.GetFullPath(root);
             Destination = Path.Combine(root, "clips"); Directory.CreateDirectory(Destination);
@@ -158,7 +159,8 @@ internal static class ReplayOutputValidationChecks
             Source = new(Path.Combine(root, "buffer", "session"));
             Source.Estimate = (s, _) => Demand(s);
             Reservations = sharedLedger ? new ReplayVolumeReservations(Path.Combine(root, "private-claims")) : null;
-            Cache = new(Files, waitForSegment: wait, diagnostic: Diagnostics.Enqueue, cacheDirectory: Path.Combine(root, "buffer"), volumeReservations: Reservations);
+            Cache = new(Files, waitForSegment: wait, diagnostic: diagnostic ?? Diagnostics.Enqueue,
+                cacheDirectory: Path.Combine(root, "buffer"), volumeReservations: Reservations);
             Id = Cache.RegisterSession(Source);
         }
         internal ReplayOutputDemand Demand(ReplayOutputSelection s, long peak = 8192) => new(ReplayOutputEvidenceKind.CalibratedEstimate,
@@ -307,6 +309,7 @@ internal static class ReplayOutputValidationChecks
             try { await action(Path.Combine(root, name)); results.Add(new { name, result = "passed" }); }
             catch (Exception ex) { failed++; results.Add(new { name, result = "failed", error = ex.ToString() }); }
         }
+        await CheckExceptionHandlersAsync(Check);
         await Check("source-cleanup-failure-overrides-user-cancellation", path =>
         {
             int closed = 0;
