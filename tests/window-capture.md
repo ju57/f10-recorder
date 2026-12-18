@@ -377,6 +377,16 @@ controller's target poll. The lower bound is zero if the poll succeeds
 before the call returns. Older runs have no bounds. These timings do not
 measure a worker status update, notification visibility or encoder stalls.
 
+For `restore`, analyze the full root together. The checker verifies the fixture
+process and start time, increasing window generation, distinct session directories
+and advancing picture IDs across the two decoded sources, including preroll.
+The first recovered picture must come from a paint after the restore call
+returned. The controller timestamps the first closed segment observed after
+checking the target, capture health and playback. The checker allows at most
+10 seconds from the start of the restore call to that observation. Older
+trials without the observation report a null bound. This measures the private
+controller. A standalone re-export cannot establish recovery or worker readiness.
+
 The controller checks for producer exit and no automatic MP4 before it
 requests Save. It checks loopback availability at launch, during capture and
 on both sides of shutdown. A reconnect cannot erase an interruption. The

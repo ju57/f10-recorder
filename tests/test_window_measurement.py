@@ -6,11 +6,47 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from window_measurement import NOTICE_BYTES, check_notice_region, loss_bounds, notice_overlap
+from window_measurement import NOTICE_BYTES, check_notice_region, check_restore, loss_bounds, notice_overlap
 from window_measurement import allocation, check_audio_tail, check_freshness, check_picture_clock, check_playback, marker
 
 
 class WindowMeasurementTests(unittest.TestCase):
+    def test_restore_requires_same_fixture_new_session_and_fresh_picture(self):
+        before = dict(Id=4, StartTime="birth", Generation=1, QpcFrequency=1000, QpcEpoch=100,
+                      DirectoryPath="session-a", ReferenceScope="scope", mode="restore",
+                      transitionTimingRequired=True, recoveryTimingRequired=True)
+        after = dict(before, Generation=2, QpcEpoch=1500, DirectoryPath="session-b")
+        minimized = dict(phase="TargetMinimized", fixtureExited=False, absent=800, lost=700, CaptureExitCode=0)
+        closed = dict(phase="TargetClosed", fixtureExited=True, requested=13000,
+                      firstHealthySegmentQpc=11000, CaptureExitCode=0)
+        event = dict(start=1000, end=1020, frequency=1000)
+        paints = {40: (600, 610), 41: (690, 695), 42: (1510, 1520)}
+
+        def verify(second=after, closure=closed, transition=event, first=42):
+            return check_restore(before, minimized, 900, second, closure, transition, 40, first, paints)
+
+        self.assertEqual(verify()["healthy_segment_max_ms"], 10000)
+        for change in (dict(Generation=1), dict(Id=3), dict(StartTime="other"), dict(DirectoryPath="session-a"),
+                       dict(ReferenceScope="other"), dict(QpcFrequency=1), dict(mode="close")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify(second=dict(after, **change))
+        for first in (40, 41):
+            with self.assertRaises(ValueError):
+                verify(first=first)
+        for tick in (0, 1501, 11001, 13001):
+            with self.assertRaises(ValueError):
+                verify(closure=dict(closed, firstHealthySegmentQpc=tick))
+        for transition in (None, dict(event, start=899), dict(event, end=1501), dict(event, frequency=0)):
+            with self.assertRaises(ValueError):
+                verify(transition=transition)
+        del closed["firstHealthySegmentQpc"]
+        with self.assertRaises(ValueError):
+            verify()
+        for source in (before, after):
+            del source["recoveryTimingRequired"]
+            del source["transitionTimingRequired"]
+        self.assertIsNone(verify(transition=None)["healthy_segment_max_ms"])
+
     def test_saved_notice_overlap_requires_distinct_in_range_paints(self):
         report = dict(accepted=True, frequency=1000, first=1000, last=4500, presented=5045)
         close = dict(requested=5000, lost=5020)

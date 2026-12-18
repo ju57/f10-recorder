@@ -179,6 +179,12 @@ The controller detected loss within 0–29.0814 ms of the bracketed close operat
 
 Producer shutdown took 203.732 ms after detection. The retained MP4 contained 373 ordered pictures over 6.217 s with stereo AAC. The longest repeated run was two pictures. The analyzer measured zero excess stale time after its clock and one-frame allowances. The two complete coded A/V events had conservative bounds of 35.535 and 33.213 ms. This was a close-only test with a private reservation. It did not exercise restoration, the production worker, the post-loss Save message or a game presentation mode.
 
+## Checking the return to a supported window
+
+The previous analyzer accepted the i19-07 pair even when the second source generation was replaced in memory with the first. The [restore check](../../tests/window-capture.md#selected-window-measurements) now rejects that mutation. The unmodified pair passed with generations 1 and 2, separate sessions, last pre-loss source ID 497 and first recovered ID 532. These IDs include preroll. The numerical difference does not measure missing video duration.
+
+The old archive cannot bound healthy return. The updated controller records when it first observes a closed segment after checking the original target, playback and session health. The analyzer compares it with the start of the restore call and verifies the first recovered picture was painted after the call completed. Synthetic controls accept exactly ten seconds and reject one millisecond beyond it, a changed process, a reused session and a stale picture. This is a private acquisition check. Worker readiness, manual restart and pause during a live transition require separate evidence.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
