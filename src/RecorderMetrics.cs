@@ -45,6 +45,7 @@ namespace F10Recorder
         public double LastSaveRequestedSeconds, LastSaveAvailableSeconds, LastSaveStart, LastSaveEnd;
         public bool LastSaveLimitedHistory;
         public bool LastSaveOnlyNewFootage, LastSaveEarlierFootageExpired;
+        internal bool LastSaveAfterWindowLoss { get; set; }
         public string LastSaveValidation;
         public long LastSaveDecodedFrames;
         public long LastSaveCodedPictures, LastSaveAudioPackets;

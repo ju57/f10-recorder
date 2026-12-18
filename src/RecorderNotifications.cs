@@ -111,6 +111,14 @@ namespace F10Recorder
                 {
                     detail = "Saved " + duration + " s of new footage.";
                 }
+                else if (metrics.LastSaveAfterWindowLoss)
+                {
+                    detail = "Saved " + duration + " s.";
+                }
+                if (metrics.LastSaveAfterWindowLoss)
+                {
+                    detail = "No footage after window loss. " + detail;
+                }
             }
             show(success ? "Replay saved" : "Replay not saved", detail,
                 success ? NotificationKind.Success : NotificationKind.Warning, success ? 4000 : 6000);

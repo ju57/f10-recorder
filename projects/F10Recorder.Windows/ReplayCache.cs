@@ -80,12 +80,14 @@ internal sealed record ReplaySaveResult(bool Succeeded, string File, string Erro
         metrics.LastSaveLimitedHistory = Interval?.LimitedHistory ?? false;
         metrics.LastSaveEarlierFootageExpired = Interval?.EarlierFootageExpired ?? false;
         metrics.LastSaveOnlyNewFootage = Request?.OnlyNewFootage ?? false;
+        metrics.LastSaveAfterWindowLoss = Request?.AfterWindowLoss ?? false;
     }
 }
 internal sealed record ReplayRequestInfo(Guid RequestId, Guid SessionId, long RequestedQpc, double End, string Destination)
 {
     internal DateTimeOffset RequestedUtc { get; init; }
     internal bool OnlyNewFootage { get; init; }
+    internal bool AfterWindowLoss { get; init; }
 }
 internal sealed record SaveSubmission(string Rejection, Task<ReplaySaveResult> Completion, ReplayOutputDemand AdmissionDemand = null, ReplayInterval Interval = null)
 {
@@ -1005,6 +1007,7 @@ internal sealed partial class ReplayCache : IDisposable
             var request = new ReplayRequestInfo(Guid.NewGuid(), id.Value, triggerTimestamp, end, root)
             {
                 OnlyNewFootage = onlyNewFootage,
+                AfterWindowLoss = session.WindowLostAt is long loss && triggerTimestamp >= loss,
                 RequestedUtc = DateTimeOffset.UtcNow - Stopwatch.GetElapsedTime(triggerTimestamp)
             };
             string snapshot = Path.Combine(session.Info.Directory, "save-" + request.RequestId.ToString("N"));
@@ -1014,7 +1017,7 @@ internal sealed partial class ReplayCache : IDisposable
             {
                 ReplayInterval RequestedInterval()
                 {
-                    var full = session.WindowLostAt is long loss && triggerTimestamp >= loss &&
+                    var full = request.AfterWindowLoss &&
                         session.History != null && session.Info.RecordAudio && available.Count > 0
                         ? ReplayHybridPlan.WindowInterval(available.Min(s => s.Start), end,
                             session.Info.ReplaySeconds, session.Info.FramesPerSecond)

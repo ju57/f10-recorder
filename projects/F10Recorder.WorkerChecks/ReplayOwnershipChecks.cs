@@ -1733,6 +1733,16 @@ internal static class ReplayOwnershipChecks
             Require((await Finish(f.Save(6))).Interval.End == 2.5, "Late loss moved an earlier frozen endpoint.");
         });
 
+        static string SavedNotice(ReplaySaveResult result)
+        {
+            var metrics = new RecorderMetrics();
+            result.WriteInterval(metrics);
+            string detail = null;
+            var notices = new RecorderNotifications((_, message, _, _) => detail = message);
+            notices.SaveFinished(result.File, result.Succeeded, metrics);
+            return detail;
+        }
+
         await Check("window-loss-saves-only-the-completed-tail", async path =>
         {
             using var f = new Fixture(path, audio: true, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
@@ -1744,6 +1754,9 @@ internal static class ReplayOwnershipChecks
                 $"After loss, expected the closed interval [1,3]. Actual end {save.Request?.End}. {save.Rejection}");
             var result = await Finish(save);
             Require(result.Succeeded && result.Interval.LimitedHistory, result.Error ?? "Expected a short retained save.");
+            string notice = SavedNotice(result);
+            Require(notice.Contains("No footage after window loss.") && notice.Contains("Saved 2 s of"),
+                $"Retained save did not disclose the missing tail and duration: {notice}");
             Require(!f.NewFootage(10).Accepted && f.Cache.GetStatus(f.Id, true).BufferedSeconds == 0 &&
                 f.Cache.GetStatus(f.Id).BufferedSeconds == 2, "Retained footage availability ignored the saved endpoint.");
             await f.Cache.RetireSessionAsync(f.Id);
@@ -1777,7 +1790,17 @@ internal static class ReplayOwnershipChecks
             f.Cache.ConfirmWindowLoss(f.Id);
             var saved = await Finish(f.Save(7));
             Require(saved.Succeeded && saved.Interval.End == 2.5, "Post-loss output extended beyond the stop clock.");
-            Require((await Finish(f.Save(2))).Interval.End == 2, "Earlier trigger moved forward.");
+            Require(SavedNotice(saved).Contains("No footage after window loss."), "Retained Save omitted window loss.");
+            var earlier = await Finish(f.Save(2));
+            Require(earlier.Interval.End == 2, "Earlier trigger moved forward.");
+            Require(!SavedNotice(earlier).Contains("window loss"), "Earlier trigger reported a later interruption.");
+            using var full = new Fixture(Path.Combine(path, "full"), replaySeconds: 2);
+            await full.Cache.StopWindowAcquisitionAsync(full.Id, full.Source.Trigger(3));
+            full.Cache.ConfirmWindowLoss(full.Id);
+            var atLoss = await Finish(full.Save(3));
+            Require(atLoss.Succeeded && !atLoss.Interval.LimitedHistory &&
+                SavedNotice(atLoss) == "No footage after window loss. Saved 2 s.",
+                "A full interval requested at loss must still identify the interruption.");
             using var shortBuffer = new Fixture(Path.Combine(path, "short"), audio: true);
             await shortBuffer.Cache.StopWindowAcquisitionAsync(shortBuffer.Id, shortBuffer.Source.Trigger(1.75));
             shortBuffer.Cache.ConfirmWindowLoss(shortBuffer.Id);
