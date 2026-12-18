@@ -14,7 +14,7 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 
 | Reference row | Prior evidence | Remaining proof on current production |
 | --- | --- | --- |
-| SRC-D-WIN | [Monitor WGC control](../m0-review/wgc-monitor-comparison-20261025.md) decoded 171 distinct IDs over 5.984362 s | Production Desktop Duplication, chosen monitor and actual acquisition clock |
+| SRC-D-WIN | [Framed desktop diagnostic](#numbered-window-on-the-primary-desktop) confirmed margins, title strip, external marker and 359 distinct IDs. [Earlier WGC control](../m0-review/wgc-monitor-comparison-20261025.md) used a different backend | Worker, acquisition clock, representative games and transitions |
 | SRC-D-BFL | [Primary monitor diagnostic](#numbered-borderless-desktop): 358 distinct IDs in 360 frames, separate marker included for 120 frames | Worker, acquisition clock, representative games and transitions |
 | SRC-D-OPT | No qualifying input reviewed | Verified ordinary Fullscreen setting and actual presentation through capture |
 | SRC-W-WIN | Two archived 1008 × 660 moving-window samples exported on 1f0340b with all 75 eligible marker positions in order | Live original identity, background exclusion and timing |
@@ -267,6 +267,27 @@ from its epoch-based output timestamp gave a median 1.199 ms and maximum
 35.123 ms. These are clock comparisons, not acquisition or display latency.
 There was no raw acquisition trace, audio, production worker or source loss.
 
+## Numbered window on the primary desktop
+
+The same delayed desktop route on 99e42cf recorded a 1600 × 900 client
+inside a standard titled window. Both teal margins and the contrasting
+title strip were present throughout the 360 decoded frames. The separate
+magenta panel occupied the sampled area on frames 106 through 224 inclusive
+(zero-based), with no magenta samples outside that interval. Both focus
+checks and the windowed DXGI state held. PresentMon reported 758 Hardware
+Composed: Independent Flip events on the fixture swap chain during the
+engine interval, none marked dropped. The same presentation label occurred
+in the borderless trial, so the label alone cannot distinguish the modes.
+
+All 359 distinct checksummed IDs matched successful DXGI frame statistics
+by submission count. The first IDs were 406, 408, 408, 411. Only 408
+repeated. The demux log again showed a 43 ms interval between its second
+and third ticks. The maximum step between sampled Present returns was
+25.031 ms. MP4 PTS followed ticks 15 through 374 at 60 Hz within 1 µs.
+The output timestamp minus the corresponding Present return had median
+5.884 ms and maximum 18.877 ms. The same timing and worker limitations
+as in the borderless diagnostic apply.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -331,3 +352,5 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | Restore decoder report | bcf311b22df4a3bddca850fb715a38550852cf9c6957e03276b493aba63bce52 |
 | Borderless desktop manifest | bc4cbadcaba9b5f29a951428ead171efb5c5dc4eff3ad3920adaeb086959d292 |
 | Borderless desktop MP4 | 804e7994568db64ed2802b0ad11c4834951629782ea671921f1642e7d73bfeff |
+| Framed desktop manifest | 2ae091c28ec1d6f492e8dd8bb4fcc49f41002bc30ecd595769c3ee12184959cd |
+| Framed desktop MP4 | 03b4e4c8cabaa83bee082cfab6909189077b4142ce53f03080c1649599f71991 |
