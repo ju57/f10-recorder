@@ -1,6 +1,6 @@
 # Windows capture investigation for [#9](https://github.com/ju57/f10-recorder/issues/9)
 
-18 December 2026 · Offline checks and live diagnostic against the video configuration of 2763072160d8eaaf421857d0b93d3ec7592f9f90. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
+18 December 2026 · Offline checks and live diagnostics through 99e42cf. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
 ## What stopped advancing
 
@@ -15,7 +15,7 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 | Reference row | Prior evidence | Remaining proof on current production |
 | --- | --- | --- |
 | SRC-D-WIN | [Monitor WGC control](../m0-review/wgc-monitor-comparison-20261025.md) decoded 171 distinct IDs over 5.984362 s | Production Desktop Duplication, chosen monitor and actual acquisition clock |
-| SRC-D-BFL | No qualifying input reviewed | Borderless coverage, marker, transition and timing |
+| SRC-D-BFL | [Primary monitor diagnostic](#numbered-borderless-desktop): 358 distinct IDs in 360 frames, separate marker included for 120 frames | Worker, acquisition clock, representative games and transitions |
 | SRC-D-OPT | No qualifying input reviewed | Verified ordinary Fullscreen setting and actual presentation through capture |
 | SRC-W-WIN | Two archived 1008 × 660 moving-window samples exported on 1f0340b with all 75 eligible marker positions in order | Live original identity, background exclusion and timing |
 | SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. Rate conversion yielded 355 distinct IDs directly and 358 via lavfi in 360 frames each. All excluded the marker. CS2 on 1232ed1, 1,171 frames. Private restore controller observed a healthy segment within 2.710 s | Same-build worker recovery, privacy, timing and visible warning |
@@ -238,6 +238,35 @@ controls exercise the selector, without measuring any monitor or game.
 A changing numbered source and an independent presentation trace can
 distinguish stale pictures from a static scene.
 
+## Numbered borderless desktop
+
+On 99e42cf the primary output lookup and independent display preview agreed.
+The same numbered borderless fixture filled the 1920 × 1080 primary at
+240 Hz and submitted at 120 Hz. The diagnostic used the required delayed
+Desktop Duplication graph from the Windows assembly, a separate lavfi input,
+cursor, reference H.264 NVENC options and a video-only MP4. The engine
+confirmed delayed timing. Between launch and exit PresentMon logged 758
+Hardware Composed: Independent Flip events on the fixture swap chain, none
+marked dropped. The fixture retained focus and reported windowed DXGI state.
+
+All 360 decoded pictures had valid checksummed IDs. Each of the 358 distinct
+IDs mapped by submission count to successful DXGI frame statistics. The
+separate magenta panel occupied the sampled area on zero-based frames 107
+through 226 inclusive. No magenta samples appeared outside that interval.
+The [selected-window comparison](#separate-video-input-on-the-numbered-window)
+excluded the same panel. This confirms the expected difference on the two
+diagnostic paths, without testing a switch between them.
+
+The first IDs were 404, 406, 406, 406, 411. No later ID repeated. The
+largest step between the corresponding Present returns was 41.708 ms.
+The demux log paused for 43 ms between ticks 15 and 16 during encoder
+startup. The logs do not establish why the picture repeated. The first
+360 selector ticks ran from 14 through 373 at 60 Hz. Relative MP4 PTS
+matched those ticks within 1 µs. Subtracting each picture's Present return
+from its epoch-based output timestamp gave a median 1.199 ms and maximum
+35.123 ms. These are clock comparisons, not acquisition or display latency.
+There was no raw acquisition trace, audio, production worker or source loss.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -300,3 +329,5 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | Retained MP4 after minimization | aab2d5b1976fdd29cfeeeb94a9595d6aff91f941424667540b08c7d1860472e3 |
 | New session MP4 after restore | 0f864052830389ec267be184147edbef577d4ea3dde113fc65a0f4f0ff9cbe96 |
 | Restore decoder report | bcf311b22df4a3bddca850fb715a38550852cf9c6957e03276b493aba63bce52 |
+| Borderless desktop manifest | bc4cbadcaba9b5f29a951428ead171efb5c5dc4eff3ad3920adaeb086959d292 |
+| Borderless desktop MP4 | 804e7994568db64ed2802b0ad11c4834951629782ea671921f1642e7d73bfeff |
