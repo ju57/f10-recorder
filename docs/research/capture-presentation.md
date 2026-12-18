@@ -18,7 +18,7 @@ The [#108 change](https://github.com/ju57/f10-recorder/pull/108) arms the select
 | SRC-D-BFL | No qualifying input reviewed | Borderless coverage, marker, transition and timing |
 | SRC-D-OPT | No qualifying input reviewed | Verified ordinary Fullscreen setting and actual presentation through capture |
 | SRC-W-WIN | Controlled file checks cover loss policy | Moving window, original identity, background exclusion and timing |
-| SRC-W-BFL | Numbered diagnostic, 359 distinct pictures and no marker leakage. CS2 on 1232ed1, 1,171 frames. Separate 1eeae94 fixture recovered in 3.0015 s | Same-build privacy, timing and visible warning |
+| SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. With rate conversion, 355 distinct IDs in 360 frames and a five-frame startup hold. Both excluded the marker. CS2 on 1232ed1, 1,171 frames. Separate 1eeae94 fixture recovered in 3.0015 s | Same-build privacy, timing and visible warning |
 | SRC-W-OPT | CS2 Fullscreen on 1232ed1, 814 decoded frames. Later CS2 Practice startup was interrupted. League of Legends diagnostic sustained 680 handoffs and 360 decoded frames | Production worker, displayed identity, timing, transitions and privacy |
 
 Historical CS2 borderless and Fullscreen traces contained 13,585 and 5,378 non-dropped Independent Flip events respectively across their **entire** files, one swap chain each. These totals include time outside capture. The Fullscreen trace lacked the final 0.501 s of worker coverage. Both clips decoded through EOF including audio. Decoded video PTS matched sorted packet PTS exactly, with strictly increasing decode timestamps. This cannot identify the original picture or establish its absolute acquisition time. The [older transition test](../m0-review/capture-recovery-20261025.md) found two stale pictures despite orderly timestamps. Use checksummed source IDs and independent display evidence. Do not assign identity by nearest timestamp or reject static scenes.
@@ -100,7 +100,23 @@ The [window acquisition policy](../../tests/window-capture.md#acquisition-and-ou
 
 All input intervals survived the clock expression exactly. Every output label matched the prediction. The longest hold was two frames. All 360 simulated League output ticks matched the recorded packet ticks. This cannot identify the original game picture selected at each tick. The numbered offsets are controlled inputs. Increasing the offset by 100 ms moved the sequence by six ticks without changing any ID. Increasing it by 8,333 µs instead changed the ID at 194 of 358 shared ticks. The first clock reading can therefore affect sampling even when all relative input intervals survive. This is insufficient grounds for a clock correction.
 
-A synthetic run of the diagnostic observer also logged 120 filter inputs and 60 outputs. The reader rejected changed input and output times. The next comparison needs the actual delivery anchor, acquisition and filter events and decoded source IDs in one run. Replaying a 60 Hz capped source cannot establish which pictures a live 120 Hz acquisition would supply.
+A synthetic run of the diagnostic observer also logged 120 filter inputs and 60 outputs. The reader rejected changed input and output times. Replaying a 60 Hz capped source cannot establish which pictures a live 120 Hz acquisition would supply.
+
+## Live rate conversion on the numbered window
+
+**The video decoded and excluded the marker. Startup freshness remains open.** The first prompt timed out without a registered click or capture. A separately authorized trial on 927df36 used a 30-second start button, then the same numbered source and marker check. The diagnostic observer used the selected-window video graph with cursor enabled, a 120 Hz WGC ceiling, the RTC anchor, fps=60:round=near, production H.264 NVENC options and a 360-frame MP4 limit. Debug logging was enabled. No audio, desktop acquisition, rolling buffer, worker or Save was involved.
+
+- The submission inventory validated 1,100 source calls. During the engine interval, PresentMon identified 764 Hardware Composed: Independent Flip events on one chain with zero marked dropped. All rows identified the fixture despite the general privilege warning. Source and tracker exited successfully, all seven processes closed and ETW was absent.
+- All 671 raw timestamps advanced. Handoff deltas matched exactly. The first RTC offset was 304,598 µs. The epoch bracket was 5 µs. All 671 filter input times, 360 output ticks (18–377), encoder packets, mux timestamps and decoded PTS passed the timing comparison. The first raw timestamp was 304.5351 ms after the bracket midpoint. The difference is not a calibrated latency.
+- The six-second clip contained 360 decoded frames with 355 distinct, ordered source IDs. There were 100 distinct IDs before the marker, 119 during it and 136 after it. The source retained focus. No magenta pixels were detected across the full 240 × 160 marker rectangle. Relative video PTS minus Present-return time ranged from −1.3030 to 74.8597 ms after subtracting the first value of each series.
+
+### Startup hold
+
+ID 367 occupied frames 3–7 (one-based). ID 378 followed. Raw acquisition timestamps jumped by 83.4161 ms while ten source calls returned and ten PresentMon events were recorded. The next filter input advanced from rounded tick 20 to 25. The filter emitted the preceding picture at ticks 20 through 24. A separate two-frame hold of ID 648 occurred at frames 143–144. Neither event was the earlier two-second Legacy Flip stall.
+
+Replay the 671 HANDOFF deltas with ordinal barcodes and the measured RTC offset using the offline procedure above. The pinned queue engine reproduced the same 360 ticks and all five repeat positions (4–7 and 144). This explains the output holds from input timing without proving why the input gap occurred. No timestamp or threshold was changed.
+
+The trace shows 88.7237 ms between the second completed handoff and the next demand. The first encoder send began 88.7869 ms after that handoff. The debug log places NVENC initialization between the first filter output and the third filter input. The equivalent demand gap was 33.9678 ms in the League diagnostic and 0.0230 ms in the unretimed numbered trial, where encoding had already started. Different acquisition rates, filter graphs and workloads limit this comparison. Isolate encoder startup from capture demand and callback scheduling before attributing cause. Do not mask the gap by retiming output or treating each 60 Hz packet as a fresh source picture.
 
 ## Recheck and acceptance
 
@@ -138,3 +154,8 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | Numbered window clip | 371f80e13b6e0ba47fc3205b8ebd37e36ebf6827d019da93d9adbcab10ea6c08 |
 | Numbered window observer trace | 524806e6ad5c8f1829d70dabac2a3cb4d81ad69e7cd2e6d195bb6328f5e1704d |
 | Window-stop queue engine for offline replay | c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d |
+| Live rate conversion plan | 1582d89c0b74ad7fc0867f2bdc7e70d508ea750490ba644e8743c2b672f2b845 |
+| Live rate conversion manifest | 281ac913bc57e6d6d4fad167a70639511f73e410eee147943ba922b973de66ed |
+| Live rate conversion MP4 | b396ffbb5c6e5aab8d248101f553af161497bf2570b351f08365f773c67b6201 |
+| Live rate conversion observer trace | 068b6f8aeff99f95939fc1071fa0377b5f4d0e4f5f0b6d6100068dbbf7cff16d |
+| Live rate conversion filter log | 3f2c8fe7f09689a040ba7d08bc953a2225ec00093b20a80eaa13bc81bf07dfbf |
