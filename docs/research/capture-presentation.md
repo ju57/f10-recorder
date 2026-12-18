@@ -167,6 +167,18 @@ All four MP4 hashes matched before and after the notice change. The scaled marke
 
 The current [measurement analyzer](../../tests/window_measurement.py) also rechecked 59 hash-bound files from i19-07 on 827c69d. Each of the two historical saves had 372 pictures, at most two consecutive copies and zero excess stale time under the next-paint test with its one-frame and clock allowances. The largest coded A/V bound was 39.346 ms. The archived runs lack transition call brackets, playback continuity observations and a paired notice observation. Controller detection alone cannot fill those gaps.
 
+## Attended notice and closure check
+
+The [close diagnostic](../../tests/window-capture.md#selected-window-measurements) used the queue product built from the 1f0340b source, the numbered 1920 × 1080 borderless fixture, selected-window capture, 60 Hz H.264 and default stereo loopback. A launcher DPI precheck stopped before any capture. After correcting the native argument type and validating geometry in preview, one capture ran. The fixture and encoder exited normally. Continuous playback checks passed on both sides of shutdown. No automatic clip appeared before the explicit retained Save.
+
+The observer reported **444 on the primary display, then 980 on the second display**, in order, before the challenge record was opened. Both matched. The observer reported no interruption, loss of focus or difficulty reading either card. The first card remained inside the checked upper-right rectangle during sampling. The saved interval overlapped 211 pictures from 173 distinct fixture paints during that observation. The [decoder](../../tests/window_measurement.py) found no unexpected tile in the 768 × 384 region across 493 source and 373 saved pictures. The second card followed closure and cannot demonstrate exclusion. Neither card activated the UI in the harness.
+
+The loss card changed displays. [StorageNoticeStack](../../projects/F10Recorder.Desktop/StorageNoticeStack.cs) positions cards using the foreground window at layout time. After closure that may be on another display. This trial did not log the new foreground owner or establish same-display placement. Keep the separate placement work on #19 distinct.
+
+The controller detected loss within 0–29.0814 ms of the bracketed close operation. The presenter returned 15.3558 ms after detection. These bounds cover neither worker transport nor the first visible pixel. The observer confirmed readability without a synchronized optical timestamp. **The two-second visible warning gate remains open.**
+
+Producer shutdown took 203.732 ms after detection. The retained MP4 contained 373 ordered pictures over 6.217 s with stereo AAC. The longest repeated run was two pictures. The analyzer measured zero excess stale time after its clock and one-frame allowances. The two complete coded A/V events had conservative bounds of 35.535 and 33.213 ms. This was a close-only test with a private reservation. It did not exercise restoration, the production worker, the post-loss Save message or a game presentation mode.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -220,3 +232,7 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | i19-02 A/V inventory, cross-checked against closed07 and closed08 | 591cda1d449d3aaba93867d9afe9b92a6057fe94729427dac60b7e3b09e1f466 |
 | Paired closed export reports | 90b87c952f4bf61158ae5a11e16850c21af92c498a692bb26325b11af09690bf |
 | i19-07 inventory | 394f1d315fd80d7c59ddc2513934b58a59f1f7119b252a588d4f1ac419a27982 |
+| Attended close manifest | 3c7868373a7167d0b4a2dc8493cc6e6317343f6c36286ff7ac82f093ab65c2e9 |
+| Notice challenge and timing | 8a0f9b170496edf9a3da68212a8cdb172af620fd3a8a1d3c6dce26b92ed0ea3e |
+| Attended close MP4 | 0f730a77eba0e9353f6cd938a73d75546d249dd18b8b98bc82ac814646cd4d65 |
+| Attended close decoder report | 49f327bcdfab0ad70383cdb0d7376d4de8f9c08ccdb73b90bb36b7827955f06d |
