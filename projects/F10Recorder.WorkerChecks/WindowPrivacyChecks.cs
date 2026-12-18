@@ -164,6 +164,9 @@ internal static class WindowPrivacyChecks
                 Send("reference");
                 Until(() => WindowReplayProfile.ReferenceSize(target.Read()), "Reference client size was not observed.");
                 WindowReplayProfile.RequireSize(target.Read());
+                var profile = WindowReplayProfile.FromContext(CaptureSession.WindowReferenceRecipe(new ReplayPlaybackKey(1, true, "fixture")));
+                string admitted = profile.Scope(1);
+                Check(profile.MatchesLaunch(target.Read(), 1, admitted), "Reference geometry did not match the prepared scope.");
                 Send("resize");
                 Until(() => !WindowReplayProfile.ReferenceSize(target.Read()), "Unsupported resize was not observed.");
                 bool rejected = false;
@@ -171,6 +174,7 @@ internal static class WindowPrivacyChecks
                 catch (IOException error) { rejected = error.Message == WindowReplayProfile.SizeMessage; }
                 Check(rejected && target.Read().Generation == initial.Generation, "Unsupported client size changed the selection or was admitted.");
                 var resized = target.Read();
+                Check(!profile.MatchesLaunch(resized, 1, admitted), "The same window changed size during admission.");
                 Check(WindowReplayProfile.ForSession(resized, initial.Generation).Available
                     && WindowReplayProfile.ForSession(resized, null).Phase == CapturePhase.WaitingForTarget
                     && WindowReplayProfile.ForSession(resized, initial.Generation - 1).Phase == CapturePhase.WaitingForTarget,

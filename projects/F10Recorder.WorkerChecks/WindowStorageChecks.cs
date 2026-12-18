@@ -111,6 +111,7 @@ internal static partial class ReplayCalibrationCatalogChecks
         cases.Add("window-rejects-monitor-off-empty-and-different-endpoint");
         storage.RequireAdmission(root, root, settings);
         storage.RequireResume(root, root, key, window: true);
+        CheckWindowClientScope(profile, model, key, root, security, () => Read(), cases);
         Reject(() => storage.BeginCapture(Bind(456, "other").Scope(5), root, root, () => { }, playback: key, window: true));
         Require(!storage.CapturePending && storage.Hold.Held, "A mismatched window must stop retries before acquiring a capture guard.");
         cases.Add("window-admission-resume-and-prelaunch-recheck");
@@ -125,5 +126,36 @@ internal static partial class ReplayCalibrationCatalogChecks
             && storage.Hold.Reason.Contains("withdrawn"), "Withdrawal must stop the bound capture.");
         storage.CompleteCapture(true);
         cases.Add("window-withdrawal-stops-capture");
+    }
+
+    static void CheckWindowClientScope(WindowReplayProfile profile, ReplayReferenceModel model, ReplayPlaybackKey key,
+        string root, string security, Func<ReplayCalibrationAvailability> read, List<string> cases)
+    {
+        string reference = profile.ScopeForClient(key.Minutes, 1920, 1080);
+        string smaller = profile.ScopeForClient(key.Minutes, 1600, 900);
+        Require(reference == model.Scope && smaller != reference,
+            "The same output canvas must not transfer a 1920x1080 measurement to a 1600x900 client.");
+        Require(smaller != profile.ScopeForClient(key.Minutes, 900, 1600)
+            && smaller != profile.ScopeForClient(key.Minutes, 1600, 901)
+            && smaller != profile.ScopeForClient(1, 1600, 900)
+            && smaller != (profile with { EndpointHash = Hash("different") }).ScopeForClient(key.Minutes, 1600, 900)
+            && smaller != (profile with { ArgumentsHash = Hash("different") }).ScopeForClient(key.Minutes, 1600, 900),
+            "Client geometry must bind both dimensions and preserve the original recipe and duration.");
+        Require(profile.ScopeForClient(key.Minutes, 0, 900) == null
+            && profile.ScopeForClient(key.Minutes, 1600, -1) == null, "Invalid client dimensions produced a scope.");
+        string directory = Directory.CreateDirectory(Path.Combine(root, "smaller-client")).FullName;
+        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(directory, security),
+            new ReplayVolumeReservations(security), catalog: read, applicable: Applicable);
+        try
+        {
+            storage.BeginCapture(smaller, root, root, () => { }, playback: key, expectedRevision: model.Revision, window: true);
+            throw new InvalidOperationException("The reference receipt admitted another client size.");
+        }
+        catch (IOException)
+        {
+            Require(!storage.CapturePending && storage.Hold.Held && storage.Hold.Reason.Contains("Selected-window"),
+                "A different client must fail the scope check before acquiring a capture guard.");
+        }
+        cases.Add("window-fixed-canvas-does-not-transfer-client-size");
     }
 }

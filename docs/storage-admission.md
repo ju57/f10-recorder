@@ -509,6 +509,12 @@ before launch. Capture monitoring and replay demand recheck that source's
 evidence. The [controlled window checks](../tests/window-capture.md) supply
 no empirical terms for production.
 
+The v1 launch checks the current 1920×1080 client before and after storage
+admission. Resizing does not necessarily change the window identity or the
+fixed output arguments. A different client-size request has a distinct
+scope and cannot use this receipt. See the [geometry investigation](research/capture-presentation.md#separating-client-size-from-output-size)
+for the proposed additional evidence. The proposal adds no catalog entries.
+
 The loader requires six distinct raw command hashes. These hashes cannot
 authenticate source provenance. Before issuing a receipt, independently verify
 each original command against its paired outputs, the selected window lifetime

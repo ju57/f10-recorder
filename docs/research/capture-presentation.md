@@ -457,6 +457,59 @@ storage check was relaxed. A production run requires matching evidence.
 Keep the six rows open pending the remaining source, transition and timing
 checks. The independent release checks remain separate.
 
+### Separating client size from output size
+
+The 1600 × 900 and 1920 × 1080 diagnostics can produce the same normalized
+WGC arguments. The width and height in that graph describe the output.
+The window identity check also survives a resize. Neither one proves the
+client size when the producer starts.
+
+The launch check now reads the client rectangle before storage admission
+and again after admission immediately before process creation. It checks
+the original selection separately. For a 1920 × 1080 client the request
+uses the original v1 scope. For other positive dimensions it hashes the
+ordered width and height with the original recipe under a separate source
+identifier. This preserves the endpoint, exporter, duration and argument
+bindings. An invalid or unreadable rectangle cannot match. A sampled check
+cannot make Windows process creation atomic with a resize. The fixed output
+canvas and running-session resize behavior remain necessary.
+
+The [controlled catalog tests](../../projects/F10Recorder.WorkerChecks/WindowStorageChecks.cs)
+held all other inputs fixed. Using the old recipe alone gave the same
+request for both clients. With the new binding, the storage coordinator
+rejected the smaller request against an otherwise matching v1 model before
+acquiring the capture guard. Changing height by one pixel, swapping the
+dimensions, changing duration, endpoint or arguments each changed the
+request. The [identity check](../../tests/window-capture.md#isolated-window-identity-checks)
+also rejected a previously matching scope after a real resize. These are
+nonmedia checks. The catalog still accepts only its existing v1 format.
+
+**Proposed first additional measurement.** Keep a 1600 × 900 client with
+explicit 1080p output separate from Native at 1600 × 900. Native needs its
+own output recipe and evidence. For the fixed-output case:
+
+1. Select the receipt by the original window's current client width and
+   height, output recipe and requested duration. Require a separate,
+   versioned receipt. Reject missing, conflicting or mismatched evidence.
+   Never try a monitor receipt or the nearest available size.
+2. Independently measure the new cell under the
+   [selected-window storage contract](../storage-admission.md#selected-window-evidence).
+   Bind client rectangles and window lifetimes to all six acquisitions and
+   their paired exports. Preserve the existing host, volume, audio, growth,
+   held-out and closure checks. Rehashing an existing receipt supplies none
+   of this evidence.
+3. Use the same cell for Apply, resume and prelaunch. Pin its revision to
+   the session for supervision and retained exports. If the original
+   window returns at a different size, check that new cell before starting
+   a fresh session. Retain the old session's evidence for accepted saves.
+4. Before enabling the cell, test withdrawal, replacement during admission,
+   resize during launch, return without a matching receipt, and export of
+   accepted footage during recovery. Verify real acquisition, warning and
+   recovery timing on the final candidate.
+
+No new receipt was issued, installed or activated. The 1600 × 900 diagnostic
+does not authorize a production launch.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).

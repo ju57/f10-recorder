@@ -94,6 +94,23 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         string clockFilter, string endpoint, int sampleRate, int channels, string format) =>
         FromContext(BindContext(args, target, directory, clockFilter, endpoint, sampleRate, channels, format));
 
+    // Bind the observed launch geometry separately from the fixed output canvas.
+    // Only the original client has a v1 receipt. A different request cannot
+    // borrow it, even when the normalized encoder arguments are identical.
+    internal string ScopeForClient(int minutes, int width, int height)
+    {
+        if (width <= 0 || height <= 0) return null;
+        string recipe = Scope(minutes);
+        return width == 1920 && height == 1080 ? recipe : ReplayReferenceModel.Hash(new
+        {
+            source = "selected-window-client", recipe, width, height
+        });
+    }
+
+    internal bool MatchesLaunch(WindowTargetSnapshot target, int minutes, string expectedScope) =>
+        expectedScope != null && target?.Available == true && GetClientRect((nint)target.Handle, out var r)
+        && ScopeForClient(minutes, r.Right - r.Left, r.Bottom - r.Top) == expectedScope;
+
     internal string Scope(int minutes) => ReplayReferenceModel.Hash(new {
         source = "selected-window-v1", ArgumentsHash, EndpointHash, width = 1920, height = 1080,
         sampleRate = 48000, channels = 2, format = "f32le", exporter = ReplayReferenceModel.ExporterIdentity, minutes });

@@ -289,8 +289,9 @@ python tests/window_privacy.py artifacts/window-video --ffmpeg (Get-Command ffmp
 The identity route shows moving windows, may change focus and runs the paused
 worker with private settings, temporary shortcuts and a fixture startup writer.
 Identity-only mode also checks the borderless fixture at 1920×1080 and after
-resize. Running sessions keep their canvas. A new session needs a matching
-client area. If the restored window is too small, completed history remains
+resize. The test rechecks the prepared storage scope against the same
+window after resize. Running sessions keep their canvas. A new session
+needs a matching client area. If the restored window is too small, completed history remains
 available while the worker waits. The opt-in live worker route requests
 one minute, 60 FPS, 20 Mbps H.264 and system audio on the borderless fixture.
 It removes one test marker on a live window while holding every other identifier

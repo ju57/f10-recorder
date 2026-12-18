@@ -252,13 +252,17 @@ namespace F10Recorder
                     outputCalibrationReason = qualification.Reason ?? "Waiting for a closed reference replay selection.";
                 }
                 else outputCalibrationReason = "This recording profile is outside the measured reference envelope.";
-                if (sourceStillValid != null && !sourceStillValid()) throw new OperationCanceledException("The selected window changed before capture could start.");
+                // The same HWND can resize while storage admission is in progress.
+                // Recheck the launch scope without constraining later in-session resizes.
+                bool LaunchSourceValid() => sourceStillValid?.Invoke() != false
+                    && (WindowProfile == null || WindowProfile.MatchesLaunch(target, settings.ReplayMinutes, ReferenceScope));
+                if (!LaunchSourceValid()) throw new OperationCanceledException("The selected window changed before capture could start.");
                 StartingForChecks?.Invoke(this);
                 beforeLaunch?.Invoke(this);
                 lock (producerGate)
                 {
                     if (stopped || cancelled?.Invoke() == true) throw new OperationCanceledException("Capture was cancelled before acquisition.");
-                    if (sourceStillValid != null && !sourceStillValid()) throw new OperationCanceledException("The selected window changed during capture admission.");
+                    if (!LaunchSourceValid()) throw new OperationCanceledException("The selected window changed during capture admission.");
                     // Unknown creation outcomes retain the guard and growth claim.
                     captureProducerAbsent = false;
                     process = StartProcess(executable, args, directory);
