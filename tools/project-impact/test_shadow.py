@@ -15,6 +15,15 @@ UI = "projects/F10Recorder.Desktop/App.cs"
 ALL = set(shadow.SUITES)
 
 
+class ShadowCLI(unittest.TestCase):
+    def test_incomplete_range_reports_failure_and_keeps_all(self):
+        result = subprocess.run([sys.executable, "-I", "-B", shadow.__file__],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        for suite in ALL:
+            self.assertIn(f"{suite} - keep", result.stdout)
+
+
 class Shadow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

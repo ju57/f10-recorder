@@ -37,6 +37,14 @@ Guards baseline and audit. Keep the entire mixed range. No fixture
 crosses the Windows split. Recheck future script or runtime dependencies
 before considering any exclusion.
 
+Through bc2d3c1, the review and skill updates changed guidance only.
+The [profile checks](https://github.com/ju57/f10-recorder/actions/runs/50293925229)
+added a report alongside MigrationTests edits. The
+[exception audit](https://github.com/ju57/f10-recorder/actions/runs/50296623635)
+added WorkerChecks fixtures alongside audit and check edits. Replaying
+each landed range keeps all groups. Both full runs passed. Neither
+changed the workflow or project pins. Actual savings were zero.
+
 ## Ranges and controls
 
 The [router](../../.github/workflows/ci.yml) supplies merge-base to PR
@@ -49,7 +57,8 @@ still govern drafts, docs, full-ci, release tags and manual runs.
 
 Run `python -I -B tools/project-impact/shadow.py START END` with full
 commit IDs and optionally a second pair. Use the complete router pairs.
-A missing object or nonzero exit means keep all. The tool unions
+Exit 2 indicates an uncertain result. A missing object or any nonzero
+exit means keep all. The tool unions
 ordinary edits across both snapshots and ranges. Empty, shallow,
 ambiguous, unknown, build, mode, added and removed inputs keep all.
 Renames include deletion because rename detection is off. Treat a

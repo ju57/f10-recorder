@@ -79,14 +79,17 @@ def decisions(affected):
 def report(revisions):
     try:
         keep = decide(revisions)
+        status = 0
     except ValueError:
+        status = 2
         # Never echo candidate-controlled paths in a workflow summary.
         keep = dict.fromkeys(SUITES, "uncertain range, graph or coverage")
     print("Shadow v1 (all checks still required)\n")
     for suite in SUITES:
         reason = "keep for " + keep[suite] if suite in keep else "propose exclusion, no affected root"
         print(f"- {suite} - {reason}")
+    return status
 
 
 if __name__ == "__main__":
-    report(sys.argv[1:])
+    sys.exit(report(sys.argv[1:]))
