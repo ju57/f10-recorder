@@ -104,6 +104,19 @@ jobs:
               report(f"Applicable suites **{selection}**. " + (
                   "Draft quality checks only. Suites deferred until ready." if lightweight
                   else "Run applicable checks now."))
+              # Advisory only. No output from this process controls routing.
+              if selection == "full" and not lightweight and env["FORCE_FULL"] == "false":
+                  try:
+                      for name in ("impact.py", "inputs.txt", "shadow.py"):
+                          shadow = trusted("tools/project-impact/" + name)
+                      ranges = [sha for change in changes for sha in (change["base"], change["head"])]
+                      result = subprocess.check_output(
+                          [sys.executable, "-I", "-B", shadow, *ranges], timeout=30, stderr=subprocess.PIPE)
+                      report(result.decode("ascii"))
+                  except (OSError, UnicodeError, subprocess.SubprocessError):
+                      report("Shadow unavailable. Keep portable and both Windows groups.")
+              elif selection == "full":
+                  report("Shadow bypassed for override or draft. Existing routing applies.")
               if any(c["validate_docs"] for c in changes):
                   validator = trusted("tools/markdown-validator/validate.ps1")
                   for change in changes:
