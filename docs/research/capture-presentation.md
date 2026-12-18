@@ -51,6 +51,25 @@ For reproduction after separate authorization, bind the original foreground HWND
 
 The instrumented observer wrote a single private MP4 instead of worker segments. No desktop source, audio, F10 notices, storage admission, Save or recovery was exercised. The result supports further selected-window testing under ordinary Fullscreen. It cannot qualify SRC-W-OPT or the whole-display route.
 
+## Clock and picture cross-checks
+
+The negative difference also occurs outside League of Legends. Read each trace in recorded order. For every RAW_TIME event subtract its recorded 100 ns value from the QPC sampled by the observer at 10 MHz. Verify each HANDOFF value equals that raw timestamp minus the first raw timestamp. This equality held for every input in the four native traces below. Changing the final handoff by one tick was rejected in each replay.
+
+| Native observation | Negative differences | Minimum / median / maximum (ms) |
+| --- | ---: | --- |
+| League of Legends window | 620 / 680 | −3.7943 / −2.66985 / 26.7934 |
+| Earlier composed monitor control, i09-06 | 64 / 69 | −5.4978 / −3.5758 / 0.5922 |
+| Legacy Flip window, i19-45 | 2 / 2 | −1.9756 / −1.39285 / −0.8101 |
+| Legacy Flip window, i19-46 | 2 / 2 | −2.0307 / −1.33085 / −0.6310 |
+
+The monitor control stopped on dropped presentations and left a 48-byte file. It supplies event timing only. A different October callback observer also returned three negative differences in 476 calls. Its callback position differs and its media was retired. These comparisons give no basis for a fixed offset or for using the sign to detect stalls.
+
+For the League of Legends diagnostic, the first RTC reading minus the supplied epoch was 334,952 µs. Rounding to 60 Hz selected tick 20. Encoder inputs and packets ran from tick 20 through 379. Rounding each packet to microseconds reproduced every mux input. Each MP4 PTS and DTS was exactly 333 µs earlier than that input, so the file preserved all relative packet intervals. Perturbing one stored timestamp by 1 µs failed this comparison. The conversion from 680 handoffs to 360 encoder inputs still lacks a picture-by-picture witness. Neither clock comparison establishes absolute display or audio alignment.
+
+A separate archived production experiment on 36fc18d (i19-62) supplied a control for the picture reader. Run [submission validation](../../tests/validate-frame-submissions.py) on the original source inventory. Decode the 768 × 64 pixel region at (32, 32) to 32 × 2 grayscale cells using nearest-neighbor sampling. Verify complementary rows and the XOR checksum of the three ID bytes with 0xA7. The 2,197 submissions validated. All 508 decoded IDs matched the retained barcode bytes, with 484 distinct IDs and at most two consecutive frames per ID. Both single-bit corruption and a complementary pair with a wrong checksum were rejected. After subtracting the first value of each series, video PTS minus the corresponding Present-return time ranged from −9.9245 to 33.0797 ms. The [submission counter](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getlastpresentcount) and [frame statistics](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics) do not by themselves identify a captured image. This older trial still failed its tracker exit, presentation-mode and strict cadence checks.
+
+The next diagnostic should preserve the native timestamps without rate conversion and decode numbered pictures from the same observation. This separates acquisition from resampling. Keep production acceptance open even if that comparison succeeds.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -77,3 +96,8 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | LoL window trace | 8b6e7d005de605ffa973cd6c44fc8313369a976f78adc5d473b198ac9f99b4a6 |
 | LoL window clip | 94cc811e4c8fe81449631b641fe96f36b4b0b3cdacdf8bf448a2c0881b73d763 |
 | LoL window manifest | DFA010DF6166453E4AAD77C1CE78C526E22C01838E41CFF8DDC04CD0C5833A34 |
+| i09-06 incomplete monitor manifest | d80f6d5e40dcd232189b4a2024b19a7599586215275a6bb0e26d3f33009e9aa5 |
+| i19-45 live manifest | 1de2f4fd640b1da15a838521952fc18f8f5169e4cd1be8ea26faea6f7f205b3e |
+| i19-46 live manifest | f34a838129eaac3d71901a5c6f4bffccbfe6ae037b586ba19c992bc751f282b8 |
+| October window observer messages | a7f230787dd4640a225144278decc896261118319a7ef292a476dbd254fb43ff |
+| i19-62 numbered clip | 823afbb4cc574d050d8cdf6c186ec96c4d8f65a31e581198abe52e1658aa5338 |
