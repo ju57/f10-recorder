@@ -1,6 +1,6 @@
 # Windows capture investigation for [#9](https://github.com/ju57/f10-recorder/issues/9)
 
-18 December 2026 · Offline monitor recovery checks and live diagnostics through 99e42cf for the earlier capture graph. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
+18 December 2026 · Game diagnostics through 99e42cf, offline recovery checks and a monitor calibration attempt on 27c57db. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
 ## What stopped advancing
 
@@ -60,6 +60,31 @@ still needs the full display lifecycle. The next live check must distinguish
 a silent video stream from repeated old pictures with advancing counts.
 Only independent acquisition and display observations can distinguish the
 latter from a static scene.
+
+### Primary display calibration attempt on 27c57db
+
+The [one-minute video-only diagnostic](../../tests/replay-output-demand.md#single-video-only-t01-diagnostic)
+used the queue engine, a static 1920 × 1080 pattern and 60 fps H.264
+NVENC output. The operator released the focused fixture. The command
+required the delayed surface. Capture exited with code zero, producer
+absence was confirmed and the fixture closed normally. The monitor
+measurement failed before the second export.
+
+The [pinned filter](../../patches/ffmpeg-9.0.2-queue.patch) writes
+`F10 desktop timing: delayed` at warning level when it selects the
+supported surface. That line was the entire nonblank capture diagnostic.
+The [collector](../../projects/F10Recorder.WorkerChecks/ReplayCalibrationRun.cs)
+requires empty diagnostics. Repeating the same command would encounter
+the same incompatibility. Preserve the failed trial and its original exit
+record. No calibration receipt or account activation resulted.
+
+Independent offline decode of the sole MP4 returned all 3,600 frames,
+one video stream and no audio. PTS and DTS matched on every packet,
+starting at 324 and increasing by 800 ticks at 48,000 ticks per second.
+All barcode and complement pairs decoded to the expected static ID
+3,476,224. A static pattern cannot demonstrate motion freshness. This
+inspection cannot replace the missing paired export or qualify recovery.
+Peak sampled allocation was 534,502,064 bytes against a 5 GB stop.
 
 ## Evidence by source
 
