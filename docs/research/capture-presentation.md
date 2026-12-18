@@ -118,6 +118,26 @@ Replay the 671 HANDOFF deltas with ordinal barcodes and the measured RTC offset 
 
 The trace shows 88.7237 ms between the second completed handoff and the next demand. The first encoder send began 88.7869 ms after that handoff. The debug log places NVENC initialization between the first filter output and the third filter input. The equivalent demand gap was 33.9678 ms in the League diagnostic and 0.0230 ms in the unretimed numbered trial, where encoding had already started. Different acquisition rates, filter graphs and workloads limit this comparison. Isolate encoder startup from capture demand and callback scheduling before attributing cause. Do not mask the gap by retiming output or treating each 60 Hz packet as a fresh source picture.
 
+### Where encoder startup can delay demand
+
+[ReplayEngine](../../src/ReplayEngine.cs) runs the window graph directly with `-filter_complex` for video alone. With system audio it opens Matroska first and reads the graph as a separate `lavfi` input with queue size 32. The [window profile](../../projects/F10Recorder.Windows/WindowReplayProfile.cs) requires mixed system audio. The live rate comparison above used the direct route.
+
+In the FFmpeg 9.0.2 source, follow `sch_filter_send` to `send_to_enc` in fftools/ffmpeg_sched.c. The first frame can synchronously open the encoder before enqueueing. The open callback in fftools/ffmpeg_enc.c calls `avcodec_open2`. The NVENC success message in libavcodec/nvenc.c marks loading the functions. Device and encoder setup still follow.
+
+For an offline check, run the pinned window-stop queue engine with `-loglevel time+debug` and a null output. Generate 0.4 s of unpaced 1920×1080 testsrc2 at 120 Hz, convert to NV12 or upload BGRA to D3D11, set time base to 1/10000000 and apply `showinfo=checksum=0,fps=fps=60:round=near`. Compare wrapped_avframe with the same H.264 NVENC options as the numbered trial. Every run had 48 filter reads, 24 writes and 24 video packets. Measure the largest interval between consecutive fps read log lines, using millisecond wall-clock prefixes. Count writes before the output header.
+
+| Generated video route | Wrapped maximum (ms) | NVENC maximum (ms) | Writes before header with NVENC |
+| --- | ---: | ---: | ---: |
+| Direct, D3D11 | 7 | 33 | 1 |
+| D3D11 through a second null filter graph | — | 42 | 2 |
+| Direct, NV12 | 1 | 222 | 1 |
+| Separate lavfi input, NV12 | 3 | 154 | 2 |
+| Separate lavfi input, NV12 with generated audio | 3, 2 | 151, 141 | 2 |
+
+The last row used copyts and a 0.4 s 48 kHz sine input first, queue sizes 64 and 32, stereo AAC and the same null sink. In every NVENC run the longest interval spanned both the function-load message and the output header. Separating the graphs allowed another output before the header but still left a pause. These observations include scheduling and logging overhead. They cannot measure live acquisition latency or prove the cause of the 83 ms gap. Generated audio bypassed the worker and its pipe.
+
+The archived Legacy Flip traces provide a separate check. Relative to the second HANDOFF_DONE, i19-45 and i19-46 reached DEMAND at 0.7370 and 0.6160 ms, EMPTY at 0.7660 and 0.6445 ms, and first SEND at 59.0420 and 44.6432 ms respectively. Both continued to request frames after SEND. The i19-44 worker log also shows the segment header before repeated zero-frame progress reports. Encoder startup alone cannot account for the sustained lack of pictures in the two observer traces.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -159,3 +179,4 @@ SHA-256 identifiers in reproduction order. Retain the original manifests, matchi
 | Live rate conversion MP4 | b396ffbb5c6e5aab8d248101f553af161497bf2570b351f08365f773c67b6201 |
 | Live rate conversion observer trace | 068b6f8aeff99f95939fc1071fa0377b5f4d0e4f5f0b6d6100068dbbf7cff16d |
 | Live rate conversion filter log | 3f2c8fe7f09689a040ba7d08bc953a2225ec00093b20a80eaa13bc81bf07dfbf |
+| Synthetic startup measurements and manifest digests | 235c1d87f71df3b849af7ed528575697b25828c3d35e01e7f1b9ae40a7aed85b |
