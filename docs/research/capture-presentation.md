@@ -1145,6 +1145,51 @@ check exercises the normal first retry delay, then confirms the supervisor
 reports the minimized window without granting readiness. Pause and shutdown
 still interrupt the wait.
 
+### Pausing during source loss on 4e753a2
+
+The private control used the measured Windows and Core assemblies, denied
+all producer starts and did not open the account catalog. All 192 combinations
+of loss notifications, environment resets, pause, stale status, resume and
+closure preserved the newer intent. The actual window supervisor completed
+a delayed discovery returning a minimized target after Pause. Four more
+display resets while paused caused no target discovery. Explicit Resume
+requested a new observation, which correctly reported the closed target.
+
+With closed nonmedia sources and the production replay supervisor, repeated
+environment resets did not begin another session during 10.548 seconds of
+pause. Explicit Resume opened a different session. This tests control flow.
+No live acquisition, physical recovery time or real saved output follows
+from this control.
+
+**Save during a voluntary pause failed the specification on this candidate.**
+A second control used two independent closed-source sessions and the real
+cache. Register a two-second nonmedia manifest, stop acquisition and confirm
+loss separately for Display and Window. Before Pause, each reported two
+seconds and permitted Save. After Pause and retirement, the former session
+reported zero, Save was disabled and the request returned a pause rejection.
+The test kept its sentinel files. Zero here means no accessible history,
+not proof that media was physically deleted.
+
+The [host](../../projects/F10Recorder.Windows/RecorderHost.cs) and
+[engine](../../src/ReplayEngine.cs) also prevent Save when paused. The
+monitor supervisor releases retained history on pause. The window supervisor
+retires its old session on pause or reset. This conflicts with
+[Q11](../release-plan.md) and the [beta decision on paused history](../beta-spec.md#4-capture-video-manual-recording-and-screenshots).
+Distinguish a voluntary pause with bounded, confirmed footage from a storage
+hold, unconfirmed producer exit or an empty session. Those conditions still
+require their respective protections.
+
+Manual recording with explicit new Start after interruption belongs to
+[#28](https://github.com/ju57/f10-recorder/issues/28). The current application
+does not expose it. Replay Resume cannot stand in for that verification.
+Keep this requirement visible for the integrated recovery tests in
+[#54](https://github.com/ju57/f10-recorder/issues/54).
+
+| Private SHA-256 reference | Digest |
+| --- | --- |
+| Pause control manifest | da43a53e15c21a606d11c83a8560bc309dcfd714afa498a6a8694feb05fc3d1c |
+| Display and window loss control manifest | 8a7634524a2606264b83efc49297df29d556dfdaf7a9681e509834a4b5eac916 |
+
 ## What desktop output timestamps establish
 
 The CPU replay in [the native delay controls](../../tests/ffmpeg-delay-capture.c)
