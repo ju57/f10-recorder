@@ -150,6 +150,75 @@ It cannot admit other durations, audio or selected windows. The patterns
 do not establish continuous game freshness, actual warning visibility or
 worker recovery after a display interruption.
 
+### Private worker rehearsal without acquisition
+
+The receipt, continuation plan, final trial manifest, H03 index, checks
+helper, Core, Windows, FFmpeg and FFprobe matched the recorded file hashes.
+Repeating the 24 checks succeeded. A separate local test driver linked the
+unchanged measured Core and Windows assemblies. It used the existing
+[closed worker fixture](../../projects/F10Recorder.WorkerChecks/ReplayPlaybackSwitchWorker.cs)
+with an isolated profile, authority, catalog copy and five nonmedia files.
+The worker read the private model during admission, registered the closed
+source, answered on its control channel and quit normally. Capture PID was
+zero and Ready was false. A closed source skips native acquisition.
+
+A separate monitor session with the same settings reached the prelaunch
+veto with a reference context, **no output model and a different scope**.
+No producer started. Both ordinary playback and demand lookups returned
+no model. [Playback selection](../../projects/F10Recorder.Windows/ReplayPlaybackCalibration.cs)
+uses the account catalog for silent video. The profile, ownership and
+engine directories do not redirect it. [CaptureSession](../../src/ReplayEngine.cs)
+uses this lookup to choose the required delayed surface and output model,
+then checks qualification again for Save. Injecting only the coordinator
+cannot support this experiment.
+
+The smallest proposed change is to bind one private, validated catalog to
+the in-process qualification worker through admission, launch, retries,
+Save and withdrawal monitoring. Keep normal account resolution unchanged.
+Expose no path through profile settings or IPC. Reject missing, replaced,
+withdrawn or mismatched evidence without fallback. First test that binding
+offline including replacement during launch and explicit Resume. Recheck
+the exporter identity before considering live work. Changed Windows or
+Core bytes invalidate the old measurement even if settings are identical.
+
+### Proposed single display interruption
+
+Conditional on successful isolated prelaunch, a matching measurement,
+an offline rehearsal of the controls and fresh consent, run one
+[source recovery trial](../../tests/beta-qualification-plan.md#separate-recovery-trials).
+Use only a setup verified to restore the same primary automatically.
+Keep both displays free of private content. Use a silent numbered pattern
+on the primary and a different marker, visible worker UI and synchronized
+clock on the surviving screen. Start unpaused with no pending Save.
+
+1. Automatically check the display binding, storage, binaries and catalog.
+   Allow 30 s to start and collect at least 10 s of healthy numbered frames.
+2. On cue the operator disconnects only the primary display signal, waits
+   five seconds and reconnects once. No game, driver or display setting
+   changes. Restore the cable even on abort. No manual restart during timing.
+3. Independently log topology and presentation against QPC. A separately
+   consented silent optical witness at 60 fps or better must show the
+   surviving screen, the warning and timed markers. Bound loss and return
+   independently of worker detection. Use the earliest plausible loss and
+   supported return and the latest visible warning and healthy acquisition,
+   including clock and frame uncertainty. Require at most 2 s and 10 s
+   respectively. A worker event alone cannot establish visibility.
+4. Request one retained Save during loss and one after automatic return
+   and at least five seconds of fresh history. Check session identities,
+   acquisition times, complete decode, fresh IDs, interruption disclosure
+   and absence of the other display. Missing evidence is inconclusive.
+   Pause and explicit restart require separate trials.
+
+Limit acquisition to 90 s and the whole run to five minutes. Stop on
+wrong source, unsafe storage, unexpected input, missing witness, operator
+abort, missed deadline or completion. Use supported shutdown and verify
+writer exit. Keep all evidence, including partial outputs. Allow 3 GB
+on C for the private profile, cache, exports, traces and scratch, stop
+at 2.5 GB or 201 GiB free, start above 204 GiB and retain 200 GiB.
+Check every 100 ms and before each stage. D is read-only with a 101 GiB
+reserve. Allow 500 MB separately for a local optical witness of up to
+90 s at 25 Mbps with at least 1 GB free afterward. No audio or microphone.
+
 ## Evidence by source
 
 | Reference row | Prior evidence | Remaining proof on current production |
