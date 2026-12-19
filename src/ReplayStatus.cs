@@ -44,6 +44,7 @@ namespace F10Recorder
         internal string Heading, Detail;
         internal bool Healthy, CanSave;
         internal const string StorageHoldDetail = "Storage safety hold. New replay saves are blocked.";
+        internal const string PausedEmptyDetail = "Replay paused. No confirmed footage is available to save.";
 
         internal static ReplayPresentation Describe(CapturePhase phase, string reason, bool paused, bool ready,
             bool canSave, bool applying, bool saving, bool shortcutAvailable, RecorderMetrics metrics, bool canQueueReplay = false)

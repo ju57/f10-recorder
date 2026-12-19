@@ -35,6 +35,15 @@ Keep the first interruption time through Pause. A system change alone does
 not prove display or window loss. Exercise a stalled display and a minimized
 or closed target separately. Deliver a completed Save and a Resume together
 and check that dismissing either notice leaves the other one visible.
+Repeat with an accepted Save followed by Skipped in the same worker
+reply. The first result must keep its gap and duration. The second keeps
+the requested time. Check individual dismissal through the hidden controls,
+the three simultaneous results and reuse of a free slot in delivery order.
+The desktop bounds the waiting notices to another worker event history.
+An overflow warning is local to presentation and does not change admission.
+Separately, check the at-rest profile before there is an engine. An existing
+hold, a failed first admission, an empty voluntary pause and a profile
+awaiting activation must give the correct shortcut and control replies.
 
 ### Cache budget
 

@@ -1767,7 +1767,7 @@ namespace F10Recorder
                     else if (!AllowsSave(expectedId, paused))
                     {
                         submission = new SaveSubmission(capture.Paused
-                            ? "Replay paused. No confirmed footage is available to save."
+                            ? ReplayPresentation.PausedEmptyDetail
                             : "The replay buffer is warming up or recovering.", null);
                     }
                     else

@@ -9,7 +9,12 @@ namespace F10Recorder
         TargetWarning,
         RecordingReady,
         ReplayPaused,
-        ReplayResuming
+        ReplayResuming,
+        ReplaySaving,
+        ReplaySaved,
+        ReplaySkipped,
+        ReplayCanceled,
+        ReplayFailed
     }
     internal sealed class RecorderNotifications
     {
@@ -95,15 +100,16 @@ namespace F10Recorder
         }
         internal void SaveStarted()
         {
-            show("Saving replay…", "Saving the available completed footage.", NotificationKind.Info, 0);
+            show("Saving replay…", "Saving the available completed footage.", NotificationKind.ReplaySaving, 0);
         }
         internal void SaveFinished(string message, bool success) => SaveFinished(message, success, null);
         internal void SaveFinished(string message, bool success, RecorderMetrics metrics)
         {
             if (metrics?.ReplaySaveState is "Skipped" or "Canceled")
             {
-                show(metrics.ReplaySaveState == "Skipped" ? "Replay skipped" : "Replay canceled", message,
-                    NotificationKind.Info, 4000);
+                bool skipped = metrics.ReplaySaveState == "Skipped";
+                show(skipped ? "Replay skipped" : "Replay canceled", message,
+                    skipped ? NotificationKind.ReplaySkipped : NotificationKind.ReplayCanceled, 4000);
                 return;
             }
             string detail = success ? System.IO.Path.GetFileName(message) : message;
@@ -137,8 +143,10 @@ namespace F10Recorder
                     detail = gap + detail;
                 }
             }
-            show(success ? "Replay saved" : "Replay not saved", detail,
-                success ? NotificationKind.Success : NotificationKind.Warning, success ? 4000 : 6000);
+            // A rejection before admission has no result of its own to keep in the replay queue.
+            var kind = success ? NotificationKind.ReplaySaved
+                : metrics == null ? NotificationKind.Warning : NotificationKind.ReplayFailed;
+            show(success ? "Replay saved" : "Replay not saved", detail, kind, success ? 4000 : 6000);
         }
     }
 }

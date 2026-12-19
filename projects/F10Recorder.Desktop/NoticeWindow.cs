@@ -18,6 +18,7 @@ internal sealed class NoticeWindow : Window
     internal event Action PresentationChanged;
     internal event Action Dismissed;
     int presentation;
+    int _durationMilliseconds;
     internal bool KeepInActions
     {
         get; set;
@@ -27,6 +28,7 @@ internal sealed class NoticeWindow : Window
         get; private set;
     }
     public string Heading => title.Text;
+    internal string Detail => detail.Text;
     public NoticeWindow()
     {
         // Register before changing decorations. Avalonia recalculates both styles
@@ -84,10 +86,11 @@ internal sealed class NoticeWindow : Window
         CaptureVisibility.Exclude(this);
         dismiss.Tick += (_, _) => Expire();
     }
-    internal void Prepare(string heading, string message, NotificationKind kind)
+    internal void Prepare(string heading, string message, NotificationKind kind, int durationMilliseconds)
     {
         ++presentation;
         dismiss.Stop();
+        _durationMilliseconds = durationMilliseconds;
         title.Text = heading;
         detail.Text = message;
         frame.BorderBrush = kind == NotificationKind.Warning ? Ui.Warning : Ui.Accent;
@@ -108,13 +111,13 @@ internal sealed class NoticeWindow : Window
         SettingsWindow settings,
         double offset = 0)
     {
-        Prepare(heading, message, kind);
+        Prepare(heading, message, kind, duration);
         var area = Native.DisplayBounds(Native.GetForegroundWindow());
         double scale = DisplayScale(area.Left, area.Top);
         Width = Math.Max(160, Math.Min(360, area.Width / scale));
         Position = new PixelPoint(area.Right - (int)(Width * scale),
             area.Top + (int)(StackY(area.Height / scale, Height + offset, offset) * scale));
-        ShowPrepared(duration);
+        ShowPrepared();
     }
     internal double DisplayScale(int left, int top) =>
         Screens.ScreenFromPoint(new PixelPoint(left, top))?.Scaling ?? 1;
@@ -123,7 +126,7 @@ internal sealed class NoticeWindow : Window
     internal static double StackY(double available, double total, double offset) =>
         Math.Clamp(available - total, 0, 105) + offset;
 
-    internal void ShowPrepared(int duration)
+    internal void ShowPrepared()
     {
         if (!HasNotice)
         {
@@ -135,9 +138,9 @@ internal sealed class NoticeWindow : Window
         {
             Show();
         }
-        if (duration > 0)
+        if (_durationMilliseconds > 0)
         {
-            dismiss.Interval = TimeSpan.FromMilliseconds(duration);
+            dismiss.Interval = TimeSpan.FromMilliseconds(_durationMilliseconds);
             dismiss.Start();
         }
     }
@@ -162,12 +165,18 @@ internal sealed class NoticeWindow : Window
                 }
             }, TimeSpan.FromMilliseconds(160));
     }
-    // Screenshot preparation must hide synchronously, without waiting for a fade.
-    public void Dismiss()
+    // Hide synchronously, including during a fade. Keep a pending result
+    // through screenshot preparation until it can be shown again.
+    internal void Suspend()
     {
         ++presentation;
         dismiss.Stop();
         Hide();
+    }
+
+    public void Dismiss()
+    {
+        Suspend();
         HasNotice = false;
         PresentationChanged?.Invoke();
         Dismissed?.Invoke();

@@ -52,11 +52,23 @@ internal sealed class NoticeActions : StackPanel
         Bind(target, stack.Target);
         Bind(transient, stack.Transient);
         Bind(_recordingChange, stack.RecordingChange);
+        foreach (var result in stack.Results)
+        {
+            AddResult(result);
+        }
+        stack.ResultAdded += AddResult;
+    }
+
+    void AddResult(NoticeWindow notice)
+    {
+        var row = Row();
+        Children.Insert(Children.IndexOf(saved), row);
+        Bind(row, notice, showDetail: true);
     }
 
     static Grid Row() => new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), IsVisible = false };
 
-    void Bind(Grid row, NoticeWindow notice)
+    void Bind(Grid row, NoticeWindow notice, bool showDetail = false)
     {
         var label = Ui.Label("", 13);
         label.VerticalAlignment = VerticalAlignment.Center;
@@ -66,7 +78,7 @@ internal sealed class NoticeActions : StackPanel
         row.Children.Add(button);
         void Refresh()
         {
-            label.Text = notice.Heading;
+            label.Text = showDetail ? notice.Heading + " · " + notice.Detail : notice.Heading;
             AutomationProperties.SetName(button, "Dismiss " + notice.Heading);
             row.IsVisible = notice.HasNotice;
             UpdateVisibility();
@@ -90,8 +102,7 @@ internal sealed class NoticeActions : StackPanel
         UpdateVisibility();
     }
 
-    void UpdateVisibility() => IsVisible = problem.IsVisible || target.IsVisible || transient.IsVisible ||
-        _recordingChange.IsVisible || saved.IsVisible;
+    void UpdateVisibility() => IsVisible = Children.Any(row => row.IsVisible);
 
     async Task OpenAsync(bool folder)
     {

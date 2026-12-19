@@ -171,14 +171,14 @@ internal sealed record ReplayHybridPlan(long FirstFrame, long EndFrame, long Clo
         }
         if (tail.Index.Audio.Count == 0)
         {
-            throw new IOException("Window tail has no AAC packets.");
+            throw new IOException("The last replay segment has no AAC packets.");
         }
         var last = tail.Index.Audio[^1];
         long step = 90000 / fps, videoEnd = checked(range.End * step);
         long audioEnd = checked(Unwrap(last.Pts, videoEnd) + last.Samples * 90000L / 48000);
         if (last.Samples <= 0 || audioEnd < range.First * step || audioEnd > videoEnd + 90000)
         {
-            throw new IOException("Window tail audio lies outside its source clock.");
+            throw new IOException("Audio in the last replay segment lies outside its source clock.");
         }
         // CSV rounds to microseconds. A rounded-up end can request a
         // non-existent extra frame when converted by FrameAtOrAfter.

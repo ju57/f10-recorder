@@ -373,7 +373,7 @@ internal static class ReplayRetirementChecks
                         reads > beforePress && !readUnderLock && engine.Metrics.ReplayStorageSafetyHeld,
                         $"Independent hold before Pause. CanSave={available}, accepted={denied.Accepted}, " +
                         $"reads={reads - beforeCheck}, under engine lock={readUnderLock}.");
-                CheckHeldRejection(engine);
+                    CheckHeldRejection(engine);
                 }
                 capture.Pause(true);
                 var hold = storage.Hold;

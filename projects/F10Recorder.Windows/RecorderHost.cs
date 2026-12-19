@@ -269,11 +269,37 @@ internal sealed class RecorderHost : IWindowsRecorder
     public void SampleForeground() => foreground.Sample();
     public void SaveReplay()
     {
-        // Local shortcuts use ShortcutAction's visible rejection handling.
-        // RPC callers receive the explicit admission result instead.
-        if (!Applying && !disposed && engine == null) throw new InvalidOperationException(ProfileStatus.Message);
+        if (Applying || disposed)
+        {
+            return;
+        }
+        if (engine == null)
+        {
+            var (reason, profileIssue) = InactiveSaveRejection();
+            if (profileIssue)
+            {
+                // ShortcutAction already presents profile correction instructions.
+                throw new InvalidOperationException(reason);
+            }
+            notices.SaveFinished(reason, false);
+            return;
+        }
         SubmitReplay(Stopwatch.GetTimestamp());
     }
+
+    (string Reason, bool ProfileIssue) InactiveSaveRejection()
+    {
+        if (storage.Hold.Held)
+        {
+            return (ReplayPresentation.StorageHoldDetail, false);
+        }
+        if (ProfileStatus.ActivationRequired || ProfileStatus.RequiresCorrection || !ProfileStatus.CanWrite)
+        {
+            return (ProfileStatus.Message, true);
+        }
+        return (Paused ? ReplayPresentation.PausedEmptyDetail : "The recorder is unavailable.", false);
+    }
+
     void ReportReplayOutcome(string message, bool success, ReplayRequestInfo request, string state)
     {
         ReplayOutcome?.Invoke(message, success, request, state);
@@ -284,7 +310,10 @@ internal sealed class RecorderHost : IWindowsRecorder
     internal SaveSubmission SubmitReplay(long triggerQpc)
     {
         if (Applying || disposed) return new("Wait for the current recorder operation.", null);
-        if (engine == null) return new(ProfileStatus.Message, null);
+        if (engine == null)
+        {
+            return new(InactiveSaveRejection().Reason, null);
+        }
         return engine.SubmitSave(triggerQpc, Config.CaptureMode == "window" ? ApplicationName : foreground.Sample());
     }
     // Older window profiles may not have a selected ID yet. Resolve it once

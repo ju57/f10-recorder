@@ -45,6 +45,8 @@ internal static class ReplayStorageHostResumeChecks
             checks.Add("storage-stop-problem-does-not-auto-expire");
             Require(host.CaptureProcessId == 0 && startupWrites == 0, "Nonmedia host checks started capture or wrote startup state.");
             CheckPausedActions(root, checks);
+            CheckInactiveSaves(root, checks, () => startupWrites++);
+            Require(startupWrites == 0, "A Save rejection changed startup settings.");
         }
         catch (Exception error) { failure = error; }
         finally
@@ -179,6 +181,87 @@ internal static class ReplayStorageHostResumeChecks
         Require(detail == ReplayPresentation.StorageHoldDetail && host.Metrics.BufferedSeconds == 2 &&
             host.Paused && host.CaptureProcessId == 0 && starts == 1, "Incorrect shortcut rejection. " + detail);
         checks.Add("pause-shortcut-reports-hold-with-history");
+    }
+
+    static void CheckInactiveSaves(string root, List<string> checks, Action startupWrite)
+    {
+        var failures = new List<string>();
+        foreach (string scenario in new[] { "existing-hold", "missing-measurement", "paused-empty", "activation" })
+        {
+            string profile = Directory.CreateDirectory(Path.Combine(root, scenario)).FullName;
+            bool paused = scenario == "paused-empty";
+            bool activation = scenario == "activation";
+            bool held = !paused && !activation;
+            var settings = new Settings
+            {
+                ReplayMinutes = 1, SystemAudio = false,
+                OutputDirectory = Directory.CreateDirectory(Path.Combine(profile, "output")).FullName,
+                ScreenshotDirectory = Path.Combine(profile, "pictures")
+            };
+            RecordingProfile.Load(profile).Commit(settings, paused, false, activation);
+            var latch = new ReplayStorageStopLatch(profile);
+            if (scenario == "existing-hold")
+            {
+                Require(latch.Stop("Controlled previous stop.", producerNeverLaunched: true).Durable,
+                    "The initial storage stop was not durable.");
+            }
+            int lookups = 0, starts = 0;
+            using var storage = new ReplayStorageCoordinator(latch,
+                new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes),
+                catalog: () =>
+                {
+                    lookups++;
+                    return new(null, "No test measurement.");
+                });
+            var closed = new ClosedReplayCheck(storage, () =>
+            {
+                starts++;
+                throw new IOException("Unexpected source.");
+            }, (_, _, _) => throw new IOException("Unexpected export."));
+            using var host = new RecorderHost(profile, action => action(), false,
+                "F10Recorder.NoEngine." + Guid.NewGuid(),
+                syntheticSource: true, setStartup: _ => startupWrite(), closed: closed);
+            Require(host.ProfileStatus.ActivationRequired == activation && host.Paused && !host.Ready &&
+                !host.CanSave && host.Metrics.ReplayStorageSafetyHeld == held && host.Metrics.BufferedSeconds == 0 &&
+                lookups == (scenario == "missing-measurement" ? 1 : 0), "Invalid inactive host. " + scenario);
+            string expected = activation ? host.ProfileStatus.Message
+                : paused ? "Replay paused. No confirmed footage is available to save."
+                : ReplayPresentation.StorageHoldDetail;
+            var reply = WorkerReply.FromAdmission(host.SubmitReplay(System.Diagnostics.Stopwatch.GetTimestamp()),
+                new WorkerStatus());
+            string shortcut = null;
+            host.Notification += (title, message, kind, _) =>
+            {
+                if (title == "Replay not saved" && kind == NotificationKind.Warning)
+                {
+                    shortcut = message;
+                }
+            };
+            try
+            {
+                host.SaveReplay();
+            }
+            catch (InvalidOperationException error) when (activation)
+            {
+                shortcut = error.Message;
+            }
+            catch (InvalidOperationException error)
+            {
+                failures.Add(scenario + " shortcut threw " + error.Message);
+            }
+            Require(reply.ReplayAccepted == false && reply.ReplayRequestId == null && !host.Saving &&
+                host.CaptureProcessId == 0 && starts == 0 && host.ReplayRequests.Length == 0 &&
+                storage.Hold.Held == held, "An inactive Save changed ownership or the hold.");
+            if (shortcut != expected || reply.ReplayRejection != expected)
+            {
+                failures.Add($"{scenario} shortcut={shortcut}, reply={reply.ReplayRejection}");
+            }
+            else
+            {
+                checks.Add("save-rejection-without-engine-" + scenario);
+            }
+        }
+        Require(failures.Count == 0, string.Join(" / ", failures));
     }
 
     static void Require(bool condition, string reason) { if (!condition) throw new IOException(reason); }

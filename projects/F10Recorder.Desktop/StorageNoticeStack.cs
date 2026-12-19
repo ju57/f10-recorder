@@ -1,7 +1,7 @@
 namespace F10Recorder;
 
-// An accepted save can finish while capture remains held. Its transient result
-// must not replace the independent, individually dismissible storage problem.
+// Storage, source changes and the results of accepted requests can all arrive
+// in one worker reply. Dismissing any one of them must leave the others alone.
 internal sealed class StorageNoticeStack : IDisposable
 {
     internal NoticeWindow Transient { get; } = new();
@@ -9,22 +9,30 @@ internal sealed class StorageNoticeStack : IDisposable
     internal NoticeWindow Target { get; } = new();
     internal NoticeWindow RecordingChange { get; } = new();
     bool _showingPause;
-    int _changeDurationMilliseconds;
+    bool _showingSaveProgress;
+    // One exporting and two waiting requests can complete in one update.
+    // Allocate passive windows on demand, then reuse them.
+    const int VisibleResults = 3;
+    const int PendingResults = 64; // One full worker event history.
+    readonly List<NoticeWindow> _results = [];
+    readonly Queue<ReplayNotice> _pending = new();
+    readonly record struct ReplayNotice(string Title, string Message, NotificationKind Kind, int DurationMilliseconds);
+    internal IReadOnlyList<NoticeWindow> Results => _results;
+    internal event Action<NoticeWindow> ResultAdded;
     CapturePhase targetPhase;
     string targetReason;
     bool deferredTarget;
     bool _pendingInterruption;
     bool _showingReady;
     int TargetDuration => targetPhase == CapturePhase.Recovering ? 6000 : 4000;
-    readonly NoticeWindow[] cards;
-    internal NoticeWindow FirstVisible => Array.Find(cards, card => card.IsVisible);
+    readonly List<NoticeWindow> _cards;
+    internal NoticeWindow FirstVisible => _cards.Find(card => card.IsVisible);
     SettingsWindow settings;
     bool observedHold, dismissedHold, screenshotPreparing;
-    int deferredDuration;
     string holdId;
     internal StorageNoticeStack()
     {
-        cards = [Problem, Target, Transient, RecordingChange];
+        _cards = [Problem, Target, Transient, RecordingChange];
         RecordingChange.Dismissed += () => Reposition(settings);
         Transient.Dismissed += () => Reposition(settings);
         Target.Dismissed += () =>
@@ -61,7 +69,6 @@ internal sealed class StorageNoticeStack : IDisposable
             if (CurrentChange(recorder, paused))
             {
                 _showingPause = paused;
-                _changeDurationMilliseconds = duration;
                 Show(RecordingChange, title, message, paused ? NotificationKind.Warning : NotificationKind.Info,
                     duration, currentSettings);
             }
@@ -78,12 +85,61 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             // Readiness is already in the current status. Keep a concurrent
             // result even when the user has dismissed the source warning.
-            if (Transient.HasNotice || !IsBuffering(recorder))
+            if (Transient.HasNotice || _results.Exists(card => card.HasNotice) || !IsBuffering(recorder))
             {
                 return;
             }
         }
+        if (kind is NotificationKind.ReplaySaved or NotificationKind.ReplayFailed or
+            NotificationKind.ReplayCanceled or NotificationKind.ReplaySkipped)
+        {
+            if (_showingSaveProgress && Transient.HasNotice)
+            {
+                Transient.Dismiss();
+            }
+            var style = kind switch
+            {
+                NotificationKind.ReplaySaved => NotificationKind.Success,
+                NotificationKind.ReplayFailed => NotificationKind.Warning,
+                _ => NotificationKind.Info
+            };
+            ShowResult(new(title, message, style, duration), currentSettings);
+            return;
+        }
         Present(title, message, kind, duration, currentSettings);
+    }
+
+    void ShowResult(ReplayNotice result, SettingsWindow currentSettings)
+    {
+        var card = _results.Find(window => !window.HasNotice);
+        if (card == null && _results.Count == VisibleResults)
+        {
+            // A later poll can deliver more results before the first three expire.
+            if (_pending.Count == PendingResults)
+            {
+                Present("More replay results", "Too many results to show individually.",
+                    NotificationKind.Warning, 6000, currentSettings);
+                return;
+            }
+            _pending.Enqueue(result);
+            return;
+        }
+        if (card == null)
+        {
+            card = new NoticeWindow();
+            _results.Add(card);
+            _cards.Add(card);
+            card.Dismissed += () =>
+            {
+                if (_pending.TryDequeue(out var next))
+                {
+                    ShowResult(next, settings);
+                }
+                Reposition(settings);
+            };
+            ResultAdded?.Invoke(card);
+        }
+        Show(card, result.Title, result.Message, result.Kind, result.DurationMilliseconds, currentSettings);
     }
 
     internal void Present(
@@ -96,6 +152,7 @@ internal sealed class StorageNoticeStack : IDisposable
         var window = kind == NotificationKind.Warning && duration <= 0 ? Problem : Transient;
         if (window == Transient)
         {
+            _showingSaveProgress = kind == NotificationKind.ReplaySaving;
             _showingReady = kind == NotificationKind.RecordingReady;
             if (_showingReady)
             {
@@ -112,18 +169,12 @@ internal sealed class StorageNoticeStack : IDisposable
     void Show(NoticeWindow window, string title, string message, NotificationKind kind,
         int durationMilliseconds, SettingsWindow currentSettings)
     {
-        if (screenshotPreparing)
+        window.Prepare(title, message, kind, durationMilliseconds);
+        if (!screenshotPreparing)
         {
-            window.Prepare(title, message, kind);
-            if (window == Transient)
-            {
-                deferredDuration = durationMilliseconds;
-            }
-            return;
+            Reposition(currentSettings, window);
+            window.ShowPrepared();
         }
-        window.Prepare(title, message, kind);
-        Reposition(currentSettings, window);
-        window.ShowPrepared(durationMilliseconds);
     }
     internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, bool lossEvent = false)
     {
@@ -198,12 +249,12 @@ internal sealed class StorageNoticeStack : IDisposable
         }
         targetReason = reason;
         Target.KeepInActions = targetPhase != CapturePhase.Unknown;
-        Target.Prepare(heading, reason, NotificationKind.Warning);
+        Target.Prepare(heading, reason, NotificationKind.Warning, TargetDuration);
         deferredTarget = screenshotPreparing;
         if (!deferredTarget)
         {
             Reposition(currentSettings, Target);
-            Target.ShowPrepared(TargetDuration);
+            Target.ShowPrepared();
         }
     }
     internal void Observe(
@@ -245,17 +296,14 @@ internal sealed class StorageNoticeStack : IDisposable
         if (restore)
         {
             Reposition(currentSettings, restoring: true);
-            if (!Problem.IsVisible)
+            foreach (var card in _cards)
             {
-                Problem.ShowPrepared(0);
-            }
-            if (deferredTarget)
-            {
-                Target.ShowPrepared(TargetDuration);
+                if (!card.IsVisible && (card != Target || deferredTarget))
+                {
+                    card.ShowPrepared();
+                }
             }
             deferredTarget = false;
-            Transient.ShowPrepared(deferredDuration);
-            RecordingChange.ShowPrepared(_changeDurationMilliseconds);
         }
         Reposition(currentSettings);
     }
@@ -266,15 +314,14 @@ internal sealed class StorageNoticeStack : IDisposable
             return;
         }
         screenshotPreparing = true;
-        Problem.Hide(); // Temporary capture preparation is not user dismissal.
-        if (Target.IsVisible)
+        deferredTarget = Target.IsVisible;
+        foreach (var card in _cards)
         {
-            deferredTarget = true;
-            Target.Hide();
-            Target.Prepare(Target.Heading, targetReason, NotificationKind.Warning);
+            if (card.IsVisible)
+            {
+                card.Suspend();
+            }
         }
-        Transient.Dismiss();
-        RecordingChange.Dismiss();
     }
     internal void Reposition(SettingsWindow currentSettings, NoticeWindow opening = null, bool restoring = false)
     {
@@ -283,7 +330,7 @@ internal sealed class StorageNoticeStack : IDisposable
             restoring && card.HasNotice && (card != Target || deferredTarget);
         int count = 0;
         double total = -12, tallest = 0;
-        foreach (var card in cards)
+        foreach (var card in _cards)
         {
             if (!Include(card))
             {
@@ -306,7 +353,7 @@ internal sealed class StorageNoticeStack : IDisposable
         double width = Math.Min(360, (area.Width / scale - (columns - 1) * 12) / columns);
         double offset = 0;
         int index = 0;
-        foreach (var card in cards)
+        foreach (var card in _cards)
         {
             if (!Include(card))
             {
@@ -325,9 +372,9 @@ internal sealed class StorageNoticeStack : IDisposable
     }
     public void Dispose()
     {
-        Transient.Close();
-        Target.Close();
-        RecordingChange.Close();
-        Problem.Close();
+        foreach (var card in _cards)
+        {
+            card.Close();
+        }
     }
 }

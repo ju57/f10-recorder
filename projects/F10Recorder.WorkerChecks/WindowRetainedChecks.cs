@@ -190,7 +190,7 @@ internal static class WindowRetainedChecks
             // Full scratch plus finalization and rounding above nominal
             // 20 Mbps video (under 27 MiB short or 144 MiB for one minute).
             var work = ReplaySaveExport.WorkDemand(limits.InputBytes, target.AllocationUnit);
-            return new(ReplayOutputEvidenceKind.SourceBound, "closed-window-check", s.Identity, OutputDemandIdentity,
+            return new(ReplayOutputEvidenceKind.SourceBound, "closed-replay-check", s.Identity, OutputDemandIdentity,
                 target.Volume, target.AllocationUnit, work.Total + limits.FinalizationBytes, false, null, Scratch: work);
         }
         public List<Segment> ReadSegments() => session.ReadSegments();

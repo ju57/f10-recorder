@@ -145,17 +145,22 @@ File.WriteAllText(Path.Combine(data, "save-timeline.json"), JsonSerializer.Seria
 static RecorderMetrics History(double seconds) => new() { BufferedSeconds = seconds };
 var minimized = ReplayPresentation.Describe(CapturePhase.TargetMinimized, "Restore the window.", false, false, true, false, false, true, History(12));
 Require(minimized.CanSave && !minimized.Healthy && minimized.Heading.Contains("minimized") && minimized.Detail.Contains("Previously buffered"), "A minimized target must retain save access without advertising live recording.");
-var retainedPause = ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, false, false, true, History(2));
-Require(retainedPause.CanSave && !retainedPause.Healthy && retainedPause.Heading.Contains("paused") && retainedPause.Detail.Contains("Resume"),
+static ReplayPresentation PausedWithHistory(bool canSave = true, bool applying = false, bool saving = false,
+    bool ready = false, bool shortcutAvailable = true) =>
+    ReplayPresentation.Describe(CapturePhase.Paused, "", paused: true, ready: ready, canSave: canSave,
+        applying: applying, saving: saving, shortcutAvailable: shortcutAvailable, metrics: History(2));
+var retainedPause = PausedWithHistory();
+Require(retainedPause.CanSave && !retainedPause.Healthy && retainedPause.Heading.Contains("paused") &&
+    retainedPause.Detail.Contains("Resume"),
     "A confirmed paused replay must remain savable without advertising active capture.");
-Require(!ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, false, false, false, true, History(2)).CanSave &&
-    !ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, true, false, true, History(2)).CanSave &&
-    !ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, false, true, true, History(2)).CanSave,
+Require(!PausedWithHistory(canSave: false).CanSave && !PausedWithHistory(applying: true).CanSave &&
+    !PausedWithHistory(saving: true).CanSave,
     "Paused presentation must still respect unavailable history, settings changes and queue admission.");
 foreach (bool pausedDuringApply in new[] { false, true })
 {
     var status = ReplayPresentation.Describe(pausedDuringApply ? CapturePhase.Paused : CapturePhase.Buffering,
-        "", pausedDuringApply, !pausedDuringApply, true, true, false, true, History(2));
+        "", paused: pausedDuringApply, ready: !pausedDuringApply, canSave: true, applying: true,
+        saving: false, shortcutAvailable: true, metrics: History(2));
     Require(!status.CanSave && !status.Healthy && status.Detail == "Wait for the settings change to finish.",
         "A shortcut update must not promise a new recording or offer Save while the result is pending.");
 }
@@ -171,14 +176,13 @@ Require(active.Healthy && active.CanSave && active.Detail.Contains("12 seconds")
 Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, true, false, true, History(12)).Healthy, "Applying settings must not claim live readiness.");
 Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, true, true, History(12)).CanSave, "A save already in progress must disable a second save action.");
 
-var staleReady = ReplayPresentation.Describe(CapturePhase.Paused, "", true, true, true,
-    false, true, false, History(2));
+var staleReady = PausedWithHistory(ready: true, saving: true, shortcutAvailable: false);
 Require(!staleReady.Healthy && !staleReady.CanSave && staleReady.Heading == "Replay paused" &&
     staleReady.Detail.Contains("Saving") && !staleReady.Detail.Contains("Recording continues") &&
     !staleReady.Detail.Contains("use Save replay", StringComparison.OrdinalIgnoreCase),
     "A stale ready flag overrode Pause during an export.");
-var blockedAction = ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, false,
-    false, true, false, History(2));
+var blockedAction = ReplayPresentation.Describe(CapturePhase.Buffering, "", paused: false, ready: true,
+    canSave: false, applying: false, saving: true, shortcutAvailable: false, metrics: History(2));
 Require(blockedAction.Healthy && !blockedAction.CanSave &&
     !blockedAction.Detail.Contains("use Save replay", StringComparison.OrdinalIgnoreCase),
     "A busy recorder suggested a disabled Save action.");

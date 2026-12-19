@@ -147,7 +147,7 @@ internal static class StorageNoticeChecks
         Require(!stack.Target.HasNotice, "Recovery left a stale action.");
     }
 
-    internal static void CheckHidden(string root)
+    internal static async Task CheckHiddenAsync(string root)
     {
         CaptureVisibility.Configure(new Settings { CaptureMode = "window" });
         double first = NoticeWindow.StackY(720 / 2, 300, 0);
@@ -247,17 +247,136 @@ internal static class StorageNoticeChecks
         Require(stack.Target.HasNotice && !stack.Target.IsVisible && !stack.Target.KeepInActions &&
             stack.Target.Heading == "Recording was interrupted",
             "A loss and recovery in one worker batch was dropped or falsely attributed to the window.");
-        CheckDisplayBatch(stack, root, desktop.Notices);
+        await CheckDisplayBatchAsync(stack, root, desktop.Notices);
         CheckReadyBeforeLoss(stack, root);
+        CheckPairedNotices(root, resume: true, dismissSave: true);
+        CheckPairedNotices(root, resume: true, dismissSave: false);
+        CheckPairedNotices(root, resume: false, dismissSave: true);
+        CheckPairedNotices(root, resume: false, dismissSave: false);
+        CheckResultBurst(root);
     }
 
     static Button Dismiss(NoticeActions actions, string title) => actions.GetLogicalDescendants().OfType<Button>()
-        .Single(button => AutomationProperties.GetName(button) == "Dismiss " + title);
+        .Single(button => button.Parent is Grid { IsVisible: true } &&
+            AutomationProperties.GetName(button) == "Dismiss " + title);
 
-    static void CheckDisplayBatch(StorageNoticeStack stack, string root, NoticeActions actions)
+    static void CheckPairedNotices(string root, bool resume, bool dismissSave)
+    {
+        const string Instance = "paired-notices";
+        const string Skipped = "No new footage · requested at 10:11:12.345";
+        var config = new Settings();
+        using var stack = new StorageNoticeStack();
+        using var client = new WorkerRecorder(new WorkerStatus { Instance = Instance, Config = config },
+            _ => throw new IOException("Unexpected action."), root);
+        var actions = new NoticeActions(client);
+        actions.Attach(stack);
+        stack.Observe(true, true, null, "Still held", "hold");
+        client.Notification += (title, message, kind, duration) =>
+            stack.PresentFromRecorder(client, title, message, kind, duration, null);
+        client.Changed += () => stack.ObserveSource(client, null);
+        var events = new System.Collections.Generic.List<WorkerEvent>();
+        var notices = new RecorderNotifications((title, message, kind, duration) => events.Add(new WorkerEvent
+        {
+            Sequence = events.Count + 1, Kind = "notification", Title = title, Message = message,
+            NotificationKind = (int)kind, Duration = duration
+        }));
+        notices.SaveStarted();
+        notices.SaveFinished("kept.mp4", true, new RecorderMetrics
+        {
+            LastSaveAfterSourceLoss = ReplaySourceLoss.Display, LastSaveAvailableSeconds = 2,
+            LastSaveLimitedHistory = true, LastSaveRequestedSeconds = 60
+        });
+        if (resume)
+        {
+            notices.PauseChanged(false);
+        }
+        else
+        {
+            notices.SaveFinished(Skipped, false, new RecorderMetrics { ReplaySaveState = "Skipped" });
+        }
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 1, Config = config,
+            Phase = resume ? CapturePhase.Starting : CapturePhase.Paused,
+            State = resume ? "Starting" : "Paused", Paused = !resume, ScreenshotInProgress = true,
+            Events = events.ToArray()
+        });
+
+        const string Saved = "Replay saved";
+        string second = resume ? "Starting replay recording" : "Replay skipped";
+        bool Pending(string heading) => actions.GetLogicalDescendants().OfType<Button>().Any(button =>
+            button.Parent is Grid { IsVisible: true } && AutomationProperties.GetName(button) == "Dismiss " + heading);
+        Require(stack.FirstVisible == null && Pending(Saved) && Pending(second) && !Pending("Saving replay…"),
+            $"Lost simultaneous notices. Saved={Pending(Saved)}, {second}={Pending(second)}.");
+        var saved = stack.Results.Single(card => card.Heading == Saved);
+        var other = resume ? stack.RecordingChange : stack.Results.Single(card => card.Heading == second);
+        const string Gap = "No footage after display loss. Saved 2 s of 60 s.";
+        Require(saved.HasNotice && other.HasNotice &&
+            AutomationProperties.GetName(saved).Contains(Gap) && (resume || other.Detail == Skipped) &&
+            actions.GetLogicalDescendants().OfType<TextBlock>().Any(label => label.Text?.Contains(Gap) == true),
+            "The two outcomes lost a duration, gap or request time.");
+        CheckPassive(saved);
+        CheckPassive(other);
+        string first = dismissSave ? Saved : second;
+        string remaining = dismissSave ? second : Saved;
+        Dismiss(actions, first).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!Pending(first) && Pending(remaining) && stack.Problem.HasNotice && stack.FirstVisible == null &&
+            saved.HasNotice != dismissSave && other.HasNotice == dismissSave,
+            "Dismissing " + first + " removed another notice or exposed a hidden window.");
+        Dismiss(actions, remaining).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!Pending(remaining) && stack.Problem.HasNotice && stack.FirstVisible == null &&
+            !saved.HasNotice && !other.HasNotice,
+            "An independent notice dismissal did not take effect.");
+    }
+
+    static void CheckResultBurst(string root)
+    {
+        using var stack = new StorageNoticeStack();
+        using var client = new WorkerRecorder(new WorkerStatus
+        {
+            Config = new Settings(), Phase = CapturePhase.Paused, Paused = true, ScreenshotInProgress = true
+        }, _ => throw new IOException("Unexpected action."), root);
+        stack.Observe(true, true, null, "Still held", "hold");
+        var notices = new RecorderNotifications((title, message, kind, duration) =>
+            stack.PresentFromRecorder(client, title, message, kind, duration, null));
+        notices.SaveStarted();
+        notices.SaveFinished("kept.mp4", true);
+        notices.SaveFinished("One", false, new RecorderMetrics { ReplaySaveState = "Skipped" });
+        notices.SaveFinished("Two", false, new RecorderMetrics { ReplaySaveState = "Canceled" });
+        notices.SaveFinished("Three", false, new RecorderMetrics { ReplaySaveState = "Failed" });
+        notices.SaveFinished("four.mp4", true);
+        notices.SaveFinished("Rejected before admission", false);
+        var actions = new NoticeActions(client);
+        actions.Attach(stack);
+        Require(stack.Results.Count == 3 && stack.Results.Select(card => card.Detail)
+            .SequenceEqual(new[] { "kept.mp4", "One", "Two" }) && stack.FirstVisible == null,
+            "The first three accepted outcomes did not survive the next poll and a rejection.");
+        Dismiss(actions, "Replay skipped").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(stack.Results[1].Heading == "Replay not saved" && stack.Results[1].Detail == "Three",
+            "The failed export did not get the first free notice.");
+        Dismiss(actions, "Replay canceled").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(stack.Results.Count == 3 && stack.Results[2].Detail == "four.mp4" &&
+            stack.Results[0].Detail == "kept.mp4" && stack.Results.All(card => card.HasNotice) &&
+            stack.Transient.Detail == "Rejected before admission" && stack.Problem.HasNotice &&
+            stack.FirstVisible == null, "Another result, rejection or hold was lost.");
+        for (int i = 0; i < 64; i++)
+        {
+            notices.SaveFinished("extra-" + i + ".mp4", true);
+        }
+        Require(stack.Transient.Detail == "Rejected before admission", "The waiting results were capped too early.");
+        notices.SaveFinished("beyond-history.mp4", true);
+        Require(stack.Transient.Heading == "More replay results" && stack.Results.Count == 3 &&
+            stack.Results[0].Detail == "kept.mp4" && stack.Problem.HasNotice && stack.FirstVisible == null,
+            "The waiting notices grew beyond a worker history or replaced a visible result.");
+        stack.Results[1].Dismiss();
+        Require(stack.Results[1].Detail == "extra-0.mp4", "An overflow silently displaced a waiting result.");
+    }
+
+    static async Task CheckDisplayBatchAsync(StorageNoticeStack stack, string root, NoticeActions actions)
     {
         // Keep the windows hidden with the existing screenshot-preparation
         // control. No capture request or physical input is involved.
+        NoticeWindow Saved() => stack.Results.Single(card => card.HasNotice);
         const string Instance = "display-batch";
         const string Reason = "Display unavailable. Waiting for video.";
         var config = new Settings { CaptureMode = "monitor" };
@@ -282,9 +401,9 @@ internal static class StorageNoticeChecks
             Instance = Instance, Revision = 1, Config = config, Phase = CapturePhase.Recovering,
             State = Reason, ScreenshotInProgress = true, Events = events.ToArray()
         });
-        Require(stack.Target.Heading == "Recording is recovering" && stack.Transient.Heading == "Replay saved" &&
+        Require(stack.Target.Heading == "Recording is recovering" && Saved().Heading == "Replay saved" &&
             stack.Problem.HasNotice && stack.Target.KeepInActions && !stack.Target.IsVisible &&
-            !stack.Transient.IsVisible && !stack.Problem.IsVisible,
+            !Saved().IsVisible && !stack.Problem.IsVisible,
             "The same batch hid recovery, a completed save or the independent storage hold.");
         stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, true, null);
         Require(stack.Target.Heading == "Recording was interrupted" && !stack.Target.KeepInActions,
@@ -294,6 +413,7 @@ internal static class StorageNoticeChecks
         Require(stack.Target.Heading == "Recording was interrupted" && !stack.Target.IsVisible,
             "Brief monitor loss was dropped or mislabeled.");
 
+        Saved().Dismiss();
         // The entire next outage may be over before the next worker poll.
         notices.CaptureChanged(CapturePhase.Buffering, "Buffering", true, false, config, true);
         notices.CaptureChanged(CapturePhase.Recovering, Reason, false, false, config, true);
@@ -308,9 +428,9 @@ internal static class StorageNoticeChecks
             Instance = Instance, Revision = 2, Config = config, Phase = CapturePhase.Buffering,
             State = "Buffering", Ready = true, ScreenshotInProgress = true, Events = events.ToArray()
         });
-        Require(stack.Target.Heading == "Recording was interrupted" && stack.Transient.Heading == "Replay saved" &&
-            AutomationProperties.GetName(stack.Transient).Contains("No footage after display loss. Saved 2 s.") &&
-            stack.Problem.HasNotice && !stack.Target.IsVisible && !stack.Transient.IsVisible && !stack.Problem.IsVisible,
+        Require(stack.Target.Heading == "Recording was interrupted" && Saved().Heading == "Replay saved" &&
+            AutomationProperties.GetName(Saved()).Contains("No footage after display loss. Saved 2 s.") &&
+            stack.Problem.HasNotice && !stack.Target.IsVisible && !Saved().IsVisible && !stack.Problem.IsVisible,
             "Recovery in the same batch erased the Save outcome or the missing interval.");
 
         notices.CaptureChanged(CapturePhase.Recovering, Reason, false, false, config, true);
@@ -320,7 +440,7 @@ internal static class StorageNoticeChecks
             State = Reason, ScreenshotInProgress = true, Events = events.ToArray()
         });
         stack.Target.Dismiss();
-        stack.Transient.Dismiss();
+        Saved().Dismiss();
         notices.SaveFinished("after-dismissal.mp4", true, new RecorderMetrics
         {
             LastSaveAfterSourceLoss = ReplaySourceLoss.Display,
@@ -332,8 +452,9 @@ internal static class StorageNoticeChecks
             Instance = Instance, Revision = 4, Config = config, Phase = CapturePhase.Buffering,
             State = "Buffering", Ready = true, ScreenshotInProgress = true, Events = events.ToArray()
         });
-        bool outcome = !stack.Target.HasNotice && stack.Transient.Heading == "Replay saved" &&
-            AutomationProperties.GetName(stack.Transient).Contains("No footage after display loss. Saved 3 s.");
+        bool outcome = !stack.Target.HasNotice && Saved().Heading == "Replay saved" &&
+            AutomationProperties.GetName(Saved()).Contains("No footage after display loss. Saved 3 s.");
+        Saved().Dismiss();
         notices.SaveFinished("no-source-evidence.mp4", true, new RecorderMetrics
         {
             LastSaveAfterSourceLoss = ReplaySourceLoss.Interruption,
@@ -344,9 +465,11 @@ internal static class StorageNoticeChecks
             Instance = Instance, Revision = 5, Config = config, Phase = CapturePhase.Buffering,
             State = "Buffering", Ready = true, ScreenshotInProgress = true, Events = events.ToArray()
         });
-        Require(AutomationProperties.GetName(stack.Transient).Contains("No footage after recording was interrupted. Saved 2 s.") &&
-            !stack.Transient.IsVisible, "A producer interruption was attributed to the display.");
+        Require(AutomationProperties.GetName(Saved()).Contains(
+            "No footage after recording was interrupted. Saved 2 s.") &&
+            !Saved().IsVisible, "A producer interruption was attributed to the display.");
         client.Changed += () => stack.ObserveSource(client, null);
+        Saved().Dismiss();
         notices.SaveFinished("paused.mp4", true, new RecorderMetrics
         {
             LastSaveAfterSourceLoss = ReplaySourceLoss.Window,
@@ -358,9 +481,9 @@ internal static class StorageNoticeChecks
             Instance = Instance, Revision = 6, Config = config, Phase = CapturePhase.Starting,
             State = "Starting", ScreenshotInProgress = true, Events = events.ToArray()
         });
-        Require(stack.Transient.Heading == "Replay saved" &&
-            AutomationProperties.GetName(stack.Transient).Contains("No footage after window loss. Saved 2 s.") &&
-            !stack.Transient.IsVisible, "Resume replaced the saved interval. Got " + stack.Transient.Heading);
+        Require(Saved().Heading == "Replay saved" &&
+            AutomationProperties.GetName(Saved()).Contains("No footage after window loss. Saved 2 s.") &&
+            !Saved().IsVisible, "Resume replaced the saved interval. Got " + Saved().Heading);
         Require(stack.RecordingChange.HasNotice && stack.RecordingChange.Heading == "Starting replay recording" &&
             !stack.RecordingChange.IsVisible, "Resume confirmation was lost or appeared during preparation.");
         notices.PauseChanged(true);
@@ -370,9 +493,9 @@ internal static class StorageNoticeChecks
             State = "Paused", ScreenshotInProgress = true, Events = events.ToArray()
         });
         Require(stack.RecordingChange.Heading == "Replay recording paused" && !stack.RecordingChange.IsVisible &&
-            stack.Transient.Heading == "Replay saved", "Pause lost a separate Save outcome.");
+            Saved().Heading == "Replay saved", "Pause lost a separate Save outcome.");
         Dismiss(actions, "Replay recording paused").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Require(!stack.RecordingChange.HasNotice && stack.Transient.HasNotice && stack.Problem.HasNotice,
+        Require(!stack.RecordingChange.HasNotice && Saved().HasNotice && stack.Problem.HasNotice,
             "Dismissing a confirmation dismissed a saved replay or the storage problem.");
         notices.PauseChanged(false);
         client.Update(new WorkerStatus
@@ -386,10 +509,11 @@ internal static class StorageNoticeChecks
             Instance = Instance, Revision = 9, Config = config, Phase = CapturePhase.Buffering,
             State = "Buffering", Ready = true, ScreenshotInProgress = true, Events = events.ToArray()
         });
-        Require(!stack.RecordingChange.HasNotice && stack.Transient.Heading == "Replay saved" &&
-            stack.Transient.HasNotice && stack.FirstVisible == null,
+        Require(!stack.RecordingChange.HasNotice && Saved().Heading == "Replay saved" &&
+            Saved().HasNotice && stack.FirstVisible == null,
             "Readiness left a stale startup message, lost a result or exposed a notice during preparation.");
-        var (kept, delivered) = CheckApplying(stack, root);
+        Saved().Dismiss();
+        var (kept, delivered) = await CheckApplyingAsync(stack, root);
         Require(outcome && kept && delivered,
             $"Lost notice during recovery. Save after dismissal={outcome}, before Apply={kept}, during Apply={delivered}.");
     }
@@ -451,7 +575,7 @@ internal static class StorageNoticeChecks
             "The storage hold left a stale Save instruction, replaced a result or changed Pause intent.");
     }
 
-    static (bool Kept, bool Delivered) CheckApplying(StorageNoticeStack stack, string root)
+    static async Task<(bool Kept, bool Delivered)> CheckApplyingAsync(StorageNoticeStack stack, string root)
     {
         const string Instance = "apply-during-loss";
         var config = new Settings { CaptureMode = "monitor" };
@@ -484,7 +608,7 @@ internal static class StorageNoticeChecks
         client.Notification += (title, message, kind, duration) =>
             stack.PresentFromRecorder(client, title, message, kind, duration, null);
         stack.ObserveSource(client, null, lossEvent: true);
-        client.ApplyAsync(new Settings { CaptureMode = "monitor", SaveKey = 119 }, false).GetAwaiter().GetResult();
+        await client.ApplyAsync(new Settings { CaptureMode = "monitor", SaveKey = 119 }, false);
         bool delivered = !client.Applying && client.CaptureModeKnown && stack.Target.HasNotice &&
             stack.Target.Heading == "Recording was interrupted" && !stack.Target.IsVisible;
         stack.Target.Dismiss();
