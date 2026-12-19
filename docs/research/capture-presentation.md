@@ -704,6 +704,60 @@ displayed. The operator's correct sequence confirms the phases only.
 | Prefix reconstruction manifest | fb9d048e7c2a8e280814e4638f7d65beb3a34e48b506e8d3dfba9b35346db3e9 |
 | Partial mapping manifest | b0f094ea97ab2003b19f7b961d732947f279a21e18051280bc95dddfcf67c609 |
 
+### Complete desktop recording with a fixed render surface
+
+The second diagnostic kept the D3D11 surface at 1920 × 1080 across the
+same two client-size changes. It used the same HWND and swap chain throughout.
+The separate marker moved to the left. The fixture still checked its identity,
+visibility, position, occlusion and foreground ownership. The operator read
+7, 8, 9 in order before inspection of the stored key. There was no separate
+operator confirmation of the marker. The previous trial remains inconclusive.
+
+The MP4 contained one H.264 video stream. All 360 pictures at 60 FPS decoded,
+packet and decoded PTS agreed and integer PTS and DTS increased. All 1,174
+fixture submissions completed. The native trace recorded 728 publications,
+708 acquisition timeouts and one initial cursor-only result before the first
+texture. Of 361 handoffs, the 360 packets selected 359 distinct publications
+and yielded 359 distinct source IDs. The only repeated ID lasted two frames.
+The display control confirmed an unchanged 1920 × 1080, 240 Hz primary monitor.
+
+| Render phase | Decoded pictures | Pictures including the magenta marker |
+| --- | ---: | ---: |
+| Framed, 1600 × 900 client | 108 | 39 |
+| Borderless, 1920 × 1080 client | 132 | 65 |
+| Restored, 1600 × 900 client | 120 | 51 |
+
+Two ordinary barcode locations failed at the switches. Re-read the same
+two decoded pictures using the previous content layout and new client
+rectangle. The framed barcode has a (360, 112) offset in surface coordinates.
+The borderless barcode has zero offset. Require a unique checksum and inverse,
+the original digit and acquisition within one output period of the resize.
+At zero-based indexes 107 and 239 this identifies pictures 613 and 877 at
++8.946 and +3.029 ms respectively. The table counts them by rendered ID.
+
+The maximum selected desktop timestamp step was 33.1131 ms. The raw stamp
+preceded acquisition return by 0.0516–3.7389 ms. Relative to the QPC epoch,
+decoded PTS minus the desktop timestamp ranged from −8.0668 to +10.3566 ms.
+No timestamp or picture was replaced. These measurements cover an instrumented
+video-only probe, with no inference about production performance or A/V sync.
+
+**Display correspondence remains unresolved for two pictures.** The 1,009
+PresentMon rows included 1,007 non-dropped Hardware Composed Independent Flip
+and two dropped Composed Flip entries. The trace omitted submissions 614 and
+615. Picture 615 is in the MP4 and also lacks a matching DXGI statistics
+sample. PresentMon marked 879 and 880 dropped, although picture 879 was
+captured and has a matching DXGI statistics count. Retain the discrepancy
+between witnesses. The 358 other decoded pictures have non-dropped rows.
+Fixing render resolution alone did not remove the mismatch. The conditional
+window recording did not run under this grant.
+
+| Private SHA-256 reference | Digest |
+| --- | --- |
+| Fixed render plan | 502b651e8a12e563c5b8975f40fa4d3899b4d0256a41e494a504df9caf4553e2 |
+| Desktop manifest | 63ee30378882762f28c61bd3cf1c6402a7a4a2e419ff7dea64ca64a4940000d0 |
+| Desktop MP4 | 60b940f345007c0bc14b61bce7c1a41f8ad1c9dc6a5981198c1f2a37cf8d7271 |
+| Transition analysis | b4e58ec9534214c49017945a37b513615ec324d49bc3dd0b07b1473673b5de24 |
+
 ## CS2 Windowed in Practice
 
 The owner selected Windowed at 1600 × 900. Both runs observed the same
