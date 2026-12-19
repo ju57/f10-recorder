@@ -8,6 +8,15 @@ with an isolated production worker and UI. Coordinate exclusive desktop ownershi
 and obtain capture authorization before the live mode. Neither mode changes
 startup. The live test closes only its owned fixture/UI/worker processes.
 
+**Synthetic route limitation.** The default headless profile requests
+30 fps at 5 Mbps. The [video admission check](../projects/F10Recorder.Windows/ReplayReferenceCalibration.cs)
+requires 60 fps at 20 Mbps and matching storage evidence. It applies
+before the synthetic worker can reach the readiness and paused Save
+assertions. Do not count this route as pause coverage. Use the
+[controlled retirement checks](replay-ownership.md#f10recorderworkerchecks---replay-retirement)
+and [closed samples](#retained-replay-from-closed-samples) for those
+checks. Neither measures live acquisition.
+
 **Storage prerequisite.** The live worker needs separate [window storage
 evidence](../docs/storage-admission.md#selected-window-evidence). Monitor
 measurements cannot admit a window. No window measurements ship with F10.

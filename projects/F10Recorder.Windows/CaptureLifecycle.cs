@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace F10Recorder;
 
 internal sealed record CaptureStatus(CapturePhase Phase, bool Ready, string Message)
@@ -14,7 +16,8 @@ internal sealed class CaptureLifecycle
     readonly Action<string> diagnostic;
     CaptureStatus status;
     long generation, transition;
-    bool paused, closing, restart, environmentRestart, active;
+    bool paused, closing, restart, active;
+    long? _environmentChangeQpc;
     bool _pendingSourceLoss;
     Func<bool> processAlive;
     internal event Action CaptureStatusChanged;
@@ -30,7 +33,28 @@ internal sealed class CaptureLifecycle
     internal bool RestartPending { get { lock (gate) return restart; } }
     // Source loss leaves completed footage available. A reset instead blocks
     // the attached replay until the supervisor has detached the old session.
-    internal bool AllowsReplaySave { get { lock (gate) return !paused && !closing && !restart; } }
+    internal bool AllowsReplaySave
+    {
+        get
+        {
+            lock (gate)
+            {
+                // A status read can discover process exit before supervision
+                // has stopped the live timeline. Wait for the source cutoff.
+                return !paused && !closing && !restart && !(active && status.Phase == CapturePhase.Recovering);
+            }
+        }
+    }
+    internal long? EnvironmentChangeAt
+    {
+        get
+        {
+            lock (gate)
+            {
+                return _environmentChangeQpc;
+            }
+        }
+    }
     // Multiple topology notifications can arrive during a producer drain.
     // Preserve history across those resets, never across an explicit restart.
     internal bool CanRetainHistory
@@ -39,14 +63,25 @@ internal sealed class CaptureLifecycle
         {
             lock (gate)
             {
-                return !paused && !closing && (!restart || environmentRestart);
+                return !paused && !closing && (!restart || _environmentChangeQpc.HasValue);
             }
         }
     }
     internal long ResetRequest { get { lock (gate) return restart ? generation : 0; } }
+    void ClearRestart()
+    {
+        restart = false;
+        _environmentChangeQpc = null;
+    }
     internal void CompleteReset(long request)
     {
-        lock (gate) if (request != 0 && generation == request) restart = environmentRestart = false;
+        lock (gate)
+        {
+            if (request != 0 && generation == request)
+            {
+                ClearRestart();
+            }
+        }
     }
     // A mode change can accompany minimizing or closing a game. There is
     // nothing to restart while unavailable. Never consume a newer command.
@@ -54,11 +89,11 @@ internal sealed class CaptureLifecycle
     {
         lock (gate)
         {
-            if (request == 0 || request != generation || !environmentRestart || paused || closing)
+            if (request == 0 || request != generation || !_environmentChangeQpc.HasValue || paused || closing)
             {
                 return false;
             }
-            restart = environmentRestart = false;
+            ClearRestart();
             return true;
         }
     }
@@ -72,7 +107,10 @@ internal sealed class CaptureLifecycle
         {
             attempt = default;
             if (paused || closing) return false;
-            attempt = new(++generation); active = true; restart = environmentRestart = false; processAlive = null;
+            attempt = new(++generation);
+            active = true;
+            ClearRestart();
+            processAlive = null;
             log = Set(new(CapturePhase.Starting, false, message), "begin attempt");
         }
         Notify(log); return true;
@@ -116,7 +154,7 @@ internal sealed class CaptureLifecycle
             // A display reset invalidates the attempt before the window
             // producer stops. Remember that interruption without consuming
             // the reset or overwriting a newer owner command.
-            if (paused || closing || restart && !(environmentRestart && producerInterrupted))
+            if (paused || closing || restart && !(_environmentChangeQpc.HasValue && producerInterrupted))
             {
                 return;
             }
@@ -144,7 +182,10 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             if (closing) return;
-            environmentRestart = environmentChange && (!restart || environmentRestart);
+            // Coalesce topology notifications at the first observation.
+            // A later notification must never convert an explicit restart.
+            _environmentChangeQpc = environmentChange && (!restart || _environmentChangeQpc.HasValue)
+                ? _environmentChangeQpc ?? Stopwatch.GetTimestamp() : null;
             restart = true; Invalidate();
             log = Set(new(paused ? CapturePhase.Paused : CapturePhase.Starting, false,
                 paused ? "Paused" : "Restarting replay buffer…"), "restart requested");
@@ -166,7 +207,7 @@ internal sealed class CaptureLifecycle
             }
             paused = value;
             _pendingSourceLoss = false;
-            environmentRestart = false;
+            _environmentChangeQpc = null;
             restart = true;
             Invalidate();
             log = Set(new(value ? CapturePhase.Paused : CapturePhase.Starting, false,

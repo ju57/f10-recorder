@@ -1735,7 +1735,7 @@ internal static class ReplayOwnershipChecks
                 resumed.WindowVideoInterrupted).Available, "A late frame erased a detected stall before the next poll.");
             await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
             Require(!f.Save(5).Accepted, "Save opened before confirmed producer and storage closure.");
-            f.Cache.ConfirmWindowLoss(f.Id);
+            f.Cache.ConfirmStoppedHistory(f.Id);
             Require(!WindowReplayProfile.CheckDelivery(target, ref interrupted, false).Available &&
                 (await Finish(f.Save(6))).Succeeded, "Idle HWND replaced retained footage.");
             var minimized = new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Generation = 8 };
@@ -1760,7 +1760,7 @@ internal static class ReplayOwnershipChecks
             await stop.WaitAsync(Deadline);
             Require(!f.Save(5).Accepted && f.Cache.GetStatus(f.Id).BufferedSeconds == 0,
                 "Process exit alone reopened Save before storage closure.");
-            f.Cache.ConfirmWindowLoss(f.Id);
+            f.Cache.ConfirmStoppedHistory(f.Id);
             Require(!f.Save(3.125).Accepted, "A delayed trigger lost its requested endpoint.");
             Require(f.Cache.GetStatus(f.Id).BufferedSeconds == 3, "Closed history did not become available.");
         });
@@ -1770,7 +1770,9 @@ internal static class ReplayOwnershipChecks
             using var f = new Fixture(path);
             await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
             using (File.Open(f.Source.ReplayInfo.Manifest, FileMode.Open, FileAccess.Read, FileShare.None))
-                f.Cache.ConfirmWindowLoss(f.Id);
+            {
+                f.Cache.ConfirmStoppedHistory(f.Id);
+            }
             Require(!f.Save(5).Accepted && f.Cache.GetStatus(f.Id).BufferedSeconds == 0,
                 "A later read reopened unverified window footage.");
         });
@@ -1781,7 +1783,7 @@ internal static class ReplayOwnershipChecks
             f.Source.FreezeAt(f.Source.Trigger(2.5));
             await f.Cache.StopAcquisitionAsync(f.Id);
             await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(5));
-            f.Cache.ConfirmWindowLoss(f.Id);
+            f.Cache.ConfirmStoppedHistory(f.Id);
             Require((await Finish(f.Save(6))).Interval.End == 2.5, "Late loss moved an earlier frozen endpoint.");
         });
 
@@ -1800,7 +1802,7 @@ internal static class ReplayOwnershipChecks
             using var f = new Fixture(path, audio: true, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
             f.EnableQueueDemand();
             await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
-            f.Cache.ConfirmWindowLoss(f.Id);
+            f.Cache.ConfirmStoppedHistory(f.Id);
             var save = f.NewFootage(9);
             Require(save.Accepted && save.Request.End == 3 && save.Interval.Start == 1 && save.Interval.End == 3,
                 $"After loss, expected the closed interval [1,3]. Actual end {save.Request?.End}. {save.Rejection}");
@@ -1824,7 +1826,7 @@ internal static class ReplayOwnershipChecks
             {
                 await waiting.Task.WaitAsync(Deadline);
                 await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
-                f.Cache.ConfirmWindowLoss(f.Id);
+                f.Cache.ConfirmStoppedHistory(f.Id);
                 resume.SetResult();
                 var result = await Finish(save);
                 Require(!result.Succeeded && save.Request.End == 3.125 && f.Source.ExportCount == 0,
@@ -1839,7 +1841,7 @@ internal static class ReplayOwnershipChecks
         {
             using var f = new Fixture(path, audio: true);
             await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(2.5));
-            f.Cache.ConfirmWindowLoss(f.Id);
+            f.Cache.ConfirmStoppedHistory(f.Id);
             var saved = await Finish(f.Save(7));
             Require(saved.Succeeded && saved.Interval.End == 2.5, "Post-loss output extended beyond the stop clock.");
             Require(SavedNotice(saved).Contains("No footage after window loss."), "Retained Save omitted window loss.");
@@ -1848,14 +1850,14 @@ internal static class ReplayOwnershipChecks
             Require(!SavedNotice(earlier).Contains("window loss"), "Earlier trigger reported a later interruption.");
             using var full = new Fixture(Path.Combine(path, "full"), replaySeconds: 2);
             await full.Cache.StopWindowAcquisitionAsync(full.Id, full.Source.Trigger(3));
-            full.Cache.ConfirmWindowLoss(full.Id);
+            full.Cache.ConfirmStoppedHistory(full.Id);
             var atLoss = await Finish(full.Save(3));
             Require(atLoss.Succeeded && !atLoss.Interval.LimitedHistory &&
                 SavedNotice(atLoss) == "No footage after window loss. Saved 2 s.",
                 "A full interval requested at loss must still identify the interruption.");
             using var shortBuffer = new Fixture(Path.Combine(path, "short"), audio: true);
             await shortBuffer.Cache.StopWindowAcquisitionAsync(shortBuffer.Id, shortBuffer.Source.Trigger(1.75));
-            shortBuffer.Cache.ConfirmWindowLoss(shortBuffer.Id);
+            shortBuffer.Cache.ConfirmStoppedHistory(shortBuffer.Id);
             Require(shortBuffer.Cache.GetStatus(shortBuffer.Id).BufferedSeconds == 0.75 && !shortBuffer.Save(4).Accepted,
                 "Less than one usable second was reported or saved incorrectly.");
         });

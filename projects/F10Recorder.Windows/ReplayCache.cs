@@ -1154,11 +1154,6 @@ internal sealed partial class ReplayCache : IDisposable
         }
     }
 
-    // The supervisor confirms both producer absence and release of the
-    // capture storage guard. Completing StopCapture alone proves neither.
-    internal ReplayHistoryConfirmation ConfirmWindowLoss(ReplaySessionId id)
-        => ConfirmStoppedHistory(id);
-
     internal bool HasConfirmedWindowLoss(ReplaySessionId id)
     {
         lock (gate)
@@ -1168,6 +1163,8 @@ internal sealed partial class ReplayCache : IDisposable
         }
     }
 
+    // The supervisor confirms both producer absence and release of the
+    // capture storage guard. Completing StopCapture alone proves neither.
     internal ReplayHistoryConfirmation ConfirmStoppedHistory(ReplaySessionId id)
     {
         Session session;

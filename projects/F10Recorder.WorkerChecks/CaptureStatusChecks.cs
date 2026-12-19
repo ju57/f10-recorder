@@ -108,10 +108,12 @@ internal static class CaptureStatusChecks
             Require(capture.ReadCaptureStatus().Ready, "Supervisor did not establish readiness.");
             alive = false;
             Require(!capture.ReadCaptureStatus().Ready, "Read advertised readiness after process exit.");
+            Require(!capture.AllowsReplaySave, "Exit allowed live admission before the source cutoff.");
             alive = true;
             Require(!capture.ReadCaptureStatus().Ready, "Process liveness restored readiness without supervisor evidence.");
             capture.Publish(attempt, CapturePhase.Buffering, "Fresh advancing evidence", true);
             Require(capture.ReadCaptureStatus().Ready, "Fresh supervisor evidence was rejected.");
+            Require(capture.AllowsReplaySave, "Fresh supervisor evidence did not restore eligibility.");
         });
         Check("retired-attempt-cannot-publish-after-restart", () =>
         {
@@ -192,6 +194,19 @@ internal static class CaptureStatusChecks
                     "A display reset erased the window interruption before delivery.");
             });
         }
+        Check("late-window-failure-before-next-owner-read", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.TryBeginAttempt("Original window", out var attempt);
+            capture.AttachProcess(attempt, () => true);
+            capture.Publish(attempt, CapturePhase.Buffering, "Buffering", true);
+            capture.SourceUnavailable(CapturePhase.Recovering, "Audio pipe failed.", producerInterrupted: true);
+            capture.EndAttempt(attempt);
+            capture.TryBeginAttempt("Checking original window", out _);
+            Require(capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss &&
+                !capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                "The next attempt erased a producer failure before its first presentation.");
+        });
         Check("explicit-intent-precedes-window-interruption", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });
@@ -218,6 +233,24 @@ internal static class CaptureStatusChecks
             Require(!capture.AllowsReplaySave, "Resume admitted the previous timeline before reset.");
             capture.TryBeginAttempt("Rebinding", out _);
             Require(capture.AllowsReplaySave, "Fresh session remained blocked after Resume.");
+        });
+        Check("worker-reply-with-held-storage", () =>
+        {
+            var reply = new WorkerStatus
+            {
+                CanSave = true,
+                Phase = CapturePhase.Recovering,
+                Metrics = new RecorderMetrics { ReplayStorageSafetyHeld = true, BufferedSeconds = 2 }
+            };
+            Require(!reply.ForClient().CanSave, "A durable stop advertised the retained session before Pause.");
+            reply.Ready = true;
+            reply.Phase = CapturePhase.Buffering;
+            Require(reply.ForClient() is { Ready: false, CanSave: false },
+                "Contradictory status exposed a healthy session during a hold.");
+            reply.Ready = false;
+            reply.Phase = CapturePhase.Recovering;
+            reply.Metrics.ReplayStorageSafetyHeld = false;
+            Require(reply.ForClient().CanSave, "An ordinary source loss hid completed footage.");
         });
         Check("paused-worker-reply-requires-consistent-closure-and-buffer-evidence", () =>
         {

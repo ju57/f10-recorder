@@ -196,7 +196,16 @@ Stop for storage while the replacement is still empty. Check the in-memory
 stop and an independent durable hold separately. Keep the same hold, the
 empty replacement's manifest and the last confirmed recording's manifest
 and segment through shutdown. The already accepted export must complete.
-Reject a new Save.
+Reject a new Save. Test availability and submission immediately after
+the durable stop, before setting Pause. The hold read must stay outside
+the replay admission lock.
+
+With a controlled display source, request Save from the interruption
+callback itself. The cutoff must already be frozen, with neither an
+offer nor an accepted request during the drain. After confirmation,
+check that the result discloses the gap. Send two topology changes before
+drain and require the first cutoff. Repeat with Pause between the changes
+and the supervisor's next observation on both source types.
 
 For the failure case hold the old export until the replacement opens.
 Fail disposal of the old source and block the engine's failure callback

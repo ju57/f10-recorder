@@ -62,7 +62,11 @@ A display reset can invalidate the capture attempt before the selected
 window producer stops. Check both an available window and one minimized
 at that moment. In both cases the interruption must reach a delayed
 reader exactly once. A late observation must leave an explicit restart
-or Pause in control.
+or Pause in control. Repeat with a producer failure followed by a
+new attempt before the next owner read. A process exit observed by a
+status read must also block live Save while the supervisor establishes
+the cutoff. When sampled metrics report a storage hold, the reply must
+not offer Save or report readiness, even before Pause is observed.
 
 ## Coverage and effects
 

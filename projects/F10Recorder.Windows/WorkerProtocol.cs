@@ -122,7 +122,12 @@ internal sealed class WorkerStatus
         var result = (WorkerStatus)MemberwiseClone();
         // The supervisor can confirm a stopped session after this reply sampled
         // its metrics. Wait for a consistent reply before offering paused Save.
-        if (Paused)
+        if (Metrics?.ReplayStorageSafetyHeld == true)
+        {
+            result.CanSave = false;
+            result.Ready = false;
+        }
+        else if (Paused)
         {
             result.CanSave = CanSave && Phase == CapturePhase.Paused && !Ready && !Applying && !Stopping &&
                 Metrics is { CaptureProcessId: 0, ReplayStorageSafetyHeld: false, BufferedSeconds: >= ReplayCache.MinimumSaveSeconds };

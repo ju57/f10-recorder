@@ -249,6 +249,7 @@ internal static class StorageNoticeChecks
         Require(stack.Target.HasNotice && !stack.Target.IsVisible && !stack.Target.KeepInActions,
             "A loss and recovery in one worker batch went unreported.");
         CheckDisplayBatch(stack, root);
+        CheckReadyBeforeLoss(stack, root);
     }
 
     static void CheckDisplayBatch(StorageNoticeStack stack, string root)
@@ -334,6 +335,51 @@ internal static class StorageNoticeChecks
         var (kept, delivered) = CheckApplying(stack, root);
         Require(outcome && kept && delivered,
             $"Lost notice during recovery. Save after dismissal={outcome}, before Apply={kept}, during Apply={delivered}.");
+    }
+
+    static void CheckReadyBeforeLoss(StorageNoticeStack stack, string root)
+    {
+        const string Instance = "ready-before-loss";
+        var config = new Settings { CaptureMode = "window" };
+        using var client = new WorkerRecorder(new WorkerStatus { Instance = Instance, Config = config },
+            _ => throw new IOException("Unexpected action."), root);
+        client.Notification += (title, message, kind, duration) =>
+            stack.PresentFromRecorder(client, title, message, kind, duration, null);
+        client.Changed += () => stack.ObserveSource(client, null);
+        WorkerEvent Ready(long sequence) => new()
+        {
+            Sequence = sequence, Kind = "notification", Title = "Replay recording active",
+            Message = "Ready.", NotificationKind = (int)NotificationKind.RecordingReady, Duration = 4000
+        };
+        WorkerStatus Loss(int revision) => new()
+        {
+            Instance = Instance, Revision = revision, Config = config, Phase = CapturePhase.Recovering,
+            State = "Waiting for video.", ScreenshotInProgress = true
+        };
+        stack.Transient.Dismiss();
+        var batch = Loss(1);
+        batch.Events = [Ready(1), new WorkerEvent
+        {
+            Sequence = 2, Kind = "notification", NotificationKind = (int)NotificationKind.TargetWarning
+        }];
+        client.Update(batch);
+        bool staleBatch = stack.Transient.HasNotice || !stack.Target.HasNotice;
+        stack.Transient.Dismiss();
+        stack.Target.Dismiss();
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 2, Config = config, Phase = CapturePhase.Buffering,
+            State = "Buffering", Ready = true, ScreenshotInProgress = true, Events = [Ready(3)]
+        });
+        Require(stack.Transient.HasNotice && stack.Transient.Heading == "Replay recording active",
+            "A current ready message disappeared.");
+        client.Update(Loss(3));
+        bool stalePoll = stack.Transient.HasNotice || !stack.Target.HasNotice;
+        stack.Present("Replay saved", "Saved 3 s.", NotificationKind.Success, 4000, null);
+        client.Update(Loss(4));
+        Require(!staleBatch && !stalePoll && stack.Problem.HasNotice && stack.Transient.HasNotice &&
+            stack.Transient.Heading == "Replay saved" && !stack.Transient.IsVisible && !stack.Target.IsVisible,
+            $"Incorrect notices after loss. Stale in one batch={staleBatch}, across polls={stalePoll}.");
     }
 
     static (bool Kept, bool Delivered) CheckApplying(StorageNoticeStack stack, string root)

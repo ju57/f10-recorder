@@ -151,6 +151,13 @@ Require(!ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, false
     !ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, true, false, true, 2).CanSave &&
     !ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, false, true, true, 2).CanSave,
     "Paused presentation must still respect unavailable history, settings changes and queue admission.");
+foreach (bool pausedDuringApply in new[] { false, true })
+{
+    var status = ReplayPresentation.Describe(pausedDuringApply ? CapturePhase.Paused : CapturePhase.Buffering,
+        "", pausedDuringApply, !pausedDuringApply, true, true, false, true, 2);
+    Require(!status.CanSave && !status.Healthy && status.Detail == "Wait for the settings change to finish.",
+        "A shortcut update must not promise a new recording or offer Save while the result is pending.");
+}
 foreach (var phase in new[] { CapturePhase.WaitingForTarget, CapturePhase.TargetClosed, CapturePhase.Recovering })
 {
     var status = ReplayPresentation.Describe(phase, "Source unavailable.", false, false, false, false, false, true, 0);

@@ -16,7 +16,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     readonly Func<ReplayReferenceModel, string, bool> applicable;
     readonly object gate = new();
     readonly ManualResetEventSlim finish = new(false);
-    ReplayStorageCaptureGuard guard;
+    volatile ReplayStorageCaptureGuard guard;
     ReplayReferenceModel armedModel;
     ReplayProducerProof producer;
     string scope, directory, destination;

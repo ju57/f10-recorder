@@ -58,7 +58,7 @@ namespace F10Recorder
             else if (applying)
             {
                 result.Heading = "Applying recording settings";
-                result.Detail = "A new replay buffer will start after the settings change.";
+                result.Detail = "Wait for the settings change to finish.";
                 result.CanSave = false;
             }
             else if (paused)

@@ -258,7 +258,7 @@ internal static class WindowMeasurement
                     phase = expected.ToString(), fixtureExited = fixture.HasExited, session.ErrorTail,
                     playbackBeforeStop, playbackAfterStop = session.ContinuousPlayback });
                 Require(playbackBeforeStop && session.ContinuousPlayback, "Playback interrupted before producer closure.");
-                cache.ConfirmWindowLoss(id);
+                cache.ConfirmStoppedHistory(id);
                 normalExit &= session.CaptureExitCode == 0;
                 Require(!Directory.EnumerateFiles(clips, "*.mp4").Any(), "Unexpected automatic save.");
                 Check();

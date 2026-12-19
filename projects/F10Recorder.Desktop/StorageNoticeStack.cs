@@ -11,6 +11,7 @@ internal sealed class StorageNoticeStack : IDisposable
     string targetReason;
     bool deferredTarget;
     bool _pendingInterruption;
+    bool _showingReady;
     int TargetDuration => targetPhase == CapturePhase.Recovering ? 6000 : 4000;
     readonly NoticeWindow[] cards;
     SettingsWindow settings;
@@ -32,6 +33,9 @@ internal sealed class StorageNoticeStack : IDisposable
             Reposition(settings);
         };
     }
+    static bool IsBuffering(IWindowsRecorder recorder) => recorder.Ready && recorder.Phase == CapturePhase.Buffering &&
+        !recorder.Paused && !recorder.Applying && recorder.Metrics?.ReplayStorageSafetyHeld != true;
+
     internal void PresentFromRecorder(IWindowsRecorder recorder, string title, string message,
         NotificationKind kind, int duration, SettingsWindow currentSettings)
     {
@@ -46,11 +50,10 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             // Readiness is already in the current status. Keep a concurrent
             // result even when the user has dismissed the source warning.
-            if (Transient.HasNotice)
+            if (Transient.HasNotice || !IsBuffering(recorder))
             {
                 return;
             }
-            kind = NotificationKind.Success;
         }
         Present(title, message, kind, duration, currentSettings);
     }
@@ -63,6 +66,14 @@ internal sealed class StorageNoticeStack : IDisposable
         SettingsWindow currentSettings)
     {
         var window = kind == NotificationKind.Warning && duration <= 0 ? Problem : Transient;
+        if (window == Transient)
+        {
+            _showingReady = kind == NotificationKind.RecordingReady;
+            if (_showingReady)
+            {
+                kind = NotificationKind.Success;
+            }
+        }
         if (window == Problem && observedHold && dismissedHold)
         {
             return;
@@ -82,6 +93,10 @@ internal sealed class StorageNoticeStack : IDisposable
     }
     internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, bool lossEvent = false)
     {
+        if (_showingReady && Transient.HasNotice && !IsBuffering(recorder))
+        {
+            Transient.Dismiss();
+        }
         if (recorder.Applying && !recorder.Paused)
         {
             // The client may consume an event before Apply confirms the

@@ -136,6 +136,11 @@ Repeat with the source card already dismissed. Start a simulated shortcut
 Apply while an interruption is present and deliver a new interruption
 before the reply. Verify the first card survives the start of Apply,
 the second appears on confirmation and a dismissal survives the next poll.
+Deliver an active recording message followed by loss in one reply and
+again in two successive replies. In both cases remove only obsolete
+readiness. Preserve any Save result and independent storage warning.
+An Apply that can preserve paused history must not promise a new buffer
+before the worker confirms its effect.
 No actual shortcut is registered by this control.
 It checks native notification styles and opacity before first show, plus separate
 overlay and desktop dismissal during simulated screenshot preparation. It also
