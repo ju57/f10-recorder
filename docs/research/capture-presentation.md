@@ -352,7 +352,8 @@ The revised local controller checks both pattern positions and representative
 unobscured points before producer launch, rechecks placement during capture
 and distinguishes a failed retained Save from loss of the new producer.
 Replaying the incident observations offline issued one simulated retained
-request and one simulated fresh request. The latter remains untested live.
+request and one simulated fresh request. The later live run below exercised
+both requests after a successful retained Save.
 Keep both screens clear of private material and the entire notification
 corner in view for any separately authorized repeat. Retain the independent
 [physical timing requirements](../../tests/beta-qualification-plan.md#collection-gates).
@@ -379,13 +380,56 @@ comparison. The resulting silent H.264 MP4 ran 14.35 s. Its 861 decoded
 marker strips matched the retained input strips byte for byte. All 861
 timestamps matched the primary pattern, none matched the secondary, and
 229 values were distinct. This checks only the retained interval.
-The corrected exporter needs its own qualification before live use.
 
 The build from 4e753a2 reproduced the 861 matching decoded marker strips
 and passed 106 offline acquisition controls. Desktop, worker checks and
-the controller used matching Core and Windows binaries. The prior receipt
-failed scope validation. The new one-minute silent primary plan and its
-first-case rehearsal passed offline. No new acquisition took place.
+the controller used matching Core and Windows binaries. The new one-minute
+silent primary plan and its first-case rehearsal passed offline.
+
+### Primary power-button interruption on 4e753a2
+
+The corrected candidate rejected the earlier calibration. Six new silent
+primary-monitor cases produced a private one-minute calibration for this
+build only. All twelve exports decoded to 3,600 pictures each. Paired
+source samples agreed. The private receipt passed 27 admission checks
+using 61 retained inputs. The isolated UI and worker stayed paused for
+40 polls before the separate live trial. No account activation occurred.
+
+One attended power cycle interrupted the primary monitor. The worker
+reported display loss, saved the retained history during the outage and
+automatically started a different producer and session on return. The
+placement guard refused two start attempts while the boards moved.
+Both Saves succeeded. The first notice disclosed the missing footage
+after loss and both Saves reported shorter than requested history.
+
+| Silent H.264 replay at 1080p60 | Duration | Decoded pictures | Distinct A timestamps | B matches |
+|---|---:|---:|---:|---:|
+| Before loss, saved during interruption | 14.867 s | 892 | 237 | 0 |
+| Fresh session after return | 6.767 s | 406 | 110 | 0 |
+
+Every decoded timestamp marker matched a logged paint of A. Markers
+never went backwards and repeated for at most five consecutive pictures.
+The first fresh marker followed the last retained one by 18.1545 s.
+The two files preserve that separation. A 96 × 54 area-average grid
+found at least 89.6% primary background in every picture and no cells
+matching the secondary background. This checks for a wrong display in
+these exports. It cannot exclude small overlays or establish privacy
+outside the saved intervals.
+
+At 10 MHz the warning event followed the start of the last positive
+display poll by 0.364 s at most. From the start of the last single-display
+poll, the first decoded fresh paint was 7.118 s later and the poll
+confirming readiness with advancing frames ended within 8.859 s.
+These are software observations. The physical warning deadline and
+independently timed acquisition remain unqualified. The controller
+paused and stopped the worker and verified UI shutdown and unchanged
+startup state. This trial does not qualify game modes or manual restart.
+
+| Artifact | SHA-256 |
+|---|---|
+| Private calibration receipt | 4046f3cad75b8b38e8b9c9b4977a64a5a10379e565838ff24c754e9827a74366 |
+| Retained replay | b7ec1af3f137965195af51b6c6ff789c3e083a264ca00e1cb78f93fc84a043d8 |
+| Fresh replay | bda2c610c46b80606758e0f5e0699de4ce75537ba8f75738342c9c00fb0fec40 |
 
 ## Evidence by source
 
