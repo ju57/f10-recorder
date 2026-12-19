@@ -626,6 +626,84 @@ has no storage calibration or product authorization.
 | CPU controls manifest | b01c62d9889b732ef62d3ac55460379972f3e337edb765dfee4677b7b64c19a4 |
 | Validation manifest | 88fbf800b899ac7b665b1cc1fcf81d41931ae3ad2d425caf4a37305c257a6bc6 |
 
+### A held picture with regular output time
+
+The retained rate-03 clip is a useful negative control. Zero-based window
+input 4 supplied picture 365 to output slots 19, 20 and 21. PresentMon
+reported submissions 365 through 372 as displayed. The next input timestamp
+was 41.712 ms later, although the two reads were only 2.9391 ms apart.
+Neither regular packet cadence nor the count of callbacks detects this
+hold. The rate selector repeated a real input across three slots. These
+observations leave the cause of the upstream timing gap open.
+
+On client-01 the observed dequeue to handoff interval ranged from 0.128 to
+4.9344 ms. In 322 of 360 selected inputs the read QPC preceded the reported
+SystemRelativeTime. Keep this difference signed and check dequeue, read
+and handoff order independently. Do not silently clamp a reported timestamp.
+Offline controls rejected pictures displaced by 1.176 s and 3.109 s with
+perfectly ordered packets, and flagged the known three-slot hold for review.
+
+### Interrupted primary monitor transition
+
+The first instrumented desktop attempt was **inconclusive**. The D3D11
+fixture changed the same foreground window from a framed 1600 × 900 client to
+a 1920 × 1080 borderless client and back. The operator independently read
+6, 3, 8 in order. All 1,016 logged submissions used one HWND and swap chain,
+reported windowed DXGI state and retained focus. At the end of the logged
+interval (5.355 s) the fixture could no longer confirm the separate magenta
+marker. The guard stopped the producer as the fixture exited. The specific
+failed marker predicate was not recorded. No evidence identifies user input
+as the cause. The window run was withheld.
+
+The private observer returned one initial cursor-only result before the first
+desktop texture. The queue retains the pointer time but the probe requires
+a desktop picture before publication. Accounting for that initial probe
+separately explains 629 successful acquisitions, 628 publications and 309
+selector outputs handed to the filter. All 604 other acquisition results
+were timeouts. The trace ends abruptly. It cannot certify normal shutdown.
+
+The MP4 has no movie metadata. Preserve it unchanged. To inspect the prefix,
+parse the physical AVC lengths in the media data and compare each complete
+access unit with its mux log size. An Annex B filler changes the stored size
+by one byte on this path. Verify these sizes and positions against both
+complete retained desktop MP4s first (720 packets). Those files have identical
+AVC decoder configuration. With their sequence and picture parameter sets,
+301 complete access units from the interrupted run decoded. Exclude the
+truncated next unit and all unavailable output. This diagnostic cannot prove
+final packet timing, the original decoder configuration or file usability.
+
+The prefix contained 300 distinct checksummed IDs and 140 external marker
+observations. Raw desktop stamp to acquisition return ranged from 0.831 to
+7.424 ms. At return to the smaller window the ordinary layout check rejected
+one picture. The framed margins were present, but the prior 1920 × 1080
+surface was scaled into the new 1600 × 900 client. Its inverse row, checksum
+and visible digit identified the last borderless picture, 878. The desktop
+update occurred 9.038 ms after resize began and before submission 879.
+This short intermediate surface differs from the multi-second stale pictures
+in the historical exclusive test.
+
+| Zero-based output index | Picture | Desktop stamp relative to return start (ms) | PresentMon result |
+| ---: | ---: | ---: | --- |
+| 238 | 876 | −8.255 | Independent Flip |
+| 239 | 878 | +9.038 | Independent Flip before resize |
+| 240 | 879 | +26.725 | Composed Flip, dropped |
+| 241 | 881 | +38.470 | Composed Flip, dropped |
+| 242 | 884 | +58.474 | Independent Flip |
+
+Only 298 of 301 decoded pictures have a corresponding non-dropped PresentMon
+row. The trace lacks calls 613, 614 and 616 on entry, including captured
+picture 613. It marks 879 through 881 as dropped on return, including the two
+captured pictures in the table. Preserve those contradictions. A complete
+submission log cannot replace independent evidence of which pictures were
+displayed. The operator's correct sequence confirms the phases only.
+
+| Private SHA-256 reference | Digest |
+| --- | --- |
+| Transition plan | c0cdc2893f0c40603d56265589c2752e70d3d8c497cddff7963d7d47e09ef02b |
+| Interrupted desktop manifest | 8fd389b43e3bcb549ec4baad95c2da329463f38cece9e3eab74e2f24ba421be8 |
+| Prefix reconstruction manifest | fb9d048e7c2a8e280814e4638f7d65beb3a34e48b506e8d3dfba9b35346db3e9 |
+| Partial mapping manifest | b0f094ea97ab2003b19f7b961d732947f279a21e18051280bc95dddfcf67c609 |
+
 ## CS2 Windowed in Practice
 
 The owner selected Windowed at 1600 × 900. Both runs observed the same
