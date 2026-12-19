@@ -28,8 +28,8 @@ from acquisition or silently discard the disputed pictures.
 
 The [functional monitor recovery](#physical-warning-on-4e753a2) and the
 [window-closure notice](#window-closure-with-continuous-display-output)
-address different parts of the loss contract. The [paused worker checks](#retention-and-notice-recheck-on-ca5f559)
-cover real exports from closed samples on ca5f559. [Recheck and acceptance](#recheck-and-acceptance) lists the
+address different parts of the loss contract. The [paused worker checks](#storage-stops-and-delayed-notices-on-1d5adf4)
+cover real exports from closed samples on 1d5adf4. [Recheck and acceptance](#recheck-and-acceptance) lists the
 remaining conditions. For a common failure, revisit scope before release.
 Borderless is a tested diagnostic alternative on this machine. It is not
 a universal workaround. Genuine exclusive capture stays with
@@ -1402,6 +1402,41 @@ must use the exact candidate intended for the next worker experiment.
 | WorkerChecks | ed38f240c953d4c2074c5da01c724c2cc6dacf4bd698cf76e02efe9435079cd9 |
 | Inventory of 59 private manifests including the original failures and rejection control, 3,908 files | e651a0649d61a5f86f7744ea10114f6c312f35e1f9f60f796ddad6bc5e85e60a |
 
+### Storage stops and delayed notices on 1d5adf4
+
+The third review identified three races. Each failure was reproduced
+before the fix with controlled inputs and no media acquisition.
+
+| Sequence | Before | After |
+| --- | --- | --- |
+| A replacement producer has no completed segment when storage stops | Two retirement checks lost the earlier session | The in-memory stop and the durable stop both preserve the two manifests, prior segment and accepted publication through shutdown. New Save requests stay blocked. |
+| A display change interrupts a running window before a new attempt | Two status checks missed the interruption | Report the interrupted producer once, even when the window remains available. A display change while idle does not invent a loss. |
+| A notice arrives during Apply, or a Save result follows dismissal of a source warning | The hidden desktop controls lost the interruption or replaced the Save result with a ready message | Preserve an existing interruption and deliver a new one after Apply. Keep the Save result and its gap information when capture becomes ready. |
+
+Repeat the [retirement](../../tests/replay-ownership.md#f10recorderworkerchecks---replay-retirement),
+[status](../../tests/capture-status.md) and [desktop controls](../../tests/storage-controls.md).
+The first two groups passed 24 and 27 checks. The hidden controls passed
+both the notice and action checks. These tests do not measure screen
+visibility. All other [worker groups](#retention-and-notice-recheck-on-ca5f559)
+passed again. The seven paused exports again matched the reference
+bytes, frame counts, timestamps and audio checks. A shortcut change
+during loss kept the original ten seconds and launched no producer.
+
+The private monitor receipt from 4e753a2 failed admission before launch.
+A matching earlier build still passed the positive control. The storage
+preview for the window describes a separate collection of six acquisitions
+with system audio and a 1920 × 1080 fixture. The preview collected nothing.
+Neither route supplies a measurement for a 1600 × 900 client.
+
+| Private input or inventory | SHA-256 |
+| --- | --- |
+| Release Windows | 696b07a232b41b04bb458fa53081038f66c23110667676b4b471ead0f334491f |
+| Release Core | 31d5a33e5a04cefc57d71e5b5ee93061580d3fe68c4ac33041de8395d49fe130 |
+| WorkerChecks | 276ccbe9f6f6c67f678d61e06a02c449c8954ac1f7ec9e64b2f2040d95a829dd |
+| Inventory of 53 private manifests including the original failures and rejection control, 3,755 files | d3e64546fe221b505c84b374cc73b235432b52395bc49a8c3f5e0fa9a08b204b |
+| Modeled window return and startup observations | e74e1d362fec4c5ebb46df0df6815cf88b8e23a14a607ef5780f7b8fd0ff468 |
+| Static window storage preview | f43e454f9c52b786c5fbd7f355aa319648ab86f75c2329a162dd0d6565a5c300 |
+
 ## What desktop output timestamps establish
 
 The CPU replay in [the native delay controls](../../tests/ffmpeg-delay-capture.c)
@@ -1517,6 +1552,25 @@ are to minimize and restore the original window or select it again.
 The handle alone cannot establish that the same window and fresh video
 have returned. Automatic recovery within ten seconds in this case
 remains unproven.
+
+On the [1d5adf4 build](#storage-stops-and-delayed-notices-on-1d5adf4)
+the 54 retained pre-quit reports from i19-44 still first indicated a
+video stall at 1.81 s. Holding the count at one gave the same result.
+Increasing it at each report never triggered a stall. Before the first
+report, an otherwise clean health snapshot was healthy at 14.99 s and
+unhealthy at 15 s. Neither snapshot flagged interrupted window video.
+A report-based timeout cannot alone guarantee a visible failure in 2 s.
+
+In a separate model, call `WindowReplayBinding.Verify` and
+`WindowReplayProfile.CheckDelivery` 44 times with the same window and
+process lifetime. At a nominal 250 ms per poll this represents 11 s.
+The uninterrupted control was eligible on the first poll. After a
+video interruption, clearing the stall flag alone never made the same
+generation eligible. Changing the handle also failed. Observing the
+original window minimized with a new generation at poll one and
+restored at poll two made it eligible at poll two. These calls tested
+eligibility only. They did not wait for a clock, open a real window,
+start a producer or prove fresh pictures.
 
 The [identity-only check](../../tests/window-capture.md#isolated-window-identity-checks)
 ran with the paused worker and its real control channel after the resume
