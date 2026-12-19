@@ -186,12 +186,17 @@ an explicit restart. Validate two-picture synthetic transport tails with
 complete, shorter, missing and shifted audio tracks. A bad last row may
 use only the immediately preceding verified boundary. When both readings
 fail, confirm that repeated requests leave the timeline unavailable.
-During a controlled
-window return, hold the old export across an empty replacement and a
+During a controlled window return, hold the old export across an empty replacement and a
 usable replacement. Both must open before releasing the export. Verify
 separate publications, session identities and the first Save's disclosure.
 Repeat with a topology notification during the return. In each pause case
 verify that the status observer runs outside the replay admission lock.
+
+Stop for storage while the replacement is still empty. Check the in-memory
+stop and an independent durable hold separately. Keep the same hold, the
+empty replacement's manifest and the last confirmed recording's manifest
+and segment through shutdown. The already accepted export must complete.
+Reject a new Save.
 
 For the failure case hold the old export until the replacement opens.
 Fail disposal of the old source and block the engine's failure callback

@@ -10,6 +10,7 @@ internal sealed class StorageNoticeStack : IDisposable
     CapturePhase targetPhase;
     string targetReason;
     bool deferredTarget;
+    bool _pendingInterruption;
     int TargetDuration => targetPhase == CapturePhase.Recovering ? 6000 : 4000;
     readonly NoticeWindow[] cards;
     SettingsWindow settings;
@@ -38,16 +39,14 @@ internal sealed class StorageNoticeStack : IDisposable
         // Report the interruption without replacing the outcome or storage hold.
         if (kind == NotificationKind.TargetWarning)
         {
-            ObserveTarget(recorder.Phase, recorder.State, recorder.Paused || recorder.Applying,
-                recorder.ScreenshotInProgress, currentSettings, lossEvent: true,
-                monitor: recorder.Config?.CaptureMode == "monitor");
+            ObserveSource(recorder, currentSettings, lossEvent: true);
             return;
         }
         if (kind == NotificationKind.RecordingReady)
         {
-            // The source card already describes the interruption. Never
-            // erase a concurrent Save and its missing-interval disclosure.
-            if (Target.HasNotice && Transient.HasNotice)
+            // Readiness is already in the current status. Keep a concurrent
+            // result even when the user has dismissed the source warning.
+            if (Transient.HasNotice)
             {
                 return;
             }
@@ -81,6 +80,23 @@ internal sealed class StorageNoticeStack : IDisposable
         Reposition(currentSettings, window);
         window.ShowPrepared(duration);
     }
+    internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, bool lossEvent = false)
+    {
+        if (recorder.Applying && !recorder.Paused)
+        {
+            // The client may consume an event before Apply confirms the
+            // capture mode. Keep the current card and present new loss
+            // against the confirmed state, after exclusion is configured.
+            _pendingInterruption |= lossEvent;
+            return;
+        }
+        bool interrupted = lossEvent || _pendingInterruption;
+        _pendingInterruption = false;
+        ObserveTarget(recorder.Phase, recorder.State, recorder.Paused,
+            recorder.ScreenshotInProgress, currentSettings, interrupted,
+            monitor: recorder.Config?.CaptureMode == "monitor");
+    }
+
     internal void ObserveTarget(CapturePhase phase, string reason, bool paused, bool screenshot,
         SettingsWindow currentSettings, bool lossEvent = false, bool monitor = false)
     {

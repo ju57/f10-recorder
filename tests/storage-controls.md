@@ -132,6 +132,11 @@ together while a storage problem is present. The three hidden cards
 must remain independent. Check the interruption wording again on recovery
 and when the monitor has already recovered in the same batch. The Save
 card must still describe the saved interval and the gap after display loss.
+Repeat with the source card already dismissed. Start a simulated shortcut
+Apply while an interruption is present and deliver a new interruption
+before the reply. Verify the first card survives the start of Apply,
+the second appears on confirmation and a dismissal survives the next poll.
+No actual shortcut is registered by this control.
 It checks native notification styles and opacity before first show, plus separate
 overlay and desktop dismissal during simulated screenshot preparation. It also
 checks the overlay dismiss icon geometry in an offscreen render. It requests

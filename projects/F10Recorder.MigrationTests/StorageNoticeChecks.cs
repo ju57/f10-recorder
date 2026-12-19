@@ -309,6 +309,73 @@ internal static class StorageNoticeChecks
             AutomationProperties.GetName(stack.Transient).Contains("No footage after display loss. Saved 2 s.") &&
             stack.Problem.HasNotice && !stack.Target.IsVisible && !stack.Transient.IsVisible && !stack.Problem.IsVisible,
             "Recovery in the same batch erased the Save outcome or the missing interval.");
+
+        notices.CaptureChanged(CapturePhase.Recovering, Reason, false, false, config, true);
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 3, Config = config, Phase = CapturePhase.Recovering,
+            State = Reason, ScreenshotInProgress = true, Events = events.ToArray()
+        });
+        stack.Target.Dismiss();
+        stack.Transient.Dismiss();
+        notices.SaveFinished("after-dismissal.mp4", true, new RecorderMetrics
+        {
+            LastSaveAfterSourceLoss = ReplaySourceLoss.Display,
+            LastSaveAvailableSeconds = 3
+        });
+        notices.CaptureChanged(CapturePhase.Buffering, "Buffering", true, false, config, true);
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 4, Config = config, Phase = CapturePhase.Buffering,
+            State = "Buffering", Ready = true, ScreenshotInProgress = true, Events = events.ToArray()
+        });
+        bool outcome = !stack.Target.HasNotice && stack.Transient.Heading == "Replay saved" &&
+            AutomationProperties.GetName(stack.Transient).Contains("No footage after display loss. Saved 3 s.");
+        var (kept, delivered) = CheckApplying(stack, root);
+        Require(outcome && kept && delivered,
+            $"Lost notice during recovery. Save after dismissal={outcome}, before Apply={kept}, during Apply={delivered}.");
+    }
+
+    static (bool Kept, bool Delivered) CheckApplying(StorageNoticeStack stack, string root)
+    {
+        const string Instance = "apply-during-loss";
+        var config = new Settings { CaptureMode = "monitor" };
+        bool kept = false;
+        WorkerRecorder receiver = null;
+        WorkerStatus State(int revision) => new()
+        {
+            Instance = Instance, Revision = revision, Config = config, Phase = CapturePhase.Buffering,
+            State = "Buffering", Ready = true, ScreenshotInProgress = true
+        };
+        using var client = new WorkerRecorder(State(1), request =>
+        {
+            // Deliver an independent poll after Apply began and before
+            // its reply. No native command or screenshot is sent.
+            kept = receiver.Applying && stack.Target.HasNotice;
+            stack.Target.Dismiss();
+            var poll = State(2);
+            poll.Events = [new WorkerEvent
+            {
+                Sequence = 1, Kind = "notification", NotificationKind = (int)NotificationKind.TargetWarning
+            }];
+            receiver.Update(poll);
+            var done = State(3);
+            done.Config = request.Settings;
+            done.CompletedApply = request.OperationId;
+            return Task.FromResult(new WorkerReply { Status = done });
+        }, root);
+        receiver = client;
+        client.Changed += () => stack.ObserveSource(client, null);
+        client.Notification += (title, message, kind, duration) =>
+            stack.PresentFromRecorder(client, title, message, kind, duration, null);
+        stack.ObserveSource(client, null, lossEvent: true);
+        client.ApplyAsync(new Settings { CaptureMode = "monitor", SaveKey = 119 }, false).GetAwaiter().GetResult();
+        bool delivered = !client.Applying && client.CaptureModeKnown && stack.Target.HasNotice &&
+            stack.Target.Heading == "Recording was interrupted" && !stack.Target.IsVisible;
+        stack.Target.Dismiss();
+        stack.ObserveSource(client, null);
+        Require(!stack.Target.HasNotice, "Apply resurrected a dismissed source reminder.");
+        return (kept, delivered);
     }
 
     static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }

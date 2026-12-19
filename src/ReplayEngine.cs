@@ -1043,7 +1043,10 @@ namespace F10Recorder
         void AfterCaptureLaunch(CaptureSession source) => storage.SealProducer(source.ProducerProof);
         void PreserveStorageSession(ReplaySessionId? id)
         {
-            if (id.HasValue && (storage.Stopped || Volatile.Read(ref preserveForStorage) != 0)) replays.PreserveSession(id.Value);
+            if (id.HasValue && (Volatile.Read(ref preserveForStorage) != 0 || storage.Hold.Held))
+            {
+                replays.PreserveSession(id.Value);
+            }
         }
         void CompleteStorageCapture()
         {
@@ -1223,6 +1226,9 @@ namespace F10Recorder
             }
             _retainedReplay = null;
             DetachReplay(old);
+            // A safety stop can occur before the replacement has one
+            // usable second. Preserve both sources under the same hold.
+            PreserveStorageSession(old);
             // This producer and guard are already closed. Never release the
             // replacement's guard or wait on its supervisor for an old export.
             // Only the supervisor changes this list. The cache joins its
@@ -1429,7 +1435,7 @@ namespace F10Recorder
 
         bool ConfirmHistory(ReplaySessionId id)
         {
-            var result = replays.ConfirmSourceLoss(id);
+            var result = replays.ConfirmStoppedHistory(id);
             if (result == ReplayHistoryConfirmation.Unverified)
             {
                 RetirementFailed(id, new IOException("Completed footage could not be verified. The recording files were retained."));
@@ -1510,7 +1516,8 @@ namespace F10Recorder
                                 {
                                     capture.AcknowledgeUnavailableEnvironmentChange(reset);
                                 }
-                                capture.SourceUnavailable(target.Available ? CapturePhase.Starting : target.Phase, target.Reason);
+                                capture.SourceUnavailable(target.Available ? CapturePhase.Starting : target.Phase, target.Reason,
+                                    producerInterrupted: stopping != null);
                             }
                             if (stopping != null)
                             {

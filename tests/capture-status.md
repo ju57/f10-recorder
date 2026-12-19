@@ -58,6 +58,12 @@ or healthy, report the interruption once alongside the new status. Ordinary
 status reads cannot consume it. Pause clears a pending interruption.
 Pause confirmations and ordered save results remain separate events.
 
+A display reset can invalidate the capture attempt before the selected
+window producer stops. Check both an available window and one minimized
+at that moment. In both cases the interruption must reach a delayed
+reader exactly once. A late observation must leave an explicit restart
+or Pause in control.
+
 ## Coverage and effects
 
 The suite exercises the production CaptureLifecycle and RecorderDispatch modules

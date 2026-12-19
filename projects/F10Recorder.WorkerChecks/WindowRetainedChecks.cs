@@ -124,7 +124,7 @@ internal static class WindowRetainedChecks
             long loss = Stopwatch.GetTimestamp();
             cache.StopSourceAcquisitionAsync(id, loss, lossKind).GetAwaiter().GetResult();
             Require(session.CaptureProducerAbsent, "Unexpected live producer.");
-            cache.ConfirmSourceLoss(id);
+            cache.ConfirmStoppedHistory(id);
             var save = cache.TrySave(id, Stopwatch.GetTimestamp(), clips);
             Require(save.Accepted, save.Rejection);
             try { while (!save.Completion.Wait(100)) poll(); }

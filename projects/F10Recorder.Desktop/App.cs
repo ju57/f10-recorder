@@ -184,12 +184,7 @@ public sealed class App : Application
     {
         CaptureVisibility.Configure(Recorder.Config, Recorder.CaptureModeKnown);
         var metrics = Recorder.Metrics;
-        noticeStack.ObserveTarget(
-            Recorder.Phase,
-            Recorder.State,
-            Recorder.Paused || Recorder.Applying,
-            Recorder.ScreenshotInProgress,
-            SettingsWindow);
+        noticeStack.ObserveSource(Recorder, SettingsWindow);
         noticeStack.Observe(metrics?.ReplayStorageSafetyHeld == true, Recorder.ScreenshotInProgress, SettingsWindow,
             metrics?.ReplayStorageSafetyReason, metrics?.ReplayStorageSafetyHoldId);
         var status = ReplayPresentation.Describe(

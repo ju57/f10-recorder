@@ -108,15 +108,20 @@ internal sealed class CaptureLifecycle
         }
         Notify(log);
     }
-    internal void SourceUnavailable(CapturePhase phase, string message)
+    internal void SourceUnavailable(CapturePhase phase, string message, bool producerInterrupted = false)
     {
         string log;
         lock (gate)
         {
-            // A source observation cannot overwrite a newer owner command.
-            if (paused || closing || restart) return;
+            // A display reset invalidates the attempt before the window
+            // producer stops. Remember that interruption without consuming
+            // the reset or overwriting a newer owner command.
+            if (paused || closing || restart && !(environmentRestart && producerInterrupted))
+            {
+                return;
+            }
             bool invalidated = active;
-            _pendingSourceLoss |= invalidated || phase == CapturePhase.Recovering;
+            _pendingSourceLoss |= producerInterrupted || invalidated || phase == CapturePhase.Recovering;
             if (invalidated) Invalidate();
             log = Set(new(phase, false, message), invalidated ? "source unavailable" : null);
         }

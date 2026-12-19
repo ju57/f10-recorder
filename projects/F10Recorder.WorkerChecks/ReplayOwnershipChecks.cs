@@ -1666,7 +1666,7 @@ internal static class ReplayOwnershipChecks
             Require(!health.Healthy && !video.Stalled(11.49), "Advancing audio masked stalled monitor video.");
             await f.Cache.StopSourceAcquisitionAsync(f.Id, f.Source.Trigger(3.25), ReplaySourceLoss.Display);
             Require(!f.Save(5).Accepted, "Monitor history opened before confirmed closure.");
-            f.Cache.ConfirmSourceLoss(f.Id);
+            f.Cache.ConfirmStoppedHistory(f.Id);
             var next = new Source(Path.Combine(path, "buffer", "session-return"));
             var fresh = f.Cache.RegisterSession(next);
             ReplaySessionId Selected(double buffered) => ReplayEngine.SaveSource(f.Id, fresh, buffered);

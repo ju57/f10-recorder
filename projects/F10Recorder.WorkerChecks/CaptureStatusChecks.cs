@@ -167,6 +167,46 @@ internal static class CaptureStatusChecks
             Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
                 "A completed owner Pause was followed by an obsolete interruption.");
         });
+        foreach (bool minimize in new[] { false, true })
+        {
+            Check(minimize ? "minimized-window-during-reset" : "available-window-during-reset", () =>
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                capture.TryBeginAttempt("Starting", out var attempt);
+                capture.AttachProcess(attempt, () => true);
+                capture.Publish(attempt, CapturePhase.Buffering, "Buffering", true);
+                capture.Restart(environmentChange: true);
+                long reset = capture.ResetRequest;
+                if (minimize)
+                {
+                    capture.AcknowledgeUnavailableEnvironmentChange(reset);
+                }
+                capture.SourceUnavailable(minimize ? CapturePhase.TargetMinimized : CapturePhase.Starting, "Window stopped",
+                    producerInterrupted: true);
+                Require(capture.RestartPending != minimize, "An observation consumed an unrelated reset.");
+                capture.CompleteReset(reset);
+                capture.TryBeginAttempt("Retry", out _);
+                Require(capture.ReadCaptureStatus(presenting: true) is
+                    { EarlierSourceLoss: true, Phase: CapturePhase.Starting, Ready: false } &&
+                    !capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                    "A display reset erased the window interruption before delivery.");
+            });
+        }
+        Check("explicit-intent-precedes-window-interruption", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.TryBeginAttempt("Starting", out _);
+            capture.Restart(environmentChange: true);
+            capture.Restart();
+            capture.SourceUnavailable(CapturePhase.TargetClosed, "Stale window", producerInterrupted: true);
+            Require(capture.ReadCaptureStatus(presenting: true) is
+                { Phase: CapturePhase.Starting, EarlierSourceLoss: false } && capture.RestartPending,
+                "A late observation overwrote an explicit restart.");
+            capture.Pause(true);
+            capture.SourceUnavailable(CapturePhase.TargetClosed, "Stale window", producerInterrupted: true);
+            Require(capture.ReadCaptureStatus(presenting: true) is
+                { Phase: CapturePhase.Paused, EarlierSourceLoss: false }, "A late interruption overrode Pause.");
+        });
         Check("pause-resume-blocks-the-retained-timeline-until-reset", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });

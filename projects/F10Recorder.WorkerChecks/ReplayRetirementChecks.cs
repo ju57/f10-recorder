@@ -125,7 +125,7 @@ internal static class ReplayRetirementChecks
                 if (starts == 1 && loss.HasValue)
                 {
                     cache.StopSourceAcquisitionAsync(id, lostAt, loss.Value).GetAwaiter().GetResult();
-                    cache.ConfirmSourceLoss(id);
+                    cache.ConfirmStoppedHistory(id);
                 }
                 if (!first.TrySetResult(id))
                 {
@@ -244,7 +244,7 @@ internal static class ReplayRetirementChecks
         }
     }
 
-    enum WindowReturn { Normal, TopologyChange, DisposalFailure }
+    enum WindowReturn { Normal, TopologyChange, DisposalFailure, StorageStop, DurableStop }
 
     static void CheckWindowReturn(string root, WindowReturn condition)
     {
@@ -254,9 +254,8 @@ internal static class ReplayRetirementChecks
             SystemAudio = false,
             OutputDirectory = Directory.CreateDirectory(Path.Combine(profile, "output")).FullName
         };
-        using var storage = new ReplayStorageCoordinator(
-            new ReplayStorageStopLatch(profile, ProfileOwnership.RootDirectory),
-            new ReplayVolumeReservations(ProfileOwnership.RootDirectory));
+        var latch = new ReplayStorageStopLatch(profile, ProfileOwnership.RootDirectory);
+        using var storage = new ReplayStorageCoordinator(latch, new ReplayVolumeReservations(ProfileOwnership.RootDirectory));
         bool fail = condition == WindowReturn.DisposalFailure;
         var stopped = CompletedSource(profile, stage: fail ? FailureStage.Disposal : FailureStage.None);
         var empty = new Source(Path.Combine(profile, "buffer", "session-empty"), FailureStage.None, false);
@@ -311,6 +310,38 @@ internal static class ReplayRetirementChecks
             Require(opened[1].Task.Wait(2000), "The old export blocked the next source.");
             Require(!stopped.Disposed && engine.Metrics.BufferedSeconds == 2,
                 "An empty replacement displaced retained history.");
+            if (condition is WindowReturn.StorageStop or WindowReturn.DurableStop)
+            {
+                // Exercise both the coordinator's immediate fence and an
+                // independent durable hold before any new usable footage.
+                const string Reason = "Controlled storage stop during handover.";
+                if (condition == WindowReturn.StorageStop)
+                {
+                    storage.StopForStorageFailure(Reason);
+                }
+                else
+                {
+                    Require(latch.Stop(Reason, producerNeverLaunched: true).Durable && !storage.Stopped,
+                        "Could not isolate the durable stop.");
+                }
+                capture.Pause(true);
+                var hold = storage.Hold;
+                Require(hold.Held && capture.Paused && !engine.CanSave &&
+                    !engine.SubmitSave(Stopwatch.GetTimestamp(), null).Accepted,
+                    "Storage stop admitted retained footage.");
+                stopped.ReleaseExport.Set();
+                var result = accepted.Completion.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
+                shutdown = Task.Run(engine.Dispose);
+                shutdown.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                Require(result.Succeeded && result.Request.SessionId == before.Value && File.Exists(result.File),
+                    "A storage stop discarded an already accepted result.");
+                Require(storage.Hold.Held && storage.Hold.HoldId == hold.HoldId &&
+                    File.Exists(empty.ReplayInfo.Manifest), "Lost the replacement's storage protection.");
+                Require(File.Exists(stopped.ReplayInfo.Manifest) &&
+                    File.Exists(Path.Combine(stopped.ReplayInfo.Directory, "chunk-000000000.ts")),
+                    "A storage stop during handover discarded the last confirmed recording.");
+                return;
+            }
             retry.Set();
             Require(opened[2].Task.Wait(2000) && !accepted.Completion.IsCompleted && !stopped.Disposed,
                 "The old export blocked a usable replacement or lost ownership.");
@@ -413,10 +444,10 @@ internal static class ReplayRetirementChecks
         var id = cache.RegisterSession(new ReplayAudioTrackChecks.GeneratedSource(info, folder, null, true));
         cache.StopSourceAcquisitionAsync(id, Stopwatch.GetTimestamp(), null).GetAwaiter().GetResult();
         var expected = twoFailures ? ReplayHistoryConfirmation.Unverified : ReplayHistoryConfirmation.Available;
-        Require(cache.ConfirmSourceLoss(id) == expected &&
+        Require(cache.ConfirmStoppedHistory(id) == expected &&
             cache.GetStatus(id).BufferedSeconds == (twoFailures ? 0 : 2.85),
             "The closed timeline crossed an unverified audio boundary.");
-        Require(cache.ConfirmSourceLoss(id) == expected, "Another confirmation changed the sealed timeline.");
+        Require(cache.ConfirmStoppedHistory(id) == expected, "Another confirmation changed the sealed timeline.");
     }
 
     static void CheckDisplayDrain(string root, bool environment)
@@ -515,6 +546,8 @@ internal static class ReplayRetirementChecks
             Check("window-return-with-accepted-export", () => CheckWindowReturn(root, WindowReturn.Normal));
             Check("window-return-with-display-change", () => CheckWindowReturn(root, WindowReturn.TopologyChange));
             Check("window-return-with-disposal-failure", () => CheckWindowReturn(root, WindowReturn.DisposalFailure));
+            Check("empty-return-with-storage-stop", () => CheckWindowReturn(root, WindowReturn.StorageStop));
+            Check("empty-return-with-durable-stop", () => CheckWindowReturn(root, WindowReturn.DurableStop));
             Check("paused-window-reset-without-discovery", () => CheckPausedWindow(root));
             Check("resume-window-discovery-backoff", () => CheckResumeDiscovery(root));
             Check("pause-transient-manifest", () => CheckPausedHistory(root, null, ReadFailure.First));
