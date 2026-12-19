@@ -21,14 +21,15 @@ play. This does not establish genuine exclusive presentation.
 The [desktop](#complete-desktop-recording-with-a-fixed-render-surface) and
 [window](#selected-window-transition-and-marker-exclusion) comparisons
 each found two recorded pictures without corresponding non-dropped rows
-at a switch. Every decoded ID was tied to a real submission. This distinction
+at a switch. [Checking each render interval](#checking-each-render-interval)
+tied every decoded ID to a real submission. This distinction
 matters for investigating stale footage. Do not infer physical display
 from acquisition or silently discard the disputed pictures.
 
 The [functional monitor recovery](#physical-warning-on-4e753a2) and the
 [window-closure notice](#window-closure-with-continuous-display-output)
-address different parts of the loss contract. The [paused worker checks](#saving-confirmed-history-while-paused)
-cover real exports from closed samples on a later build. [Recheck and acceptance](#recheck-and-acceptance) lists the
+address different parts of the loss contract. The [paused worker checks](#retention-and-notice-recheck-on-ca5f559)
+cover real exports from closed samples on ca5f559. [Recheck and acceptance](#recheck-and-acceptance) lists the
 remaining conditions. For a common failure, revisit scope before release.
 Borderless is a tested diagnostic alternative on this machine. It is not
 a universal workaround. Genuine exclusive capture stays with
@@ -85,8 +86,12 @@ For the primary monitor recipe, the [launch binding](../../projects/F10Recorder.
 compares the DXGI output index and monitor interface path before and after
 storage admission. A native metadata query accepted the current index,
 rejected a different index and accepted the original again. The same index
-with a different identity failed a simulated retry. This guard lasts for
-the engine lifetime. It cannot prove physical continuity across reconnection,
+with a different identity failed a simulated retry. The original guard
+lasted for the engine lifetime. On ca5f559 the host keeps the binding
+through engine replacement while the same primary selection is applied.
+Switching away and explicitly choosing primary again starts a new binding.
+It cannot establish identity after a worker process restart, prove
+physical continuity across reconnection,
 prevent a change after the last sample or follow a display that is no
 longer primary. [#18](https://github.com/ju57/f10-recorder/issues/18)
 still needs the full display lifecycle. The next live check must distinguish
@@ -839,6 +844,38 @@ resolve disputed physical presentations.
 | Window pixel scan | 6d122f3cfc18d95b36d2ead1edf8910fe29f5d38bc89281af564b90d499d0ec0 |
 | Monitor pixel scan | 949b1622938735062dc1b58f4aa090ce418075cd24e25085ea8b5cef4f1e8f32 |
 
+### Checking each render interval
+
+Could a misplaced PresentMon row explain the four discrepancies? Recheck
+each swap chain against the render start and Present return for every
+source ID. The intervals did not overlap. Both DXGI counts matched every
+source ID and the return times agreed across the two logs. Assign each
+PresentMon QPC only to a containing interval on the same swap chain.
+Reject duplicates and leave absent rows empty. As a sensitivity check,
+substitute a different chain for each row and require zero matches.
+
+All 1,009 monitor and 1,019 window rows had a unique interval. Adding
+the reported API duration to each PresentMon QPC placed the end 2–15
+ticks before the recorded return on the 10 MHz clock. The assignment
+agreed with the earlier analysis for all 720 decoded positions. In each
+clip 358 had both a non-dropped row and a successful statistics sample.
+
+| Route and decoded ID | PresentMon | Successful statistics count for this ID | Return to source read |
+| --- | --- | --- | --- |
+| Monitor 615 | Absent | No | 10.8521 ms |
+| Monitor 879 | Dropped | Yes | 6.2057 ms |
+| Window 614 | Dropped | No | 9.5285 ms |
+| Window 878 | Dropped | No | 4.7476 ms |
+
+One later Present had already returned before each of those four reads.
+Choosing the latest return could therefore give a different answer from
+the decoded picture. Preserve the decoded IDs. The analysis rules out a
+row shift under these bounds. It cannot measure light from the panel.
+Another identical trace would leave the same ambiguity. A new experiment
+needs an independent observation of the displayed IDs during each switch.
+The SHA-256 of the private interval comparison is
+`cdf995a19fbcdff79f480b5bd05b67a9eff04acf8e08073c05b207e9e4ce789f`.
+
 ## CS2 Windowed in Practice
 
 The owner selected Windowed at 1600 × 900. Both runs observed the same
@@ -1319,6 +1356,51 @@ two-track input, microphone capture or storage capacity.
 | Separate published MP4, with and without display loss | cc490d13f71397e2b4f7e8a50d33382c87201b01171f1e93748bd44c2b1f3fe8 |
 | Mixed published MP4 | c701cbf3eb6ce6046e5c35a2abb7d1a10d35557e0bb6aed0fa8e36b3b18c2bab |
 | Recheck inventory, 42 manifests including two expected refusals | 51a334c884eb6e8f91dcb8120dfa1e450f3ee1f55eab16b2d74593d586b19617 |
+
+### Retention and notice recheck on ca5f559
+
+The second review found ways to lose history or its explanation while
+capture was stopped. The following comparisons use private profiles and
+controlled events. No screen, audio device or new game input was acquired.
+
+| Condition | Earlier observation | Result after correction |
+| --- | --- | --- |
+| Change a shortcut during display loss | Two engine starts, zero seconds, Save disabled | One engine start, the same display binding, ten seconds, Save enabled |
+| Read the closed manifest during a transient failure | A failed read could discard two seconds | Retry once at confirmation. A later failed availability poll leaves verified history intact. |
+| Truncate the published list before the first maintenance pass | An empty list could be mistaken for an empty recording | After EOF compare count and final interval with the publisher. Persistent failure preserves inputs, stops capture and rejects Save. |
+| Final transport segment lacks a required audio track | The video endpoint alone is unsafe | Use only the preceding verified boundary. Two unverified rows leave Save unavailable. |
+| Read the storage hold during a paused command | Five cases held the engine admission lock over a durable read | Perform the read outside that lock and recheck session, pause, producer and stop state before admission. Both durable and in-memory stops still reject Save. |
+| An older export finishes while shutdown is joining a replacement | A disposal error handler could outlive ownership of the profile | Join the handler before releasing ownership. The accepted output and failed inputs survive. |
+| Owner callbacks run after a new capture attempt starts | A brief interruption could disappear | Report the interruption once with the current phase. A newer Pause clears the pending event. |
+| Loss, Save, and ready events arrive together | The ready message could hide the saved duration and gap | Retain separate storage, source and Save cards. Check their text in the hidden desktop controls. |
+
+Reproduce with the [manifest controls](../../tests/replay-manifest.md),
+[retirement cases](../../tests/replay-ownership.md#f10recorderworkerchecks---replay-retirement),
+[status controls](../../tests/capture-status.md), [host checks](../../tests/replay-output-demand.md#--replay-storage-host-resume)
+and [hidden desktop controls](../../tests/storage-controls.md).
+The private Release worker passed 9 manifest, 22 retirement, 24 status,
+106 ownership, 10 host, 6 held-worker, 218 duration, 106 acquisition plan,
+137 catalog, 137 playback storage and 12 runtime checks. Storage race and
+durable stop checks passed. The desktop and portable checks used their own
+builds. Hidden rendering verifies content and actions only.
+
+The four paused exports from existing display and window inputs and the
+three generated audio cases again matched the reference files byte for
+byte. Each ran through the worker control channel with no capture launch.
+The independent decoders verified 861 display pictures per file, 75
+window pictures and 60,281 stereo samples per file, and 600 pictures
+with 480,000 stereo frames per track for each generated audio case.
+The earlier private monitor calibration passed 27 checks on the measured
+worker with 61 retained inputs. It failed the scope check on ca5f559
+before acquisition. Both Windows and Core changed. A fresh qualification
+must use the exact candidate intended for the next worker experiment.
+
+| Private input or inventory | SHA-256 |
+| --- | --- |
+| Release Windows | 50111ace3d3f4165dd773451e3c857cb46057441b5890f2b7c76a4066d346bc1 |
+| Release Core | 6b7de1b130a76c21de69c91169cad49198c61cdc00beab0f337c2b028e4695b2 |
+| WorkerChecks | ed38f240c953d4c2074c5da01c724c2cc6dacf4bd698cf76e02efe9435079cd9 |
+| Inventory of 59 private manifests including the original failures and rejection control, 3,908 files | e651a0649d61a5f86f7744ea10114f6c312f35e1f9f60f796ddad6bc5e85e60a |
 
 ## What desktop output timestamps establish
 
