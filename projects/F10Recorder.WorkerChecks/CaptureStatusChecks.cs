@@ -149,6 +149,24 @@ internal static class CaptureStatusChecks
             Require(!capture.TryBeginAttempt("Too late", out _), "Shutdown admitted a new attempt.");
             Require(!capture.AllowsReplaySave, "Shutdown admitted retained footage.");
         });
+        Check("only-presentation-consumes-a-completed-source-interruption", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.TryBeginAttempt("Starting", out _);
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            capture.TryBeginAttempt("Rebinding", out var rebound);
+            capture.AttachProcess(rebound, () => true);
+            capture.Publish(rebound, CapturePhase.Buffering, "Rebound", true);
+            Require(capture.ReadCaptureStatus() is { Ready: true, EarlierSourceLoss: false } &&
+                capture.ReadCaptureStatus(presenting: true) is { Ready: true, EarlierSourceLoss: true } &&
+                capture.ReadCaptureStatus(presenting: true) is { Ready: true, EarlierSourceLoss: false },
+                "The next current status must carry the interruption exactly once to the owner.");
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            capture.Pause(true);
+            capture.Pause(false);
+            Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                "A completed owner Pause was followed by an obsolete interruption.");
+        });
         Check("pause-resume-blocks-the-retained-timeline-until-reset", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });

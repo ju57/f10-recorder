@@ -22,7 +22,9 @@ The [retirement checks](replay-ownership.md#f10recorderworkerchecks---replay-ret
 exercise the session and export behind that reply.
 
 Send a recovery warning and a successful Save in one batch. The warning
-must use the source notice so the Save result cannot overwrite it.
+must use the source notice so the Save result cannot overwrite it. Include a
+return to healthy capture in the same batch. Its ready notification must
+leave the Save result and any missing interval visible.
 The [hidden controls](storage-controls.md) exercise the desktop receiver.
 
 Capture supervision owns the current immutable phase/readiness/message snapshot.
@@ -48,10 +50,13 @@ ReplayCache retains accepted-save ownership, first-stop cutoffs and retirement.
 Phases are explicit; English display text never determines a phase or recovery
 notification. Logs record meaningful capture transitions at their authoritative
 transition point, with sequence/attempt identity and reason. Duration-only updates
-do not flood the log. Callbacks and logging run outside the status lock. Latest
-capture status wins when the owner queue catches up: ended recovery notices may
-be skipped, while diagnostic history remains. Pause confirmations and ordered
-save results remain separate events.
+do not flood the log. Callbacks and logging run outside the status lock.
+The owner queue presents current status. An intermediate retry message can
+expire before delivery. A confirmed source interruption remains pending
+until the owner reads it for presentation. If capture is already restarting
+or healthy, report the interruption once alongside the new status. Ordinary
+status reads cannot consume it. Pause clears a pending interruption.
+Pause confirmations and ordered save results remain separate events.
 
 ## Coverage and effects
 

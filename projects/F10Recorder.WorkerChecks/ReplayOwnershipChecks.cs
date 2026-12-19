@@ -1638,6 +1638,20 @@ internal static class ReplayOwnershipChecks
                 && monitor.Accept(0, 0, "original") && !monitor.Accept(0, 0, "other")
                 && !monitor.Accept(0, 1, "original") && monitor.Accept(1, 1, "original"),
                 "A retry changed display identity or ignored the selected output.");
+            var applied = new Settings { CaptureMode = "monitor", DisplayIndex = -1 };
+            var shortcut = new Settings { CaptureMode = "monitor", DisplayIndex = -1, SaveKey = 115 };
+            var selected = MonitorReplayBinding.ForSelection(shortcut, monitor);
+            Require(RecorderHost.KeepsSession(applied, shortcut) && ReferenceEquals(selected, monitor) &&
+                !selected.Accept(0, 0, "substitute") && selected.Accept(0, 0, "original"),
+                "Changing the shortcut changed the selected monitor.");
+            shortcut.ReplayMinutes = applied.ReplayMinutes == 5 ? 1 : 5;
+            Require(!RecorderHost.KeepsSession(applied, shortcut) &&
+                !MonitorReplayBinding.ForSelection(shortcut, monitor).Accept(0, 0, "substitute"),
+                "A replay duration change retargeted the replacement engine.");
+            shortcut.CaptureMode = "window";
+            var cleared = MonitorReplayBinding.ForSelection(shortcut, monitor);
+            Require(cleared == null && MonitorReplayBinding.ForSelection(applied, cleared).Accept(0, 0, "substitute"),
+                "An explicit new source selection inherited the previous display.");
             return Task.CompletedTask;
         });
 

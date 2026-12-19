@@ -98,6 +98,7 @@ internal sealed record SaveSubmission(string Rejection, Task<ReplaySaveResult> C
 internal sealed record ReplayCacheStatus(bool Saving, ReplaySaveResult LastSave, long? CacheBytes, string StorageError,
     ReplayOutputDemand OutputDemand = null, string CacheBytesObservedUtc = null);
 internal sealed record ReplaySessionStatus(double BufferedSeconds, long CacheBytes);
+internal enum ReplayHistoryConfirmation { Insufficient, Available, Unverified }
 internal sealed class ReplayCacheBudgetExceededException(string message) : IOException(message);
 
 // Named policies keep custom/fault providers conservative unless a fixture
@@ -148,6 +149,8 @@ internal class ReplayFiles(ReplayFileMode mode = ReplayFileMode.Conservative)
 // sources, accepted saves, and the point at which session resources can be freed.
 internal sealed partial class ReplayCache : IDisposable
 {
+    internal const double MinimumSaveSeconds = 1 - 1e-9;
+
     sealed class Session(IReplaySessionSource source)
     {
         internal readonly IReplaySessionSource Source = source;
@@ -168,6 +171,7 @@ internal sealed partial class ReplayCache : IDisposable
         internal ReplaySourceLoss? Loss;
         internal bool VerifyRetainedBounds => History != null && (Info.RecordAudio || Loss != ReplaySourceLoss.Window);
         internal double? FrozenSourceEnd;
+        internal ReplayHistoryConfirmation Confirmation;
         internal readonly HashSet<Task> Saves = [];
         internal ReplayCompletedHistory History;
         internal double LastEnd;
@@ -786,16 +790,27 @@ internal sealed partial class ReplayCache : IDisposable
         return result;
     }
 
-    List<Segment> ReadSegments(Session session)
+    static List<Segment> ReadSourceSegments(Session session)
+    {
+        var info = session.Info;
+        var segments = session.Source.ReadSegments();
+        if (info.ExcludeInitialSegment)
+        {
+            segments.RemoveAll(s => Path.GetFileName(s.Path) == "chunk-000000000" + info.Extension);
+        }
+        return segments;
+    }
+
+    static List<Segment> ReadSegments(Session session)
     {
         try
         {
-            var info = session.Info;
-            var segments = session.Source.ReadSegments();
-            if (info.ExcludeInitialSegment) segments.RemoveAll(s => Path.GetFileName(s.Path) == "chunk-000000000" + info.Extension);
-            return segments;
+            return ReadSourceSegments(session);
         }
-        catch (IOException) { return []; }
+        catch (IOException)
+        {
+            return [];
+        }
     }
 
     void ReserveCompleted(Session session, List<Segment> available)
@@ -1038,8 +1053,10 @@ internal sealed partial class ReplayCache : IDisposable
                     return onlyNewFootage ? full.Since(session.PublishedEnd) : full;
                 }
                 intervalAtAdmission = RequestedInterval();
-                if (intervalAtAdmission.Seconds < 1 - 1e-9)
+                if (intervalAtAdmission.Seconds < MinimumSaveSeconds)
+                {
                     return new("At least one second of new footage is required.", null);
+                }
                 var selection = SelectInputs(session, available, end, intervalAtAdmission.Seconds);
                 var output = PlanOutput(session, selection, end, root, partial, available.Count > 0 && available[^1].End >= end,
                     out var demand, out var binding, true, intervalAtAdmission.Start);
@@ -1136,7 +1153,7 @@ internal sealed partial class ReplayCache : IDisposable
 
     // The supervisor confirms both producer absence and release of the
     // capture storage guard. Completing StopCapture alone proves neither.
-    internal void ConfirmWindowLoss(ReplaySessionId id)
+    internal ReplayHistoryConfirmation ConfirmWindowLoss(ReplaySessionId id)
         => ConfirmSourceLoss(id);
 
     internal bool HasConfirmedWindowLoss(ReplaySessionId id)
@@ -1144,15 +1161,14 @@ internal sealed partial class ReplayCache : IDisposable
         lock (gate)
         {
             return sessions.TryGetValue(id, out var session) && !session.Retiring &&
-                session.Loss == ReplaySourceLoss.Window && session.FrozenSourceEnd.HasValue;
+                session.Loss == ReplaySourceLoss.Window && session.Confirmation == ReplayHistoryConfirmation.Available;
         }
     }
 
-    internal void ConfirmSourceLoss(ReplaySessionId id)
+    internal ReplayHistoryConfirmation ConfirmSourceLoss(ReplaySessionId id)
     {
         Session session;
-        Segment[] tails = [];
-        double frozen;
+        double cutoff;
         lock (gate)
         {
             if (!sessions.TryGetValue(id, out session) || session.Retiring ||
@@ -1163,51 +1179,93 @@ internal sealed partial class ReplayCache : IDisposable
             }
             if (session.FrozenSourceEnd.HasValue)
             {
-                return;
+                return session.Confirmation;
             }
-            frozen = session.Source.SaveCutoffAt(lostAt);
-            List<Segment> available;
-            try { available = ReadSegments(session); }
-            catch (Exception error) when (StorageFailure(error))
+            cutoff = session.Source.SaveCutoffAt(lostAt);
+        }
+
+        // This supervisor owns the stopped source until confirmation returns.
+        // Never translate a failed read into proof of an empty recording.
+        double frozen = 0;
+        var result = ReplayHistoryConfirmation.Insufficient;
+        try
+        {
+            var available = ReadStoppedSegments(session);
+            if (available.Count > 0)
             {
-                Report("Capture manifest could not be verified: " + error.Message);
-                available = [];
-            }
-            if (available.Count == 0) frozen = 0;
-            else
-            {
-                frozen = Math.Min(frozen, available[^1].End);
+                double start = available[0].Start;
+                frozen = Math.Min(cutoff, available[^1].End);
                 if (session.VerifyRetainedBounds)
                 {
-                    tails = available.TakeLast(2).Reverse().ToArray();
+                    start = ReplayHybridPlan.RetainedStart(start, session.Info.FramesPerSecond);
+                    frozen = Math.Min(frozen, VerifyTail(session, available));
+                }
+                if (frozen - start >= MinimumSaveSeconds)
+                {
+                    result = ReplayHistoryConfirmation.Available;
                 }
             }
         }
-        if (tails.Length > 0)
+        catch (Exception error) when (StorageFailure(error) || error is NotSupportedException or OperationCanceledException)
         {
-            double covered = 0;
-            foreach (var tail in tails)
-            {
-                try
-                {
-                    covered = session.History.RetainedEnd(tail);
-                    break;
-                }
-                catch (Exception error) when (StorageFailure(error) || error is NotSupportedException or OperationCanceledException)
-                {
-                    // A very short final row may have no AAC. Use the preceding
-                    // verified boundary only, never the unverified video end.
-                    Report("Capture tail could not be verified: " + error.Message);
-                }
-            }
-            frozen = Math.Min(frozen, covered);
+            Report("Completed capture could not be verified: " + error.Message);
+            result = ReplayHistoryConfirmation.Unverified;
+            frozen = 0;
         }
         lock (gate)
         {
-            if (!session.Retiring && sessions.ContainsKey(id))
+            if (session.Retiring || !sessions.ContainsKey(id))
             {
-                session.FrozenSourceEnd ??= frozen;
+                throw new IOException("The stopped recording is no longer available.");
             }
+            if (!session.FrozenSourceEnd.HasValue)
+            {
+                session.FrozenSourceEnd = frozen;
+                session.Confirmation = result;
+                if (result == ReplayHistoryConfirmation.Unverified)
+                {
+                    session.PreserveEvidence = true;
+                }
+            }
+            return session.Confirmation;
+        }
+    }
+
+    static List<Segment> ReadStoppedSegments(Session session)
+    {
+        // Retry one failed open before sealing the result. A later status
+        // poll must never reopen a boundary that failed confirmation.
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                var segments = ReadSourceSegments(session);
+                if (session.LastEnd > 0 && (segments.Count == 0 || segments[^1].End < session.LastEnd))
+                {
+                    throw new IOException("Completed recording history is missing from its final manifest.");
+                }
+                return segments;
+            }
+            catch (IOException) when (attempt == 0)
+            {
+                continue;
+            }
+        }
+    }
+
+    double VerifyTail(Session session, List<Segment> available)
+    {
+        // A very short final row may have no AAC. Use the preceding
+        // verified boundary only, never the unverified video end.
+        try
+        {
+            return session.History.RetainedEnd(available[^1]);
+        }
+        catch (Exception error) when (available.Count > 1 &&
+            (StorageFailure(error) || error is NotSupportedException or OperationCanceledException))
+        {
+            Report("Capture tail could not be verified: " + error.Message);
+            return session.History.RetainedEnd(available[^2]);
         }
     }
 

@@ -29,6 +29,8 @@ internal static class ReplayStorageHostResumeChecks
             host.PresentCaptureStatus(new(CapturePhase.Starting, false, "Explicit Resume pending"), held, true, false);
             Require(!host.Paused && !host.Ready, "A prior durable guard overwrote the explicitly resumed capture intent.");
             checks.Add("pending-explicit-resume-keeps-running-intent-without-readiness");
+            CheckDelayedLoss(host);
+            checks.Add("delayed-display-loss-keeps-current-status-and-reports-interruption");
             host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Fresh supervisor evidence"), new(), false, false);
             Require(!host.Paused && host.Ready, "Safely resumed acquisition is still presented as paused.");
             checks.Add("fresh-resumed-buffering-is-not-paused");
@@ -56,6 +58,33 @@ internal static class ReplayStorageHostResumeChecks
             effects = "Private hosts, hidden shortcuts and a closed nonmedia source. No producer, media, audio, visible UI, account model or startup write." }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine("Host storage Resume checks: " + (failure == null ? "passed" : "failed")); return failure == null ? 0 : 1;
     }
+    static void CheckDelayedLoss(RecorderHost host)
+    {
+        var queue = new Queue<Action>();
+        var dispatch = new RecorderDispatch(queue.Enqueue).NextGeneration();
+        var capture = new CaptureLifecycle(false, _ => { });
+        int interruptions = 0;
+        host.Notification += (_, _, kind, _) =>
+        {
+            if (kind == NotificationKind.TargetWarning)
+            {
+                interruptions++;
+            }
+        };
+        capture.CaptureStatusChanged += () => dispatch(() =>
+            host.PresentCaptureStatus(capture.ReadCaptureStatus(presenting: true), new(), false, false));
+        capture.TryBeginAttempt("Starting", out _);
+        capture.SourceUnavailable(CapturePhase.Recovering, "Display unavailable.");
+        capture.TryBeginAttempt("Retry", out _);
+        Require(capture.ReadCaptureStatus().Phase == CapturePhase.Starting, "Retry was not current.");
+        while (queue.TryDequeue(out var callback))
+        {
+            callback();
+        }
+        Require(host.Phase == CapturePhase.Starting && !host.Ready && interruptions == 1,
+            "A delayed host dropped the interruption or revived obsolete capture status.");
+    }
+
     static void CheckPausedActions(string root, List<string> checks)
     {
         string profile = Directory.CreateDirectory(Path.Combine(root, "closed")).FullName;

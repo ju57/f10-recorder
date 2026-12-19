@@ -9,6 +9,11 @@ internal sealed class MonitorReplayBinding
 {
     string? _selected;
 
+    // Engine replacement preserves the applied primary selection. Switching
+    // away and explicitly selecting the primary again starts a new binding.
+    internal static MonitorReplayBinding? ForSelection(Settings settings, MonitorReplayBinding? current) =>
+        settings.CaptureMode == "monitor" && settings.DisplayIndex < 0 ? current ?? new MonitorReplayBinding() : null;
+
     internal bool Accept(int expected, int actual, string? identity)
     {
         if (expected < 0 || expected != actual || string.IsNullOrWhiteSpace(identity))

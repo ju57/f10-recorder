@@ -6,7 +6,8 @@ namespace F10Recorder
         Info,
         Success,
         Warning,
-        TargetWarning
+        TargetWarning,
+        RecordingReady
     }
     internal sealed class RecorderNotifications
     {
@@ -42,7 +43,7 @@ namespace F10Recorder
                 {
                     show(recovering ? "Replay recording recovered" : "Replay recording active", "Up to " +
                         settings.ReplayMinutes + " minutes · " + (saveShortcutAvailable ? settings.HotkeyText +
-                        " to save" : "Save from the overlay"), NotificationKind.Success, 4000);
+                        " to save" : "Save from the overlay"), NotificationKind.RecordingReady, 4000);
                 }
                 buffering = true;
                 recovering = false;
@@ -63,6 +64,9 @@ namespace F10Recorder
                 }
             }
         }
+        internal const string InterruptionDetail = "Capture was interrupted. Check recording status for current availability.";
+        internal void ReportInterruption() =>
+            show("Recording was interrupted", InterruptionDetail, NotificationKind.TargetWarning, 4000);
         internal static string TargetHeading(CapturePhase phase) => phase switch
         {
             CapturePhase.Recovering => "Recording is recovering",

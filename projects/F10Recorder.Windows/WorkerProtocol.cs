@@ -125,7 +125,7 @@ internal sealed class WorkerStatus
         if (Paused)
         {
             result.CanSave = CanSave && Phase == CapturePhase.Paused && !Ready && !Applying && !Stopping &&
-                Metrics is { CaptureProcessId: 0, ReplayStorageSafetyHeld: false, BufferedSeconds: >= 1 - 1e-9 };
+                Metrics is { CaptureProcessId: 0, ReplayStorageSafetyHeld: false, BufferedSeconds: >= ReplayCache.MinimumSaveSeconds };
         }
         if (Config != null)
         {

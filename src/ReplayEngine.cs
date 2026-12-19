@@ -767,6 +767,7 @@ namespace F10Recorder
         readonly Thread worker;
         readonly bool synthetic;
         readonly Func<WindowTargetSnapshot> windowTarget;
+        readonly MonitorReplayBinding _monitorBinding;
         readonly CaptureLifecycle capture;
         CaptureSession session;
         readonly ReplayCache replays;
@@ -820,19 +821,49 @@ namespace F10Recorder
         }
         internal ReplayRequestStatus[] ReplayRequests => replays.GetRequests();
         internal string CancelReplay(Guid id) => replays.Cancel(id);
-        bool CaptureClosedSafely => storageSession == null && !storage.CapturePending &&
-            !storage.Stopped && !storage.Hold.Held && Volatile.Read(ref preserveForStorage) == 0;
-        // Under gate, a paused owner may read only its confirmed, stopped session.
-        bool AllowsSave => sessionId.HasValue && !storage.Stopped && (capture.AllowsReplaySave ||
-            (_pauseConfirmed && _pauseRequest?.Id == sessionId && capture.Paused && !capture.Closing && CaptureClosedSafely));
+        bool ProducerReleased => storageSession == null && !storage.CapturePending &&
+            !storage.Stopped && Volatile.Read(ref preserveForStorage) == 0;
+        bool CaptureClosedSafely => ProducerReleased && !storage.Hold.Held;
+
+        // A paused save needs a fresh durable hold read. Never keep
+        // admission locked over the filesystem or apply the result to
+        // a different session if Resume races the read.
+        bool CheckPausedStorage(out ReplaySessionId? pausedId)
+        {
+            pausedId = null;
+            if (!capture.Paused)
+            {
+                return true;
+            }
+            lock (gate)
+            {
+                if (!_pauseConfirmed || _pauseRequest is not { } pause)
+                {
+                    return false;
+                }
+                pausedId = pause.Id;
+            }
+            return CaptureClosedSafely;
+        }
+
+        // Recheck local state and the storage stop fence under gate.
+        bool AllowsSave(ReplaySessionId? pausedId) => sessionId.HasValue && !storage.Stopped &&
+            (pausedId.HasValue
+                ? _pauseConfirmed && pausedId == sessionId && _pauseRequest?.Id == pausedId &&
+                    capture.Paused && !capture.Closing && ProducerReleased
+                : capture.AllowsReplaySave);
         internal bool CanSave
         {
             get
             {
+                if (!CheckPausedStorage(out var pausedId))
+                {
+                    return false;
+                }
                 lock (gate)
                 {
-                    return AllowsSave && replays.CanAcceptRequest &&
-                        replays.GetStatus(sessionId.Value, settings.OnlyNewFootage).BufferedSeconds >= 1 - 1e-9;
+                    return AllowsSave(pausedId) && replays.CanAcceptRequest &&
+                        replays.GetStatus(sessionId.Value, settings.OnlyNewFootage).BufferedSeconds >= ReplayCache.MinimumSaveSeconds;
                 }
             }
         }
@@ -840,9 +871,10 @@ namespace F10Recorder
         {
             get
             {
+                RecorderMetrics result;
                 lock (gate)
                 {
-                    var result = session == null ? new RecorderMetrics() : session.Metrics;
+                    result = session == null ? new RecorderMetrics() : session.Metrics;
                     result.SampledUtc = DateTime.UtcNow.ToString("o");
                     var storage = replays.LastKnownStatus;
                     var save = storage.LastSave;
@@ -866,9 +898,9 @@ namespace F10Recorder
                     result.CacheBytesObservedUtc = storage.CacheBytesObservedUtc;
                     storage.OutputDemand.WriteMetrics(result);
                     result.ReplayStorageError = ReplayOutputDemand.Bounded(storage.StorageError, 512);
-                    this.storage.WriteMetrics(result);
-                    return result;
                 }
+                storage.WriteMetrics(result);
+                return result;
             }
         }
         internal bool IsSaving { get { return replays.IsSaving; } }
@@ -879,6 +911,7 @@ namespace F10Recorder
             remove { capture.CaptureStatusChanged -= value; }
         }
         internal CaptureStatus ReadCaptureStatus() => capture.ReadCaptureStatus();
+        internal CaptureStatus ReadForPresentation() => capture.ReadCaptureStatus(presenting: true);
         public event Action<string, bool> SaveFinished;
         internal event Action<string, bool> SaveRejected;
         internal event Action<ReplaySaveResult> SaveCompleted;
@@ -886,13 +919,17 @@ namespace F10Recorder
         internal event Action SaveQueued;
         public ReplayEngine(Settings config, string dataDirectory, bool startPaused = false) : this(config, dataDirectory, startPaused, false) { }
         internal ReplayEngine(Settings config, string dataDirectory, bool startPaused, bool syntheticSource) : this(config, dataDirectory, startPaused, syntheticSource, null) { }
-        internal ReplayEngine(Settings config, string dataDirectory, bool startPaused, bool syntheticSource, Func<WindowTargetSnapshot> targetProvider, ReplayStorageCoordinator storageCoordinator = null, bool explicitStorageResume = false, ClosedReplayCheck closed = null, WorkerMicrophone microphone = null)
+        internal ReplayEngine(Settings config, string dataDirectory, bool startPaused, bool syntheticSource,
+            Func<WindowTargetSnapshot> targetProvider, ReplayStorageCoordinator storageCoordinator = null,
+            bool explicitStorageResume = false, ClosedReplayCheck closed = null, WorkerMicrophone microphone = null,
+            MonitorReplayBinding monitor = null)
         {
             this.microphone = !syntheticSource && closed == null && config.SystemAudio ? microphone : null;
             windowTarget = targetProvider;
             storage = storageCoordinator ?? new ReplayStorageCoordinator(new ReplayStorageStopLatch(dataDirectory),
                 new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes));
             resumeStorage = explicitStorageResume;
+            _monitorBinding = syntheticSource ? null : MonitorReplayBinding.ForSelection(config, monitor);
             storage.Warning += ForwardStorageWarning;
             settings = config; capture = new CaptureLifecycle(startPaused || !explicitStorageResume && storage.Hold.Held); synthetic = syntheticSource; cache = ReplayCacheLocations.Current(config, dataDirectory);
             if (!synthetic && closed == null) LoopbackAudio.PreselectPlayback(settings);
@@ -927,6 +964,10 @@ namespace F10Recorder
                 {
                     RequireStorageResume();
                 }
+                else if (capture.Paused && storage.Hold.Held)
+                {
+                    throw new IOException("Storage safety changed. Check storage before resuming.");
+                }
             }
             Action notify;
             lock (gate)
@@ -937,7 +978,7 @@ namespace F10Recorder
                     {
                         throw new IOException("Wait for capture and accepted replay saves to finish stopping.");
                     }
-                    if (!resumeHeld && storage.Hold.Held)
+                    if (!resumeHeld && storage.Stopped)
                     {
                         throw new IOException("Storage safety changed. Check storage before resuming.");
                     }
@@ -1123,9 +1164,10 @@ namespace F10Recorder
         // Only the supervisor moves a stopped session through a replacement.
         // Save reads the nominated id under gate, never the incoming producer.
         ReplaySessionId? _retainedReplay;
+        readonly List<Task> _historyRetirements = [];
 
         internal static ReplaySessionId SaveSource(ReplaySessionId? retained, ReplaySessionId current, double buffered)
-            => retained.HasValue && !(buffered >= 1 - 1e-9) ? retained.Value : current;
+            => retained.HasValue && !(buffered >= ReplayCache.MinimumSaveSeconds) ? retained.Value : current;
 
         void AttachReplay(ReplaySessionId id, CaptureSession source)
         {
@@ -1183,8 +1225,10 @@ namespace F10Recorder
             DetachReplay(old);
             // This producer and guard are already closed. Never release the
             // replacement's guard or wait on its supervisor for an old export.
-            // ReplayCache.CloseAsync joins all outstanding retirements.
-            _ = RetireHistoryAsync(old);
+            // Only the supervisor changes this list. The cache joins its
+            // own retirement, but the engine also owns the failure handler.
+            _historyRetirements.RemoveAll(task => task.IsCompletedSuccessfully);
+            _historyRetirements.Add(RetireHistoryAsync(old));
         }
 
         void FinishWindowSession(ReplaySessionId id)
@@ -1252,7 +1296,6 @@ namespace F10Recorder
         {
             if (!synthetic && settings.CaptureMode == "window") { RunWindow(); return; }
             int failures = 0;
-            var monitor = !synthetic && settings.DisplayIndex < 0 ? new MonitorReplayBinding() : null;
             while (!capture.Closing)
             {
                 CheckHistoryReset(capture.ResetRequest);
@@ -1262,7 +1305,7 @@ namespace F10Recorder
                 try
                 {
                     settings.Validate();
-                    current = new CaptureSession(settings, cache, synthetic, () => !capture.IsCurrent(attempt), null, beforeLaunch: BeforeCaptureLaunch, afterLaunch: AfterCaptureLaunch, playbackPreselected: true, microphone: microphone, monitor: monitor,
+                    current = new CaptureSession(settings, cache, synthetic, () => !capture.IsCurrent(attempt), null, beforeLaunch: BeforeCaptureLaunch, afterLaunch: AfterCaptureLaunch, playbackPreselected: true, microphone: microphone, monitor: _monitorBinding,
                         qualificationBinding: storage.MonitorQualification);
                     currentReplay = replays.RegisterSession(current);
                     PreserveStorageSession(currentReplay);
@@ -1313,7 +1356,15 @@ namespace F10Recorder
                     {
                         recoveries++;
                     }
-                    capture.Publish(attempt, CapturePhase.Recovering, ex.Message.Split('\n')[0], false);
+                    string message = ex.Message.Split('\n')[0];
+                    if (lostAt.HasValue)
+                    {
+                        capture.SourceUnavailable(CapturePhase.Recovering, message);
+                    }
+                    else
+                    {
+                        capture.Publish(attempt, CapturePhase.Recovering, message, false);
+                    }
                     Log.Write(ex.ToString());
                 }
                 finally
@@ -1373,8 +1424,17 @@ namespace F10Recorder
             {
                 return false;
             }
-            replays.ConfirmSourceLoss(id);
-            return replays.GetStatus(id).BufferedSeconds >= 1 - 1e-9;
+            return ConfirmHistory(id);
+        }
+
+        bool ConfirmHistory(ReplaySessionId id)
+        {
+            var result = replays.ConfirmSourceLoss(id);
+            if (result == ReplayHistoryConfirmation.Unverified)
+            {
+                RetirementFailed(id, new IOException("Completed footage could not be verified. The recording files were retained."));
+            }
+            return result == ReplayHistoryConfirmation.Available;
         }
 
         bool RetainDisplay(ReplaySessionId id, long lostAt)
@@ -1413,7 +1473,7 @@ namespace F10Recorder
                 if (awaitingLoss && !capturing && currentReplay.HasValue &&
                     current.CaptureProducerAbsent && CaptureClosedSafely && capture.CanRetainHistory)
                 {
-                    replays.ConfirmWindowLoss(currentReplay.Value);
+                    ConfirmHistory(currentReplay.Value);
                     awaitingLoss = false;
                 }
             }
@@ -1624,13 +1684,14 @@ namespace F10Recorder
             SaveSubmission submission;
             try
             {
+                bool verified = CheckPausedStorage(out var pausedId);
                 lock (gate)
                 {
                     if (capture.Closing)
                     {
                         submission = new SaveSubmission("Recorder is stopping.", null);
                     }
-                    else if (!AllowsSave)
+                    else if (!verified || !AllowsSave(pausedId))
                     {
                         submission = new SaveSubmission(capture.Paused
                             ? "Replay paused. No confirmed footage is available to save."
@@ -1667,9 +1728,26 @@ namespace F10Recorder
             // Keep the worker's protected profile lease until retirement actually
             // completes. Export has its own timeout; elapsed join time is not cleanup.
             worker.Join();
-            try { replays.CloseAsync().GetAwaiter().GetResult(); }
-            catch (Exception error) { RetirementFailed(null, error); }
-            finally { storage.Warning -= ForwardStorageWarning; cacheLease.Dispose(); }
+            try
+            {
+                Task.WhenAll(_historyRetirements).GetAwaiter().GetResult();
+            }
+            finally
+            {
+                try
+                {
+                    replays.CloseAsync().GetAwaiter().GetResult();
+                }
+                catch (Exception error)
+                {
+                    RetirementFailed(null, error);
+                }
+                finally
+                {
+                    storage.Warning -= ForwardStorageWarning;
+                    cacheLease.Dispose();
+                }
+            }
         }
     }
 }

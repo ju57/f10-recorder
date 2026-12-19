@@ -64,7 +64,20 @@ internal sealed class ReplayManifestStream
 
     internal List<Segment> Read()
     {
-        lock (gate) { CheckHealthy(); return read(manifest, directory); }
+        lock (gate)
+        {
+            CheckHealthy();
+            var segments = read(manifest, directory);
+            // The live reader tolerates a missing list and an incomplete
+            // last line. Once stdout closes we know what was published,
+            // even if Pause preceded the first maintenance observation.
+            if (completed.Task.IsCompleted && lines.Count > 0 &&
+                (segments.Count != lines.Count || segments[^1].Start != lastStart || segments[^1].End != lastEnd))
+            {
+                throw new IOException("The closed replay list no longer matches the published recording history.");
+            }
+            return segments;
+        }
     }
     internal void Complete() => completed.TrySetResult();
     internal void WaitForCompletion(int milliseconds)

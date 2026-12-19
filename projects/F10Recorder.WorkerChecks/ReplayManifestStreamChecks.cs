@@ -51,6 +51,24 @@ internal static class ReplayManifestStreamChecks
                 && selected[0].Start <= 2.5 && selected[^1].End >= 4.5,
                 "Exact export lost the partial head segment or requested endpoint.");
         });
+        Check("stopped-list-cannot-silently-become-empty-or-older", path =>
+        {
+            var stream = new ReplayManifestStream(path, ".ts", 3);
+            stream.Accept(Line(0));
+            stream.Accept(Line(1));
+            stream.Complete();
+            stream.WaitForCompletion(10);
+            string manifest = Path.Combine(path, "segments.csv");
+            string final = File.ReadAllText(manifest);
+            string shorter = Line(0) + "\nchunk-000000001.ts,1,1.9\n";
+            foreach (string truncated in new[] { "", Line(0) + "\n", Line(1) + "\n", shorter })
+            {
+                File.WriteAllText(manifest, truncated);
+                Reject(() => stream.Read());
+            }
+            File.WriteAllText(manifest, final);
+            Require(stream.Read().Count == 2, "A transient read fault poisoned the published list.");
+        });
         Check("publisher-waits-for-named-reader", path =>
         {
             using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();

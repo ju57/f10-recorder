@@ -31,6 +31,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     ReplayEngine engine;
     RecordingProfile profile;
     WindowCaptureTarget windowTarget;
+    MonitorReplayBinding _monitorBinding;
     bool disposed, ready;
     bool savedPauseIntent;
     bool storageWarningPresented, storageHoldPresented;
@@ -190,6 +191,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     {
         var Dispatch = owner.NextGeneration();
         EngineCapabilityContext = Guid.NewGuid().ToString("N");
+        _monitorBinding = MonitorReplayBinding.ForSelection(Config, _monitorBinding);
         // An engine restart, pause or repair does not authorize another window.
         if (Config.CaptureMode == "window" && !synthetic) windowTarget ??= new WindowCaptureTarget(Config);
         var hold = storage.Hold;
@@ -210,15 +212,16 @@ internal sealed class RecorderHost : IWindowsRecorder
             Paused = true; Ready = false; Phase = CapturePhase.Paused; State = "Storage safety hold: " + error.Message;
             Changed?.Invoke(); return;
         }
-        engine = new ReplayEngine(Config, DataDirectory, Paused, synthetic, windowTarget == null ? null : windowTarget.Read, storage, explicitStorageResume, closed, Microphone);
+        engine = new ReplayEngine(Config, DataDirectory, Paused, synthetic, windowTarget == null ? null : windowTarget.Read,
+            storage, explicitStorageResume, closed, Microphone, _monitorBinding);
         var current = engine;
         current.StorageWarning += reason => Dispatch(() =>
         {
             if (!storageWarningPresented) Notification?.Invoke("Replay storage is low", reason, NotificationKind.Warning, 6000);
             storageWarningPresented = true;
         });
-        current.CaptureStatusChanged += () => Dispatch(() => PresentCaptureStatus(current.ReadCaptureStatus()));
-        PresentCaptureStatus(current.ReadCaptureStatus());
+        current.CaptureStatusChanged += () => Dispatch(() => PresentCaptureStatus(current.ReadForPresentation()));
+        PresentCaptureStatus(current.ReadForPresentation());
         engine.SaveQueued += () => Dispatch(() => Notification?.Invoke("Replay queued", "Your replay will save after the earlier request.", NotificationKind.Info, 2500));
         engine.SaveStarted += () => Dispatch(notices.SaveStarted);
         engine.SaveRejected += (message, success) =>
@@ -256,6 +259,10 @@ internal sealed class RecorderHost : IWindowsRecorder
             storageHoldPresented = true;
         }
         else storageHoldPresented = false;
+        if (status.EarlierSourceLoss && !Paused && !storageHeld)
+        {
+            notices.ReportInterruption();
+        }
         notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered);
         Changed?.Invoke();
     }
@@ -338,7 +345,10 @@ internal sealed class RecorderHost : IWindowsRecorder
             }
         }
         savedPauseIntent = value;
-        if (engine != null) PresentCaptureStatus(engine.ReadCaptureStatus());
+        if (engine != null)
+        {
+            PresentCaptureStatus(engine.ReadForPresentation());
+        }
         else Changed?.Invoke();
         notices.PauseChanged(value);
     }
@@ -347,7 +357,8 @@ internal sealed class RecorderHost : IWindowsRecorder
     {
         if (Applying || disposed) return;
         if (engine == null) return;
-        engine.Restart(environmentChange); PresentCaptureStatus(engine.ReadCaptureStatus());
+        engine.Restart(environmentChange);
+        PresentCaptureStatus(engine.ReadForPresentation());
     }
     internal void PersistState(bool userStopped) { if (!ProfileStatus.ActivationRequired) profile.PersistState(savedPauseIntent, userStopped || Paused && profile.State.UserStopped); }
     internal static bool RequiresPlaybackCheck(Settings current, Settings next) =>
@@ -357,12 +368,12 @@ internal sealed class RecorderHost : IWindowsRecorder
     const string PausedHistoryMessage =
         "Save the paused replay if needed, then resume replay or exit before replacing the recording session.";
 
-    bool KeepsPausedSession(Settings next) =>
+    internal static bool KeepsSession(Settings current, Settings next) =>
         Settings.StoredFields.All(field => field.Name is
             nameof(Settings.OnlyNewFootage) or nameof(Settings.OutputDirectory) or nameof(Settings.PlaybackEndpointName)
             or nameof(Settings.SaveKey) or nameof(Settings.SaveModifiers) or nameof(Settings.OverlayKey)
             or nameof(Settings.OverlayModifiers) or nameof(Settings.ScreenshotKey) or nameof(Settings.ScreenshotModifiers)
-            or nameof(Settings.ScreenshotDirectory) || Equals(field.GetValue(Config), field.GetValue(next)));
+            or nameof(Settings.ScreenshotDirectory) || Equals(field.GetValue(current), field.GetValue(next)));
 
     public async Task ApplyAsync(Settings next, bool startup, WindowSelection selection = null)
     {
@@ -387,8 +398,10 @@ internal sealed class RecorderHost : IWindowsRecorder
             return;
         }
         if (Saving) throw new InvalidOperationException("Wait for accepted replays before applying capture settings.");
-        bool keepPaused = engine?.HasPausedHistory == true;
-        if (keepPaused && (selection != null || !KeepsPausedSession(next)))
+        bool pausedHistory = engine?.HasPausedHistory == true;
+        bool keepSession = engine != null && selection == null && !ProfileStatus.ActivationRequired &&
+            !ProfileStatus.RequiresCorrection && KeepsSession(Config, next);
+        if (pausedHistory && !keepSession)
         {
             throw new InvalidOperationException(PausedHistoryMessage);
         }
@@ -407,7 +420,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         }
         // Reject an unavailable/untrusted engine before changing shortcuts or stopping capture.
         // Every subsequent process launch still verifies and leases the executable again.
-        if (!keepPaused)
+        if (!pausedHistory)
         {
             MediaDependency.ResolveExecutable();
         }
@@ -426,7 +439,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             Changed?.Invoke();
             bool previousStartup = WindowsStartup.Enabled;
             // Stop the old capture before replacing it, preserving the pause state.
-            if (engine != null && !keepPaused)
+            if (engine != null && !keepSession)
             {
                 await Task.Run(engine.Dispose);
             }
@@ -456,7 +469,7 @@ internal sealed class RecorderHost : IWindowsRecorder
                 }
                 Config = next;
                 profile = committed;
-                if (keepPaused)
+                if (keepSession)
                 {
                     engine.SetSavePreferences(next);
                 }
@@ -473,7 +486,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             }
             finally
             {
-                if (!keepPaused)
+                if (!keepSession)
                 {
                     StartEngine();
                 }

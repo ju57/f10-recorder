@@ -173,17 +173,32 @@ until the drain completes. Check the original cutoff, session identity,
 loss reason and actual publication of a controlled 2 KiB sentinel.
 Resume must wait for an accepted export. After publication check Only new
 footage, a later storage stop and a fresh, empty replacement on Resume.
+Test a durable stop separately from the in-memory stop. Check that Save,
+availability, metrics and Resume consult the storage hold outside the
+engine admission lock. A transient failure at closure permits one retry.
+A later failed status poll cannot retire a verified timeline. A persistent
+read failure must keep the original files, block Save and stop capture.
 No sentinel is a playable file. The worker and real MP4 evidence is
 described in the [capture investigation](../docs/research/capture-presentation.md#saving-confirmed-history-while-paused).
 
 Also inject a topology change during the display drain and compare it with
 an explicit restart. Validate two-picture synthetic transport tails with
-complete, shorter, missing and shifted audio tracks. During a controlled
+complete, shorter, missing and shifted audio tracks. A bad last row may
+use only the immediately preceding verified boundary. When both readings
+fail, confirm that repeated requests leave the timeline unavailable.
+During a controlled
 window return, hold the old export across an empty replacement and a
 usable replacement. Both must open before releasing the export. Verify
 separate publications, session identities and the first Save's disclosure.
 Repeat with a topology notification during the return. In each pause case
 verify that the status observer runs outside the replay admission lock.
+
+For the failure case hold the old export until the replacement opens.
+Fail disposal of the old source and block the engine's failure callback
+while shutting down. The supervisor must finish, but shutdown must wait
+for the callback. Require a storage hold, the original inputs and the
+accepted output after release. Record failures in the same report as the
+other retirement cases, including discovery and reset errors.
 
 The retirement cases stay paused. A controlled export thread waits while
 source metadata/diagnostic closure fails, then verifies accepted

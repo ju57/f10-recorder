@@ -1,6 +1,9 @@
 namespace F10Recorder;
 
-internal sealed record CaptureStatus(CapturePhase Phase, bool Ready, string Message);
+internal sealed record CaptureStatus(CapturePhase Phase, bool Ready, string Message)
+{
+    internal bool EarlierSourceLoss { get; init; }
+}
 internal readonly record struct CaptureAttempt(long Value);
 
 // Capture supervision and status consumers cross this same seam. Replay storage
@@ -12,6 +15,7 @@ internal sealed class CaptureLifecycle
     CaptureStatus status;
     long generation, transition;
     bool paused, closing, restart, environmentRestart, active;
+    bool _pendingSourceLoss;
     Func<bool> processAlive;
     internal event Action CaptureStatusChanged;
     internal CaptureLifecycle(bool paused, Action<string> diagnostic = null)
@@ -112,6 +116,7 @@ internal sealed class CaptureLifecycle
             // A source observation cannot overwrite a newer owner command.
             if (paused || closing || restart) return;
             bool invalidated = active;
+            _pendingSourceLoss |= invalidated || phase == CapturePhase.Recovering;
             if (invalidated) Invalidate();
             log = Set(new(phase, false, message), invalidated ? "source unavailable" : null);
         }
@@ -155,6 +160,7 @@ internal sealed class CaptureLifecycle
                 return null;
             }
             paused = value;
+            _pendingSourceLoss = false;
             environmentRestart = false;
             restart = true;
             Invalidate();
@@ -170,7 +176,7 @@ internal sealed class CaptureLifecycle
         catch (InvalidOperationException) { return false; }
         catch (System.ComponentModel.Win32Exception) { return false; }
     }
-    internal CaptureStatus ReadCaptureStatus()
+    internal CaptureStatus ReadCaptureStatus(bool presenting = false)
     {
         CaptureStatus result; string log = null;
         lock (gate)
@@ -178,8 +184,21 @@ internal sealed class CaptureLifecycle
             // This read may reject readiness, never establish it. A later live
             // process still needs fresh supervisor evidence before becoming ready.
             if (status.Ready && (!active || !ProcessAlive()))
+            {
+                _pendingSourceLoss = true;
                 log = Set(new(CapturePhase.Recovering, false, "Capture process is no longer running."), "process unavailable at status read");
+            }
             result = status;
+            // Only the owner delivering to the UI consumes the observation.
+            // A retry can supersede an outage before its callback runs.
+            if (presenting && _pendingSourceLoss)
+            {
+                _pendingSourceLoss = false;
+                if (status.Phase is CapturePhase.Starting or CapturePhase.Buffering)
+                {
+                    result = status with { EarlierSourceLoss = true };
+                }
+            }
         }
         if (log != null) Notify(log);
         return result;

@@ -1311,7 +1311,9 @@ overflow rejection, unmeasured rejection and volume binding without Windows.
 `--replay-storage-host-resume <fresh-root>` supplies supervisor observations to
 an isolated paused host and checks explicit Resume intent while the previous
 durable guard is still present, later healthy buffering, an effective subsequent
-Pause command and a new storage stop. A second private host supplies
+Pause command and a new storage stop. Delay notification delivery until a
+new attempt starts. The host must present the current phase and report
+the earlier display interruption once. A second private host supplies
 two seconds of closed nonmedia history and an in-memory storage fixture.
 Repair and restart-required Apply must be refused before retirement.
 A shortcut change and a simulated commit failure must retain paused history.

@@ -9,6 +9,7 @@ namespace F10Recorder;
 internal static class ReplayRetirementChecks
 {
     enum FailureStage { None, ManifestDrain, DiagnosticsDrain, Disposal }
+    enum ReadFailure { None, First, Second, Persistent }
     static string Diagnostic(FailureStage stage) => stage switch
     {
         FailureStage.None => null,
@@ -42,6 +43,21 @@ internal static class ReplayRetirementChecks
         internal long? FrozenQpc { get; private set; }
         public void FreezeAt(long timestamp) => FrozenQpc ??= timestamp;
         internal Action DuringStop { get; init; }
+        internal ReadFailure Failure { get; set; }
+        int _closedReads;
+        public List<Segment> ReadSegments()
+        {
+            if (Stopped)
+            {
+                int n = Interlocked.Increment(ref _closedReads);
+                if (Failure == ReadFailure.Persistent || (Failure == ReadFailure.First && n == 1) ||
+                    (Failure == ReadFailure.Second && n == 2))
+                {
+                    throw new IOException("Controlled closed manifest read failure.");
+                }
+            }
+            return ReplaySelection.Read(ReplayInfo.Manifest, ReplayInfo.Directory);
+        }
         public void StopCapture()
         {
             DuringStop?.Invoke();
@@ -73,22 +89,28 @@ internal static class ReplayRetirementChecks
 
     internal static IReplaySessionSource ClosedHistory(string profile) => CompletedSource(profile);
 
-    static Source CompletedSource(string profile, Action duringStop = null, string session = "session-before")
+    static Source CompletedSource(string profile, Action duringStop = null, string session = "session-before",
+        FailureStage stage = FailureStage.None)
     {
         string folder = Directory.CreateDirectory(Path.Combine(profile, "buffer", session)).FullName;
-        var source = new Source(folder, FailureStage.None, false) { DuringStop = duringStop };
+        var source = new Source(folder, stage, false) { DuringStop = duringStop };
         File.WriteAllText(Path.Combine(folder, "chunk-000000000.ts"), "Controlled history");
         File.WriteAllText(source.ReplayInfo.Manifest, "chunk-000000000.ts,0,2\n");
         return source;
     }
 
-    static void CheckPausedHistory(string root, ReplaySourceLoss? loss)
+    static void CheckPausedHistory(string root, ReplaySourceLoss? loss, ReadFailure failure = ReadFailure.None,
+        bool durableHold = false)
     {
-        string profile = Directory.CreateDirectory(Path.Combine(root, "pause-" + (loss?.ToString() ?? "active"))).FullName;
+        string reason = loss?.ToString() ?? "active";
+        string suffix = durableHold ? "-durable" : "";
+        string profile = Directory.CreateDirectory(Path.Combine(root, $"pause-{reason}-{failure}{suffix}")).FullName;
         var settings = new Settings { SystemAudio = false, OutputDirectory = Directory.CreateDirectory(Path.Combine(profile, "output")).FullName };
-        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(profile, ProfileOwnership.RootDirectory),
+        var latch = new ReplayStorageStopLatch(profile, ProfileOwnership.RootDirectory);
+        using var storage = new ReplayStorageCoordinator(latch,
             new ReplayVolumeReservations(ProfileOwnership.RootDirectory));
         var source = CompletedSource(profile);
+        source.Failure = failure;
         var fresh = new Source(Path.Combine(profile, "buffer", "session-after"), FailureStage.None, false);
         Directory.CreateDirectory(fresh.ReplayInfo.Directory);
         File.WriteAllText(fresh.ReplayInfo.Manifest, "");
@@ -137,16 +159,37 @@ internal static class ReplayRetirementChecks
             Require(!notifiedUnderLock, "Pause notified observers inside replay admission.");
             Require(engine.Paused && !engine.CanSave && !Press().Accepted, "Pause admitted before supervisor confirmation.");
             release.Set();
+            if (failure == ReadFailure.Persistent)
+            {
+                Require(SpinWait.SpinUntil(() => source.Disposed, 4000) && storage.Hold.Held &&
+                    !engine.CanSave && !Press().Accepted && File.Exists(source.ReplayInfo.Manifest),
+                    "Unverified history must remain protected and unavailable.");
+                return;
+            }
             Require(SpinWait.SpinUntil(() => engine.CanSave || source.Disposed, 4000) && engine.CanSave &&
                 source.Stopped && !source.Disposed && engine.Metrics.BufferedSeconds == 2,
                 "Pause discarded completed history or published an unconfirmed source.");
             Require(loss.HasValue ? source.FrozenQpc == lostAt : source.FrozenQpc >= earliest && source.FrozenQpc <= latest,
                 "A later drain extended the pause or source-loss cutoff.");
+            // A durable hold can require a slow volume read. It must not
+            // monopolize the engine gate or disappear from paused admission.
+            int reads = 0;
+            bool readUnderLock = false;
+            latch.BeforeReadForChecks = () =>
+            {
+                reads++;
+                readUnderLock |= Monitor.IsEntered(admission);
+            };
+            Require(engine.CanSave && reads > 0, "Paused readiness skipped the durable hold.");
+            int afterReady = reads;
+            Require(engine.Metrics.BufferedSeconds == 2 && reads > afterReady, "Missing paused safety metrics.");
             engine.Restart(environmentChange: true);
             engine.Pause(true);
             Require(starts == 1 && engine.ReadCaptureStatus() is { Phase: CapturePhase.Paused, Ready: false } &&
                 engine.CaptureProcessId == 0 && engine.CanSave, "Reset revived acquisition or invalidated paused history.");
+            int beforePress = reads;
             var save = Press();
+            Require(reads > beforePress, "Paused submission skipped the durable hold.");
             Require(save.Accepted && source.ExportEntered.Wait(4000), save.Rejection ?? "Paused export did not start.");
             bool blocked = false;
             try
@@ -171,11 +214,21 @@ internal static class ReplayRetirementChecks
             Require(engine.CanSave, "Full replay policy lost paused footage.");
             if (loss == ReplaySourceLoss.Display)
             {
+                Require(!readUnderLock, "A paused save or metrics read held the engine gate over storage.");
                 storage.StopForStorageFailure("Controlled hold after pause.");
                 Require(!engine.CanSave && !Press().Accepted, "A later storage stop still admitted paused footage.");
                 return;
             }
+            if (durableHold)
+            {
+                var durable = latch.Stop("Controlled durable hold after pause.", producerNeverLaunched: true);
+                Require(durable is { Held: true, Durable: true } && !storage.Stopped &&
+                    !engine.CanSave && !Press().Accepted, "A durable stop still admitted paused footage.");
+                return;
+            }
+            int beforeResume = reads;
             engine.Pause(false);
+            Require(reads > beforeResume && !readUnderLock, "Resume or paused admission read storage under the engine gate.");
             Require(!engine.CanSave && !Press().Accepted, "Resume exposed old footage.");
             var after = replacement.Task.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
             Require(after != before && source.Disposed && !engine.Paused && !engine.CanSave && !Press().Accepted,
@@ -191,9 +244,11 @@ internal static class ReplayRetirementChecks
         }
     }
 
-    static void CheckWindowReturn(string root, bool topologyChange)
+    enum WindowReturn { Normal, TopologyChange, DisposalFailure }
+
+    static void CheckWindowReturn(string root, WindowReturn condition)
     {
-        string profile = Directory.CreateDirectory(Path.Combine(root, "handover-" + topologyChange)).FullName;
+        string profile = Directory.CreateDirectory(Path.Combine(root, "handover-" + condition)).FullName;
         var settings = new Settings
         {
             SystemAudio = false,
@@ -202,7 +257,8 @@ internal static class ReplayRetirementChecks
         using var storage = new ReplayStorageCoordinator(
             new ReplayStorageStopLatch(profile, ProfileOwnership.RootDirectory),
             new ReplayVolumeReservations(ProfileOwnership.RootDirectory));
-        var stopped = CompletedSource(profile);
+        bool fail = condition == WindowReturn.DisposalFailure;
+        var stopped = CompletedSource(profile, stage: fail ? FailureStage.Disposal : FailureStage.None);
         var empty = new Source(Path.Combine(profile, "buffer", "session-empty"), FailureStage.None, false);
         Directory.CreateDirectory(empty.ReplayInfo.Directory);
         File.WriteAllText(empty.ReplayInfo.Manifest, "");
@@ -226,13 +282,28 @@ internal static class ReplayRetirementChecks
                 Thread.Sleep(10);
             }
         });
-        using var engine = new ReplayEngine(settings, profile, false, false, null, storage, closed: closed);
+        using var handling = new ManualResetEventSlim();
+        using var releaseHandler = new ManualResetEventSlim();
+        var engine = new ReplayEngine(settings, profile, false, false, null, storage, closed: closed);
+        Task shutdown = null;
+        var capture = Field<CaptureLifecycle>(engine, "capture");
+        if (fail)
+        {
+            engine.CaptureStatusChanged += () =>
+            {
+                if (capture.Paused && !capture.Closing)
+                {
+                    handling.Set();
+                    releaseHandler.Wait(TimeSpan.FromSeconds(8));
+                }
+            };
+        }
         try
         {
             var before = opened[0].Task.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
             var accepted = engine.SubmitSave(Stopwatch.GetTimestamp(), null);
             Require(accepted.Accepted && stopped.ExportEntered.Wait(4000), "No accepted pre-return export.");
-            if (topologyChange)
+            if (condition == WindowReturn.TopologyChange)
             {
                 engine.Restart(environmentChange: true);
             }
@@ -249,6 +320,19 @@ internal static class ReplayRetirementChecks
                 saved.Request.AfterSourceLoss == ReplaySourceLoss.Window && File.Exists(saved.File),
                 "The pre-return export lost its original session or disclosure.");
             Require(SpinWait.SpinUntil(() => stopped.Disposed, 4000), "Closed history did not retire after export.");
+            if (fail)
+            {
+                Require(handling.Wait(4000), "The old source failure never reached the engine.");
+                shutdown = Task.Run(engine.Dispose);
+                Require(Field<Thread>(engine, "worker").Join(4000) && capture.Closing,
+                    "The replacement supervisor failed to stop.");
+                Require(!shutdown.Wait(300), "Shutdown escaped the old session's failure handler.");
+                releaseHandler.Set();
+                shutdown.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
+                Require(storage.Hold.Held && File.Exists(stopped.ReplayInfo.Manifest) && File.Exists(saved.File),
+                    "Disposal failure lost the storage hold, source evidence or accepted file.");
+                return;
+            }
             var fresh = engine.SubmitSave(Stopwatch.GetTimestamp(), null);
             Require(fresh.Accepted, fresh.Rejection);
             var published = fresh.Completion.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
@@ -259,6 +343,15 @@ internal static class ReplayRetirementChecks
         finally
         {
             stopped.ReleaseExport.Set();
+            releaseHandler.Set();
+            if (shutdown == null)
+            {
+                engine.Dispose();
+            }
+            else
+            {
+                shutdown.GetAwaiter().GetResult();
+            }
         }
     }
 
@@ -298,6 +391,32 @@ internal static class ReplayRetirementChecks
             }
             throw new IOException("Invalid second audio track accepted: " + name);
         }
+    }
+
+    static void CheckStoppedTail(string root, bool twoFailures)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(root, twoFailures ? "both-tails" : "last-tail")).FullName;
+        var info = new ReplaySessionInfo(folder, Path.Combine(folder, "segments.csv"), 60, 20, 60, "h264_nvenc", ".ts", false, true)
+        {
+            TrackLayout = AudioTrackLayout.Separate
+        };
+        // Only the two most recent rows may establish a boundary. This
+        // fixture checks metadata admission, never an actual media export.
+        byte[] complete = ReplayTransportChecks.Fixture(separate: true, audioBlocks: 2);
+        byte[] incomplete = ReplayTransportChecks.Fixture();
+        File.WriteAllBytes(Path.Combine(folder, "chunk-000000000.ts"), complete);
+        File.WriteAllBytes(Path.Combine(folder, "chunk-000000001.ts"), twoFailures ? incomplete : complete);
+        File.WriteAllBytes(Path.Combine(folder, "chunk-000000002.ts"), incomplete);
+        File.WriteAllText(info.Manifest, "chunk-000000000.ts,0,2.816667\n" +
+            "chunk-000000001.ts,2.816667,2.85\nchunk-000000002.ts,2.85,3\n");
+        using var cache = new ReplayCache();
+        var id = cache.RegisterSession(new ReplayAudioTrackChecks.GeneratedSource(info, folder, null, true));
+        cache.StopSourceAcquisitionAsync(id, Stopwatch.GetTimestamp(), null).GetAwaiter().GetResult();
+        var expected = twoFailures ? ReplayHistoryConfirmation.Unverified : ReplayHistoryConfirmation.Available;
+        Require(cache.ConfirmSourceLoss(id) == expected &&
+            cache.GetStatus(id).BufferedSeconds == (twoFailures ? 0 : 2.85),
+            "The closed timeline crossed an unverified audio boundary.");
+        Require(cache.ConfirmSourceLoss(id) == expected, "Another confirmation changed the sealed timeline.");
     }
 
     static void CheckDisplayDrain(string root, bool environment)
@@ -389,14 +508,19 @@ internal static class ReplayRetirementChecks
                 }
             }
             Check("retained-separate-audio", () => CheckTrackCoverage(root));
+            Check("previous-verified-tail", () => CheckStoppedTail(root, false));
+            Check("no-verified-tail", () => CheckStoppedTail(root, true));
             Check("display-drain-environment", () => CheckDisplayDrain(root, true));
             Check("display-drain-explicit", () => CheckDisplayDrain(root, false));
-            Check("window-return-with-accepted-export", () => CheckWindowReturn(root, false));
-            Check("window-return-with-display-change", () => CheckWindowReturn(root, true));
-            CheckPausedWindow(root);
-            results.Add(new { name = "paused-window-reset-without-discovery", passed = true });
-            CheckResumeDiscovery(root);
-            results.Add(new { name = "resume-window-discovery-backoff", passed = true });
+            Check("window-return-with-accepted-export", () => CheckWindowReturn(root, WindowReturn.Normal));
+            Check("window-return-with-display-change", () => CheckWindowReturn(root, WindowReturn.TopologyChange));
+            Check("window-return-with-disposal-failure", () => CheckWindowReturn(root, WindowReturn.DisposalFailure));
+            Check("paused-window-reset-without-discovery", () => CheckPausedWindow(root));
+            Check("resume-window-discovery-backoff", () => CheckResumeDiscovery(root));
+            Check("pause-transient-manifest", () => CheckPausedHistory(root, null, ReadFailure.First));
+            Check("pause-transient-status", () => CheckPausedHistory(root, null, ReadFailure.Second));
+            Check("pause-persistent-manifest", () => CheckPausedHistory(root, null, ReadFailure.Persistent));
+            Check("pause-durable-stop", () => CheckPausedHistory(root, ReplaySourceLoss.Window, durableHold: true));
             foreach (var loss in new ReplaySourceLoss?[] { null, ReplaySourceLoss.Display, ReplaySourceLoss.Window })
             {
                 string name = "paused-history-" + (loss?.ToString() ?? "active");
@@ -449,7 +573,7 @@ internal static class ReplayRetirementChecks
         }
         finally { ProfileOwnership.RootDirectory = previousAuthority; Log.DirectoryPath = previousLog; }
         File.WriteAllText(Path.Combine(root, "verification.json"), JsonSerializer.Serialize(new { result = failed == 0 ? "passed" : "failed", failed, results,
-            effects = "Tiny nonmedia files, isolated authority, paused production supervisor and controlled export thread only. No capture, engine child, audio, model activation, user settings/startup or installation." }, new JsonSerializerOptions { WriteIndented = true }));
+            effects = "Isolated authority, synthetic transport metadata, paused and resumed supervisors with controlled providers, exports and retirement failures. No live capture, engine child, audio devices, model activation, user settings/startup or installation." }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"Retirement checks: {results.Count - failed}/{results.Count} passed."); return failed == 0 ? 0 : 1;
     }
     static void Require(bool yes, string reason) { if (!yes) throw new IOException(reason); }

@@ -10,7 +10,7 @@ internal sealed class StorageNoticeStack : IDisposable
     CapturePhase targetPhase;
     string targetReason;
     bool deferredTarget;
-    const int TargetDuration = 4000;
+    int TargetDuration => targetPhase == CapturePhase.Recovering ? 6000 : 4000;
     readonly NoticeWindow[] cards;
     SettingsWindow settings;
     bool observedHold, dismissedHold, screenshotPreparing;
@@ -42,6 +42,16 @@ internal sealed class StorageNoticeStack : IDisposable
                 recorder.ScreenshotInProgress, currentSettings, lossEvent: true,
                 monitor: recorder.Config?.CaptureMode == "monitor");
             return;
+        }
+        if (kind == NotificationKind.RecordingReady)
+        {
+            // The source card already describes the interruption. Never
+            // erase a concurrent Save and its missing-interval disclosure.
+            if (Target.HasNotice && Transient.HasNotice)
+            {
+                return;
+            }
+            kind = NotificationKind.Success;
         }
         Present(title, message, kind, duration, currentSettings);
     }
@@ -97,7 +107,7 @@ internal sealed class StorageNoticeStack : IDisposable
                     return;
                 }
                 heading = recovery ? "Recording was interrupted" : "Selected window was unavailable";
-                reason = "Capture was interrupted. Check recording status for current availability.";
+                reason = RecorderNotifications.InterruptionDetail;
             }
             else
             {

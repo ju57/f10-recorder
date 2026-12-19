@@ -290,6 +290,25 @@ internal static class StorageNoticeChecks
         stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, true, null, lossEvent: true, monitor: true);
         Require(stack.Target.Heading == "Recording was interrupted" && !stack.Target.IsVisible,
             "Brief monitor loss was dropped or mislabeled.");
+
+        // The entire next outage may be over before the next worker poll.
+        notices.CaptureChanged(CapturePhase.Buffering, "Buffering", true, false, config, true);
+        notices.CaptureChanged(CapturePhase.Recovering, Reason, false, false, config, true);
+        notices.SaveFinished("controlled.mp4", true, new RecorderMetrics
+        {
+            LastSaveAfterSourceLoss = ReplaySourceLoss.Display,
+            LastSaveAvailableSeconds = 2
+        });
+        notices.CaptureChanged(CapturePhase.Buffering, "Buffering", true, false, config, true);
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 2, Config = config, Phase = CapturePhase.Buffering,
+            State = "Buffering", Ready = true, ScreenshotInProgress = true, Events = events.ToArray()
+        });
+        Require(stack.Target.Heading == "Recording was interrupted" && stack.Transient.Heading == "Replay saved" &&
+            AutomationProperties.GetName(stack.Transient).Contains("No footage after display loss. Saved 2 s.") &&
+            stack.Problem.HasNotice && !stack.Target.IsVisible && !stack.Transient.IsVisible && !stack.Problem.IsVisible,
+            "Recovery in the same batch erased the Save outcome or the missing interval.");
     }
 
     static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }

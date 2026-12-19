@@ -259,8 +259,10 @@ after close. Decode both clips even when the shutdown check fails.
   source never reached it. At least one usable second must remain after warmup
   and any Only New Footage exclusion.
   Restoring the original starts a fresh buffer. Separate session
-  timelines are never joined. Explicit pause/restart/apply retain their existing
-  buffer-reset semantics. No desktop fallback, masking or hidden capture pause is
+  timelines are never joined. A voluntary Pause preserves confirmed footage
+  until Resume or Exit. Changes to shortcuts keep the session. Replacing a
+  paused session through Apply or repair is refused while it owns history.
+  No desktop fallback, masking or hidden capture pause is
   used to omit UI. Legitimately static frames are not diagnosed as target failure.
 - Output starts at the client dimensions rounded down to even pixels, then fits
   resizes with preserved aspect ratio in that initial canvas. Black bars from an
