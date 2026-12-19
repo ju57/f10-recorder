@@ -28,8 +28,8 @@ from acquisition or silently discard the disputed pictures.
 
 The [functional monitor recovery](#physical-warning-on-4e753a2) and the
 [window-closure notice](#window-closure-with-continuous-display-output)
-address different parts of the loss contract. The [paused worker checks](#storage-stops-and-delayed-notices-on-1d5adf4)
-cover real exports from closed samples on 1d5adf4. [Recheck and acceptance](#recheck-and-acceptance) lists the
+address different parts of the loss contract. The [paused worker checks](#pending-loss-and-save-admission-on-19996af)
+cover real exports from closed samples on 19996af. [Recheck and acceptance](#recheck-and-acceptance) lists the
 remaining conditions. For a common failure, revisit scope before release.
 Borderless is a tested diagnostic alternative on this machine. It is not
 a universal workaround. Genuine exclusive capture stays with
@@ -1436,6 +1436,99 @@ Neither route supplies a measurement for a 1600 × 900 client.
 | Inventory of 53 private manifests including the original failures and rejection control, 3,755 files | d3e64546fe221b505c84b374cc73b235432b52395bc49a8c3f5e0fa9a08b204b |
 | Modeled window return and startup observations | e74e1d362fec4c5ebb46df0df6815cf88b8e23a14a607ef5780f7b8fd0ff468 |
 | Static window storage preview | f43e454f9c52b786c5fbd7f355aa319648ab86f75c2329a162dd0d6565a5c300 |
+
+### Pending loss and Save admission on 19996af
+
+The fourth review found a time when the durable storage hold was
+already in force but no Pause command had reached the engine. With an
+empty replacement and two seconds on the stopped source, the engine
+offered Save and accepted a request without reading the hold. After the
+fix it refuses both before Pause. The hold read runs outside the replay
+admission lock. The engine rechecks which session owns Save. An armed
+capture still uses its existing in-memory stop fence. A worker reply that
+already shows a hold cannot advertise readiness or Save.
+
+| Controlled observation | Before | After |
+| --- | --- | --- |
+| Submit Save from the display interruption callback | Offered and accepted against an unfrozen timeline | Refused during drain. After confirmation the new request ends at the retained boundary and discloses display loss. |
+| Two display changes between the last poll and the drain | The old sequence could miss the loss when acknowledging the first change failed | The first observation supplies the cutoff. The later change remains pending. |
+| Two changes followed immediately by Pause | Both sources froze at the later pause | Both keep the first cutoff and the source-specific gap. |
+| A window producer fails and the next attempt begins before owner delivery | The retry replaced the pending failure | A stopped producer leaves one interruption for the owner. An intermediate startup error remains distinct. |
+| The client receives readiness followed by loss | An active card survived in one reply and across two replies | Only current readiness is shown. Loss clears an older ready card without removing Save or storage results. |
+| Apply a shortcut with confirmed history | The status promised a new buffer even when keeping the session | Wait for confirmation without claiming a restart. |
+
+The initial loss comparisons reproduced the supervisor's earlier order
+of calls on the real cache and lifecycle. The corrected display test
+enters the engine's loss handler directly with controlled two-second
+inputs and calls the real request path synchronously from the notice.
+The window failure uses the lifecycle with a controlled owner read.
+These are ordering checks. No live loss time is inferred.
+
+The [retirement](../../tests/replay-ownership.md#f10recorderworkerchecks---replay-retirement)
+and [status](../../tests/capture-status.md) checks passed 28 and 29
+cases. The [desktop checks](../../tests/storage-controls.md) used
+the actual client with controlled replies and hidden controls.
+The [default synthetic profile](../../tests/window-capture.md) is outside
+the storage envelope. Its paused assertions are not counted.
+
+All seven paused outputs again matched the reference bytes, including
+the track and timestamp checks described [above](#retention-and-notice-recheck-on-ca5f559).
+The window sample listed 1.35 s before Pause. Its verified AAC boundary
+excluded the last 100 ms of video, leaving the same 1.25 s as the
+[earlier export](#separate-video-input-on-the-numbered-window).
+A shortcut change during loss preserved ten seconds, the original
+engine context and the display binding. The worker launched no
+acquisition process. It refused the earlier 4e753a2 monitor receipt
+before prelaunch.
+
+The 300-segment controlled catalog export timed out after 60 s while
+other checks were decoding in parallel. The ownership suite passed
+105 of 106 checks. Under the same timeout, an isolated run of the
+unchanged binaries passed 106 of 106. That case took 54.833 s for
+300 copies and 412,660 inventory leaf reads. The earlier 1d5adf4 check
+took 58.688 s. Keep the timeout as a failure. The comparison does
+not establish its cause or measure live Save latency. The [other
+groups](#retention-and-notice-recheck-on-ca5f559) also passed. No
+timeout, admission rule or diagnostic baseline changed.
+
+| Private input or inventory | SHA-256 |
+| --- | --- |
+| Release Windows | d4341ec44bc549e581aadeedd73cb7ed2b65d62ae113f1483951005c382de070 |
+| Release Core | a1fadcbad8262e72acf4d219a22570d1fa7cdb56a437c1e3730c27db5ad3840c |
+| WorkerChecks | f7a43202b32a26e4d3d5abe98badec51d645042acf22b8bd83b7315756a7979a |
+| 73 private manifests including the original failures, timeout and rejection control, 6,431 files | e88e4ce3ef25490e6d8c8d6e4db391e11be3b0512e516a34e98e6646e0e124a3 |
+
+### First positive encoder count and readiness
+
+The two earlier monitor interruption journals contain four producer
+lifetimes. Start each comparison at the first worker status reporting
+that producer's PID. Bracket the first positive count and first ready
+state using the start of the preceding negative query and the end of
+the positive query. Subtract the latest and earliest possible times
+of the initial PID observation respectively. These are polling bounds,
+not process launch times, acquisition timestamps or physical observations.
+
+| Earlier trial | Producer | Positive encoded count (s) | Ready (s) |
+| --- | --- | --- | --- |
+| First | Original | 0.162–0.261 | 3.610–3.716 |
+| First | Replacement | 0.442–1.571 | 3.387–4.419 |
+| Second | Original | 0.173–0.294 | 3.566–3.679 |
+| Second | Replacement | 0.472–0.599 | 2.548–2.653 |
+
+Bounds are rounded outwards. The second trace and a local clock check
+gave 10 MHz. The first comparison assumes the same frequency. Both
+replacement producers initially exposed the previous session's buffer.
+Its duration cannot prove that the new producer is healthy. The first
+replacement's positive sample was queried 1.521 s after the initial
+query. A long polling gap makes a 1.5 s cutoff ambiguous. Do not equate
+absence of a report with established source loss or count a starting
+notice as a timed failure. Any early feedback must preserve startup,
+privacy, storage admission and the previous confirmed history.
+
+The local recheck verified the journal digests, separated the three
+Save envelopes from the status samples, and retained the exact
+intervals. Its SHA-256 is
+`9b8cbcd9261fa10855c88ef4a38fb56bdfd41cbe0cbcaaee56ae9881b661e5bc`.
 
 ## What desktop output timestamps establish
 
