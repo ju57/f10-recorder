@@ -1,6 +1,6 @@
 # Windows capture investigation for [#9](https://github.com/ju57/f10-recorder/issues/9)
 
-18 December 2026 · Game diagnostics through 99e42cf, offline recovery checks and private monitor calibration on 81bb43b. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
+19 December 2026 · Game diagnostics through 99e42cf, private monitor calibration and offline worker prelaunch on 9acc895. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
 ## What stopped advancing
 
@@ -199,24 +199,44 @@ receipt and startup fingerprint remained unchanged. Offline checks passed
 for acquisition (106), capture status (21), ownership (106), retirement
 (7) and catalog fixtures (137).
 
-**Positive launch remains unverified.** The smallest currently supported
-measurement is one new six-pair cell on unchanged candidate binaries.
-Use T01 first, review it, then T02, T03, freeze, H02, H01 and H03.
-Do not import an older pair. Require fresh permission per batch. For each
-case focus the primary test pattern when prompted and avoid switching
-windows. The primary desktop, cursor and notifications may be recorded.
-No audio or microphone. Allow 180 s acquisition per case, 7,440 s overall,
-two exports and full verification per case. Stop at the first failure,
-operator cancellation or storage limit. Budget 19 GB on C, stop at 18 GB,
-start with at least 169 GB free and retain 150 GB. D remains read-only
-with 101 GiB reserved. Keep partial evidence. The offline plan passed
-validation without starting acquisition.
+### Private qualification and positive prelaunch on 9acc895
 
-Before any transition attempt, repeat the private admission and withdrawal
-checks, check the worker reaches the prelaunch veto with the exact measured
-scope and model, and verify replacement during launch fails closed. Check
-retained Save demand, safety stop and explicit Resume on the new receipt.
-Do not infer any live timing result from the negative checks.
+On 19 December 2026 the operator attended six new silent primary display
+acquisitions on the pinned candidate. Each provided two one-minute exports
+from the same protected history. Both paths decoded 3,600 frames per file.
+The sampled source IDs at frames 15, 1,800 and 3,585 agreed across paths.
+
+| Case | Source IDs in both exports |
+| --- | --- |
+| T01 | 3476224, 3476224, 3476224 |
+| T02 | 3476330, 3477415, 3478488 |
+| T03 | 3476309, 3477384, 3478462 |
+| H02 | 6318211, 6319299, 6320377 |
+| H01 | 6318080, 6318080, 6318080 |
+| H03 | 6318157, 6319245, 6320334 |
+
+T01 passed independent inspection before continuation. After T03 the
+model stayed fixed for the three held-out cases. The controller reported
+561.88 s cumulative time and 5,221,350,272 bytes peak against an 18 GB
+stop threshold. All producers exited, both trace writers closed and all
+1,332 manifest entries rehashed successfully. The private readback passed
+27 admission checks with 61 retained H03 segments, including withdrawal,
+one safety stop and explicit Resume. No account receipt was activated.
+
+With acquisition vetoed, the real worker reached prelaunch with the same
+scope and runtime model revision as admission. The first local driver
+incorrectly expected demand for files outside its session. The estimator
+rejected those inputs. The second driver confirmed that rejection, copied
+and rehashed the inputs in the isolated session and obtained a calibrated
+estimate. Withdrawing the private copy invalidated demand. A separate
+launch check replaced the copy after source preparation and refused it
+before process creation. The original receipt remained intact.
+
+This closes the private catalog prelaunch gap for this exact silent profile.
+The six acquisitions used the calibration controller. The worker check
+ended before capture, with PID zero. Live worker Save, visible warning,
+recovery timing, privacy and interruption handling remain open. Preserve
+the measured binaries and recheck identity before any new trial.
 
 ### Proposed single display interruption
 
