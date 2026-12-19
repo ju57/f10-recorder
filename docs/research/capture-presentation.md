@@ -431,6 +431,41 @@ startup state. This trial does not qualify game modes or manual restart.
 | Retained replay | b7ec1af3f137965195af51b6c6ff789c3e083a264ca00e1cb78f93fc84a043d8 |
 | Fresh replay | bda2c610c46b80606758e0f5e0699de4ce75537ba8f75738342c9c00fb0fec40 |
 
+### Physical warning on 4e753a2
+
+**The two-second visual target was missed in the phone diagnostic.**
+The first observed warning came 4.025 s after the primary went dark.
+This measures the physical power-button experience. The exact instant
+when Windows stopped supplying usable capture frames remains unknown.
+
+The original video has 3,502 distinct presentation timestamps on a
+600 Hz time base. All 660 consecutive decoded samples around the loss
+matched the ordered video packet timestamps. Seven displayed B clock
+values matched the controller log, including the last B paint before
+the blackout. Only the video stream was analysed.
+
+| Phone time (s) | Observation |
+|---:|---|
+| 29.835–29.852 | A disappeared from the primary panel. The far corner of B was still cropped. |
+| 31.672 | B showed the last paint from the final positive topology poll. |
+| 31.757–31.790 | The secondary faded to a dark screen with a pointer. Its notification corner was in view. |
+| 33.860 | The secondary still had no visible warning. |
+| 33.877 | The secondary image returned with the amber “Recording is recovering” notice already present. |
+| About 48 | A was back on the left and B on the right, consistent with the fresh replay. |
+
+Even allowing one adjacent sample at each primary-off and notice edge
+gives about 4.008–4.042 s between those visible changes. The secondary
+alone showed 125 consecutive dark samples from 31.790 to 33.860 s.
+The early crop prevents continuous inspection of that corner, but
+the last pre-blackout B paint preceded the worker warning event.
+The recording cannot tell when the UI first rendered behind the blackout.
+Earlier event dispatch alone cannot guarantee a visible warning while
+both panels lack usable output.
+
+Keep the [physical timing gate](../../tests/beta-qualification-plan.md#collection-gates)
+open. The phone is an uncalibrated diagnostic witness. Do not start the
+deadline at display restoration or use the worker event as visible proof.
+
 ## Evidence by source
 
 | Reference row | Prior evidence | Remaining proof on current production |
