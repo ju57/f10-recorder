@@ -564,6 +564,68 @@ Historical CS2 borderless and Fullscreen traces contained 13,585 and 5,378 non-d
 
 On 1eeae94 the selected-window fixture reported loss at 262.61 ms, Save eligibility by 490.62 ms and distinct producer sessions. Retained and recovered clips decoded 433 and 494 pictures. UI status and native window observations lack optical timing. A separate notice-only CS2 trial reproduced minimization without recording. This does not isolate a cause or demonstrate acquisition failure.
 
+### Submission identity in the four retained fixture clips
+
+The four independent six-second recordings below predate the change of mode
+experiment. Rechecking them required no live source. For each clip verify the
+private manifest, process closure and trace coverage, then use the
+[submission validator](../../tests/validate-frame-submissions.py). Require
+each PresentMon entry QPC to fall in exactly one render-begin to Present-return
+interval on the matching PID and swap chain. Require consecutive ordinals,
+successful calls, matching sync interval, no drop and increasing display
+estimates for distinct decoded IDs. Check each checksum and its inverse,
+then match its submission count to successful DXGI frame statistics.
+
+| Private trial | PresentMon rows in trace | Decoded pictures | Distinct IDs with a matching count |
+| --- | ---: | ---: | ---: |
+| desktop-01, borderless monitor | 1,016 | 360 | 358 |
+| framed-01, framed monitor | 1,014 | 360 | 359 |
+| client-01, framed window | 935 | 360 | 360 |
+| rate-03, borderless window | 933 | 360 | 358 |
+
+All 1,440 pictures mapped to submissions reported as Hardware Composed
+Independent Flip. Counts are per run. Trace totals include setup and teardown.
+The checks rejected a changed PID, chain, drop flag, time or display interval
+and a missing or duplicated row in each trace (28 negative controls).
+Display time here means PresentMon entry QPC plus msUntilDisplayed. It is an
+estimate from the presentation path. Independent optical confirmation of the
+visible IDs remains open.
+
+Replaying the window rate selector against the decoded packets gives median
+selected SystemRelativeTime minus estimated display time of +3.196 and
++2.764 ms, respectively. One sample in each window clip precedes the estimate.
+For the monitor clips 355 and 358 output slots precede it. A scheduled slot
+cannot establish when Desktop Duplication actually acquired a picture.
+No clock was shifted to make these differences positive.
+
+### Measuring desktop acquisition separately
+
+An offline control first reproduced the retained queue and window-stop
+engine byte for byte. A private observer built from those sources records
+AcquireNextFrame entry and result, LastPresentTime, pointer updates, publication,
+selector choice, filter handoff, encode and mux events in process-local
+shared memory. The reader keeps desktop and pointer times separate, reconstructs
+eligibility at the slot deadline and checks the actual dequeued identity.
+A pointer-only update can carry the previous desktop picture.
+
+An initial CPU harness used the uninstrumented selector header. Its validation
+failed on missing publications. After fixing the include path the instrumented
+selector picked publication ordinals 2, 2, 3, 4, 4, 4 from four synthetic
+publications. Forty corrupt or mismatched controls were rejected. A separate
+generated source delivered 60 encoder inputs and 60 packets. This verifies
+the measurement code offline. Real acquisition, transition freshness and
+worker behavior still need separate evidence. The observer is private and
+has no storage calibration or product authorization.
+
+| Private SHA-256 reference | Digest |
+| --- | --- |
+| Four-clip cross-check manifest | ed7ab189d408b6bd09c6a075dfbac4c4017df9ef83c29b72e7375c17be3b31c2 |
+| Uninstrumented relink | c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d |
+| Desktop observer | 474b1f4e39d6154b52173dfff438a30b81e9c7a10e70666114f56b302af7a4d9 |
+| Build manifest | 21f43e4bc843d62867ee5ef77fcd21b07a28964d942bf52c99fc181ff708b700 |
+| CPU controls manifest | b01c62d9889b732ef62d3ac55460379972f3e337edb765dfee4677b7b64c19a4 |
+| Validation manifest | 88fbf800b899ac7b665b1cc1fcf81d41931ae3ad2d425caf4a37305c257a6bc6 |
+
 ## CS2 Windowed in Practice
 
 The owner selected Windowed at 1600 × 900. Both runs observed the same
