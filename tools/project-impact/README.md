@@ -20,7 +20,7 @@ as unknown. No result authorizes exclusions.
 Only committed HEAD is read. For deletions inspect the old snapshot too.
 For renames supply both names and inspect both revisions with the same trusted
 tool. Keep the union and all uncertainty, including absent paths. A single
-snapshot cannot recover removed edges or detect an omitted change. See the [shadow report](shadow.md) for event ranges, coverage and rollout.
+snapshot cannot recover removed edges or detect an omitted change.
 This tool makes no workflow or job decisions.
 
 ## Model and maintenance
@@ -53,4 +53,5 @@ The model covers ordinary project-local C# sources, literal Compile links
 and the union of ProjectReference edges across conditions. It does not
 simulate generated inputs, external assemblies (including the frozen
 AcceptanceUi product), runtime loading, package behavior or test discovery.
-Other changed paths such as assets and scripts remain uncertain. The advisory CI report uses this graph. Follow the [rollback instructions](shadow.md#rollback) before removing it.
+Other changed paths such as assets and scripts remain uncertain.
+See the [historical suite predictions](shadow.md) for the retired CI experiment.
