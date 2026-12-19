@@ -78,8 +78,8 @@ same workflow blob c755505 as their main integrations.
 
 The final eight events consumed 2,594 s including 2,041 on Windows.
 PR 213 cost **1,006 s** before main. [Worker step 47](https://github.com/ju57/f10-recorder/actions/runs/50519253729/job/155880758739)
-reported 11/12 controlled storage producers after 236 s of CI overall
-for that failed event. Windows build blocked.
+reported 11/12 controlled storage producers 197 s after CI started.
+Windows build blocked. The failed CI event lasted 236 s excluding queue.
 The case detail stayed on the runner. [Recovery](https://github.com/ju57/f10-recorder/actions/runs/50520011945/job/155883182636)
 on the same SHA and main passed 12/12. [Earlier occurrences](../agents/workflow-evidence.md)
 do not establish a common cause. Preserve case details if it recurs.
