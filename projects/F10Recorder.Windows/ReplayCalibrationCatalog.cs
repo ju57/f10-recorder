@@ -143,10 +143,24 @@ internal static partial class ReplayCalibrationCatalog
     internal static ReplayCalibrationAvailability Load(int replayMinutes) => CandidateForChecks?.Invoke(replayMinutes)
         ?? LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: replayMinutes);
 
-    internal static ReplayCalibrationAvailability LoadForSource(ReplayPlaybackKey key, bool window) =>
-        window && key.TrackLayout == AudioTrackLayout.Separate ? new(null, "Window recording has no separate audio storage measurement.") : window
-        ? LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: key.Minutes, window: true)
-        : LoadPlayback(key);
+    internal static ReplayCalibrationAvailability LoadForSource(ReplayPlaybackKey key, bool window,
+        ReplayPlaybackBinding qualification = null)
+    {
+        // A qualification worker is pinned to one complete receipt. Never try the
+        // account catalog if that file disappears, changes or fails validation.
+        if (qualification != null)
+        {
+            if (window || key != new ReplayPlaybackKey(1, false, "") || key != qualification.Key)
+                return new(null, "Private qualification belongs to a different capture profile.");
+            var result = LoadPlaybackFrom(qualification.Directory, key);
+            return result.Model == null || result.Model.Playback == qualification
+                ? result : new(null, "Private monitor calibration changed.");
+        }
+        if (!window) return LoadPlayback(key);
+        if (key.TrackLayout == AudioTrackLayout.Separate)
+            return new(null, "Window recording has no separate audio storage measurement.");
+        return LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: key.Minutes, window: true);
+    }
 
     internal static ReplayCalibrationAvailability LoadFrom(string protectedDirectory, string hostIdentity = null, int replayMinutes = 5,
         bool window = false)

@@ -12,6 +12,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     readonly ReplayVolumeReservations reservations;
     readonly ReplayFiles files;
     readonly Func<ReplayPlaybackKey, ReplayCalibrationAvailability> catalog;
+    internal ReplayPlaybackBinding MonitorQualification { get; }
     readonly Func<ReplayReferenceModel, string, bool> applicable;
     readonly object gate = new();
     readonly ManualResetEventSlim finish = new(false);
@@ -45,10 +46,13 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     internal ReplayStorageCoordinator(ReplayStorageStopLatch latch, ReplayVolumeReservations reservations,
         ReplayFiles files = null, Func<ReplayCalibrationAvailability> catalog = null,
         Func<ReplayReferenceModel, string, bool> applicable = null,
-        Func<ReplayPlaybackKey, ReplayCalibrationAvailability> playbackCatalog = null)
+        Func<ReplayPlaybackKey, ReplayCalibrationAvailability> playbackCatalog = null, ReplayPlaybackBinding qualification = null)
     {
         this.latch = latch; this.reservations = reservations; this.files = files ?? new ReplayFiles();
         producerAbsenceConfirmed = !latch.Read().Held;
+        if (qualification != null && (catalog != null || playbackCatalog != null || applicable != null))
+            throw new ArgumentException("Private monitor qualification requires the standard storage checks.");
+        MonitorQualification = qualification;
         this.catalog = playbackCatalog ?? (catalog == null ? null : _ => catalog());
         this.applicable = applicable ?? ((model, path) => ReplayCalibrationCatalog.IsApplicableToDestination(model, path));
     }
@@ -56,7 +60,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         if (window && key.TrackLayout == AudioTrackLayout.Separate)
             return new(null, "Window recording has no separate audio storage measurement.");
-        var result = catalog?.Invoke(key) ?? ReplayCalibrationCatalog.LoadForSource(key, window);
+        var result = catalog?.Invoke(key) ?? ReplayCalibrationCatalog.LoadForSource(key, window, MonitorQualification);
         if (result.Model is not { } model) return result;
         // Only the isolated calibration controller supplies an in-memory
         // training binding. The ordinary catalog must have a complete receipt.

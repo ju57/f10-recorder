@@ -7,7 +7,7 @@ namespace F10Recorder;
 
 internal static class RecorderWorker
 {
-    internal static int Run(string data, bool paused, string uiExecutable = null, bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null, bool nativeMicrophone = false)
+    internal static int Run(string data, bool paused, string uiExecutable = null, bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null, bool nativeMicrophone = false, ReplayPlaybackBinding qualification = null)
     {
         data = WorkerIdentity.DataPath(data); RecorderHost.Initialize(data);
         Log.FileName = "worker.log";
@@ -20,7 +20,7 @@ internal static class RecorderWorker
         }
         using var profileLifetime = profileOwnership;
         var loop = new WorkerLoop();
-        using var host = new RecorderHost(data, loop.Post, paused, WorkerIdentity.ControlTitle(data), synthetic, setStartup, screenshotSource, repairEngine, closed, virtualInput, nativeMicrophone);
+        using var host = new RecorderHost(data, loop.Post, paused, WorkerIdentity.ControlTitle(data), synthetic, setStartup, screenshotSource, repairEngine, closed, virtualInput, nativeMicrophone, qualification);
         using var lifetime = new CancellationTokenSource();
         var events = new Queue<WorkerEvent>();
         long sequence = 0;

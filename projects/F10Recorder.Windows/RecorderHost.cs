@@ -78,11 +78,13 @@ internal sealed class RecorderHost : IWindowsRecorder
         Directory.CreateDirectory(data); Log.DirectoryPath = data;
     }
 
-    public RecorderHost(string data, Action<Action> dispatch, bool paused, string controlTitle, bool syntheticSource = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null, bool nativeMicrophone = false)
+    public RecorderHost(string data, Action<Action> dispatch, bool paused, string controlTitle, bool syntheticSource = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null, bool nativeMicrophone = false, ReplayPlaybackBinding qualification = null)
     {
         data = WorkerIdentity.DataPath(data);
         Initialize(data); owner = new RecorderDispatch(dispatch); synthetic = syntheticSource; customStartupWriter = setStartup != null; startupWriter = setStartup ?? WindowsStartup.SetEnabled; captureScreenshot = screenshotSource ?? ScreenshotCapture.Capture;
         DataDirectory = data; settingsPath = Path.Combine(data, "settings.json"); profile = RecordingProfile.Load(data); Config = profile.Settings;
+        if (qualification != null && (closed != null || syntheticSource || nativeMicrophone || virtualInput != null))
+            throw new InvalidOperationException("Private monitor qualification requires a dedicated worker.");
         if (virtualInput != null && (!paused || !synthetic || closed != null))
             throw new InvalidOperationException("Virtual microphone checks require a paused synthetic worker.");
         if (nativeMicrophone && (synthetic || closed != null || virtualInput != null))
@@ -93,7 +95,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         if (nativeMicrophone && StageMicrophone(profile.Status)) Microphone.State.Choice.Store(Config);
         this.closed = closed;
         storage = closed?.Storage ?? new ReplayStorageCoordinator(new ReplayStorageStopLatch(data),
-            new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes));
+            new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes), qualification: qualification);
         Paused = storage.Hold.Held || paused || profile.State.Paused || profile.State.UserStopped || ProfileStatus.ActivationRequired;
         savedPauseIntent = paused || profile.State.Paused;
         repairMedia = repairEngine ?? (() => MediaDependency.Install(DataDirectory, true));

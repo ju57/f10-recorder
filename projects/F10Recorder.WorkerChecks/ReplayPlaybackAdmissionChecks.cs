@@ -181,14 +181,19 @@ internal static partial class ReplayCalibrationRun
         }
         string copy = Path.Combine(catalog, key.FileName);
         using (var stream = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) stream.Write(bytes);
-        ReplayCalibrationAvailability Read(ReplayPlaybackKey requested) => ReplayCalibrationCatalog.LoadPlaybackFrom(catalog, requested);
+        var binding = new ReplayPlaybackBinding(catalog, key, receiptHash, receipt.Revision);
+        ReplayCalibrationAvailability Read(ReplayPlaybackKey requested) => ReplayCalibrationCatalog.LoadForSource(requested, false, binding);
         var loaded = Read(key);
         var model = loaded.Model;
         Require(model != null, loaded.Reason);
         Check("live-receipt-binding", model.Playback?.Key == key && model.Playback.FileHash == receiptHash
             && model.Training == null && model.Revision == prior.Model.Revision && model.Revision != measured.Revision);
         using var guard = new ReplayStorageCoordinator(new(profile, authority), new(authority, ReplayStorageSafety.MinimumBytes),
-            playbackCatalog: Read);
+            qualification: binding);
+        Check("same-pinned-receipt", guard.MonitorQualification == binding && model.Playback == binding);
+        Check("reject-replaced-binding", ReplayCalibrationCatalog.LoadForSource(key, false,
+            binding with { FileHash = new string('0', 64) }).Model == null);
+        Check("reject-window", ReplayCalibrationCatalog.LoadForSource(key, true, binding).Model == null);
         guard.RequireAdmission(cache, output, settings);
         guard.RequireResume(cache, output, key);
         guard.RequirePlaybackChange(recipe, settings);
@@ -222,7 +227,7 @@ internal static partial class ReplayCalibrationRun
         Check("closed-demand", !closedDemand.CoversOpenTail && Matches(closedDemand, final));
         Check("wrong-scope", loaded.Estimate(closed, "wrong", session).Kind == ReplayOutputEvidenceKind.Unmeasured);
         var (stops, stopReason) = controls.ExerciseGuard(guard, settings, cache, copy, recipe, model,
-            () => loaded.Estimate(closed, scope, session).Kind == ReplayOutputEvidenceKind.Unmeasured);
+            () => Read(key).Model == null && loaded.Estimate(closed, scope, session).Kind == ReplayOutputEvidenceKind.Unmeasured);
         Check("receipt-preserved", HashFile(file) == receiptHash && HashFile(copy) == receiptHash);
         Write(Path.Combine(scratch, "admission.json"), new {
             capture = false, activated = false, cases, key, host, scope, model.Volume, model.AllocationUnit,

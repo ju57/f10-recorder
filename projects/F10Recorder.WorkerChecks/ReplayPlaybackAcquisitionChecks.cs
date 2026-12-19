@@ -339,9 +339,31 @@ internal static partial class ReplayCalibrationRun
         File.WriteAllBytes(handoff, bytes);
         WritePlaybackEvidence(handoff, HashFile(handoff), Path.Combine(folder, "controlled-readback"), host.Identity);
         Check("closed-after-six", sequence.Current == null);
+        string held = Path.Combine(plan.Root, "H03");
+        string isolated = Path.Combine(folder, "isolated-catalog");
+        TrustedStorage.CreatePrivateDirectory(isolated);
+        var pin = new ReplayPlaybackBinding(isolated, VideoCell, digest, ReplayCalibrationCatalog.PlaybackRevision);
+        string copy = Path.Combine(isolated, VideoCell.FileName);
+        ReplayCalibrationAvailability ReadPrivate() => ReplayCalibrationCatalog.LoadForSource(VideoCell, false, pin);
+        Check("private-missing", ReadPrivate().Model == null);
+        File.WriteAllText(copy, "{");
+        Check("private-corrupt", ReadPrivate().Model == null);
+        File.Move(copy, copy + ".invalid");
+        File.Copy(Path.Combine(folder, "controlled-readback", VideoCell.FileName), copy);
+        var foreign = ReplayCalibrationCatalog.LoadPlaybackFrom(isolated, VideoCell, host.Identity);
+        Require(foreign.Model?.Playback != null, "Expected controlled video receipt.");
+        pin = foreign.Model.Playback;
+        Check("private-wrong-host", ReadPrivate().Model == null);
+        Check("private-wrong-source", ReplayCalibrationCatalog.LoadForSource(VideoCell, true, pin).Model == null);
+        using (var isolatedGuard = new ReplayStorageCoordinator(new(held, isolated), new(isolated), qualification: pin))
+        {
+            var silent = new Settings { SystemAudio = false, ReplayMinutes = 1, CaptureMode = "monitor" };
+            Reject("private-invalid-admission", () => isolatedGuard.RequireAdmission(held, held, silent));
+            File.Move(copy, copy + ".withdrawn");
+            Reject("private-withdrawn-resume", () => isolatedGuard.RequireResume(held, held, VideoCell));
+        }
         Reject("cannot-repeat", () => sequence.Finish(100, digest, digest));
         var detached = JsonSerializer.Deserialize<ReplayReferenceModel>(JsonSerializer.Serialize(sequence.HeldOut));
-        string held = Path.Combine(plan.Root, "H03");
         Check("serialization-removes-training-authority", detached.Training == null
             && !ReplayCalibrationCatalog.IsApplicableToDestination(detached, held, host.Identity));
         string freeze = Path.Combine(plan.Root, ReplayPlaybackTraining.FileName);
