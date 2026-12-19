@@ -2,6 +2,39 @@
 
 19 December 2026 · Game diagnostics through 99e42cf and a [functional monitor recovery pass](#physical-warning-on-4e753a2) on 4e753a2. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
+## Evidence by source
+
+The reference PC has six video diagnostics on two games. Only the
+numbered fixture provides exact source IDs. Each mode label below is
+the game setting. PresentMon observed Independent Flip during supported
+play. This does not establish genuine exclusive presentation.
+
+| Source | Game and setting | Strongest additional evidence | Still open |
+| --- | --- | --- | --- |
+| SRC-D-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 360 frames | [Framed desktop](#numbered-window-on-the-primary-desktop), title strip, margins and outside marker | Current worker and displayed game identity through transitions |
+| SRC-D-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice), 360 frames | [Desktop transition](#complete-desktop-recording-with-a-fixed-render-surface), 360 decoded, 359 distinct IDs and raw acquisition stamps | Two disputed presentations, game timing and worker |
+| SRC-D-OPT | [LoL Fullscreen](#league-of-legends-primary-monitor-diagnostic), 360 frames | Independent Flip with the normal fullscreen setting | Game picture identity, raw acquisition, worker and transitions |
+| SRC-W-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 660 raw timestamps | [Selected client](#selected-client-of-the-numbered-window), 360 distinct IDs | [1600 × 900 startup](#production-verification-boundary), worker recovery and game identity |
+| SRC-W-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice), 360 frames | [Window transition](#selected-window-transition-and-marker-exclusion), 360 distinct IDs, no external marker pixels | Two disputed presentations, first acquisition gap, game privacy and worker recovery |
+| SRC-W-OPT | [LoL Fullscreen](#league-of-legends-selected-window-diagnostic), 680 handoffs and 360 frames | Historical CS2 Fullscreen on 1232ed1, 814 decoded | Current worker, game picture identity, timing, transitions and privacy |
+
+The [desktop](#complete-desktop-recording-with-a-fixed-render-surface) and
+[window](#selected-window-transition-and-marker-exclusion) comparisons
+each found two recorded pictures without corresponding non-dropped rows
+at a switch. Every decoded ID was tied to a real submission. This distinction
+matters for investigating stale footage. Do not infer physical display
+from acquisition or silently discard the disputed pictures.
+
+The [functional monitor recovery](#physical-warning-on-4e753a2) and the
+[window-closure notice](#window-closure-with-continuous-display-output)
+address different parts of the
+loss contract. [Recheck and acceptance](#recheck-and-acceptance) lists the
+remaining conditions. For a common failure, revisit scope before release.
+Borderless is a tested diagnostic alternative on this machine. It is not
+a universal workaround. Genuine exclusive capture stays with
+[#106](https://github.com/ju57/f10-recorder/issues/106) and coexistence
+with [#44](https://github.com/ju57/f10-recorder/issues/44).
+
 ## What stopped advancing
 
 Four prior selected-window production starts in Legacy Flip produced no history. Recovery began 14.402–14.471 seconds after first video logging. In the traced case two video inputs reached the rate filter, the worker saw zero buffered seconds and the segmenter saw two video packets only during shutdown. The original decision snapshot is unavailable.
@@ -549,16 +582,12 @@ next readable frame for the late edge of the notice gives a wider
 only. They do not calibrate camera exposure, display scanout or the
 production worker. The separate display power-cycle observation stands.
 
-## Evidence by source
+## Historical controls and comparisons
 
-| Reference row | Prior evidence | Remaining proof on current production |
-| --- | --- | --- |
-| SRC-D-WIN | [Framed desktop diagnostic](#numbered-window-on-the-primary-desktop) confirmed margins, title strip, external marker and 359 distinct IDs. [CS2 Windowed](#cs2-windowed-in-practice) decoded 360 frames. [Earlier WGC control](../m0-review/wgc-monitor-comparison-20261025.md) used a different backend | Worker, acquisition clock, game picture identity and transitions |
-| SRC-D-BFL | [Primary monitor diagnostic](#numbered-borderless-desktop) confirmed 358 distinct IDs and separate marker inclusion. [CS2 Practice](#cs2-fullscreen-windowed-in-practice) decoded 360 frames | Worker, acquisition clock, game picture identity and transitions |
-| SRC-D-OPT | [League of Legends desktop diagnostic](#league-of-legends-primary-monitor-diagnostic) sustained Independent Flip and decoded 360 frames | Worker, exact picture identity, acquisition clock and transitions |
-| SRC-W-WIN | [Framed window diagnostic](#selected-client-of-the-numbered-window) confirmed 360 distinct IDs and excluded both sampled markers. [CS2 Windowed](#cs2-windowed-in-practice) delivered 660 raw timestamps. Two archived moving-window exports on 1f0340b retained all 75 eligible marker positions | [New sessions wait at 1600 × 900](#production-verification-boundary). Worker, game picture identity, privacy and transitions remain open |
-| SRC-W-BFL | Unretimed diagnostic, 359 distinct pictures. Rate conversion yielded 355 distinct IDs directly and 358 via lavfi in 360 frames each. All excluded the marker. [CS2 Practice](#cs2-fullscreen-windowed-in-practice) showed an initial 58.3991 ms acquisition gap. Private restore controller observed a healthy segment within 2.710 s | Same-build worker recovery, privacy, timing and visible warning |
-| SRC-W-OPT | CS2 Fullscreen on 1232ed1, 814 decoded frames. Later CS2 Practice startup was interrupted. League of Legends diagnostic sustained 680 handoffs and 360 decoded frames | Production worker, displayed identity, timing, transitions and privacy |
+The [earlier monitor control](../m0-review/wgc-monitor-comparison-20261025.md)
+used another backend. Two archived moving-window exports on 1f0340b
+retained all 75 eligible marker positions. Keep the original candidate
+boundaries when comparing results below.
 
 Historical CS2 borderless and Fullscreen traces contained 13,585 and 5,378 non-dropped Independent Flip events respectively across their **entire** files, one swap chain each. These totals include time outside capture. The Fullscreen trace lacked the final 0.501 s of worker coverage. Both clips decoded through EOF including audio. Decoded video PTS matched sorted packet PTS exactly, with strictly increasing decode timestamps. This cannot identify the original picture or establish its absolute acquisition time. The [older transition test](../m0-review/capture-recovery-20261025.md) found two stale pictures despite orderly timestamps. Use checksummed source IDs and independent display evidence. Do not assign identity by nearest timestamp or reject static scenes.
 
@@ -757,6 +786,58 @@ window recording did not run under this grant.
 | Desktop manifest | 63ee30378882762f28c61bd3cf1c6402a7a4a2e419ff7dea64ca64a4940000d0 |
 | Desktop MP4 | 60b940f345007c0bc14b61bce7c1a41f8ad1c9dc6a5981198c1f2a37cf8d7271 |
 | Transition analysis | b4e58ec9534214c49017945a37b513615ec324d49bc3dd0b07b1473673b5de24 |
+
+### Selected-window transition and marker exclusion
+
+The separate HWND-only run used the same fixed-surface fixture binary.
+The controller rejected a desktop source before launch. The operator read
+8, 7, 9 in order. All 1,180 presentations used the selected foreground HWND
+and one swap chain. The 360 decoded pictures have 360 distinct increasing
+checksummed IDs, split 106, 132 and 122 across the three phases. The
+1920 × 1080 H.264 file decoded to EOF with increasing packet DTS and PTS,
+decoded PTS equal to packet PTS and a 60 Hz cadence. There was no audio.
+
+The observer reported three size changes, to 1920 × 1080, 1616 × 939 and
+1602 × 932. These are capture surface sizes. The client itself returned to
+1600 × 900. All 666 raw timestamps progressed. Replaying the rate-filter
+queue identified 360 different input ordinals. The largest raw step was
+20.8548 ms, or 25.0267 ms between selected inputs. Dequeue to handoff
+ranged from 0.1132 to 8.5852 ms. Read QPC minus SystemRelativeTime ranged
+from −3.6773 to +20.9134 ms. Output PTS relative to the sampled epoch
+minus the selected raw timestamp ranged from −8.9891 to +2.9303 ms.
+
+**Marker exclusion passed on these two clips.** Decode every pixel to
+RGB24. For magenta require red and blue above 190 and green below 70.
+For teal require red below 45 and green and blue strictly between 125 and
+210. Of 746,496,000 pixels per clip, the desktop contained 5,952,000 magenta
+pixels (155 appearances of the 240 × 160 marker) and 133,489,677 teal pixels.
+The selected window contained zero of either color, including both switches.
+The positive control and identity checks support exclusion of these two
+specific outside surfaces. They cannot exclude all possible unrelated pixels.
+
+PresentMon supplied 1,019 rows with no missing submission inside its interval.
+It marked Composed Flip submissions 613, 614 and 878 dropped. The saved
+window included 614 and 878 at indexes 106 and 238. Neither has a matching
+successful DXGI statistics count. The other 358 pictures have non-dropped
+Hardware Composed Independent Flip rows. The strict comparison failed and
+was retained. The important distinction is between fresh client content
+available to WGC and an independently demonstrated physical display change.
+No observed multi-second freeze, desktop fallback or missing decoded interval
+was needed to produce the disagreement.
+
+These are source diagnostics. They do not prove worker admission for a
+1600 × 900 start, audio alignment, loss or recovery in a game, or hardware
+qualification. Repeating the same PresentMon observation cannot independently
+resolve disputed physical presentations.
+
+| Private SHA-256 reference | Digest |
+| --- | --- |
+| HWND-only plan | 0e6d182cf2d7d185c62b8f276bee241292509a6f231398ff6923d8e86603bf64 |
+| Window manifest | a15e63d97f9cca5dbdac30812b48e4ffb0109388a405c5153faa618e26a166d0 |
+| Window MP4 | ce895f7cc051cf273679da4da47331b2cc672b43067d8b6817561ad9ca2a3666 |
+| Window timing analysis | 939be49a34f6b88ae1a334d99530b11192bf4824abd02d8db0ca0cb2b64aa106 |
+| Window pixel scan | 6d122f3cfc18d95b36d2ead1edf8910fe29f5d38bc89281af564b90d499d0ec0 |
+| Monitor pixel scan | 949b1622938735062dc1b58f4aa090ce418075cd24e25085ea8b5cef4f1e8f32 |
 
 ## CS2 Windowed in Practice
 
