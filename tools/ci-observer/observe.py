@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-WORKFLOW = "47b45dd73aa5688b02f6af1fd62939b8f2da2527"
+WORKFLOW = "c755505b59125a09cb14e51ce9acc6198d1fbb6b"
 
 ROUTE = "Classify changes and validate Markdown"
 DRAFT = "Draft quality checks"
