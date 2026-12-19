@@ -124,8 +124,8 @@ internal sealed class OverlayPanel : UserControl
         state.Text = status.Heading;
         state.Foreground = status.Healthy && recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
         detail.Text = status.Detail;
-        saveHint.Text = recorder.Metrics?.ReplayStorageSafetyHeld == true
-            ? "Storage safety hold" : recorder.Config.HotkeyText + " · MP4 video";
+        saveHint.Text = status.CanSave && recorder.SaveRegistered
+            ? recorder.Config.HotkeyText + " · MP4 video" : "MP4 video";
         save.IsEnabled = status.CanSave;
         foreach (var label in ((StackPanel)save.Content).Children.OfType<TextBlock>())
         {

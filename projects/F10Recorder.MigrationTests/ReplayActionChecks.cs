@@ -227,6 +227,8 @@ internal static class ReplayActionChecks
                 Require(commands == 5 && client.Paused && !client.Ready && !save.IsEnabled && !overlay.SaveAction.IsEnabled,
                     "Saving paused footage resumed capture or ignored the worker's new admission state.");
                 checks.Add("paused-history-settings-and-overlay-follow-worker-admission");
+                CheckStorageAndConnection(client, panel, overlay, Status, Paused);
+                checks.Add("desktop-hold-disconnect-and-playback-status");
                 var firstReply = new TaskCompletionSource<WorkerReply>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var submitted = new List<long>();
                 int warnings = 0;
@@ -277,5 +279,43 @@ internal static class ReplayActionChecks
             limits = "UI event policy only. Media validity and real worker publication are verified separately." }));
         return passed ? 0 : 1;
     }
+    static void CheckStorageAndConnection(WorkerRecorder client, SettingsPanel panel, OverlayPanel overlay,
+        Func<bool, WorkerStatus> status, Func<bool, WorkerStatus> paused)
+    {
+        bool Shows(string text) => panel.GetLogicalDescendants().OfType<TextBlock>()
+            .Any(label => label.Text?.Contains(text) == true);
+        string Hint() => ((StackPanel)overlay.SaveAction.Content).Children.OfType<TextBlock>().Last().Text;
+        var active = status(false);
+        active.Metrics.PlaybackUnavailable = true;
+        client.Update(active);
+        overlay.UpdateState();
+        Require(Shows("Recording continues with silence") && Hint().Contains(active.Config.HotkeyText),
+            "An active capture lost the playback warning or the Save hint.");
+
+        var stopped = paused(true);
+        stopped.Metrics.PlaybackUnavailable = true;
+        client.Update(stopped);
+        bool stalePause = Shows("Recording continues with silence");
+
+        var held = status(false);
+        held.Metrics.ReplayStorageSafetyHeld = true;
+        held.Metrics.PlaybackFormatMismatch = true;
+        client.Update(held.ForClient());
+        overlay.UpdateState();
+        bool staleHold = Shows("Recording uses silence") || !Shows("Storage safety hold") ||
+            overlay.SaveAction.IsEnabled || Hint().Contains(active.Config.HotkeyText);
+
+        var disconnected = status(false);
+        disconnected.Phase = CapturePhase.Reconnecting;
+        disconnected.Ready = disconnected.CanSave = false;
+        disconnected.Metrics = held.Metrics;
+        client.Update(disconnected);
+        overlay.UpdateState();
+        bool staleConnection = Shows("Recording uses silence") || Hint().Contains("Storage safety hold") ||
+            Hint().Contains(active.Config.HotkeyText) || overlay.SaveAction.IsEnabled;
+        Require(!stalePause && !staleHold && !staleConnection,
+            $"Stale playback or Save hints. Pause={stalePause}, hold={staleHold}, disconnected={staleConnection}.");
+    }
+
     static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
 }

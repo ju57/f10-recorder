@@ -7,6 +7,9 @@ internal sealed class StorageNoticeStack : IDisposable
     internal NoticeWindow Transient { get; } = new();
     internal NoticeWindow Problem { get; } = new();
     internal NoticeWindow Target { get; } = new();
+    internal NoticeWindow RecordingChange { get; } = new();
+    bool _showingPause;
+    int _changeDurationMilliseconds;
     CapturePhase targetPhase;
     string targetReason;
     bool deferredTarget;
@@ -14,13 +17,15 @@ internal sealed class StorageNoticeStack : IDisposable
     bool _showingReady;
     int TargetDuration => targetPhase == CapturePhase.Recovering ? 6000 : 4000;
     readonly NoticeWindow[] cards;
+    internal NoticeWindow FirstVisible => Array.Find(cards, card => card.IsVisible);
     SettingsWindow settings;
     bool observedHold, dismissedHold, screenshotPreparing;
     int deferredDuration;
     string holdId;
     internal StorageNoticeStack()
     {
-        cards = [Problem, Target, Transient];
+        cards = [Problem, Target, Transient, RecordingChange];
+        RecordingChange.Dismissed += () => Reposition(settings);
         Transient.Dismissed += () => Reposition(settings);
         Target.Dismissed += () =>
         {
@@ -36,9 +41,32 @@ internal sealed class StorageNoticeStack : IDisposable
     static bool IsBuffering(IWindowsRecorder recorder) => recorder.Ready && recorder.Phase == CapturePhase.Buffering &&
         !recorder.Paused && !recorder.Applying && recorder.Metrics?.ReplayStorageSafetyHeld != true;
 
+    static bool CurrentChange(IWindowsRecorder recorder, bool paused) => paused
+        ? recorder.Paused && recorder.Phase == CapturePhase.Paused
+        : !recorder.Paused && recorder.Phase == CapturePhase.Starting && !recorder.Ready &&
+            !recorder.Applying && recorder.Metrics?.ReplayStorageSafetyHeld != true;
+
     internal void PresentFromRecorder(IWindowsRecorder recorder, string title, string message,
         NotificationKind kind, int duration, SettingsWindow currentSettings)
     {
+        if (recorder.ScreenshotInProgress)
+        {
+            HideForScreenshot();
+        }
+        // Pause or Resume can arrive in the same reply as a saved interval.
+        // Overwriting that interval would also erase its gap disclosure.
+        if (kind is NotificationKind.ReplayPaused or NotificationKind.ReplayResuming)
+        {
+            bool paused = kind == NotificationKind.ReplayPaused;
+            if (CurrentChange(recorder, paused))
+            {
+                _showingPause = paused;
+                _changeDurationMilliseconds = duration;
+                Show(RecordingChange, title, message, paused ? NotificationKind.Warning : NotificationKind.Info,
+                    duration, currentSettings);
+            }
+            return;
+        }
         // A worker batch can include loss, recovery and a Save outcome.
         // Report the interruption without replacing the outcome or storage hold.
         if (kind == NotificationKind.TargetWarning)
@@ -78,21 +106,31 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             return;
         }
+        Show(window, title, message, kind, duration, currentSettings);
+    }
+
+    void Show(NoticeWindow window, string title, string message, NotificationKind kind,
+        int durationMilliseconds, SettingsWindow currentSettings)
+    {
         if (screenshotPreparing)
         {
             window.Prepare(title, message, kind);
             if (window == Transient)
             {
-                deferredDuration = duration;
+                deferredDuration = durationMilliseconds;
             }
             return;
         }
         window.Prepare(title, message, kind);
         Reposition(currentSettings, window);
-        window.ShowPrepared(duration);
+        window.ShowPrepared(durationMilliseconds);
     }
     internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, bool lossEvent = false)
     {
+        if (RecordingChange.HasNotice && !CurrentChange(recorder, _showingPause))
+        {
+            RecordingChange.Dismiss();
+        }
         if (_showingReady && Transient.HasNotice && !IsBuffering(recorder))
         {
             Transient.Dismiss();
@@ -125,8 +163,7 @@ internal sealed class StorageNoticeStack : IDisposable
             // A brief outage can start and end within one worker poll. Report
             // the interruption without telling the user to restore a healthy window.
             bool recent = lossEvent || targetPhase != CapturePhase.Unknown && (Target.IsVisible || deferredTarget);
-            bool windowUnavailable = !monitor &&
-                targetPhase is CapturePhase.TargetMinimized or CapturePhase.TargetClosed;
+            bool windowUnavailable = !monitor && WindowTargetSnapshot.LossCause(targetPhase) == ReplaySourceLoss.Window;
             targetPhase = CapturePhase.Unknown;
             if (!paused && phase is CapturePhase.Starting or CapturePhase.Buffering)
             {
@@ -218,6 +255,7 @@ internal sealed class StorageNoticeStack : IDisposable
             }
             deferredTarget = false;
             Transient.ShowPrepared(deferredDuration);
+            RecordingChange.ShowPrepared(_changeDurationMilliseconds);
         }
         Reposition(currentSettings);
     }
@@ -236,6 +274,7 @@ internal sealed class StorageNoticeStack : IDisposable
             Target.Prepare(Target.Heading, targetReason, NotificationKind.Warning);
         }
         Transient.Dismiss();
+        RecordingChange.Dismiss();
     }
     internal void Reposition(SettingsWindow currentSettings, NoticeWindow opening = null, bool restoring = false)
     {
@@ -288,6 +327,7 @@ internal sealed class StorageNoticeStack : IDisposable
     {
         Transient.Close();
         Target.Close();
+        RecordingChange.Close();
         Problem.Close();
     }
 }

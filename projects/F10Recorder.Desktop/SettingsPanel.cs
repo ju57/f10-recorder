@@ -931,11 +931,11 @@ internal sealed class SettingsPanel : UserControl
         state.Text = entry.CanEdit ? status.Heading : "Recording status unavailable";
         state.Foreground = entry.CanEdit && status.Healthy && recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
         stateDetail.Text = entry.CanEdit ? status.Detail : "Recording readiness cannot be confirmed while this profile needs attention.";
-        if (entry.CanEdit && recorder.Metrics?.PlaybackFormatMismatch == true)
+        if (entry.CanEdit && status.Healthy && recorder.Metrics?.PlaybackFormatMismatch == true)
         {
             stateDetail.Text += " Playback format incompatible. Recording uses silence. Choose another device or restart with a supported format.";
         }
-        else if (entry.CanEdit && recorder.Metrics?.PlaybackUnavailable == true)
+        else if (entry.CanEdit && status.Healthy && recorder.Metrics?.PlaybackUnavailable == true)
         {
             stateDetail.Text += " Playback device unavailable. Recording continues with silence.";
         }

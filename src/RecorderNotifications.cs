@@ -7,7 +7,9 @@ namespace F10Recorder
         Success,
         Warning,
         TargetWarning,
-        RecordingReady
+        RecordingReady,
+        ReplayPaused,
+        ReplayResuming
     }
     internal sealed class RecorderNotifications
     {
@@ -26,7 +28,7 @@ namespace F10Recorder
             lastTargetPhase = CapturePhase.Unknown;
             show(paused ? "Replay recording paused" : "Starting replay recording",
                 paused ? "Replay buffering is off until you resume." : "Preparing your replay buffer…",
-                paused ? NotificationKind.Warning : NotificationKind.Info, 4000);
+                paused ? NotificationKind.ReplayPaused : NotificationKind.ReplayResuming, 4000);
         }
         internal void StateChanged(CapturePhase phase, string message, bool ready, bool paused, Settings settings,
             bool saveShortcutAvailable)

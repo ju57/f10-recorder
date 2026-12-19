@@ -206,6 +206,7 @@ public sealed class App : Application
         }
         // Freeze mutable capture metrics and native window state before handing off to the writer.
         var metrics = Recorder.Metrics;
+        var notice = noticeStack.FirstVisible;
         string json = new JavaScriptSerializer().Serialize(new
         {
             Ui = "Avalonia",
@@ -227,9 +228,8 @@ public sealed class App : Application
             OverlayWindow = SettingsWindow.OverlaySurface?.TryGetPlatformHandle()?.Handle.ToInt64() ?? 0,
             OverlayShortcutRegistered = Recorder.OverlayRegistered,
             OverlayShortcut = Recorder.Config.OverlayHotkeyText,
-            NotificationVisible = noticeStack.Target.IsVisible || Notice.IsVisible || noticeStack.Problem.IsVisible,
-            NotificationTitle = noticeStack.Target.IsVisible ? noticeStack.Target.Heading :
-                noticeStack.Problem.IsVisible ? noticeStack.Problem.Heading : Notice.Heading,
+            NotificationVisible = notice != null,
+            NotificationTitle = notice?.Heading ?? "",
             ScreenshotShortcutRegistered = Recorder.ScreenshotRegistered,
             ScreenshotShortcut = Recorder.Config.ScreenshotHotkeyText,
             ScreenshotInProgress = Recorder.ScreenshotInProgress,

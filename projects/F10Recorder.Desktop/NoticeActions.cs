@@ -12,6 +12,7 @@ namespace F10Recorder;
 internal sealed class NoticeActions : StackPanel
 {
     readonly Grid problem, target, transient;
+    readonly Grid _recordingChange = Row();
     readonly StackPanel saved = new() { Spacing = 6, IsVisible = false };
     readonly TextBlock file = Ui.Label("", 13, Ui.Muted);
     readonly TextBlock error = Ui.Label("", 12, Ui.Warning);
@@ -40,6 +41,7 @@ internal sealed class NoticeActions : StackPanel
         Children.Add(problem);
         Children.Add(target);
         Children.Add(transient);
+        Children.Add(_recordingChange);
         Children.Add(saved);
         recorder.Saved += Published;
     }
@@ -49,6 +51,7 @@ internal sealed class NoticeActions : StackPanel
         Bind(problem, stack.Problem);
         Bind(target, stack.Target);
         Bind(transient, stack.Transient);
+        Bind(_recordingChange, stack.RecordingChange);
     }
 
     static Grid Row() => new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), IsVisible = false };
@@ -87,7 +90,8 @@ internal sealed class NoticeActions : StackPanel
         UpdateVisibility();
     }
 
-    void UpdateVisibility() => IsVisible = problem.IsVisible || target.IsVisible || transient.IsVisible || saved.IsVisible;
+    void UpdateVisibility() => IsVisible = problem.IsVisible || target.IsVisible || transient.IsVisible ||
+        _recordingChange.IsVisible || saved.IsVisible;
 
     async Task OpenAsync(bool folder)
     {

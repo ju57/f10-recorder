@@ -25,6 +25,11 @@ namespace F10Recorder
         internal string ApplicationName;
         internal CapturePhase Phase;
         internal string Reason;
+        // A reset can interrupt a healthy window without making it unavailable.
+        internal static ReplaySourceLoss LossCause(CapturePhase? phase) =>
+            phase is CapturePhase.TargetClosed or CapturePhase.TargetMinimized
+                ? ReplaySourceLoss.Window : ReplaySourceLoss.Interruption;
+
         internal bool Available
         {
             get
@@ -70,7 +75,7 @@ namespace F10Recorder
             else if (paused)
             {
                 result.Heading = "Replay paused";
-                result.CanSave &= phase == CapturePhase.Paused;
+                result.CanSave &= phase == CapturePhase.Paused && !ready;
                 result.Detail = result.CanSave
                     ? "Buffering is off. Save the replay before you choose Resume or exit."
                     : "Buffering is off until you choose Resume. Saved clips are kept.";
@@ -114,12 +119,15 @@ namespace F10Recorder
             }
             if (saving)
             {
-                result.Detail = "Saving the available replay footage. " +
-                    (ready ? "Recording continues." : "No new footage is currently being buffered.");
+                result.Detail = result.Healthy
+                    ? "Saving the available replay footage. Recording continues."
+                    : "Saving an accepted replay. " + result.Detail;
             }
-            if (ready && !shortcutAvailable)
+            if (result.Healthy && !shortcutAvailable)
             {
-                result.Detail += " Save shortcut unavailable; use Save replay here.";
+                result.Detail += result.CanSave
+                    ? " Save shortcut unavailable. You can use Save replay here."
+                    : " Save shortcut unavailable.";
             }
             return result;
         }

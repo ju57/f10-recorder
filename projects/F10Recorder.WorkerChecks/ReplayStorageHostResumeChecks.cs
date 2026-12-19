@@ -107,7 +107,8 @@ internal static class ReplayStorageHostResumeChecks
         {
             Training = new(root, ReplayPlaybackKey.From(settings), scope)
         };
-        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(profile),
+        var latch = new ReplayStorageStopLatch(profile);
+        using var storage = new ReplayStorageCoordinator(latch,
             new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes),
             catalog: () => new(model, null),
             applicable: (_, path) => ReplayStorage.ObserveCapacity(path).Volume == volume.Volume);
@@ -163,6 +164,21 @@ internal static class ReplayStorageHostResumeChecks
         Require(attemptedCommits == 2 && host.Config.SaveKey == 121 && host.CanSave && host.Paused && !host.Ready &&
             host.CaptureProcessId == 0 && starts == 1, "Shortcut Apply reset the paused source.");
         checks.Add("pause-preserves-history-through-shortcut-change");
+        Require(latch.Stop("Controlled hold after Pause.", producerNeverLaunched: true).Durable && !host.CanSave,
+            "The controlled hold did not block a new save.");
+        string detail = null;
+        host.Notification += (title, message, _, _) =>
+        {
+            if (title == "Replay not saved")
+            {
+                detail = message;
+            }
+        };
+        // Same host action as the shortcut. No physical input is generated.
+        host.SaveReplay();
+        Require(detail == ReplayPresentation.StorageHoldDetail && host.Metrics.BufferedSeconds == 2 &&
+            host.Paused && host.CaptureProcessId == 0 && starts == 1, "Incorrect shortcut rejection. " + detail);
+        checks.Add("pause-shortcut-reports-hold-with-history");
     }
 
     static void Require(bool condition, string reason) { if (!condition) throw new IOException(reason); }

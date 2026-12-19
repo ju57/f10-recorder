@@ -99,6 +99,25 @@ internal static class ReplayRetirementChecks
         return source;
     }
 
+    static void CheckHeldRejection(ReplayEngine engine)
+    {
+        string rejected = null;
+        void Observe(string message, bool success) => rejected = success ? null : message;
+        engine.SaveRejected += Observe;
+        try
+        {
+            var denied = engine.SubmitSave(Stopwatch.GetTimestamp(), null);
+            var reply = WorkerReply.FromAdmission(denied, new WorkerStatus());
+            Require(reply.ReplayAccepted == false && reply.ReplayRejection == ReplayPresentation.StorageHoldDetail &&
+                rejected == reply.ReplayRejection,
+                $"Incorrect storage rejection. Reply={reply.ReplayRejection}, event={rejected}.");
+        }
+        finally
+        {
+            engine.SaveRejected -= Observe;
+        }
+    }
+
     static void CheckPausedHistory(string root, ReplaySourceLoss? loss, ReadFailure failure = ReadFailure.None,
         bool durableHold = false, bool pendingReset = false)
     {
@@ -212,9 +231,11 @@ internal static class ReplayRetirementChecks
             Require(blocked && engine.Paused && !source.Disposed, "Resume discarded an accepted export.");
             source.ReleaseExport.Set();
             var result = save.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            var expectedCause = pendingReset ? ReplaySourceLoss.Interruption : loss;
             Require(result.Succeeded && File.Exists(result.File) && result.Request.SessionId == before.Value &&
-                result.Request.AfterSourceLoss == loss && result.Interval is { Start: 0, End: 2 },
-                "Paused export changed its session, cutoff, or reason: " + result.Error);
+                result.Request.AfterSourceLoss == expectedCause && result.Interval is { Start: 0, End: 2 },
+                $"Paused export changed session, cutoff or cause. Expected={expectedCause}, " +
+                $"got={result.Request.AfterSourceLoss}.");
             settings.OnlyNewFootage = true;
             engine.SetSavePreferences(settings);
             Require(!engine.CanSave && !Press().Accepted, "Only new footage repeated a published paused interval.");
@@ -226,6 +247,7 @@ internal static class ReplayRetirementChecks
                 Require(!readUnderLock, "A paused save or metrics read held the engine gate over storage.");
                 storage.StopForStorageFailure("Controlled hold after pause.");
                 Require(!engine.CanSave && !Press().Accepted, "A later storage stop still admitted paused footage.");
+                CheckHeldRejection(engine);
                 return;
             }
             if (durableHold)
@@ -233,6 +255,7 @@ internal static class ReplayRetirementChecks
                 var durable = latch.Stop("Controlled durable hold after pause.", producerNeverLaunched: true);
                 Require(durable is { Held: true, Durable: true } && !storage.Stopped &&
                     !engine.CanSave && !Press().Accepted, "A durable stop still admitted paused footage.");
+                CheckHeldRejection(engine);
                 return;
             }
             int beforeResume = reads;
@@ -350,12 +373,14 @@ internal static class ReplayRetirementChecks
                         reads > beforePress && !readUnderLock && engine.Metrics.ReplayStorageSafetyHeld,
                         $"Independent hold before Pause. CanSave={available}, accepted={denied.Accepted}, " +
                         $"reads={reads - beforeCheck}, under engine lock={readUnderLock}.");
+                CheckHeldRejection(engine);
                 }
                 capture.Pause(true);
                 var hold = storage.Hold;
                 Require(hold.Held && capture.Paused && !engine.CanSave &&
                     !engine.SubmitSave(Stopwatch.GetTimestamp(), null).Accepted,
                     "Storage stop admitted retained footage.");
+                CheckHeldRejection(engine);
                 stopped.ReleaseExport.Set();
                 var result = accepted.Completion.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
                 shutdown = Task.Run(engine.Dispose);
@@ -536,7 +561,7 @@ internal static class ReplayRetirementChecks
             offered = engine.CanSave;
             accepted = engine.SubmitSave(Stopwatch.GetTimestamp(), null).Accepted;
         };
-        var begin = typeof(ReplayEngine).GetMethod("BeginDisplayLoss", Methods);
+        var begin = typeof(ReplayEngine).GetMethod("BeginDisplayLossAsync", Methods);
         string reason = change switch
         {
             DisplayEvent.Topology => null,
@@ -554,7 +579,7 @@ internal static class ReplayRetirementChecks
                 "Loss consumed a pending display change.");
         }
         var save = engine.SubmitSave(Stopwatch.GetTimestamp(), null);
-        var expected = change == DisplayEvent.AudioFailure ? ReplaySourceLoss.Interruption : ReplaySourceLoss.Display;
+        var expected = change == DisplayEvent.VideoStall ? ReplaySourceLoss.Display : ReplaySourceLoss.Interruption;
         Require(save.Accepted && save.Completion.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult() is
             { Succeeded: true, Request.AfterSourceLoss: { } cause } && cause == expected,
             "The confirmed save omitted the interruption or named the wrong cause.");

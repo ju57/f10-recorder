@@ -183,7 +183,17 @@ internal static class CaptureStatusChecks
                 {
                     capture.AcknowledgeUnavailableEnvironmentChange(reset);
                 }
-                capture.SourceUnavailable(minimize ? CapturePhase.TargetMinimized : CapturePhase.Starting, "Window stopped",
+                var target = new WindowTargetSnapshot
+                {
+                    Handle = 123, Generation = 7,
+                    Phase = minimize ? CapturePhase.TargetMinimized : CapturePhase.Starting
+                };
+                var checkedTarget = WindowReplayProfile.ForSession(target, activeGeneration: 7);
+                var expected = minimize ? ReplaySourceLoss.Window : ReplaySourceLoss.Interruption;
+                Require(checkedTarget.Available != minimize &&
+                    WindowTargetSnapshot.LossCause(checkedTarget.Phase) == expected,
+                    "An environment reset was mistaken for a window observation.");
+                capture.SourceUnavailable(checkedTarget.Phase, "Window stopped",
                     producerInterrupted: true);
                 Require(capture.RestartPending != minimize, "An observation consumed an unrelated reset.");
                 capture.CompleteReset(reset);
@@ -271,6 +281,15 @@ internal static class CaptureStatusChecks
             Require(!status.ForClient().CanSave, "A storage hold appeared eligible during pause.");
             status.Metrics.ReplayStorageSafetyHeld = false;
             Require(status.ForClient().CanSave && !status.ForClient().Ready, "Confirmed paused history was hidden.");
+            status.Ready = true;
+            Require(status.ForClient() is { Ready: false, CanSave: false, State: "Replay paused." },
+                "Contradictory readiness survived a paused reply.");
+            status.Phase = CapturePhase.Buffering;
+            status.State = "Buffering · 2s · F10 to save";
+            Require(status.ForClient() is { Phase: CapturePhase.Paused, State: "Replay paused.", CanSave: false },
+                "A stale buffering message contradicted Pause.");
+            status.Phase = CapturePhase.Paused;
+            status.Ready = false;
             status.CanSave = false;
             Require(!status.ForClient().CanSave, "Metrics alone admitted a paused request.");
         });

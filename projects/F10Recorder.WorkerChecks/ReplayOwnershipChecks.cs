@@ -1672,7 +1672,7 @@ internal static class ReplayOwnershipChecks
             f.Cache.ConfirmStoppedHistory(f.Id);
             var next = new Source(Path.Combine(path, "buffer", "session-return"));
             var fresh = f.Cache.RegisterSession(next);
-            ReplaySessionId Selected(double buffered) => ReplayEngine.SaveSource(f.Id, fresh, buffered);
+            ReplaySessionId Selected(double bufferedSeconds) => ReplayEngine.SaveSource(f.Id, fresh, bufferedSeconds);
             Require(Selected(0) == f.Id && Selected(.99) == f.Id, "An empty replacement displaced retained footage.");
             var saved = await Finish(f.Cache.TrySave(Selected(0), f.Source.Trigger(6), f.Destination));
             Require(saved.Succeeded && saved.Request.End == 3 && SavedNotice(saved).Contains("No footage after display loss."),

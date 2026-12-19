@@ -171,6 +171,18 @@ Require(active.Healthy && active.CanSave && active.Detail.Contains("12 seconds")
 Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, true, false, true, History(12)).Healthy, "Applying settings must not claim live readiness.");
 Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, true, true, History(12)).CanSave, "A save already in progress must disable a second save action.");
 
+var staleReady = ReplayPresentation.Describe(CapturePhase.Paused, "", true, true, true,
+    false, true, false, History(2));
+Require(!staleReady.Healthy && !staleReady.CanSave && staleReady.Heading == "Replay paused" &&
+    staleReady.Detail.Contains("Saving") && !staleReady.Detail.Contains("Recording continues") &&
+    !staleReady.Detail.Contains("use Save replay", StringComparison.OrdinalIgnoreCase),
+    "A stale ready flag overrode Pause during an export.");
+var blockedAction = ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, false,
+    false, true, false, History(2));
+Require(blockedAction.Healthy && !blockedAction.CanSave &&
+    !blockedAction.Detail.Contains("use Save replay", StringComparison.OrdinalIgnoreCase),
+    "A busy recorder suggested a disabled Save action.");
+
 var heldHistory = new RecorderMetrics { ReplayStorageSafetyHeld = true, BufferedSeconds = 12 };
 foreach (bool paused in new[] { false, true })
 {

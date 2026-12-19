@@ -29,6 +29,12 @@ the first cutoff through a synchronous Save callback and a later Pause.
 Also check the old Save through an empty replacement and recovery. The
 desktop must remove stale readiness and shortcut instructions while storage
 blocks new saves, without hiding an accepted result or changing Pause intent.
+Check the reason across the worker reply and the Save shortcut. A storage
+hold must still explain a refusal when a paused session has no footage.
+Keep the first interruption time through Pause. A system change alone does
+not prove display or window loss. Exercise a stalled display and a minimized
+or closed target separately. Deliver a completed Save and a Resume together
+and check that dismissing either notice leaves the other one visible.
 
 ### Cache budget
 
