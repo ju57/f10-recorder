@@ -28,8 +28,8 @@ from acquisition or silently discard the disputed pictures.
 
 The [functional monitor recovery](#physical-warning-on-4e753a2) and the
 [window-closure notice](#window-closure-with-continuous-display-output)
-address different parts of the loss contract. The [paused worker checks](#pending-loss-and-save-admission-on-19996af)
-cover real exports from closed samples on 19996af. [Recheck and acceptance](#recheck-and-acceptance) lists the
+address different parts of the loss contract. The [paused worker checks](#storage-status-and-interruption-causes-on-ef58e80)
+cover real exports from closed samples on ef58e80. [Recheck and acceptance](#recheck-and-acceptance) lists the
 remaining conditions. For a common failure, revisit scope before release.
 Borderless is a tested diagnostic alternative on this machine. It is not
 a universal workaround. Genuine exclusive capture stays with
@@ -1497,6 +1497,55 @@ timeout, admission rule or diagnostic baseline changed.
 | Release Core | a1fadcbad8262e72acf4d219a22570d1fa7cdb56a437c1e3730c27db5ad3840c |
 | WorkerChecks | f7a43202b32a26e4d3d5abe98badec51d645042acf22b8bd83b7315756a7979a |
 | 73 private manifests including the original failures, timeout and rejection control, 6,431 files | e88e4ce3ef25490e6d8c8d6e4db391e11be3b0512e516a34e98e6646e0e124a3 |
+
+### Storage status and interruption causes on ef58e80
+
+The fifth review found two ways to mislead someone trying to save the
+last footage. Three controls reproduced them before the fix.
+
+| Observation | Before | Verified behavior |
+| --- | --- | --- |
+| An active reply still says “F10 to save” while the metrics report a storage hold | The worker removed readiness and Save but kept the instruction | The worker removes the instruction. Tray, settings and overlay show the hold. Resume intent and an accepted result survive. |
+| A producer reports an audio error with no evidence of display loss | Saving the last two seconds attributed the gap to the display | The engine freezes before notification, waits for that stop and reports an interruption. A separate window case keeps the accepted export across an empty replacement. |
+| The first poll reports an interruption after recovery | The card blamed the selected window | A late event alone gives “Recording was interrupted”. An observed closed window retains its specific notice. |
+
+A display change or an isolated display video stall still identifies the
+affected capture. An audio failure or encoder exit alone cannot do so.
+The desktop receives a short progress failure message. Encoder diagnostics
+remain in the local log. The [controlled checks](../../tests/replay-ownership.md#monitor-interruption)
+do not exercise a live source or measure the time until a notice is visible.
+
+The pinned build passed 30 retirement cases, 29 capture status cases,
+106 ownership cases in isolation, 218 duration checks, 106 acquisition
+controls, 15 clock and identity checks, nine manifest checks and both
+137-case storage suites. The independent output validator passed 82 cases,
+volume reservations passed 31 checks and producer recovery passed four.
+The volume report also records two costs. The first inventory reader
+expected 33 verdicts and stopped. The corrected reader checks both cost
+records separately. Source checks, release and Avalonia builds, architecture
+checks, portable rules, controlled worker and hidden desktop checks passed.
+The existing loopback allocation advisory remains.
+
+Seven paused exports from closed samples matched the [reference
+outputs](#pending-loss-and-save-admission-on-19996af) byte for byte.
+Both monitor decodes matched all 861 pictures. Both selected-window
+decodes matched 75 pictures and 60,281 stereo samples, including the
+verified 100 ms trim. Three synthetic audio cases each decoded 600
+pictures and 480,000 stereo frames per track. Only the three cases
+with an injected source loss reported that source on Save. An unrelated
+shortcut change preserved ten seconds of history during loss.
+
+The worker launched no new acquisition in these export checks.
+The private monitor receipt for 4e753a2 failed admission on this build.
+No capacity measurement, account activation, physical timing or game
+qualification follows from these checks.
+
+| Private input or inventory | SHA-256 |
+| --- | --- |
+| Release Windows | 44efc8e1a268e39c3967ef8f8ec1ecc2ed7e9b8db485526b536df10929aee36c |
+| Release Core | d1e5f07fd3b9b7d52c7747bbb85c46c12fae58729026c552a24acceb0856c60a |
+| WorkerChecks | 4e84a5f1cddfa3368302664348561c14ae0f28f0f05c944d722d311984e2d6b1 |
+| 69 private manifests including the three reproductions and refusal controls, 5,671 files | 9c57ae2673ea3e5980eecae6f8955f3de517bf6cbb658818a073717768b2ba73 |
 
 ### First positive encoder count and readiness
 
