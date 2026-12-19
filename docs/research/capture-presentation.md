@@ -1,6 +1,6 @@
 # Windows capture investigation for [#9](https://github.com/ju57/f10-recorder/issues/9)
 
-19 December 2026 · Game diagnostics through 99e42cf, private monitor calibration and offline worker prelaunch on 9acc895. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
+19 December 2026 · Game diagnostics through 99e42cf and a [functional monitor recovery pass](#physical-warning-on-4e753a2) on 4e753a2. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
 ## What stopped advancing
 
@@ -433,7 +433,12 @@ startup state. This trial does not qualify game modes or manual restart.
 
 ### Physical warning on 4e753a2
 
-**The two-second visual target was missed in the phone diagnostic.**
+**Functional pass for the power cycle.** The maintainer accepted retained
+history, automatic return to the selected display, a fresh replay and a
+warning visible in the first image after the secondary display recovered.
+The physical display interruption limits what this run can establish
+about UI latency. The two-second visual target was missed in the phone
+diagnostic and remains open for qualification.
 The first observed warning came 4.025 s after the primary went dark.
 This measures the physical power-button experience. The exact instant
 when Windows stopped supplying usable capture frames remains unknown.
@@ -465,6 +470,33 @@ both panels lack usable output.
 Keep the [physical timing gate](../../tests/beta-qualification-plan.md#collection-gates)
 open. The phone is an uncalibrated diagnostic witness. Do not start the
 deadline at display restoration or use the worker event as visible proof.
+
+### Next diagnostic with continuous display output
+
+Use the [attended close measurement](../../tests/window-capture.md#selected-window-measurements)
+once with a fixed external camera. The earlier attended run verified
+code recognition and focus. It lacked an optical interval. Closing the
+owned window leaves both displays connected and avoids a topology change.
+This tests the target-closed card through the private session and real
+presenter. It does not time worker transport or the monitor recovery card.
+
+1. Keep both displays on. At 60 fps or faster, frame the numbered
+   primary window and both notification corners continuously. Keep the
+   pointer away from the top right. Read the two codes without clicking.
+2. Verify uninterrupted output, the actual window close, matching codes,
+   focus, retained replay and producer shutdown. Use original video PTS.
+   Bracket loss between the last visible window and the first absent
+   frame. Bracket notice onset between the last frame without the loss
+   card and the first legible loss card. Keep software timestamps separate.
+3. Use latest notice minus earliest loss as the upper bound and earliest
+   notice minus latest loss as the lower bound. Include clock uncertainty.
+   Upper bound at most 2 s passes the diagnostic. Lower bound above 2 s
+   fails. A straddling interval, obscured corner, unobserved close or
+   display blackout is inconclusive. Record missing notices as failures
+   when continuous observation establishes the deadline was missed.
+4. Keep production timing open until the worker and independent witness
+   meet the [collection gates](../../tests/beta-qualification-plan.md#collection-gates).
+   Do not substitute this result for the separate display-loss trial.
 
 ## Evidence by source
 
