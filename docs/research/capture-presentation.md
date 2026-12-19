@@ -172,14 +172,51 @@ uses this lookup to choose the required delayed surface and output model,
 then checks qualification again for Save. Injecting only the coordinator
 cannot support this experiment.
 
-The smallest proposed change is to bind one private, validated catalog to
-the in-process qualification worker through admission, launch, retries,
-Save and withdrawal monitoring. Keep normal account resolution unchanged.
-Expose no path through profile settings or IPC. Reject missing, replaced,
-withdrawn or mismatched evidence without fallback. First test that binding
-offline including replacement during launch and explicit Resume. Recheck
-the exporter identity before considering live work. Changed Windows or
-Core bytes invalidate the old measurement even if settings are identical.
+### Isolated monitor worker on 9acc895
+
+The in-process worker can now pin a private receipt by directory, complete
+file hash, revision and playback key. Its only supported private profile is
+one minute of silent monitor video. There is no profile or IPC selector.
+The [source lookup](../../projects/F10Recorder.Windows/ReplayCalibrationCatalog.cs)
+revalidates the file without account fallback at admission, source creation,
+retry, storage supervision, Resume and Save demand refresh. Launch also
+rechecks destination applicability after storage admission. The ordinary
+worker continues to use the account catalog.
+
+The Release Desktop and WorkerChecks builds used identical Core and Windows
+files. Against the previous receipt the reference argument list still
+matched, but the recomputed scope differed. The pinned encoder and export
+policy stayed the same. Windows changed to carry the binding. Core source
+was unchanged, but both builds embed the source revision and both assembly
+hashes changed. The previous receipt failed the actual qualification check.
+
+With acquisition vetoed, an isolated driver tested the previous receipt,
+a missing copy and a malformed copy separately. Each direct monitor
+prelaunch refused the source. In each real worker run the control channel
+reported a storage safety hold with the corresponding reason, paused,
+not ready and capture PID zero. Each worker quit normally. The original
+receipt and startup fingerprint remained unchanged. Offline checks passed
+for acquisition (106), capture status (21), ownership (106), retirement
+(7) and catalog fixtures (137).
+
+**Positive launch remains unverified.** The smallest currently supported
+measurement is one new six-pair cell on unchanged candidate binaries.
+Use T01 first, review it, then T02, T03, freeze, H02, H01 and H03.
+Do not import an older pair. Require fresh permission per batch. For each
+case focus the primary test pattern when prompted and avoid switching
+windows. The primary desktop, cursor and notifications may be recorded.
+No audio or microphone. Allow 180 s acquisition per case, 7,440 s overall,
+two exports and full verification per case. Stop at the first failure,
+operator cancellation or storage limit. Budget 19 GB on C, stop at 18 GB,
+start with at least 169 GB free and retain 150 GB. D remains read-only
+with 101 GiB reserved. Keep partial evidence. The offline plan passed
+validation without starting acquisition.
+
+Before any transition attempt, repeat the private admission and withdrawal
+checks, check the worker reaches the prelaunch veto with the exact measured
+scope and model, and verify replacement during launch fails closed. Check
+retained Save demand, safety stop and explicit Resume on the new receipt.
+Do not infer any live timing result from the negative checks.
 
 ### Proposed single display interruption
 
