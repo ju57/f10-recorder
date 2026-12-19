@@ -122,13 +122,13 @@ internal static class ReplayRetirementChecks
         var replacement = new TaskCompletionSource<ReplaySessionId>();
         using var release = new ManualResetEventSlim();
         int starts = 0;
-        long lostAt = Stopwatch.GetTimestamp();
+        long lostAtQpc = Stopwatch.GetTimestamp();
         var closed = new ClosedReplayCheck(storage, () => Interlocked.Increment(ref starts) == 1 ? source : fresh,
             (cache, id, stopping) =>
             {
                 if (starts == 1 && loss.HasValue && !pendingReset)
                 {
-                    cache.StopSourceAcquisitionAsync(id, lostAt, loss.Value).GetAwaiter().GetResult();
+                    cache.StopSourceAcquisitionAsync(id, lostAtQpc, loss.Value).GetAwaiter().GetResult();
                     cache.ConfirmStoppedHistory(id);
                 }
                 if (!first.TrySetResult(id))
@@ -153,18 +153,18 @@ internal static class ReplayRetirementChecks
                 engine.Restart(environmentChange: true);
                 if (pendingReset)
                 {
-                    lostAt = Field<CaptureLifecycle>(engine, "capture").EnvironmentChangeAt.Value;
+                    lostAtQpc = Field<CaptureLifecycle>(engine, "capture").EnvironmentChangeQpc.Value;
                     engine.Restart(environmentChange: true);
                 }
             }
-            long earliest = Stopwatch.GetTimestamp();
+            long earliestQpc = Stopwatch.GetTimestamp();
             var admission = Field<object>(engine, "gate");
             bool notifiedUnderLock = false;
             void ObservePause() => notifiedUnderLock |= Monitor.IsEntered(admission);
             engine.CaptureStatusChanged += ObservePause;
             engine.Pause(true);
             engine.CaptureStatusChanged -= ObservePause;
-            long latest = Stopwatch.GetTimestamp();
+            long latestQpc = Stopwatch.GetTimestamp();
             Require(!notifiedUnderLock, "Pause notified observers inside replay admission.");
             Require(engine.Paused && !engine.CanSave && !Press().Accepted, "Pause admitted before supervisor confirmation.");
             release.Set();
@@ -178,7 +178,7 @@ internal static class ReplayRetirementChecks
             Require(SpinWait.SpinUntil(() => engine.CanSave || source.Disposed, 4000) && engine.CanSave &&
                 source.Stopped && !source.Disposed && engine.Metrics.BufferedSeconds == 2,
                 "Pause discarded completed history or published an unconfirmed source.");
-            Require(loss.HasValue ? source.FrozenQpc == lostAt : source.FrozenQpc >= earliest && source.FrozenQpc <= latest,
+            Require(loss.HasValue ? source.FrozenQpc == lostAtQpc : source.FrozenQpc >= earliestQpc && source.FrozenQpc <= latestQpc,
                 "A later drain extended the pause or source-loss cutoff.");
             // A durable hold can require a slow volume read. It must not
             // monopolize the engine gate or disappear from paused admission.
@@ -253,7 +253,7 @@ internal static class ReplayRetirementChecks
         }
     }
 
-    enum WindowReturn { Normal, TopologyChange, DisposalFailure, StorageStop, DurableStop }
+    enum WindowReturn { Normal, TopologyChange, DisposalFailure, StorageStop, DurableStop, ProducerFailure }
 
     static void CheckWindowReturn(string root, WindowReturn condition)
     {
@@ -266,6 +266,7 @@ internal static class ReplayRetirementChecks
         var latch = new ReplayStorageStopLatch(profile, ProfileOwnership.RootDirectory);
         using var storage = new ReplayStorageCoordinator(latch, new ReplayVolumeReservations(ProfileOwnership.RootDirectory));
         bool fail = condition == WindowReturn.DisposalFailure;
+        var cause = condition == WindowReturn.ProducerFailure ? ReplaySourceLoss.Interruption : ReplaySourceLoss.Window;
         var stopped = CompletedSource(profile, stage: fail ? FailureStage.Disposal : FailureStage.None);
         var empty = new Source(Path.Combine(profile, "buffer", "session-empty"), FailureStage.None, false);
         Directory.CreateDirectory(empty.ReplayInfo.Directory);
@@ -281,7 +282,7 @@ internal static class ReplayRetirementChecks
         {
             if (next == 0)
             {
-                cache.StopWindowAcquisitionAsync(id, Stopwatch.GetTimestamp()).GetAwaiter().GetResult();
+                cache.StopSourceAcquisitionAsync(id, Stopwatch.GetTimestamp(), cause).GetAwaiter().GetResult();
                 cache.ConfirmStoppedHistory(id);
             }
             opened[next].SetResult(id);
@@ -374,7 +375,7 @@ internal static class ReplayRetirementChecks
             stopped.ReleaseExport.Set();
             var saved = accepted.Completion.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
             Require(saved.Succeeded && saved.Request.SessionId == before.Value &&
-                saved.Request.AfterSourceLoss == ReplaySourceLoss.Window && File.Exists(saved.File),
+                saved.Request.AfterSourceLoss == cause && File.Exists(saved.File),
                 "The pre-return export lost its original session or disclosure.");
             Require(SpinWait.SpinUntil(() => stopped.Disposed, 4000), "Closed history did not retire after export.");
             if (fail)
@@ -476,18 +477,35 @@ internal static class ReplayRetirementChecks
         Require(cache.ConfirmStoppedHistory(id) == expected, "Another confirmation changed the sealed timeline.");
     }
 
-    static void CheckDisplayNotice(string root, bool topology)
+    static ReplayEngine OpenClosedDisplay(string profile, ReplayStorageCoordinator storage, out ReplayCache cache)
     {
-        string profile = Directory.CreateDirectory(Path.Combine(root, "notice-" + topology)).FullName;
         var settings = new Settings { SystemAudio = false, OutputDirectory = Path.Combine(profile, "output") };
         Directory.CreateDirectory(settings.OutputDirectory);
+        // No next source. Join the supervisor so it cannot launch or consume a reset.
+        var closed = new ClosedReplayCheck(storage, () => null, (_, _, _) => { });
+        var engine = new ReplayEngine(settings, profile, false, false, null, storage, closed: closed);
+        try
+        {
+            Require(Field<Thread>(engine, "worker").Join(4000), "Controlled supervisor did not finish.");
+            cache = Field<ReplayCache>(engine, "replays");
+            return engine;
+        }
+        catch
+        {
+            engine.Dispose();
+            throw;
+        }
+    }
+
+    enum DisplayEvent { Topology, VideoStall, AudioFailure }
+
+    static void CheckDisplayNotice(string root, DisplayEvent change)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, "notice-" + change)).FullName;
         using var storage = new ReplayStorageCoordinator(
             new ReplayStorageStopLatch(profile, ProfileOwnership.RootDirectory),
             new ReplayVolumeReservations(ProfileOwnership.RootDirectory));
-        var closed = new ClosedReplayCheck(storage, () => null, (_, _, _) => { });
-        using var engine = new ReplayEngine(settings, profile, false, false, null, storage, closed: closed);
-        Require(Field<Thread>(engine, "worker").Join(4000), "Controlled supervisor did not finish.");
-        var cache = Field<ReplayCache>(engine, "replays");
+        using var engine = OpenClosedDisplay(profile, storage, out var cache);
         var source = CompletedSource(profile);
         source.ReleaseExport.Set();
         var id = cache.RegisterSession(source);
@@ -495,13 +513,13 @@ internal static class ReplayRetirementChecks
         const BindingFlags Methods = BindingFlags.Instance | BindingFlags.NonPublic;
         typeof(ReplayEngine).GetMethod("AttachReplay", Methods).Invoke(engine, [id, null]);
         Require(capture.TryBeginAttempt("Starting", out _) && engine.CanSave, "Missing initial display history.");
-        long earliest = Stopwatch.GetTimestamp();
-        long latest = long.MaxValue;
+        long earliestQpc = Stopwatch.GetTimestamp();
+        long latestQpc = long.MaxValue;
         long reset = 0;
-        if (topology)
+        if (change == DisplayEvent.Topology)
         {
             engine.Restart(environmentChange: true);
-            latest = Stopwatch.GetTimestamp();
+            latestQpc = Stopwatch.GetTimestamp();
             reset = capture.ResetRequest;
             engine.Restart(environmentChange: true);
             Require(reset != capture.ResetRequest, "The second display change was not delivered.");
@@ -514,44 +532,46 @@ internal static class ReplayRetirementChecks
                 return;
             }
             observed = true;
-            cutoff = source.FrozenQpc >= earliest && source.FrozenQpc <= latest;
+            cutoff = source.FrozenQpc >= earliestQpc && source.FrozenQpc <= latestQpc;
             offered = engine.CanSave;
             accepted = engine.SubmitSave(Stopwatch.GetTimestamp(), null).Accepted;
         };
         var begin = typeof(ReplayEngine).GetMethod("BeginDisplayLoss", Methods);
-        var lostAt = (long?)begin.Invoke(engine, [id, topology ? null : "Display unavailable."]);
-        Require(lostAt.HasValue && observed && cutoff && !offered && !accepted,
+        string reason = change switch
+        {
+            DisplayEvent.Topology => null,
+            DisplayEvent.VideoStall => "Display unavailable.",
+            _ => "Audio pipe failed."
+        };
+        var stopping = (Task)begin.Invoke(engine, [id, reason, change == DisplayEvent.VideoStall]);
+        Require(stopping != null && observed && cutoff && !offered && !accepted,
             $"Display loss during notification. Observed={observed}, frozen={cutoff}, offered={offered}, accepted={accepted}.");
         var retain = typeof(ReplayEngine).GetMethod("RetainDisplay", Methods);
-        Require((bool)retain.Invoke(engine, [id, lostAt.Value]), "No confirmed display history.");
-        if (topology)
+        Require((bool)retain.Invoke(engine, [id, stopping]), "No confirmed display history.");
+        if (change == DisplayEvent.Topology)
         {
             Require(capture.AcknowledgeUnavailableEnvironmentChange(capture.ResetRequest),
                 "Loss consumed a pending display change.");
         }
         var save = engine.SubmitSave(Stopwatch.GetTimestamp(), null);
+        var expected = change == DisplayEvent.AudioFailure ? ReplaySourceLoss.Interruption : ReplaySourceLoss.Display;
         Require(save.Accepted && save.Completion.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult() is
-            { Succeeded: true, Request.AfterSourceLoss: ReplaySourceLoss.Display },
-            "A confirmed display save omitted the interruption.");
+            { Succeeded: true, Request.AfterSourceLoss: { } cause } && cause == expected,
+            "The confirmed save omitted the interruption or named the wrong cause.");
     }
 
     static void CheckDisplayDrain(string root, bool environment)
     {
         string profile = Directory.CreateDirectory(Path.Combine(root, "drain-" + environment)).FullName;
-        var settings = new Settings { SystemAudio = false, OutputDirectory = profile };
         using var storage = new ReplayStorageCoordinator(
             new ReplayStorageStopLatch(profile, ProfileOwnership.RootDirectory),
             new ReplayVolumeReservations(ProfileOwnership.RootDirectory));
-        // The closed supervisor has no next source. Join it before exercising
-        // the production drain so it can neither launch nor consume a reset.
-        var closed = new ClosedReplayCheck(storage, () => null, (_, _, _) => { });
-        using var engine = new ReplayEngine(settings, profile, false, false, null, storage, closed: closed);
-        Require(Field<Thread>(engine, "worker").Join(4000), "Closed supervisor did not finish.");
-        var cache = Field<ReplayCache>(engine, "replays");
+        using var engine = OpenClosedDisplay(profile, storage, out var cache);
         var source = CompletedSource(profile, () => engine.Restart(environment));
         var id = cache.RegisterSession(source);
         var retain = typeof(ReplayEngine).GetMethod("RetainDisplay", BindingFlags.Instance | BindingFlags.NonPublic);
-        bool kept = (bool)retain.Invoke(engine, [id, Stopwatch.GetTimestamp()]);
+        var stopping = cache.StopSourceAcquisitionAsync(id, Stopwatch.GetTimestamp(), ReplaySourceLoss.Display);
+        bool kept = (bool)retain.Invoke(engine, [id, stopping]);
         Require(kept == environment && source.Stopped, "Incorrect retention across a reset during display loss.");
     }
 
@@ -626,11 +646,13 @@ internal static class ReplayRetirementChecks
             Check("retained-separate-audio", () => CheckTrackCoverage(root));
             Check("previous-verified-tail", () => CheckStoppedTail(root, false));
             Check("no-verified-tail", () => CheckStoppedTail(root, true));
-        Check("display-loss-callback", () => CheckDisplayNotice(root, false));
-        Check("two-changes-before-display-drain", () => CheckDisplayNotice(root, true));
+            Check("display-loss-callback", () => CheckDisplayNotice(root, DisplayEvent.VideoStall));
+            Check("audio-failure-without-display-loss", () => CheckDisplayNotice(root, DisplayEvent.AudioFailure));
+            Check("two-changes-before-display-drain", () => CheckDisplayNotice(root, DisplayEvent.Topology));
             Check("display-drain-environment", () => CheckDisplayDrain(root, true));
             Check("display-drain-explicit", () => CheckDisplayDrain(root, false));
             Check("window-return-with-accepted-export", () => CheckWindowReturn(root, WindowReturn.Normal));
+            Check("window-return-after-producer-failure", () => CheckWindowReturn(root, WindowReturn.ProducerFailure));
             Check("window-return-with-display-change", () => CheckWindowReturn(root, WindowReturn.TopologyChange));
             Check("window-return-with-disposal-failure", () => CheckWindowReturn(root, WindowReturn.DisposalFailure));
             Check("empty-return-with-storage-stop", () => CheckWindowReturn(root, WindowReturn.StorageStop));
@@ -641,8 +663,8 @@ internal static class ReplayRetirementChecks
             Check("pause-transient-status", () => CheckPausedHistory(root, null, ReadFailure.Second));
             Check("pause-persistent-manifest", () => CheckPausedHistory(root, null, ReadFailure.Persistent));
             Check("pause-durable-stop", () => CheckPausedHistory(root, ReplaySourceLoss.Window, durableHold: true));
-        Check("pause-during-window-reset", () => CheckPausedHistory(root, ReplaySourceLoss.Window, pendingReset: true));
-        Check("pause-during-display-reset", () => CheckPausedHistory(root, ReplaySourceLoss.Display, pendingReset: true));
+            Check("pause-during-window-reset", () => CheckPausedHistory(root, ReplaySourceLoss.Window, pendingReset: true));
+            Check("pause-during-display-reset", () => CheckPausedHistory(root, ReplaySourceLoss.Display, pendingReset: true));
             foreach (var loss in new ReplaySourceLoss?[] { null, ReplaySourceLoss.Display, ReplaySourceLoss.Window })
             {
                 string name = "paused-history-" + (loss?.ToString() ?? "active");

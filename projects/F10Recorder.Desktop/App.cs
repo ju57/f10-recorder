@@ -187,17 +187,7 @@ public sealed class App : Application
         noticeStack.ObserveSource(Recorder, SettingsWindow);
         noticeStack.Observe(metrics?.ReplayStorageSafetyHeld == true, Recorder.ScreenshotInProgress, SettingsWindow,
             metrics?.ReplayStorageSafetyReason, metrics?.ReplayStorageSafetyHoldId);
-        var status = ReplayPresentation.Describe(
-            Recorder.Phase,
-            Recorder.State,
-            Recorder.Paused,
-            Recorder.Ready,
-            Recorder.CanSave,
-            Recorder.Applying,
-            Recorder.Saving,
-            Recorder.SaveRegistered,
-            Recorder.Metrics?.BufferedSeconds ?? 0,
-            Recorder.CanQueueReplay);
+        var status = Ui.DescribeReplay(Recorder);
         SettingsWindow.UpdateState();
         statusItem.Header = status.Heading;
         pauseItem.Header = Recorder.Paused ? "Resume recording" : "Pause recording";

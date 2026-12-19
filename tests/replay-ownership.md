@@ -22,6 +22,14 @@ reports the gap. A replacement with 0.99 seconds cannot displace the
 retained history. At one second the new session owns subsequent requests.
 These cases do not launch a producer or time the visible warning.
 
+A producer failure alone does not establish that the monitor or window
+disappeared. The stopped session still reports a gap on Save. Exercise
+an audio error, a video stall and two topology changes before drain. Keep
+the first cutoff through a synchronous Save callback and a later Pause.
+Also check the old Save through an empty replacement and recovery. The
+desktop must remove stale readiness and shortcut instructions while storage
+blocks new saves, without hiding an accepted result or changing Pause intent.
+
 ### Cache budget
 
 The storage slice uses `ReplayCacheBudgetBytes`, a positive decimal-byte

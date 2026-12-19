@@ -126,6 +126,13 @@ internal sealed class WorkerStatus
         {
             result.CanSave = false;
             result.Ready = false;
+            // A stale buffering message must not advertise Save. As in
+            // RecorderHost, keep Resume intent separate from this phase.
+            if (Phase == CapturePhase.Buffering)
+            {
+                result.Phase = CapturePhase.Paused;
+            }
+            result.State = ReplayPresentation.StorageHoldDetail;
         }
         else if (Paused)
         {

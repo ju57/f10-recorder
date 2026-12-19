@@ -246,8 +246,9 @@ internal static class StorageNoticeChecks
             "Recovery left stale instructions or lost a brief interruption.");
         stack.Target.Dismiss();
         stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, true, null, true);
-        Require(stack.Target.HasNotice && !stack.Target.IsVisible && !stack.Target.KeepInActions,
-            "A loss and recovery in one worker batch went unreported.");
+        Require(stack.Target.HasNotice && !stack.Target.IsVisible && !stack.Target.KeepInActions &&
+            stack.Target.Heading == "Recording was interrupted",
+            "A loss and recovery in one worker batch was dropped or falsely attributed to the window.");
         CheckDisplayBatch(stack, root);
         CheckReadyBeforeLoss(stack, root);
     }
@@ -332,6 +333,18 @@ internal static class StorageNoticeChecks
         });
         bool outcome = !stack.Target.HasNotice && stack.Transient.Heading == "Replay saved" &&
             AutomationProperties.GetName(stack.Transient).Contains("No footage after display loss. Saved 3 s.");
+        notices.SaveFinished("no-source-evidence.mp4", true, new RecorderMetrics
+        {
+            LastSaveAfterSourceLoss = ReplaySourceLoss.Interruption,
+            LastSaveAvailableSeconds = 2
+        });
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 5, Config = config, Phase = CapturePhase.Buffering,
+            State = "Buffering", Ready = true, ScreenshotInProgress = true, Events = events.ToArray()
+        });
+        Require(AutomationProperties.GetName(stack.Transient).Contains("No footage after recording was interrupted. Saved 2 s.") &&
+            !stack.Transient.IsVisible, "A producer interruption was attributed to the display.");
         var (kept, delivered) = CheckApplying(stack, root);
         Require(outcome && kept && delivered,
             $"Lost notice during recovery. Save after dismissal={outcome}, before Apply={kept}, during Apply={delivered}.");
@@ -380,6 +393,18 @@ internal static class StorageNoticeChecks
         Require(!staleBatch && !stalePoll && stack.Problem.HasNotice && stack.Transient.HasNotice &&
             stack.Transient.Heading == "Replay saved" && !stack.Transient.IsVisible && !stack.Target.IsVisible,
             $"Incorrect notices after loss. Stale in one batch={staleBatch}, across polls={stalePoll}.");
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 5, Config = config, Phase = CapturePhase.Buffering,
+            State = "Buffering · 2s · F10 to save", Ready = true, CanSave = true,
+            Metrics = new RecorderMetrics { ReplayStorageSafetyHeld = true, BufferedSeconds = 2 },
+            ScreenshotInProgress = true, Events = [Ready(4)]
+        }.ForClient());
+        var held = Ui.DescribeReplay(client);
+        Require(!client.Paused && !held.Healthy && !held.CanSave && held.Heading == "Storage safety hold" &&
+            held.Detail.Contains("New replay saves are blocked") && !held.Detail.Contains("F10") &&
+            stack.Transient.Heading == "Replay saved" && !stack.Transient.IsVisible,
+            "The storage hold left a stale Save instruction, replaced a result or changed Pause intent.");
     }
 
     static (bool Kept, bool Delivered) CheckApplying(StorageNoticeStack stack, string root)

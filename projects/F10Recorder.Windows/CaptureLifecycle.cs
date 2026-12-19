@@ -45,7 +45,7 @@ internal sealed class CaptureLifecycle
             }
         }
     }
-    internal long? EnvironmentChangeAt
+    internal long? EnvironmentChangeQpc
     {
         get
         {

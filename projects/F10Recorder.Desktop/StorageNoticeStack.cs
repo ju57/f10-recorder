@@ -125,7 +125,8 @@ internal sealed class StorageNoticeStack : IDisposable
             // A brief outage can start and end within one worker poll. Report
             // the interruption without telling the user to restore a healthy window.
             bool recent = lossEvent || targetPhase != CapturePhase.Unknown && (Target.IsVisible || deferredTarget);
-            bool recovery = targetPhase == CapturePhase.Recovering || monitor;
+            bool windowUnavailable = !monitor &&
+                targetPhase is CapturePhase.TargetMinimized or CapturePhase.TargetClosed;
             targetPhase = CapturePhase.Unknown;
             if (!paused && phase is CapturePhase.Starting or CapturePhase.Buffering)
             {
@@ -137,7 +138,7 @@ internal sealed class StorageNoticeStack : IDisposable
                     }
                     return;
                 }
-                heading = recovery ? "Recording was interrupted" : "Selected window was unavailable";
+                heading = windowUnavailable ? "Selected window was unavailable" : "Recording was interrupted";
                 reason = RecorderNotifications.InterruptionDetail;
             }
             else

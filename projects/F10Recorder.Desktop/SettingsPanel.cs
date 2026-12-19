@@ -927,17 +927,7 @@ internal sealed class SettingsPanel : UserControl
         {
             button.IsEnabled = entry.CanEdit;
         }
-        var status = ReplayPresentation.Describe(
-            recorder.Phase,
-            recorder.State,
-            recorder.Paused,
-            recorder.Ready,
-            recorder.CanSave,
-            recorder.Applying,
-            recorder.Saving,
-            recorder.SaveRegistered,
-            recorder.Metrics?.BufferedSeconds ?? 0,
-            recorder.CanQueueReplay);
+        var status = Ui.DescribeReplay(recorder);
         state.Text = entry.CanEdit ? status.Heading : "Recording status unavailable";
         state.Foreground = entry.CanEdit && status.Healthy && recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
         stateDetail.Text = entry.CanEdit ? status.Detail : "Recording readiness cannot be confirmed while this profile needs attention.";

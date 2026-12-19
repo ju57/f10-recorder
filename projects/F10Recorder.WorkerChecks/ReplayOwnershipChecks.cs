@@ -1663,7 +1663,10 @@ internal static class ReplayOwnershipChecks
             video.Observe(600, 11.25);
             var health = new CaptureHealthSnapshot(false, null, null, 11.5, 11.5, 0, 10, 1.5, 600, "")
                 { VideoStalled = video.Stalled(11.5) };
-            Require(!health.Healthy && !video.Stalled(11.49), "Advancing audio masked stalled monitor video.");
+            Require(!health.Healthy && health.VideoOnlyStall && !video.Stalled(11.49), "Advancing audio masked stalled monitor video.");
+            Require(!(health with { AudioFailure = "Broken pipe" }).VideoOnlyStall &&
+                !(health with { HasExited = true }).VideoOnlyStall,
+                "A producer failure was classified as a display video stall.");
             await f.Cache.StopSourceAcquisitionAsync(f.Id, f.Source.Trigger(3.25), ReplaySourceLoss.Display);
             Require(!f.Save(5).Accepted, "Monitor history opened before confirmed closure.");
             f.Cache.ConfirmStoppedHistory(f.Id);

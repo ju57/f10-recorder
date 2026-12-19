@@ -245,7 +245,11 @@ internal static class CaptureStatusChecks
             Require(!reply.ForClient().CanSave, "A durable stop advertised the retained session before Pause.");
             reply.Ready = true;
             reply.Phase = CapturePhase.Buffering;
-            Require(reply.ForClient() is { Ready: false, CanSave: false },
+            reply.State = "Buffering · 2s · F10 to save";
+            var held = reply.ForClient();
+            Require(held is { Ready: false, CanSave: false, Paused: false, Phase: CapturePhase.Paused } &&
+                held.State == "Storage safety hold. New replay saves are blocked." &&
+                reply.State == "Buffering · 2s · F10 to save",
                 "Contradictory status exposed a healthy session during a hold.");
             reply.Ready = false;
             reply.Phase = CapturePhase.Recovering;

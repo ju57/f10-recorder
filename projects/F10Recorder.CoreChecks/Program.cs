@@ -142,33 +142,51 @@ Require(ReplaySelection.Select(mediaSegments, new ReplaySaveClock(saveEpoch).Pos
 File.WriteAllText(Path.Combine(data, "save-timeline.json"), JsonSerializer.Serialize(new { result = "passed", cutoff, fullEnd, first = fullSelection.First().Start, last = fullSelection.Last().Start, stopped = saveClock.PositionAt(triggerQpc + 9_000_000_000), staleTrigger = replacement.PositionAt(triggerQpc) }));
 
 // Readiness is independent of enabled intent, saved footage and an in-flight save.
-var minimized = ReplayPresentation.Describe(CapturePhase.TargetMinimized, "Restore the window.", false, false, true, false, false, true, 12);
+static RecorderMetrics History(double seconds) => new() { BufferedSeconds = seconds };
+var minimized = ReplayPresentation.Describe(CapturePhase.TargetMinimized, "Restore the window.", false, false, true, false, false, true, History(12));
 Require(minimized.CanSave && !minimized.Healthy && minimized.Heading.Contains("minimized") && minimized.Detail.Contains("Previously buffered"), "A minimized target must retain save access without advertising live recording.");
-var retainedPause = ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, false, false, true, 2);
+var retainedPause = ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, false, false, true, History(2));
 Require(retainedPause.CanSave && !retainedPause.Healthy && retainedPause.Heading.Contains("paused") && retainedPause.Detail.Contains("Resume"),
     "A confirmed paused replay must remain savable without advertising active capture.");
-Require(!ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, false, false, false, true, 2).CanSave &&
-    !ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, true, false, true, 2).CanSave &&
-    !ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, false, true, true, 2).CanSave,
+Require(!ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, false, false, false, true, History(2)).CanSave &&
+    !ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, true, false, true, History(2)).CanSave &&
+    !ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, false, true, true, History(2)).CanSave,
     "Paused presentation must still respect unavailable history, settings changes and queue admission.");
 foreach (bool pausedDuringApply in new[] { false, true })
 {
     var status = ReplayPresentation.Describe(pausedDuringApply ? CapturePhase.Paused : CapturePhase.Buffering,
-        "", pausedDuringApply, !pausedDuringApply, true, true, false, true, 2);
+        "", pausedDuringApply, !pausedDuringApply, true, true, false, true, History(2));
     Require(!status.CanSave && !status.Healthy && status.Detail == "Wait for the settings change to finish.",
         "A shortcut update must not promise a new recording or offer Save while the result is pending.");
 }
 foreach (var phase in new[] { CapturePhase.WaitingForTarget, CapturePhase.TargetClosed, CapturePhase.Recovering })
 {
-    var status = ReplayPresentation.Describe(phase, "Source unavailable.", false, false, false, false, false, true, 0);
+    var status = ReplayPresentation.Describe(phase, "Source unavailable.", false, false, false, false, false, true, History(0));
     Require(!status.Healthy && !status.CanSave && !status.Detail.Contains("buffer is filling"), "An unavailable target must not be shown as filling or ready.");
 }
-var reconnecting = ReplayPresentation.Describe(CapturePhase.Reconnecting, "", true, true, true, false, false, true, 50);
+var reconnecting = ReplayPresentation.Describe(CapturePhase.Reconnecting, "", true, true, true, false, false, true, History(50));
 Require(!reconnecting.CanSave && !reconnecting.Healthy && reconnecting.Detail.Contains("cannot be confirmed"), "A lost connection must override stale pause/readiness observations.");
-var active = ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, false, false, 12.5);
+var active = ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, false, false, History(12.5));
 Require(active.Healthy && active.CanSave && active.Detail.Contains("12 seconds") && active.Detail.Contains("shortcut unavailable"), "An unavailable shortcut must not hide valid button-based saving or exaggerate the buffer length.");
-Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, true, false, true, 12).Healthy, "Applying settings must not claim live readiness.");
-Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, true, true, 12).CanSave, "A save already in progress must disable a second save action.");
+Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, true, false, true, History(12)).Healthy, "Applying settings must not claim live readiness.");
+Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, true, true, History(12)).CanSave, "A save already in progress must disable a second save action.");
+
+var heldHistory = new RecorderMetrics { ReplayStorageSafetyHeld = true, BufferedSeconds = 12 };
+foreach (bool paused in new[] { false, true })
+{
+    foreach (bool saving in new[] { false, true })
+    {
+        var held = ReplayPresentation.Describe(paused ? CapturePhase.Paused : CapturePhase.Buffering,
+            "F10 to save", paused, true, true, false, saving, false, heldHistory, canQueueReplay: true);
+        Require(!held.Healthy && !held.CanSave && held.Heading == "Storage safety hold" &&
+            held.Detail.Contains("New replay saves are blocked") && held.Detail.Contains("accepted replay") == saving &&
+            !held.Detail.Contains("F10") && !held.Detail.Contains("Recording continues"),
+            "A storage hold must outlast stale instructions, readiness and a pending replay.");
+    }
+}
+var disconnected = ReplayPresentation.Describe(CapturePhase.Reconnecting, "", false, true, true, false, true, false, heldHistory);
+Require(!disconnected.Healthy && !disconnected.CanSave && disconnected.Heading == "Recorder unavailable" &&
+    disconnected.Detail.Contains("cannot be confirmed"), "Unconfirmed worker status must override stale storage and save state.");
 var notices = new List<string>();
 var notifications = new RecorderNotifications((title, message, kind, duration) => notices.Add(title));
 for (int i = 0; i < 10; i++) notifications.CaptureChanged(CapturePhase.WaitingForTarget, "No matching window.", false, false, settings, true);

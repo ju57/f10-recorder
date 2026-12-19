@@ -38,12 +38,10 @@ namespace F10Recorder
     {
         internal string Heading, Detail;
         internal bool Healthy, CanSave;
-        internal static ReplayPresentation Describe(CapturePhase phase, string reason, bool paused, bool ready,
-            bool canSave, bool applying, bool saving, bool shortcutAvailable, double seconds)
-            => Describe(phase, reason, paused, ready, canSave, applying, saving, shortcutAvailable, seconds, false);
+        internal const string StorageHoldDetail = "Storage safety hold. New replay saves are blocked.";
 
         internal static ReplayPresentation Describe(CapturePhase phase, string reason, bool paused, bool ready,
-            bool canSave, bool applying, bool saving, bool shortcutAvailable, double seconds, bool canQueueReplay)
+            bool canSave, bool applying, bool saving, bool shortcutAvailable, RecorderMetrics metrics, bool canQueueReplay = false)
         {
             var result = new ReplayPresentation
             {
@@ -54,8 +52,16 @@ namespace F10Recorder
                 result.Heading = "Recorder unavailable";
                 result.Detail = "Checking the worker connection. Recording readiness cannot be confirmed.";
                 result.CanSave = false;
+                return result;
             }
-            else if (applying)
+            if (metrics?.ReplayStorageSafetyHeld == true)
+            {
+                result.Heading = "Storage safety hold";
+                result.Detail = StorageHoldDetail + (saving ? " Finishing an accepted replay." : "");
+                result.CanSave = false;
+                return result;
+            }
+            if (applying)
             {
                 result.Heading = "Applying recording settings";
                 result.Detail = "Wait for the settings change to finish.";
@@ -72,7 +78,7 @@ namespace F10Recorder
             else if (ready && phase == CapturePhase.Buffering)
             {
                 result.Heading = "Replay recording active";
-                result.Detail = "About " + Math.Max(0, (int)seconds) + " seconds of completed footage available.";
+                result.Detail = "About " + Math.Max(0, (int)(metrics?.BufferedSeconds ?? 0)) + " seconds of completed footage available.";
                 result.Healthy = true;
             }
             else

@@ -1137,8 +1137,8 @@ internal sealed partial class ReplayCache : IDisposable
             if (sessions.TryGetValue(id, out var session)) session.PreserveEvidence = session.PreserveAllSnapshots = true;
     }
 
-    internal Task StopWindowAcquisitionAsync(ReplaySessionId id, long lostAt)
-        => StopSourceAcquisitionAsync(id, lostAt, ReplaySourceLoss.Window);
+    internal Task StopWindowAcquisitionAsync(ReplaySessionId id, long lostAtQpc)
+        => StopSourceAcquisitionAsync(id, lostAtQpc, ReplaySourceLoss.Window);
 
     internal Task StopSourceAcquisitionAsync(ReplaySessionId id, long cutoffQpc, ReplaySourceLoss? loss)
     {
@@ -1154,12 +1154,13 @@ internal sealed partial class ReplayCache : IDisposable
         }
     }
 
-    internal bool HasConfirmedWindowLoss(ReplaySessionId id)
+    internal bool HasConfirmedWindowHistory(ReplaySessionId id)
     {
         lock (gate)
         {
             return sessions.TryGetValue(id, out var session) && !session.Retiring &&
-                session.Loss == ReplaySourceLoss.Window && session.Confirmation == ReplayHistoryConfirmation.Available;
+                session.Loss is ReplaySourceLoss.Window or ReplaySourceLoss.Interruption &&
+                session.Confirmation == ReplayHistoryConfirmation.Available;
         }
     }
 

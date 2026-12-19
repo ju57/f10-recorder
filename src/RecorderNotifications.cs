@@ -126,8 +126,13 @@ namespace F10Recorder
                 }
                 if (metrics.LastSaveAfterSourceLoss is ReplaySourceLoss loss)
                 {
-                    detail = (loss == ReplaySourceLoss.Display
-                        ? "No footage after display loss. " : "No footage after window loss. ") + detail;
+                    string gap = loss switch
+                    {
+                        ReplaySourceLoss.Window => "No footage after window loss. ",
+                        ReplaySourceLoss.Display => "No footage after display loss. ",
+                        _ => "No footage after recording was interrupted. "
+                    };
+                    detail = gap + detail;
                 }
             }
             show(success ? "Replay saved" : "Replay not saved", detail,

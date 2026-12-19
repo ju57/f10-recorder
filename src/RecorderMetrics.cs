@@ -1,6 +1,6 @@
 namespace F10Recorder
 {
-    internal enum ReplaySourceLoss { Window, Display }
+    internal enum ReplaySourceLoss { Window, Display, Interruption }
 
     // Measurements from encoder progress and owned processes, not GPU-wide estimates.
     public sealed class RecorderMetrics

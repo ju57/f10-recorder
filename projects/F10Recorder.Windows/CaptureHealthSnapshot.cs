@@ -30,6 +30,7 @@ internal sealed record CaptureHealthSnapshot(bool HasExited, int? ExitCode, stri
     internal bool VideoStalled { get; init; }
     // A broken pipe can be the consequence of encoder exit. Both observations
     // must use the same snapshot when choosing between retention and retry.
-    internal bool WindowVideoInterrupted => HasExited || (AudioFailure == null && VideoStalled);
+    internal bool VideoOnlyStall => VideoStalled && AudioFailure == null && !HasExited;
+    internal bool WindowVideoInterrupted => HasExited || VideoOnlyStall;
     public bool Healthy => !HasExited && AudioFailure == null && !VideoStalled && SegmentAgeSeconds < 15 && ProgressAgeSeconds < 15;
 }
