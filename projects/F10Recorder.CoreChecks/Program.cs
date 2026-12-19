@@ -177,7 +177,9 @@ for (int outage = 1; outage <= 2; outage++)
 {
     notifications.CaptureChanged(CapturePhase.Buffering, "", true, false, settings, true);
     for (int retry = 0; retry < 3; retry++)
+    {
         notifications.CaptureChanged(CapturePhase.Recovering, "Display capture interrupted.", false, false, settings, true);
+    }
     Require(notices.Count(title => title == "Recording is recovering") == outage,
         "Each new interruption needs a warning even if the previous recovery was recent.");
 }

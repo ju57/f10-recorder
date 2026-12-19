@@ -177,22 +177,7 @@ public sealed class App : Application
     }
     void PresentNotice(string title, string message, NotificationKind kind, int duration)
     {
-        // A worker batch may already include recovery. Use the current snapshot
-        // for target warnings, including on attach when old events are skipped.
-        if (kind == NotificationKind.TargetWarning)
-        {
-            noticeStack.ObserveTarget(
-                Recorder.Phase,
-                Recorder.State,
-                Recorder.Paused,
-                Recorder.ScreenshotInProgress,
-                SettingsWindow,
-                true);
-        }
-        else
-        {
-            noticeStack.Present(title, message, kind, duration, SettingsWindow);
-        }
+        noticeStack.PresentFromRecorder(Recorder, title, message, kind, duration, SettingsWindow);
         Update();
     }
     internal void Update()
@@ -202,7 +187,7 @@ public sealed class App : Application
         noticeStack.ObserveTarget(
             Recorder.Phase,
             Recorder.State,
-            Recorder.Paused,
+            Recorder.Paused || Recorder.Applying,
             Recorder.ScreenshotInProgress,
             SettingsWindow);
         noticeStack.Observe(metrics?.ReplayStorageSafetyHeld == true, Recorder.ScreenshotInProgress, SettingsWindow,

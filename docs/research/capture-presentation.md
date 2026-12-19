@@ -1208,7 +1208,7 @@ before Pause. A separate worker trial exposed a reply reporting zero
 seconds and Save available while the drain completed. The
 [status checks](../../tests/capture-status.md) now require a consistent
 paused reply. All ten retirement and 22 status cases passed in the
-subsequent build. The [offscreen checks](../../tests/replay-precision.md#f10recordermigrationtests)
+3bb3975 source build. The [offscreen checks](../../tests/replay-precision.md#offscreen-replay-action-checks)
 verified the Settings and Overlay actions with controlled replies.
 
 Four private trials used the real worker pipe with closed inputs and
@@ -1240,6 +1240,28 @@ source return and physical warning latency remain separate observations.
 | Closed worker Core assembly | 7832b90cb31d5735779a43cc925b9fc9f0305a21d1d722b0417c95c75dceec4a |
 | Monitor MP4, both cases | 58c33fb05ff39b4c63474ac2810c183dd532f76b95a793067947a3ed7836df51 |
 | Window MP4, both cases | 34a2a0b5d550415a1f62f496897df5e566338cf3fab33fec230e5dd09112bd05 |
+
+### Adversarial checks after the first paused exports
+
+The first review found failures outside those four samples. The following
+comparisons use controlled transport, files and callbacks. In particular,
+the handover check does not create a new live capture process.
+
+| Changed condition | Failure on the reviewed implementation | Regression check after correction |
+| --- | --- | --- |
+| A second topology change arrives inside the display stop callback | The restart flag disqualified the stopped session | The session survives an environment reset. An explicit restart still retires it. |
+| The tail contains separate playback and microphone streams | The reader expected a single AAC stream and could leave zero coverage | Read the declared layout. Two pictures are covered with complete audio and only one with a shorter common tail. Missing or shifted microphone data fails. |
+| An export remains blocked while the original window returns | The next source could not open until the old export finished | An empty replacement leaves two seconds accessible even with a concurrent topology change. A usable replacement opens while the export is still held. The accepted file retains the old identity and window-loss disclosure. A fresh request uses the new timeline. |
+| Repair or replacement of capture settings while paused | Even a failed repair could remove the only copy of the session | Refuse before disposing the owner. Applying a shortcut or rolling back a failed settings commit preserves the same two seconds. |
+| A status subscriber runs during Pause | The callback ran inside the replay admission lock | Notify after committing the pause and leaving the lock. Recheck accepted work before Resume. |
+| The same worker reply contains display recovery and a successful Save | Both notices went to one temporary card | The source warning, Save outcome and storage problem occupy different cards. A short monitor interruption is not described as an unavailable window. |
+
+Use the [retirement checks](../../tests/replay-ownership.md#f10recorderworkerchecks---replay-retirement),
+[host checks](../../tests/replay-output-demand.md#--replay-storage-host-resume)
+and [hidden notice checks](../../tests/storage-controls.md). These supplement
+the [status controls](../../tests/capture-status.md). Replacing a capture
+session or repairing the engine can require saving the paused replay first,
+then resuming or exiting. No check authorizes starting on a different window.
 
 ## What desktop output timestamps establish
 
@@ -1439,14 +1461,33 @@ does not authorize a production launch.
 
 ## Recheck and acceptance
 
-1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. All 104 file checks passed in the native run. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
-2. In the retained i19-47 evidence directory run python -B replay.py and python -B minimize.py. Expect exit 1 for the two reproduced stalls, 2 for invalid evidence. One simulated handoff a second later prevents expiry within the short replay. To repeat the timing comparison, feed WindowVideoProgress.Observe each pre-quit frame count and elapsed time from i19-44 and evaluate Stalled immediately afterwards. Repeat with constant one and strictly increasing counts.
+1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. The native run passed 104 checks on f91ea34 and 106 on the 3bb3975 source build. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
+2. In the retained i19-47 evidence directory run python -B replay.py and python -B minimize.py. Expect exit 1 for the two reproduced stalls, 2 for invalid evidence. One simulated handoff a second later prevents expiry within the short replay. To repeat the timing comparison, feed `CaptureVideoProgress.Observe` (formerly `WindowVideoProgress.Observe`) each pre-quit frame count and elapsed time from i19-44 and evaluate Stalled immediately afterwards. Repeat with constant one and strictly increasing counts.
 3. For each i19-05 clip run ffmpeg -xerror with video and audio mapped to the null muxer. Compare ffprobe video frame PTS against packet PTS and check packet DTS in demux order. Group the corresponding PresentMon CSV by PID, swap chain, drop flag and presentation mode. Restrict conclusions to covered intervals.
 4. Before claiming a row, bind source, actual presentation, displayed IDs, acquisition timestamps, full decode, packet timing and privacy across transitions on the same candidate. Verify visible loss within 2 s, continued Save ownership, gap disclosure, fresh session where required and healthy return within 10 s subject to pause and explicit manual restart. No desktop fallback. Repeat on each claimed hardware route with representative games. Reassess common failures before release. Borderless remains a possible workaround pending verification. Sustained genuine exclusive capture belongs to #106. Display affinity and NVIDIA coexistence remain separate under #44.
 
 ### Private inputs
 
 SHA-256 identifiers in reproduction order. Retain the original manifests, matching binaries, logs, traces and media privately through independent review and dependent evidence decisions. No automatic retirement. Without those inputs the affected comparisons remain historical.
+
+The three optical manifests bind the original phone video digests, in
+trial order. At the 19 December recheck the first two originals were no
+longer available at their supplied locations. Their ordered packet times,
+decoded RGB samples, transition crops and measurement records remained
+available. The last original still matched its digest. Recomputing every
+recorded region measurement from 1,410, 660 and 780 consecutive samples
+respectively reproduced all three scans. The original-resolution crops
+show the warning at the reported edges of the second and third trials.
+An amber-pixel count alone cannot establish legibility.
+The first two videos cannot be decoded again without verified originals.
+Keep this evidence private until the owner releases it after review.
+
+| Optical witness | SHA-256 of private manifest |
+| --- | --- |
+| Power button, initial diagnostic | a5237c658c63467724c0c3e2efb7927e3f1f2384cd75e840c605d3209ac6d815 |
+| Power button, functional recovery | 8e77867930cd6632954ebfcb08eed189893571c8eb3b0f3e1ff3a351af446689 |
+| Window closure, continuous display | 3e8bdb804c6703d9056d7f06629d495d6bc60bd899c0ebec5d7e44dfa06a0b14 |
+| Recheck with per-file hashes and original availability | 98fda0dc87f14ace9308a7faf3c15f62a9d917aa45ce162e34742edf8f86c89b |
 
 | Input | SHA-256 |
 | --- | --- |

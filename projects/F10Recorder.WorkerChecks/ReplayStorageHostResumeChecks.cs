@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace F10Recorder;
 
-// Exercises the real host's status projection/command state with supplied
-// supervisor observations. A paused host never constructs a capture engine.
+// A paused profile never launches a producer. The second fixture can
+// supply only a closed nonmedia session and a private in-memory model.
 internal static class ReplayStorageHostResumeChecks
 {
     internal static int Run(string root)
@@ -11,8 +11,13 @@ internal static class ReplayStorageHostResumeChecks
         if (Directory.Exists(root)) throw new IOException("Fresh host Resume evidence root required.");
         Directory.CreateDirectory(root);
         var checks = new List<string>(); Exception failure = null; int startupWrites = 0;
+        string authority = ProfileOwnership.RootDirectory;
+        string media = MediaDependency.RootDirectory;
+        string log = Log.DirectoryPath;
         try
         {
+            ProfileOwnership.RootDirectory = Path.Combine(root, "authority");
+            MediaDependency.RootDirectory = Path.Combine(root, "empty-media");
             var settings = new Settings { OutputDirectory = Path.Combine(root, "output"), ScreenshotDirectory = Path.Combine(root, "pictures"),
                 SaveKey = 118, OverlayKey = 119, ScreenshotKey = 120, SaveModifiers = 7, OverlayModifiers = 7, ScreenshotModifiers = 7 };
             settings.Save(Path.Combine(root, "settings.json"));
@@ -37,12 +42,99 @@ internal static class ReplayStorageHostResumeChecks
             Require(problemDuration == 0, "Recording-blocking storage problem must persist until individually dismissed.");
             checks.Add("storage-stop-problem-does-not-auto-expire");
             Require(host.CaptureProcessId == 0 && startupWrites == 0, "Nonmedia host checks started capture or wrote startup state.");
+            CheckPausedActions(root, checks);
         }
         catch (Exception error) { failure = error; }
+        finally
+        {
+            ProfileOwnership.RootDirectory = authority;
+            MediaDependency.RootDirectory = media;
+            Log.DirectoryPath = log;
+        }
         File.WriteAllText(Path.Combine(root, "verification.json"), JsonSerializer.Serialize(new { result = failure == null ? "passed" : "failed",
             error = failure?.ToString(), checks, startupWrites,
-            effects = "Supplied supervisor states through a real isolated paused host; owned hidden shortcut window only. No capture engine, child, media, audio, model, visible UI or startup write." }, new JsonSerializerOptions { WriteIndented = true }));
+            effects = "Private hosts, hidden shortcuts and a closed nonmedia source. No producer, media, audio, visible UI, account model or startup write." }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine("Host storage Resume checks: " + (failure == null ? "passed" : "failed")); return failure == null ? 0 : 1;
     }
+    static void CheckPausedActions(string root, List<string> checks)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, "closed")).FullName;
+        var settings = new Settings
+        {
+            ReplayMinutes = 1, SystemAudio = false,
+            OutputDirectory = Directory.CreateDirectory(Path.Combine(profile, "output")).FullName,
+            ScreenshotDirectory = Path.Combine(profile, "pictures"),
+            SaveKey = 115, OverlayKey = 116, ScreenshotKey = 117,
+            SaveModifiers = 7, OverlayModifiers = 7, ScreenshotModifiers = 7
+        };
+        RecordingProfile.Load(profile).Commit(settings, false, false, false);
+        var source = ReplayRetirementChecks.ClosedHistory(profile);
+        var volume = ReplayStorage.ObserveCapacity(root);
+        string scope = ReplayReferenceModel.Hash(new { volume.Volume, Closed = true });
+        var headroom = new ReplayCaptureHeadroom(scope, volume.Volume, volume.AllocationUnit, 65536, 32768,
+            ReplayCapacityPolicy.CoverageMilliseconds);
+        var model = new ReplayReferenceModel("closed-only", scope, volume.Volume, volume.AllocationUnit,
+            0, 0, [], headroom, 1)
+        {
+            Training = new(root, ReplayPlaybackKey.From(settings), scope)
+        };
+        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(profile),
+            new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes),
+            catalog: () => new(model, null),
+            applicable: (_, path) => ReplayStorage.ObserveCapacity(path).Volume == volume.Volume);
+        int starts = 0, repairs = 0, attemptedCommits = 0;
+        var closed = new ClosedReplayCheck(storage, () => Interlocked.Increment(ref starts) == 1 ? source : null,
+            (_, _, stopping) => SpinWait.SpinUntil(stopping, 10000));
+        using var host = new RecorderHost(profile, action => action(), false, "F10Recorder.Closed." + Guid.NewGuid(),
+            syntheticSource: true, setStartup: _ =>
+            {
+                if (++attemptedCommits == 1)
+                {
+                    throw new IOException("Controlled commit failure.");
+                }
+            },
+            repairEngine: () => ++repairs, closed: closed);
+        Require(SpinWait.SpinUntil(() => host.CanSave, 4000), "The host did not expose closed history.");
+        host.Pause(true);
+        Require(SpinWait.SpinUntil(() => host.CanSave, 4000) && host.Paused, "Paused history was unavailable.");
+        void MustKeepHistory(Func<Task> action)
+        {
+            try
+            {
+                action().GetAwaiter().GetResult();
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("paused replay", StringComparison.Ordinal))
+            {
+                Require(host.CanSave && host.Metrics.BufferedSeconds == 2 && repairs == 0,
+                    "A refused operation lost paused history or started repair.");
+                return;
+            }
+            throw new IOException("A destructive action was accepted during pause.");
+        }
+        MustKeepHistory(host.RepairMediaAsync);
+        checks.Add("pause-protects-history-before-repair");
+        var draft = RecordingProfile.Load(profile).Settings;
+        draft.ReplayMinutes = 5;
+        MustKeepHistory(() => host.ApplyAsync(draft, WindowsStartup.Enabled));
+        checks.Add("pause-protects-history-before-replacement");
+        draft = RecordingProfile.Load(profile).Settings;
+        draft.SaveKey = 121;
+        try
+        {
+            host.ApplyAsync(draft, WindowsStartup.Enabled).GetAwaiter().GetResult();
+            throw new IOException("The controlled startup failure was hidden.");
+        }
+        catch (IOException error) when (error.Message == "Controlled commit failure.")
+        {
+            Require(host.Config.SaveKey == 115 && RecordingProfile.Load(profile).Settings.SaveKey == 115 &&
+                host.CanSave && host.Metrics.BufferedSeconds == 2, "Failed Apply lost paused history or settings.");
+        }
+        checks.Add("pause-preserves-history-through-apply-rollback");
+        host.ApplyAsync(draft, WindowsStartup.Enabled).GetAwaiter().GetResult();
+        Require(attemptedCommits == 2 && host.Config.SaveKey == 121 && host.CanSave && host.Paused && !host.Ready &&
+            host.CaptureProcessId == 0 && starts == 1, "Shortcut Apply reset the paused source.");
+        checks.Add("pause-preserves-history-through-shortcut-change");
+    }
+
     static void Require(bool condition, string reason) { if (!condition) throw new IOException(reason); }
 }

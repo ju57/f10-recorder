@@ -94,11 +94,16 @@ internal static class WindowRetainedChecks
                 // It is evidence, outside the disposable trial-copy journal.
                 poll();
                 using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
                     input.CopyTo(output);
+                }
                 using var verified = TrialCopies.OpenFixture(staged, hashes[i]);
                 poll();
             }
-            else copies.Create(path, staged, 0, input.Length, poll);
+            else
+            {
+                copies.Create(path, staged, 0, input.Length, poll);
+            }
         }
         var segments = ReplaySelection.Read(Path.Combine(directory, "segments.csv"), directory);
         Require(segments.Count == hashes.Length - 1 + skip && segments[^1].End <= limits.Seconds &&

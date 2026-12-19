@@ -172,13 +172,19 @@ internal static partial class ReplayCalibrationCatalogChecks
             || receipt.Model.CaptureHeadroom == null || receipt.Model.ReplayMinutes != key.Minutes
             || receipt.Model.Scope != profile.ScopeForClient(key.Minutes, width, height)
             || receipt.ObservationHash != ReplayReferenceModel.Hash(observed)
-            || observed.Select(s => s.Command).Distinct().Count() != 6) return false;
+            || observed.Select(s => s.Command).Distinct().Count() != 6)
+        {
+            return false;
+        }
         for (int i = 0; i < observed.Length; i++)
         {
             var sample = observed[i];
             var source = receipt.Sources[i];
             if (sample.Width != width || sample.Height != height || sample.Acquisition != source.AcquisitionIdentity
-                || sample.Command != source.CaptureArgumentsHash) return false;
+                || sample.Command != source.CaptureArgumentsHash)
+            {
+                return false;
+            }
         }
         return true;
     }

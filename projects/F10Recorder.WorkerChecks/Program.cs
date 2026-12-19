@@ -168,8 +168,10 @@ internal static class WorkerChecks
             return 0;
         }
         if (args is ["--window-retained-checks" or "--window-retained-av-checks" or "--display-retained-checks", var retainedRoot, var retainedWindow, var windowHashes])
+        {
             return WindowRetainedChecks.Run(Path.GetFullPath(retainedRoot), Path.GetFullPath(retainedWindow), windowHashes,
                 args[0] == "--window-retained-av-checks", args[0] == "--display-retained-checks");
+        }
         if (args is ["--window-av-checks", var avRoot])
             return WindowPrivacyChecks.Run(Path.GetFullPath(avRoot), live: true, screenshots: false, systemAudio: true);
         if (args is ["--window-privacy-plan"])

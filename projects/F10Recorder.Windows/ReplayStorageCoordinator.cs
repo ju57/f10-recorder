@@ -51,7 +51,9 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         this.latch = latch; this.reservations = reservations; this.files = files ?? new ReplayFiles();
         producerAbsenceConfirmed = !latch.Read().Held;
         if (qualification != null && (catalog != null || playbackCatalog != null || applicable != null))
+        {
             throw new ArgumentException("Private monitor qualification requires the standard storage checks.");
+        }
         MonitorQualification = qualification;
         this.catalog = playbackCatalog ?? (catalog == null ? null : _ => catalog());
         this.applicable = applicable ?? ((model, path) => ReplayCalibrationCatalog.IsApplicableToDestination(model, path));

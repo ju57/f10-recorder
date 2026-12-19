@@ -206,6 +206,21 @@ internal static class CaptureStatusChecks
             capture.CompleteReset(request);
             Require(capture.RestartPending && capture.ReadCaptureStatus().Phase == CapturePhase.Paused, "Old cleanup acknowledged a newer command.");
         });
+        Check("recovery-survives-same-batch-save-result", () =>
+        {
+            var cards = new Dictionary<NotificationKind, string>();
+            var notices = new RecorderNotifications((title, _, kind, _) =>
+            {
+                var slot = kind == NotificationKind.TargetWarning ? kind : NotificationKind.Info;
+                cards[slot] = title;
+            });
+            notices.CaptureChanged(CapturePhase.Recovering, "Display unavailable.", false, false,
+                new Settings(), true);
+            notices.SaveFinished("controlled.mp4", true);
+            Require(cards.GetValueOrDefault(NotificationKind.TargetWarning) == "Recording is recovering" &&
+                cards.GetValueOrDefault(NotificationKind.Info) == "Replay saved",
+                "A successful save replaced the display outage warning.");
+        });
         Check("typed-recovery-notification-does-not-parse-message", () =>
         {
             var titles = new List<string>();

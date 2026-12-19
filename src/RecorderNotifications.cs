@@ -57,12 +57,15 @@ namespace F10Recorder
                 if (DateTime.UtcNow - lastRecovery > TimeSpan.FromMinutes(2))
                 {
                     lastRecovery = DateTime.UtcNow;
-                    show("Recording is recovering", message, NotificationKind.Warning, 6000);
+                    // A Save can finish in this same worker batch. Keep the
+                    // interruption on the independent source notice.
+                    show(TargetHeading(phase), message, NotificationKind.TargetWarning, 6000);
                 }
             }
         }
         internal static string TargetHeading(CapturePhase phase) => phase switch
         {
+            CapturePhase.Recovering => "Recording is recovering",
             CapturePhase.TargetMinimized => "Selected window minimized",
             CapturePhase.TargetClosed => "Selected window unavailable",
             CapturePhase.WaitingForTarget => "Waiting for a window",
@@ -71,7 +74,7 @@ namespace F10Recorder
         internal void CaptureChanged(CapturePhase phase, string message, bool ready, bool paused,
             Settings settings, bool saveShortcutAvailable)
         {
-            if (TargetHeading(phase) is string heading)
+            if (phase != CapturePhase.Recovering && TargetHeading(phase) is string heading)
             {
                 buffering = false;
                 if (!paused && phase != lastTargetPhase)

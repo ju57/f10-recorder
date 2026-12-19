@@ -1311,10 +1311,14 @@ overflow rejection, unmeasured rejection and volume binding without Windows.
 `--replay-storage-host-resume <fresh-root>` supplies supervisor observations to
 an isolated paused host and checks explicit Resume intent while the previous
 durable guard is still present, later healthy buffering, an effective subsequent
-Pause command and a new storage stop. It owns only a hidden shortcut window and
-tiny profile/report files; no capture engine, child, media, audio, model, visible
-UI or startup write runs. Native acquisition/producer shutdown remain separate
-verification requirements.
+Pause command and a new storage stop. A second private host supplies
+two seconds of closed nonmedia history and an in-memory storage fixture.
+Repair and restart-required Apply must be refused before retirement.
+A shortcut change and a simulated commit failure must retain paused history.
+Both hosts use hidden shortcut windows, small private files and startup
+stubs. Temporary Ctrl+Alt+Shift shortcuts use F4 to F10. No producer,
+child, media, audio, account registration, visible UI or startup write runs.
+Native acquisition and producer shutdown require separate verification.
 
 ### --replay-calibration-snapshot-inventory-checks
 

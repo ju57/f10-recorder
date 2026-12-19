@@ -21,6 +21,10 @@ reply can expose a stopped session without granting recording readiness.
 The [retirement checks](replay-ownership.md#f10recorderworkerchecks---replay-retirement)
 exercise the session and export behind that reply.
 
+Send a recovery warning and a successful Save in one batch. The warning
+must use the source notice so the Save result cannot overwrite it.
+The [hidden controls](storage-controls.md) exercise the desktop receiver.
+
 Capture supervision owns the current immutable phase/readiness/message snapshot.
 Its status-changed event is a wake-up signal: the owner-thread callback reads the
 latest status at delivery, after the engine-generation/disposal guard. Historical

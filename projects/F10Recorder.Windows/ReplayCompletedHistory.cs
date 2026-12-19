@@ -79,11 +79,17 @@ internal sealed class ReplayCompletedHistory : IDisposable
     internal double RetainedEnd(Segment tail)
     {
         var extent = ReplayStorage.Observe(tail.Path);
-        if (extent.Length > MaximumPreparedInput) throw new IOException("Window tail exceeds the inspection limit.");
+        if (extent.Length > MaximumPreparedInput)
+        {
+            throw new IOException("Replay tail exceeds the inspection limit.");
+        }
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var ticket = directory.OpenAsyncRead(Path.GetFileName(tail.Path), extent);
         using var source = ticket.OpenHistoryRead(timeout.Token);
-        var index = ReplayTransportReader.Read(source, extent.Length, info.FramesPerSecond, info.RecordAudio, timeout.Token.ThrowIfCancellationRequested);
+        // Use the session layout. The separate-track reader also requires
+        // identical AAC sample coverage before either track can bound a save.
+        var index = ReplayTransportReader.ReadForExport(source, extent.Length, info.FramesPerSecond,
+            info.RecordAudio, info.TrackLayout, timeout.Token.ThrowIfCancellationRequested);
         return ReplayHybridPlan.RetainedEnd(new(tail.Start, tail.End, index), info.FramesPerSecond, info.RecordAudio);
     }
 

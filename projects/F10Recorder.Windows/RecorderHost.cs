@@ -84,7 +84,9 @@ internal sealed class RecorderHost : IWindowsRecorder
         Initialize(data); owner = new RecorderDispatch(dispatch); synthetic = syntheticSource; customStartupWriter = setStartup != null; startupWriter = setStartup ?? WindowsStartup.SetEnabled; captureScreenshot = screenshotSource ?? ScreenshotCapture.Capture;
         DataDirectory = data; settingsPath = Path.Combine(data, "settings.json"); profile = RecordingProfile.Load(data); Config = profile.Settings;
         if (qualification != null && (closed != null || syntheticSource || nativeMicrophone || virtualInput != null))
+        {
             throw new InvalidOperationException("Private monitor qualification requires a dedicated worker.");
+        }
         if (virtualInput != null && (!paused || !synthetic || closed != null))
             throw new InvalidOperationException("Virtual microphone checks require a paused synthetic worker.");
         if (nativeMicrophone && (synthetic || closed != null || virtualInput != null))
@@ -322,9 +324,18 @@ internal sealed class RecorderHost : IWindowsRecorder
         }
         else
         {
-            Paused = value;
-            if (engine == null && !value) StartEngine(held);
-            else engine?.Pause(value);
+            if (engine == null && !value)
+            {
+                Paused = false;
+                StartEngine(held);
+            }
+            else
+            {
+                // Resume can still reject if an export was admitted during
+                // the storage check. Keep the actual paused state on failure.
+                engine?.Pause(value);
+                Paused = engine?.Paused ?? value;
+            }
         }
         savedPauseIntent = value;
         if (engine != null) PresentCaptureStatus(engine.ReadCaptureStatus());
@@ -343,6 +354,16 @@ internal sealed class RecorderHost : IWindowsRecorder
         next.CaptureMode != current.CaptureMode || next.ReplayMinutes != current.ReplayMinutes
         || next.SystemAudio != current.SystemAudio || next.AppliedAudioLayout != current.AppliedAudioLayout
         || next.SystemAudio && next.PlaybackEndpointId != current.PlaybackEndpointId;
+    const string PausedHistoryMessage =
+        "Save the paused replay if needed, then resume replay or exit before replacing the recording session.";
+
+    bool KeepsPausedSession(Settings next) =>
+        Settings.StoredFields.All(field => field.Name is
+            nameof(Settings.OnlyNewFootage) or nameof(Settings.OutputDirectory) or nameof(Settings.PlaybackEndpointName)
+            or nameof(Settings.SaveKey) or nameof(Settings.SaveModifiers) or nameof(Settings.OverlayKey)
+            or nameof(Settings.OverlayModifiers) or nameof(Settings.ScreenshotKey) or nameof(Settings.ScreenshotModifiers)
+            or nameof(Settings.ScreenshotDirectory) || Equals(field.GetValue(Config), field.GetValue(next)));
+
     public async Task ApplyAsync(Settings next, bool startup, WindowSelection selection = null)
     {
         if (Applying || disposed) throw new InvalidOperationException("Wait for the current settings change.");
@@ -366,6 +387,11 @@ internal sealed class RecorderHost : IWindowsRecorder
             return;
         }
         if (Saving) throw new InvalidOperationException("Wait for accepted replays before applying capture settings.");
+        bool keepPaused = engine?.HasPausedHistory == true;
+        if (keepPaused && (selection != null || !KeepsPausedSession(next)))
+        {
+            throw new InvalidOperationException(PausedHistoryMessage);
+        }
         using var cacheSelection = ReplayCacheLocations.PinSelection(next);
         if (next.ReplayCacheBudgetBytes < Config.ReplayCacheBudgetBytes || !string.Equals(ReplayCacheLocations.Current(next, DataDirectory), ReplayCacheLocations.Current(Config, DataDirectory), StringComparison.OrdinalIgnoreCase))
             ValidateBudgetReduction(next.ReplayCacheBudgetBytes, next);
@@ -381,7 +407,10 @@ internal sealed class RecorderHost : IWindowsRecorder
         }
         // Reject an unavailable/untrusted engine before changing shortcuts or stopping capture.
         // Every subsequent process launch still verifies and leases the executable again.
-        MediaDependency.ResolveExecutable();
+        if (!keepPaused)
+        {
+            MediaDependency.ResolveExecutable();
+        }
         var pendingTarget = selection == null ? null : new WindowCaptureTarget(next, selection);
         try
         {
@@ -397,7 +426,10 @@ internal sealed class RecorderHost : IWindowsRecorder
             Changed?.Invoke();
             bool previousStartup = WindowsStartup.Enabled;
             // Stop the old capture before replacing it, preserving the pause state.
-            if (engine != null) await Task.Run(engine.Dispose);
+            if (engine != null && !keepPaused)
+            {
+                await Task.Run(engine.Dispose);
+            }
             // Input access can be revoked while the old producer drains. Use
             // the worker's latest choice for both the commit and any rollback.
             Microphone?.Refresh();
@@ -422,7 +454,12 @@ internal sealed class RecorderHost : IWindowsRecorder
                     windowTarget = pendingTarget;
                     pendingTarget = null;
                 }
-                Config = next; profile = committed;
+                Config = next;
+                profile = committed;
+                if (keepPaused)
+                {
+                    engine.SetSavePreferences(next);
+                }
             }
             catch
             {
@@ -434,7 +471,13 @@ internal sealed class RecorderHost : IWindowsRecorder
                 if (WindowsStartup.Enabled != previousStartup) startupWriter(previousStartup);
                 throw;
             }
-            finally { StartEngine(); }
+            finally
+            {
+                if (!keepPaused)
+                {
+                    StartEngine();
+                }
+            }
         }
         finally { pendingTarget?.Dispose(); Applying = false; Register(Config); Changed?.Invoke(); }
     }
@@ -454,6 +497,10 @@ internal sealed class RecorderHost : IWindowsRecorder
     public async Task RepairMediaAsync()
     {
         if (Applying || disposed || Saving || ScreenshotInProgress) throw new InvalidOperationException("Wait for settings or saving to finish before repairing the recording engine.");
+        if (engine?.HasPausedHistory == true)
+        {
+            throw new InvalidOperationException(PausedHistoryMessage);
+        }
         Applying = true; Ready = false; Phase = CapturePhase.Recovering; State = "Repairing recording engine…"; Changed?.Invoke();
         try
         {

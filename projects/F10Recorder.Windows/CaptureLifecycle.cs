@@ -27,9 +27,18 @@ internal sealed class CaptureLifecycle
     // Source loss leaves completed footage available. A reset instead blocks
     // the attached replay until the supervisor has detached the old session.
     internal bool AllowsReplaySave { get { lock (gate) return !paused && !closing && !restart; } }
-    // A topology notification can race Pause after a source disappears. Only
-    // the owner can discard that timeline with an explicit restart.
-    internal bool CanRetainOnPause { get { lock (gate) return !paused && !closing && (!restart || environmentRestart); } }
+    // Multiple topology notifications can arrive during a producer drain.
+    // Preserve history across those resets, never across an explicit restart.
+    internal bool CanRetainHistory
+    {
+        get
+        {
+            lock (gate)
+            {
+                return !paused && !closing && (!restart || environmentRestart);
+            }
+        }
+    }
     internal long ResetRequest { get { lock (gate) return restart ? generation : 0; } }
     internal void CompleteReset(long request)
     {
@@ -41,7 +50,10 @@ internal sealed class CaptureLifecycle
     {
         lock (gate)
         {
-            if (request == 0 || request != generation || !environmentRestart || paused || closing) return false;
+            if (request == 0 || request != generation || !environmentRestart || paused || closing)
+            {
+                return false;
+            }
             restart = environmentRestart = false;
             return true;
         }
@@ -129,17 +141,27 @@ internal sealed class CaptureLifecycle
         }
         Notify(log);
     }
-    internal void Pause(bool value)
+    internal void Pause(bool value) => ChangePause(value)?.Invoke();
+
+    // The engine commits its replay selection and capture intent together.
+    // Defer observer code until the caller has also left its admission lock.
+    internal Action ChangePause(bool value)
     {
         string log;
         lock (gate)
         {
-            if (closing || paused == value) return;
-            paused = value; environmentRestart = false; restart = true; Invalidate();
+            if (closing || paused == value)
+            {
+                return null;
+            }
+            paused = value;
+            environmentRestart = false;
+            restart = true;
+            Invalidate();
             log = Set(new(value ? CapturePhase.Paused : CapturePhase.Starting, false,
                 value ? "Paused" : "Starting replay buffer…"), value ? "pause requested" : "resume requested");
         }
-        Notify(log);
+        return () => Notify(log);
     }
     void Invalidate() { generation++; active = false; processAlive = null; }
     bool ProcessAlive()

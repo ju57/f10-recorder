@@ -833,9 +833,14 @@ internal sealed partial class ReplayCache : IDisposable
                 double start = segments[0].Start, end = segments[^1].End;
                 if (session.SourceLostAt.HasValue)
                 {
-                    if (session.FrozenSourceEnd is not double frozen) return new(0, session.Bytes);
+                    if (session.FrozenSourceEnd is not double frozen)
+                    {
+                        return new(0, session.Bytes);
+                    }
                     if (session.VerifyRetainedBounds)
+                    {
                         start = ReplayHybridPlan.RetainedStart(start, session.Info.FramesPerSecond);
+                    }
                     end = Math.Min(end, frozen);
                     if (onlyNewFootage && session.PublishedEnd is double saved) start = Math.Max(start, saved);
                 }
@@ -989,7 +994,9 @@ internal sealed partial class ReplayCache : IDisposable
             if (!sessions.TryGetValue(id, out var session) || session.Retiring)
                 return new("The replay buffer is warming up or recovering.", null);
             if (session.SourceLostAt.HasValue && !session.FrozenSourceEnd.HasValue)
+            {
                 return new("Wait for the completed footage to finish closing.", null);
+            }
             double end = session.Source.SaveCutoffAt(triggerTimestamp);
             if (end <= 0) return new("The replay buffer is warming up or recovering.", null);
             var available = ReadSegments(session);
@@ -998,7 +1005,10 @@ internal sealed partial class ReplayCache : IDisposable
             // Previously accepted requests retain their exact endpoints.
             if (session.SourceLostAt is long lostAt && session.FrozenSourceEnd is double retainedEnd)
             {
-                if (retainedEnd <= 0 || available.Count == 0) return new("No completed footage is available.", null);
+                if (retainedEnd <= 0 || available.Count == 0)
+                {
+                    return new("No completed footage is available.", null);
+                }
                 double limit = Math.Min(available[^1].End, retainedEnd);
                 if (triggerTimestamp < lostAt && end > limit) return new("Capture stopped before the requested replay endpoint.", null);
                 end = Math.Min(end, limit);
@@ -1129,6 +1139,15 @@ internal sealed partial class ReplayCache : IDisposable
     internal void ConfirmWindowLoss(ReplaySessionId id)
         => ConfirmSourceLoss(id);
 
+    internal bool HasConfirmedWindowLoss(ReplaySessionId id)
+    {
+        lock (gate)
+        {
+            return sessions.TryGetValue(id, out var session) && !session.Retiring &&
+                session.Loss == ReplaySourceLoss.Window && session.FrozenSourceEnd.HasValue;
+        }
+    }
+
     internal void ConfirmSourceLoss(ReplaySessionId id)
     {
         Session session;
@@ -1138,8 +1157,14 @@ internal sealed partial class ReplayCache : IDisposable
         {
             if (!sessions.TryGetValue(id, out session) || session.Retiring ||
                 session.SourceLostAt is not long lostAt || session.Stop?.IsCompletedSuccessfully != true ||
-                !session.Source.Stopped) throw new IOException("Capture has not finished closing.");
-            if (session.FrozenSourceEnd.HasValue) return;
+                !session.Source.Stopped)
+            {
+                throw new IOException("Capture has not finished closing.");
+            }
+            if (session.FrozenSourceEnd.HasValue)
+            {
+                return;
+            }
             frozen = session.Source.SaveCutoffAt(lostAt);
             List<Segment> available;
             try { available = ReadSegments(session); }
@@ -1153,7 +1178,9 @@ internal sealed partial class ReplayCache : IDisposable
             {
                 frozen = Math.Min(frozen, available[^1].End);
                 if (session.VerifyRetainedBounds)
+                {
                     tails = available.TakeLast(2).Reverse().ToArray();
+                }
             }
         }
         if (tails.Length > 0)
@@ -1161,7 +1188,11 @@ internal sealed partial class ReplayCache : IDisposable
             double covered = 0;
             foreach (var tail in tails)
             {
-                try { covered = session.History.RetainedEnd(tail); break; }
+                try
+                {
+                    covered = session.History.RetainedEnd(tail);
+                    break;
+                }
                 catch (Exception error) when (StorageFailure(error) || error is NotSupportedException or OperationCanceledException)
                 {
                     // A very short final row may have no AAC. Use the preceding
@@ -1173,7 +1204,10 @@ internal sealed partial class ReplayCache : IDisposable
         }
         lock (gate)
         {
-            if (!session.Retiring && sessions.ContainsKey(id)) session.FrozenSourceEnd ??= frozen;
+            if (!session.Retiring && sessions.ContainsKey(id))
+            {
+                session.FrozenSourceEnd ??= frozen;
+            }
         }
     }
 

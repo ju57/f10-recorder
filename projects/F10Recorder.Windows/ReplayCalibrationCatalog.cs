@@ -110,7 +110,10 @@ internal static partial class ReplayCalibrationCatalog
             {
                 Require(index < 32);
                 var display = new Native.DisplayDevice { Size = (uint)Marshal.SizeOf<Native.DisplayDevice>() };
-                if (!Native.EnumDisplayDevices(null, index, ref display, 0)) break;
+                if (!Native.EnumDisplayDevices(null, index, ref display, 0))
+                {
+                    break;
+                }
                 if (!display.Identity.StartsWith(@"PCI\", StringComparison.OrdinalIgnoreCase)) continue;
                 const string prefix = @"\Registry\Machine\";
                 Require(display.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
@@ -151,14 +154,21 @@ internal static partial class ReplayCalibrationCatalog
         if (qualification != null)
         {
             if (window || key != new ReplayPlaybackKey(1, false, "") || key != qualification.Key)
+            {
                 return new(null, "Private qualification belongs to a different capture profile.");
+            }
             var result = LoadPlaybackFrom(qualification.Directory, key);
             return result.Model == null || result.Model.Playback == qualification
                 ? result : new(null, "Private monitor calibration changed.");
         }
-        if (!window) return LoadPlayback(key);
+        if (!window)
+        {
+            return LoadPlayback(key);
+        }
         if (key.TrackLayout == AudioTrackLayout.Separate)
+        {
             return new(null, "Window recording has no separate audio storage measurement.");
+        }
         return LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: key.Minutes, window: true);
     }
 

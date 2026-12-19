@@ -176,6 +176,15 @@ footage, a later storage stop and a fresh, empty replacement on Resume.
 No sentinel is a playable file. The worker and real MP4 evidence is
 described in the [capture investigation](../docs/research/capture-presentation.md#saving-confirmed-history-while-paused).
 
+Also inject a topology change during the display drain and compare it with
+an explicit restart. Validate two-picture synthetic transport tails with
+complete, shorter, missing and shifted audio tracks. During a controlled
+window return, hold the old export across an empty replacement and a
+usable replacement. Both must open before releasing the export. Verify
+separate publications, session identities and the first Save's disclosure.
+Repeat with a topology notification during the return. In each pause case
+verify that the status observer runs outside the replay admission lock.
+
 The retirement cases stay paused. A controlled export thread waits while
 source metadata/diagnostic closure fails, then verifies accepted
 work drains, failed inputs remain and a hold is reported. A healthy control

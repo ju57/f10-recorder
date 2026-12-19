@@ -248,6 +248,48 @@ internal static class StorageNoticeChecks
         stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, true, null, true);
         Require(stack.Target.HasNotice && !stack.Target.IsVisible && !stack.Target.KeepInActions,
             "A loss and recovery in one worker batch went unreported.");
+        CheckDisplayBatch(stack, root);
+    }
+
+    static void CheckDisplayBatch(StorageNoticeStack stack, string root)
+    {
+        // Keep the windows hidden with the existing screenshot-preparation
+        // control. No capture request or physical input is involved.
+        const string Instance = "display-batch";
+        const string Reason = "Display unavailable. Waiting for video.";
+        var config = new Settings { CaptureMode = "monitor" };
+        using var client = new WorkerRecorder(new WorkerStatus { Instance = Instance, Config = config },
+            _ => throw new IOException("Unexpected action."), root);
+        client.Notification += (title, message, kind, duration) =>
+            stack.PresentFromRecorder(client, title, message, kind, duration, null);
+        var events = new System.Collections.Generic.List<WorkerEvent>();
+        var notices = new RecorderNotifications((title, message, kind, duration) => events.Add(new WorkerEvent
+        {
+            Sequence = events.Count + 1,
+            Kind = "notification",
+            Title = title,
+            Message = message,
+            NotificationKind = (int)kind,
+            Duration = duration
+        }));
+        notices.CaptureChanged(CapturePhase.Recovering, Reason, false, false, config, true);
+        notices.SaveFinished("controlled.mp4", true);
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 1, Config = config, Phase = CapturePhase.Recovering,
+            State = Reason, ScreenshotInProgress = true, Events = events.ToArray()
+        });
+        Require(stack.Target.Heading == "Recording is recovering" && stack.Transient.Heading == "Replay saved" &&
+            stack.Problem.HasNotice && stack.Target.KeepInActions && !stack.Target.IsVisible &&
+            !stack.Transient.IsVisible && !stack.Problem.IsVisible,
+            "The same batch hid recovery, a completed save or the independent storage hold.");
+        stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, true, null);
+        Require(stack.Target.Heading == "Recording was interrupted" && !stack.Target.KeepInActions,
+            "A display outage was described as a missing window.");
+        stack.Target.Dismiss();
+        stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, true, null, lossEvent: true, monitor: true);
+        Require(stack.Target.Heading == "Recording was interrupted" && !stack.Target.IsVisible,
+            "Brief monitor loss was dropped or mislabeled.");
     }
 
     static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }

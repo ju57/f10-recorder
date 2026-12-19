@@ -127,6 +127,10 @@ software-only controls and passive notices through never-shown windows.
 It checks that selected-window loss survives a concurrent screenshot result,
 respects dismissal and clears on pause or recovery. It does not measure
 visible duration or prove fullscreen visibility or exclusion from footage.
+One controlled worker batch sends a display outage and successful Save
+together while a storage problem is present. The three hidden cards
+must remain independent. Check the interruption wording again on recovery
+and when the monitor has already recovered in the same batch.
 It checks native notification styles and opacity before first show, plus separate
 overlay and desktop dismissal during simulated screenshot preparation. It also
 checks the overlay dismiss icon geometry in an offscreen render. It requests

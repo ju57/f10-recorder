@@ -292,7 +292,7 @@ The isolated process disables capture exclusion before constructing the window;
 no recording/engine, desktop/device/audio capture, preference/startup/vendor
 change or capture-affinity request runs.
 
-### F10Recorder.MigrationTests
+### Offscreen replay action checks
 
 `F10Recorder.MigrationTests <fresh-root> --replay-action-checks` exercises the
 actual offscreen Settings Save button and worker-client event policy with

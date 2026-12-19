@@ -31,6 +31,21 @@ internal sealed class StorageNoticeStack : IDisposable
             Reposition(settings);
         };
     }
+    internal void PresentFromRecorder(IWindowsRecorder recorder, string title, string message,
+        NotificationKind kind, int duration, SettingsWindow currentSettings)
+    {
+        // A worker batch can include loss, recovery and a Save outcome.
+        // Report the interruption without replacing the outcome or storage hold.
+        if (kind == NotificationKind.TargetWarning)
+        {
+            ObserveTarget(recorder.Phase, recorder.State, recorder.Paused || recorder.Applying,
+                recorder.ScreenshotInProgress, currentSettings, lossEvent: true,
+                monitor: recorder.Config?.CaptureMode == "monitor");
+            return;
+        }
+        Present(title, message, kind, duration, currentSettings);
+    }
+
     internal void Present(
         string title,
         string message,
@@ -57,7 +72,7 @@ internal sealed class StorageNoticeStack : IDisposable
         window.ShowPrepared(duration);
     }
     internal void ObserveTarget(CapturePhase phase, string reason, bool paused, bool screenshot,
-        SettingsWindow currentSettings, bool lossEvent = false)
+        SettingsWindow currentSettings, bool lossEvent = false, bool monitor = false)
     {
         if (screenshot)
         {
@@ -69,6 +84,7 @@ internal sealed class StorageNoticeStack : IDisposable
             // A brief outage can start and end within one worker poll. Report
             // the interruption without telling the user to restore a healthy window.
             bool recent = lossEvent || targetPhase != CapturePhase.Unknown && (Target.IsVisible || deferredTarget);
+            bool recovery = targetPhase == CapturePhase.Recovering || monitor;
             targetPhase = CapturePhase.Unknown;
             if (!paused && phase is CapturePhase.Starting or CapturePhase.Buffering)
             {
@@ -80,7 +96,7 @@ internal sealed class StorageNoticeStack : IDisposable
                     }
                     return;
                 }
-                heading = "Selected window was unavailable";
+                heading = recovery ? "Recording was interrupted" : "Selected window was unavailable";
                 reason = "Capture was interrupted. Check recording status for current availability.";
             }
             else

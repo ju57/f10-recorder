@@ -99,7 +99,10 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
     // borrow it, even when the normalized encoder arguments are identical.
     internal string ScopeForClient(int minutes, int width, int height)
     {
-        if (width <= 0 || height <= 0) return null;
+        if (width <= 0 || height <= 0)
+        {
+            return null;
+        }
         string recipe = Scope(minutes);
         return width == 1920 && height == 1080 ? recipe : ReplayReferenceModel.Hash(new
         {
