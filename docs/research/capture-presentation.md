@@ -28,8 +28,8 @@ from acquisition or silently discard the disputed pictures.
 
 The [functional monitor recovery](#physical-warning-on-4e753a2) and the
 [window-closure notice](#window-closure-with-continuous-display-output)
-address different parts of the loss contract. The [paused worker checks](#storage-status-and-interruption-causes-on-ef58e80)
-cover real exports from closed samples on ef58e80. [Recheck and acceptance](#recheck-and-acceptance) lists the
+address different parts of the loss contract. The [paused worker checks](#pause-and-resume-notices-on-a5e4acf)
+cover real exports from closed samples on a5e4acf. [Recheck and acceptance](#recheck-and-acceptance) lists the
 remaining conditions. For a common failure, revisit scope before release.
 Borderless is a tested diagnostic alternative on this machine. It is not
 a universal workaround. Genuine exclusive capture stays with
@@ -1546,6 +1546,42 @@ qualification follows from these checks.
 | Release Core | d1e5f07fd3b9b7d52c7747bbb85c46c12fae58729026c552a24acceb0856c60a |
 | WorkerChecks | 4e84a5f1cddfa3368302664348561c14ae0f28f0f05c944d722d311984e2d6b1 |
 | 69 private manifests including the three reproductions and refusal controls, 5,671 files | 9c57ae2673ea3e5980eecae6f8955f3de517bf6cbb658818a073717768b2ba73 |
+
+### Pause and Resume notices on a5e4acf
+
+A system change could be reported as a lost window even when the target
+was still available. A storage hold could be described as missing footage.
+The desktop could also replace the saved interval with the Resume notice
+in the same update. Controlled tests reproduced all three failures. The
+worker now keeps the earliest cutoff, attributes a loss only to an
+observed cause and gives the same storage refusal to the shortcut and
+control channel. Save and Resume can be read and dismissed independently.
+Stale readiness cannot make a paused export claim recording continues.
+
+The [offline checks](../../tests/replay-ownership.md#monitor-interruption)
+passed 30 retirement, 29 capture status, 106 ownership and 11 host cases.
+The desktop passed both notice and action checks and all 28 profile entry
+checks. A deliberately incorrect existing profile failed only the intended
+case. The storage and output suites from the [previous verification](#storage-status-and-interruption-causes-on-ef58e80)
+passed again, including withdrawal of the private catalog. Source checks,
+the product and desktop builds and architecture checks passed with the
+existing loopback advisory.
+
+All seven exports matched the previous files byte for byte. Full decoding
+confirmed 861 pictures per monitor case, 75 pictures and 60,281 stereo
+samples per window case and 600 pictures and 480,000 stereo frames per
+track in each generated audio case. Exactly three exports reported the
+injected losses. The shortcut change preserved all ten seconds. These
+tests used closed inputs with zero acquisition launches. The old monitor
+receipt still failed admission. No new live timing, game qualification
+or storage measurement is implied.
+
+| Private input or inventory | SHA-256 |
+| --- | --- |
+| Release Windows | 5a45bd97ed579e547c705d51b2af97317cf95d767dfdcc90f9f9df4ab688bc59 |
+| Release Core | 036d4a4161d32208e3217b92fd14416ec29230547a69908a20a424639126e467 |
+| WorkerChecks | cc65edc525c3b98b87433b4b4d395b595d1684fdad3476c063d14afb3ddd9194 |
+| 72 private manifests including the original reproductions and refusals, 5,627 files | c71711f7d33ef6a9283310be71807f1956966169702335dc86477ed0cffb05c6 |
 
 ### First positive encoder count and readiness
 
