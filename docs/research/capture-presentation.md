@@ -28,8 +28,8 @@ from acquisition or silently discard the disputed pictures.
 
 The [functional monitor recovery](#physical-warning-on-4e753a2) and the
 [window-closure notice](#window-closure-with-continuous-display-output)
-address different parts of the loss contract. The [paused worker checks](#pause-and-resume-notices-on-a5e4acf)
-cover real exports from closed samples on a5e4acf. [Recheck and acceptance](#recheck-and-acceptance) lists the
+address different parts of the loss contract. The [paused worker checks](#save-rejections-and-queued-outcomes-on-85937f0)
+cover real exports from closed samples on 85937f0. [Recheck and acceptance](#recheck-and-acceptance) lists the
 remaining conditions. For a common failure, revisit scope before release.
 Borderless is a tested diagnostic alternative on this machine. It is not
 a universal workaround. Genuine exclusive capture stays with
@@ -1583,6 +1583,45 @@ or storage measurement is implied.
 | WorkerChecks | cc65edc525c3b98b87433b4b4d395b595d1684fdad3476c063d14afb3ddd9194 |
 | 72 private manifests including the original reproductions and refusals, 5,627 files | c71711f7d33ef6a9283310be71807f1956966169702335dc86477ed0cffb05c6 |
 
+### Save rejections and queued outcomes on 85937f0
+
+**Before the engine exists.** The worker and shortcut returned “Recording
+preferences loaded” for three different refusals. The new host tests start
+with an existing stop, a failed first admission and an empty voluntary
+pause. The first two now explain the storage block. The third reports a
+pause without confirmed footage. A fourth control preserves the original
+profile activation instructions. None of the four requests started capture,
+accepted a Save, cleared a hold or wrote startup settings.
+
+**After an accepted Save.** The first result in a worker update could
+disappear before display if the next request found no new footage. The
+hidden desktop test reproduced this with a two-second interval after
+display loss. It now checks both dismissal orders for Saved plus Skipped
+and Saved plus Resume. The interval, gap and original request time remain
+available independently. A burst of five outcomes and a rejection reused
+three passive result windows. Another 64 results can wait, after which
+the desktop warns about overflow. These controls check presentation
+state and actions, without measuring physical visibility or claiming the
+full Captures history.
+
+The [worker checks](../../tests/replay-ownership.md#monitor-interruption)
+passed 15 host, 30 retirement, 29 capture status and 106 ownership cases.
+The desktop profile checks passed all 28 cases and detected the one
+deliberate mismatch. The previous storage, source, build and architecture
+checks passed again with the same loopback advisory. The seven exports
+from closed sources matched the [previous verification](#pause-and-resume-notices-on-a5e4acf)
+in bytes, start, end and gap disclosure. Full decodes matched again.
+No acquisition ran. The monitor receipt for 4e753a2 still failed admission.
+The monitor identity checks cover replay. Screenshot selection on a change
+of primary display is separate and remains unverified.
+
+| Private input or inventory | SHA-256 |
+| --- | --- |
+| Release Windows | 5150ae6bfd0465d185ba8583a224de11f06af0eab2a527547fe80504a961263f |
+| Release Core | 2090f68d2dfdeed9020dd9c2b96fd954c13a5fdfaf53af7bb7e69dc99560c1ba |
+| WorkerChecks | 33b77e6df035152e36b207b1dd594e512a91dd03729cb9cdf6024978d9fdf8bb |
+| 64 private manifests including the original reproductions and refusals, 5,096 files | ef911a53d9f3be3dbfd892c866b25b389814af54ff8417ca7bfd5aba03b3b919 |
+
 ### First positive encoder count and readiness
 
 The two earlier monitor interruption journals contain four producer
@@ -1838,6 +1877,19 @@ own output recipe and evidence. For the fixed-output case:
 
 No new receipt was issued, installed or activated. The 1600 × 900 diagnostic
 does not authorize a production launch.
+
+**Isolation is a separate constraint.** On 85937f0 the three static previews
+for window storage, window privacy and playback acquisition did not start
+capture. The window storage preview still describes the existing #19
+cohort. Its one-minute cell takes six independent sources with system
+playback. The [private worker reader](../../projects/F10Recorder.Windows/ReplayCalibrationCatalog.cs)
+rejects a window when given the private monitor binding. Without that
+binding the ordinary window reader uses the account catalog. Neither
+path can use a separate private window receipt in this build. A private
+window experiment would need a source-specific binding checked from
+admission through prelaunch, supervision and replay export. Withdrawal
+or a different revision must stop use of that binding. Keep #19 and all
+account activation separate.
 
 ## Recheck and acceptance
 
