@@ -504,13 +504,13 @@ The private controller used the measured Core, Windows and Desktop
 assemblies. The operator reported 895 then 589 with uncertainty before
 the challenge was inspected. The recorded challenges were 885 then 589.
 The loss code matched. The active code differed by one digit, so the
-two-code recognition check did not pass. Screen placement and continuous
-visibility still need independent confirmation.
+two-code recognition check did not pass. The phone recording below
+separately establishes placement and timing during the transition.
 
 The controller detected closure within 20.728 ms of the start of the
 close call. The presenter returned 11.885 ms after detection, or
 32.6123 ms after the start of the call. Neither interval measures visible
-pixels. Keep the two-second visual result pending optical review.
+pixels.
 
 The producer exited successfully and was absent before Save. The private
 replay decoded all 373 pictures over 6.217 s. The active card interval
@@ -518,6 +518,36 @@ covered 210 saved pictures with 168 distinct paints. Playback continued
 through shutdown and the larger of the two coded A/V bounds was 37.316 ms.
 The offline checker passed. Replay SHA-256 was
 `0a2dc82343b4a31d2470a22ca107003906adf7eebf4860896bdcd53ad93f06f0`.
+
+#### Optical review of the window closure
+
+**The visible warning passed the two-second diagnostic.** The active
+card was on the left display and the loss card on the right. Both
+displays kept showing content. The small digits in the active card are
+soft in the phone image. Preserve the original code report separately
+from the timing result.
+
+The original video contained 2,443 distinct timestamps at 600 ticks per
+second. All 780 consecutive decoded samples around the transition matched
+the video packet timestamps in presentation order. Steps were 10 or 11
+ticks. Review used the video stream alone and both displays in the same
+camera frames.
+
+| Video tick | Time (s) | Observation |
+|---:|---:|---|
+| 17,349 | 28.9150 | Last intact green test window |
+| 17,359 | 28.9317 | First view of the underlying desktop during the change |
+| 17,369 | 28.9483 | Full desktop in place of the test window |
+| 17,379 | 28.9650 | Last frame without the warning |
+| 17,389 | 28.9817 | Amber “Selected window unavailable” legible on the second display |
+| 17,399 | 28.9983 | Warning still legible |
+
+Using the first desktop change gives a 20–40 tick interval (33.3–66.7 ms).
+Using the fully changed desktop for the late edge of closure and the
+next readable frame for the late edge of the notice gives a wider
+10–50 tick interval (16.7–83.3 ms). These bounds describe video sampling
+only. They do not calibrate camera exposure, display scanout or the
+production worker. The separate display power-cycle observation stands.
 
 ## Evidence by source
 
