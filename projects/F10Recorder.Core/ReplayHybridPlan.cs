@@ -160,11 +160,15 @@ internal sealed record ReplayHybridPlan(long FirstFrame, long EndFrame, long Clo
         return (first, checked(first + source.Index.Pictures.Count));
     }
 
-    // A new request after window loss may use only pictures fully covered
-    // by the terminal AAC packet. Existing requests keep their original cuts.
-    internal static double WindowAudioEnd(ReplayTransportInput tail, int fps)
+    // Only new requests after source loss use this physical bound. When
+    // recording audio, require coverage by the terminal AAC packet too.
+    internal static double RetainedEnd(ReplayTransportInput tail, int fps, bool recordAudio)
     {
         var range = PhysicalRange(tail, fps);
+        if (!recordAudio)
+        {
+            return Math.Min(tail.End, range.End / (double)fps);
+        }
         if (tail.Index.Audio.Count == 0)
         {
             throw new IOException("Window tail has no AAC packets.");
@@ -184,7 +188,7 @@ internal sealed record ReplayHybridPlan(long FirstFrame, long EndFrame, long Clo
 
     // Restore only the segmenter's six-decimal representation of a frame.
     // Never round a press, a publication checkpoint or a shorter AAC limit.
-    internal static double WindowStart(double listed, int fps)
+    internal static double RetainedStart(double listed, int fps)
     {
         if (fps <= 0 || 90000 % fps != 0)
         {
@@ -194,7 +198,7 @@ internal sealed record ReplayHybridPlan(long FirstFrame, long EndFrame, long Clo
         return frame < listed && Math.Round(frame, 6) == listed ? frame : listed;
     }
 
-    internal static ReplayInterval WindowInterval(double listed, double end, int seconds, int fps)
+    internal static ReplayInterval RetainedInterval(double listed, double end, int seconds, int fps)
     {
         double start = end - seconds;
         // Subtract whole frames only for an exact frame boundary. Ordinary
@@ -207,7 +211,7 @@ internal sealed record ReplayHybridPlan(long FirstFrame, long EndFrame, long Clo
                 start = (frame - (long)seconds * fps) / fps;
             }
         }
-        return ReplayInterval.FromStart(Math.Max(start, WindowStart(listed, fps)), end, seconds);
+        return ReplayInterval.FromStart(Math.Max(start, RetainedStart(listed, fps)), end, seconds);
     }
 
     internal static long FrameAtOrAfter(double cutoff, int fps)

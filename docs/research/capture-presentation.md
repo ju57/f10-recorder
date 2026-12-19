@@ -290,6 +290,55 @@ Check every 100 ms and before each stage. D is read-only with a 101 GiB
 reserve. Allow 500 MB separately for a local optical witness of up to
 90 s at 25 Mbps with at least 1 GB free afterward. No audio or microphone.
 
+### Primary power-button interruption on 9acc895
+
+One attended run used two 1920 × 1080 displays, the measured silent
+monitor receipt and the real worker and UI. The primary power button
+removed that display from Windows. The operator saw “Recording is
+recovering” on the remaining display. The worker created that event
+within 0.769 s of the last positive topology sample. Creation does
+not measure visible latency. Review the external video separately.
+
+The original primary returned automatically. The new capture process
+used a different session directory. The controller observed Ready,
+one second buffered and encoded progress from 185 to 201 frames within
+6.257 s of the last single-display sample. These times use software
+observations and a 10 MHz QPC. The physical return and the first fresh
+decoded image still need independent timing. No second replay survived
+for post-return picture inspection.
+
+The retained request was accepted during loss and failed during export.
+The controller waited for success before requesting the new replay.
+It reached its 15 s deadline and reported “fresh capture lost”. The
+last observation still showed Ready, 1,097 frames and 16 s buffered.
+This was a controller timeout, not evidence of a second outage. The
+worker paused and stopped, the UI closed normally and both capture
+processes exited. Keep the failed run. No automatic repeat.
+
+### Frozen display interval correction
+
+The retained CSV listed 2.366667 through 16.716667 s. The 15 protected
+segments contained consecutive 60 fps pictures 142 through 1002. Rounding
+the CSV endpoints up to picture indices selected [143, 1004), losing
+picture 142 and requesting a nonexistent picture 1003. The measured
+planner reproduced the failure. Fixing only the end left 860 pictures.
+
+For new post-loss requests on owned silent display history, the cache
+now verifies the physical end after producer closure and restores the
+frame-aligned CSV start. The earlier loss cutoff still wins. Existing
+requests keep their frozen endpoints, and audio sessions still require
+AAC coverage. No fabricated or duplicated picture is needed.
+
+The [closed display check](../../tests/window-capture.md#retained-display-replay)
+replayed the incident through Save using private copies and a bounded
+test reservation. The first staging attempt reached the disposable-copy
+journal limit. The display check now keeps the verified input copies for
+comparison. The resulting silent H.264 MP4 ran 14.35 s. Its 861 decoded
+marker strips matched the retained input strips byte for byte. All 861
+timestamps matched the primary pattern, none matched the secondary, and
+229 values were distinct. This checks only the retained interval.
+The corrected exporter needs its own qualification before live use.
+
 ## Evidence by source
 
 | Reference row | Prior evidence | Remaining proof on current production |

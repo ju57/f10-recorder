@@ -165,6 +165,7 @@ internal sealed partial class ReplayCache : IDisposable
         internal Task Stop, Retirement;
         internal long? SourceLostAt;
         internal ReplaySourceLoss Loss;
+        internal bool VerifyRetainedBounds => History != null && (Info.RecordAudio || Loss == ReplaySourceLoss.Display);
         internal double? FrozenSourceEnd;
         internal readonly HashSet<Task> Saves = [];
         internal ReplayCompletedHistory History;
@@ -832,8 +833,8 @@ internal sealed partial class ReplayCache : IDisposable
                 if (session.SourceLostAt.HasValue)
                 {
                     if (session.FrozenSourceEnd is not double frozen) return new(0, session.Bytes);
-                    if (session.History != null && session.Info.RecordAudio)
-                        start = ReplayHybridPlan.WindowStart(start, session.Info.FramesPerSecond);
+                    if (session.VerifyRetainedBounds)
+                        start = ReplayHybridPlan.RetainedStart(start, session.Info.FramesPerSecond);
                     end = Math.Min(end, frozen);
                     if (onlyNewFootage && session.PublishedEnd is double saved) start = Math.Max(start, saved);
                 }
@@ -1019,8 +1020,8 @@ internal sealed partial class ReplayCache : IDisposable
                 ReplayInterval RequestedInterval()
                 {
                     var full = request.AfterSourceLoss.HasValue &&
-                        session.History != null && session.Info.RecordAudio && available.Count > 0
-                        ? ReplayHybridPlan.WindowInterval(available.Min(s => s.Start), end,
+                        session.VerifyRetainedBounds && available.Count > 0
+                        ? ReplayHybridPlan.RetainedInterval(available.Min(s => s.Start), end,
                             session.Info.ReplaySeconds, session.Info.FramesPerSecond)
                         : ReplayInterval.AtRequest(available, end, session.Info.ReplaySeconds);
                     return onlyNewFootage ? full.Since(session.PublishedEnd) : full;
@@ -1150,7 +1151,7 @@ internal sealed partial class ReplayCache : IDisposable
             else
             {
                 frozen = Math.Min(frozen, available[^1].End);
-                if (session.History != null && session.Info.RecordAudio)
+                if (session.VerifyRetainedBounds)
                     tails = available.TakeLast(2).Reverse().ToArray();
             }
         }
@@ -1159,7 +1160,7 @@ internal sealed partial class ReplayCache : IDisposable
             double covered = 0;
             foreach (var tail in tails)
             {
-                try { covered = session.History.WindowEnd(tail); break; }
+                try { covered = session.History.RetainedEnd(tail); break; }
                 catch (Exception error) when (StorageFailure(error) || error is NotSupportedException or OperationCanceledException)
                 {
                     // A very short final row may have no AAC. Use the preceding

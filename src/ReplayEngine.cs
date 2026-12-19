@@ -165,6 +165,12 @@ namespace F10Recorder
             return new(new ReplaySessionInfo(directory, Path.Combine(directory, "segments.csv"), 60, audio ? 20 : 5, audio ? 60 : 30,
                 "h264_nvenc", ".ts", true, audio), null, end);
         }
+        internal static CaptureSession OpenRetainedDisplayForChecks(string directory, double end)
+        {
+            if (!double.IsFinite(end) || end <= 0 || end > 21) throw new IOException("Invalid display fixture cutoff.");
+            return new(new ReplaySessionInfo(directory, Path.Combine(directory, "segments.csv"), 60, 20, 60,
+                "h264_nvenc", ".ts", true, false), null, end);
+        }
         CaptureSession(ReplaySessionInfo info, string originalScope, double end)
         {
             settings = new Settings { ReplayMinutes = 1, FramesPerSecond = info.FramesPerSecond, BitrateMbps = info.BitrateMbps,

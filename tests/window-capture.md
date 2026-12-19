@@ -504,3 +504,27 @@ Local machine-specific reports and third-party source extracts remain in ignored
 clean-footage/coexistence and applicable acceptance gates are met. Early prototype
 source integration does not assert those gates passed; see
 [prototype status](../docs/prototype-status.md).
+
+## Retained display replay
+
+For private, closed 1080p60 H.264 monitor evidence without audio, use
+the queue build that includes the pinned media executable. Review
+`--window-retained-plan` first. Supply the reviewed SHA-256 of
+`segments.csv` followed by each listed chunk digest in order starting
+at chunk **1**. The manifest must start at zero and include the warmup
+row even when the excluded chunk zero is gone. Allow 2–20 eligible
+chunks, at most 20 seconds total and 48 MiB of inputs.
+
+```powershell
+dotnet $checks --window-retained-plan
+dotnet $checks --display-retained-checks artifacts/display-save $session ($digests -join ',')
+```
+
+Use a fresh task-owned root. Allow 512 MiB with a stop at 384 MiB,
+64 MiB sibling scratch and 100 GiB free. The check copies and verifies
+the selected evidence, simulates loss 250 ms beyond the final row and
+runs one closed Save with normal validation and a test-only reservation.
+It can use NVENC. It starts no acquisition or playback and installs no
+calibration. Limit the controller to 60 s plus producer cleanup. Keep
+the copies and output for independent decoding and marker comparison.
+This does not test the visible warning or the live restart.
