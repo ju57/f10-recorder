@@ -1263,6 +1263,63 @@ the [status controls](../../tests/capture-status.md). Replacing a capture
 session or repairing the engine can require saving the paused replay first,
 then resuming or exiting. No check authorizes starting on a different window.
 
+### Rechecking stopped inputs on f4713e4
+
+The private Release worker on f4713e4 repeated all four paused exports
+above. The hashes of both pairs were unchanged. The monitor decoder
+matched all 861 pictures in each file to the completed segments and
+found one tick per frame with PTS equal to DTS. Both window exports
+again contained 75 ordered pictures and 60,281 decoded stereo samples.
+No capture process started. The stop and storage checks passed before
+each Save.
+
+The Windows and Core assemblies below identify this particular test build.
+A separate Avalonia build of the same source produced different assembly
+hashes. The old monitor receipt passed with its original build but failed
+the new scope check before capture. Treat a rebuild as a new candidate
+until the identity check succeeds.
+
+| Private Release assembly | SHA-256 |
+| --- | --- |
+| Windows | 9f3e625d1f87f4b8dfcb96a23084e76f89603edd83a41f8897c0bedc049963a6 |
+| Core | c967f43bfa94b62972f82e3806cde703c53801eab086472095b4ace985141edc |
+
+The same worker build passed 15 retirement, 23 status, 106 ownership,
+nine host, six held-worker, 218 duration, 106 acquisition plan, 137
+catalog, 137 playback storage and 12 runtime checks. Race and durable
+storage checks passed. The hidden Settings, Overlay and notice checks
+used a separate build from the same commit with controlled worker events.
+They verify content and action availability. Physical visibility and
+timing still require a live witness.
+
+The [generated audio fixtures](../../tests/audio-clock.md#generated-audio-track-replays)
+allowed an additional comparison. Each had eleven one-second segments.
+Register the generated source in a closed private worker, prepare all
+eleven indexes and check the reported ten seconds. For the loss case
+stop acquisition, mark display loss and confirm closure first. Send
+Pause over the pipe, require Save to become available while unready,
+request restart while still paused and Save the original interval
+[1, 11). Compare the published file with the packet output for the
+same layout. Independently run the replay scorer for both layouts.
+
+On 3bb3975 the mixed control passed. With separate tracks, ten seconds
+became zero and Save stayed unavailable. The log recorded two AAC layout
+rejections, one for each candidate tail. On f4713e4 all ten seconds
+remained available for both layouts, including separate tracks after a
+reported display loss. Every published file matched the reference bytes.
+Each decoded to 600 pictures and 480,000 stereo frames per track. The
+scorer confirmed channel order, tones and silent intervals. The separate
+files contained 944 AAC packets against 472 for the mix, including
+preroll. These are generated signals. The check cannot qualify live
+two-track input, microphone capture or storage capacity.
+
+| Private comparison | SHA-256 |
+| --- | --- |
+| Generated segment and reference inventory | 64233d2c29ff8b10bd0a4ae8391413ab4a373f5c5d366c558488edb9434f2c45 |
+| Separate published MP4, with and without display loss | cc490d13f71397e2b4f7e8a50d33382c87201b01171f1e93748bd44c2b1f3fe8 |
+| Mixed published MP4 | c701cbf3eb6ce6046e5c35a2abb7d1a10d35557e0bb6aed0fa8e36b3b18c2bab |
+| Recheck inventory, 42 manifests including two expected refusals | 51a334c884eb6e8f91dcb8120dfa1e450f3ee1f55eab16b2d74593d586b19617 |
+
 ## What desktop output timestamps establish
 
 The CPU replay in [the native delay controls](../../tests/ffmpeg-delay-capture.c)
@@ -1369,6 +1426,15 @@ session waits for the reference size, including after a supported window
 returns smaller. This limitation affects both initial capture and recovery.
 Changing it requires addressing the measured scope in the
 [selected-window storage contract](../storage-admission.md#selected-window-evidence).
+
+A second limitation affects a window whose video stalls while the
+original window stays open. If a supported presentation returns without
+an observed change of window generation, the [delivery check](../../projects/F10Recorder.Windows/WindowReplayProfile.cs)
+can still be waiting for a verified return. The [current recovery steps](../../tests/window-capture.md)
+are to minimize and restore the original window or select it again.
+The handle alone cannot establish that the same window and fresh video
+have returned. Automatic recovery within ten seconds in this case
+remains unproven.
 
 The [identity-only check](../../tests/window-capture.md#isolated-window-identity-checks)
 ran with the paused worker and its real control channel after the resume
