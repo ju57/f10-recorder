@@ -238,24 +238,37 @@ ended before capture, with PID zero. Live worker Save, visible warning,
 recovery timing, privacy and interruption handling remain open. Preserve
 the measured binaries and recheck identity before any new trial.
 
-### Proposed single display interruption
+### Single display interruption rehearsal
 
-Conditional on successful isolated prelaunch, a matching measurement,
-an offline rehearsal of the controls and fresh consent, run one
+The private controller started the measured worker paused and attached
+the [isolated UI](../../projects/F10Recorder.AcceptanceUi/Program.cs).
+Both rehearsals completed 40 status and display observations with capture
+PID zero and clean shutdown. The final rehearsal rendered only in memory
+and tested simulated deadlines, missing disconnection, stale producer,
+flat frame counter, return loss and the two Save decisions. No physical
+display change, captured frame or visible warning was tested.
+
+With fresh consent run one diagnostic
 [source recovery trial](../../tests/beta-qualification-plan.md#separate-recovery-trials).
-Use only a setup verified to restore the same primary automatically.
 Keep both displays free of private content. Use a silent numbered pattern
-on the primary and a different marker, visible worker UI and synchronized
-clock on the surviving screen. Start unpaused with no pending Save.
+on the primary and a different marker on the surviving screen. The clocks
+are paint timestamps. They cannot establish actual presentation alone.
 
 1. Automatically check the display binding, storage, binaries and catalog.
-   Allow 30 s to start and collect at least 10 s of healthy numbered frames.
-2. On cue the operator disconnects only the primary display signal, waits
-   five seconds and reconnects once. No game, driver or display setting
-   changes. Restore the cable even on abort. No manual restart during timing.
-3. Independently log topology and presentation against QPC. A separately
-   consented silent optical witness at 60 fps or better must show the
-   surviving screen, the warning and timed markers. Bound loss and return
+   Click pattern A within 60 s. Allow 30 s for at least 10 s of history.
+2. At DESLIGA press the primary monitor power button once. Leave the other
+   screen on. The controller waits up to 15 s for Windows to remove the
+   selected display. Five seconds after removal it prompts VOLTA A LIGAR.
+   Turn the same monitor back on, including after an abort. Do not touch
+   cables, change settings or restart the recorder. Require automatic
+   return of the original display and output. A dark panel alone is
+   insufficient.
+3. Log topology and worker events against QPC. Silent external video at
+   60 fps or better can document both screens, the visible warning and
+   the physical action for diagnosis. Formal scoring still needs the
+   independent calibrated witness in the
+   [collection gates](../../tests/beta-qualification-plan.md#collection-gates).
+   Bound loss and return
    independently of worker detection. Use the earliest plausible loss and
    supported return and the latest visible warning and healthy acquisition,
    including clock and frame uncertainty. Require at most 2 s and 10 s
@@ -266,7 +279,8 @@ clock on the surviving screen. Start unpaused with no pending Save.
    and absence of the other display. Missing evidence is inconclusive.
    Pause and explicit restart require separate trials.
 
-Limit acquisition to 90 s and the whole run to five minutes. Stop on
+End the observation at 80 s with a separate pause watchdog at 82 s.
+Allow 90 s for acquisition including shutdown and five minutes overall. Stop on
 wrong source, unsafe storage, unexpected input, missing witness, operator
 abort, missed deadline or completion. Use supported shutdown and verify
 writer exit. Keep all evidence, including partial outputs. Allow 3 GB
