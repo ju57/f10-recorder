@@ -297,7 +297,7 @@ monitor receipt and the real worker and UI. The primary power button
 removed that display from Windows. The operator saw “Recording is
 recovering” on the remaining display. The worker created that event
 within 0.769 s of the last positive topology sample. Creation does
-not measure visible latency. Review the external video separately.
+not measure visible latency. The external observations follow below.
 
 The original primary returned automatically. The new capture process
 used a different session directory. The controller observed Ready,
@@ -314,6 +314,48 @@ last observation still showed Ready, 1,097 frames and 16 s buffered.
 This was a controller timeout, not evidence of a second outage. The
 worker paused and stopped, the UI closed normally and both capture
 processes exited. Keep the failed run. No automatic repeat.
+
+### Phone evidence for the power-button trial
+
+The local 3840 × 2160 video has 3,989 distinct presentation timestamps.
+The analysis used the video stream alone. All 1,410 successive decoded
+samples in the transition review matched the ordered packet timestamps.
+Their spacing varied between 10 and 11 ticks on a 600 Hz time base.
+Five visible pattern clocks matched the worker trial log. Paint-to-video
+offsets varied by about 0.16 s, so the clocks identify the trial and
+sequence but cannot provide a calibrated physical latency measurement.
+
+| Phone time (s) | Observation |
+| --- | --- |
+| 29.085 | The primary panel went dark. The secondary still showed B. |
+| 31.040–33.160 | The sampled area of B went dark and returned. Both panels were dark during the overlap. |
+| 34.012–34.58 | The camera panned far enough to show the amber edge, icon and part of the recording warning. The right edge of the notice was cropped. |
+| 34.75 and 35.65 | Saving appeared, followed by the failure notice. |
+| 46.853 | Pattern A appeared on the physical right panel, where B had been. |
+| 48.373 | The left panel showed the desktop. A remained on the right. |
+| 49.042–49.075 | A green notification appeared on the right, consistent with the logged recovery event. |
+
+**The two-second visible-warning gate remains open.** Roughly 4.08 s
+elapsed between the primary going dark and the secondary showing its
+pattern again. The camera did not cover the notification corner at onset.
+The first partial view is not the appearance time. Physical panel power,
+loss of the Windows output and loss of usable capture are distinct events.
+This video cannot establish the exact delay from source loss to legibility.
+
+**The return is also unqualified.** The recording shows that Windows moved
+the test pattern. The screen position of A no longer identified the capture
+source. Neither a source switch nor capture of the desktop can be inferred
+from the phone video. Without a post-return replay, the advancing worker
+counter does not establish image identity, freshness or privacy.
+
+The revised local controller checks both pattern positions and representative
+unobscured points before producer launch, rechecks placement during capture
+and distinguishes a failed retained Save from loss of the new producer.
+Replaying the incident observations offline issued one simulated retained
+request and one simulated fresh request. The latter remains untested live.
+Keep both screens clear of private material and the entire notification
+corner in view for any separately authorized repeat. Retain the independent
+[physical timing requirements](../../tests/beta-qualification-plan.md#collection-gates).
 
 ### Frozen display interval correction
 
@@ -338,6 +380,12 @@ marker strips matched the retained input strips byte for byte. All 861
 timestamps matched the primary pattern, none matched the secondary, and
 229 values were distinct. This checks only the retained interval.
 The corrected exporter needs its own qualification before live use.
+
+The build from 4e753a2 reproduced the 861 matching decoded marker strips
+and passed 106 offline acquisition controls. Desktop, worker checks and
+the controller used matching Core and Windows binaries. The prior receipt
+failed scope validation. The new one-minute silent primary plan and its
+first-case rehearsal passed offline. No new acquisition took place.
 
 ## Evidence by source
 
