@@ -471,7 +471,7 @@ Keep the [physical timing gate](../../tests/beta-qualification-plan.md#collectio
 open. The phone is an uncalibrated diagnostic witness. Do not start the
 deadline at display restoration or use the worker event as visible proof.
 
-### Next diagnostic with continuous display output
+### Window closure with continuous display output
 
 Use the [attended close measurement](../../tests/window-capture.md#selected-window-measurements)
 once with a fixed external camera. The earlier attended run verified
@@ -497,6 +497,27 @@ presenter. It does not time worker transport or the monitor recovery card.
 4. Keep production timing open until the worker and independent witness
    meet the [collection gates](../../tests/beta-qualification-plan.md#collection-gates).
    Do not substitute this result for the separate display-loss trial.
+
+#### Attended result on 4e753a2
+
+The private controller used the measured Core, Windows and Desktop
+assemblies. The operator reported 895 then 589 with uncertainty before
+the challenge was inspected. The recorded challenges were 885 then 589.
+The loss code matched. The active code differed by one digit, so the
+two-code recognition check did not pass. Screen placement and continuous
+visibility still need independent confirmation.
+
+The controller detected closure within 20.728 ms of the start of the
+close call. The presenter returned 11.885 ms after detection, or
+32.6123 ms after the start of the call. Neither interval measures visible
+pixels. Keep the two-second visual result pending optical review.
+
+The producer exited successfully and was absent before Save. The private
+replay decoded all 373 pictures over 6.217 s. The active card interval
+covered 210 saved pictures with 168 distinct paints. Playback continued
+through shutdown and the larger of the two coded A/V bounds was 37.316 ms.
+The offline checker passed. Replay SHA-256 was
+`0a2dc82343b4a31d2470a22ca107003906adf7eebf4860896bdcd53ad93f06f0`.
 
 ## Evidence by source
 
