@@ -1,7 +1,7 @@
 """Report hypothetical suite exclusions. Never write workflow outputs."""
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -20,6 +20,29 @@ SUITES = {
               "F10Recorder.WorkerChecks"},
     WORKER: {"F10Recorder.WorkerChecks", "F10Recorder.LoopbackChecks"},
 }
+
+# CI copies shadow.py from the trusted base. Keep this pin here so the
+# advisory route needs no extra checkout or workflow input.
+WORKER_SCRIPT_DIGEST = "f5bd26e72c4a151bd4991802255788e179e4575f1479aae60206e1d173489829"
+
+
+def worker_scripts(files):
+    inputs = {}
+    for path, oid in files.items():
+        name = PurePosixPath(path.lower())
+        # Step 16 reads every tests/**/*.ps1, including the wrappers in
+        # steps 70 and 71. Python discovery and imports can also load new
+        # modules from tests/ or from the checkout root (python -m).
+        under_tests = name.parts[0] == "tests"
+        root_module = len(name.parts) == 1 or (
+            len(name.parts) == 2 and name.name.startswith("__init__.")
+        )
+        python_input = name.suffix in {".py", ".pyc", ".pyd"}
+        # rglob("*.ps1") also matches a bare .ps1 and directories.
+        powershell_input = under_tests and any(part.endswith(".ps1") for part in name.parts[1:])
+        if powershell_input or (python_input and (under_tests or root_module)):
+            inputs[path] = oid
+    return inputs
 
 
 def changed(start, end):
@@ -41,6 +64,8 @@ def changed(start, end):
 def projects(files, paths):
     if files.get(WORKFLOW) not in REVIEWED:
         raise ValueError("workflow drift")
+    if impact.snapshot_digest(worker_scripts(files)) != WORKER_SCRIPT_DIGEST:
+        raise ValueError("worker script drift")
     result = impact.analyze(files, paths)
     if result["uncertainty"]:
         raise ValueError("unmapped or shared input")

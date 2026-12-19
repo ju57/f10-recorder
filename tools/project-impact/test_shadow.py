@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import impact
 import shadow
@@ -69,6 +70,70 @@ class Shadow(unittest.TestCase):
         mixed = self.commit({UI: broken}, audio)
         self.assertEqual(set(shadow.decide([self.base, mixed])), ALL)
         self.assertEqual(set(shadow.decide([self.base, ui, self.base, audio])), ALL)
+
+    def test_prior_wrapper_change_blocks_later_desktop_proposal(self):
+        wrapper = "tests/pilot-storage.ps1"
+        changed = self.commit({wrapper: b"Get-Content " + UI.encode()})
+        later = self.commit({UI: b"Desktop edit"}, changed)
+        mixed = self.commit({wrapper: b"new checks", UI: b"Desktop edit"})
+        for start, end in [(self.base, mixed), (changed, later)]:
+            with self.subTest(start=start):
+                result = subprocess.run([sys.executable, "-I", "-B", shadow.__file__, start, end],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                for suite in ALL:
+                    self.assertIn(f"{suite} - keep", result.stdout)
+
+    def test_prior_python_import_change_blocks_desktop_proposal(self):
+        files = impact.snapshot()
+        for path in ("unittest.py", "unittest/__init__.py", "tests/csv.py",
+                     "tests/csv/__init__.py", "tests/csv.cp314-win_amd64.pyd"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "worker script drift"):
+                shadow.projects(files | {path: "0" * 40}, [UI])
+
+    def test_worker_script_inventory(self):
+        files = impact.snapshot()
+        for path in ("pilot-storage.ps1", "pilot-storage-launch-checks.ps1", "review-trial-copies.py",
+                     "test_recording_launch_coverage.py", "test_window_measurement.py",
+                     "test_artifact_inventory.py", "test_artifact_preflight.py", "test_artifact_recovery.py",
+                     "artifact_inventory.py", "artifact_preflight.py", "window_measurement.py"):
+            key = "tests/" + path
+            with self.subTest(path=path):
+                self.assertIn(key, files)
+                for oid in (None, "0" * 40):
+                    altered = files.copy()
+                    if oid is None:
+                        del altered[key]
+                    else:
+                        altered[key] = oid
+                    with self.assertRaisesRegex(ValueError, "worker script drift"):
+                        shadow.projects(altered, [UI])
+
+        for path in ("test_artifact_extra.py", "nested/test_artifact_extra.py",
+                     "nested/__init__.py", "nested/new.PS1", ".ps1", "helpers.ps1/fixture.txt"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "worker script drift"):
+                shadow.projects(files | {"tests/" + path: "0" * 40}, [UI])
+
+        moved = files.copy()
+        moved["tests/test_artifact_renamed.py"] = moved.pop("tests/test_artifact_recovery.py")
+        with self.assertRaisesRegex(ValueError, "worker script drift"):
+            shadow.projects(moved, [UI])
+
+    def test_reviewed_script_pin_applies_to_both_endpoints(self):
+        wrapper = "tests/pilot-storage.ps1"
+        original = impact.git("show", self.base + ":" + wrapper)
+        updated = self.commit({wrapper: original + b"\n# reviewed comment\n"})
+        later = self.commit({UI: b"Desktop edit"}, updated)
+        reviewed = impact.snapshot_digest(shadow.worker_scripts(impact.snapshot(updated)))
+        self.assertNotEqual(reviewed, shadow.WORKER_SCRIPT_DIGEST)
+        with patch.object(shadow, "WORKER_SCRIPT_DIGEST", reviewed):
+            self.assertEqual(set(shadow.decide([updated, later])), ALL - {shadow.WORKER})
+            # Isolate each endpoint from the separate unmapped-path fallback.
+            # Even a path list that omits the wrapper must not hide drift.
+            with patch.object(shadow, "changed", return_value=[UI]):
+                for pair in ([self.base, later], [later, self.base]):
+                    with self.subTest(pair=pair), self.assertRaisesRegex(ValueError, "worker script drift"):
+                        shadow.decide(pair)
 
     def test_fail_closed(self):
         for changes in ({UI: None}, {UI: None, UI + ".cs": b"moved"},

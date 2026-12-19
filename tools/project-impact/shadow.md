@@ -45,6 +45,56 @@ added WorkerChecks fixtures alongside audit and check edits. Replaying
 each landed range keeps all groups. Both full runs passed. Neither
 changed the workflow or project pins. Actual savings were zero.
 
+## Worker script coverage
+
+A wrapper can start reading a Desktop file without changing the workflow.
+The wrapper edit itself keeps all suites. To catch a later Desktop-only
+edit, the trusted reporter compares the script inventory at **both ends
+of every range** against one reviewed digest. It never imports scripts
+from the trees under analysis. A mismatch returns exit 2 and keeps all
+groups, even when the changed wrapper is absent from the current diff.
+
+The numbers refer to the [command inventory](../../docs/research/ci-inventory/commands.md).
+Paths below are relative to `tests/`.
+
+- Step 16 runs `test_recording_launch_coverage.py`, `test_window_measurement.py`,
+  discovered `test_artifact_*.py` tests and `review-trial-copies.py`. Include
+  the local imports `window_measurement.py`, `artifact_inventory.py` and
+  `artifact_preflight.py`. To cover new discovery matches and local imports,
+  include all Python modules under `tests/`, even those outside the current
+  import graph. Also include top-level modules and package initializers in
+  the checkout root. An added `unittest.py` there can change what
+  `python -m unittest` executes. Match `.py`, `.pyc` and `.pyd` without
+  regard to case.
+- Steps 70 and 71 use `pilot-storage.ps1`. Step 70 also runs
+  `pilot-storage-launch-checks.ps1`, which invokes the wrapper. Step 16
+  reads every `*.ps1` under `tests/` as input, so even a change to a
+  launcher read only as text requires review.
+
+At eafd02e the inventory covers 35 Python and 90 PowerShell files.
+The digest binds the original path and Git blob ID of each entry, including
+the membership of discovered sets. This check covers the reviewed scripts.
+It does not establish independence of compiled code, external packages or
+runtime loading.
+
+### Reviewing a change
+
+From the repository root, use a trusted copy of the tool and a committed
+snapshot. To inspect another revision replace HEAD with its full commit ID.
+
+```sh
+python -I -B -c "import sys; sys.path.insert(0, 'tools/project-impact'); import shadow, impact; scripts = shadow.worker_scripts(impact.snapshot('HEAD')); print(*sorted(scripts.items()), sep=chr(10)); print(impact.snapshot_digest(scripts))"
+```
+
+Compare the listed paths and blobs with the last reviewed tree. Inspect
+new imports, discovery rules and runtime dependencies. If the worker now
+depends on another root, keep all suites until the map covers it. Update
+the inventory rules and tests as needed before changing
+`WORKER_SCRIPT_DIGEST` in the trusted reporter. Run the [graph and suite
+tests](README.md) and review the diff. The script change itself still
+gets full verification. Only later ranges with both trees matching the
+reviewed inventory can produce a proposal again.
+
 ## Ranges and controls
 
 The [router](../../.github/workflows/ci.yml) supplies merge-base to PR
