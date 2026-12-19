@@ -165,6 +165,17 @@ consulting a window provider that throws on every query. It must remain
 paused and unready. A separate supervisor resumes against a provider that
 fails once and then reports a minimized window. The pending resume must
 allow the normal retry delay and the target must remain unready.
+
+Three closed, two-second nonmedia sources cover a voluntary Pause, Pause
+after display loss with a pending topology change and Pause after window
+loss. Hold the supervisor before detaching the source and reject Save
+until the drain completes. Check the original cutoff, session identity,
+loss reason and actual publication of a controlled 2 KiB sentinel.
+Resume must wait for an accepted export. After publication check Only new
+footage, a later storage stop and a fresh, empty replacement on Resume.
+No sentinel is a playable file. The worker and real MP4 evidence is
+described in the [capture investigation](../docs/research/capture-presentation.md#saving-confirmed-history-while-paused).
+
 The retirement cases stay paused. A controlled export thread waits while
 source metadata/diagnostic closure fails, then verifies accepted
 work drains, failed inputs remain and a hold is reported. A healthy control

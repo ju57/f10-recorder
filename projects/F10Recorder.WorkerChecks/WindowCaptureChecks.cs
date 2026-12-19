@@ -164,7 +164,8 @@ internal static class WindowCaptureChecks
             var failedShot = await Until(s => !s.ScreenshotInProgress, "Missing-target screenshot did not finish.");
             Require(string.IsNullOrEmpty(failedShot.LastScreenshot), "Missing target silently produced a screenshot.");
             await Call("pause", true);
-            await Until(s => s.Paused && !s.Ready && !s.CanSave, "Deliberate pause was not retained.");
+            report["pausedHistory"] = await Until(s => s.Paused && !s.Ready && s.CanSave && s.Metrics.CaptureProcessId == 0 &&
+                s.Metrics.BufferedSeconds >= 1, "Deliberate pause lost the closed window's eligible history.");
             await Call("quit"); worker.WaitForExit(15000);
             worker.Dispose(); worker = null;
             worker = Launch(desktop, "--recorder-worker", "--data-dir", data);

@@ -120,6 +120,13 @@ internal sealed class WorkerStatus
     internal WorkerStatus ForClient()
     {
         var result = (WorkerStatus)MemberwiseClone();
+        // The supervisor can confirm a stopped session after this reply sampled
+        // its metrics. Wait for a consistent reply before offering paused Save.
+        if (Paused)
+        {
+            result.CanSave = CanSave && Phase == CapturePhase.Paused && !Ready && !Applying && !Stopping &&
+                Metrics is { CaptureProcessId: 0, ReplayStorageSafetyHeld: false, BufferedSeconds: >= 1 - 1e-9 };
+        }
         if (Config != null)
         {
             result.Config = new Settings();

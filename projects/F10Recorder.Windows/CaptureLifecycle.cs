@@ -27,6 +27,9 @@ internal sealed class CaptureLifecycle
     // Source loss leaves completed footage available. A reset instead blocks
     // the attached replay until the supervisor has detached the old session.
     internal bool AllowsReplaySave { get { lock (gate) return !paused && !closing && !restart; } }
+    // A topology notification can race Pause after a source disappears. Only
+    // the owner can discard that timeline with an explicit restart.
+    internal bool CanRetainOnPause { get { lock (gate) return !paused && !closing && (!restart || environmentRestart); } }
     internal long ResetRequest { get { lock (gate) return restart ? generation : 0; } }
     internal void CompleteReset(long request)
     {

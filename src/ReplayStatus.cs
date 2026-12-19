@@ -47,8 +47,7 @@ namespace F10Recorder
         {
             var result = new ReplayPresentation
             {
-                CanSave = canSave && !paused && !applying && (!saving ||
-                canQueueReplay)
+                CanSave = canSave && !applying && (!saving || canQueueReplay)
             };
             if (phase == CapturePhase.Reconnecting || phase == CapturePhase.Unknown)
             {
@@ -65,8 +64,10 @@ namespace F10Recorder
             else if (paused)
             {
                 result.Heading = "Replay paused";
-                result.Detail = "Buffering is off until you choose Resume. Saved clips are kept.";
-                result.CanSave = false;
+                result.CanSave &= phase == CapturePhase.Paused;
+                result.Detail = result.CanSave
+                    ? "Buffering is off. Save the replay before you choose Resume or exit."
+                    : "Buffering is off until you choose Resume. Saved clips are kept.";
             }
             else if (ready && phase == CapturePhase.Buffering)
             {

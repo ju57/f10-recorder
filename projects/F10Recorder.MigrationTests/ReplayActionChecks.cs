@@ -25,6 +25,7 @@ internal static class ReplayActionChecks
         if (Directory.Exists(root)) throw new IOException("Fresh replay action root required.");
         Directory.CreateDirectory(root);
         AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
+        Application.Current.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
         Application.Current.Styles.Add(new FluentTheme()); Ui.AddStyles(Application.Current.Styles);
         using var done = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         bool passed = false; string error = null; var checks = new List<string>();
@@ -192,6 +193,40 @@ internal static class ReplayActionChecks
                 client.Update(Status(false));
                 Require(!Shows("2 of 2 waiting") && !Shows(original) && save.IsEnabled, "Drained queue stayed visible.");
                 checks.Add("queue-capable-settings-save-reconnect-and-drain");
+                WorkerStatus Paused(bool retained)
+                {
+                    var status = Status(false);
+                    status.Paused = true;
+                    status.Phase = CapturePhase.Paused;
+                    status.Ready = false;
+                    status.CanSave = retained;
+                    return status;
+                }
+                client.Update(Paused(false));
+                overlay.UpdateState();
+                Require(!save.IsEnabled && !overlay.SaveAction.IsEnabled, "Paused buttons ignored unavailable history.");
+                client.Update(Paused(true));
+                overlay.UpdateState();
+                Require(save.IsEnabled && overlay.SaveAction.IsEnabled && Shows("Replay paused"),
+                    "Confirmed history did not enable both paused Save actions.");
+                // This panel has no Window from which to inherit application styles.
+                Ui.AddStyles(overlay.Styles);
+                Prepare(overlay);
+                overlay.Measure(new Size(440, 900));
+                overlay.Arrange(new Rect(0, 0, 440, 900));
+                Require(overlay.SaveAction.Background == Ui.Accent && overlay.SaveAction.Bounds.Height >= 76,
+                    "Offscreen overlay lost the primary Save styling or layout.");
+                using (var bitmap = new RenderTargetBitmap(new PixelSize(440, 900)))
+                {
+                    bitmap.Render(overlay);
+                    bitmap.Save(Path.Combine(root, "paused-overlay.png"), PngBitmapEncoderOptions.Default);
+                }
+                response = new WorkerReply { ReplayAccepted = true, Status = Paused(false) };
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                overlay.UpdateState();
+                Require(commands == 5 && client.Paused && !client.Ready && !save.IsEnabled && !overlay.SaveAction.IsEnabled,
+                    "Saving paused footage resumed capture or ignored the worker's new admission state.");
+                checks.Add("paused-history-settings-and-overlay-follow-worker-admission");
                 var firstReply = new TaskCompletionSource<WorkerReply>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var submitted = new List<long>();
                 int warnings = 0;

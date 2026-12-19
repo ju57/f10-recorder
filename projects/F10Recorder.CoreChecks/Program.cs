@@ -144,6 +144,13 @@ File.WriteAllText(Path.Combine(data, "save-timeline.json"), JsonSerializer.Seria
 // Readiness is independent of enabled intent, saved footage and an in-flight save.
 var minimized = ReplayPresentation.Describe(CapturePhase.TargetMinimized, "Restore the window.", false, false, true, false, false, true, 12);
 Require(minimized.CanSave && !minimized.Healthy && minimized.Heading.Contains("minimized") && minimized.Detail.Contains("Previously buffered"), "A minimized target must retain save access without advertising live recording.");
+var retainedPause = ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, false, false, true, 2);
+Require(retainedPause.CanSave && !retainedPause.Healthy && retainedPause.Heading.Contains("paused") && retainedPause.Detail.Contains("Resume"),
+    "A confirmed paused replay must remain savable without advertising active capture.");
+Require(!ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, false, false, false, true, 2).CanSave &&
+    !ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, true, false, true, 2).CanSave &&
+    !ReplayPresentation.Describe(CapturePhase.Paused, "", true, false, true, false, true, true, 2).CanSave,
+    "Paused presentation must still respect unavailable history, settings changes and queue admission.");
 foreach (var phase in new[] { CapturePhase.WaitingForTarget, CapturePhase.TargetClosed, CapturePhase.Recovering })
 {
     var status = ReplayPresentation.Describe(phase, "Source unavailable.", false, false, false, false, false, true, 0);

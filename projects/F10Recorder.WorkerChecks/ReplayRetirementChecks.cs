@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 
@@ -38,7 +39,8 @@ internal static class ReplayRetirementChecks
         public string OutputDemandIdentity => "retirement-check-exporter";
         public bool OutputProducerStopped => true;
         public double SaveCutoffAt(long timestamp) => 2;
-        public void FreezeAt(long timestamp) { }
+        internal long? FrozenQpc { get; private set; }
+        public void FreezeAt(long timestamp) => FrozenQpc ??= timestamp;
         public void StopCapture() { Stopped = true; if (stage is FailureStage.ManifestDrain or FailureStage.DiagnosticsDrain) throw new IOException(Diagnostic(stage)); }
         public void CheckCaptureHealth(double end) { }
         public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection)
@@ -59,6 +61,92 @@ internal static class ReplayRetirementChecks
     }
     static T Field<T>(ReplayEngine engine, string name) => (T)typeof(ReplayEngine)
         .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(engine);
+
+    static void CheckPausedHistory(string root, ReplaySourceLoss? loss)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, "pause-" + (loss?.ToString() ?? "active"))).FullName;
+        var settings = new Settings { SystemAudio = false, OutputDirectory = Directory.CreateDirectory(Path.Combine(profile, "output")).FullName };
+        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(profile, ProfileOwnership.RootDirectory),
+            new ReplayVolumeReservations(ProfileOwnership.RootDirectory));
+        var source = new Source(Path.Combine(profile, "buffer", "session-before"), FailureStage.None, false);
+        var fresh = new Source(Path.Combine(profile, "buffer", "session-after"), FailureStage.None, false);
+        foreach (var item in new[] { source, fresh }) Directory.CreateDirectory(item.ReplayInfo.Directory);
+        File.WriteAllText(Path.Combine(source.ReplayInfo.Directory, "chunk-000000000.ts"), "Controlled history");
+        File.WriteAllText(source.ReplayInfo.Manifest, "chunk-000000000.ts,0,2\n");
+        File.WriteAllText(fresh.ReplayInfo.Manifest, "");
+        var first = new TaskCompletionSource<ReplaySessionId>();
+        var replacement = new TaskCompletionSource<ReplaySessionId>();
+        using var release = new ManualResetEventSlim();
+        int starts = 0;
+        long lostAt = Stopwatch.GetTimestamp();
+        var closed = new ClosedReplayCheck(storage, () => Interlocked.Increment(ref starts) == 1 ? source : fresh,
+            (cache, id, stopping) =>
+            {
+                if (starts == 1 && loss.HasValue)
+                {
+                    cache.StopSourceAcquisitionAsync(id, lostAt, loss.Value).GetAwaiter().GetResult();
+                    cache.ConfirmSourceLoss(id);
+                }
+                if (!first.TrySetResult(id)) replacement.TrySetResult(id);
+                while (!stopping()) Thread.Sleep(10);
+                release.Wait(TimeSpan.FromSeconds(5));
+            });
+        using var engine = new ReplayEngine(settings, profile, false, false, null, storage, closed: closed);
+        SaveSubmission Press() => engine.SubmitSave(Stopwatch.GetTimestamp(), null);
+        try
+        {
+            var before = first.Task.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
+            Require(engine.CanSave && engine.Metrics.BufferedSeconds == 2, "Fixture has no eligible pre-pause history.");
+            // A topology notification can precede the owner's Pause command.
+            if (loss == ReplaySourceLoss.Display) engine.Restart(environmentChange: true);
+            long earliest = Stopwatch.GetTimestamp();
+            engine.Pause(true);
+            long latest = Stopwatch.GetTimestamp();
+            Require(engine.Paused && !engine.CanSave && !Press().Accepted, "Pause admitted before supervisor confirmation.");
+            release.Set();
+            Require(SpinWait.SpinUntil(() => engine.CanSave || source.Disposed, 4000) && engine.CanSave &&
+                source.Stopped && !source.Disposed && engine.Metrics.BufferedSeconds == 2,
+                "Pause discarded completed history or published an unconfirmed source.");
+            Require(loss.HasValue ? source.FrozenQpc == lostAt : source.FrozenQpc >= earliest && source.FrozenQpc <= latest,
+                "A later drain extended the pause or source-loss cutoff.");
+            engine.Restart(environmentChange: true);
+            engine.Pause(true);
+            Require(starts == 1 && engine.ReadCaptureStatus() is { Phase: CapturePhase.Paused, Ready: false } &&
+                engine.CaptureProcessId == 0 && engine.CanSave, "Reset revived acquisition or invalidated paused history.");
+            var save = Press();
+            Require(save.Accepted && source.ExportEntered.Wait(4000), save.Rejection ?? "Paused export did not start.");
+            bool blocked = false;
+            try { engine.Pause(false); }
+            catch (IOException) { blocked = true; }
+            Require(blocked && engine.Paused && !source.Disposed, "Resume discarded an accepted export.");
+            source.ReleaseExport.Set();
+            var result = save.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            Require(result.Succeeded && File.Exists(result.File) && result.Request.SessionId == before.Value &&
+                result.Request.AfterSourceLoss == loss && result.Interval is { Start: 0, End: 2 },
+                "Paused export changed its session, cutoff, or reason: " + result.Error);
+            settings.OnlyNewFootage = true;
+            engine.SetSavePreferences(settings);
+            Require(!engine.CanSave && !Press().Accepted, "Only new footage repeated a published paused interval.");
+            settings.OnlyNewFootage = false;
+            engine.SetSavePreferences(settings);
+            Require(engine.CanSave, "Full replay policy lost paused footage.");
+            if (loss == ReplaySourceLoss.Display)
+            {
+                storage.StopForStorageFailure("Controlled hold after pause.");
+                Require(!engine.CanSave && !Press().Accepted, "A later storage stop still admitted paused footage.");
+                return;
+            }
+            engine.Pause(false);
+            Require(!engine.CanSave && !Press().Accepted, "Resume exposed old footage.");
+            var after = replacement.Task.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
+            Require(after != before && source.Disposed && !engine.Paused && !engine.CanSave && !Press().Accepted,
+                "The empty replacement inherited its predecessor.");
+            engine.Pause(true);
+            Require(SpinWait.SpinUntil(() => fresh.Stopped, 4000) && !engine.CanSave && !Press().Accepted,
+                "An empty paused source admitted a save.");
+        }
+        finally { release.Set(); source.ReleaseExport.Set(); }
+    }
 
     static void CheckPausedWindow(string root)
     {
@@ -119,6 +207,12 @@ internal static class ReplayRetirementChecks
             results.Add(new { name = "paused-window-reset-without-discovery", passed = true });
             CheckResumeDiscovery(root);
             results.Add(new { name = "resume-window-discovery-backoff", passed = true });
+            foreach (var loss in new ReplaySourceLoss?[] { null, ReplaySourceLoss.Display, ReplaySourceLoss.Window })
+            {
+                string name = "paused-history-" + (loss?.ToString() ?? "active");
+                try { CheckPausedHistory(root, loss); results.Add(new { name, passed = true }); }
+                catch (Exception error) { failed++; results.Add(new { name, passed = false, error = error.ToString() }); }
+            }
             foreach (var (stage, failExport) in new[] { (FailureStage.ManifestDrain, false),
                 (FailureStage.DiagnosticsDrain, false), (FailureStage.Disposal, false),
                 (FailureStage.ManifestDrain, true), (FailureStage.None, false) })

@@ -27,8 +27,8 @@ from acquisition or silently discard the disputed pictures.
 
 The [functional monitor recovery](#physical-warning-on-4e753a2) and the
 [window-closure notice](#window-closure-with-continuous-display-output)
-address different parts of the
-loss contract. [Recheck and acceptance](#recheck-and-acceptance) lists the
+address different parts of the loss contract. The [paused worker checks](#saving-confirmed-history-while-paused)
+cover real exports from closed samples on a later build. [Recheck and acceptance](#recheck-and-acceptance) lists the
 remaining conditions. For a common failure, revisit scope before release.
 Borderless is a tested diagnostic alternative on this machine. It is not
 a universal workaround. Genuine exclusive capture stays with
@@ -1170,10 +1170,10 @@ reported zero, Save was disabled and the request returned a pause rejection.
 The test kept its sentinel files. Zero here means no accessible history,
 not proof that media was physically deleted.
 
-The [host](../../projects/F10Recorder.Windows/RecorderHost.cs) and
-[engine](../../src/ReplayEngine.cs) also prevent Save when paused. The
-monitor supervisor releases retained history on pause. The window supervisor
-retires its old session on pause or reset. This conflicts with
+On 4e753a2 the [host](../../projects/F10Recorder.Windows/RecorderHost.cs) and
+[engine](../../src/ReplayEngine.cs) also prevented Save when paused. The
+monitor supervisor released retained history on pause. The window supervisor
+retired its old session on pause or reset. This conflicted with
 [Q11](../release-plan.md) and the [beta decision on paused history](../beta-spec.md#4-capture-video-manual-recording-and-screenshots).
 Distinguish a voluntary pause with bounded, confirmed footage from a storage
 hold, unconfirmed producer exit or an empty session. Those conditions still
@@ -1189,6 +1189,57 @@ Keep this requirement visible for the integrated recovery tests in
 | --- | --- |
 | Pause control manifest | da43a53e15c21a606d11c83a8560bc309dcfd714afa498a6a8694feb05fc3d1c |
 | Display and window loss control manifest | 8a7634524a2606264b83efc49297df29d556dfdaf7a9681e509834a4b5eac916 |
+
+### Saving confirmed history while paused
+
+The supervisor keeps the nominated replay session during a voluntary
+pause. The cutoff is the Pause command or an earlier source loss. A
+previous loss keeps its original reason. An ordinary pause does not
+raise a false display or window loss. The supervisor must finish stopping
+the producer, release the capture storage guard and confirm the available
+interval before enabling Save. Paused footage still needs normal export
+admission, reservations, validation and publication. Resume starts a fresh
+timeline. A paused restart of the worker has no session to offer.
+
+The [retirement checks](../../tests/replay-ownership.md#f10recorderworkerchecks---replay-retirement)
+failed in three new cases on the previous implementation. The first
+correction still lost footage if a topology notification arrived immediately
+before Pause. A separate worker trial exposed a reply reporting zero
+seconds and Save available while the drain completed. The
+[status checks](../../tests/capture-status.md) now require a consistent
+paused reply. All ten retirement and 22 status cases passed in the
+subsequent build. The [offscreen checks](../../tests/replay-precision.md#f10recordermigrationtests)
+verified the Settings and Overlay actions with controlled replies.
+
+Four private trials used the real worker pipe with closed inputs and
+capture disabled. Each admitted one Save while paused, stayed unready
+with zero capture processes, published the requested session's file and
+quit normally. A restart request while paused did not start a producer.
+The source-loss cases explicitly marked the loss in the cache before
+Pause. The other cases used the same files without marking a loss.
+
+| Retained sample | Pause without reported loss | Pause after reported loss | Independent verification |
+| --- | --- | --- | --- |
+| Monitor, video only | 14.35 s | 14.35 s, Display | All 861 decoded pictures matched the completed source segments exactly. PTS and DTS progressed together at 60 fps. |
+| Selected window, existing mixed audio | 1.25 s | 1.25 s, Window | All 75 pictures in order at 60 fps, no marker displacement, continuous AAC packet timing, 60,281 decoded stereo samples and equal reported track durations. |
+
+Each pair was byte-identical to its earlier retained export. The private
+controller used the existing closed-source test interface and in-memory
+storage fixture. It could not activate a live source or publish a catalog.
+Separate held-worker checks verified refusal before engine launch, retained
+the hold across replacement and preserved the profile and startup state.
+The original private video-only receipt passed 27 checks on 4e753a2 with
+61 retained inputs and failed the new build's scope check. Do not copy
+that calibration to the new worker. These results cover stopped media,
+worker commands and output. Live shutdown, session transfer on a real
+source return and physical warning latency remain separate observations.
+
+| Private SHA-256 reference | Digest |
+| --- | --- |
+| Closed worker Windows assembly | 0ba6cb8a1c7599e790d3b2881d7b61340a3cec4239fb12ef8a0d727bba2afd64 |
+| Closed worker Core assembly | 7832b90cb31d5735779a43cc925b9fc9f0305a21d1d722b0417c95c75dceec4a |
+| Monitor MP4, both cases | 58c33fb05ff39b4c63474ac2810c183dd532f76b95a793067947a3ed7836df51 |
+| Window MP4, both cases | 34a2a0b5d550415a1f62f496897df5e566338cf3fab33fec230e5dd09112bd05 |
 
 ## What desktop output timestamps establish
 

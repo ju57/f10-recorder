@@ -57,7 +57,8 @@ internal static class HeadlessStatusChecks
             await Until(s => s.Ready && s.CanSave && s.Metrics.CaptureProcessId != first.Metrics.CaptureProcessId && s.Metrics.CaptureProgressSeconds >= 4, "Restart did not produce fresh capture readiness.");
             await Save();
             await Call("pause", true);
-            await Until(s => s.Paused && !s.Ready && !s.CanSave && s.Metrics.CaptureProcessId == 0, "Pause left stale readiness or save access.");
+            report["pausedHistory"] = await Until(s => s.Paused && !s.Ready && s.CanSave && s.Metrics.CaptureProcessId == 0 &&
+                s.Metrics.BufferedSeconds >= 1, "Pause failed to stop the producer and retain completed history.");
             await Call("quit"); Require(worker.WaitForExit(15000), "Worker did not quit."); worker.Dispose(); worker = Launch();
             await Until(s => s.Paused && !s.Ready && !s.CanSave && s.Metrics.CaptureProcessId == 0, "Intentional pause was lost across worker restart.");
             report["defaultMonitorSyntheticWorkerCompatibility"] = true; report["oldProtocolRejected"] = true; report["restartAndPersistedPause"] = true; report["result"] = "passed";

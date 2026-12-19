@@ -24,7 +24,11 @@ supervisor check after expiry, the worker takes the loss path. Before any report
 ordinary startup checks apply. An encoder exit takes priority over a simultaneous
 audio pipe failure. Save from the stopped session requires confirmed producer and storage
 closure. An automatic display reset must recheck the window after shutdown
-before retiring footage. An explicit restart or pause still resets the buffer.
+before retiring footage. During a voluntary pause, confirmed completed footage
+remains eligible for Save. It must keep its original loss cutoff. Check
+that there is no producer, readiness stays false and Save remains available.
+Resume starts a fresh session. Restarting the worker preserves pause intent
+without offering the previous session. Storage stops remain separate.
 
 A window that remains open after a video stall must be minimized and restored
 or selected again. An advancing frame counter alone cannot distinguish stale

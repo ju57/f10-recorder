@@ -45,7 +45,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     internal string CancelReplay(Guid id) => engine == null ? "The recorder is unavailable." : engine.CancelReplay(id);
     public Task CancelReplayAsync(Guid id) => CancelReplay(id) is string error
         ? Task.FromException(new InvalidOperationException(error)) : Task.CompletedTask;
-    public bool CanSave => !Applying && !Paused && engine?.CanSave == true;
+    public bool CanSave => !Applying && !disposed && engine?.CanSave == true;
     public bool Applying { get; private set; }
     public bool CaptureModeKnown => !Applying && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection;
     public bool ScreenshotInProgress { get; private set; }

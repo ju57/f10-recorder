@@ -13,6 +13,14 @@ The pause check simulates minimization, a display reset and late output. Only
 an explicit resume and a fresh attempt can restore readiness. These checks do
 not time a real source return.
 
+Paused Save has a separate admission check. The worker samples metrics
+and replay availability at different instants. A paused reply with missing
+or empty history, an active producer or a storage hold must keep Save off,
+even if the drain completes during the reply. A subsequent consistent
+reply can expose a stopped session without granting recording readiness.
+The [retirement checks](replay-ownership.md#f10recorderworkerchecks---replay-retirement)
+exercise the session and export behind that reply.
+
 Capture supervision owns the current immutable phase/readiness/message snapshot.
 Its status-changed event is a wake-up signal: the owner-thread callback reads the
 latest status at delivery, after the engine-generation/disposal guard. Historical

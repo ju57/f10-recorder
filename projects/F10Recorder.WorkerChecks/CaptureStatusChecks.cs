@@ -155,11 +155,29 @@ internal static class CaptureStatusChecks
             capture.TryBeginAttempt("Starting", out _);
             capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
             capture.Pause(true);
-            Require(!capture.AllowsReplaySave, "Pause admitted retained footage.");
+            Require(!capture.AllowsReplaySave, "Pause admitted an unconfirmed live timeline.");
             capture.Pause(false);
             Require(!capture.AllowsReplaySave, "Resume admitted the previous timeline before reset.");
             capture.TryBeginAttempt("Rebinding", out _);
             Require(capture.AllowsReplaySave, "Fresh session remained blocked after Resume.");
+        });
+        Check("paused-worker-reply-requires-consistent-closure-and-buffer-evidence", () =>
+        {
+            var status = new WorkerStatus { Phase = CapturePhase.Paused, Paused = true, CanSave = true };
+            Require(!status.ForClient().CanSave, "Missing pause metrics allowed Save.");
+            // A drain can finish between collecting metrics and checking admission.
+            status.Metrics = new RecorderMetrics();
+            Require(!status.ForClient().CanSave, "A zero-history reply advertised Save.");
+            status.Metrics.BufferedSeconds = 2;
+            status.Metrics.CaptureProcessId = 42;
+            Require(!status.ForClient().CanSave, "A live producer appeared eligible during pause.");
+            status.Metrics.CaptureProcessId = 0;
+            status.Metrics.ReplayStorageSafetyHeld = true;
+            Require(!status.ForClient().CanSave, "A storage hold appeared eligible during pause.");
+            status.Metrics.ReplayStorageSafetyHeld = false;
+            Require(status.ForClient().CanSave && !status.ForClient().Ready, "Confirmed paused history was hidden.");
+            status.CanSave = false;
+            Require(!status.ForClient().CanSave, "Metrics alone admitted a paused request.");
         });
         Check("transition-history-survives-delayed-delivery-without-progress-spam", () =>
         {

@@ -164,8 +164,9 @@ internal sealed partial class ReplayCache : IDisposable
         internal bool PreserveAllSnapshots;
         internal Task Stop, Retirement;
         internal long? SourceLostAt;
-        internal ReplaySourceLoss Loss;
-        internal bool VerifyRetainedBounds => History != null && (Info.RecordAudio || Loss == ReplaySourceLoss.Display);
+        // A voluntary pause freezes the same bounds without inventing a source loss.
+        internal ReplaySourceLoss? Loss;
+        internal bool VerifyRetainedBounds => History != null && (Info.RecordAudio || Loss != ReplaySourceLoss.Window);
         internal double? FrozenSourceEnd;
         internal readonly HashSet<Task> Saves = [];
         internal ReplayCompletedHistory History;
@@ -1019,7 +1020,7 @@ internal sealed partial class ReplayCache : IDisposable
             {
                 ReplayInterval RequestedInterval()
                 {
-                    var full = request.AfterSourceLoss.HasValue &&
+                    var full = session.SourceLostAt is long stoppedAt && triggerTimestamp >= stoppedAt &&
                         session.VerifyRetainedBounds && available.Count > 0
                         ? ReplayHybridPlan.RetainedInterval(available.Min(s => s.Start), end,
                             session.Info.ReplaySeconds, session.Info.FramesPerSecond)
@@ -1109,7 +1110,7 @@ internal sealed partial class ReplayCache : IDisposable
     internal Task StopWindowAcquisitionAsync(ReplaySessionId id, long lostAt)
         => StopSourceAcquisitionAsync(id, lostAt, ReplaySourceLoss.Window);
 
-    internal Task StopSourceAcquisitionAsync(ReplaySessionId id, long lostAt, ReplaySourceLoss loss)
+    internal Task StopSourceAcquisitionAsync(ReplaySessionId id, long lostAt, ReplaySourceLoss? loss)
     {
         lock (gate)
         {

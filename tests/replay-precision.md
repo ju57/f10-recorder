@@ -298,8 +298,11 @@ change or capture-affinity request runs.
 actual offscreen Settings Save button and worker-client event policy with
 controlled replies. It checks admission, busy clicks, validated publication,
 warm-up disclosure, explicit rejection and validation failure separately. It also checks
-the Only new footage default and applied setting after reattachment and Reset edits. The
-queue preview checks the rendered Cancel buttons, repeated clicks, promotion while a reply
+the Only new footage default and applied setting after reattachment and Reset edits.
+Paused controls follow the worker's admission state on Settings and Overlay.
+Check the generated `paused-overlay.png` at 440 × 900. Save must remain
+visible and enabled with confirmed history, and must leave replay paused.
+The queue preview checks the rendered Cancel buttons, repeated clicks, promotion while a reply
 is pending, and a lost cancellation reply without resubmission. It
 creates no native Window/worker/engine, capture, input or preference/startup write.
 Media validity and real worker publication are separate checks.
