@@ -10,6 +10,9 @@ controls. The [active Save check](#native-storage-measurement-and-active-save-on
 now covers a measured Native window and a fully decoded replay. A [live minimization](#selected-window-minimization-with-live-notifications)
 produced a legible warning within 391 ms on the wrong screen and a verified
 Save during loss. The test source exited too soon to measure recovery.
+The [corrected worker and client](#automatic-return-on-the-captured-display)
+then showed the warning on the captured display within 288 ms. They retained
+a replay and recovered automatically within 3.078 s on the controlled window.
 
 ## Evidence by source
 
@@ -23,7 +26,7 @@ play. This does not establish genuine exclusive presentation.
 | SRC-D-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 360 frames | [Framed desktop](#numbered-window-on-the-primary-desktop), title strip, margins and outside marker | Current worker and displayed game identity through transitions |
 | SRC-D-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice), 360 frames | [Desktop transition](#complete-desktop-recording-with-a-fixed-render-surface), 360 decoded, 359 distinct IDs and raw acquisition stamps | Two disputed presentations, game timing and worker |
 | SRC-D-OPT | [LoL Fullscreen](#league-of-legends-primary-monitor-diagnostic), 360 frames | Independent Flip with the normal fullscreen setting | Game picture identity, raw acquisition, worker and transitions |
-| SRC-W-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 660 raw timestamps | [Controlled Native Save](#native-storage-measurement-and-active-save-on-0ce6b60), 195 distinct IDs with one worker request | Displayed game identity, timing, worker recovery and transition privacy |
+| SRC-W-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 660 raw timestamps | [Controlled Native return](#automatic-return-on-the-captured-display), two sessions, 383 decoded pictures and no marker pixels | Displayed game identity, timing, game recovery and transition privacy |
 | SRC-W-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice), 360 frames | [Window transition](#selected-window-transition-and-marker-exclusion), 360 distinct IDs, no external marker pixels | Two disputed presentations, first acquisition gap, game privacy and worker recovery |
 | SRC-W-OPT | [LoL Fullscreen](#league-of-legends-selected-window-diagnostic), 680 handoffs and 360 frames | Historical CS2 Fullscreen on 1232ed1, 814 decoded | Current worker, game picture identity, timing, transitions and privacy |
 
@@ -2495,6 +2498,81 @@ operations refused to start. Neither test opened a capture producer.
 The first candidate assertion omitted the catalog's qualification prefix.
 A second check matched the full reason and exercised both refusals.
 The prior measurements apply only to the earlier product.
+
+## Automatic return on the captured display
+
+The corrected build 4cda41b required a separate private measurement for
+the 1600 × 900 Native window at 60 fps, one minute of history, cursor and
+mixed system playback. The six cases closed 367 segments. All twelve
+files decoded, with zero differences in 21,600 pairs of picture IDs.
+Two cases deliberately held a still picture. The model was frozen before
+the three holdouts. Independent reviews, three negative start controls
+and 18 reader and admission checks passed. The private catalog was used
+only by the isolated worker. The measurement covers this exact profile
+and these original assemblies.
+
+Two setup attempts stopped before presentation. A subsequent trial lost
+the marker's unobstructed view before minimization. A longer control
+detected an external overlapping surface about six seconds into the run.
+Its origin is unknown. The final control allowed the D3D surface to settle
+for 7.8 s before showing the marker and releasing the window to the worker.
+It rejected an intentional occluder. Overlap checks continued every four
+submissions during recording.
+
+The worker created “Selected window minimized” 43.1 ms after the start
+of minimization. The poll observed it by 95.9 ms. The F10 card was
+legible on the primary display containing the captured window by
+**287.6 ms**. The first 360 × 112 read after composition matched, with
+ownership, opacity, position and overlap checked around the read. Both
+Save results also appeared on that display. The client verified the text
+and bounds of those two cards. Only the warning underwent a pixel check.
+The software time bound does not measure optical display latency.
+
+The worker had stopped its producer and offered Save by 263.1 ms.
+While the window was still minimized, it saved the available history.
+The worker notification and UI result said “No footage after window
+loss. Saved 3.183 s of 60 s. Earlier history unavailable.” This message
+accompanied publication. The two files contain separate intervals.
+
+Restoration began 2.118 s after minimization. The original process and
+window returned without re-selection. The first source picture retained
+in the second file was submitted 1.723 s after restoration began. A new
+producer advanced from 13 to 125 encoded pictures with a completed second
+ready to save by **3.078 s**. It started automatically in a new replay
+session. The second result disclosed the limited history again.
+
+| Replay | Video / audio duration (s) | Pictures / distinct | Source IDs | Last submission before cutoff (ms) | Maximum relative timing difference (ms) |
+| --- | --- | --- | --- | ---: | ---: |
+| Retained | 3.183312 / 3.183333 | 191 / 191 | 1360–1741 | 26.4109 | 17.0104 |
+| Recovered | 3.200000 / 3.198646 | 192 / 191 | 1958–2338 | 31.9497 | 24.6031 |
+
+Both files passed full video and audio decode, PTS and DTS checks.
+Every picture matched the source's complemented ID and moving stripe on
+the correct side of the interruption. ID 1990 appeared twice in succession.
+No pixels matched the external marker in either replay. The timing check
+compares Present return with decoded PTS, using the frozen end for the
+first cutoff and the new request for the second. It cannot establish
+native acquisition time or physical presentation.
+
+The final paused samples reported no producer and 5.872 s available.
+Neither Save was requested during voluntary Pause. The explicit new
+Start required after an interrupted manual recording belongs to the
+[manual recording path](https://github.com/ju57/f10-recorder/issues/28).
+Automatic replay recovery does not test that requirement.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| Build manifest | `28a307c9b4322847c20e3f393d6b4769e24e0cc831f6b6cc155d795059bb20d3` |
+| Native storage results | `96d50fa898fff01108b1ec3a8a7667691cdc43c561aae8936ecf2c4f0ee4a36f` |
+| Paired picture verification | `3de63f0019c4054172c91d7a6e61274c4f4a4e4bb0dbb0a5ca2585e1c91b2a78` |
+| Independent storage review | `b714e7b0aebbe3d9ce343817bf32d4f6568cd9dd961bd3a9e9aba26a17adf569` |
+| Private admission | `394c873211ba88e77020fa378c9a9a3ed54eec9b9ad329a3afe7e787f132ea5d` |
+| Minimization and return manifest | `b0123f9a221b386e3dbd4b9e4826ad09c43b44d106b0ea496638ba2c605a2da1` |
+| Warning pixels | `2f0ff6f5d03e772cf8c5387d19906346dadc08411e811ac0a18236000c29eef8` |
+| Worker events and display bounds | `2434d0a1f124f2d1666c1d37254809e33b483b1b986c67a6439bf224f884807d` |
+| Two replay verifications | `e6194195ae6cf3f1962288c0cfc6a9852aa398c86bac8f7538a01833691379fc` |
+| Retained replay | `e955fc1da1f08e4d473c15e1e32b93d3a1223faf2fcdbda7524d3768a41cf85b` |
+| Recovered replay | `fe12536e9bd19d06f90f3ae938550506aea53f54c9940a499843b2cd98850efe` |
 
 ## Recheck and acceptance
 
