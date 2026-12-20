@@ -35,6 +35,67 @@ internal static class ReplayManifestStreamChecks
                 Require(!MoveFileEx(temporary, file, 1) && Marshal.GetLastWin32Error() == 5, "Legacy named read did not reproduce the Windows replacement conflict.");
             Require(MoveFileEx(temporary, file, 1), "Control replacement did not recover after reader closure.");
         });
+        Check("short-named-reader-conflict-reuses-exact-publication", path =>
+        {
+            string file = Path.Combine(path, "segments.csv");
+            string staged = file + ".tmp";
+            File.WriteAllText(file, Line(0));
+            File.WriteAllText(staged, Line(1));
+            int attempts = 0;
+            void Move(string source, string destination, bool overwrite)
+            {
+                Require(source == staged && destination == file && overwrite,
+                    "Publication changed its replacement operands.");
+                using var first = ++attempts == 1
+                    ? File.OpenHandle(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
+                    : null;
+                File.Move(source, destination, overwrite);
+            }
+            ReplayManifestStream.ReplaceList(staged, file, Move);
+            Require(attempts == 2 && !File.Exists(staged) && File.ReadAllText(file) == Line(1),
+                "A transient Windows named reader lost the new list or left stale metadata.");
+        });
+        Check("only-one-retry-and-only-for-the-replacement-conflict", _ =>
+        {
+            foreach (Exception failure in new Exception[] { new UnauthorizedAccessException(), new IOException() })
+            {
+                int attempts = 0;
+                void Fail(string source, string destination, bool overwrite)
+                {
+                    attempts++;
+                    throw failure;
+                }
+                try
+                {
+                    ReplayManifestStream.ReplaceList("staged", "published", Fail);
+                    throw new InvalidOperationException("Publication ignored the last replacement error.");
+                }
+                catch (Exception error) when (ReferenceEquals(error, failure))
+                {
+                    Require(attempts == (failure is UnauthorizedAccessException ? 2 : 1),
+                        "A failed replacement used the wrong retry bound.");
+                }
+            }
+        });
+        Check("persistent-named-reader-retains-last-list-and-fails-closed", path =>
+        {
+            var stream = new ReplayManifestStream(path, ".ts", 3);
+            stream.Accept(Line(0));
+            stream.CheckHealthy();
+            string file = Path.Combine(path, "segments.csv");
+            using (var held = File.OpenHandle(file, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete))
+            {
+                stream.Accept(Line(1));
+                Reject(stream.CheckHealthy);
+            }
+            stream.Accept(Line(2));
+            stream.Complete();
+            Reject(() => stream.WaitForCompletion(10));
+            Require(File.ReadAllText(file) == Line(0) + "\n" &&
+                File.ReadAllText(file + ".tmp") == Line(0) + "\n" + Line(1) + "\n",
+                "A lasting conflict altered either the confirmed list or its failed replacement.");
+        });
         Check("progress-dispatch-and-bounded-list", path =>
         {
             var stream = new ReplayManifestStream(path, ".ts", 3);

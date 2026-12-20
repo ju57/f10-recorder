@@ -53,13 +53,27 @@ internal sealed class ReplayManifestStream
                 if (Encoding.UTF8.GetByteCount(text) > 1_048_576) throw new IOException("Replay manifest exceeds its bounded publication size.");
                 string temporary = manifest + ".tmp";
                 File.WriteAllText(temporary, text, new UTF8Encoding(false));
-                File.Move(temporary, manifest, true);
+                ReplaceList(temporary, manifest, File.Move);
                 lastIndex = index; lastStart = start; lastEnd = end;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or OverflowException)
             { failure = ex; }
         }
         return true;
+    }
+
+    internal static void ReplaceList(string staged, string destination, Action<string, string, bool> move)
+    {
+        try
+        {
+            move(staged, destination, true);
+        }
+        catch (UnauthorizedAccessException error) when (error.HResult == unchecked((int)0x80070005))
+        {
+            // Windows can return access denied while a reader still has the old name open.
+            // Retry the same atomic move once, without sleeping or deleting either file.
+            move(staged, destination, true);
+        }
     }
 
     internal List<Segment> Read()
