@@ -186,7 +186,10 @@ internal static partial class ReplayCalibrationCatalog
             return new(null, "Private qualification requires the measured one-minute window and playback profile.");
         }
         var result = LoadFrom(selected.Directory, hostIdentity, key.Minutes, window: true);
-        if (result.Model == null) return result;
+        if (result.Model == null)
+        {
+            return result;
+        }
         return result.Model.WindowReceipt == selected
             && result.Model.WindowProfile.EndpointHash == ReplayReferenceModel.Hash(key.Endpoint)
             ? result : new(null, "Private window calibration or playback device changed.");
@@ -210,7 +213,7 @@ internal static partial class ReplayCalibrationCatalog
             if (!window && File.Exists(Path.Combine(protectedDirectory, CoverageFileName)))
                 return LoadCoverageFrom(protectedDirectory, hostIdentity, replayMinutes);
             using var directory = TrustedStorage.Acquire(protectedDirectory);
-            string file = Path.Combine(protectedDirectory, window ? $"window-{replayMinutes}m-v1.json" : FileNameFor(replayMinutes));
+            string file = Path.Combine(protectedDirectory, window ? WindowReceiptName(replayMinutes) : FileNameFor(replayMinutes));
             // A read lease denies replacement, deletion and writers through validation.
             using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             TrustedStorage.ValidateFile(file);
@@ -246,10 +249,12 @@ internal static partial class ReplayCalibrationCatalog
         }
     }
 
+    static string WindowReceiptName(int minutes) => $"window-{minutes}m-v1.json";
+
     static bool WindowReceiptStillPresent(WindowReceiptBinding binding)
     {
         using var owner = TrustedStorage.Acquire(binding.Directory);
-        string file = Path.Combine(binding.Directory, $"window-{binding.Minutes}m-v1.json");
+        string file = Path.Combine(binding.Directory, WindowReceiptName(binding.Minutes));
         using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
         TrustedStorage.ValidateFile(file);
         return input.Length is > 0 and <= MaximumBytes && Convert.ToHexString(SHA256.HashData(input)) == binding.FileHash;
@@ -262,9 +267,18 @@ internal static partial class ReplayCalibrationCatalog
         try
         {
             if (model?.WindowReceipt is { } window && (model.WindowProfile == null
-                || model.ReplayMinutes != window.Minutes || !WindowReceiptStillPresent(window))) return false;
-            if (model?.Coverage != null) return CoverageApplicable(model, destination, hostIdentity);
-            if (model == null) return false;
+                || model.ReplayMinutes != window.Minutes || !WindowReceiptStillPresent(window)))
+            {
+                return false;
+            }
+            if (model?.Coverage != null)
+            {
+                return CoverageApplicable(model, destination, hostIdentity);
+            }
+            if (model == null)
+            {
+                return false;
+            }
             hostIdentity ??= HostIdentity;
             var revision = ModelRevision(model.Scope, model.Volume, model.AllocationUnit, model.FinalResidual,
                 model.SampledFinalizationExtra, model.TrainingReceipts, hostIdentity, model.CaptureHeadroom, model.ReplayMinutes);

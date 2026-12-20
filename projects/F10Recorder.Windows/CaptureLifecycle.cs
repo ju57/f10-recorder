@@ -146,6 +146,23 @@ internal sealed class CaptureLifecycle
         }
         Notify(log);
     }
+    // Discovery can fail before the first attempt, including while a Resume
+    // is waiting for its target. Report the failure without consuming that reset.
+    internal void DiscoveryFailed(long observedReset, string message)
+    {
+        string log;
+        lock (gate)
+        {
+            if (closing || paused || active || (restart ? generation : 0) != observedReset)
+            {
+                return;
+            }
+            _pendingSourceLoss = true;
+            log = Set(new(CapturePhase.Recovering, false, message));
+        }
+        Notify(log);
+    }
+
     internal void SourceUnavailable(CapturePhase phase, string message, bool producerInterrupted = false)
     {
         string log;

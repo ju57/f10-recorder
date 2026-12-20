@@ -84,11 +84,23 @@ internal static class ReplayStorageHostResumeChecks
         foreach (string state in new[] { "absent", "invalid", "withdrawn" })
         {
             string file = Path.Combine(directory, "window-1m-v1.json");
-            if (state == "invalid") File.WriteAllText(file, "{");
-            if (state == "withdrawn") File.Move(file, file + ".withdrawn");
+            if (state == "invalid")
+            {
+                File.WriteAllText(file, "{");
+            }
+            if (state == "withdrawn")
+            {
+                File.Move(file, file + ".withdrawn");
+            }
             string error = null;
-            try { host.Pause(false); }
-            catch (IOException refusal) { error = refusal.Message; }
+            try
+            {
+                host.Pause(false);
+            }
+            catch (IOException refusal)
+            {
+                error = refusal.Message;
+            }
             Require(error?.Contains("private window calibration") == true && host.Paused && !host.Ready && !host.CanSave
                 && host.CaptureProcessId == 0 && RecordingProfile.Load(profile).State.Paused,
                 $"Expected refusal from the private window calibration ({state}). Observed {error}");

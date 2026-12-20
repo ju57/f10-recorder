@@ -229,10 +229,14 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                     var current = Qualification(key, window);
                     if (captureModel != null && (!captureModel.SameMeasurement(current.Model)
                         || Headroom(current.Model, captureScope, cachePath, outputPath) != captureModel.CaptureHeadroom))
+                    {
                         throw new IOException("Qualified capture headroom changed or was withdrawn during capture.");
+                    }
                     var currentHold = latch.Read();
                     if (!currentHold.Held || currentHold.HoldId != holdId)
+                    {
                         throw new IOException("The durable capture storage guard changed or became unavailable.");
+                    }
                     return Observe(cachePath, captureModel?.CaptureHeadroom, excluded);
                 });
             }

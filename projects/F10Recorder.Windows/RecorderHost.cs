@@ -79,7 +79,10 @@ internal sealed class RecorderHost : IWindowsRecorder
         Directory.CreateDirectory(data); Log.DirectoryPath = data;
     }
 
-    public RecorderHost(string data, Action<Action> dispatch, bool paused, string controlTitle, bool syntheticSource = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null, bool nativeMicrophone = false, ReplayQualificationBinding qualification = null)
+    public RecorderHost(string data, Action<Action> dispatch, bool paused, string controlTitle,
+        bool syntheticSource = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null,
+        Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null,
+        bool nativeMicrophone = false, ReplayQualificationBinding qualification = null)
     {
         data = WorkerIdentity.DataPath(data);
         Initialize(data); owner = new RecorderDispatch(dispatch); synthetic = syntheticSource; customStartupWriter = setStartup != null; startupWriter = setStartup ?? WindowsStartup.SetEnabled; captureScreenshot = screenshotSource ?? ScreenshotCapture.Capture;
@@ -430,6 +433,16 @@ internal sealed class RecorderHost : IWindowsRecorder
             or nameof(Settings.OverlayModifiers) or nameof(Settings.ScreenshotKey) or nameof(Settings.ScreenshotModifiers)
             or nameof(Settings.ScreenshotDirectory) || Equals(field.GetValue(current), field.GetValue(next)));
 
+    internal static void CheckWindowApply(WindowTargetSnapshot target, bool keepSession)
+    {
+        // The current producer fits a resize into its original canvas.
+        // Its next launch must still validate the new client area.
+        if (!keepSession)
+        {
+            WindowReplayProfile.RequireSize(target);
+        }
+    }
+
     public async Task ApplyAsync(Settings next, bool startup, WindowSelection selection = null)
     {
         if (Applying || disposed) throw new InvalidOperationException("Wait for the current settings change.");
@@ -483,7 +496,9 @@ internal sealed class RecorderHost : IWindowsRecorder
         try
         {
             if (!Paused && next.CaptureMode == "window")
-                WindowReplayProfile.RequireSize((pendingTarget ?? windowTarget)?.Read());
+            {
+                CheckWindowApply((pendingTarget ?? windowTarget)?.Read(), keepSession);
+            }
         }
         catch { pendingTarget?.Dispose(); throw; }
         try { shortcuts.Register(next); }

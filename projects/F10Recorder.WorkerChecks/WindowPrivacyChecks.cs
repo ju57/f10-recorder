@@ -179,7 +179,28 @@ internal static class WindowPrivacyChecks
                     && WindowReplayProfile.ForSession(resized, null).Phase == CapturePhase.WaitingForTarget
                     && WindowReplayProfile.ForSession(resized, initial.Generation - 1).Phase == CapturePhase.WaitingForTarget,
                     "Resize must preserve a running session and keep a fresh or restored one waiting.");
+                var previous = new Settings { CaptureMode = "window", WindowExecutable = first.Executable, WindowClass = first.ClassName };
+                var shortcut = new Settings
+                {
+                    CaptureMode = "window", WindowExecutable = first.Executable, WindowClass = first.ClassName,
+                    SaveKey = previous.SaveKey == 115 ? 116 : 115
+                };
+                bool keepSession = RecorderHost.KeepsSession(previous, shortcut);
+                Check(keepSession, "A shortcut edit should keep the selected session.");
+                RecorderHost.CheckWindowApply(resized, keepSession);
+                shortcut.FramesPerSecond = previous.FramesPerSecond == 60 ? 30 : 60;
+                rejected = false;
+                try
+                {
+                    RecorderHost.CheckWindowApply(resized, RecorderHost.KeepsSession(previous, shortcut));
+                }
+                catch (IOException error)
+                {
+                    rejected = error.Message == WindowReplayProfile.SizeMessage;
+                }
+                Check(rejected, "Changing the capture profile skipped launch geometry after resize.");
                 Note("The same selected window passed at 1920x1080 and failed launch geometry after resize.");
+                Note("A shortcut-only edit kept the running canvas. A new session still required reference size.");
             }
             // Exercise the private startup writer after commit. A failed
             // adoption must dispose only the proposed tracker.

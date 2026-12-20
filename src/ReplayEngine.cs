@@ -97,8 +97,10 @@ namespace F10Recorder
                 ? new ReplayCalibrationAvailability(OutputCalibration, outputCalibrationReason)
                 : ReplayCalibrationCatalog.LoadForSource(PlaybackKey, settings.CaptureMode == "window", _sourceQualification);
             if (!ObserveOutputDemand && OutputCalibration != null && !OutputCalibration.SameMeasurement(qualification.Model))
+            {
                 return ReplayOutputDemand.Unmeasured(qualification.Reason
                     ?? "Reference calibration changed after this capture session started.");
+            }
             return qualification.Estimate(selection, ReferenceScope, directory);
         }
         ReplaySessionInfo IReplaySessionSource.ReplayInfo { get { return replayInfo; } }
@@ -1581,11 +1583,11 @@ namespace F10Recorder
                 while (!capture.Closing)
                 {
                     long reset = capture.ResetRequest;
+                    WindowTargetSnapshot target = null;
                     try
                     {
                         // Pause must drain the old session even if window discovery fails.
                         // Only a real observation can acknowledge a source change.
-                        WindowTargetSnapshot target = null;
                         if (!capture.Paused)
                         {
                             target = windowTarget == null
@@ -1739,6 +1741,10 @@ namespace F10Recorder
                             if (capturing && stopping != null)
                             {
                                 capture.SourceUnavailable(CapturePhase.Recovering, message, producerInterrupted: true);
+                            }
+                            else if (!capturing && target == null)
+                            {
+                                capture.DiscoveryFailed(reset, message);
                             }
                             else
                             {

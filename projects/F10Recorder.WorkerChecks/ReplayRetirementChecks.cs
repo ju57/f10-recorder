@@ -701,9 +701,38 @@ internal static class ReplayRetirementChecks
             "Paused environment reset depended on window discovery.");
     }
 
-    static void CheckResumeDiscovery(string root)
+    static void CheckDiscoveryCommands()
     {
-        string profile = Directory.CreateDirectory(Path.Combine(root, "resume-window")).FullName;
+        var capture = new CaptureLifecycle(false, _ => { });
+        long start = capture.ResetRequest;
+        capture.Restart();
+        long restart = capture.ResetRequest;
+        capture.DiscoveryFailed(start, "Obsolete start");
+        Require(capture.ReadCaptureStatus().Phase == CapturePhase.Starting && capture.ResetRequest == restart,
+            "An old discovery failure consumed a newer restart.");
+        capture.DiscoveryFailed(restart, "Retry pending");
+        Require(capture.ReadCaptureStatus() is { Phase: CapturePhase.Recovering, Ready: false } &&
+            capture.ResetRequest == restart, "A discovery failure consumed its pending restart.");
+        capture.Pause(true);
+        capture.DiscoveryFailed(restart, "Obsolete restart");
+        Require(capture.ReadCaptureStatus().Phase == CapturePhase.Paused, "A discovery failure overrode Pause.");
+        capture.Pause(false);
+        long resume = capture.ResetRequest;
+        Require(capture.TryBeginAttempt("Starting", out var attempt), "Could not start a later attempt.");
+        capture.DiscoveryFailed(resume, "Obsolete resume");
+        capture.DiscoveryFailed(start, "During active attempt");
+        Require(capture.IsCurrent(attempt) && capture.ReadCaptureStatus().Phase == CapturePhase.Starting,
+            "An obsolete discovery failure interrupted a current attempt.");
+        capture.Close();
+        capture.DiscoveryFailed(capture.ResetRequest, "During shutdown");
+        Require(capture.ReadCaptureStatus().Phase == CapturePhase.Stopped, "A discovery failure overrode shutdown.");
+    }
+
+    static void CheckDiscovery(string root, bool resume)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, resume ? "resume-window" : "start-window")).FullName;
+        const string Failure = "Window discovery failed.";
+        using var attempted = new ManualResetEventSlim();
         var settings = new Settings { CaptureMode = "window", SystemAudio = false, OutputDirectory = profile };
         var timer = new System.Diagnostics.Stopwatch();
         using var retried = new ManualResetEventSlim();
@@ -712,18 +741,26 @@ internal static class ReplayRetirementChecks
             if (!timer.IsRunning && !retried.IsSet)
             {
                 timer.Start();
-                throw new IOException("Window discovery failed during resume.");
+                attempted.Set();
+                throw new IOException(Failure);
             }
             timer.Stop();
             retried.Set();
             return new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Reason = "Minimized" };
         }
-        using var engine = new ReplayEngine(settings, profile, true, false, Discover);
-        engine.Pause(false);
-        Require(retried.Wait(TimeSpan.FromSeconds(6)), "No retry after resume discovery failed.");
-        Require(timer.Elapsed >= TimeSpan.FromSeconds(1.8),
-            $"Resume skipped the discovery retry delay ({timer.Elapsed.TotalMilliseconds:F0} ms).");
+        using var engine = new ReplayEngine(settings, profile, resume, false, Discover);
+        if (resume)
+        {
+            engine.Pause(false);
+        }
         var capture = Field<CaptureLifecycle>(engine, "capture");
+        Require(attempted.Wait(TimeSpan.FromSeconds(5)), "No initial window query.");
+        bool reported = SpinWait.SpinUntil(() => capture.ReadCaptureStatus() is
+            { Phase: CapturePhase.Recovering, Ready: false, Message: Failure } && !retried.IsSet, TimeSpan.FromSeconds(1));
+        Require(retried.Wait(TimeSpan.FromSeconds(6)), "No retry after window discovery failed.");
+        Require(timer.Elapsed >= TimeSpan.FromSeconds(1.8),
+            $"Skipped the discovery retry delay ({timer.Elapsed.TotalMilliseconds:F0} ms).");
+        Require(reported, "The first discovery error was not visible during the retry wait.");
         Require(SpinWait.SpinUntil(() => capture.ReadCaptureStatus() is { Phase: CapturePhase.TargetMinimized, Ready: false },
             TimeSpan.FromSeconds(2)), "Resume did not observe the unavailable target.");
     }
@@ -766,7 +803,9 @@ internal static class ReplayRetirementChecks
             Check("empty-return-with-storage-stop", () => CheckWindowReturn(root, WindowReturn.StorageStop));
             Check("empty-return-with-durable-stop", () => CheckWindowReturn(root, WindowReturn.DurableStop));
             Check("paused-window-reset-without-discovery", () => CheckPausedWindow(root));
-            Check("resume-window-discovery-backoff", () => CheckResumeDiscovery(root));
+            Check("window-discovery-command-precedence", CheckDiscoveryCommands);
+            Check("resume-window-discovery-backoff", () => CheckDiscovery(root, resume: true));
+            Check("startup-window-discovery-backoff", () => CheckDiscovery(root, resume: false));
             Check("pause-transient-manifest", () => CheckPausedHistory(root, null, ReadFailure.First));
             Check("pause-transient-status", () => CheckPausedHistory(root, null, ReadFailure.Second));
             Check("pause-persistent-manifest", () => CheckPausedHistory(root, null, ReadFailure.Persistent));
