@@ -9,6 +9,8 @@ namespace F10Recorder;
 internal static partial class ReplayCalibrationRun
 {
     const string WindowAdmission = "issue19-selected-window-fresh-v1";
+    const string NativeWindowAdmission = "selected-window-native-1600x900-fresh-v2";
+    const string NativeFixtureSelector = "--replay-native-window-fixture";
     const string WindowController = "issue19-window-cohort-v1";
     static IEnumerable<string> WindowControllerFiles()
     {
@@ -34,31 +36,39 @@ internal static partial class ReplayCalibrationRun
         }
         catch { pin.Dispose(); throw; }
     }
-    static bool WindowQualification(CalibrationPlan plan) => plan?.FreshCandidateAdmission is WindowAdmission or WindowRecoveryAdmission;
+    static bool WindowQualification(CalibrationPlan plan) =>
+        plan?.FreshCandidateAdmission is WindowAdmission or NativeWindowAdmission or WindowRecoveryAdmission;
+    static WindowCanvas MeasurementCanvas(CalibrationPlan plan) =>
+        plan?.FreshCandidateAdmission == NativeWindowAdmission ? WindowCanvas.Native900 : WindowCanvas.FullHd;
 
     // The controller runs under dotnet. A separate, bound apphost lets the
     // production picker exclude its own image without excluding the fixture.
     static string WindowFixtureHost => Path.Combine(AppContext.BaseDirectory, "F10Recorder.WorkerChecks.exe");
 
-    static string[] WindowTemplate(string handle) => CaptureGraphTemplate("gfxcapture=hwnd=" + handle
-        + ":capture_cursor=1:capture_border=0:width=1920:height=1080:resize_mode=scale_aspect:max_framerate=120");
-
-    static string WindowArgumentsHash()
+    static string[] WindowTemplate(string handle, WindowCanvas canvas = WindowCanvas.FullHd)
     {
-        var normalized = WindowTemplate("<window>").Select(a => a.Replace("<clock>", "<common-clock-filter>")).ToArray();
+        var (width, height) = canvas.Size();
+        string size = FormattableString.Invariant($"width={width}:height={height}");
+        return CaptureGraphTemplate("gfxcapture=hwnd=" + handle
+            + ":capture_cursor=1:capture_border=0:" + size + ":resize_mode=scale_aspect:max_framerate=120");
+    }
+
+    static string WindowArgumentsHash(WindowCanvas canvas = WindowCanvas.FullHd)
+    {
+        var normalized = WindowTemplate("<window>", canvas).Select(a => a.Replace("<clock>", "<common-clock-filter>")).ToArray();
         normalized[^1] = "<session>/chunk-%09d.ts";
         return ReplayReferenceModel.Hash(normalized);
     }
 
-    static WindowReplayProfile WindowBinding(string endpoint)
+    static WindowReplayProfile WindowBinding(string endpoint, WindowCanvas canvas = WindowCanvas.FullHd)
     {
         Require(!string.IsNullOrWhiteSpace(endpoint), "Missing selected-window audio endpoint.");
-        return new(WindowArgumentsHash(), ReplayReferenceModel.Hash(endpoint));
+        return new(WindowArgumentsHash(canvas), ReplayReferenceModel.Hash(endpoint)) { Canvas = canvas };
     }
 
     static void BindWindowPlayback(Settings settings, string endpoint, WindowReplayProfile profile)
     {
-        Require(settings.SystemAudio && WindowBinding(endpoint) == profile,
+        Require(settings.SystemAudio && profile != null && WindowBinding(endpoint, profile.Canvas) == profile,
             "The reviewed playback endpoint must match the selected-window profile.");
         settings.PlaybackEndpointId = endpoint;
     }
@@ -75,12 +85,18 @@ internal static partial class ReplayCalibrationRun
             release = "Require matching case, nonce, process and window plus verified foreground before every capture.",
             onLoss = "Stop the trial and retain evidence. No automatic retry."
         });
+        if (MeasurementCanvas(plan) == WindowCanvas.Native900)
+        {
+            result["fixture"]["clientWidth"] = 1600;
+            result["fixture"]["clientHeight"] = 900;
+            result["fixture"]["selector"] = NativeFixtureSelector;
+        }
         return result;
     }
 
-    static object WindowStorageCell(int minutes)
+    static object WindowStorageCell(int minutes, string kind)
     {
-        var plan = DurationPreview(WindowAdmission, minutes);
+        var plan = DurationPreview(kind, minutes);
         Require(DurationEnvelopeValid(plan), "Invalid selected-window duration envelope.");
         var disk = RecordingFootprint.Declare(plan.Root, plan.BudgetBytes, plan.StopBytes, plan.FloorBytes);
         long output = QualificationFreeRequirement(plan);
@@ -98,14 +114,15 @@ internal static partial class ReplayCalibrationRun
             exportScratchBytes = QualificationScratchBytes(plan), traceBytes = QualificationTraceBytes(plan) };
     }
 
-    internal static int WindowStoragePlan()
+    internal static int WindowStoragePlan(WindowCanvas canvas = WindowCanvas.FullHd)
     {
-        var cells = new[] { 1, 5, 30 }.Select(WindowStorageCell);
+        string kind = canvas == WindowCanvas.Native900 ? NativeWindowAdmission : WindowAdmission;
+        var cells = new[] { 1, 5, 30 }.Select(minutes => WindowStorageCell(minutes, kind));
         Console.WriteLine(JsonSerializer.Serialize(new {
-            kind = WindowAdmission, controllerKind = WindowController, previewOnly = true, captureStarted = false, cells,
-            recipeHash = ReplayCalibrationCatalog.RecipeHash, exporterRecipe = ReplaySaveExport.PolicyIdentity,
+            kind, controllerKind = WindowController, previewOnly = true, captureStarted = false, cells,
+            recipeHash = ReplayCalibrationCatalog.RecipeFor(canvas), exporterRecipe = ReplaySaveExport.PolicyIdentity,
             observationMilliseconds = ReplayCapacityPolicy.CoverageMilliseconds,
-            captureArguments = WindowTemplate("<window>"), argumentsHash = WindowArgumentsHash(),
+            captureArguments = WindowTemplate("<window>", canvas), argumentsHash = WindowArgumentsHash(canvas),
             approval = "Each duration needs a separate reviewed final plan and recording grant. No activation.",
             outputs = "Paired packet and exact exports from each of three training and three held-out sources."
         }, new JsonSerializerOptions { WriteIndented = true }));
@@ -115,8 +132,8 @@ internal static partial class ReplayCalibrationRun
     static void CheckWindowPlan(CalibrationPlan plan, JsonElement root, string host)
     {
         var environment = root.GetProperty("environment");
-        _ = WindowBinding(environment.GetProperty("EndpointId").GetString());
-        Require(DurationEnvelopeValid(plan) && plan.Files.ContainsKey(WindowFixtureHost)
+        _ = WindowBinding(environment.GetProperty("EndpointId").GetString(), MeasurementCanvas(plan));
+        Require(WindowQualification(plan) && DurationEnvelopeValid(plan) && plan.Files.ContainsKey(WindowFixtureHost)
             && string.Equals(Path.GetFileName(host), "dotnet.exe", StringComparison.OrdinalIgnoreCase)
             && environment.GetProperty("FfmpegFormat").GetString() == "f32le"
             && JsonElement.DeepEquals(root.GetProperty("effects"), JsonSerializer.SerializeToElement(Effects(plan)))
@@ -124,20 +141,23 @@ internal static partial class ReplayCalibrationRun
             "The reviewed fixture host, audio or selected-window capture recipe changed.");
     }
 
-    static void CheckWindowCommand(IReadOnlyList<string> arguments, string root, long handle)
+    static void CheckWindowCommand(IReadOnlyList<string> arguments, string root, long handle,
+        WindowCanvas canvas = WindowCanvas.FullHd)
     {
         Require(handle != 0 && ReplayCalibrationStartup.NormalizeCaptureArguments(arguments, root)
-            .SequenceEqual(WindowTemplate(handle.ToString(CultureInfo.InvariantCulture))),
+            .SequenceEqual(WindowTemplate(handle.ToString(CultureInfo.InvariantCulture), canvas)),
             "Capture must use only the selected fixture window and the frozen recording recipe.");
     }
 
     sealed class CalibrationWindow : IDisposable
     {
         readonly WindowCaptureTarget target;
+        readonly WindowCanvas canvas;
         internal readonly WindowTargetSnapshot Original;
 
-        internal CalibrationWindow(Process fixture, IntPtr hwnd, Settings settings)
+        internal CalibrationWindow(Process fixture, IntPtr hwnd, Settings settings, WindowCanvas canvas)
         {
+            this.canvas = canvas;
             var choice = WindowCaptureTarget.Inspect(hwnd);
             Require(choice != null && choice.ProcessId == fixture.Id
                 && choice.ProcessStartedUtcTicks == fixture.StartTime.ToUniversalTime().Ticks
@@ -152,13 +172,13 @@ internal static partial class ReplayCalibrationRun
             {
                 Original = target.Read();
                 Require(Original.Available && Original.Handle == choice.Handle && Original.ProcessId == fixture.Id
-                    && WindowReplayProfile.ReferenceSize(Original), "A unique 1080p fixture is required.");
+                    && WindowReplayProfile.ClientCanvas(Original) == canvas, "A unique fixture of the reviewed size is required.");
             }
             catch { target.Dispose(); throw; }
         }
 
         internal bool Valid() => ScreenshotCapture.SameTarget(Original, target.Read())
-            && WindowReplayProfile.ReferenceSize(Original);
+            && WindowReplayProfile.ClientCanvas(Original) == canvas;
         public void Dispose() => target.Dispose();
     }
 }

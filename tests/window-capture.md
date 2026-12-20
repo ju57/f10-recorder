@@ -72,15 +72,16 @@ support on a new build.
 
 ## Selected-window storage preview
 
-Run these commands with the Release WorkerChecks DLL. Both are offline. They
+Run these commands with the Release WorkerChecks DLL. All are offline. They
 open no windows, start no capture and leave the storage catalog unchanged.
 
 ```powershell
 dotnet $checks --window-storage-plan
+dotnet $checks --window-native-storage-plan
 dotnet $checks --replay-duration-admission-checks
 ```
 
-The preview describes the three separate duration cells and their initial
+Each preview describes three separate duration cells and their initial
 free-space requirements. Use the shared-volume value when recording and
 launcher scratch share a volume. Otherwise check the two volumes separately.
 The launcher's 64 MiB reservation is separate from export scratch space.
@@ -89,12 +90,20 @@ Actual disk usage and capture headroom still require measurement. The
 one-minute cell is the prerequisite for the current worker recovery check.
 Five minutes remains the primary performance benchmark.
 
-The collector recognizes `issue19-selected-window-fresh-v1` under the
-[duration procedure](replay-owned-history-qualification.md). Each duration
+Use `issue19-selected-window-fresh-v1` for 1920 × 1080 and
+`selected-window-native-1600x900-fresh-v2` for 1600 × 900 under the
+[duration procedure](replay-owned-history-qualification.md). Each size and duration
 uses six fresh acquisitions, with three training pairs followed by three
 held-out pairs. The controller must launch the collector under `dotnet.exe`
 and recognize the separately hashed `F10Recorder.WorkerChecks.exe` fixture.
-The fixture presents a topmost 1920 × 1080 pattern. Quiet chirps loop as
+The 1080p fixture covers the reference display. The Native fixture runs
+with `--replay-native-window-fixture` and centres a topmost 1600 × 900
+client on that same 1920 × 1080 display. It records only the selected
+window. Count the input video streams and verify the actual input size
+before the decoder's stream mapping. The geometry check rejects an
+incorrect input even if a filename or output filter includes the expected
+size. The motion sample excludes the first 96 rows on either canvas.
+Quiet chirps loop as
 soon as it appears, before capture starts. Its lifetime limit per source
 is 375, 615 or 2,115 seconds for the one-, five- or thirty-minute cell.
 Each of the six sources requires a separate foreground handoff within
@@ -327,10 +336,11 @@ python tests/window_privacy.py artifacts/window-video --ffmpeg (Get-Command ffmp
 
 The identity route shows moving windows, may change focus and runs the paused
 worker with private settings, temporary shortcuts and a fixture startup writer.
-Identity-only mode also checks the borderless fixture at 1920×1080 and after
-resize. The test rechecks the prepared storage scope against the same
-window after resize. Running sessions keep their canvas. A new session
-needs a matching client area. If the restored window is too small, completed history remains
+Identity-only mode checks the borderless fixture at 1920 × 1080, a size
+outside the measured set, 1600 × 900 and back at 1920 × 1080. The same
+window must match the prepared scope only at the corresponding size.
+Running sessions keep their canvas. A new session needs a matching client
+area and measurement. At an unsupported size, completed history remains
 available while the worker waits. The opt-in live worker route requests
 one minute, 60 FPS, 20 Mbps H.264 and system audio on the borderless fixture.
 It removes one test marker on a live window while holding every other identifier

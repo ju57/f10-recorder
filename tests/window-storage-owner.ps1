@@ -23,7 +23,22 @@ if ($Run -and $a.previewOnly) { throw 'A preview cannot authorize capture.' }
 $p = $a.plan
 $whole = if ($p.ReplayMinutes -eq 30) { 30000 } else { 7200 }
 $recovery = $p.FreshCandidateAdmission -ceq 'issue19-selected-window-h03-recovery-v1'
+$nativeWindow = $p.FreshCandidateAdmission -ceq 'selected-window-native-1600x900-fresh-v2'
 $captures = if ($recovery) { 1 } else { 6 }
+if ($nativeWindow) {
+    if ($a.effects.fixture.clientWidth -ne 1600 -or $a.effects.fixture.clientHeight -ne 900 -or
+        $a.effects.fixture.selector -cne '--replay-native-window-fixture' -or
+        $a.recipe.version -cne 'selected-window-native-1600x900-fresh-v2' -or
+        @($a.recipe.captureArguments | Where-Object {
+            $_ -clike 'gfxcapture=hwnd=<window>:capture_cursor=1:capture_border=0:width=1600:height=900:resize_mode=scale_aspect:max_framerate=120,*'
+        }).Count -ne 1 -or @($a.recipe.analysisArguments | Where-Object {
+            $_ -clike '*,crop=1600:804:0:96,scale=64:36:flags=neighbor,format=rgb24'
+        }).Count -ne 1) { throw 'Native client, acquisition or decoder size changed.' }
+} elseif ($a.effects.fixture.PSObject.Properties.Name -contains 'selector' -or
+    $a.effects.fixture.PSObject.Properties.Name -contains 'clientWidth' -or
+    $a.effects.fixture.PSObject.Properties.Name -contains 'clientHeight') {
+    throw 'Only the reviewed Native plan may request an alternate size.'
+}
 if ($recovery) {
     if ($p.ReplayMinutes -ne 30 -or ($p.Order -join ',') -cne 'H03' -or $p.RetainedChildren -ne 41 -or
         $p.ValidationChildren -ne 3 -or $p.RetainedBudgetBytes -ne 90000000000L -or
@@ -31,7 +46,7 @@ if ($recovery) {
         $p.RetainedOfflineSeconds -le 0 -or $p.RetainedOfflineSeconds -ge $p.OfflineDeadlineSeconds -or
         $p.RetainedOfflineSeconds -gt $p.RetainedElapsedSeconds -or
         $p.EvidenceRoles.'window-recovery' -cne (Join-Path $directory 'window-recovery.json')) { throw 'Incorrect H03 recovery accounting.' }
-} elseif ($p.FreshCandidateAdmission -cne 'issue19-selected-window-fresh-v1' -or
+} elseif ((!$nativeWindow -and $p.FreshCandidateAdmission -cne 'issue19-selected-window-fresh-v1') -or
     ($p.Order -join ',') -cne 'T01,T02,T03,H02,H01,H03' -or $p.RetainedChildren -ne 0 -or
     $p.RetainedElapsedSeconds -ne 0 -or $p.RetainedOfflineSeconds -ne 0) { throw 'Expected six fresh releases.' }
 $remaining = [Math]::Floor($whole - $p.RetainedElapsedSeconds)

@@ -66,7 +66,10 @@ function Assert-ObservedArgumentEvidence {
   if($a.controllerKind -ceq 'issue19-window-cohort-v1' -and $image -ieq (Get-ControllerFixtureImage)){
    if($argv.Count -ne 5 -or $p.Order -cnotcontains $argv[3]){throw 'Unexpected window fixture case'}
    $label=$argv[3]
-   $expected=@($image,'--replay-calibration-duration-fixture',(Join-Path $p.Root $label),$label,[string]$p.ReplayMinutes)
+   $selector=if($p.FreshCandidateAdmission -ceq 'selected-window-native-1600x900-fresh-v2'){
+    '--replay-native-window-fixture'
+   }else{'--replay-calibration-duration-fixture'}
+   $expected=@($image,$selector,(Join-Path $p.Root $label),$label,[string]$p.ReplayMinutes)
    if(-not (Same-ControllerArguments $argv $expected)){throw 'Unexpected window fixture arguments'}
    $verified[$key]=@{arguments=$row.arguments;image=$image}
    continue

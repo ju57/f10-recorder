@@ -44,8 +44,16 @@ class RecordingBoundaryChecks(unittest.TestCase):
             self.assertLess(source.index("footprint.Begin("), source.index(launch))
         self.assertIn("while (!stopping.Wait(30)) Check();", source)
         self.assertIn("while (!save.Completion.Wait(30)) Check();", source)
-        self.assertLess(source.index("session.CaptureProducerAbsent"), source.index("cache.TrySave("))
-        self.assertLess(source.index("cache.ConfirmWindowLoss("), source.index("cache.TrySave("))
+        steps = [
+            "cache.StopWindowAcquisitionAsync(id, lost)",
+            "while (!stopping.Wait(30)) Check();",
+            "Require(session.CaptureProducerAbsent && session.HasExited && !target.Read().Available",
+            "Require(playbackBeforeStop && session.ContinuousPlayback",
+            "cache.ConfirmStoppedHistory(id)",
+            "cache.TrySave(id,",
+        ]
+        for earlier, later in zip(steps, steps[1:]):
+            self.assertLess(source.index(earlier), source.index(later))
         self.assertIn("session.CaptureExitCode == 0", source)
         self.assertIn("finish.Wait(TimeSpan.FromSeconds(", source)
 
@@ -68,6 +76,18 @@ class RecordingBoundaryChecks(unittest.TestCase):
                       "$grant.approvedCaptures -ne $captures", "$grant.approvedPlanSha256 -cne $hash"):
             self.assertLess(owner.index(guard), launch)
         self.assertIn("ProcessController.Flow.ps1", owner[launch:])
+
+    def test_native_window_owner_binds_the_fixture_and_both_dimensions_before_launch(self):
+        owner = (ROOT / "tests/window-storage-owner.ps1").read_text()
+        launch = owner.index("--replay-calibration-run")
+        for guard in ("selected-window-native-1600x900-fresh-v2", "clientWidth -ne 1600",
+                      "clientHeight -ne 900", "selector -cne '--replay-native-window-fixture'",
+                      "width=1600:height=900:resize_mode=scale_aspect", "crop=1600:804:0:96"):
+            self.assertLess(owner.index(guard), launch)
+        arguments = (ROOT / "tests/confirmation-controller/ProcessController.Arguments.ps1").read_text()
+        self.assertIn("selected-window-native-1600x900-fresh-v2", arguments)
+        self.assertIn("--replay-native-window-fixture", arguments)
+        self.assertIn("--replay-calibration-duration-fixture", arguments)
 
     def test_owner_checks_precede_launch_and_cover_wait(self):
         source = (ROOT / "tests/confirmation-controller/ProcessController.Flow.ps1").read_text()

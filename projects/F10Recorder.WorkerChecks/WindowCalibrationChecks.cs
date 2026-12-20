@@ -25,6 +25,24 @@ internal static partial class ReplayCalibrationRun
         check(rejected(() => CheckWindowCommand(Replace("gfxcapture=hwnd=123", "ddagrab=output_idx=0"), root, 123)));
         check(rejected(() => CheckWindowCommand(Replace("h264_nvenc", "hevc_nvenc"), root, 123)));
         check(rejected(() => CheckWindowCommand(["-i", "ddagrab", .. arguments], root, 123)));
+        const WindowCanvas smaller = WindowCanvas.Native900;
+        var nativeArgs = Replace("width=1920:height=1080", "width=1600:height=900");
+        CheckWindowCommand(nativeArgs, root, target.Handle, smaller);
+        var nativeProfile = WindowReplayProfile.Bind(nativeArgs, target, session, clock, endpoint, 48000, 2, "f32le", smaller);
+        check(nativeProfile != null && nativeProfile == WindowBinding(endpoint, smaller) && nativeProfile != binding);
+        check(rejected(() => CheckWindowCommand(nativeArgs, root, 123)));
+        check(rejected(() => CheckWindowCommand(arguments, root, 123, smaller)));
+        check(rejected(() => CheckWindowCommand(nativeArgs, root, 124, smaller)));
+        check(rejected(() => CheckWindowCommand(["-i", "ddagrab", .. nativeArgs], root, 123, smaller)));
+        check(rejected(() => InspectionArguments(root, "fixture", 60, false, canvas: smaller)));
+        check(rejected(() => InspectionArguments(root, "fixture", 60, true, AudioTrackLayout.Separate, smaller)));
+        const string input = "Input #0, mov,mp4\n  Stream #0:0[0x1](und): Video: h264, yuv420p, 1600x900, 60 fps\n";
+        const string output = "Stream mapping:\nOutput #0\n  Stream #0:0: Video: rawvideo, 1600x900\n";
+        check(NativeWindowInput(input + output));
+        check(!NativeWindowInput(input.Replace("1600x900", "1920x1080") + output));
+        check(!NativeWindowInput(input.Replace("1600x900", "1600x9000") + output));
+        check(!NativeWindowInput("input 1600x900.mp4\n" + output));
+        check(!NativeWindowInput(input + input + output));
         var live = new CaptureHealthSnapshot(false, null, null, 20, 19.9, .1, 19, 1, 1200, "");
         CalibrationReferencePhase.CheckRecordingDuringSave(false, live);
         check(rejected(() => CalibrationReferencePhase.CheckRecordingDuringSave(false,
@@ -39,6 +57,24 @@ internal static partial class ReplayCalibrationRun
         check(rejected(() => CheckWindowPlan(plan, reviewed, host)));
         plan.Files.Add(WindowFixtureHost, "controlled");
         CheckWindowPlan(plan, reviewed, host);
+        foreach (int minutes in new[] { 1, 5, 30 })
+        {
+            var native = DurationPreview("selected-window-native-1600x900-fresh-v2", minutes);
+            native.Files.Add(WindowFixtureHost, "controlled");
+            var proposal = Review(Effects(native), Recipe(native));
+            CheckWindowPlan(native, proposal, host);
+            var proposedRecipe = proposal.GetProperty("recipe");
+            check(proposedRecipe.GetProperty("captureArguments").EnumerateArray().Count(a =>
+                a.GetString().Contains("gfxcapture=hwnd=<window>:capture_cursor=1:capture_border=0:width=1600:height=900:")) == 1);
+            check(proposedRecipe.GetProperty("analysisArguments").EnumerateArray().Count(a =>
+                a.GetString().Contains("crop=1600:804:0:96")) == 1);
+            var hd = DurationPreview(WindowAdmission, minutes);
+            hd.Files.Add(WindowFixtureHost, "controlled");
+            check(rejected(() => CheckWindowPlan(native, Review(Effects(native), Recipe(hd)), host)));
+            check(rejected(() => CheckWindowPlan(native, Review(Effects(hd), Recipe(native)), host)));
+            check(rejected(() => CheckWindowPlan(hd, proposal, host)));
+            check(rejected(() => CheckWindowPlan(native with { CompositeExplicitForegroundRelease = false }, proposal, host)));
+        }
         foreach (string mode in new[] { "close", "restore", "minute" })
         {
             using var preview = JsonDocument.Parse(WindowMeasurement.Preview(root, mode));

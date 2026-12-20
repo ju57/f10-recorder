@@ -493,14 +493,21 @@ physical exhaustion safety or qualification of other profiles.
 
 ### Selected-window evidence
 
-Ordinary selected-window capture looks only for `window-{minutes}m-v1.json`
-in the account-private calibration directory. Each 1, 5 or 30 minute cell requires
-its own complete v9 measurement with capture headroom. There is no transfer
-from monitor measurements, shared coverage or neighboring durations. No
-selected-window measurement or activation is supplied here.
+Selected-window capture resolves Native from the verified client area at
+session start. Each supported size and duration needs independent storage
+evidence in the account-private calibration directory.
+
+| Client and output | File | Required measurement |
+| --- | --- | --- |
+| 1920 × 1080 | `window-{minutes}m-v1.json` | Complete v9 mixed-audio measurement |
+| 1600 × 900 | `window-native-1600x900-{minutes}m-v2.json` | Complete Native v2 mixed-audio measurement |
+
+Each row has separate 1-, 5- and 30-minute cells with capture headroom.
+No transfer from monitors, shared coverage, another size or a neighboring
+duration is permitted. No measurement or activation is supplied here.
 
 An isolated qualification worker may instead be bound to one protected
-directory, duration and exact SHA-256 of `window-1m-v1.json`. This internal
+directory, size, duration and exact SHA-256 of the matching file. This internal
 path requires the one-minute window recipe, a named playback device and
 one mixed track. It rejects a monitor binding, any other scope and custom
 storage callbacks. Admission, Resume, prelaunch, supervision and replay
@@ -516,7 +523,7 @@ use synthetic evidence and cannot authorize a production capture.
 
 The window receipt wraps the original measurement and two SHA-256 digests
 binding the normalized arguments and audio endpoint. The measured scope also
-binds the source type, exporter, duration, fixed 1920×1080 canvas and 48 kHz
+binds the source type, exporter, duration, fixed output canvas and 48 kHz
 stereo float input. Only the session path, pipe, clock epoch and selected handle
 vary between launches. The live encoder still receives the actual verified
 handle. Admission checks settings and volumes, then checks the prepared scope
@@ -524,11 +531,18 @@ before launch. Capture monitoring and replay demand recheck that source's
 evidence. The [controlled window checks](../tests/window-capture.md) supply
 no empirical terms for production.
 
-The v1 launch checks the current 1920×1080 client before and after storage
-admission. Resizing does not necessarily change the window identity or the
-fixed output arguments. A different client-size request has a distinct
-scope and cannot use this receipt. See the [geometry investigation](research/capture-presentation.md#separating-client-size-from-output-size)
-for the proposed additional evidence. The proposal adds no catalog entries.
+Both launches check the actual client before and after storage admission.
+An active session keeps its output canvas and original receipt across a
+resize. A new session rechecks the client. A supported size without its own
+evidence cannot launch. While the target is unavailable, an initial storage
+check alone grants no permission to start acquisition.
+
+Native v2 also verifies the normalized 1600 × 900 capture command, independent
+recipe and model revision. For all six acquisitions and both outputs from
+each, the recorded launch size must equal the decoded input size. Each
+launch record binds its acquisition identity and raw command hash. See the
+[geometry investigation](research/capture-presentation.md#separating-client-size-from-output-size)
+for the earlier controlled mismatch.
 
 The loader requires six distinct raw command hashes. These hashes cannot
 authenticate source provenance. Before issuing a receipt, independently verify

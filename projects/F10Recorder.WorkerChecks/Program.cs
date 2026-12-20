@@ -53,6 +53,10 @@ internal static class WorkerChecks
             return 0;
         }
         if (args is ["--window-storage-plan"]) return ReplayCalibrationRun.WindowStoragePlan();
+        if (args is ["--window-native-storage-plan"])
+        {
+            return ReplayCalibrationRun.WindowStoragePlan(WindowCanvas.Native900);
+        }
         if (args is ["--window-signal-fixture", var visualRoot]) return WindowMeasurement.Fixture(Path.GetFullPath(visualRoot));
         if (args is ["--window-measure", var measureRoot, "close" or "restore" or "minute"])
             return WindowMeasurement.Run(Path.GetFullPath(measureRoot), args[2]);
@@ -274,6 +278,14 @@ internal static class WorkerChecks
         if(args is ["--replay-failure-observer-checks",var observerRoot])return ReplayFailureObserverChecks.Run(Path.GetFullPath(observerRoot));
         if(args is ["--replay-duration-admission-checks"])return ReplayCalibrationRun.DurationAdmissionChecks();
         if(args is ["--replay-source-witness-probe",var witnessPlan,var witnessHash])return ReplaySourceWitnessProbe.Run(Path.GetFullPath(witnessPlan),witnessHash);
+        if (args is ["--replay-native-window-fixture", var nativeRoot, var nativeLabel, var nativeMinutes]
+            && int.TryParse(nativeMinutes, out int duration) && ReplayReferenceModel.SupportedMinutes(duration)
+            && CalibrationPattern.ValidLabel(nativeLabel))
+        {
+            return CalibrationPattern.Run(Path.GetFullPath(nativeRoot), nativeLabel, manualHandoff: true,
+                lifetimeSeconds: CalibrationForeground.UserHandoffSeconds + duration * 60 + 120 + 15,
+                canvas: WindowCanvas.Native900);
+        }
         if(args is ["--replay-calibration-duration-fixture",var durationRoot,var durationLabel,var durationMinutes]
             && int.TryParse(durationMinutes,out int minutes) && ReplayReferenceModel.SupportedMinutes(minutes) && CalibrationPattern.ValidLabel(durationLabel))
             return CalibrationPattern.Run(Path.GetFullPath(durationRoot),durationLabel,manualHandoff:true,
