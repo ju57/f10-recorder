@@ -18,7 +18,10 @@ internal sealed class NoticeWindow : Window
     internal event Action PresentationChanged;
     internal event Action Dismissed;
     int presentation;
-    int _durationMilliseconds;
+    readonly HashSet<Control> _interacting = [];
+    TimeSpan _remaining;
+    long _started;
+    internal SavedReplay Publication { get; private set; }
     internal bool KeepInActions
     {
         get; set;
@@ -86,11 +89,14 @@ internal sealed class NoticeWindow : Window
         CaptureVisibility.Exclude(this);
         dismiss.Tick += (_, _) => Expire();
     }
-    internal void Prepare(string heading, string message, NotificationKind kind, int durationMilliseconds)
+    internal void Prepare(string heading, string message, NotificationKind kind, int durationMilliseconds,
+        SavedReplay saved = null)
     {
         ++presentation;
         dismiss.Stop();
-        _durationMilliseconds = durationMilliseconds;
+        _interacting.Clear();
+        Publication = saved;
+        _remaining = TimeSpan.FromMilliseconds(durationMilliseconds);
         title.Text = heading;
         detail.Text = message;
         frame.BorderBrush = kind == NotificationKind.Warning ? Ui.Warning : Ui.Accent;
@@ -138,15 +144,61 @@ internal sealed class NoticeWindow : Window
         {
             Show();
         }
-        if (_durationMilliseconds > 0)
+        StartTimer();
+    }
+
+    void StartTimer()
+    {
+        if (_remaining > TimeSpan.Zero && _interacting.Count == 0 && IsVisible && !dismiss.IsEnabled)
         {
-            dismiss.Interval = TimeSpan.FromMilliseconds(_durationMilliseconds);
+            _started = System.Diagnostics.Stopwatch.GetTimestamp();
+            dismiss.Interval = _remaining;
             dismiss.Start();
         }
     }
+
+    // Desktop and overlay can both refer to the same passive card.
+    // Leaving one surface must not expire it while another still has focus.
+    internal void Interact(Control surface, bool active)
+    {
+        if (!active)
+        {
+            if (_interacting.Remove(surface))
+            {
+                StartTimer();
+            }
+            return;
+        }
+        if (!HasNotice || Publication == null || !_interacting.Add(surface) || _interacting.Count != 1)
+        {
+            return;
+        }
+        if (dismiss.IsEnabled)
+        {
+            dismiss.Stop();
+            _remaining -= System.Diagnostics.Stopwatch.GetElapsedTime(_started);
+        }
+        // A pointer can arrive during the short fade.
+        if (IsVisible)
+        {
+            if (_remaining <= TimeSpan.Zero)
+            {
+                _remaining = TimeSpan.FromMilliseconds(160);
+            }
+            ++presentation;
+            Opacity = 1;
+        }
+    }
+
     void Expire()
     {
         dismiss.Stop();
+        if (_interacting.Count != 0)
+        {
+            return;
+        }
+        // A screenshot or interaction can interrupt the fade.
+        _remaining = TimeSpan.FromMilliseconds(160);
         int current = ++presentation;
         Opacity = 0;
         DispatcherTimer.RunOnce(() =>
@@ -178,6 +230,8 @@ internal sealed class NoticeWindow : Window
     {
         Suspend();
         HasNotice = false;
+        Publication = null;
+        _interacting.Clear();
         PresentationChanged?.Invoke();
         Dismissed?.Invoke();
     }

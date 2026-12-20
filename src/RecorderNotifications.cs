@@ -17,13 +17,17 @@ namespace F10Recorder
         ReplayFailed,
         ReplayQueued
     }
+    internal sealed record SavedReplay(string Path, Guid? RequestId);
+    internal delegate void RecorderNotice(string title, string message, NotificationKind kind,
+        int duration, SavedReplay saved = null);
+
     internal sealed class RecorderNotifications
     {
-        readonly Action<string, string, NotificationKind, int> show;
+        readonly RecorderNotice show;
         bool buffering, recovering;
         DateTime lastRecovery = DateTime.MinValue;
         CapturePhase lastTargetPhase = CapturePhase.Unknown;
-        internal RecorderNotifications(Action<string, string, NotificationKind, int> present)
+        internal RecorderNotifications(RecorderNotice present)
         {
             show = present;
         }
@@ -110,7 +114,7 @@ namespace F10Recorder
             show("Saving replay…", "Saving the available completed footage.", NotificationKind.ReplaySaving, 0);
         }
         internal void SaveFinished(string message, bool success) => SaveFinished(message, success, null);
-        internal void SaveFinished(string message, bool success, RecorderMetrics metrics)
+        internal void SaveFinished(string message, bool success, RecorderMetrics metrics, Guid? requestId = null)
         {
             if (metrics?.ReplaySaveState is "Skipped" or "Canceled")
             {
@@ -153,7 +157,9 @@ namespace F10Recorder
             // A rejection before admission has no result of its own to keep in the replay queue.
             var kind = success ? NotificationKind.ReplaySaved
                 : metrics == null ? NotificationKind.Warning : NotificationKind.ReplayFailed;
-            show(success ? "Replay saved" : "Replay not saved", detail, kind, success ? 4000 : 6000);
+            int visibleMilliseconds = success ? 5000 : kind == NotificationKind.ReplayFailed ? 0 : 6000;
+            show(success ? "Replay saved" : "Replay not saved", detail, kind, visibleMilliseconds,
+                success ? new SavedReplay(message, requestId) : null);
         }
     }
 }

@@ -70,7 +70,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     public event Action OverlayRequested;
     public event Action QuitRequested;
     public event Action PreparingScreenshot;
-    public event Action<string, string, NotificationKind, int> Notification;
+    public event RecorderNotice Notification;
     public event Action<string, bool> Saved;
     internal event Action<string, bool, ReplayRequestInfo, string> ReplayOutcome;
 
@@ -119,7 +119,8 @@ internal sealed class RecorderHost : IWindowsRecorder
                 finally { SyncMicrophoneShortcut(); }
             });
         }
-        notices = new RecorderNotifications((title, message, kind, duration) => Notification?.Invoke(title, message, kind, duration));
+        notices = new RecorderNotifications((title, message, kind, duration, saved) =>
+            Notification?.Invoke(title, message, kind, duration, saved));
         shortcuts.Pressed += () => ShortcutAction(SaveReplay); shortcuts.OverlayPressed += () => OverlayRequested?.Invoke(); shortcuts.ScreenshotPressed += TakeScreenshot;
         shortcuts.EnvironmentChanged += () => Restart(environmentChange: true);
         shortcuts.CommandRequested += command => ShortcutAction(() => { switch (command) { case 1: OpenSettingsRequested?.Invoke(); break; case 2: Pause(true); break; case 3: Pause(false); break; case 4: QuitRequested?.Invoke(); break; case 5: OverlayRequested?.Invoke(); break; case 6: TakeScreenshot(); break; } });
@@ -254,7 +255,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             {
                 try
                 {
-                    notices.SaveFinished(detail, result.Succeeded, savedMetrics);
+                    notices.SaveFinished(detail, result.Succeeded, savedMetrics, result.Request?.RequestId);
                 }
                 finally
                 {

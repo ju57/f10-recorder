@@ -1795,7 +1795,7 @@ internal static class ReplayOwnershipChecks
             var metrics = new RecorderMetrics();
             result.WriteInterval(metrics);
             string detail = null;
-            var notices = new RecorderNotifications((_, message, _, _) => detail = message);
+            var notices = new RecorderNotifications((_, message, _, _, _) => detail = message);
             notices.SaveFinished(result.File, result.Succeeded, metrics);
             return detail;
         }
@@ -2469,7 +2469,7 @@ internal static class ReplayOwnershipChecks
             var notifications = new ReplaySaveNotifications();
             var events = new ConcurrentQueue<string>();
             var firstDelivery = Signal(); var releaseFirst = Signal(); var secondStarted = Signal();
-            var notices = new RecorderNotifications((title, _, _, _) => events.Enqueue(title));
+            var notices = new RecorderNotifications((title, _, _, _, _) => events.Enqueue(title));
             var first = f.Save();
             // Hold A's result delivery after its export has released admission.
             var delayedFirst = new TaskCompletionSource<ReplaySaveResult>(TaskCreationOptions.RunContinuationsAsynchronously);

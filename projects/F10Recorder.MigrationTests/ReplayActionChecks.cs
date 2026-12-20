@@ -41,7 +41,7 @@ internal static class ReplayActionChecks
                     Require(request.Command == "save", "Unexpected command from actual desktop action."); commands++;
                     return Task.FromResult(response ?? throw new IOException("Unplanned desktop command."));
                 }, root);
-                client.Notification += (title, message, kind, _) => notices.Add((title, message, kind));
+                client.Notification += (title, message, kind, _, _) => notices.Add((title, message, kind));
                 client.Saved += (_, success) => { if (success) successful++; else failed++; };
                 var panel = new SettingsPanel(client); client.Changed += panel.UpdateState; panel.UpdateState();
                 var overlay = new OverlayPanel(client, () => { }, () => { });
@@ -237,7 +237,7 @@ internal static class ReplayActionChecks
                     submitted.Add(request.ReadReplayTrigger());
                     return submitted.Count == 1 ? firstReply.Task : Task.FromResult(new WorkerReply { ReplayAccepted = true });
                 }, root);
-                delayed.Notification += (_, _, kind, _) => { if (kind == NotificationKind.Warning) warnings++; };
+                delayed.Notification += (_, _, kind, _, _) => { if (kind == NotificationKind.Warning) warnings++; };
                 var bounds = new List<(long Before, long After)>();
                 for (int i = 0; i < 4; i++)
                 {

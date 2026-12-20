@@ -36,7 +36,7 @@ internal static class ReplayNoticeChecks
             try
             {
                 window = new NoticeWindow();
-                var notices = new RecorderNotifications((title, message, kind, duration) => window.Present(title, message, kind, duration, null));
+                var notices = new RecorderNotifications((title, message, kind, duration, _) => window.Present(title, message, kind, duration, null));
                 notices.SaveFinished("Replay-2026-10-31-00-00-00-000-fixture.mp4", true,
                     new RecorderMetrics { LastSaveLimitedHistory = true, LastSaveAvailableSeconds = 1.25, LastSaveRequestedSeconds = 1800 });
                 await Task.Delay(250);

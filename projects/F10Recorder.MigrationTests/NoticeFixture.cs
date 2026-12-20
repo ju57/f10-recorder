@@ -239,7 +239,7 @@ internal static class NoticeFixture
             else
             {
                 await Watch(3000);
-                new RecorderNotifications((title, message, kind, duration) =>
+                new RecorderNotifications((title, message, kind, duration, _) =>
                 {
                     note("present " + title);
                     stack.Present(title, message, kind, duration, null);

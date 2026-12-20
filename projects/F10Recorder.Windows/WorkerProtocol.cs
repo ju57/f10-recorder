@@ -79,6 +79,20 @@ internal sealed class WorkerEvent
     public string ReplayOutcome;
     public int NotificationKind, Duration;
     public bool Success;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SavedReplay PublishedReplay;
+
+    internal static WorkerEvent Notice(string title, string message, NotificationKind kind, int duration,
+        SavedReplay saved) => new()
+    {
+        Kind = "notification",
+        Title = title,
+        Message = message,
+        NotificationKind = (int)kind,
+        Duration = duration,
+        PublishedReplay = kind == F10Recorder.NotificationKind.ReplaySaved ? saved : null
+    };
+
     internal static WorkerEvent Saved(string message, bool success, ReplayRequestInfo request, string state = null) =>
         new() { Kind = "saved", Message = message, Success = success, ReplayRequestId = request?.RequestId,
             ReplayRequestedQpc = request?.RequestedQpc, ReplayRequestedUtc = request?.RequestedUtc,

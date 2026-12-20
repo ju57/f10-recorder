@@ -26,7 +26,7 @@ internal interface IWindowsRecorder : IDisposable
     RecorderMetrics Metrics { get; }
     string EngineCapabilityContext { get; }
     event Action Changed, OpenSettingsRequested, OverlayRequested, QuitRequested, PreparingScreenshot;
-    event Action<string, string, NotificationKind, int> Notification;
+    event RecorderNotice Notification;
     event Action<string, bool> Saved;
     void SampleForeground();
     void SaveReplay();

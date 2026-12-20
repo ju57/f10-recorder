@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -87,6 +88,7 @@ internal static class StorageNoticeChecks
                 Require(!notice.IsVisible, "Attaching during screenshot preparation exposed the problem window.");
                 stack.Observe(true, false, null, reason, "third-hold");
                 Require(notice.IsVisible, "Current hold did not appear after screenshot preparation.");
+                await CheckInteractiveLifetimeAsync(stack, client, actions, root);
                 passed = true;
             }
             catch (Exception error) { failure = error.ToString(); }
@@ -95,12 +97,45 @@ internal static class StorageNoticeChecks
         Dispatcher.UIThread.MainLoop(done.Token);
         if (!passed && failure == null) failure = "Bounded native notice test deadline elapsed.";
         File.WriteAllText(Path.Combine(root, "verification.json"), JsonSerializer.Serialize(new { result = passed ? "passed" : "failed", error = failure,
-            targetOnly, effects = targetOnly ? "Two passive test cards and JSON only. No capture." : "Only a task-owned non-activating notification window, software rendering and its own PNG/report. No recorder/worker, engine, desktop/audio capture, model, settings/startup write or installation." }, new JsonSerializerOptions { WriteIndented = true }));
+            targetOnly, effects = targetOnly ? "Two passive test cards and JSON only. No capture." : "Only task-owned passive notification windows, software rendering and their own PNG/report. No recorder/worker, engine, desktop/audio capture, model, settings/startup write or installation." }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine("Storage notice native checks: " + (passed ? "passed" : "failed"));
         return passed ? 0 : 1;
     }
     [DllImport("user32.dll")]
     static extern bool GetLayeredWindowAttributes(nint handle, out uint key, out byte alpha, out uint flags);
+
+    static async Task CheckInteractiveLifetimeAsync(StorageNoticeStack stack, WorkerRecorder client,
+        NoticeActions desktop, string root)
+    {
+        var overlay = new NoticeActions(client, () => { });
+        overlay.Attach(stack);
+        var publication = new SavedReplay(Path.Combine(root, "fixture.mp4"), Guid.NewGuid());
+        stack.PresentFromRecorder(client, "Replay saved", "Saved 2 s.", NotificationKind.ReplaySaved, 200, null, publication);
+        var result = stack.Results.Single();
+        Require(result.IsVisible && result.Publication == publication, "The visible result lost its request or file.");
+        CheckPassive(result);
+        var first = Dismiss(desktop, result.Heading);
+        var second = Dismiss(overlay, result.Heading);
+        // Exercise the common timer boundary without activating a window or
+        // injecting pointer and keyboard input into the live desktop.
+        result.Interact(first, true);
+        result.Interact(second, true);
+        result.Interact(first, false);
+        await Task.Delay(450);
+        Require(result.IsVisible && result.HasNotice, "Leaving one surface dismissed the other surface's result.");
+        result.Interact(second, false);
+        await Task.Delay(600);
+        Require(!result.IsVisible && !result.HasNotice && result.Publication == null && stack.Problem.IsVisible,
+            "The released result kept actions, failed to expire or hid the independent storage hold.");
+        stack.PresentFromRecorder(client, "Replay not saved", "Controlled failure.",
+            NotificationKind.ReplayFailed, 150, null);
+        await Task.Delay(450);
+        Require(result.IsVisible && result.HasNotice && result.Publication == null,
+            "A failed outcome expired or inherited another outcome's path.");
+        Dismiss(overlay, result.Heading).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!result.IsVisible && !result.HasNotice && stack.Problem.IsVisible,
+            "A failure or the separate hold ignored its dismissal policy.");
+    }
 
     static void CheckPassive(NoticeWindow notice)
     {
@@ -255,25 +290,147 @@ internal static class StorageNoticeChecks
         CheckPairedNotices(root, resume: false, dismissSave: false);
         CheckResultBurst(root);
         CheckQueuedNotice(root);
-        await CheckWaitingForVideoAsync(root);
+        var failures = new List<string>();
+        CheckRepeatedLoss(root, CapturePhase.Recovering, failures);
+        CheckRepeatedLoss(root, CapturePhase.TargetMinimized, failures);
+        CheckSavedActions(root, failures);
+        await CheckWaitingForVideoAsync(root, failures);
+        Require(failures.Count == 0, string.Join(" ", failures));
     }
 
     static Button Dismiss(NoticeActions actions, string title) => actions.GetLogicalDescendants().OfType<Button>()
         .Single(button => button.Parent is Grid { IsVisible: true } &&
             AutomationProperties.GetName(button) == "Dismiss " + title);
 
-    static RecorderNotifications RecordNotices(System.Collections.Generic.List<WorkerEvent> events) =>
-        new((title, message, kind, duration) => events.Add(new WorkerEvent
+    static RecorderNotifications RecordNotices(List<WorkerEvent> events) =>
+        new((title, message, kind, duration, saved) =>
         {
-            Sequence = events.Count + 1,
-            Kind = "notification",
-            Title = title,
-            Message = message,
-            NotificationKind = (int)kind,
-            Duration = duration
-        }));
+            var notice = WorkerEvent.Notice(title, message, kind, duration, saved);
+            notice.Sequence = events.Count + 1;
+            events.Add(notice);
+        });
 
-    static async Task CheckWaitingForVideoAsync(string root)
+    static WorkerRecorder CreateNoticeClient(string instance, Settings config, string root, StorageNoticeStack stack)
+    {
+        var client = new WorkerRecorder(new WorkerStatus { Instance = instance, Config = config },
+            _ => throw new IOException("Unexpected action."), root);
+        client.Notification += (title, message, kind, duration, saved) =>
+            stack.PresentFromRecorder(client, title, message, kind, duration, null, saved);
+        return client;
+    }
+
+    static void CheckRepeatedLoss(string root, CapturePhase phase, List<string> failures)
+    {
+        const string Instance = "repeated-loss";
+        const string Reason = "Waiting for the selected window.";
+        var config = new Settings { CaptureMode = "window" };
+        using var stack = new StorageNoticeStack();
+        using var client = CreateNoticeClient(Instance, config, root, stack);
+        client.Changed += () => stack.ObserveSource(client, null);
+        var events = new List<WorkerEvent>();
+        var notices = RecordNotices(events);
+        void Poll(int revision) => client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = revision, Config = config, Phase = phase,
+            State = Reason, ScreenshotInProgress = true, Events = events.ToArray()
+        });
+
+        notices.CaptureChanged(phase, Reason, false, false, config, true);
+        Poll(1);
+        Require(stack.Target.HasNotice, "Missing first warning.");
+        stack.Target.Dismiss();
+        Poll(2);
+        Require(!stack.Target.HasNotice, "A poll undid dismissal for one outage.");
+        notices.CaptureChanged(CapturePhase.Buffering, "Buffering", true, false, config, true);
+        notices.CaptureChanged(phase, Reason, false, false, config, true);
+        Poll(3);
+        if (!stack.Target.HasNotice || stack.Transient.HasNotice || stack.FirstVisible != null)
+        {
+            failures.Add("Lost the new " + phase + " warning after recovery within one poll.");
+        }
+        stack.Target.Dismiss();
+        Poll(4);
+        Require(!stack.Target.HasNotice, "The same second warning appeared twice.");
+    }
+
+    static void CheckSavedActions(string root, List<string> failures)
+    {
+        const string Instance = "saved-pair";
+        var config = new Settings();
+        using var stack = new StorageNoticeStack();
+        using var client = CreateNoticeClient(Instance, config, root, stack);
+        var surfaces = new[] { new NoticeActions(client), new NoticeActions(client, () => { }) };
+        foreach (var surface in surfaces)
+        {
+            surface.Attach(stack);
+        }
+        var events = new List<WorkerEvent>();
+        var notices = RecordNotices(events);
+        foreach (var name in new[] { "earlier.mp4", "later.mp4" })
+        {
+            string path = Path.Combine(root, name);
+            notices.SaveFinished(path, true, new RecorderMetrics
+            {
+                LastSaveAfterSourceLoss = ReplaySourceLoss.Window, LastSaveAvailableSeconds = 2
+            });
+            var published = WorkerEvent.Saved(path, true, null);
+            published.Sequence = events.Count + 1;
+            events.Add(published);
+        }
+        notices.SaveFinished("Failed export", false, new RecorderMetrics { ReplaySaveState = "Failed" });
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 1, Config = config, Phase = CapturePhase.Paused,
+            Paused = true, ScreenshotInProgress = true, Events = events.ToArray()
+        });
+        Require(stack.FirstVisible == null && stack.Results.Count == 3, "Missing hidden outcomes.");
+        Require(events[0].Duration == 5000 && events[2].Duration == 5000, "Saved lifetime changed.");
+        foreach (var surface in surfaces)
+        {
+            var rows = surface.Children.OfType<Grid>().Where(row => row.IsVisible &&
+                row.GetLogicalDescendants().OfType<TextBlock>().Any(label =>
+                    label.Text?.Contains("No footage after window loss.") == true)).ToArray();
+            Require(rows.Length == 2, "A gap was lost.");
+            bool HasFile(Grid row, string name) =>
+                row.GetLogicalDescendants().OfType<TextBlock>().Any(label => label.Text?.Contains(name) == true) &&
+                new[] { "Open file", "Open folder" }.All(text =>
+                    row.GetLogicalDescendants().OfType<Button>().Any(button => Equals(button.Content, text)));
+            if (!HasFile(rows[0], "earlier.mp4") || !HasFile(rows[1], "later.mp4"))
+            {
+                failures.Add("Each Saved result must offer both actions on its own file.");
+            }
+        }
+        if (events[^1].Duration != 0)
+        {
+            failures.Add("A failed export would expire before dismissal.");
+        }
+
+        // A notification can be the last item in a worker batch. Its paired
+        // saved event can arrive later, after a result slot has been recycled.
+        string queuedPath = Path.Combine(root, "waiting.mp4");
+        var id = Guid.NewGuid();
+        notices.SaveFinished(queuedPath, true, null, id);
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 2, Config = config, Phase = CapturePhase.Paused,
+            Paused = true, ScreenshotInProgress = true, Events = [events[^1]]
+        });
+        stack.Results[0].Dismiss();
+        Require(stack.Results[0].Publication == new SavedReplay(queuedPath, id) &&
+            stack.Results[1].Publication?.Path == Path.Combine(root, "later.mp4") &&
+            stack.Results[2].Publication == null, "A waiting outcome inherited a path or lost its own request.");
+        var confirmation = WorkerEvent.Saved(queuedPath, true, null);
+        confirmation.Sequence = events.Count + 1;
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 3, Config = config, Phase = CapturePhase.Paused,
+            Paused = true, ScreenshotInProgress = true, Events = [confirmation]
+        });
+        Require(stack.Results[0].Publication?.RequestId == id && stack.FirstVisible == null,
+            "The separate publication callback displaced its result.");
+    }
+
+    static async Task CheckWaitingForVideoAsync(string root, List<string> failures)
     {
         const string Instance = "first-frame";
         const string Heading = "Waiting for video";
@@ -313,6 +470,15 @@ internal static class StorageNoticeChecks
         Dismiss(actions, Heading).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await PollAsync();
         Require(!stack.RecordingChange.HasNotice, "A poll undid dismissal for the same attempt.");
+        status.Applying = true;
+        await PollAsync();
+        status.Applying = false;
+        await PollAsync();
+        if (stack.RecordingChange.HasNotice)
+        {
+            failures.Add("Applying a shortcut undid dismissal for the same attempt.");
+            stack.RecordingChange.Dismiss();
+        }
         metrics.PendingVideoStartQpc = 200;
         await PollAsync();
         Require(stack.RecordingChange.HasNotice, "A different producer inherited the old dismissal.");
@@ -345,12 +511,9 @@ internal static class StorageNoticeChecks
         const string Instance = "queued-notice";
         var config = new Settings();
         using var stack = new StorageNoticeStack();
-        using var client = new WorkerRecorder(new WorkerStatus { Instance = Instance, Config = config },
-            _ => throw new IOException("Unexpected action."), root);
-        client.Notification += (title, message, kind, duration) =>
-            stack.PresentFromRecorder(client, title, message, kind, duration, null);
+        using var client = CreateNoticeClient(Instance, config, root, stack);
         client.Changed += () => stack.ObserveSource(client, null);
-        var events = new System.Collections.Generic.List<WorkerEvent>();
+        var events = new List<WorkerEvent>();
         var notices = RecordNotices(events);
         var session = Guid.NewGuid();
         var next = new ReplayRequestStatus(Guid.NewGuid(), session, 2, 2, "Queued");
@@ -388,15 +551,12 @@ internal static class StorageNoticeChecks
         const string Skipped = "No new footage · requested at 10:11:12.345";
         var config = new Settings();
         using var stack = new StorageNoticeStack();
-        using var client = new WorkerRecorder(new WorkerStatus { Instance = Instance, Config = config },
-            _ => throw new IOException("Unexpected action."), root);
+        using var client = CreateNoticeClient(Instance, config, root, stack);
         var actions = new NoticeActions(client);
         actions.Attach(stack);
         stack.Observe(true, true, null, "Still held", "hold");
-        client.Notification += (title, message, kind, duration) =>
-            stack.PresentFromRecorder(client, title, message, kind, duration, null);
         client.Changed += () => stack.ObserveSource(client, null);
-        var events = new System.Collections.Generic.List<WorkerEvent>();
+        var events = new List<WorkerEvent>();
         var notices = RecordNotices(events);
         notices.SaveStarted();
         if (!resume)
@@ -460,8 +620,8 @@ internal static class StorageNoticeChecks
             Config = new Settings(), Phase = CapturePhase.Paused, Paused = true, ScreenshotInProgress = true
         }, _ => throw new IOException("Unexpected action."), root);
         stack.Observe(true, true, null, "Still held", "hold");
-        var notices = new RecorderNotifications((title, message, kind, duration) =>
-            stack.PresentFromRecorder(client, title, message, kind, duration, null));
+        var notices = new RecorderNotifications((title, message, kind, duration, saved) =>
+            stack.PresentFromRecorder(client, title, message, kind, duration, null, saved));
         notices.SaveStarted();
         notices.SaveFinished("kept.mp4", true);
         notices.SaveFinished("One", false, new RecorderMetrics { ReplaySaveState = "Skipped" });
@@ -503,11 +663,8 @@ internal static class StorageNoticeChecks
         const string Instance = "display-batch";
         const string Reason = "Display unavailable. Waiting for video.";
         var config = new Settings { CaptureMode = "monitor" };
-        using var client = new WorkerRecorder(new WorkerStatus { Instance = Instance, Config = config },
-            _ => throw new IOException("Unexpected action."), root);
-        client.Notification += (title, message, kind, duration) =>
-            stack.PresentFromRecorder(client, title, message, kind, duration, null);
-        var events = new System.Collections.Generic.List<WorkerEvent>();
+        using var client = CreateNoticeClient(Instance, config, root, stack);
+        var events = new List<WorkerEvent>();
         var notices = RecordNotices(events);
         notices.CaptureChanged(CapturePhase.Recovering, Reason, false, false, config, true);
         notices.SaveFinished("controlled.mp4", true);
@@ -637,10 +794,7 @@ internal static class StorageNoticeChecks
     {
         const string Instance = "ready-before-loss";
         var config = new Settings { CaptureMode = "window" };
-        using var client = new WorkerRecorder(new WorkerStatus { Instance = Instance, Config = config },
-            _ => throw new IOException("Unexpected action."), root);
-        client.Notification += (title, message, kind, duration) =>
-            stack.PresentFromRecorder(client, title, message, kind, duration, null);
+        using var client = CreateNoticeClient(Instance, config, root, stack);
         client.Changed += () => stack.ObserveSource(client, null);
         WorkerEvent Ready(long sequence) => new()
         {
@@ -720,8 +874,8 @@ internal static class StorageNoticeChecks
         }, root);
         receiver = client;
         client.Changed += () => stack.ObserveSource(client, null);
-        client.Notification += (title, message, kind, duration) =>
-            stack.PresentFromRecorder(client, title, message, kind, duration, null);
+        client.Notification += (title, message, kind, duration, saved) =>
+            stack.PresentFromRecorder(client, title, message, kind, duration, null, saved);
         stack.ObserveSource(client, null, lossEvent: true);
         await client.ApplyAsync(new Settings { CaptureMode = "monitor", SaveKey = 119 }, false);
         bool delivered = !client.Applying && client.CaptureModeKnown && stack.Target.HasNotice &&

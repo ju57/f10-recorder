@@ -123,7 +123,8 @@ internal static class RecorderWorker
         host.OverlayRequested += () => UiAction("overlay", "--overlay");
         host.QuitRequested += () => { if (UiAlive()) Event("quit"); else Stop(); };
         host.ReplayOutcome += (message, success, request, state) => Enqueue(WorkerEvent.Saved(message, success, request, state));
-        host.Notification += (title, message, kind, duration) => Event("notification", message, false, title, (int)kind, duration);
+        host.Notification += (title, message, kind, duration, saved) =>
+            Enqueue(WorkerEvent.Notice(title, message, kind, duration, saved));
         host.PrepareRemoteScreenshot = async () =>
         {
             if (!UiAlive()) return;

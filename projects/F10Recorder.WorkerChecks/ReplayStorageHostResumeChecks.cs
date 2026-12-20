@@ -26,7 +26,7 @@ internal static class ReplayStorageHostResumeChecks
                 syntheticSource: true, setStartup: _ => startupWrites++);
             var held = new RecorderMetrics { ReplayStorageSafetyHeld = true, ReplayStorageSafetyReason = "Previous producer's durable guard awaits replacement." };
             int problemDuration = -1;
-            host.Notification += (title, _, kind, duration) => { if (title == "Replay recording paused for storage" && kind == NotificationKind.Warning) problemDuration = duration; };
+            host.Notification += (title, _, kind, duration, _) => { if (title == "Replay recording paused for storage" && kind == NotificationKind.Warning) problemDuration = duration; };
             host.PresentCaptureStatus(new(CapturePhase.Starting, false, "Explicit Resume pending"), held, true, false);
             Require(!host.Paused && !host.Ready, "A prior durable guard overwrote the explicitly resumed capture intent.");
             checks.Add("pending-explicit-resume-keeps-running-intent-without-readiness");
@@ -114,7 +114,7 @@ internal static class ReplayStorageHostResumeChecks
         var dispatch = new RecorderDispatch(queue.Enqueue).NextGeneration();
         var capture = new CaptureLifecycle(false, _ => { });
         int interruptions = 0;
-        host.Notification += (_, _, kind, _) =>
+        host.Notification += (_, _, kind, _, _) =>
         {
             if (kind == NotificationKind.TargetWarning)
             {
@@ -261,7 +261,7 @@ internal static class ReplayStorageHostResumeChecks
         Require(latch.Stop("Controlled hold after Pause.", producerNeverLaunched: true).Durable && !host.CanSave,
             "The controlled hold did not block a new save.");
         string detail = null;
-        host.Notification += (title, message, _, _) =>
+        host.Notification += (title, message, _, _, _) =>
         {
             if (title == "Replay not saved")
             {
@@ -280,14 +280,8 @@ internal static class ReplayStorageHostResumeChecks
         var events = new List<WorkerEvent>();
         host.ReplayOutcome += (message, success, request, state) =>
             events.Add(WorkerEvent.Saved(message, success, request, state));
-        host.Notification += (title, message, kind, duration) => events.Add(new WorkerEvent
-        {
-            Kind = "notification",
-            Title = title,
-            Message = message,
-            NotificationKind = (int)kind,
-            Duration = duration
-        });
+        host.Notification += (title, message, kind, duration, replay) =>
+            events.Add(WorkerEvent.Notice(title, message, kind, duration, replay));
         string initialEngine = host.EngineCapabilityContext;
         var submission = host.SubmitReplay(System.Diagnostics.Stopwatch.GetTimestamp());
         Require(submission.Accepted, submission.Rejection ?? "Save was not accepted.");
@@ -321,11 +315,13 @@ internal static class ReplayStorageHostResumeChecks
             _ => throw new IOException("Unexpected action."), host.DataDirectory);
         var notices = new List<string>();
         var paths = new List<string>();
-        client.Notification += (_, message, kind, _) =>
+        SavedReplay publication = null;
+        client.Notification += (_, message, kind, _, replay) =>
         {
             if (kind is NotificationKind.ReplaySaved or NotificationKind.ReplaySaving)
             {
                 notices.Add(message);
+                publication = replay;
             }
         };
         client.Saved += (path, success) => paths.Add(success ? path : null);
@@ -333,6 +329,7 @@ internal static class ReplayStorageHostResumeChecks
         client.Update(read.Status);
         var saved = read.Status.Events.Single(item => item.Kind == "saved");
         Require(saved.ReplayRequestId == submission.Request.RequestId &&
+            publication == new SavedReplay(result.File, submission.Request.RequestId) &&
             paths.SequenceEqual([result.File]) && notices.Count == 1 &&
             notices[0].StartsWith("No footage after display loss. Saved 2 s", StringComparison.Ordinal),
             $"Wrong outcome after replacement. Paths={paths.Count}, notices={string.Join(" | ", notices)}.");
@@ -359,7 +356,7 @@ internal static class ReplayStorageHostResumeChecks
         const string Missing = "Measurement withdrawn at repair.";
         string shortcut = null;
         int resumes = 0;
-        host.Notification += (title, message, kind, _) =>
+        host.Notification += (title, message, kind, _, _) =>
         {
             if (title == "Replay not saved")
             {
@@ -453,7 +450,7 @@ internal static class ReplayStorageHostResumeChecks
             var reply = WorkerReply.FromAdmission(host.SubmitReplay(System.Diagnostics.Stopwatch.GetTimestamp()),
                 new WorkerStatus());
             string shortcut = null;
-            host.Notification += (title, message, kind, _) =>
+            host.Notification += (title, message, kind, _, _) =>
             {
                 if (title == "Replay not saved" && kind == NotificationKind.Warning)
                 {

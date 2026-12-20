@@ -75,7 +75,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public RecorderMetrics Metrics => status.Metrics;
     public string EngineCapabilityContext => status.Instance + ":" + status.EngineCapabilityContext;
     public event Action Changed, OpenSettingsRequested, OverlayRequested, QuitRequested, PreparingScreenshot;
-    public event Action<string, string, NotificationKind, int> Notification;
+    public event RecorderNotice Notification;
     public event Action<string, bool> Saved;
     internal void Update(WorkerStatus next)
     {
@@ -99,7 +99,10 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 case "overlay": OverlayRequested?.Invoke(); break;
                 case "quit": QuitRequested?.Invoke(); break;
                 case "prepareScreenshot": PreparingScreenshot?.Invoke(); Fire("screenshotPrepared"); break;
-                case "notification": Notification?.Invoke(item.Title, item.Message, (NotificationKind)item.NotificationKind, item.Duration); break;
+                case "notification":
+                    Notification?.Invoke(item.Title, item.Message, (NotificationKind)item.NotificationKind,
+                        item.Duration, item.PublishedReplay);
+                    break;
                 case "saved": Saved?.Invoke(item.Message, item.Success); break;
             }
         }

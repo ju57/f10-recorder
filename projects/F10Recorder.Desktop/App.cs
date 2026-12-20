@@ -175,9 +175,9 @@ public sealed class App : Application
         SettingsWindow.ToggleOverlay();
         Update();
     }
-    void PresentNotice(string title, string message, NotificationKind kind, int duration)
+    void PresentNotice(string title, string message, NotificationKind kind, int duration, SavedReplay saved = null)
     {
-        noticeStack.PresentFromRecorder(Recorder, title, message, kind, duration, SettingsWindow);
+        noticeStack.PresentFromRecorder(Recorder, title, message, kind, duration, SettingsWindow, saved);
         Update();
     }
     internal void Update()
