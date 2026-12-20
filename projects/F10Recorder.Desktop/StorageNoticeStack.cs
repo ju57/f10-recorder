@@ -17,7 +17,7 @@ internal sealed class StorageNoticeStack : IDisposable
     const int VisibleResults = 3;
     const int PendingResults = 64; // One full worker event history.
     readonly List<NoticeWindow> _results = [];
-    readonly Queue<RecorderNotice> _pending = new();
+    readonly List<RecorderNotice> _pending = [];
     internal IReadOnlyList<NoticeWindow> Results => _results;
     internal event Action<NoticeWindow> ResultAdded;
     CapturePhase targetPhase;
@@ -65,7 +65,7 @@ internal sealed class StorageNoticeStack : IDisposable
 
     internal void PresentFromRecorder(IWindowsRecorder recorder, RecorderNotice notice, SettingsWindow currentSettings)
     {
-        var (title, message, kind, duration, _) = notice;
+        var kind = notice.Kind;
         if (recorder.ScreenshotInProgress)
         {
             HideForScreenshot();
@@ -83,8 +83,11 @@ internal sealed class StorageNoticeStack : IDisposable
             {
                 _pendingVideoStartQpc = null;
                 _showingPause = paused;
-                Show(RecordingChange, title, message, paused ? NotificationKind.Warning : NotificationKind.Info,
-                    duration, currentSettings);
+                Show(RecordingChange, notice with
+                {
+                    Kind = paused ? NotificationKind.Warning : NotificationKind.Info,
+                    Saved = null
+                }, currentSettings);
             }
             return;
         }
@@ -123,18 +126,26 @@ internal sealed class StorageNoticeStack : IDisposable
             ShowResult(notice with
             {
                 Kind = style,
-                DurationMilliseconds = kind == NotificationKind.ReplayFailed ? 0 : duration,
+                DurationMilliseconds = kind == NotificationKind.ReplayFailed ? 0 : notice.DurationMilliseconds,
                 Saved = kind == NotificationKind.ReplaySaved ? notice.Saved : null
             }, currentSettings);
             return;
         }
-        Present(title, message, kind, duration, currentSettings);
+        Present(notice with { Saved = null }, currentSettings);
+    }
+
+    bool CanShowResult(RecorderNotice result)
+    {
+        int visible = _results.Count(card => card.HasNotice);
+        // Three persistent failures cannot expire to make room. Lend one
+        // extra slot to a timed result, even behind another waiting failure.
+        return visible < VisibleResults || visible == VisibleResults && result.DurationMilliseconds > 0 &&
+            _results.TrueForAll(card => !card.HasNotice || card.RequiresDismissal);
     }
 
     void ShowResult(RecorderNotice result, SettingsWindow currentSettings)
     {
-        var card = _results.Find(window => !window.HasNotice);
-        if (card == null && _results.Count == VisibleResults)
+        if (!CanShowResult(result))
         {
             // A later poll can deliver more results before the first three expire.
             if (_pending.Count == PendingResults)
@@ -143,9 +154,10 @@ internal sealed class StorageNoticeStack : IDisposable
                     NotificationKind.Warning, 6000, currentSettings);
                 return;
             }
-            _pending.Enqueue(result);
+            _pending.Add(result);
             return;
         }
+        var card = _results.Find(window => !window.HasNotice);
         if (card == null)
         {
             card = new NoticeWindow();
@@ -153,15 +165,19 @@ internal sealed class StorageNoticeStack : IDisposable
             _cards.Add(card);
             card.Dismissed += () =>
             {
-                if (_pending.TryDequeue(out var next))
+                // Revealing a third failure can also free the timed slot.
+                int index;
+                while ((index = _pending.FindIndex(CanShowResult)) >= 0)
                 {
+                    var next = _pending[index];
+                    _pending.RemoveAt(index);
                     ShowResult(next, settings);
                 }
                 Reposition(settings);
             };
             ResultAdded?.Invoke(card);
         }
-        Show(card, result.Title, result.Message, result.Kind, result.DurationMilliseconds, currentSettings, result.Saved);
+        Show(card, result, currentSettings);
     }
 
     internal void Present(
@@ -169,28 +185,31 @@ internal sealed class StorageNoticeStack : IDisposable
         string message,
         NotificationKind kind,
         int duration,
-        SettingsWindow currentSettings)
+        SettingsWindow currentSettings) =>
+        Present(new RecorderNotice(title, message, kind, duration), currentSettings);
+
+    void Present(RecorderNotice notice, SettingsWindow currentSettings)
     {
-        var window = kind == NotificationKind.Warning && duration <= 0 ? Problem : Transient;
+        var kind = notice.Kind;
+        var window = kind == NotificationKind.Warning && notice.DurationMilliseconds <= 0 ? Problem : Transient;
         if (window == Transient)
         {
             _transientKind = kind;
             if (kind == NotificationKind.RecordingReady)
             {
-                kind = NotificationKind.Success;
+                notice = notice with { Kind = NotificationKind.Success };
             }
         }
         if (window == Problem && observedHold && dismissedHold)
         {
             return;
         }
-        Show(window, title, message, kind, duration, currentSettings);
+        Show(window, notice, currentSettings);
     }
 
-    void Show(NoticeWindow window, string title, string message, NotificationKind kind,
-        int durationMilliseconds, SettingsWindow currentSettings, SavedReplay saved = null)
+    void Show(NoticeWindow window, RecorderNotice notice, SettingsWindow currentSettings)
     {
-        window.Prepare(title, message, kind, durationMilliseconds, saved);
+        window.Prepare(notice.Title, notice.Message, notice.Kind, notice.DurationMilliseconds, notice.Saved);
         if (!screenshotPreparing)
         {
             Reposition(currentSettings, window);
@@ -217,8 +236,8 @@ internal sealed class StorageNoticeStack : IDisposable
                     HideForScreenshot();
                 }
                 _pendingVideoStartQpc = pending;
-                Show(RecordingChange, "Waiting for video", "No video frame confirmed yet. F10 is still trying.",
-                    NotificationKind.Warning, 0, currentSettings);
+                Show(RecordingChange, new RecorderNotice("Waiting for video",
+                    "No video frame confirmed yet. F10 is still trying.", NotificationKind.Warning, 0), currentSettings);
             }
             return;
         }

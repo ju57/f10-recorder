@@ -307,6 +307,7 @@ internal static class StorageNoticeChecks
         CheckPairedNotices(root, resume: false, dismissSave: true);
         CheckPairedNotices(root, resume: false, dismissSave: false);
         CheckResultBurst(root);
+        CheckPersistentFailures(root);
         CheckQueuedNotice(root);
         var failures = new List<string>();
         CheckRepeatedLoss(root, CapturePhase.Recovering, failures);
@@ -627,6 +628,45 @@ internal static class StorageNoticeChecks
         Require(!Pending(remaining) && stack.Problem.HasNotice && stack.FirstVisible == null &&
             !saved.HasNotice && !other.HasNotice,
             "An independent notice dismissal did not take effect.");
+    }
+
+    static void CheckPersistentFailures(string root)
+    {
+        using var stack = new StorageNoticeStack();
+        using var client = new WorkerRecorder(new WorkerStatus
+        {
+            Config = new Settings(), Phase = CapturePhase.Paused, Paused = true, ScreenshotInProgress = true
+        }, _ => throw new IOException("Unexpected action."), root);
+        stack.Observe(true, true, null, "Still held", "hold");
+        var actions = new NoticeActions(client);
+        actions.Attach(stack);
+        var notices = new RecorderNotifications(item => stack.PresentFromRecorder(client, item, null));
+        void Failure(string name) =>
+            notices.SaveFinished(name, false, new RecorderMetrics { ReplaySaveState = "Failed" });
+        var loss = new RecorderMetrics { LastSaveAfterSourceLoss = ReplaySourceLoss.Window, LastSaveAvailableSeconds = 2 };
+        foreach (var name in new[] { "One", "Two", "Three" })
+        {
+            Failure(name);
+        }
+        var id = Guid.NewGuid();
+        notices.SaveFinished("kept.mp4", true, loss, id);
+        Require(stack.Results.Count == 4 && stack.Results.Take(3).Select(card => card.Detail)
+            .SequenceEqual(new[] { "One", "Two", "Three" }) &&
+            stack.Results[3].Publication == new SavedReplay("kept.mp4", id) &&
+            stack.Results[3].Detail == "No footage after window loss. Saved 2 s." &&
+            stack.Problem.HasNotice && stack.FirstVisible == null,
+            "Three persistent errors hid a saved interval or its gap.");
+        Failure("Four");
+        notices.SaveFinished("next.mp4", true, loss);
+        Dismiss(actions, "Replay saved").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(stack.Results.Count == 4 && stack.Results[3].Publication?.Path == "next.mp4" &&
+            stack.Results.Take(3).All(card => card.Heading == "Replay not saved"),
+            "A waiting failure blocked later file actions or displaced a visible problem.");
+        stack.Results[0].Dismiss();
+        stack.Results[3].Dismiss();
+        Require(stack.Results.Single(card => card.Detail == "Four").HasNotice &&
+            stack.Results.Count(card => card.HasNotice) == 3 && stack.Problem.HasNotice && stack.FirstVisible == null,
+            "A queued failure expired or was lost.");
     }
 
     static void CheckResultBurst(string root)

@@ -7,6 +7,12 @@ namespace F10Recorder;
 internal static class CaptureStatusChecks
 {
     static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    sealed class FailedReader : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => ValueTask.FromException<int>(new IOException("Controlled window pipe failure."));
+    }
+
     internal static int Run(string root)
     {
         Directory.CreateDirectory(root);
@@ -77,6 +83,35 @@ internal static class CaptureStatusChecks
             using var staticInput = new MemoryStream(new byte[13 * WindowMotion.FrameBytes]);
             Require(!WindowReturnProbe.ReadAsync(staticInput, motion).GetAwaiter().GetResult() &&
                 staticInput.Position == 12 * WindowMotion.FrameBytes, "Read exceeded twelve static pictures.");
+        });
+        Check("window-return-pipe-failure-is-not-still-video", () =>
+        {
+            using var broken = new FailedReader();
+            using var motion = new WindowMotion(new WindowTargetSnapshot { Phase = CapturePhase.Starting });
+            var failure = WindowReturnProbe.ReadAsync(broken, motion);
+            try
+            {
+                failure.GetAwaiter().GetResult();
+                throw new InvalidOperationException("The pipe hid a read failure as a quiet window.");
+            }
+            catch (IOException error) when (error.Message == "Controlled window pipe failure.")
+            {
+                // A failed pipe must reach its owner so recovery can report it.
+            }
+            var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
+            var probe = new WindowReturnProbe();
+            probe.JoinReader(failure, 7, interrupted: true);
+            Require(probe.Waiting(waiting) == waiting, "Stopping a blocked reader raised a false alarm.");
+            probe.JoinReader(failure, 7, interrupted: false);
+            var warning = probe.Waiting(waiting);
+            Require(warning.Phase == CapturePhase.Recovering && !warning.Available &&
+                warning.Reason.Contains("Could not read the selected window"), "The pipe failure was not actionable.");
+            probe.JoinReader(WindowReturnProbe.ReadAsync(broken, motion), 7, interrupted: false);
+            Require(probe.Waiting(waiting) == warning, "Retries repeated a read warning.");
+            var next = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 8 };
+            Require(probe.Waiting(next) == next, "A new generation inherited the warning.");
+            probe.ProducerAttached();
+            Require(probe.Waiting(waiting) == waiting, "A new session inherited the warning.");
         });
         Check("original-window-requires-independent-motion", () =>
         {
@@ -593,7 +628,8 @@ internal static class CaptureStatusChecks
         {
             var queue = new System.Collections.Concurrent.ConcurrentQueue<Action>();
             var dispatch = new RecorderDispatch(queue.Enqueue).NextGeneration();
-            var titles = new List<string>(); var notices = new RecorderNotifications(item => titles.Add(item.Title));
+            var titles = new List<string>();
+            var notices = new RecorderNotifications(item => titles.Add(item.Title));
             var capture = new CaptureLifecycle(false, _ => { });
             capture.CaptureStatusChanged += () => dispatch(() => capture.ReadCaptureStatus());
             var saves = new ReplaySaveNotifications();

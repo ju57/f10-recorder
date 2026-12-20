@@ -30,6 +30,7 @@ internal sealed class NoticeWindow : Window
     {
         get; private set;
     }
+    internal bool RequiresDismissal => HasNotice && _remaining == TimeSpan.Zero;
     public string Heading => title.Text;
     internal string Detail => detail.Text;
     public NoticeWindow()

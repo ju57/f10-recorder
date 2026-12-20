@@ -12,6 +12,12 @@ internal sealed class WindowReturnProbe
 {
     const int DeadlineMilliseconds = 1650;
     long? _lastStart;
+    WindowTargetSnapshot? _failure;
+
+    internal void ProducerAttached() => _failure = null;
+
+    internal WindowTargetSnapshot Waiting(WindowTargetSnapshot pending) =>
+        _failure?.Generation == pending.Generation ? _failure : pending;
 
     internal static bool Due(long? lastStart, long now) => !lastStart.HasValue ||
         Stopwatch.GetElapsedTime(lastStart.Value, now) >= TimeSpan.FromSeconds(2);
@@ -76,6 +82,7 @@ internal sealed class WindowReturnProbe
         }
         finally
         {
+            bool interruptedRead = reading is { IsCompleted: false };
             try
             {
                 Stop(process);
@@ -88,11 +95,34 @@ internal sealed class WindowReturnProbe
                 process.WaitForExit();
                 if (reading != null)
                 {
-                    reading.GetAwaiter().GetResult();
+                    JoinReader(reading, expected.Generation, interruptedRead);
                 }
             }
         }
         return valid && current();
+    }
+
+    internal void JoinReader(Task<bool> reading, long generation, bool interrupted)
+    {
+        try
+        {
+            reading.GetAwaiter().GetResult();
+        }
+        catch (IOException)
+        {
+            // Stopping a blocked reader can itself break the pipe. A fault that
+            // preceded Stop is a different state. Keep one stable warning until
+            // the next producer attaches, including between retries.
+            if (!interrupted && _failure?.Generation != generation)
+            {
+                _failure = new WindowTargetSnapshot
+                {
+                    Generation = generation,
+                    Phase = CapturePhase.Recovering,
+                    Reason = "Could not read the selected window. Retrying. You can also minimize and restore it."
+                };
+            }
+        }
     }
 
     internal static async Task<bool> ReadAsync(Stream output, WindowMotion motion)
@@ -110,8 +140,10 @@ internal sealed class WindowReturnProbe
             }
             return false;
         }
-        catch (IOException)
+        catch (EndOfStreamException)
         {
+            // The producer can end between pictures or partway through one.
+            // Neither is a complete sample or proof of a return.
             return false;
         }
         finally

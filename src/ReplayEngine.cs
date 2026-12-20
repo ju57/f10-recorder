@@ -1589,7 +1589,7 @@ namespace F10Recorder
 
                 if (!recovery.Ready || !Available() || !canvas.HasValue)
                 {
-                    return waiting;
+                    return recovery.Waiting(waiting);
                 }
                 try
                 {
@@ -1610,7 +1610,7 @@ namespace F10Recorder
                     using var pictures = new WindowMotion(expected);
                     if (!recovery.Observe(expected, pictures, Current))
                     {
-                        return waiting;
+                        return recovery.Waiting(waiting);
                     }
                     return WindowReplayProfile.CheckDelivery(expected, ref interruptedGeneration, false, pictures);
                 }
@@ -1759,6 +1759,7 @@ namespace F10Recorder
                                 continue;
                             }
                             generation = target.Generation;
+                            recovery.ProducerAttached();
                             interruptedGeneration = null;
                             capturing = true;
                             awaitingLoss = true;
