@@ -6,8 +6,9 @@ On [5da23a3](#collector-admission-and-interrupted-saves-on-5da23a3), the
 collector checks the selected size through held-out admission and all
 seven paused replays matched 04e7565. [Same-window recovery](#recovery-on-the-original-window)
 and [Native 1600 × 900](#native-window-evidence-at-1600--900) have separate
-controls. Live admission on this build, visible loss within two seconds and
-healthy return within ten seconds remain open.
+controls. The [active Save check](#native-storage-measurement-and-active-save-on-0ce6b60)
+now covers a measured Native window and a fully decoded replay. The visible
+warning and recovery deadlines still need a live interruption on this build.
 
 ## Evidence by source
 
@@ -21,7 +22,7 @@ play. This does not establish genuine exclusive presentation.
 | SRC-D-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 360 frames | [Framed desktop](#numbered-window-on-the-primary-desktop), title strip, margins and outside marker | Current worker and displayed game identity through transitions |
 | SRC-D-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice), 360 frames | [Desktop transition](#complete-desktop-recording-with-a-fixed-render-surface), 360 decoded, 359 distinct IDs and raw acquisition stamps | Two disputed presentations, game timing and worker |
 | SRC-D-OPT | [LoL Fullscreen](#league-of-legends-primary-monitor-diagnostic), 360 frames | Independent Flip with the normal fullscreen setting | Game picture identity, raw acquisition, worker and transitions |
-| SRC-W-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 660 raw timestamps | [Selected client](#selected-client-of-the-numbered-window), 360 distinct IDs | [Native 1600 × 900 measurement](#native-window-evidence-at-1600--900), worker recovery and game identity |
+| SRC-W-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 660 raw timestamps | [Controlled Native Save](#native-storage-measurement-and-active-save-on-0ce6b60), 195 distinct IDs with one worker request | Displayed game identity, timing, worker recovery and transition privacy |
 | SRC-W-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice), 360 frames | [Window transition](#selected-window-transition-and-marker-exclusion), 360 distinct IDs, no external marker pixels | Two disputed presentations, first acquisition gap, game privacy and worker recovery |
 | SRC-W-OPT | [LoL Fullscreen](#league-of-legends-selected-window-diagnostic), 680 handoffs and 360 frames | Historical CS2 Fullscreen on 1232ed1, 814 decoded | Current worker, game picture identity, timing, transitions and privacy |
 
@@ -2050,8 +2051,8 @@ separate fixed-output proposal, which remains outside this change.
    accepted footage during recovery. Verify real acquisition, warning and
    recovery timing on the final candidate.
 
-No new receipt was issued, installed or activated. The 1600 × 900 diagnostic
-does not authorize a production launch.
+The fixed-output proposal issued no receipt. The later [Native measurement](#native-storage-measurement-and-active-save-on-0ce6b60)
+applies only to its own client and canvas.
 
 **Isolation is a separate constraint.** On 85937f0 the three static previews
 for window storage, window privacy and playback acquisition did not start
@@ -2065,7 +2066,8 @@ window experiment would need a source-specific binding checked from
 admission through prelaunch, supervision and replay export. Withdrawal
 or a different revision must stop use of that binding. Keep #19 and all
 account activation separate. The [e648456 reader](#isolated-window-admission-on-e648456)
-now supports this separate binding. A successful live start remains open.
+supports this separate binding. The [active Save check](#native-storage-measurement-and-active-save-on-0ce6b60)
+used it on the subsequent build.
 
 ## Same-window delivery after a quiet interval
 
@@ -2232,8 +2234,9 @@ and metadata. Neither clip counts toward a measurement.
 The capture-disabled [previews](../../tests/window-capture.md) on 04e7565
 retain the original 1080p plan and give Native its own fixture and crop.
 Each one-minute profile needs six fresh sources with system playback and
-two verified exports per source. No window measurement was issued.
-A Native launch and recovery on the live worker remain unverified.
+two verified exports per source. The previews issued no receipt. The later
+[active Save check](#native-storage-measurement-and-active-save-on-0ce6b60)
+used the measured Native cell. Live recovery still needs verification.
 
 ### Paused publication and notifications on 04e7565
 
@@ -2326,10 +2329,87 @@ checks passed with the unchanged audio buffer advisory.
 | WorkerChecks | `e3c36cc0e18f681120f597f8fd08e718c7d4115b08816270e06454515b91de75` |
 | Four regressions and 49 current trials | `983c895877290a0f2f5e3be7a322a658ddd53ea6437a5c7a5a7278dda06df86c` |
 
-The worker read completed inputs. No producer was running. A separate
-measurement on each current binary and profile is still required before
-its live worker test. The acquisition, visibility and return checks
-remain open on all six rows.
+These controls used completed inputs. The following trial used a live
+producer and a separate measurement for its exact profile.
+
+### Native storage measurement and active Save on 0ce6b60
+
+**One controlled window passed the active Save check.** The private profile
+used a 1600 × 900 client and canvas, H.264 NVENC at 20 Mbps and 60 fps,
+one minute of replay, cursor on and a mixed stereo track from the default
+playback device. Microphone capture was off. The worker used the Core and
+Windows binaries [listed above](#collector-admission-and-interrupted-saves-on-5da23a3).
+The helper at 0ce6b60 corrected the Native preview to describe a centered
+window. The desktop, worker and capture code did not change. The account
+catalog and installed recorder stayed untouched.
+
+The [collector](../../tests/window-capture.md#selected-window-storage-preview)
+measured T01, T02 and T03. Two independent reviewers checked the training
+receipts and model before H02, H01 and H03 ran in that order. All three
+held-out pairs stayed within the frozen estimates without a refit. Each
+of six acquisitions yielded two one-minute exports. Independent video
+decoding found 3,600 pictures per file and the same source ID at all
+21,600 paired positions. T01 and H01 deliberately held the same picture.
+The other four cases advanced. The matching IDs describe the selected
+footage. They say nothing about identity of the encoded bytes.
+
+The reviewers checked the original commands, focus and window lifetime,
+368 selected segments, outputs, motion and process closure before forming
+a private receipt from the original profile and measurement. The collector
+kept its original pending-review result. The subsequent decision has a
+separate record. All 18 reader, binding and storage controls passed. A
+paused worker refused Resume with the receipt missing, damaged or withdrawn.
+These checks supplied no live footage. Other resolutions, devices, durations
+and builds still need their own applicable evidence.
+
+For the active trial a private caller started [RecorderWorker](../../projects/F10Recorder.Windows/RecorderWorker.cs)
+paused, applied a verified selection and requested Resume. A D3D11 test
+window presented a moving stripe and a checksummed counter at a target
+of 120 submissions per second. The selected handle, process lifetime,
+window marker and client size stayed fixed. The command used only
+`gfxcapture` with that handle. The controller observed one producer.
+At 3 s of buffered history it sent one normal [Save request](../../projects/F10Recorder.Windows/WorkerProtocol.cs).
+Admission, the saved notification and the final outcome identified
+the same request and one published MP4.
+
+| Check | Observation |
+| --- | --- |
+| Available history | The worker accepted 1.500000 through 4.733805 s on the common acquisition clock and reported 3.234 s saved out of 60 s. |
+| Full file | H.264, 195 pictures in 3.250 s. AAC stereo at 48 kHz, 152 packets in 3.233812 s after the initial skip. Both tracks decoded fully. PTS and DTS increased without packet gaps. The video end exceeded the cut by 16.195 ms, within one frame. |
+| Picture identity | All 195 decoded IDs were distinct, increasing and present among the same window's 986 submissions. The stripe agreed with each ID. No unreadable codes. |
+| Time | The last selected Present returned 7.0389 ms before the request. The largest step between selected returns was 33.4974 ms. Relative PTS progression differed from submission time by at most 16.91 ms. |
+| Worker outcome | The worker emitted Saved 2.2873 s after the request. The caller observed it after 2.3239 s. The trial confirmed Paused 7.2529 s after Resume and closed all owned processes. |
+
+The initial file verifier stopped with exit code 1 after the worker
+succeeded. It expected a file immediately below the output root. The
+[application folder rule](../../src/ApplicationFolders.cs) adds one directory
+named after the selected application. A subsequent offline check required
+that exact directory, the original file hash and the same request. It
+rejected the root, a desktop destination and an extra nested directory.
+Only the expected parent and report destination changed. The original
+run and failure remain in the evidence. No second capture was needed.
+
+The check compared two complementary rows of 32 cells and the stripe
+position in every picture. It rejected a changed stripe independently
+of the counter. This check ties images to real submissions. It does not
+establish physical display time or the raw Windows acquisition timestamp
+of each image. The test did not interrupt the source, operate a physical
+hotkey, measure a visible notification or test a game. Audio decoding
+does not measure A/V drift. Keep these timing and presentation gates open.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| Helper build with Native preview fix | `373301f2a1a3bbc13b7c5e23bc2ffeddb1bc1cb1b35ddf4b3cc9650c7b307e34` |
+| Six-source plan | `d121259f1e6afce05b562f95d5c69a6c093a6c5b9a2a4251d7ed2086208dfe32` |
+| Frozen model | `63058bea32d1da77cbef6121604dd8fdffd7e3645ce2bfebc41325d5d036352b` |
+| Closed calibration inventory | `26abb6e8fa050c73b5ff0e9026bd69fe6b0a9c29e9e9ff494f91302e03229aae` |
+| Paired decoded IDs | `24b18b15af175c81b5e5102e343b03e2772e3477d6333908825f0bf3c68135b0` |
+| Independent review record | `3c9d6f6a3b6f76fb602f89984bda85a5277d9236527c8631711cb20277c2e382` |
+| Private admission | `dcc7374712e4df5d3b147f33f7bc41a62faae20f453c7b505400400d1624cc96` |
+| Regular Save trial with the original verifier failure | `187ebcdda8082b224de4caf1039849c0413390e17c0e854cf07f1145b72da6c9` |
+| Published MP4 | `d3127813be68428362bbc06769fa4b7456f8707777f70358a90ff787a2cafb2b` |
+| Closed-file verification manifest | `1ae23fb4fc6c66f931e840fe9a60679bc205f0e2e7ba0aef0263fa1c1d2fc976` |
+| Decoded IDs and submission times | `892b1f71de2a2f487c2d81dc290446f71a7c69947a006306d94a7f77837903ab` |
 
 ## Recheck and acceptance
 
