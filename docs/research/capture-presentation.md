@@ -1,6 +1,6 @@
 # Windows capture investigation for [#9](https://github.com/ju57/f10-recorder/issues/9)
 
-19 December 2026 · Game diagnostics through 99e42cf and a [functional monitor recovery pass](#physical-warning-on-4e753a2) on 4e753a2. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
+20 December 2026 · Game diagnostics through 99e42cf and a [functional monitor recovery pass](#physical-warning-on-4e753a2) on 4e753a2. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
 ## Evidence by source
 
@@ -28,8 +28,9 @@ from acquisition or silently discard the disputed pictures.
 
 The [functional monitor recovery](#physical-warning-on-4e753a2) and the
 [window-closure notice](#window-closure-with-continuous-display-output)
-address different parts of the loss contract. The [paused worker checks](#save-rejections-and-queued-outcomes-on-85937f0)
-cover real exports from closed samples on 85937f0. [Recheck and acceptance](#recheck-and-acceptance) lists the
+address different parts of the loss contract. The [software witness](#visible-pixels-in-a-controlled-window-loss-on-e648456)
+checks the polling client and legible text on e648456. The [paused worker checks](#closed-worker-verification-on-e648456)
+use real exports from closed samples. [Recheck and acceptance](#recheck-and-acceptance) lists the
 remaining conditions. For a common failure, revisit scope before release.
 Borderless is a tested diagnostic alternative on this machine. It is not
 a universal workaround. Genuine exclusive capture stays with
@@ -586,6 +587,58 @@ next readable frame for the late edge of the notice gives a wider
 10–50 tick interval (16.7–83.3 ms). These bounds describe video sampling
 only. They do not calibrate camera exposure, display scanout or the
 production worker. The separate display power-cycle observation stands.
+
+### Visible pixels in a controlled window loss on e648456
+
+Could the polling client and the compositor consume the two-second budget?
+The earlier phone trial exercised a direct presenter. This diagnostic
+added the [polling client](../../projects/F10Recorder.Windows/WorkerRecorder.cs)
+and a private status-only peer using the normal named pipe and
+[worker protocol](../../projects/F10Recorder.Windows/WorkerProtocol.cs).
+The peer used the production video progress, lifecycle, verified window
+selection and notification code. It simulated the producer and status
+service. There was no encoder, live storage admission or recording worker.
+
+The peer started an attempt and withheld the first frame report. A
+[one-second timer](../../projects/F10Recorder.Windows/CaptureHealthSnapshot.cs)
+exposed an unconfirmed start. The user could see “Waiting for video”
+while the attempt remained eligible to start. A synthetic positive
+count cleared the notice. Then the owned, nonactivating window closed
+just after a successful check. The next 250 ms poll saw that the original
+marker had gone. The target changed from generation 1 to 2. The real
+[notice stack](../../projects/F10Recorder.Desktop/StorageNoticeStack.cs)
+rendered the warning in a separate window.
+
+Observe the first legible sample in the notification rectangle on an
+uninterrupted display. Use only a normally visible, fully opaque window
+owned by the test client with zero display affinity. Stop if overlapping
+windows, changed bounds, foreground changes or a protected surface prevent
+observation. Check the warning stripe, background, title contrast and the
+actual text. Measure both ends of each pixel read and all state changes on
+one 10 MHz QPC.
+
+| Origin and notice | Native visible and opaque (ms) | First confirmed pixel sample (ms after origin) |
+| --- | ---: | ---: |
+| Simulated producer launch to “Waiting for video” | 1236.4441 | 1312.0738–1316.4234 |
+| Start of window close to “Selected window unavailable” | 389.4052 | 389.5793–394.4150 |
+
+The first startup sample at 1239.9919–1246.6803 ms had no matching
+warning stripe. The second sample read “No video frame confirmed yet.
+F10 is still trying.” The card cleared within 46.1474 ms of the
+positive count. Closing the window took 10.3803 ms. Discovery took
+248.0488 ms from the start of closing and the client received the
+event after 363.8484 ms. Its image included “Application unavailable.
+Select another window to resume.” All 17 status replies used the same
+peer and profile. Focus stayed with the original foreground application.
+
+**Both messages were legible in software within two seconds in this
+diagnostic.** These intervals bracket the reads. The panel's first visible
+output remains unmeasured. A provisional startup message cannot establish failure detection.
+The production worker, live video loss, scheduling under recording load
+and physical visibility still need a joint measurement. The test read
+three small rectangles and kept two matching images. Verify the private
+manifest against SHA-256
+`5b18c7e9b48717e56d4e7ee3f4627004ab36e7c230b411084a80a23e60a1cf7d`.
 
 ## Historical controls and comparisons
 
@@ -1622,6 +1675,119 @@ of primary display is separate and remains unverified.
 | WorkerChecks | 33b77e6df035152e36b207b1dd594e512a91dd03729cb9cdf6024978d9fdf8bb |
 | 64 private manifests including the original reproductions and refusals, 5,096 files | ef911a53d9f3be3dbfd892c866b25b389814af54ff8417ca7bfd5aba03b3b919 |
 
+### Keeping the result across worker changes on d50dabc
+
+The next controlled repair had two admission points. Removing the
+measurement before replacement left the retired engine reachable on
+50ab06d. Removing it at the last Resume check could leave a false
+running indication. The [host](../../projects/F10Recorder.Windows/RecorderHost.cs)
+now drops the disposed engine reference. The shortcut and Save command
+both explain the storage hold. Refused Resume preserves the pause. The
+private tests require an explicit successful Resume after the measurement
+returns.
+
+A completed Save survived an engine change while its duration and
+interruption notice disappeared. The outcome and the notice now travel
+together even across replacement. The test queues delivery until after
+the change, polls twice and checks for one result with the original
+interval and cause. The UI also removes a queued request's progress
+message on promotion or completion. A separate active result remains.
+
+The supervisor can have three accepted Saves from different sessions
+and one additional cleanup pending. At four pending retirements it waits
+between producers with the confirmed replay available. Shutdown or reset
+can still retire the final session. The [retirement checks](../../tests/replay-ownership.md#f10recorderworkerchecks---replay-retirement)
+include the same pressure without any accepted Save.
+
+### Atomic manifest replacement on f872a14
+
+Four runs on d50dabc failed to replace the MKV segment list at updates
+138, 200, 154 and 168. A separate loop of 2,000 atomic replacements
+received five Windows access denials. All five succeeded on the
+immediate next attempt with the same arguments. The competing reader
+or other cause of the original errors remains unknown.
+
+The [manifest publisher](../../projects/F10Recorder.Windows/ReplayManifestStream.cs)
+now retries that atomic operation once on Windows access denied. A
+persistent denial keeps the previous list and the temporary file for
+diagnosis. Other failures propagate. The controlled conflict suite
+passed 8 of 11 before correction and all 12 with the bounded retry,
+including a persistent failure and a different error. It passed again
+on the separate e648456 WorkerChecks build. No producer or recording
+was needed for these checks.
+
+### Isolated window admission on e648456
+
+Could a window session use its own private measurement throughout the
+worker lifecycle? A selected window could previously use only the account
+catalog. The isolated monitor worker explicitly rejected that source.
+A second problem appeared during the offline controls. Replacing the
+file with a valid serialization of the same model left both an earlier
+lookup and the running storage guard satisfied.
+
+A [bound window receipt](../storage-admission.md#selected-window-evidence)
+now identifies the protected directory, duration and exact bytes.
+The ordinary window route retains its account location. Private
+qualification takes a separate binding for the one-minute window,
+a named playback endpoint, one mixed track and a 1920 × 1080 client.
+The worker passes it through admission, the final launch check,
+supervision and retained Save demand. Never substitute monitor data,
+a different endpoint, a different client size or a different catalog.
+
+The [catalog controls](../../projects/F10Recorder.WorkerChecks/WindowStorageChecks.cs)
+loaded six synthetic acquisition records and their paired exports on a
+fictional host. The private lookup succeeded for that controlled
+identity only. Changing a single whitespace byte left the numerical
+revision equal but invalidated the earlier selection. A writer and
+removal also blocked use. The simulated active guard requested a stop
+on replacement. A paused host using the real loader refused Resume with
+missing, damaged and withdrawn evidence. It kept the pause in memory
+and on disk without starting a producer.
+
+The current [storage preview](../../tests/window-capture.md#selected-window-storage-preview)
+is unchanged. Positive launch still requires six qualified sources,
+independent review and issuance for this exact build and machine.
+The preview started no recording. The older 4e753a2 monitor receipt
+failed ordinary admission again with a capture argument or scope
+mismatch. Neither a source change nor reuse of the earlier receipt
+can establish live window recovery.
+
+### Closed worker verification on e648456
+
+The combined Release build used the same Windows and Core files for
+the application, worker checks and UI checks. Separate builds from
+the same commit included different symbol paths and different hashes.
+Use the combined set for this comparison. The following counts are
+controls on one host. No game qualification is implied.
+
+| Check | Result |
+| --- | --- |
+| Ownership, retirement, status, host, paused worker | 106, 31, 30, 22 and 6 passed |
+| Catalog, playback storage, acquisition controls, storage runtime | 140, 137, 106 and 12 passed |
+| Output validation, reservation assertions, producer recovery | 82, 31 and 4 passed |
+| Profile entry | 28 passed and the deliberate mismatch failed in the expected check |
+| Separate e648456 worker build | 218 duration and 12 manifest controls passed |
+
+The [closed worker comparison](#pause-and-resume-notices-on-a5e4acf)
+repeated all seven exports. Each trace showed one accepted request,
+available footage in pause and zero capture launches. Each MP4's
+SHA-256, start, end and source-loss field matched the corresponding
+85937f0 output. The display pair had 861 ordered pictures each and
+matching PTS and DTS. The window pair had 75 pictures and 60,281
+decoded stereo samples each. Only the interrupted member of each
+pair reported the gap. The three generated audio cases preserved
+600 pictures and 480,000 stereo frames per track. These are exports
+from closed inputs. A live worker pause and restart during an outage
+still needs verification.
+
+| Private input or inventory | SHA-256 |
+| --- | --- |
+| Release Windows | 35c1c9709f35cbcbbed0e8a670737a39b4361c329681a1130fa31f4a4e5ea9e6 |
+| Release Core | 0e432b6ef3e588ab6f0a81a36258894363bf2ce2a6a32dd6165cf08c701a1f8f |
+| Release Desktop | d2508874dcc37e72f4cd4afe9b3f6cf527926b4228330fad7a1f359829f608fc |
+| WorkerChecks | 75d7f4f0e677fd782d6522a451600bdbce1ee79333ed14c18e3b5b844586f7a1 |
+| 91 manifests, including refusals and rehearsals, 9,481 files | e8fb1e701cde286cb16d61bd802eeccf06351178f03649f9117de5c64c51f8c9 |
+
 ### First positive encoder count and readiness
 
 The two earlier monitor interruption journals contain four producer
@@ -1889,7 +2055,8 @@ path can use a separate private window receipt in this build. A private
 window experiment would need a source-specific binding checked from
 admission through prelaunch, supervision and replay export. Withdrawal
 or a different revision must stop use of that binding. Keep #19 and all
-account activation separate.
+account activation separate. The [e648456 reader](#isolated-window-admission-on-e648456)
+now supports this separate binding. A successful live start remains open.
 
 ## Recheck and acceptance
 

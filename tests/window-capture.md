@@ -30,7 +30,14 @@ The worker checks the selected window and its encoded frame count. The first
 frame report starts the 1.5-second deadline, even when it reports zero frames.
 Only an increase resets the deadline. If output is still stalled at the next
 supervisor check after expiry, the worker takes the loss path. Before any report,
-ordinary startup checks apply. An encoder exit takes priority over a simultaneous
+ordinary startup checks apply. When a launched producer has no confirmed
+video frame after one second, the worker can report a pending start. The
+client displays “Waiting for video” while the attempt remains in Starting.
+A zero count keeps it pending. The first positive count clears the card.
+This message preserves the original stall and startup deadlines. See the
+[controlled software observation](../docs/research/capture-presentation.md#visible-pixels-in-a-controlled-window-loss-on-e648456).
+
+An encoder exit takes priority over a simultaneous
 audio pipe failure. Save from the stopped session requires confirmed producer and storage
 closure. An automatic display reset must recheck the window after shutdown
 before retiring footage. During a voluntary pause, confirmed completed footage

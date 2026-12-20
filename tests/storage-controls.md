@@ -141,6 +141,11 @@ again in two successive replies. In both cases remove only obsolete
 readiness. Preserve any Save result and independent storage warning.
 An Apply that can preserve paused history must not promise a new buffer
 before the worker confirms its effect.
+Queue a Save behind an active request. Verify the queued card disappears
+when promoted or finished and preserves the active request's result.
+Deliver a pending launch through the worker protocol. Verify that the
+waiting message clears on the first positive count and stays dismissed
+for the same attempt if hidden by the user.
 No actual shortcut is registered by this control.
 It checks native notification styles and opacity before first show, plus separate
 overlay and desktop dismissal during simulated screenshot preparation. It also

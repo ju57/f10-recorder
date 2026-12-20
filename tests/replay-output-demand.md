@@ -1317,7 +1317,14 @@ the earlier display interruption once. A second private host supplies
 two seconds of closed nonmedia history and an in-memory storage fixture.
 Repair and restart-required Apply must be refused before retirement.
 A shortcut change and a simulated commit failure must retain paused history.
-Both hosts use hidden shortcut windows, small private files and startup
+After a repair retires the engine, withdraw the model. Check the shortcut
+and Save command report the hold. A failed final Resume check must preserve
+the pause. Restore the model and require explicit Resume. Delay one Save
+outcome across engine replacement and check that its interval and gap arrive
+once. Also start a paused host with a private window binding and a supplied
+dummy playback ID. Missing, invalid and withdrawn receipts must all refuse
+Resume without starting a producer or saving a running preference.
+These hosts use hidden shortcut windows, small private files and startup
 stubs. Temporary Ctrl+Alt+Shift shortcuts use F4 to F10. No producer,
 child, media, audio, account registration, visible UI or startup write runs.
 Native acquisition and producer shutdown require separate verification.

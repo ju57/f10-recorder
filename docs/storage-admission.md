@@ -493,11 +493,26 @@ physical exhaustion safety or qualification of other profiles.
 
 ### Selected-window evidence
 
-Selected-window capture looks only for `window-{minutes}m-v1.json` in the
-account-private calibration directory. Each 1, 5 or 30 minute cell requires
+Ordinary selected-window capture looks only for `window-{minutes}m-v1.json`
+in the account-private calibration directory. Each 1, 5 or 30 minute cell requires
 its own complete v9 measurement with capture headroom. There is no transfer
 from monitor measurements, shared coverage or neighboring durations. No
 selected-window measurement or activation is supplied here.
+
+An isolated qualification worker may instead be bound to one protected
+directory, duration and exact SHA-256 of `window-1m-v1.json`. This internal
+path requires the one-minute window recipe, a named playback device and
+one mixed track. It rejects a monitor binding, any other scope and custom
+storage callbacks. Admission, Resume, prelaunch, supervision and replay
+demand all use the same binding. Failure to load it leaves the capture
+unqualified. The account catalog cannot replace a private receipt.
+
+A loaded window model keeps the digest of the bytes read under the
+protected-file lease. Check that identity again before launch and while
+using the model. A replacement with the same numerical revision invalidates
+the earlier session's authority. A writer, malformed file or removal also
+blocks use. The [controlled checks](research/capture-presentation.md#isolated-window-admission-on-e648456)
+use synthetic evidence and cannot authorize a production capture.
 
 The window receipt wraps the original measurement and two SHA-256 digests
 binding the normalized arguments and audio endpoint. The measured scope also

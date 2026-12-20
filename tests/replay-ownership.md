@@ -237,7 +237,14 @@ for the callback. Require a storage hold, the original inputs and the
 accepted output after release. Record failures in the same report as the
 other retirement cases, including discovery and reset errors.
 
-The retirement cases stay paused. A controlled export thread waits while
+Hold four old session cleanups pending, including a control without a
+Save. Before starting another producer the supervisor must report recovery,
+keep confirmed history available and wait for an earlier cleanup to finish.
+A reset or shutdown can still retire the current session. Verify admission
+with the first released slot, shutdown while blocked and completion of
+accepted Saves.
+
+The paused retirement cases use a controlled export thread that waits while
 source metadata/diagnostic closure fails, then verifies accepted
 work drains, failed inputs remain and a hold is reported. A healthy control
 still retires its inputs. No capture-session constructor, engine child, audio,
