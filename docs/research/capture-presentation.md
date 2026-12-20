@@ -13,6 +13,10 @@ Save during loss. The test source exited too soon to measure recovery.
 The [corrected worker and client](#automatic-return-on-the-captured-display)
 then showed the warning on the captured display within 288 ms. They retained
 a replay and recovered automatically within 3.078 s on the controlled window.
+A separate [paused Save](#save-during-voluntary-pause) kept the same history
+until explicit Resume. [Stopping submissions](#interruption-without-a-window-change)
+without hiding the window exposed a reservation conflict during an accepted
+Save. The fix has passed the isolated contention checks.
 
 ## Evidence by source
 
@@ -2573,6 +2577,83 @@ Automatic replay recovery does not test that requirement.
 | Two replay verifications | `e6194195ae6cf3f1962288c0cfc6a9852aa398c86bac8f7538a01833691379fc` |
 | Retained replay | `e955fc1da1f08e4d473c15e1e32b93d3a1223faf2fcdbda7524d3768a41cf85b` |
 | Recovered replay | `fe12536e9bd19d06f90f3ae938550506aea53f54c9940a499843b2cd98850efe` |
+
+## Save during voluntary Pause
+
+In a second trial on the same Native build, the loss card was legible
+within 549 ms. The worker had already stopped its producer and offered
+3.217 s of history when it received Pause. Save was unavailable in the
+immediate reply. After confirmation the offer returned with the same
+duration. A single request during Pause saved that interval with
+“No footage after window loss.” in the result.
+
+The original window then returned while replay was still paused.
+During the next 2.306 s, 25 worker polls and eight client updates showed
+no producer, Pause and an available Save. The worker kept the same
+history. No producer attempted to open. Only an explicit Resume allowed
+the next session. It was advancing with a completed second ready to save
+within **4.241 s of Resume**, or 6.547 s from the return of the window.
+
+The paused replay contained 193 pictures and 191 distinct IDs, from
+1237 to 1621. IDs 1280 and 1288 each repeated once. The last submission
+before the interruption was 1624. The second replay contained 194 distinct
+pictures, from 2242 to 2627. Both publications passed full A/V decode
+and packet timing checks. All IDs, complements and moving stripes matched
+the expected side of the interruption. No marker pixels were present.
+The maximum relative source time differences were 9.270 and 16.253 ms.
+The two result cards and the warning were on the captured display.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| Pause trial manifest | `17d243a6069d447eb6ef16a993a32c15998b4ab8c4c172485cfe5fc46b3034fd` |
+| Paused Save and Resume events | `ceb75a3995147e06f2ddd79568f60954ad7f0da9d3d7aec3d6b43031ab53502c` |
+| Two replay verifications | `962297057f3499a8b9fc4e6166dedba9e46204e77f0b83569be302fccd79f194` |
+| Paused replay | `0ecfd992975a0917286a9ff4f191a1613b4cb0394c8eaea3fe5db713845dfb65` |
+| Resumed replay | `f7546a096b27a9197fd9370dab71f4c2ae8b489a0a797486923e0623dc9e0348` |
+
+## Interruption without a window change
+
+The source stopped submitting after picture 1754. The window remained
+visible, the marker stayed in place and the source checks found the same
+window generation. This exercises an input gap. It cannot explain the
+historical failure while a game continued to present.
+
+On 4cda41b, 20 consecutive status polls reported 313 encoded pictures over
+1.506 s. The shared progress value moved from 5.016667 to 5.132792 s during
+that interval. Timing from the last Present return, the worker created
+the warning after 1.599 s and the polling client observed it by 1.874 s.
+A legible “Waiting for a window” card explained that video had stopped.
+The read of its pixels on the captured display ended by **1.902 s**.
+
+The worker stopped the producer, offered 4.25 s of history and accepted
+Save. About 90 ms after the request, a storage check for detecting renewed
+motion encountered a busy reservation lock. The worker classified that as
+a capture retirement failure and entered a storage hold. This identifies
+the failed check. The trace cannot identify who held the lock.
+
+The test controller asked to quit before the accepted Save had finished.
+The worker correctly refused to exit. The controller ended with a
+zero-byte partial output. There is no publication or recovery result for
+this trial. The partial file, snapshot and five original segments were
+retained.
+
+The [reservation regression](../../tests/replay-output-demand.md#--replay-storage-contention)
+reproduced the exception with an isolated real ledger. Five other cases
+passed. The corrected motion check reads no pictures on contention and
+receives no capacity credit. A later supervisor poll must verify the
+window and storage again. Consecutive conflicts still fail. The six cases
+then passed, including a change to the ledger during sampling, a withdrawn
+model and insufficient space. These controls open no recorder.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| Quiet source manifest | `69fd8a820d81ff31400f08cdf6a1d32bd6c131de1fb8ddcda0ef19a362af7803` |
+| Source presentations | `ab43ad18fa253732e4e089a52ac3ae2d03cd37611a675749efa9e40a8eb10a7c` |
+| Worker events | `98d78552b5d071bf9ff7d053c4e2de18b625e0b3b4849bf7dc48d014d516cc2e` |
+| Warning pixels | `c5ee322028a9a9221ddcf1fab5c506f7b030e2b64774ee730fc8d562fb6666e1` |
+| Reservation failure | `c4008eba100fc1f4a9440aa8cb1898b637a1df96987512e351c5e54d119a902b` |
+| First contention suite | `1ae8a0378c0a4243fe3cd445881c3842ba73da76f460f8a35f8ddbfe86da2da1` |
+| Extended contention suite | `a86f3c6147be398766c241dce82a6797d9f7d7905013e55bd69ab78dbe2a01fb` |
 
 ## Recheck and acceptance
 

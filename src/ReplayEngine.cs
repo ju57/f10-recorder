@@ -1595,7 +1595,10 @@ namespace F10Recorder
                 {
                     // This is a read-only observation. Check the real profile
                     // before it, then use normal admission for the new session.
-                    storage.RequireAdmission(cache, settings.OutputDirectory, settings, canvas.Value);
+                    if (!recovery.TryAdmit(storage, cache, settings, canvas.Value))
+                    {
+                        return recovery.Waiting(waiting);
+                    }
                 }
                 catch (Exception error)
                 {

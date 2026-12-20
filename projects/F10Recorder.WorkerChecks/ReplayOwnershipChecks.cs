@@ -317,6 +317,125 @@ internal static class ReplayOwnershipChecks
         catch (Exception error) { failed++; Console.Error.WriteLine(error); }
         Console.WriteLine($"Export read cadence: {3 - failed}/3 passed"); return failed == 0 ? 0 : 1;
     }
+    // Before observing new motion the previous producer has closed. A busy ledger
+    // must block sampling, and no previous capacity or calibration can be reused.
+    static void CheckWindowReturnContention(string root)
+    {
+        Directory.CreateDirectory(root);
+        var authority = Path.Combine(root, "private");
+        var capacity = ReplayStorage.ObserveCapacity(root);
+        var scope = new string('C', 64);
+        var headroom = new ReplayCaptureHeadroom(scope, capacity.Volume, capacity.AllocationUnit, 4096, 8192,
+            ReplayCapacityPolicy.CoverageMilliseconds);
+        var settings = new Settings
+        {
+            CaptureMode = "window",
+            WindowExecutable = Path.Combine(root, "fixture.exe"),
+            WindowClass = "fixture",
+            PlaybackEndpointId = "controlled",
+            ReplayMinutes = 1,
+            OutputDirectory = root
+        };
+        var model = new ReplayReferenceModel("controlled-window", scope, capacity.Volume, capacity.AllocationUnit,
+            0, 0, [], headroom, settings.ReplayMinutes)
+        {
+            WindowProfile = new WindowReplayProfile(scope, ReplayReferenceModel.Hash(settings.PlaybackEndpointId))
+            {
+                Canvas = WindowCanvas.Native900
+            }
+        };
+        var files = new Files();
+        int reads = 0;
+        files.CapacityObservation = _ =>
+        {
+            reads++;
+            return capacity;
+        };
+        var store = new ReplayVolumeReservations(authority, ReplayStorageSafety.MinimumBytes);
+        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(root, authority), store, files,
+            catalog: () => new(model, null), applicable: (_, _) => true);
+        var probe = new WindowReturnProbe();
+        bool Admit() => probe.TryAdmit(storage, root, settings, WindowCanvas.Native900);
+        IDisposable HoldLedger() => TrustedStorage.AcquireLock(authority, "replay-volume-reservations");
+
+        Require(Admit() && reads == 1, "The original window profile was not eligible.");
+        using (HoldLedger())
+        {
+            Require(!Admit() && reads == 1, "A busy ledger admitted the return reader.");
+        }
+        Require(Admit() && reads == 2, "Return did not require a new observation after contention.");
+        // A writer can acquire and release the ledger between the two
+        // samples without keeping the lock. Never reuse that capacity.
+        var original = files.CapacityObservation;
+        var peer = store.CreatePeer();
+        var owner = Guid.NewGuid().ToString("N");
+        var claim = new ReplayVolumeClaim(Path.Combine(root, "future"), root, capacity.Volume,
+            capacity.AllocationUnit, capacity.AllocationUnit);
+        files.CapacityObservation = _ =>
+        {
+            peer.Update(owner, [claim], new ReplayFiles());
+            peer.Release(owner);
+            return capacity;
+        };
+        Require(!Admit(), "Return used a capacity sample with intervening commitments.");
+        files.CapacityObservation = original;
+        Require(Admit(), "A stable observation did not re-establish return eligibility.");
+        using (HoldLedger())
+        {
+            Require(!Admit(), "The contention budget did not reset after success.");
+            probe.ProducerAttached();
+            Require(!Admit(), "A different producer inherited an earlier deferred check.");
+        }
+        probe.ProducerAttached();
+        using (HoldLedger())
+        {
+            Require(!Admit(), "A second interruption lost its deferral.");
+        }
+        capacity = capacity with { AvailableBytes = 0 };
+        bool lowSpace = false;
+        try
+        {
+            Admit();
+        }
+        catch (IOException error) when (error is not ReplayVolumeReservationBusyException)
+        {
+            lowSpace = true;
+        }
+        Require(lowSpace && reads == 4, "The deferred check reused headroom after space ran out.");
+
+        probe = new WindowReturnProbe();
+        using (HoldLedger())
+        {
+            Require(!Admit(), "An initial conflict did not block the reader.");
+            bool persistent = false;
+            try
+            {
+                Admit();
+            }
+            catch (ReplayVolumeReservationBusyException)
+            {
+                persistent = true;
+            }
+            Require(persistent && reads == 4, "Persistent contention did not reach the storage failure path.");
+        }
+        probe = new WindowReturnProbe();
+        using (HoldLedger())
+        {
+            Require(!Admit(), "Expected an unavailable reservation.");
+        }
+        model = null;
+        bool withdrawn = false;
+        try
+        {
+            Admit();
+        }
+        catch (IOException error) when (error.Message.Contains("headroom", StringComparison.Ordinal))
+        {
+            withdrawn = true;
+        }
+        Require(withdrawn && reads == 4, "A deferred check reused a withdrawn model.");
+    }
+
     internal static int RunContention(string root)
     {
         if (Directory.Exists(root)) throw new IOException("Contention checks require fresh evidence.");
@@ -441,6 +560,24 @@ internal static class ReplayOwnershipChecks
                 store.Release(owner);
             }
             results.Add(new { name = sealing ? "accepted-producer-sealing-recovers-transient-contention" : "accepted-claim-release-recovers-transient-contention", passed = failure == null, error = failure?.ToString() });
+        }
+        {
+            Exception failure = null;
+            try
+            {
+                CheckWindowReturnContention(Path.Combine(root, "window-return"));
+            }
+            catch (Exception error)
+            {
+                failure = error;
+                failures++;
+            }
+            results.Add(new
+            {
+                name = "window-return-rechecks-reservations-before-reading",
+                passed = failure == null,
+                error = failure?.ToString()
+            });
         }
         File.WriteAllText(Path.Combine(root, "contention-checks.json"), JsonSerializer.Serialize(new { failures, results,
             effects = "Actual native ledger, capture coordinator, replay snapshot/export lifecycle with300tiny text inputs and controlled80ms/persistent lock schedules. Export is a2048byte stand-in; no child, engine, media, GPU, audio, UI, shortcut, startup or account catalog action." }, new JsonSerializerOptions { WriteIndented = true }));

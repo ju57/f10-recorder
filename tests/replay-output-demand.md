@@ -1396,6 +1396,12 @@ Two empty named native-job fixtures check accepted producer sealing and claim
 release under transient contention; no process is assigned or started.
 New admission/polling remain nonblocking; accepted mutations may retry for at
 most 200 ms. A busy capture poll retries after 5 ms without refreshing evidence.
+A controlled Native window profile also exercises storage admission before a
+motion check. While the producer is absent, a held reservation lock or a
+commitment changed during sampling must prevent the reader from starting.
+A later poll needs fresh capacity and the current model. Verify the
+persistent conflict, low space, withdrawn model and producer-change cases.
+The test exercises the admission decision without starting a reader.
 No child, engine, playable media, recording/audio, GPU, window/shortcut, startup,
 installed-profile, vendor or account-catalog action occurs. All reports/failures
 remain; ordinary successful fixture cleanup removes only its own tiny inputs.

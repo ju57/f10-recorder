@@ -600,6 +600,17 @@ up to 200 ms. Capture supervision retries a busy observation after 5 ms within
 the same 500 ms freshness window; contention never refreshes its timestamp.
 Persistent contention still fails work and retains uncertain claims and media.
 
+A [window motion check](../tests/replay-output-demand.md#--replay-storage-contention)
+runs only after the previous producer has closed. Its admission can overlap
+a Save of the retained history. If the reservation lock is busy or the
+ledger changes during sampling, the worker opens no reader and takes no
+capacity credit. The next supervisor poll may check the original target,
+profile, calibration and unreserved capacity again. A second consecutive
+conflict reaches the storage hold. Other admission errors reach it
+immediately. A successful check or a newly attached producer resets this
+single deferral. No active writer gains observation time and a new
+producer still requires full launch admission.
+
 Export checks storage and its model on a 200 ms start cadence through the actual
 process adapter, including after capture stops. Scan work counts toward that
 cadence instead of adding another 200 ms afterward. More than 500 ms since a successful

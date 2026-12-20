@@ -13,8 +13,31 @@ internal sealed class WindowReturnProbe
     const int DeadlineMilliseconds = 1650;
     long? _lastStartQpc;
     WindowTargetSnapshot? _failure;
+    bool _admissionDeferred;
 
-    internal void ProducerAttached() => _failure = null;
+    internal bool TryAdmit(ReplayStorageCoordinator storage, string cache, Settings settings, WindowCanvas canvas)
+    {
+        try
+        {
+            storage.RequireAdmission(cache, settings.OutputDirectory, settings, canvas);
+        }
+        catch (ReplayVolumeReservationBusyException) when (!_admissionDeferred)
+        {
+            // An accepted Save can own the ledger after the producer stops.
+            // Open nothing. The next supervisor poll checks the window and
+            // storage from scratch. A second conflict reaches the safety hold.
+            _admissionDeferred = true;
+            return false;
+        }
+        _admissionDeferred = false;
+        return true;
+    }
+
+    internal void ProducerAttached()
+    {
+        _admissionDeferred = false;
+        _failure = null;
+    }
 
     internal WindowTargetSnapshot Waiting(WindowTargetSnapshot pending) =>
         _failure?.Generation == pending.Generation ? _failure : pending;
