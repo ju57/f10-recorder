@@ -7,8 +7,9 @@ collector checks the selected size through held-out admission and all
 seven paused replays matched 04e7565. [Same-window recovery](#recovery-on-the-original-window)
 and [Native 1600 × 900](#native-window-evidence-at-1600--900) have separate
 controls. The [active Save check](#native-storage-measurement-and-active-save-on-0ce6b60)
-now covers a measured Native window and a fully decoded replay. The visible
-warning and recovery deadlines still need a live interruption on this build.
+now covers a measured Native window and a fully decoded replay. A [live minimization](#selected-window-minimization-with-live-notifications)
+produced a legible warning within 391 ms on the wrong screen and a verified
+Save during loss. The test source exited too soon to measure recovery.
 
 ## Evidence by source
 
@@ -2349,8 +2350,8 @@ receipts and model before H02, H01 and H03 ran in that order. All three
 held-out pairs stayed within the frozen estimates without a refit. Each
 of six acquisitions yielded two one-minute exports. Independent video
 decoding found 3,600 pictures per file and the same source ID at all
-21,600 paired positions. T01 and H01 deliberately held the same picture.
-The other four cases advanced. The matching IDs describe the selected
+21,600 paired positions. T01 and H01 each held a single picture throughout
+their own run. The other four cases advanced. The matching IDs describe the selected
 footage. They say nothing about identity of the encoded bytes.
 
 The reviewers checked the original commands, focus and window lifetime,
@@ -2410,6 +2411,79 @@ does not measure A/V drift. Keep these timing and presentation gates open.
 | Published MP4 | `d3127813be68428362bbc06769fa4b7456f8707777f70358a90ff787a2cafb2b` |
 | Closed-file verification manifest | `1ae23fb4fc6c66f931e840fe9a60679bc205f0e2e7ba0aef0263fa1c1d2fc976` |
 | Decoded IDs and submission times | `892b1f71de2a2f487c2d81dc290446f71a7c69947a006306d94a7f77837903ab` |
+
+## Selected window minimization with live notifications
+
+The measured Windows, Core and Desktop assemblies used the private Native
+profile again. The test controller ran from 2dcb9e0 with only a wording
+correction pending in this report. A separate marker overlapped the test
+window on the primary display. The foreground application was on the other
+display. The client received real events through its regular polling path.
+
+The worker sent “Selected window minimized” 221.1742 ms after the start
+of the minimize call. The composed card was fully legible by 390.9073 ms.
+The witness checked ownership, opacity, capture affinity, position and
+overlap around a single 360 × 112 pixel read. The card appeared on the
+foreground display, away from the captured window. This exposed a routing
+defect. The timing is a software observation on a continuously available
+display. Independent optical timing remains a separate release requirement.
+
+With the producer stopped, the worker still offered 3.25 s of history.
+It admitted a Save during loss and emitted Saved 1.39924 s after that request.
+The worker and client both reported “No footage after window loss.”
+The final MP4 decoded completely. Its 195 H.264 pictures and 154 AAC
+packets covered 3.25 s on each track without PTS or DTS gaps. All 195
+selected IDs were distinct and increasing, from 294 to 682. The moving
+stripe agreed with every ID. The last selected submission preceded the
+frozen end by 31.0793 ms. The largest relative timing difference was
+8.8548 ms. No pixels matched the external marker in its rectangle.
+
+The test source submitted ten more pictures after restoration. Its
+stacking-order check then found an overlapping window above the marker
+and closed the source. It did not identify that window. The controller
+requested Pause 101.4739 ms after the start of restoration. All 15
+processes exited. This trial cannot establish a recovery time. Both
+submission logs contain 696 rows. A separate closed-file check used
+those counts in place of the missing clean renderer exit record to
+verify only the completed pre-loss interval. The unsuccessful overall
+trial remains in the evidence.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| Interrupted trial manifest | `f449c2231fba41c293d9efe08d66d6753d9e40c1eb656fa42b6975d413d71fe5` |
+| Loss card | `2f0ff6f5d03e772cf8c5387d19906346dadc08411e811ac0a18236000c29eef8` |
+| Retained publication | `fe65b0256eeb0336f67ecb6162a8f7349534b97ae250b117bbdfa1b1253b98df` |
+| Retained verification | `f44ab6bbb026d105543ea444642dd184dd0f40be83594e6c1a9f169b33867a47` |
+| Loss and return events | `b5a43986072dbe6b77c23fc89792a8547641fdd3a74ff21ec8a80e37a6b4c342` |
+
+## Notification display after the placement failure
+
+The worker reports a display rectangle for the selected source. For window
+capture the hint follows only the verified original window. A replacement
+cannot move a warning by reusing the title or handle. For monitor capture
+it follows the bound monitor or the configured output on adapter zero.
+The UI checks that the rectangle still belongs to an attached display.
+It places the whole stack there and repositions existing cards when the
+source moves. If the screen has gone away, the primary display keeps the
+warning reachable. The hint cannot change what the recorder captures.
+
+Before the fix, the hidden stack check failed with keyboard focus on a
+different display. The corrected stack passed with simultaneous target,
+storage, result and transient cards, a missing display and an older status
+without a placement hint. In a separate two-screen test a real paused
+worker followed the selected window to the other screen. It retained that
+display through minimization and replacement until explicit re-selection.
+The visible target and storage notice tests passed without taking focus.
+These checks do not time the corrected live notification.
+
+A closed-input comparison kept the exact Native receipt, host, engine and
+playback profile fixed. The previous product accepted the model and both
+admission and Resume. The routing build changed the Windows and Core
+assembly hashes. Its catalog rejected the exporter identity and both
+operations refused to start. Neither test opened a capture producer.
+The first candidate assertion omitted the catalog's qualification prefix.
+A second check matched the full reason and exercised both refusals.
+The prior measurements apply only to the earlier product.
 
 ## Recheck and acceptance
 

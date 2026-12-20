@@ -8,6 +8,9 @@ namespace F10Recorder;
 internal sealed class MonitorReplayBinding
 {
     string? _selected;
+    nint _monitor;
+
+    internal Native.DesktopRectangle? NotificationDisplay => Native.MonitorBounds(Volatile.Read(ref _monitor));
 
     // Engine replacement preserves the applied primary selection. Switching
     // away and explicitly selecting the primary again starts a new binding.
@@ -26,7 +29,7 @@ internal sealed class MonitorReplayBinding
 
     internal bool Matches(int output)
     {
-        int index = Native.PrimaryOutputIndex(out string name);
+        int index = Native.PrimaryOutputIndex(out string name, out nint monitor);
         var device = new Native.DisplayDevice { Size = (uint)Marshal.SizeOf<Native.DisplayDevice>() };
         const uint InterfaceName = 1;
         string? identity = null;
@@ -34,7 +37,12 @@ internal sealed class MonitorReplayBinding
         {
             if (!Native.EnumDisplayDevices(name, i, ref device, InterfaceName))
             {
-                return Accept(output, index, identity);
+                if (!Accept(output, index, identity))
+                {
+                    return false;
+                }
+                Volatile.Write(ref _monitor, monitor);
+                return true;
             }
             if ((device.Flags & 1) == 0)
             {

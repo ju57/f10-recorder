@@ -28,6 +28,11 @@ internal static class WindowCaptureChecks
                 case "minimize": form.WindowState = Forms.FormWindowState.Minimized; break;
                 case "restore": form.WindowState = Forms.FormWindowState.Normal; break;
                 case "resize": form.Size = new System.Drawing.Size(820, 540); break;
+                case "secondDisplay":
+                    var second = Forms.Screen.AllScreens.First(screen => !screen.Primary);
+                    form.Size = new System.Drawing.Size(600, 400);
+                    form.Location = second.WorkingArea.Location;
+                    break;
                 case "native900":
                     form.ClientSize = new System.Drawing.Size(1600, 900);
                     File.WriteAllText(Path.Combine(data, "native900.txt"), form.ClientSize.ToString());

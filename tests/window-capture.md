@@ -314,6 +314,11 @@ after close. Decode both clips even when the shutdown check fails.
 - Screenshots use the selected window in this mode and fail if it is unavailable.
   Whole-system audio still follows the Windows default endpoint. Clip folders
   follow the selected executable, independently of foreground F10 controls.
+- Recorder notifications follow the display containing the selected window,
+  even when another application has focus. A minimized or closed window keeps
+  its last known display. Monitor capture uses the selected output. If that
+  display is unavailable, the primary screen keeps warnings reachable.
+  This changes only notice placement. Capture never follows the warning.
 - Window-mode UI uses ordinary affinity-zero surfaces. Monitor mode retains its
   experimental exclusion policy and unresolved NVIDIA coexistence gate. The app
   never changes NVIDIA settings as a workaround. Protocol version 10 rejects older
@@ -338,6 +343,9 @@ python tests/window_privacy.py artifacts/window-video --ffmpeg (Get-Command ffmp
 
 The identity route shows moving windows, may change focus and runs the paused
 worker with private settings, temporary shortcuts and a fixture startup writer.
+On two screens the identity check moves the fixture to the second screen.
+It checks that the worker reports that display through minimization and
+replacement until the new window is explicitly selected.
 Identity-only mode checks the borderless fixture at 1920 × 1080, a size
 outside the measured set, 1600 × 900 and back at 1920 × 1080. The same
 window must match the prepared scope only at the corresponding size.

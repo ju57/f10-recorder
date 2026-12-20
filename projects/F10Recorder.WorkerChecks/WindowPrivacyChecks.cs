@@ -17,6 +17,7 @@ internal static class WindowPrivacyChecks
         focus, minimize, restore, close, temporary private window properties, paused
         worker with isolated profile, temporary shortcuts and startup writer stub.
         Identity-only mode checks 1920x1080 and Native 1600x900 clients and an unsupported resize.
+        On multiple displays it also moves the owned window to check notification placement.
         --window-screenshot-checks adds owned-window PNGs to the identity checks.
         --window-privacy-checks includes those PNGs and additionally takes two bounded
         video-only NVENC samples (up to 8 s each). These modes have no audio.
@@ -130,7 +131,9 @@ internal static class WindowPrivacyChecks
             RecordingProfile.Load(data).Commit(config, true, false, false);
             worker = Start(host, typeof(WindowPrivacyChecks).Assembly.Location, "--profile-correction-worker", data,
                 "--engine-root", MediaDependency.RootDirectory, "--ownership-root", Path.Combine(root, "authority"));
-            Check(Call(new()).Error == null, "Cannot connect to paused worker.");
+            var connected = Call(new());
+            Check(connected.Error == null, "Cannot connect to paused worker.");
+            Check(connected.Status.NotificationDisplay == null, "Unbound profile supplied a window display.");
             using (var unbound = new WindowCaptureTarget(config))
                 Check(!unbound.Read().Available && !unbound.ReadForScreenshot().Available, "Profile silently selected a window.");
             Note("No automatic selection on worker startup.");
@@ -153,6 +156,13 @@ internal static class WindowPrivacyChecks
             using var target = new WindowCaptureTarget(config, proof);
             var applied = Apply(proof);
             Check(applied.Error == null, "Window Apply failed. " + applied.Error);
+            static bool SameDisplay(WorkerReply reply, System.Drawing.Rectangle expected) =>
+                reply.Status.NotificationDisplay is { } display &&
+                display.Left == expected.Left && display.Top == expected.Top &&
+                display.Right == expected.Right && display.Bottom == expected.Bottom;
+
+            var display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle).Bounds;
+            Check(SameDisplay(applied, display), "Apply did not identify the selected window's display.");
             row.Dispose();
             Check(Apply(proof).Error != null, "Expired UI proof accepted.");
             Check(!File.ReadAllText(Path.Combine(data, "settings.json")).Contains(proof.Marker.ToString()), "Transient identity persisted.");
@@ -298,7 +308,17 @@ internal static class WindowPrivacyChecks
                 if (live) Check(session.CaptureExitCode == 0,
                     $"Encoder did not shut down cleanly after {transition} (exit {session.CaptureExitCode}).");
             }
+            if (!screenshots && !live &&
+                System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => !screen.Primary) is { } second)
+            {
+                Send("secondDisplay");
+                Until(() => System.Windows.Forms.Screen.FromHandle((nint)first.Handle).Bounds == second.Bounds &&
+                    SameDisplay(Call(new()), second.Bounds), "Notifications did not follow the original window.");
+                Note("Paused worker followed the selected window to the second screen.");
+            }
+            display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle).Bounds;
             Observe("minimize", CapturePhase.TargetMinimized);
+            Check(SameDisplay(Call(new()), display), "Minimization moved the notification to another display.");
             Shot(false);
             Send("restore");
             Until(() => target.Read().Available, "Original failed to restore.");
@@ -312,6 +332,7 @@ internal static class WindowPrivacyChecks
             Send("replace");
             Until(() => target.Read().Phase == CapturePhase.TargetClosed, "Replacement silently selected.");
             Check(!target.ReadForScreenshot().Available, "Screenshot followed replacement.");
+            Check(SameDisplay(Call(new()), display), "A replacement window moved the original notification.");
             try { _ = staleRow.Selection; throw new InvalidOperationException("Stale picker row survived replacement."); }
             catch (IOException) { Note("Stale picker row rejected."); }
             Shot(false);
@@ -320,6 +341,8 @@ internal static class WindowPrivacyChecks
             proof = WindowCaptureTarget.Select(next);
             var selected = Apply(proof);
             Check(selected.Error == null, "Explicit replacement failed. " + selected.Error);
+            Check(SameDisplay(selected, System.Windows.Forms.Screen.FromHandle((nint)next.Handle).Bounds),
+                "The explicitly selected replacement did not own the notice display.");
             using var replacement = new WindowCaptureTarget(config, proof);
             WindowCaptureTarget.Release(proof);
             Check(replacement.Read().Available && !target.Read().Available, "Selection crossed window lifetimes.");

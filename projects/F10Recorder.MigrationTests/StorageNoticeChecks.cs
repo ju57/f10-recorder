@@ -200,8 +200,92 @@ internal static class StorageNoticeChecks
         Require(!stack.Target.HasNotice, "Recovery left a stale action.");
     }
 
+    static void CheckNotificationDisplay(string root)
+    {
+        using var notices = new StorageNoticeStack();
+        var foreground = Native.DisplayBounds(Native.GetForegroundWindow());
+        var screens = notices.Transient.Screens;
+        var primary = screens.Primary ?? screens.All.First();
+        var source = screens.All.FirstOrDefault(screen =>
+            screen.Bounds.X != foreground.Left || screen.Bounds.Y != foreground.Top) ?? primary;
+        var bounds = source.Bounds;
+        var wire = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Config = new Settings { CaptureMode = "window" },
+            Phase = CapturePhase.Buffering,
+            Ready = true,
+            NotificationDisplay = new { Left = bounds.X, Top = bounds.Y, bounds.Right, bounds.Bottom }
+        }, WorkerProtocol.Json);
+        var status = JsonSerializer.Deserialize<WorkerStatus>(wire, WorkerProtocol.Json);
+        using var client = new WorkerRecorder(status.ForClient(), _ => throw new IOException("Unexpected action."), root);
+        notices.ObserveSource(client, null);
+        notices.Reposition(null, notices.Transient);
+        var card = notices.Transient;
+        Require(!card.IsVisible && card.Position.X == bounds.Right - (int)(card.Width * source.Scaling) &&
+            card.Position.Y >= bounds.Y && card.Position.Y < bounds.Bottom,
+            "A notification followed keyboard focus instead of the capture display.");
+
+        // Deliver an outcome before Changed, keep all surfaces hidden, then lay them
+        // out as a set as the recorder moves. No notice should require a new event.
+        status.Ready = false;
+        status.Phase = CapturePhase.TargetMinimized;
+        status.State = "Restore the selected window.";
+        status.ScreenshotInProgress = true;
+        var saved = new SavedReplay(Path.Combine(root, "notice-display.mp4"), Guid.NewGuid());
+        client.Update(status.ForClient());
+        notices.PresentFromRecorder(client, new("Replay saved", "Saved.", NotificationKind.ReplaySaved, 5000, saved), null);
+        notices.ObserveSource(client, null);
+        notices.Observe(true, true, null, "Storage unavailable.");
+        notices.Present("Information", "Check display.", NotificationKind.Info, 3000, null);
+
+        void CheckStack(Avalonia.Platform.Screen expected)
+        {
+            notices.Reposition(null, restoring: true);
+            foreach (var notice in new[] { notices.Problem, notices.Target, notices.Transient, notices.Results.Single() })
+            {
+                Require(notice.HasNotice && !notice.IsVisible &&
+                    notice.Position.X >= expected.Bounds.X && notice.Position.X < expected.Bounds.Right &&
+                    notice.Position.Y >= expected.Bounds.Y && notice.Position.Y < expected.Bounds.Bottom,
+                    "Hidden notice stack was split across displays.");
+            }
+        }
+
+        CheckStack(source);
+        foreach (var screen in screens.All)
+        {
+            status.Revision++;
+            status.NotificationDisplay = new Native.DesktopRectangle
+            {
+                Left = screen.Bounds.X,
+                Top = screen.Bounds.Y,
+                Right = screen.Bounds.Right,
+                Bottom = screen.Bounds.Bottom
+            };
+            client.Update(status.ForClient());
+            notices.ObserveSource(client, null);
+            CheckStack(screen);
+        }
+        status.Revision++;
+        status.NotificationDisplay = new Native.DesktopRectangle { Left = -1, Top = -1, Right = 0, Bottom = 0 };
+        client.Update(status.ForClient());
+        notices.ObserveSource(client, null);
+        CheckStack(primary);
+        status.Revision++;
+        status.NotificationDisplay = null;
+        status.Config.CaptureMode = "monitor";
+        status.Paused = true;
+        status.Phase = CapturePhase.Paused;
+        client.Update(status.ForClient());
+        notices.PresentFromRecorder(client,
+            new("Recording paused", "Paused.", NotificationKind.ReplayPaused, 5000), null);
+        notices.Reposition(null, restoring: true);
+        Require(notices.RecordingChange.HasNotice && !notices.RecordingChange.IsVisible &&
+            primary.Bounds.Contains(notices.RecordingChange.Position), "Missing display must leave a reachable pause notice.");
+    }
+
     internal static async Task CheckHiddenAsync(string root)
     {
+        CheckNotificationDisplay(root);
         CaptureVisibility.Configure(new Settings { CaptureMode = "window" });
         double first = NoticeWindow.StackY(720 / 2, 300, 0);
         double second = NoticeWindow.StackY(720 / 2, 300, 156);

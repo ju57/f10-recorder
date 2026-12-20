@@ -32,6 +32,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     RecordingProfile profile;
     WindowCaptureTarget windowTarget;
     MonitorReplayBinding _monitorBinding;
+    nint? _indexedMonitor;
     bool disposed, ready;
     bool savedPauseIntent;
     bool storageWarningPresented, storageHoldPresented;
@@ -57,6 +58,23 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool ScreenshotRegistered => shortcuts.ScreenshotRegistered;
     public string ApplicationName => Config.CaptureMode == "window" ? Path.GetFileNameWithoutExtension(Config.WindowExecutable) : foreground.ApplicationName;
     public int CaptureProcessId => engine?.CaptureProcessId ?? 0;
+    public Native.DesktopRectangle? NotificationDisplay
+    {
+        get
+        {
+            if (Config.CaptureMode == "window")
+            {
+                return windowTarget?.NotificationDisplay;
+            }
+            if (Config.DisplayIndex < 0)
+            {
+                return _monitorBinding?.NotificationDisplay;
+            }
+            // DXGI enumeration belongs to a selection or display change, never each status poll.
+            _indexedMonitor ??= Native.OutputMonitor(Config.DisplayIndex);
+            return Native.MonitorBounds(_indexedMonitor.Value);
+        }
+    }
     public RecorderMetrics Metrics
     {
         get { var result = engine?.Metrics ?? new RecorderMetrics(); storage.WriteMetrics(result); return result; }
@@ -231,6 +249,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     {
         var Dispatch = owner.NextGeneration();
         EngineCapabilityContext = Guid.NewGuid().ToString("N");
+        _indexedMonitor = null;
         _monitorBinding = MonitorReplayBinding.ForSelection(Config, _monitorBinding);
         // An engine restart, pause or repair does not authorize another window.
         if (Config.CaptureMode == "window" && !synthetic) windowTarget ??= new WindowCaptureTarget(Config);
@@ -449,6 +468,10 @@ internal sealed class RecorderHost : IWindowsRecorder
     public void Restart() => Restart(environmentChange: false);
     void Restart(bool environmentChange)
     {
+        if (environmentChange)
+        {
+            _indexedMonitor = null;
+        }
         if (Applying || disposed) return;
         if (engine == null) return;
         engine.Restart(environmentChange);

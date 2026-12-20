@@ -28,6 +28,7 @@ internal sealed class StorageNoticeStack : IDisposable
     readonly List<NoticeWindow> _cards;
     internal NoticeWindow FirstVisible => _cards.Find(card => card.IsVisible);
     SettingsWindow settings;
+    Avalonia.PixelRect? _notificationBounds;
     bool observedHold, dismissedHold, screenshotPreparing;
     string holdId;
     internal StorageNoticeStack()
@@ -65,6 +66,7 @@ internal sealed class StorageNoticeStack : IDisposable
 
     internal void PresentFromRecorder(IWindowsRecorder recorder, RecorderNotice notice, SettingsWindow currentSettings)
     {
+        FollowCapture(recorder, currentSettings);
         var kind = notice.Kind;
         if (recorder.ScreenshotInProgress)
         {
@@ -248,8 +250,19 @@ internal sealed class StorageNoticeStack : IDisposable
         _pendingVideoStartQpc = null;
     }
 
+    void FollowCapture(IWindowsRecorder recorder, SettingsWindow currentSettings)
+    {
+        var next = Problem.NotificationBounds(recorder.NotificationDisplay);
+        if (_notificationBounds != next)
+        {
+            _notificationBounds = next;
+            Reposition(currentSettings);
+        }
+    }
+
     internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, bool lossEvent = false)
     {
+        FollowCapture(recorder, currentSettings);
         ObserveStartup(recorder, currentSettings);
         if (Transient.HasNotice && (IsObsoleteProgress(recorder, _transientKind) ||
             _transientKind == NotificationKind.RecordingReady && !IsBuffering(recorder)))
@@ -416,8 +429,8 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             return;
         }
-        var area = Native.DisplayBounds(Native.GetForegroundWindow());
-        double scale = Problem.DisplayScale(area.Left, area.Top);
+        var area = _notificationBounds ?? Problem.NotificationBounds(currentSettings?.NotificationDisplay);
+        double scale = Problem.DisplayScale(area.X, area.Y);
         double available = area.Height / scale;
         // On very short displays, continue to the left instead of hiding a result below the screen.
         int rows = total <= available ? count : Math.Max(1, (int)((available + 12) / (tallest + 12)));
@@ -438,7 +451,7 @@ internal sealed class StorageNoticeStack : IDisposable
             }
             card.Width = width;
             card.Position = new Avalonia.PixelPoint(area.Right - (int)((width + column * (width + 12)) * scale),
-                area.Top + (int)(NoticeWindow.StackY(available, total, offset) * scale));
+                area.Y + (int)(NoticeWindow.StackY(available, total, offset) * scale));
             offset += card.Height + 12;
         }
     }

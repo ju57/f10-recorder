@@ -55,6 +55,25 @@ namespace F10Recorder
         bool lost, disposed, available;
         long generation = 1;
         internal string MarkerProperty => bound?.Property;
+        IntPtr _notificationMonitor;
+
+        // Only the worker's bound lifetime may move notifications. Keep the last display
+        // for closure notices, even when Windows has already recycled the handle.
+        internal Native.DesktopRectangle? NotificationDisplay
+        {
+            get
+            {
+                if (bound != null && Present(bound))
+                {
+                    var current = Native.WindowMonitor(new IntPtr(bound.Handle));
+                    if (current != IntPtr.Zero && Present(bound))
+                    {
+                        _notificationMonitor = current;
+                    }
+                }
+                return Native.MonitorBounds(_notificationMonitor);
+            }
+        }
 
         internal static string RedactHandle(string text) => text.Contains("hwnd", StringComparison.OrdinalIgnoreCase)
             ? Regex.Replace(text, @"(?i)\bhwnd\s*=\s*(?:0x[0-9a-f]+|[+-]?\d+)", "hwnd=[redacted]") : text;
@@ -71,6 +90,7 @@ namespace F10Recorder
             // The UI can exit immediately after Apply. Establish an independent
             // marker before checking the picker proof one last time.
             bound = Select(current);
+            _notificationMonitor = Native.WindowMonitor(new IntPtr(bound.Handle));
             if (!Present(selection)) { Release(bound); throw Changed(); }
         }
 

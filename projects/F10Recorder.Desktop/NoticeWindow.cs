@@ -119,13 +119,31 @@ internal sealed class NoticeWindow : Window
         double offset = 0)
     {
         Prepare(heading, message, kind, duration);
-        var area = Native.DisplayBounds(Native.GetForegroundWindow());
-        double scale = DisplayScale(area.Left, area.Top);
+        var area = NotificationBounds(settings?.NotificationDisplay);
+        double scale = DisplayScale(area.X, area.Y);
         Width = Math.Max(160, Math.Min(360, area.Width / scale));
         Position = new PixelPoint(area.Right - (int)(Width * scale),
-            area.Top + (int)(StackY(area.Height / scale, Height + offset, offset) * scale));
+            area.Y + (int)(StackY(area.Height / scale, Height + offset, offset) * scale));
         ShowPrepared();
     }
+    internal PixelRect NotificationBounds(Native.DesktopRectangle? display)
+    {
+        if (display is { } selected)
+        {
+            foreach (var screen in Screens.All)
+            {
+                var bounds = screen.Bounds;
+                if (bounds.X == selected.Left && bounds.Y == selected.Top &&
+                    bounds.Right == selected.Right && bounds.Bottom == selected.Bottom)
+                {
+                    return bounds;
+                }
+            }
+        }
+        // The source display may have disappeared while its loss was being reported.
+        return Screens.Primary?.Bounds ?? Screens.All.FirstOrDefault()?.Bounds ?? new PixelRect(0, 0, 360, 144);
+    }
+
     internal double DisplayScale(int left, int top) =>
         Screens.ScreenFromPoint(new PixelPoint(left, top))?.Scaling ?? 1;
 
