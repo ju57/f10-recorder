@@ -9,7 +9,7 @@ internal sealed class StorageNoticeStack : IDisposable
     internal NoticeWindow Target { get; } = new();
     internal NoticeWindow RecordingChange { get; } = new();
     bool _showingPause;
-    bool _showingSaveProgress;
+    NotificationKind _transientKind;
     // One exporting and two waiting requests can complete in one update.
     // Allocate passive windows on demand, then reuse them.
     const int VisibleResults = 3;
@@ -23,7 +23,6 @@ internal sealed class StorageNoticeStack : IDisposable
     string targetReason;
     bool deferredTarget;
     bool _pendingInterruption;
-    bool _showingReady;
     int TargetDuration => targetPhase == CapturePhase.Recovering ? 6000 : 4000;
     readonly List<NoticeWindow> _cards;
     internal NoticeWindow FirstVisible => _cards.Find(card => card.IsVisible);
@@ -54,12 +53,25 @@ internal sealed class StorageNoticeStack : IDisposable
         : !recorder.Paused && recorder.Phase == CapturePhase.Starting && !recorder.Ready &&
             !recorder.Applying && recorder.Metrics?.ReplayStorageSafetyHeld != true;
 
+    // A worker update may contain both old outcomes and requests that are still active.
+    static bool IsObsoleteProgress(IWindowsRecorder recorder, NotificationKind kind) => kind switch
+    {
+        NotificationKind.ReplaySaving => !recorder.Saving,
+        NotificationKind.ReplayQueued => !recorder.Saving ||
+            !recorder.ReplayRequests.Any(request => request.State == "Queued"),
+        _ => false
+    };
+
     internal void PresentFromRecorder(IWindowsRecorder recorder, string title, string message,
         NotificationKind kind, int duration, SettingsWindow currentSettings)
     {
         if (recorder.ScreenshotInProgress)
         {
             HideForScreenshot();
+        }
+        if (IsObsoleteProgress(recorder, kind))
+        {
+            return;
         }
         // Pause or Resume can arrive in the same reply as a saved interval.
         // Overwriting that interval would also erase its gap disclosure.
@@ -93,7 +105,7 @@ internal sealed class StorageNoticeStack : IDisposable
         if (kind is NotificationKind.ReplaySaved or NotificationKind.ReplayFailed or
             NotificationKind.ReplayCanceled or NotificationKind.ReplaySkipped)
         {
-            if (_showingSaveProgress && Transient.HasNotice)
+            if (Transient.HasNotice && IsObsoleteProgress(recorder, _transientKind))
             {
                 Transient.Dismiss();
             }
@@ -152,9 +164,8 @@ internal sealed class StorageNoticeStack : IDisposable
         var window = kind == NotificationKind.Warning && duration <= 0 ? Problem : Transient;
         if (window == Transient)
         {
-            _showingSaveProgress = kind == NotificationKind.ReplaySaving;
-            _showingReady = kind == NotificationKind.RecordingReady;
-            if (_showingReady)
+            _transientKind = kind;
+            if (kind == NotificationKind.RecordingReady)
             {
                 kind = NotificationKind.Success;
             }
@@ -182,7 +193,8 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             RecordingChange.Dismiss();
         }
-        if (_showingReady && Transient.HasNotice && !IsBuffering(recorder))
+        if (Transient.HasNotice && (IsObsoleteProgress(recorder, _transientKind) ||
+            _transientKind == NotificationKind.RecordingReady && !IsBuffering(recorder)))
         {
             Transient.Dismiss();
         }

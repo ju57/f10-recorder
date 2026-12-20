@@ -254,11 +254,65 @@ internal static class StorageNoticeChecks
         CheckPairedNotices(root, resume: false, dismissSave: true);
         CheckPairedNotices(root, resume: false, dismissSave: false);
         CheckResultBurst(root);
+        CheckQueuedNotice(root);
     }
 
     static Button Dismiss(NoticeActions actions, string title) => actions.GetLogicalDescendants().OfType<Button>()
         .Single(button => button.Parent is Grid { IsVisible: true } &&
             AutomationProperties.GetName(button) == "Dismiss " + title);
+
+    static RecorderNotifications RecordNotices(System.Collections.Generic.List<WorkerEvent> events) =>
+        new((title, message, kind, duration) => events.Add(new WorkerEvent
+        {
+            Sequence = events.Count + 1,
+            Kind = "notification",
+            Title = title,
+            Message = message,
+            NotificationKind = (int)kind,
+            Duration = duration
+        }));
+
+    static void CheckQueuedNotice(string root)
+    {
+        const string Instance = "queued-notice";
+        var config = new Settings();
+        using var stack = new StorageNoticeStack();
+        using var client = new WorkerRecorder(new WorkerStatus { Instance = Instance, Config = config },
+            _ => throw new IOException("Unexpected action."), root);
+        client.Notification += (title, message, kind, duration) =>
+            stack.PresentFromRecorder(client, title, message, kind, duration, null);
+        client.Changed += () => stack.ObserveSource(client, null);
+        var events = new System.Collections.Generic.List<WorkerEvent>();
+        var notices = RecordNotices(events);
+        var session = Guid.NewGuid();
+        var next = new ReplayRequestStatus(Guid.NewGuid(), session, 2, 2, "Queued");
+        notices.SaveStarted();
+        notices.SaveQueued();
+        notices.SaveFinished("first.mp4", true);
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 1, Config = config, ScreenshotInProgress = true, Saving = true,
+            ReplayRequests = [new(Guid.NewGuid(), session, 1, 1, "Saving"), next], Events = events.ToArray()
+        });
+        Require(stack.Transient.HasNotice && stack.Transient.Heading == "Replay queued" &&
+            stack.Results.Single().Detail == "first.mp4", "A different result hid the current queue.");
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 2, Config = config, ScreenshotInProgress = true, Saving = true,
+            ReplayRequests = [next with { State = "Saving" }]
+        });
+        Require(!stack.Transient.HasNotice || stack.Transient.Heading != "Replay queued",
+            "A promoted request still promised to wait for an earlier Save.");
+        stack.Present("Unrelated", "Keep this message", NotificationKind.Info, 3000, null);
+        notices.SaveFinished("Canceled", false, new RecorderMetrics { ReplaySaveState = "Canceled" });
+        client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = 3, Config = config, ScreenshotInProgress = true, Events = events.ToArray()
+        });
+        Require(stack.Transient.HasNotice && stack.Transient.Heading == "Unrelated" &&
+            stack.Results.Any(card => card.Heading == "Replay canceled") && stack.FirstVisible == null,
+            "Clearing replay progress hid an unrelated notice, lost cancellation or exposed a window.");
+    }
 
     static void CheckPairedNotices(string root, bool resume, bool dismissSave)
     {
@@ -275,12 +329,12 @@ internal static class StorageNoticeChecks
             stack.PresentFromRecorder(client, title, message, kind, duration, null);
         client.Changed += () => stack.ObserveSource(client, null);
         var events = new System.Collections.Generic.List<WorkerEvent>();
-        var notices = new RecorderNotifications((title, message, kind, duration) => events.Add(new WorkerEvent
-        {
-            Sequence = events.Count + 1, Kind = "notification", Title = title, Message = message,
-            NotificationKind = (int)kind, Duration = duration
-        }));
+        var notices = RecordNotices(events);
         notices.SaveStarted();
+        if (!resume)
+        {
+            notices.SaveQueued();
+        }
         notices.SaveFinished("kept.mp4", true, new RecorderMetrics
         {
             LastSaveAfterSourceLoss = ReplaySourceLoss.Display, LastSaveAvailableSeconds = 2,
@@ -308,6 +362,7 @@ internal static class StorageNoticeChecks
             button.Parent is Grid { IsVisible: true } && AutomationProperties.GetName(button) == "Dismiss " + heading);
         Require(stack.FirstVisible == null && Pending(Saved) && Pending(second) && !Pending("Saving replay…"),
             $"Lost simultaneous notices. Saved={Pending(Saved)}, {second}={Pending(second)}.");
+        Require(!Pending("Replay queued"), "An empty queue still promised to save after the earlier request.");
         var saved = stack.Results.Single(card => card.Heading == Saved);
         var other = resume ? stack.RecordingChange : stack.Results.Single(card => card.Heading == second);
         const string Gap = "No footage after display loss. Saved 2 s of 60 s.";
@@ -385,15 +440,7 @@ internal static class StorageNoticeChecks
         client.Notification += (title, message, kind, duration) =>
             stack.PresentFromRecorder(client, title, message, kind, duration, null);
         var events = new System.Collections.Generic.List<WorkerEvent>();
-        var notices = new RecorderNotifications((title, message, kind, duration) => events.Add(new WorkerEvent
-        {
-            Sequence = events.Count + 1,
-            Kind = "notification",
-            Title = title,
-            Message = message,
-            NotificationKind = (int)kind,
-            Duration = duration
-        }));
+        var notices = RecordNotices(events);
         notices.CaptureChanged(CapturePhase.Recovering, Reason, false, false, config, true);
         notices.SaveFinished("controlled.mp4", true);
         client.Update(new WorkerStatus

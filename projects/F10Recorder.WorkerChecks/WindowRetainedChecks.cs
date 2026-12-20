@@ -28,7 +28,9 @@ internal static class WindowRetainedChecks
         if (!ok) throw new IOException(error);
     }
 
-    internal static int Run(string root, string source, string digests, bool audio, bool display)
+    internal enum Sample { Window, WindowWithPlayback, Display }
+
+    internal static int Run(string root, string source, string digests, Sample sample)
     {
         Require(!Path.Exists(root), "Use a fresh output directory.");
         const long budget = 512L << 20, stop = 384L << 20, floor = 100L << 30;
@@ -44,7 +46,7 @@ internal static class WindowRetainedChecks
         }
         try
         {
-            var result = Export(root, source, digests.Split(','), audio, display, copies, Poll);
+            var result = Export(root, source, digests.Split(','), sample, copies, Poll);
             copies.Finish(true, Poll);
             File.WriteAllText(Path.Combine(root, "verification.json"), JsonSerializer.Serialize(result));
             disk.Completed = true;
@@ -60,7 +62,7 @@ internal static class WindowRetainedChecks
         }
     }
 
-    static object Export(string root, string source, string[] hashes, bool audio, bool display, TrialCopies copies, Action poll)
+    static object Export(string root, string source, string[] hashes, Sample sample, TrialCopies copies, Action poll)
     {
         string Dir(string name)
         {
@@ -76,7 +78,15 @@ internal static class WindowRetainedChecks
         using var pin = TrialCopies.OpenFixture(engine, MediaDependency.ExecutableSha256);
         copies.Create(engine, MediaDependency.ExecutablePath, 0, pin.Length, poll);
         MediaDependency.ResolveExecutable();
-        var limits = display ? SampleLimits.Display : audio ? SampleLimits.ShortAudio : SampleLimits.VideoOnly;
+        var limits = sample switch
+        {
+            Sample.Window => SampleLimits.VideoOnly,
+            Sample.WindowWithPlayback => SampleLimits.ShortAudio,
+            Sample.Display => SampleLimits.Display,
+            _ => throw new ArgumentOutOfRangeException(nameof(sample))
+        };
+        bool display = sample == Sample.Display;
+        bool audio = sample == Sample.WindowWithPlayback;
         int skip = display ? 1 : 0;
         Require(hashes.Length >= 3 && hashes.Length <= limits.Segments + 2 - skip, "Unexpected closed segment count.");
         long total = 0;

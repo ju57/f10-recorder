@@ -187,6 +187,17 @@ internal sealed class RecorderHost : IWindowsRecorder
             shortcuts.Microphone?.Sync(Config, ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection &&
                 !ProfileStatus.ActivationRequired, retry);
     }
+    async Task RetireEngineAsync()
+    {
+        if (engine == null)
+        {
+            return;
+        }
+        await Task.Run(engine.Dispose);
+        // A replacement may fail storage admission. Never route Save or Resume back to a closed engine.
+        engine = null;
+    }
+
     void StartEngine(bool explicitStorageResume = false)
     {
         var Dispatch = owner.NextGeneration();
@@ -222,7 +233,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         });
         current.CaptureStatusChanged += () => Dispatch(() => PresentCaptureStatus(current.ReadForPresentation()));
         PresentCaptureStatus(current.ReadForPresentation());
-        engine.SaveQueued += () => Dispatch(() => Notification?.Invoke("Replay queued", "Your replay will save after the earlier request.", NotificationKind.Info, 2500));
+        engine.SaveQueued += () => Dispatch(notices.SaveQueued);
         engine.SaveStarted += () => Dispatch(notices.SaveStarted);
         engine.SaveRejected += (message, success) =>
         {
@@ -235,8 +246,18 @@ internal sealed class RecorderHost : IWindowsRecorder
             string message = result.Succeeded ? result.File : result.Error;
             string detail = result.State is "Skipped" or "Canceled" && result.Request != null
                 ? $"{message} · requested at {result.Request.RequestedUtc.ToLocalTime():HH:mm:ss.fff}" : message;
-            Dispatch(() => notices.SaveFinished(detail, result.Succeeded, savedMetrics));
-            owner.PostAcceptedOutcome(() => ReportReplayOutcome(message, result.Succeeded, result.Request, savedMetrics.ReplaySaveState));
+            // The interval and gap belong to the accepted request, even after its engine retires.
+            owner.PostAcceptedOutcome(() =>
+            {
+                try
+                {
+                    notices.SaveFinished(detail, result.Succeeded, savedMetrics);
+                }
+                finally
+                {
+                    ReportReplayOutcome(message, result.Succeeded, result.Request, savedMetrics.ReplaySaveState);
+                }
+            });
         };
     }
     void PresentCaptureStatus(CaptureStatus status)
@@ -373,6 +394,11 @@ internal sealed class RecorderHost : IWindowsRecorder
                 Paused = engine?.Paused ?? value;
             }
         }
+        if (!value && Paused)
+        {
+            // The final admission can fail after the preflight. Keep the saved intent and explain the refusal.
+            throw new IOException(State);
+        }
         savedPauseIntent = value;
         if (engine != null)
         {
@@ -468,9 +494,9 @@ internal sealed class RecorderHost : IWindowsRecorder
             Changed?.Invoke();
             bool previousStartup = WindowsStartup.Enabled;
             // Stop the old capture before replacing it, preserving the pause state.
-            if (engine != null && !keepSession)
+            if (!keepSession)
             {
-                await Task.Run(engine.Dispose);
+                await RetireEngineAsync();
             }
             // Input access can be revoked while the old producer drains. Use
             // the worker's latest choice for both the commit and any rollback.
@@ -546,7 +572,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         Applying = true; Ready = false; Phase = CapturePhase.Recovering; State = "Repairing recording engine…"; Changed?.Invoke();
         try
         {
-            if (engine != null) await Task.Run(engine.Dispose);
+            await RetireEngineAsync();
             try
             {
                 if (await Task.Run(repairMedia) != 0)

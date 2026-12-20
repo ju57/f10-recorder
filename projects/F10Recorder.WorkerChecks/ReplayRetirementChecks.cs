@@ -82,12 +82,26 @@ internal static class ReplayRetirementChecks
             if (failExport) throw new IOException("Controlled accepted export failed truthfully.");
             File.WriteAllBytes(arguments[^1], new byte[2048]);
         }
-        public void Dispose() { Disposed = true; if (stage == FailureStage.Disposal) throw new IOException(Diagnostic(stage)); }
+        internal Action DuringDispose { get; set; }
+        public void Dispose()
+        {
+            DuringDispose?.Invoke();
+            Disposed = true;
+            if (stage == FailureStage.Disposal)
+            {
+                throw new IOException(Diagnostic(stage));
+            }
+        }
     }
     static T Field<T>(ReplayEngine engine, string name) => (T)typeof(ReplayEngine)
         .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(engine);
 
-    internal static IReplaySessionSource ClosedHistory(string profile) => CompletedSource(profile);
+    internal static IReplaySessionSource ClosedHistory(string profile)
+    {
+        var source = CompletedSource(profile);
+        source.ReleaseExport.Set();
+        return source;
+    }
 
     static Source CompletedSource(string profile, Action duringStop = null, string session = "session-before",
         FailureStage stage = FailureStage.None)
@@ -274,6 +288,74 @@ internal static class ReplayRetirementChecks
             release.Set();
             source.ReleaseExport.Set();
         }
+    }
+
+    static void CheckBoundedRetirement(string root)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, "saturated-retirement")).FullName;
+        var settings = new Settings
+        {
+            SystemAudio = false,
+            OutputDirectory = Directory.CreateDirectory(Path.Combine(profile, "output")).FullName
+        };
+        var latch = new ReplayStorageStopLatch(profile, ProfileOwnership.RootDirectory);
+        using var storage = new ReplayStorageCoordinator(latch,
+            new ReplayVolumeReservations(ProfileOwnership.RootDirectory));
+        using var release = new ManualResetEventSlim();
+        // One active Save, two queued Saves and one extra finalizer may still own old sources.
+        const int Capacity = 4;
+        int disposing = 0;
+        var sources = Enumerable.Range(0, Capacity + 2).Select(index =>
+        {
+            var source = CompletedSource(profile, session: "session-" + index);
+            source.DuringDispose = () =>
+            {
+                Interlocked.Increment(ref disposing);
+                if (!release.Wait(TimeSpan.FromSeconds(15)))
+                {
+                    throw new IOException("Controlled disposal exceeded its deadline.");
+                }
+            };
+            return source;
+        }).ToArray();
+        int opened = 0;
+        using var last = new ManualResetEventSlim();
+        var closed = new ClosedReplayCheck(storage, () => sources[Interlocked.Increment(ref opened) - 1],
+            (cache, id, stopping) =>
+            {
+                if (opened == sources.Length)
+                {
+                    last.Set();
+                    SpinWait.SpinUntil(stopping, 10000);
+                    return;
+                }
+                cache.StopSourceAcquisitionAsync(id, Stopwatch.GetTimestamp(), ReplaySourceLoss.Window)
+                    .GetAwaiter().GetResult();
+                cache.ConfirmStoppedHistory(id);
+            });
+        using (var engine = new ReplayEngine(settings, profile, false, false, null, storage, closed: closed))
+        {
+            try
+            {
+                Require(SpinWait.SpinUntil(() => last.IsSet ||
+                    engine.ReadCaptureStatus().Phase == CapturePhase.Recovering, 7000),
+                    "The supervisor neither reported a wait nor advanced.");
+                Require(!last.IsSet && Volatile.Read(ref opened) == Capacity + 1 &&
+                    engine.ReadCaptureStatus() is { Phase: CapturePhase.Recovering, Ready: false } &&
+                    engine.CanSave && !engine.IsSaving && !storage.Hold.Held,
+                    $"Started another source during retirement saturation. Opened={opened}, disposing={disposing}.");
+                Require(SpinWait.SpinUntil(() => Volatile.Read(ref disposing) == Capacity, 3000),
+                    "The controlled finalizers never reached the limit.");
+            }
+            finally
+            {
+                release.Set();
+            }
+            Require(last.Wait(4000) && engine.CanSave && !storage.Hold.Held,
+                "Releasing retirement capacity did not allow the same supervisor to continue.");
+        }
+        Require(sources.All(source => source.Disposed) && disposing == sources.Length,
+            "Shutdown missed a source or disposed it twice.");
     }
 
     enum WindowReturn { Normal, TopologyChange, DisposalFailure, StorageStop, DurableStop, ProducerFailure }
@@ -676,6 +758,7 @@ internal static class ReplayRetirementChecks
             Check("two-changes-before-display-drain", () => CheckDisplayNotice(root, DisplayEvent.Topology));
             Check("display-drain-environment", () => CheckDisplayDrain(root, true));
             Check("display-drain-explicit", () => CheckDisplayDrain(root, false));
+            Check("bounded-retirement-without-exports", () => CheckBoundedRetirement(root));
             Check("window-return-with-accepted-export", () => CheckWindowReturn(root, WindowReturn.Normal));
             Check("window-return-after-producer-failure", () => CheckWindowReturn(root, WindowReturn.ProducerFailure));
             Check("window-return-with-display-change", () => CheckWindowReturn(root, WindowReturn.TopologyChange));

@@ -14,7 +14,8 @@ namespace F10Recorder
         ReplaySaved,
         ReplaySkipped,
         ReplayCanceled,
-        ReplayFailed
+        ReplayFailed,
+        ReplayQueued
     }
     internal sealed class RecorderNotifications
     {
@@ -98,6 +99,12 @@ namespace F10Recorder
             lastTargetPhase = phase;
             StateChanged(phase, message, ready, paused, settings, saveShortcutAvailable);
         }
+        internal void SaveQueued()
+        {
+            show("Replay queued", "Your replay will save after the earlier request.",
+                NotificationKind.ReplayQueued, 2500);
+        }
+
         internal void SaveStarted()
         {
             show("Saving replay…", "Saving the available completed footage.", NotificationKind.ReplaySaving, 0);

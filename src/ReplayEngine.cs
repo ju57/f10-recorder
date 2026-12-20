@@ -1186,7 +1186,30 @@ namespace F10Recorder
         // Only the supervisor moves a stopped session through a replacement.
         // Save reads the nominated id under gate, never the incoming producer.
         ReplaySessionId? _retainedReplay;
+        // Three accepted Saves can each own a different session. Leave room for one more slow
+        // disposal before delaying new producers. The last retained session can still retire on
+        // reset or shutdown, so the supervisor owns at most five tasks even when all are blocked.
+        const int HistoryRetirementLimit = 4;
         readonly List<Task> _historyRetirements = [];
+
+        bool TryBeginReplay(string message, out CaptureAttempt attempt)
+        {
+            _historyRetirements.RemoveAll(task => task.IsCompletedSuccessfully);
+            if (_historyRetirements.Count < HistoryRetirementLimit)
+            {
+                return capture.TryBeginAttempt(message, out attempt);
+            }
+
+            // Poll only between producers. Keep the stopped replay available to Save and never
+            // block the supervisor, hold an admission lock or reuse stale window observations.
+            const string Waiting = "Waiting for earlier replay sessions to close.";
+            if (capture.ReadCaptureStatus().Message != Waiting)
+            {
+                capture.SourceUnavailable(CapturePhase.Recovering, Waiting);
+            }
+            attempt = default;
+            return false;
+        }
 
         internal static ReplaySessionId SaveSource(ReplaySessionId? retained, ReplaySessionId current,
             double bufferedSeconds)
@@ -1253,7 +1276,6 @@ namespace F10Recorder
             // replacement's guard or wait on its supervisor for an old export.
             // Only the supervisor changes this list. The cache joins its
             // own retirement, but the engine also owns the failure handler.
-            _historyRetirements.RemoveAll(task => task.IsCompletedSuccessfully);
             _historyRetirements.Add(RetireHistoryAsync(old));
         }
 
@@ -1281,7 +1303,7 @@ namespace F10Recorder
             while (!capture.Closing)
             {
                 CheckHistoryReset(capture.ResetRequest);
-                if (!capture.TryBeginAttempt("Opening closed replay source…", out var attempt))
+                if (!TryBeginReplay("Opening closed replay source…", out var attempt))
                 {
                     Thread.Sleep(10);
                     continue;
@@ -1325,7 +1347,11 @@ namespace F10Recorder
             while (!capture.Closing)
             {
                 CheckHistoryReset(capture.ResetRequest);
-                if (!capture.TryBeginAttempt("Starting replay buffer…", out var attempt)) { Thread.Sleep(250); continue; }
+                if (!TryBeginReplay("Starting replay buffer…", out var attempt))
+                {
+                    Thread.Sleep(250);
+                    continue;
+                }
                 CaptureSession current = null; ReplaySessionId? currentReplay = null;
                 Task stopping = null;
                 bool videoStalled = false;
@@ -1624,7 +1650,11 @@ namespace F10Recorder
                                 currentReplay = null;
                             }
                             awaitingLoss = false;
-                            if (!capture.TryBeginAttempt(target.Reason, out attempt)) continue;
+                            if (!TryBeginReplay(target.Reason, out attempt))
+                            {
+                                Thread.Sleep(250);
+                                continue;
+                            }
                             settings.Validate();
                             var expected = target;
                             var starting = attempt;

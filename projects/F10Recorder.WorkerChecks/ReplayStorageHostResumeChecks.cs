@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 
 namespace F10Recorder;
@@ -44,7 +45,9 @@ internal static class ReplayStorageHostResumeChecks
             Require(problemDuration == 0, "Recording-blocking storage problem must persist until individually dismissed.");
             checks.Add("storage-stop-problem-does-not-auto-expire");
             Require(host.CaptureProcessId == 0 && startupWrites == 0, "Nonmedia host checks started capture or wrote startup state.");
-            CheckPausedActions(root, checks);
+            CheckClosedHost(root, checks, ClosedCase.Paused);
+            CheckClosedHost(root, checks, ClosedCase.Repair);
+            CheckClosedHost(root, checks, ClosedCase.DelayedOutcome);
             CheckInactiveSaves(root, checks, () => startupWrites++);
             Require(startupWrites == 0, "A Save rejection changed startup settings.");
         }
@@ -87,9 +90,14 @@ internal static class ReplayStorageHostResumeChecks
             "A delayed host dropped the interruption or revived obsolete capture status.");
     }
 
-    static void CheckPausedActions(string root, List<string> checks)
+    enum ClosedCase { Paused, Repair, DelayedOutcome }
+
+    static void CheckClosedHost(string root, List<string> checks, ClosedCase scenario)
     {
-        string profile = Directory.CreateDirectory(Path.Combine(root, "closed")).FullName;
+        string profile = Directory.CreateDirectory(Path.Combine(root, scenario.ToString())).FullName;
+        var callbacks = new ConcurrentQueue<Action>();
+        bool delayed = scenario == ClosedCase.DelayedOutcome;
+        using var prepared = new ManualResetEventSlim();
         var settings = new Settings
         {
             ReplayMinutes = 1, SystemAudio = false,
@@ -110,14 +118,34 @@ internal static class ReplayStorageHostResumeChecks
             Training = new(root, ReplayPlaybackKey.From(settings), scope)
         };
         var latch = new ReplayStorageStopLatch(profile);
+        int allowedReads = int.MaxValue;
         using var storage = new ReplayStorageCoordinator(latch,
             new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes),
-            catalog: () => new(model, null),
+            catalog: () => Interlocked.Decrement(ref allowedReads) >= 0
+                ? new(model, null)
+                : new(null, "Measurement withdrawn at repair."),
             applicable: (_, path) => ReplayStorage.ObserveCapacity(path).Volume == volume.Volume);
         int starts = 0, repairs = 0, attemptedCommits = 0;
-        var closed = new ClosedReplayCheck(storage, () => Interlocked.Increment(ref starts) == 1 ? source : null,
-            (_, _, stopping) => SpinWait.SpinUntil(stopping, 10000));
-        using var host = new RecorderHost(profile, action => action(), false, "F10Recorder.Closed." + Guid.NewGuid(),
+        var closed = new ClosedReplayCheck(storage, () => Interlocked.Increment(ref starts) switch
+        {
+            1 => source,
+            2 when scenario != ClosedCase.Paused => ReplayRetirementChecks.ClosedHistory(profile),
+            _ => null
+        },
+            (cache, id, stopping) =>
+        {
+            if (delayed && starts == 1)
+            {
+                long cutoffQpc = System.Diagnostics.Stopwatch.GetTimestamp();
+                cache.StopSourceAcquisitionAsync(id, cutoffQpc, ReplaySourceLoss.Display)
+                    .GetAwaiter().GetResult();
+                cache.ConfirmStoppedHistory(id);
+            }
+            prepared.Set();
+            SpinWait.SpinUntil(stopping, 15000);
+        });
+        using var host = new RecorderHost(profile, delayed ? callbacks.Enqueue : action => action(), false,
+            "F10Recorder.Closed." + Guid.NewGuid(),
             syntheticSource: true, setStartup: _ =>
             {
                 if (++attemptedCommits == 1)
@@ -125,8 +153,27 @@ internal static class ReplayStorageHostResumeChecks
                     throw new IOException("Controlled commit failure.");
                 }
             },
-            repairEngine: () => ++repairs, closed: closed);
-        Require(SpinWait.SpinUntil(() => host.CanSave, 4000), "The host did not expose closed history.");
+            repairEngine: () =>
+            {
+                if (scenario == ClosedCase.Repair)
+                {
+                    Interlocked.Exchange(ref allowedReads, 0);
+                }
+                return ++repairs;
+            }, closed: closed);
+        Require(prepared.Wait(4000) && SpinWait.SpinUntil(() => host.CanSave, 4000),
+            "The host did not expose closed history.");
+        if (delayed)
+        {
+            CheckDeferredOutcome(host, checks, callbacks);
+            return;
+        }
+        if (scenario == ClosedCase.Repair)
+        {
+            CheckRepairAdmission(host, checks, count => Interlocked.Exchange(ref allowedReads, count),
+                () => Volatile.Read(ref starts));
+            return;
+        }
         host.Pause(true);
         Require(SpinWait.SpinUntil(() => host.CanSave, 4000) && host.Paused, "Paused history was unavailable.");
         void MustKeepHistory(Func<Task> action)
@@ -181,6 +228,137 @@ internal static class ReplayStorageHostResumeChecks
         Require(detail == ReplayPresentation.StorageHoldDetail && host.Metrics.BufferedSeconds == 2 &&
             host.Paused && host.CaptureProcessId == 0 && starts == 1, "Incorrect shortcut rejection. " + detail);
         checks.Add("pause-shortcut-reports-hold-with-history");
+    }
+
+    static void CheckDeferredOutcome(RecorderHost host, List<string> checks, ConcurrentQueue<Action> callbacks)
+    {
+        var events = new List<WorkerEvent>();
+        host.ReplayOutcome += (message, success, request, state) =>
+            events.Add(WorkerEvent.Saved(message, success, request, state));
+        host.Notification += (title, message, kind, duration) => events.Add(new WorkerEvent
+        {
+            Kind = "notification",
+            Title = title,
+            Message = message,
+            NotificationKind = (int)kind,
+            Duration = duration
+        });
+        string initialEngine = host.EngineCapabilityContext;
+        var submission = host.SubmitReplay(System.Diagnostics.Stopwatch.GetTimestamp());
+        Require(submission.Accepted, submission.Rejection ?? "Save was not accepted.");
+        var result = submission.Completion.WaitAsync(TimeSpan.FromSeconds(6)).GetAwaiter().GetResult();
+        Require(result.Succeeded && result.Request.AfterSourceLoss == ReplaySourceLoss.Display &&
+            result.Interval is { Start: 0, End: 2 } && File.Exists(result.File) && !host.Saving,
+            "The controlled display-loss Save did not finish. " + result.Error);
+
+        FailRepair(host);
+        Require(host.EngineCapabilityContext != initialEngine && events.Count == 0,
+            "The host did not change generation before observer dispatch.");
+        Require(SpinWait.SpinUntil(() =>
+        {
+            while (callbacks.TryDequeue(out var callback))
+            {
+                callback();
+            }
+            return events.Any(item => item.Kind == "saved");
+        }, 4000), "Accepted outcome lost during replacement.");
+        for (int i = 0; i < events.Count; i++)
+        {
+            events[i].Sequence = i + 1;
+        }
+        var status = new WorkerStatus { Instance = "test", Sequence = events.Count, Events = events.ToArray() };
+        using var wire = new MemoryStream();
+        WorkerProtocol.WriteAsync(wire, WorkerReply.FromAdmission(submission, status), CancellationToken.None)
+            .GetAwaiter().GetResult();
+        wire.Position = 0;
+        var read = WorkerProtocol.ReadAsync<WorkerReply>(wire, CancellationToken.None).GetAwaiter().GetResult();
+        using var client = new WorkerRecorder(new WorkerStatus { Instance = status.Instance },
+            _ => throw new IOException("Unexpected action."), host.DataDirectory);
+        var notices = new List<string>();
+        var paths = new List<string>();
+        client.Notification += (_, message, kind, _) =>
+        {
+            if (kind is NotificationKind.ReplaySaved or NotificationKind.ReplaySaving)
+            {
+                notices.Add(message);
+            }
+        };
+        client.Saved += (path, success) => paths.Add(success ? path : null);
+        client.Update(read.Status);
+        client.Update(read.Status);
+        var saved = read.Status.Events.Single(item => item.Kind == "saved");
+        Require(saved.ReplayRequestId == submission.Request.RequestId &&
+            paths.SequenceEqual([result.File]) && notices.Count == 1 &&
+            notices[0].StartsWith("No footage after display loss. Saved 2 s", StringComparison.Ordinal),
+            $"Wrong outcome after replacement. Paths={paths.Count}, notices={string.Join(" | ", notices)}.");
+        checks.Add("delayed-save-retains-gap-duration-and-identity-once");
+    }
+
+    static void FailRepair(RecorderHost host)
+    {
+        try
+        {
+            host.RepairMediaAsync().GetAwaiter().GetResult();
+            throw new IOException("Controlled repair unexpectedly succeeded.");
+        }
+        catch (IOException error) when (
+            error.Message.StartsWith("Recording engine repair failed", StringComparison.Ordinal))
+        {
+            // Exercise the real restart after an unsuccessful repair without loading installed media.
+        }
+    }
+
+    static void CheckRepairAdmission(RecorderHost host, List<string> checks, Action<int> allowReads,
+        Func<int> sourceCount)
+    {
+        const string Missing = "Measurement withdrawn at repair.";
+        string shortcut = null;
+        int resumes = 0;
+        host.Notification += (title, message, kind, _) =>
+        {
+            if (title == "Replay not saved")
+            {
+                shortcut = message;
+            }
+            if (kind == NotificationKind.ReplayResuming)
+            {
+                resumes++;
+            }
+        };
+        FailRepair(host);
+        Require(host.State.Contains(Missing, StringComparison.Ordinal) && host.Paused &&
+            host.Metrics.ReplayStorageSafetyHeld && !host.CanSave && sourceCount() == 1,
+            "Failed replacement lost the admission refusal.");
+        string heldContext = host.EngineCapabilityContext;
+        var reply = WorkerReply.FromAdmission(host.SubmitReplay(System.Diagnostics.Stopwatch.GetTimestamp()),
+            new WorkerStatus());
+        host.SaveReplay();
+        Require(reply.ReplayAccepted == false && reply.ReplayRejection == ReplayPresentation.StorageHoldDetail &&
+            shortcut == reply.ReplayRejection && !host.Saving,
+            $"Replacement hold reported shortcut={shortcut}, reply={reply.ReplayRejection}.");
+        checks.Add("replacement-refusal-keeps-hold-visible-to-both-save-paths");
+
+        // Permit the preflight and Resume checks but withdraw the model again before engine creation.
+        allowReads(2);
+        try
+        {
+            host.Pause(false);
+            throw new IOException("An unsuccessful recheck acknowledged Resume.");
+        }
+        catch (IOException error) when (error.Message.Contains(Missing, StringComparison.Ordinal))
+        {
+            Require(host.Paused && host.Metrics.ReplayStorageSafetyHeld && resumes == 0 && sourceCount() == 1,
+                "An unsuccessful recheck announced Resume or opened another source.");
+        }
+        checks.Add("resume-readmission-failure-keeps-pause");
+        allowReads(int.MaxValue);
+        Require(!host.CanSave && host.Paused && sourceCount() == 1, "Model restoration implicitly resumed.");
+        host.Pause(false);
+        Require(SpinWait.SpinUntil(() => sourceCount() == 2, 4000) && resumes == 1 &&
+            host.EngineCapabilityContext != heldContext && host.CaptureProcessId == 0 && !host.Paused &&
+            !host.CanSave && host.Metrics.ReplayStorageSafetyHeld,
+            "Resume reused a closed engine or cleared the hold before a replacement could arm.");
+        checks.Add("explicit-resume-creates-new-owner-and-preserves-guard");
     }
 
     static void CheckInactiveSaves(string root, List<string> checks, Action startupWrite)
