@@ -17,6 +17,41 @@ internal static class CaptureStatusChecks
             try { body(); checks.Add(new { name, result = "passed" }); }
             catch (Exception ex) { failed++; checks.Add(new { name, result = "failed", error = ex.ToString() }); }
         }
+        Check("closed-samples-preserve-bounds-and-cannot-qualify", () =>
+        {
+            foreach (var sample in Enum.GetValues<WindowRetainedChecks.Sample>())
+            {
+                bool display = sample == WindowRetainedChecks.Sample.Display;
+                bool audio = sample == WindowRetainedChecks.Sample.WindowWithPlayback;
+                double last = display ? 21 : 12;
+                var info = WindowRetainedChecks.SampleInfo(root, sample, last);
+                Require(info.RecordAudio == audio && info.FramesPerSecond == (audio || display ? 60 : 30)
+                    && info.BitrateMbps == (audio || display ? 20 : 5) && info.ExcludeInitialSegment &&
+                    info.Codec == "h264_nvenc" && info.ReplaySeconds == 60 && info.Extension == ".ts" && !info.SeparateAudio,
+                    "Closed sample characteristics changed.");
+                foreach (double end in new[] { double.NaN, double.PositiveInfinity, -1, 0, Math.BitIncrement(last), 60 })
+                {
+                    try
+                    {
+                        WindowRetainedChecks.SampleInfo(root, sample, end);
+                        throw new InvalidOperationException("Out-of-range closed fixture was admitted.");
+                    }
+                    catch (IOException)
+                    {
+                        // Require refusal before consulting the closed media.
+                    }
+                }
+                try
+                {
+                    CaptureSession.OpenRetainedForQualification(info, "controlled", last);
+                    throw new InvalidOperationException("Short fixture could qualify.");
+                }
+                catch (IOException)
+                {
+                    // A qualification pair still needs at least one full minute.
+                }
+            }
+        });
         Check("window-return-pipe-is-silent-and-bounded", () =>
         {
             long second = System.Diagnostics.Stopwatch.Frequency;

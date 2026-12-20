@@ -161,22 +161,15 @@ namespace F10Recorder
                 throw new IOException("Retained qualification requires the fixed one-minute reference pair.");
             return new(info, originalScope, end);
         }
-        // Closed inputs from either short window fixture. No calibration,
-        // acquisition, or activation is available through this constructor.
-        internal static CaptureSession OpenRetainedWindowForChecks(string directory, double end, bool audio)
+        // A closed short sample has no measured scope or acquisition path.
+        internal static CaptureSession OpenClosedForChecks(ReplaySessionInfo info, double end)
         {
-            if (!double.IsFinite(end) || end <= 0 || end > 12) throw new IOException("Invalid window fixture cutoff.");
-            return new(new ReplaySessionInfo(directory, Path.Combine(directory, "segments.csv"), 60, audio ? 20 : 5, audio ? 60 : 30,
-                "h264_nvenc", ".ts", true, audio), null, end);
-        }
-        internal static CaptureSession OpenRetainedDisplayForChecks(string directory, double end)
-        {
-            if (!double.IsFinite(end) || end <= 0 || end > 21)
+            if (info == null || info.ReplaySeconds != 60 || info.Extension != ".ts" || info.Codec != "h264_nvenc"
+                || !double.IsFinite(end) || end <= 0 || end >= info.ReplaySeconds)
             {
-                throw new IOException("Invalid display fixture cutoff.");
+                throw new IOException("Incomplete closed replay sample.");
             }
-            return new(new ReplaySessionInfo(directory, Path.Combine(directory, "segments.csv"), 60, 20, 60,
-                "h264_nvenc", ".ts", true, false), null, end);
+            return new(info, null, end);
         }
         CaptureSession(ReplaySessionInfo info, string originalScope, double end)
         {

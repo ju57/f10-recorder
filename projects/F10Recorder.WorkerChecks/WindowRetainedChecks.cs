@@ -62,6 +62,16 @@ internal static class WindowRetainedChecks
         }
     }
 
+    internal static ReplaySessionInfo SampleInfo(string directory, Sample sample, double end)
+    {
+        bool display = sample == Sample.Display;
+        bool audio = sample == Sample.WindowWithPlayback;
+        Require(Enum.IsDefined(sample) && double.IsFinite(end) && end > 0 && end <= (display ? 21 : 12),
+            "Invalid closed fixture cutoff.");
+        return new ReplaySessionInfo(directory, Path.Combine(directory, "segments.csv"), 60,
+            display || audio ? 20 : 5, display || audio ? 60 : 30, "h264_nvenc", ".ts", true, audio);
+    }
+
     static object Export(string root, string source, string[] hashes, Sample sample, TrialCopies copies, Action poll)
     {
         string Dir(string name)
@@ -123,8 +133,7 @@ internal static class WindowRetainedChecks
         // Simulate noticing loss 250 ms after the last complete segment.
         // Never alter the timestamps or add frames to the actual retained files.
         double end = segments[^1].End, frozen = end + .25;
-        using var session = display ? CaptureSession.OpenRetainedDisplayForChecks(directory, frozen)
-            : CaptureSession.OpenRetainedWindowForChecks(directory, frozen, audio);
+        using var session = CaptureSession.OpenClosedForChecks(SampleInfo(directory, sample, frozen), frozen);
         var ledger = new ReplayVolumeReservations(Dir("authority"), ReplayStorageSafety.MinimumBytes);
         using var cache = new ReplayCache(cacheDirectory: buffer, volumeReservations: ledger);
         var id = cache.RegisterSession(new ClosedWindow(session, limits));
