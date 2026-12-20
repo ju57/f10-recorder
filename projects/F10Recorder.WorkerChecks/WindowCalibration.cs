@@ -87,6 +87,7 @@ internal static partial class ReplayCalibrationRun
         });
         if (MeasurementCanvas(plan) == WindowCanvas.Native900)
         {
+            result["fullScreenControlledFixture"] = false;
             result["fixture"]["clientWidth"] = 1600;
             result["fixture"]["clientHeight"] = 900;
             result["fixture"]["selector"] = NativeFixtureSelector;

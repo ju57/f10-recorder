@@ -98,7 +98,9 @@ held-out pairs. The controller must launch the collector under `dotnet.exe`
 and recognize the separately hashed `F10Recorder.WorkerChecks.exe` fixture.
 The 1080p fixture covers the reference display. The Native fixture runs
 with `--replay-native-window-fixture` and centres a topmost 1600 × 900
-client on that same 1920 × 1080 display. It records only the selected
+client on that same 1920 × 1080 display. In each duration cell, check
+that `effects.fullScreenControlledFixture` is true for the 1080p fixture
+and false for the centred Native fixture. Both record only the selected
 window. Count the input video streams and verify the actual input size
 before the decoder's stream mapping. The geometry check rejects an
 incorrect input even if a filename or output filter includes the expected

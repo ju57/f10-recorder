@@ -117,6 +117,16 @@ internal static partial class ReplayCalibrationRun
         check(rejected(() => CheckWindowPlan(plan, reviewed, host)));
         plan.Files.Add(WindowFixtureHost, "controlled");
         CheckWindowPlan(plan, reviewed, host);
+
+        void CheckFixtureCoverage(CalibrationPlan candidate, bool fullScreen)
+        {
+            var effects = JsonSerializer.SerializeToNode(Effects(candidate));
+            check(effects["fullScreenControlledFixture"].GetValue<bool>() == fullScreen);
+            effects["fullScreenControlledFixture"] = !fullScreen;
+            var changed = Review(effects, Recipe(candidate));
+            check(rejected(() => CheckWindowPlan(candidate, changed, host)));
+        }
+
         foreach (int minutes in new[] { 1, 5, 30 })
         {
             var native = DurationPreview("selected-window-native-1600x900-fresh-v2", minutes);
@@ -130,6 +140,8 @@ internal static partial class ReplayCalibrationRun
                 a.GetString().Contains("crop=1600:804:0:96")) == 1);
             var hd = DurationPreview(WindowAdmission, minutes);
             hd.Files.Add(WindowFixtureHost, "controlled");
+            CheckFixtureCoverage(hd, fullScreen: true);
+            CheckFixtureCoverage(native, fullScreen: false);
             check(rejected(() => CheckWindowPlan(native, Review(Effects(native), Recipe(hd)), host)));
             check(rejected(() => CheckWindowPlan(native, Review(Effects(hd), Recipe(native)), host)));
             check(rejected(() => CheckWindowPlan(hd, proposal, host)));

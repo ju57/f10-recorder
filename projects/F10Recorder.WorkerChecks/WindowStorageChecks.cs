@@ -326,7 +326,16 @@ internal static partial class ReplayCalibrationCatalogChecks
         string nativeFile = Path.Combine(directory, "window-native-1600x900-1m-v2.json");
         string normalFile = Path.Combine(directory, "window-1m-v1.json");
         var (fullSamples, fullMeasurement) = ClientMeasurement(directory, reference, hd, 1920, 1080);
-        var fullBytes = JsonSerializer.SerializeToUtf8Bytes(new WindowReplayReceipt(reference, fullMeasurement(fullSamples)));
+        var fullReceipt = fullMeasurement(fullSamples);
+        // Keep these expectations independent of both creation and admission.
+        Require(fullReceipt.Revision == "reference-measurement-qualification-v9" &&
+            fullReceipt.RecipeHash == "7C20BDD32495AB813E495134FEBB091A503E2728F630352B444D490106A4E253",
+            "The original 1080p measurement identity changed.");
+        Require(receipt.Revision == "selected-window-native-measurement-v2" &&
+            receipt.RecipeHash == "0CDCFCDA3BAD18CA84678C598B9DD4DBAC97F41FD5D00024108AD1ECBF63F80A",
+            "The independent 1600x900 measurement identity changed.");
+        cases.Add("window-measurement-identities-match-the-reviewed-recipes");
+        var fullBytes = JsonSerializer.SerializeToUtf8Bytes(new WindowReplayReceipt(reference, fullReceipt));
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new WindowReplayReceipt(profile, receipt));
         ReplayCalibrationAvailability LoadWindow(WindowCanvas size) =>
             ReplayCalibrationCatalog.LoadFrom(directory, ControlledHost, 1, window: true, canvas: size);
