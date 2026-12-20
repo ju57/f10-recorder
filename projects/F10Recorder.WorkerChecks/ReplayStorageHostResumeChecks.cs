@@ -222,6 +222,60 @@ internal static class ReplayStorageHostResumeChecks
         Require(joined.Task.Wait(2000) && host.LastScreenshot == null && Volatile.Read(ref reads) == 1,
             "The controlled reader failed to release exclusion after closing.");
         checks.Add("source-loss-keeps-exclusion-through-reader-closure");
+        CheckScreenshotAfterWarning(host, checks);
+        Require(Volatile.Read(ref reads) == 1 && host.CaptureProcessId == 0,
+            "An additional screenshot reached the image reader or started a producer.");
+    }
+
+    static void CheckScreenshotAfterWarning(RecorderHost host, List<string> checks)
+    {
+        int warnings = 0, rejected = 0, preparations = 0, remote = 0;
+        host.Notification += item =>
+        {
+            if (item.Kind == NotificationKind.TargetWarning)
+            {
+                warnings++;
+            }
+            if (item.Title == "Screenshot not saved" && item.Message.Contains("interrupted", StringComparison.OrdinalIgnoreCase))
+            {
+                rejected++;
+            }
+        };
+        host.PreparingScreenshot += () => preparations++;
+        host.PrepareRemoteScreenshot = () =>
+        {
+            remote++;
+            return Task.FromException(new IOException("No image reader in this check."));
+        };
+        var held = new RecorderMetrics { ReplayStorageSafetyHeld = true, ReplayStorageSafetyReason = "Test guard" };
+        host.PresentCaptureStatus(new(CapturePhase.Starting, false, "Explicit Resume pending"), held, true, false);
+        host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Ready"), new(), false, false);
+        var stopped = new CaptureStatus(CapturePhase.WaitingForTarget, false, "Video stopped.");
+        host.PresentCaptureStatus(stopped, new(), false, false);
+        host.TakeScreenshot();
+        Require(warnings == 1 && rejected == 1 && preparations == 0 && remote == 0 && !host.ScreenshotInProgress,
+            "A screenshot requested after loss hid the pending source warning.");
+        checks.Add("loss-before-screenshot-keeps-warning-visible");
+
+        Thread.Sleep(2050);
+        host.PresentCaptureStatus(stopped, new(), false, false);
+        host.TakeScreenshot();
+        Require(warnings == 1 && preparations == 1 && remote == 1 && !host.ScreenshotInProgress,
+            "A repeated status extended the warning guard or prevented a later screenshot.");
+        checks.Add("unchanged-status-allows-later-screenshot");
+
+        host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Ready") { EarlierSourceLoss = true },
+            new(), false, false);
+        host.TakeScreenshot();
+        Require(warnings == 2 && rejected == 2 && preparations == 1 && remote == 1 && !host.ScreenshotInProgress,
+            "A screenshot hid an interruption coalesced with recovery.");
+        checks.Add("coalesced-loss-before-screenshot-keeps-warning-visible");
+
+        host.Pause(true);
+        host.TakeScreenshot();
+        Require(host.Paused && preparations == 2 && remote == 2 && !host.ScreenshotInProgress,
+            "A voluntary pause unnecessarily blocked independent screenshot preparation.");
+        checks.Add("paused-screenshot-remains-independent");
     }
 
     static void CheckDelayedLoss(RecorderHost host)

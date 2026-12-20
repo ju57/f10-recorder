@@ -19,6 +19,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     readonly Func<int, string, string> captureScreenshot;
     CancellationTokenSource _screenshot;
     bool _readingScreenshot;
+    long? _sourceWarningQpc;
     readonly Action<bool> startupWriter;
     readonly bool customStartupWriter;
     readonly Func<int> repairMedia;
@@ -144,7 +145,14 @@ internal sealed class RecorderHost : IWindowsRecorder
                 finally { SyncMicrophoneShortcut(); }
             });
         }
-        notices = new RecorderNotifications(item => Notification?.Invoke(item));
+        notices = new RecorderNotifications(item =>
+        {
+            if (item.Kind == NotificationKind.TargetWarning)
+            {
+                _sourceWarningQpc = Stopwatch.GetTimestamp();
+            }
+            Notification?.Invoke(item);
+        });
         shortcuts.Pressed += () => ShortcutAction(SaveReplay); shortcuts.OverlayPressed += () => OverlayRequested?.Invoke(); shortcuts.ScreenshotPressed += TakeScreenshot;
         shortcuts.EnvironmentChanged += () => Restart(environmentChange: true);
         shortcuts.CommandRequested += command => ShortcutAction(() => { switch (command) { case 1: OpenSettingsRequested?.Invoke(); break; case 2: Pause(true); break; case 3: Pause(false); break; case 4: QuitRequested?.Invoke(); break; case 5: OverlayRequested?.Invoke(); break; case 6: TakeScreenshot(); break; } });
@@ -699,6 +707,16 @@ internal sealed class RecorderHost : IWindowsRecorder
             return;
         }
 
+        // A hotkey can arrive after the worker queued the warning but before
+        // the UI polled it. Protect its first two seconds from either hide path.
+        if (!Paused && _sourceWarningQpc is long warning &&
+            Stopwatch.GetElapsedTime(warning) < TimeSpan.FromSeconds(2))
+        {
+            Notification?.Invoke(new("Screenshot not saved", "Recording was interrupted. Try again in a moment.",
+                NotificationKind.Warning, 6000));
+            return;
+        }
+
         using var interruption = new CancellationTokenSource();
         _screenshot = interruption;
         var token = interruption.Token;
@@ -714,8 +732,8 @@ internal sealed class RecorderHost : IWindowsRecorder
             var selected = window ? windowTarget?.ReadForScreenshot() : null;
             if (PrepareRemoteScreenshot != null)
             {
-                // Drain this acknowledgement even after loss. A late reply
-                // must never release the next screenshot's exclusion barrier.
+                // Let the pending preparation settle or time out before
+                // accepting a new request, even when the image was cancelled.
                 await PrepareRemoteScreenshot();
             }
             await Task.Delay(150, token);

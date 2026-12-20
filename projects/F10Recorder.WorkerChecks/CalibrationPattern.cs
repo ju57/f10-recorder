@@ -30,7 +30,9 @@ internal static class CalibrationPattern
     }
     internal const string VideoOnlyRecipe = "GDI texture320x180-nearest-scale; static/translation/cut-every15frames; barcode=frame/divisor-bounded25000; no audio";
     internal static bool ValidLabel(string label) => label is "T01" or "T02" or "T03" or "H02" or "H01" or "H03";
-    internal static int Run(string root, string label, bool manualHandoff = false, int? lifetimeSeconds = null, bool sourceReference = false,PresentationPlanBinding presentation=null, bool videoOnly = false, string namedEndpoint = null, bool microphone = false,
+    internal static int Run(string root, string label, bool manualHandoff = false, int? lifetimeSeconds = null,
+        bool sourceReference = false, PresentationPlanBinding presentation = null, bool videoOnly = false,
+        string namedEndpoint = null, bool microphone = false,
         WindowCanvas canvas = WindowCanvas.FullHd)
     {
         if (canvas != WindowCanvas.FullHd && (canvas != WindowCanvas.Native900 || !manualHandoff || sourceReference
@@ -51,7 +53,8 @@ internal static class CalibrationPattern
             wake = new CalibrationWakeLease();
             display.AwaitDisplayOn();
             File.WriteAllText(Path.Combine(root, "fixture-desktop-admitted.json"), JsonSerializer.Serialize(display.Snapshot()));
-            using var form = new Pattern(root, label, lifetimeSeconds ?? (manualHandoff ? ManualLifetimeSeconds : 350), activate: !manualHandoff, sourceReference, presentation, videoOnly, namedEndpoint, microphone, canvas);
+            using var form = new Pattern(root, label, lifetimeSeconds ?? (manualHandoff ? ManualLifetimeSeconds : 350),
+                activate: !manualHandoff, sourceReference, presentation, videoOnly, namedEndpoint, microphone, canvas);
             Forms.Application.Run(form);
             return 0;
         }
@@ -143,7 +146,9 @@ internal static class CalibrationPattern
         readonly bool nativeReference;
         long armQpc,preRows;double preMaximumSeconds;double? armCpu;
         int frame;
-        internal Pattern(string root, string label, int lifetimeSeconds, bool activate, bool sourceReference,PresentationPlanBinding presentationBinding, bool videoOnly, string namedEndpoint, bool microphone, WindowCanvas canvas)
+        internal Pattern(string root, string label, int lifetimeSeconds, bool activate, bool sourceReference,
+            PresentationPlanBinding presentationBinding, bool videoOnly, string namedEndpoint, bool microphone,
+            WindowCanvas canvas)
         {
             if(presentationBinding!=null)PresentationMethod.ValidateFixture(label,sourceReference,lifetimeSeconds);
             this.root = root; this.label = label;

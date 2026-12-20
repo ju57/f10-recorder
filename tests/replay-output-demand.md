@@ -1328,7 +1328,12 @@ An additional isolated host uses a closed source and a rejecting image
 reader. Delay the UI acknowledgement, then deliver a new loss or a
 coalesced interruption. Neither late reply can start a read. Hold a
 controlled read through a loss and require screenshot exclusion until
-the reader finishes. No image or screen content is read.
+the reader finishes. Reverse the order and request an image immediately
+after a source warning, including one coalesced with recovery. Neither
+the local nor remote UI may be asked to hide. Repeat the status after
+two seconds and verify preparation is available. Pause explicitly after
+a fresh warning and verify independent screenshot preparation. Reject
+these preparations before reading. No image or screen content is read.
 These hosts use hidden shortcut windows, small private files and startup
 stubs. Temporary Ctrl+Alt+Shift shortcuts use F4 to F10. No producer,
 child, media, audio, account registration, visible UI or startup write runs.

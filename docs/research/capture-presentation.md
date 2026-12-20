@@ -2665,9 +2665,9 @@ even though an interruption had already reached the worker.
 
 On a new source warning or a coalesced interruption, the host now cancels
 the pending image request. If the reader has not started, no image can
-be acquired and the UI may present the warning. The old request still
-owns the outstanding acknowledgement. Once reading has started, keep
-exclusion in force until the reader closes. The capture process checks
+be acquired and the UI may present the warning. The host drains the
+pending UI preparation until reply or timeout. Once reading has started,
+keep exclusion in force until the reader closes. The capture process checks
 for cancellation at 50 ms intervals while waiting, then rechecks before
 publishing. The identity checks still apply. An unsuccessful request
 does not consume replay history or switch to desktop capture.
@@ -2688,6 +2688,29 @@ source or qualify actual screenshot content under [#21](https://github.com/ju57/
 | Three new interruption controls with previous host cases | `1ee7a5b044b277403b0e96a347174541ce44601fb20c913264f3f5f6a035cdb3` |
 | Capture status | `e930f372688582986c525bcb09d3114e6739625c5418bd13ea6b54ec1efdab11` |
 | Retirement | `368467601aa9e5cbe2e2107f9463c3ae68dcb24fe603a65d7bd629b2160fdffd` |
+
+The reverse order also matters. When a screenshot request arrived just
+after a source warning, it could hide the notice before the next UI poll.
+The host now refuses that request for two seconds from the warning.
+It reports the refusal without asking either UI to hide. Only a new
+source warning starts this interval. A repeated status does not extend
+it, and an explicitly paused recorder still allows independent screenshots.
+All 29 closed host checks passed, including a coalesced interruption.
+
+With the queue engine on `4af3aa9`, a generated 64 × 64 stream without
+output closed 5.4 ms after cancellation in one run. The healthy control
+saved a PNG. The stale identity control refused publication. No partial
+file remained. This measures cancellation after signalling, not the
+time to detect a stall. The UI reply has no per-request identifier.
+A reply after a preparation timeout can still race a later preparation.
+Cross-request UI acknowledgements and screenshot contents remain
+unverified under [#21](https://github.com/ju57/f10-recorder/issues/21).
+
+| Additional check | SHA-256 of manifest |
+| --- | --- |
+| Warning before screenshot on earlier host | `133091e0c38c9ac7ab3c4d0423570067456fa1c400f58e30d86f91e241e0c493` |
+| Both request orders, expiry and pause | `d71dbb8f9b80430fae6a6519f00e2a36adfa76d02912552ddc1ec8020c68e85a` |
+| Generated images, cancellation and stale identity | `fed1837c88da57be3b4c77b346c14c85adc925e6a3bc11f2fa98062f11814001` |
 
 ## Recheck and acceptance
 
