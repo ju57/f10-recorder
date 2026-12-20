@@ -130,6 +130,7 @@ internal static partial class ReplayCalibrationCatalogChecks
         CheckWindowClientScope(profile, model, key, root, security, () => Read(), cases);
         CheckMeasuredClient(profile, key, root, security, cases);
         CheckPrivateWindow(root, cases);
+        CheckNativeWindow(root, cases);
         Reject(() => storage.BeginCapture(Bind(456, "other").Scope(5), root, root, () => { }, playback: key, window: true));
         Require(!storage.CapturePending && storage.Hold.Held, "A mismatched window must stop retries before acquiring a capture guard.");
         cases.Add("window-admission-resume-and-prelaunch-recheck");
@@ -229,6 +230,9 @@ internal static partial class ReplayCalibrationCatalogChecks
         {
             Scope = scope, AcquisitionIdentity = observations[index].Acquisition,
             CaptureArgumentsHash = observations[index].Command, SampleHash = Hash("client sample " + s.SampleHash),
+            VideoWidth = profile.Canvas.Size().Width, VideoHeight = profile.Canvas.Size().Height,
+            WindowLaunch = profile.Canvas == WindowCanvas.Native900
+                ? new(observations[index].Acquisition, observations[index].Command, width, height) : null,
             CapturePollGrowthBytes = 8192, CaptureStopGrowthBytes = 12288,
             CaptureVolume = s.Volume, CaptureObservationMilliseconds = ReplayCapacityPolicy.CoverageMilliseconds,
             MaximumCapacityGapMs = 100
@@ -242,11 +246,146 @@ internal static partial class ReplayCalibrationCatalogChecks
             ReplayReferenceModel.CaptureAllowance(12288, model.AllocationUnit), ReplayCapacityPolicy.CoverageMilliseconds);
         model = model with { Scope = scope, CaptureHeadroom = headroom, TrainingReceipts = training,
             Revision = ReplayCalibrationCatalog.ModelRevision(scope, model.Volume, model.AllocationUnit, model.FinalResidual,
-                model.SampledFinalizationExtra, training, ControlledHost, headroom, key.Minutes) };
+                model.SampledFinalizationExtra, training, ControlledHost, headroom, key.Minutes, profile.Canvas) };
         ReplayCalibrationReceipt Measure(ClientObservation[] observed) => ReplayCalibrationCatalog.CreateReceipt(
             model, packet, 100, ReplayReferenceModel.Hash(observed), Hash("controlled client admission"),
-            ControlledHost, exact, ControlledHostFacts);
+            ControlledHost, exact, ControlledHostFacts, canvas: profile.Canvas);
         return (observations, Measure);
+    }
+
+    static void CheckNativeWindow(string root, List<string> cases)
+    {
+        const WindowCanvas canvas = WindowCanvas.Native900;
+        var key = new ReplayPlaybackKey(1, true, "controlled") { Canvas = canvas };
+        var hd = key with { Canvas = WindowCanvas.FullHd };
+        var recipe = CaptureSession.WindowReferenceRecipe(key);
+        var profile = WindowReplayProfile.FromContext(recipe);
+        var reference = WindowReplayProfile.FromContext(CaptureSession.WindowReferenceRecipe(hd));
+        Require(!recipe.Valid && recipe.ValidWindow && profile?.Canvas == canvas &&
+            recipe.Arguments.Any(a => a.Contains("gfxcapture=hwnd=<window>") && a.Contains("width=1600:height=900")) &&
+            profile.ArgumentsHash != reference.ArgumentsHash && profile.Scope(1) != reference.ScopeForClient(1, 1600, 900),
+            "Native must have its own window-only acquisition recipe.");
+        Require(WindowReplayProfile.FromContext(recipe with { Width = 1920, Height = 1080 }) == null &&
+            WindowReplayProfile.FromContext(recipe with { Width = 900, Height = 1600 }) == null &&
+            WindowReplayProfile.FromContext(recipe with { Width = 1600, Height = 901 }) == null,
+            "The normalized graph must agree with the exact native dimensions.");
+        string directory = Path.Combine(root, "native-window");
+        TrustedStorage.CreatePrivateDirectory(directory);
+        string session = Path.Combine(directory, "session");
+        var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123 };
+        var args = recipe.Arguments.Select(a => a == "<audio-pipe>" ? @"\\.\pipe\F10Recorder-" + Guid.NewGuid().ToString("N")
+            : a == "<session>/chunk-%09d.ts" ? Path.Combine(session, "chunk-%09d.ts")
+            : a.Replace("<window>", "123").Replace("<common-clock-filter>", "clock-123")).ToArray();
+        WindowReplayProfile Bind(WindowCanvas size) =>
+            WindowReplayProfile.Bind(args, target, session, "clock-123", key.Endpoint, 48000, 2, "f32le", size);
+        Require(Bind(canvas) == profile && Bind(WindowCanvas.FullHd) == null, "The wrong live graph entered Native.");
+        cases.Add("native-canvas-cross-checks-client-recipe-and-output");
+
+        var (observations, measure) = ClientMeasurement(directory, profile, key, 1600, 900);
+        var receipt = measure(observations);
+        void Refuse(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (IOException)
+            {
+                return;
+            }
+            throw new InvalidOperationException("Incompatible Native window evidence was accepted.");
+        }
+        ReplayCalibrationReceipt Reissue(ReplayCalibrationSourceReceipt[] packet, ReplayCalibrationSourceReceipt[] exact,
+            WindowCanvas size) => ReplayCalibrationCatalog.CreateReceipt(receipt.Model, packet, receipt.MaximumActiveGapMs,
+                receipt.ObservationHash, receipt.AdmissionHash, ControlledHost, exact, ControlledHostFacts, canvas: size);
+        Refuse(() => Reissue(receipt.Sources, receipt.LegacyOutputs, WindowCanvas.FullHd));
+        foreach (bool exact in new[] { false, true })
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                var samples = (exact ? receipt.LegacyOutputs : receipt.Sources).ToArray();
+                var sample = samples[i];
+                var launch = sample.WindowLaunch;
+                foreach (var other in new[]
+                {
+                    sample with { VideoWidth = 1920, VideoHeight = 1080 },
+                    sample with { WindowLaunch = null },
+                    sample with { WindowLaunch = launch with { Width = 1920 } },
+                    sample with { WindowLaunch = launch with { Height = 1080 } },
+                    sample with { WindowLaunch = launch with { Acquisition = observations[(i + 1) % 6].Acquisition } },
+                    sample with { WindowLaunch = launch with { Command = observations[(i + 1) % 6].Command } }
+                })
+                {
+                    samples[i] = other;
+                    Refuse(() => Reissue(exact ? receipt.Sources : samples, exact ? samples : receipt.LegacyOutputs, canvas));
+                }
+            }
+        }
+        cases.Add("native-both-outputs-bind-all-six-launches");
+
+        string nativeFile = Path.Combine(directory, "window-native-1600x900-1m-v2.json");
+        string normalFile = Path.Combine(directory, "window-1m-v1.json");
+        var (fullSamples, fullMeasurement) = ClientMeasurement(directory, reference, hd, 1920, 1080);
+        var fullBytes = JsonSerializer.SerializeToUtf8Bytes(new WindowReplayReceipt(reference, fullMeasurement(fullSamples)));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new WindowReplayReceipt(profile, receipt));
+        ReplayCalibrationAvailability LoadWindow(WindowCanvas size) =>
+            ReplayCalibrationCatalog.LoadFrom(directory, ControlledHost, 1, window: true, canvas: size);
+        File.WriteAllBytes(normalFile, fullBytes);
+        Require(LoadWindow(canvas).Model == null && LoadWindow(WindowCanvas.FullHd).Model != null, "Missing Native fell back.");
+        File.WriteAllBytes(nativeFile, fullBytes);
+        File.WriteAllBytes(normalFile, bytes);
+        Require(LoadWindow(canvas).Model == null && LoadWindow(WindowCanvas.FullHd).Model == null,
+            "Changing a filename transferred a receipt.");
+        File.WriteAllBytes(normalFile, fullBytes);
+        File.WriteAllBytes(nativeFile, JsonSerializer.SerializeToUtf8Bytes(new WindowReplayReceipt(
+            reference with { Canvas = canvas }, receipt)));
+        Require(LoadWindow(canvas).Model == null, "Native label transferred a 1080p command.");
+        File.WriteAllBytes(nativeFile, bytes);
+        var loaded = LoadWindow(canvas);
+        var pin = new WindowReceiptBinding(directory, 1, ReplayCalibrationCatalog.ByteHash(bytes)) { Canvas = canvas };
+        var selected = loaded.Model;
+        Require(selected?.WindowReceipt == pin && Applicable(selected, directory) &&
+            ReplayCalibrationCatalog.LoadPrivateWindow(pin, key, ControlledHost).Model?.WindowReceipt == pin,
+            "Native source and measurements failed admission. " + loaded.Reason);
+        Require(ReplayCalibrationCatalog.LoadPrivateWindow(pin, hd, ControlledHost).Model == null &&
+            ReplayCalibrationCatalog.LoadPrivateWindow(pin, key with { Minutes = 5 }, ControlledHost).Model == null &&
+            ReplayCalibrationCatalog.LoadPrivateWindow(pin, key with { Endpoint = "another" }, ControlledHost).Model == null &&
+            ReplayCalibrationCatalog.LoadForSource(key, false, pin).Model == null &&
+            ReplayCalibrationCatalog.LoadForSource(key, true, pin).Model == null &&
+            !selected.SameMeasurement(LoadWindow(WindowCanvas.FullHd).Model), "Native evidence escaped its scope.");
+        cases.Add("native-reader-rejects-cross-file-host-profile-and-source");
+
+        string security = Path.Combine(root, "native-security");
+        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(directory, security),
+            new ReplayVolumeReservations(security), catalog: () => LoadWindow(canvas), applicable: Applicable);
+        var settings = new Settings
+        {
+            CaptureMode = "window", WindowExecutable = Path.Combine(root, "fixture.exe"), WindowClass = "fixture",
+            ReplayMinutes = 1, SystemAudio = true, PlaybackEndpointId = key.Endpoint
+        };
+        Refuse(() => storage.RequireAdmission(directory, directory, settings));
+        Refuse(() => storage.RequireResume(directory, directory, hd, window: true));
+        Refuse(() => storage.RequirePlaybackModel(recipe, settings, false));
+        storage.RequireAdmission(directory, directory, settings, canvas);
+        storage.RequireResume(directory, directory, key, window: true);
+        Require(storage.RequirePlaybackModel(recipe, settings, false, canvas).WindowReceipt == pin,
+            "The admission model changed.");
+        bool stopped = false;
+        storage.BeginCapture(profile.Scope(1), directory, directory, () => stopped = true, replayMinutes: 1,
+            playback: key, expectedRevision: selected.Revision, window: true);
+        Require(storage.CapturePending && !stopped, "The matching Native model could not hold a capture guard.");
+        File.AppendAllText(nativeFile, " ");
+        Require(!Applicable(selected, directory) && LoadWindow(canvas).Model?.Revision == selected.Revision &&
+            ReplayCalibrationCatalog.LoadPrivateWindow(pin, key, ControlledHost).Model == null,
+            "Replacement did not invalidate the original pin.");
+        Require(SpinWait.SpinUntil(() => storage.Poll(), 3000) && stopped && storage.Stopped &&
+            storage.Hold.Reason.Contains("withdrawn"), "Withdrawal of Native evidence did not stop the guard.");
+        storage.CompleteCapture(true);
+        File.Move(nativeFile, nativeFile + ".withdrawn");
+        Refuse(() => storage.RequireResume(directory, directory, key, window: true));
+        Require(LoadWindow(WindowCanvas.FullHd).Model != null && !storage.CapturePending && storage.Hold.Held,
+            "The valid 1080p receipt cleared a Native hold.");
+        cases.Add("native-guard-refuses-substitution-with-another-available-measurement");
     }
 
     static void CheckPrivateWindow(string root, List<string> cases)

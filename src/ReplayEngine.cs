@@ -213,17 +213,18 @@ namespace F10Recorder
                 if (!synthetic && settings.SystemAudio)
                     audio = !playbackPreselected && settings.PlaybackEndpointId == ""
                         ? new LoopbackAudio() : new LoopbackAudio(settings.PlaybackEndpointId);
-                PlaybackKey = ReplayPlaybackKey.From(settings);
+                var canvas = !synthetic && WindowReplayProfile.Matches(settings)
+                    ? WindowReplayProfile.ClientCanvas(target) : null;
+                PlaybackKey = ReplayPlaybackKey.From(settings, canvas.GetValueOrDefault());
                 bool referenceDesktop = !synthetic && ReplayReferenceModel.ReferenceVideoSettings(settings)
                     && Native.DisplayBounds(IntPtr.Zero) is { Width: 1920, Height: 1080 };
-                bool referenceWindow = !synthetic && WindowReplayProfile.Matches(settings)
-                    && WindowReplayProfile.ReferenceSize(target);
+                bool referenceWindow = canvas.HasValue;
                 bool delayedDesktop = MediaDependency.SupportsDelayedDesktop && referenceDesktop;
                 var delayedCalibration = delayedDesktop && RecorderRuntime.CaptureArgumentProbe == null
                     ? ReplayCalibrationCatalog.LoadForSource(PlaybackKey, false, _sourceQualification) : null;
-                if (_sourceQualification is WindowReceiptBinding)
+                if (_sourceQualification is WindowReceiptBinding receipt)
                 {
-                    if (!referenceWindow || RecorderRuntime.CaptureArgumentProbe != null)
+                    if (!referenceWindow || receipt.Canvas != canvas || RecorderRuntime.CaptureArgumentProbe != null)
                     {
                         throw new IOException("Private qualification requires the measured window recipe.");
                     }
@@ -241,7 +242,8 @@ namespace F10Recorder
                 int output = -1;
                 if (!synthetic)
                 {
-                    string source = settings.CaptureMode == "window" ? WindowVideoSource(target, captureRateLimit, referenceWindow) : null;
+                    string source = settings.CaptureMode == "window" ? WindowVideoSource(target, captureRateLimit,
+                        referenceWindow, PlaybackKey.Canvas) : null;
                     output = source != null ? -1 : settings.DisplayIndex < 0 ? Native.PrimaryOutputIndex() : settings.DisplayIndex;
                     source ??= "ddagrab=framerate=" + captureRateLimit + ":output_idx=" + output + ":draw_mouse=1";
                     videoGraph = delayedDesktop ? DelayedDesktopGraph(output.ToString(CultureInfo.InvariantCulture),
@@ -272,7 +274,7 @@ namespace F10Recorder
                 if (referenceWindow && argumentProbe == null)
                 {
                     ReferenceContext = WindowReplayProfile.BindContext(CaptureArguments, target, directory, mediaClock.VideoTimestampFilter,
-                        audio.EndpointId, audio.SampleRate, audio.Channels, audio.FfmpegFormat);
+                        audio.EndpointId, audio.SampleRate, audio.Channels, audio.FfmpegFormat, PlaybackKey.Canvas);
                     WindowProfile = WindowReplayProfile.FromContext(ReferenceContext);
                     ReferenceScope = WindowProfile?.Scope(settings.ReplayMinutes);
                 }
@@ -397,16 +399,20 @@ namespace F10Recorder
                 key.Audio ? 2 : 0, key.Audio ? "f32le" : "");
         }
 
+        internal static string WindowReferenceGraph(WindowCanvas canvas) =>
+            WindowVideoSource("<window>", 120, true, canvas) + ",<common-clock-filter>,fps=fps=60:round=near";
+
         // A preflight has no live HWND. Only the actual launch can bind a verified target.
         internal static ReplayQualificationContext WindowReferenceRecipe(ReplayPlaybackKey key)
         {
             if (key.TrackLayout != AudioTrackLayout.Mixed) throw new IOException("Window recording requires mixed audio.");
             if (!key.Audio || string.IsNullOrEmpty(key.Endpoint)) throw new IOException("A measured window requires a playback endpoint.");
             var profile = new Settings { CaptureMode = "window", ReplayMinutes = key.Minutes, SystemAudio = true };
-            string graph = WindowVideoSource("<window>", 120, true) + ",<common-clock-filter>,fps=fps=60:round=near";
+            string graph = WindowReferenceGraph(key.Canvas);
             var arguments = CaptureCommand(profile, false, graph, "<session>", "<audio-pipe>", 2);
             arguments[^1] = "<session>/chunk-%09d.ts";
-            return new(arguments.ToArray(), 1920, 1080, key.Endpoint, 48000, 2, "f32le");
+            var (width, height) = key.Canvas.Size();
+            return new(arguments.ToArray(), width, height, key.Endpoint, 48000, 2, "f32le");
         }
 
         static List<string> CaptureCommand(Settings settings, bool synthetic, string videoGraph, string directory,
@@ -476,16 +482,18 @@ namespace F10Recorder
             return Regex.Replace(graph, @"(?<=print\(RTCTIME,24\)-)[1-9][0-9]{0,18}(?=[)]/1000000/TB)", "<utc-us>");
         }
 
-        internal static string WindowVideoSource(WindowTargetSnapshot target, int rate, bool referenceWindow = false)
+        internal static string WindowVideoSource(WindowTargetSnapshot target, int rate, bool referenceWindow = false,
+            WindowCanvas canvas = WindowCanvas.FullHd)
         {
             if (target == null || !target.Available) throw new InvalidOperationException("A live selected window is required.");
-            return WindowVideoSource(target.Handle.ToString(CultureInfo.InvariantCulture), rate, referenceWindow);
+            return WindowVideoSource(target.Handle.ToString(CultureInfo.InvariantCulture), rate, referenceWindow, canvas);
         }
-        static string WindowVideoSource(string handle, int rate, bool referenceWindow)
+        static string WindowVideoSource(string handle, int rate, bool referenceWindow, WindowCanvas canvas)
         {
             // A resize between checking the client and opening gfxcapture must
             // not expand the measured canvas. Screenshots retain native sizing.
-            string size = referenceWindow ? "width=1920:height=1080" : "width=-2:height=-2";
+            var (width, height) = canvas.Size();
+            string size = referenceWindow ? FormattableString.Invariant($"width={width}:height={height}") : "width=-2:height=-2";
             return "gfxcapture=hwnd=" + handle + ":capture_cursor=1:capture_border=0:"
                 + size + ":resize_mode=scale_aspect:max_framerate=" + rate.ToString(CultureInfo.InvariantCulture);
         }
@@ -1050,7 +1058,9 @@ namespace F10Recorder
         internal void RequireStorageResume()
         {
             RequireResumeReady();
-            storage.RequireResume(cache, settings.OutputDirectory, ReplayPlaybackKey.From(settings), settings.CaptureMode == "window");
+            bool window = settings.CaptureMode == "window";
+            var canvas = window ? storage.LaunchCanvas(windowTarget?.Invoke()) : WindowCanvas.FullHd;
+            storage.RequireResume(cache, settings.OutputDirectory, ReplayPlaybackKey.From(settings, canvas), window);
         }
         void ForwardStorageWarning(string reason) => StorageWarning?.Invoke(reason);
         void BeforeCaptureLaunch(CaptureSession source)
@@ -1570,6 +1580,7 @@ namespace F10Recorder
             int failures = 0;
             WindowTargetSnapshot CheckReturn(WindowTargetSnapshot expected, WindowTargetSnapshot waiting)
             {
+                var canvas = WindowReplayProfile.ClientCanvas(expected);
                 bool Available() => !capture.Closing && !capture.Paused && !capture.RestartPending &&
                     !capturing && !awaitingLoss && (current == null || current.CaptureProducerAbsent) &&
                     CaptureClosedSafely;
@@ -1580,10 +1591,10 @@ namespace F10Recorder
                         return false;
                     }
                     var actual = binding.Verify(windowTarget());
-                    return ScreenshotCapture.SameTarget(expected, actual) && WindowReplayProfile.ReferenceSize(actual);
+                    return ScreenshotCapture.SameTarget(expected, actual) && WindowReplayProfile.ClientCanvas(actual) == canvas;
                 }
 
-                if (!recovery.Ready || !Available() || !WindowReplayProfile.ReferenceSize(expected))
+                if (!recovery.Ready || !Available() || !canvas.HasValue)
                 {
                     return waiting;
                 }
@@ -1591,7 +1602,7 @@ namespace F10Recorder
                 {
                     // This is a read-only observation. Check the real profile
                     // before it, then use normal admission for the new session.
-                    storage.RequireAdmission(cache, settings.OutputDirectory, settings);
+                    storage.RequireAdmission(cache, settings.OutputDirectory, settings, canvas.Value);
                 }
                 catch (Exception error)
                 {

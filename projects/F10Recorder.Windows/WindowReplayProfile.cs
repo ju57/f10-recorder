@@ -26,10 +26,36 @@ internal sealed class WindowReplayBinding
     }
 }
 
+internal enum WindowCanvas
+{
+    FullHd,
+    Native900
+}
+
+internal static class WindowGeometry
+{
+    internal static (int Width, int Height) Size(this WindowCanvas canvas) => canvas switch
+    {
+        WindowCanvas.FullHd => (1920, 1080),
+        WindowCanvas.Native900 => (1600, 900),
+        _ => throw new IOException("Unmeasured window dimensions.")
+    };
+
+    internal static WindowCanvas? Supported(int width, int height) => (width, height) switch
+    {
+        (1920, 1080) => WindowCanvas.FullHd,
+        (1600, 900) => WindowCanvas.Native900,
+        _ => null
+    };
+}
+
 // Only the per-session values are variable. The selected HWND remains mandatory
 // in the live graph, but neither a handle nor a user's endpoint goes in this binding.
 internal sealed record WindowReplayProfile(string ArgumentsHash, string EndpointHash)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public WindowCanvas Canvas { get; init; }
+
     internal static bool Matches(Settings settings) => settings.CaptureMode == "window"
         && !string.IsNullOrWhiteSpace(settings.WindowExecutable) && !string.IsNullOrWhiteSpace(settings.WindowClass)
         && settings.SystemAudio && settings.AppliedAudioLayout == AudioTrackLayout.Mixed
@@ -40,9 +66,18 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
     struct Rect { internal int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")]
     static extern bool GetClientRect(nint handle, out Rect bounds);
-    internal static bool ReferenceSize(WindowTargetSnapshot target) => target?.Available == true
-        && GetClientRect((nint)target.Handle, out var r) && r.Right - r.Left == 1920 && r.Bottom - r.Top == 1080;
-    internal const string SizeMessage = "Waiting for a 1920 × 1080 client area in the selected window.";
+    internal static WindowCanvas? ClientCanvas(WindowTargetSnapshot target)
+    {
+        if (target?.Available != true || !GetClientRect((nint)target.Handle, out var r))
+        {
+            return null;
+        }
+        return WindowGeometry.Supported(r.Right - r.Left, r.Bottom - r.Top);
+    }
+
+    internal static bool ReferenceSize(WindowTargetSnapshot target) => ClientCanvas(target) == WindowCanvas.FullHd;
+
+    internal const string SizeMessage = "Waiting for a 1920 × 1080 or 1600 × 900 client area in the selected window.";
     // A live HWND alone cannot restart a stalled session. WindowCaptureTarget
     // changes generation after observing loss and validating the original again.
     // Motion is one provisional launch decision. Keep the interruption latched
@@ -78,20 +113,26 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
     {
         // A running session fits resizes into its fixed canvas. A new
         // session waits with the same retained-save rules as a minimized one.
-        if (!target.Available || target.Generation == activeGeneration || ReferenceSize(target)) return target;
+        if (!target.Available || target.Generation == activeGeneration || ClientCanvas(target).HasValue)
+        {
+            return target;
+        }
         return new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = SizeMessage };
     }
 
     internal static void RequireSize(WindowTargetSnapshot target)
     {
-        if (target?.Available == true && !ReferenceSize(target)) throw new IOException(SizeMessage);
+        if (target?.Available == true && !ClientCanvas(target).HasValue)
+        {
+            throw new IOException(SizeMessage);
+        }
     }
 
     internal static ReplayQualificationContext BindContext(string[] args, WindowTargetSnapshot target, string directory,
-        string clockFilter, string endpoint, int sampleRate, int channels, string format)
+        string clockFilter, string endpoint, int sampleRate, int channels, string format, WindowCanvas canvas = WindowCanvas.FullHd)
     {
         if (target?.Available != true || string.IsNullOrEmpty(clockFilter) || string.IsNullOrEmpty(directory)) return null;
-        string graph = CaptureSession.WindowVideoSource(target, 120, true) + "," + clockFilter + ",fps=fps=60:round=near";
+        string graph = CaptureSession.WindowVideoSource(target, 120, true, canvas) + "," + clockFilter + ",fps=fps=60:round=near";
         string chunk = Path.Combine(directory, "chunk-%09d.ts");
         const string pipe = @"\\.\pipe\F10Recorder-";
         bool AudioPipe(string a) => a.StartsWith(pipe, StringComparison.Ordinal) && Guid.TryParseExact(a[pipe.Length..], "N", out _);
@@ -99,16 +140,23 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         string normalizedGraph = "gfxcapture=hwnd=<window>" + graph[graph.IndexOf(':')..].Replace(clockFilter, "<common-clock-filter>");
         var normalized = args.Select(a => a == graph ? normalizedGraph : a == chunk ? "<session>/chunk-%09d.ts"
             : AudioPipe(a) ? "<audio-pipe>" : a).ToArray();
-        var context = new ReplayQualificationContext(normalized, 1920, 1080, endpoint, sampleRate, channels, format);
-        return context.Valid ? context : null;
+        var (width, height) = canvas.Size();
+        var context = new ReplayQualificationContext(normalized, width, height, endpoint, sampleRate, channels, format);
+        return context.ValidWindow ? context : null;
     }
 
-    internal static WindowReplayProfile FromContext(ReplayQualificationContext context) => context?.Valid == true
-        ? new(ReplayReferenceModel.Hash(context.Arguments), ReplayReferenceModel.Hash(context.Endpoint)) : null;
+    internal static WindowReplayProfile FromContext(ReplayQualificationContext context)
+    {
+        if (context?.ValidWindow != true || WindowGeometry.Supported(context.Width, context.Height) is not { } canvas)
+        {
+            return null;
+        }
+        return new(ReplayReferenceModel.Hash(context.Arguments), ReplayReferenceModel.Hash(context.Endpoint)) { Canvas = canvas };
+    }
 
     internal static WindowReplayProfile Bind(string[] args, WindowTargetSnapshot target, string directory,
-        string clockFilter, string endpoint, int sampleRate, int channels, string format) =>
-        FromContext(BindContext(args, target, directory, clockFilter, endpoint, sampleRate, channels, format));
+        string clockFilter, string endpoint, int sampleRate, int channels, string format, WindowCanvas canvas = WindowCanvas.FullHd) =>
+        FromContext(BindContext(args, target, directory, clockFilter, endpoint, sampleRate, channels, format, canvas));
 
     // Bind the observed launch geometry separately from the fixed output canvas.
     // Only the original client has a v1 receipt. A different request cannot
@@ -120,7 +168,7 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
             return null;
         }
         string recipe = Scope(minutes);
-        return width == 1920 && height == 1080 ? recipe : ReplayReferenceModel.Hash(new
+        return (width, height) == Canvas.Size() ? recipe : ReplayReferenceModel.Hash(new
         {
             source = "selected-window-client", recipe, width, height
         });
@@ -130,11 +178,22 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         expectedScope != null && target?.Available == true && GetClientRect((nint)target.Handle, out var r)
         && ScopeForClient(minutes, r.Right - r.Left, r.Bottom - r.Top) == expectedScope;
 
-    internal string Scope(int minutes) => ReplayReferenceModel.Hash(new {
-        source = "selected-window-v1", ArgumentsHash, EndpointHash, width = 1920, height = 1080,
-        sampleRate = 48000, channels = 2, format = "f32le", exporter = ReplayReferenceModel.ExporterIdentity, minutes });
+    internal string Scope(int minutes)
+    {
+        var (width, height) = Canvas.Size();
+        return ReplayReferenceModel.Hash(new
+        {
+            source = Canvas == WindowCanvas.FullHd ? "selected-window-v1" : "selected-window-native-v2",
+            ArgumentsHash, EndpointHash, width, height, sampleRate = 48000, channels = 2, format = "f32le",
+            exporter = ReplayReferenceModel.ExporterIdentity, minutes
+        });
+    }
 }
 
+internal sealed record WindowLaunchEvidence(string Acquisition, string Command, int Width, int Height);
 internal sealed record WindowReplayReceipt(WindowReplayProfile Profile, ReplayCalibrationReceipt Measurement);
 internal sealed record WindowReceiptBinding(string Directory, int Minutes, string FileHash)
-    : ReplayQualificationBinding(Directory, FileHash);
+    : ReplayQualificationBinding(Directory, FileHash)
+{
+    internal WindowCanvas Canvas { get; init; }
+}

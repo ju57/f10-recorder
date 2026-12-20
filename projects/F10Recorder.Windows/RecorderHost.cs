@@ -202,6 +202,28 @@ internal sealed class RecorderHost : IWindowsRecorder
         engine = null;
     }
 
+    WindowCanvas CheckAdmission(Settings next, WindowCaptureTarget pending = null, bool keepSession = false)
+    {
+        var canvas = WindowCanvas.FullHd;
+        if (next.CaptureMode == "window")
+        {
+            var active = keepSession ? engine?.PlaybackChangeState.Active : null;
+            if (active != null)
+            {
+                canvas = WindowGeometry.Supported(active.Width, active.Height)
+                    ?? throw new IOException(WindowReplayProfile.SizeMessage);
+            }
+            else
+            {
+                var target = (pending ?? windowTarget)?.Read();
+                CheckWindowApply(target, keepSession);
+                canvas = storage.LaunchCanvas(target);
+            }
+        }
+        storage.RequireAdmission(ReplayCacheLocations.Current(next, DataDirectory), next.OutputDirectory, next, canvas);
+        return canvas;
+    }
+
     void StartEngine(bool explicitStorageResume = false)
     {
         var Dispatch = owner.NextGeneration();
@@ -219,7 +241,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         try
         {
             PrepareWindowPlayback(Config);
-            storage.RequireAdmission(ReplayCacheLocations.Current(Config, DataDirectory), Config.OutputDirectory, Config);
+            CheckAdmission(Config);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or OverflowException)
         {
@@ -354,13 +376,13 @@ internal sealed class RecorderHost : IWindowsRecorder
         if (virtualMicrophone && !value) throw new InvalidOperationException("Virtual input cannot start capture.");
         if (Applying || disposed) return;
         bool held = storage.Hold.Held;
+        var canvas = WindowCanvas.FullHd;
         if (!value && (Paused || held))
         {
             if (Saving || ScreenshotInProgress) throw new IOException("Wait for the accepted replay or screenshot to finish saving.");
             engine?.RequireResumeReady();
             PrepareWindowPlayback(Config);
-            storage.RequireAdmission(ReplayCacheLocations.Current(Config, DataDirectory), Config.OutputDirectory, Config);
-            if (Config.CaptureMode == "window") WindowReplayProfile.RequireSize(windowTarget?.Read());
+            canvas = CheckAdmission(Config);
         }
         if (!value && held)
         {
@@ -368,7 +390,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             else
             {
                 storage.RequireResume(ReplayCacheLocations.Current(Config, DataDirectory), Config.OutputDirectory,
-                    ReplayPlaybackKey.From(Config), Config.CaptureMode == "window");
+                    ReplayPlaybackKey.From(Config, canvas), Config.CaptureMode == "window");
             }
         }
         if (value) savedPauseIntent = true;
@@ -457,7 +479,9 @@ internal sealed class RecorderHost : IWindowsRecorder
                 .All(f => Equals(f.GetValue(Config), f.GetValue(next))))
         {
             if (Config.OutputDirectory != next.OutputDirectory && !Paused)
-                storage.RequireAdmission(ReplayCacheLocations.Current(next, DataDirectory), next.OutputDirectory, next);
+            {
+                CheckAdmission(next, keepSession: true);
+            }
             next.AdditionalPreferences = new(Config.AdditionalPreferences);
             next.Save(settingsPath);
             engine?.SetSavePreferences(next);
@@ -477,31 +501,30 @@ internal sealed class RecorderHost : IWindowsRecorder
         using var cacheSelection = ReplayCacheLocations.PinSelection(next);
         if (next.ReplayCacheBudgetBytes < Config.ReplayCacheBudgetBytes || !string.Equals(ReplayCacheLocations.Current(next, DataDirectory), ReplayCacheLocations.Current(Config, DataDirectory), StringComparison.OrdinalIgnoreCase))
             ValidateBudgetReduction(next.ReplayCacheBudgetBytes, next);
-        if (!Paused)
-        {
-            PrepareWindowPlayback(next);
-            storage.RequireAdmission(ReplayCacheLocations.Current(next, DataDirectory), next.OutputDirectory, next);
-            if (!synthetic && closed == null && RequiresPlaybackCheck(Config, next))
-            {
-                var state = engine?.PlaybackChangeState ?? default;
-                storage.RequirePlaybackChange(state.Active, next, state.WaitingForWindow);
-            }
-        }
-        // Reject an unavailable/untrusted engine before changing shortcuts or stopping capture.
-        // Every subsequent process launch still verifies and leases the executable again.
-        if (!pausedHistory)
-        {
-            MediaDependency.ResolveExecutable();
-        }
         var pendingTarget = selection == null ? null : new WindowCaptureTarget(next, selection);
         try
         {
-            if (!Paused && next.CaptureMode == "window")
+            if (!Paused)
             {
-                CheckWindowApply((pendingTarget ?? windowTarget)?.Read(), keepSession);
+                PrepareWindowPlayback(next);
+                var canvas = CheckAdmission(next, pendingTarget, keepSession);
+                if (!synthetic && closed == null && RequiresPlaybackCheck(Config, next))
+                {
+                    var state = engine?.PlaybackChangeState ?? default;
+                    storage.RequirePlaybackChange(state.Active, next, state.WaitingForWindow, canvas);
+                }
+            }
+            // Reject an untrusted engine before changing shortcuts or stopping capture.
+            if (!pausedHistory)
+            {
+                MediaDependency.ResolveExecutable();
             }
         }
-        catch { pendingTarget?.Dispose(); throw; }
+        catch
+        {
+            pendingTarget?.Dispose();
+            throw;
+        }
         try { shortcuts.Register(next); }
         catch { pendingTarget?.Dispose(); Register(Config); throw; }
         Applying = true;

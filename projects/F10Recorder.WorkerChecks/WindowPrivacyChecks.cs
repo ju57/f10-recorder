@@ -16,7 +16,7 @@ internal static class WindowPrivacyChecks
         --window-identity-checks: owned visible moving window and same-title duplicate,
         focus, minimize, restore, close, temporary private window properties, paused
         worker with isolated profile, temporary shortcuts and startup writer stub.
-        Identity-only mode checks a borderless 1920x1080 client and unsupported resize.
+        Identity-only mode checks 1920x1080 and Native 1600x900 clients and an unsupported resize.
         --window-screenshot-checks adds owned-window PNGs to the identity checks.
         --window-privacy-checks includes those PNGs and additionally takes two bounded
         video-only NVENC samples (up to 8 s each). These modes have no audio.
@@ -200,7 +200,25 @@ internal static class WindowPrivacyChecks
                 }
                 Check(rejected, "Changing the capture profile skipped launch geometry after resize.");
                 Note("The same selected window passed at 1920x1080 and failed launch geometry after resize.");
-                Note("A shortcut-only edit kept the running canvas. A new session still required reference size.");
+                Note("A shortcut-only edit kept the running canvas. A new session still required a measured size.");
+                Send("native900");
+                Until(() => File.Exists(Path.Combine(root, "native900.txt")), "Native fixture did not resize.");
+                var smaller = target.Read();
+                Check(smaller.Available && smaller.Generation == initial.Generation &&
+                    !WindowReplayProfile.ReferenceSize(smaller) && !profile.MatchesLaunch(smaller, 1, admitted),
+                    "A 1600x900 client inherited the 1080p scope or lost its identity.");
+                Check(WindowReplayProfile.ForSession(smaller, null).Available,
+                    "Native 1600x900 did not reach independent measurement admission.");
+                RecorderHost.CheckWindowApply(smaller, false);
+                var nativeKey = new ReplayPlaybackKey(1, true, "fixture") { Canvas = WindowCanvas.Native900 };
+                var native = WindowReplayProfile.FromContext(CaptureSession.WindowReferenceRecipe(nativeKey));
+                Check(native != null && native.MatchesLaunch(smaller, 1, native.Scope(1))
+                    && !native.MatchesLaunch(smaller, 1, admitted), "Native did not bind its own launch scope.");
+                Send("reference");
+                Until(() => WindowReplayProfile.ReferenceSize(target.Read()), "Return to full HD failed.");
+                Check(!native.MatchesLaunch(target.Read(), 1, native.Scope(1)) && profile.MatchesLaunch(target.Read(), 1, admitted),
+                    "A prelaunch resize escaped the final geometry check.");
+                Note("Native 1600x900 and 1920x1080 required different scopes on the same live HWND.");
             }
             // Exercise the private startup writer after commit. A failed
             // adoption must dispose only the proposed tracker.

@@ -58,8 +58,23 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         this.catalog = playbackCatalog ?? (catalog == null ? null : _ => catalog());
         this.applicable = applicable ?? ((model, path) => ReplayCalibrationCatalog.IsApplicableToDestination(model, path));
     }
+    internal WindowCanvas LaunchCanvas(WindowTargetSnapshot target)
+    {
+        if (target?.Available == true)
+        {
+            return WindowReplayProfile.ClientCanvas(target) ?? throw new IOException(WindowReplayProfile.SizeMessage);
+        }
+        // While waiting for selection this is only a storage preflight.
+        // The live producer must always resolve and verify the actual client.
+        return SourceQualification is WindowReceiptBinding selected ? selected.Canvas : WindowCanvas.FullHd;
+    }
+
     ReplayCalibrationAvailability Qualification(ReplayPlaybackKey key, bool window)
     {
+        if (!window && key.Canvas != WindowCanvas.FullHd)
+        {
+            return new(null, "Selected-window evidence cannot qualify a display.");
+        }
         if (window && key.TrackLayout == AudioTrackLayout.Separate)
             return new(null, "Window recording has no separate audio storage measurement.");
         var result = catalog?.Invoke(key) ?? ReplayCalibrationCatalog.LoadForSource(key, window, SourceQualification);
@@ -71,6 +86,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             return new(null, "Separate audio requires a matching two-track storage measurement.");
         if ((model.WindowProfile != null) != window)
             return new(null, "Capture evidence belongs to a different source.");
+        if (window && model.WindowProfile.Canvas != key.Canvas)
+        {
+            return new(null, "Selected-window evidence belongs to another window size.");
+        }
         if (model.ReplayMinutes != key.Minutes
             || ((model.Playback?.Key ?? model.Training?.Key) is { } bound ? bound != key : !key.Audio))
             return new(null, "Calibration belongs to another replay duration or playback profile.");
@@ -92,9 +111,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     }
     // This nonmedia preflight deliberately precedes Commit, dependency discovery,
     // audio metadata and probing. Actual scope is checked again before acquisition.
-    internal void RequireAdmission(string cache, string output, Settings settings = null)
+    internal void RequireAdmission(string cache, string output, Settings settings = null,
+        WindowCanvas canvas = WindowCanvas.FullHd)
     {
-        var key = settings == null ? ReplayPlaybackKey.Legacy(5) : ReplayPlaybackKey.From(settings);
+        var key = settings == null ? ReplayPlaybackKey.Legacy(5) : ReplayPlaybackKey.From(settings, canvas);
         bool window = settings?.CaptureMode == "window";
         var qualification = Qualification(key, window);
         var model = qualification.Model;
@@ -114,9 +134,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     }
     // Changing the selected endpoint changes the measured scope. Reject an
     // unqualified switch before tearing down the user's current replay history.
-    internal ReplayReferenceModel RequirePlaybackModel(ReplayQualificationContext active, Settings next, bool waitingForWindow)
+    internal ReplayReferenceModel RequirePlaybackModel(ReplayQualificationContext active, Settings next, bool waitingForWindow,
+        WindowCanvas canvas = WindowCanvas.FullHd)
     {
-        var key = ReplayPlaybackKey.From(next);
+        var key = ReplayPlaybackKey.From(next, canvas);
         if ((active == null && !waitingForWindow) || (key.Audio && string.IsNullOrEmpty(key.Endpoint)))
             throw new IOException("Cannot verify the playback change while capture is starting. Current settings are unchanged.");
         bool window = next.CaptureMode == "window";
@@ -125,10 +146,11 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             throw new IOException("This audio setting lacks matching recording storage measurements. Current settings are unchanged.");
         return model;
     }
-    internal void RequirePlaybackChange(ReplayQualificationContext active, Settings next, bool waitingForWindow = false)
+    internal void RequirePlaybackChange(ReplayQualificationContext active, Settings next, bool waitingForWindow = false,
+        WindowCanvas canvas = WindowCanvas.FullHd)
     {
-        var model = RequirePlaybackModel(active, next, waitingForWindow);
-        var key = ReplayPlaybackKey.From(next);
+        var model = RequirePlaybackModel(active, next, waitingForWindow, canvas);
+        var key = ReplayPlaybackKey.From(next, canvas);
         bool window = next.CaptureMode == "window";
         var proposed = window ? CaptureSession.WindowReferenceRecipe(key)
             : CaptureSession.ReferenceRecipe(key, Native.PrimaryOutputIndex());
