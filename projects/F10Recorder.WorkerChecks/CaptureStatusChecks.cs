@@ -17,6 +17,92 @@ internal static class CaptureStatusChecks
             try { body(); checks.Add(new { name, result = "passed" }); }
             catch (Exception ex) { failed++; checks.Add(new { name, result = "failed", error = ex.ToString() }); }
         }
+        Check("window-return-pipe-is-silent-and-bounded", () =>
+        {
+            long second = System.Diagnostics.Stopwatch.Frequency;
+            Require(WindowReturnProbe.Due(null, second) && !WindowReturnProbe.Due(second, second * 3 - 1) &&
+                WindowReturnProbe.Due(second, second * 3), "Two-second spacing lost.");
+            var target = new WindowTargetSnapshot
+            {
+                Phase = CapturePhase.Starting, Handle = 123, ProcessId = 44, ProcessStartedUtcTicks = 654, Generation = 7
+            };
+            var args = WindowReturnProbe.Arguments(target);
+            int graph = Array.IndexOf(args, "-i") + 1;
+            Require(args.Count(a => a == "-i") == 1 && args[graph] ==
+                "gfxcapture=hwnd=123:capture_cursor=0:capture_border=0:width=160:height=90:resize_mode=scale_aspect:max_framerate=12"
+                && args.Contains("-an") && args[Array.IndexOf(args, "-frames:v") + 1] == "12"
+                && args[^1] == "pipe:1" && !args.Any(a => a.Contains("ddagrab") || a.Contains("hmonitor")),
+                "Observation changed source, acquired audio or changed the frame limit.");
+            using var motion = new WindowMotion(target);
+            var probe = new WindowReturnProbe();
+            Require(!probe.Observe(target, motion, () => false) && probe.Ready,
+                "A stopped observation launched a reader.");
+            using var partial = new MemoryStream(new byte[WindowMotion.FrameBytes - 1]);
+            Require(!WindowReturnProbe.ReadAsync(partial, motion).GetAwaiter().GetResult(), "Partial frame accepted.");
+            using var staticInput = new MemoryStream(new byte[13 * WindowMotion.FrameBytes]);
+            Require(!WindowReturnProbe.ReadAsync(staticInput, motion).GetAwaiter().GetResult() &&
+                staticInput.Position == 12 * WindowMotion.FrameBytes, "Read exceeded twelve static pictures.");
+        });
+        Check("original-window-requires-independent-motion", () =>
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long tick = System.Diagnostics.Stopwatch.Frequency / 1000;
+            WindowTargetSnapshot Target() => new()
+            {
+                Phase = CapturePhase.Starting, Handle = 123, ProcessId = 44, ProcessStartedUtcTicks = 654, Generation = 7
+            };
+            var original = Target();
+            var frame = new byte[WindowMotion.FrameBytes];
+            long? interrupted = null;
+            Require(!WindowReplayProfile.CheckDelivery(original, ref interrupted, true).Available && interrupted == 7,
+                "The first interruption did not latch.");
+            bool Accepted(int[] levels, int[] times, int pixels = WindowMotion.Width * WindowMotion.Height, int channel = 0)
+            {
+                using var pictures = new WindowMotion(original);
+                long end = System.Diagnostics.Stopwatch.GetTimestamp();
+                Array.Clear(frame);
+                for (int i = 0; i < levels.Length; i++)
+                {
+                    for (int p = 0; p < pixels; p++)
+                    {
+                        frame[4 * p + channel] = (byte)levels[i];
+                    }
+                    pictures.Observe(frame, end - (times[^1] - times[i]) * tick);
+                }
+                return WindowReplayProfile.CheckDelivery(Target(), ref interrupted, false, pictures).Available;
+            }
+
+            int[] motion = [0, 40, 80, 120];
+            int[] regular = [0, 80, 160, 240];
+            Require(!Accepted([0, 0, 0, 0], regular) && !Accepted([0, 0, 0, 120], regular),
+                "A static or single late frame allowed launch.");
+            Require(!Accepted([0, 40, 80, 0], regular) && !Accepted(motion, [0, 4, 8, 12]) &&
+                !Accepted(motion, [0, 80, 160, 1100]), "Old, repeated or burst frames allowed launch.");
+            Require(!Accepted(motion, regular, 287) && !Accepted(motion, regular, channel: 3),
+                "Small or transparent-only changes allowed launch.");
+            using var sample = new WindowMotion(original);
+            foreach (int i in Enumerable.Range(0, 4))
+            {
+                Array.Fill(frame, (byte)motion[i]);
+                sample.Observe(frame, now - (240 - regular[i]) * tick);
+            }
+            Require(sample.Confirmed(Target(), now), "Four independent pictures failed the motion check.");
+            foreach (var replace in new Action<WindowTargetSnapshot>[]
+            {
+                t => t.Handle++, t => t.ProcessId++, t => t.ProcessStartedUtcTicks++, t => t.Generation++,
+                t => t.Phase = CapturePhase.TargetMinimized
+            })
+            {
+                var other = Target();
+                replace(other);
+                Require(!sample.Confirmed(other, now), "A different or unavailable target consumed motion proof.");
+            }
+            Require(!sample.Confirmed(Target(), now + 1100 * tick), "Expired evidence allowed launch.");
+            Require(Accepted(motion, regular, 288), "The verified original still waited for manual restoration after motion.");
+            Require(!WindowReplayProfile.CheckDelivery(original, ref interrupted, false).Available &&
+                !WindowReplayProfile.CheckDelivery(original, ref interrupted, true, sample).Available,
+                "Uncommitted proof or another interruption erased the original latch.");
+        });
         Check("unconfirmed-video-launch-is-feedback-only", () =>
         {
             var progress = new CaptureVideoProgress();

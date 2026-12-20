@@ -45,16 +45,32 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
     internal const string SizeMessage = "Waiting for a 1920 × 1080 client area in the selected window.";
     // A live HWND alone cannot restart a stalled session. WindowCaptureTarget
     // changes generation after observing loss and validating the original again.
+    // Motion is one provisional launch decision. Keep the interruption latched
+    // until the supervisor actually attaches a fresh, admitted producer.
     internal static WindowTargetSnapshot CheckDelivery(WindowTargetSnapshot target,
-        ref long? interruptedGeneration, bool interrupted)
+        ref long? interruptedGeneration, bool interrupted, WindowMotion motion = null)
     {
-        if (target.Generation != interruptedGeneration) interruptedGeneration = null;
-        if (!target.Available) return target;
-        if (interrupted) interruptedGeneration = target.Generation;
-        return interruptedGeneration == null ? target : new WindowTargetSnapshot
+        if (target.Generation != interruptedGeneration)
+        {
+            interruptedGeneration = null;
+        }
+        if (!target.Available)
+        {
+            return target;
+        }
+        if (interrupted)
+        {
+            interruptedGeneration = target.Generation;
+        }
+        if (interruptedGeneration == null ||
+            !interrupted && motion?.Confirmed(target, System.Diagnostics.Stopwatch.GetTimestamp()) == true)
+        {
+            return target;
+        }
+        return new WindowTargetSnapshot
         {
             Generation = target.Generation, Phase = CapturePhase.WaitingForTarget,
-            Reason = "Application unavailable. Video stopped. Minimize and restore the window or select it again."
+            Reason = "Video stopped. Waiting for movement. You can also minimize and restore the window."
         };
     }
 

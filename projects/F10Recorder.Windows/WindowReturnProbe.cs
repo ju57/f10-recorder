@@ -1,0 +1,143 @@
+#nullable enable
+
+using System.Diagnostics;
+using System.Globalization;
+
+namespace F10Recorder;
+
+// Only the window supervisor calls this between producers. The reader has
+// no audio or file sink. A positive observation can only request a fully
+// admitted new session on the same verified window.
+internal sealed class WindowReturnProbe
+{
+    const int DeadlineMilliseconds = 1650;
+    long? _lastStart;
+
+    internal static bool Due(long? lastStart, long now) => !lastStart.HasValue ||
+        Stopwatch.GetElapsedTime(lastStart.Value, now) >= TimeSpan.FromSeconds(2);
+
+    internal bool Ready => Due(_lastStart, Stopwatch.GetTimestamp());
+
+    internal static string[] Arguments(WindowTargetSnapshot target)
+    {
+        if (target?.Available != true)
+        {
+            throw new InvalidOperationException("The selected window is unavailable.");
+        }
+        string size = FormattableString.Invariant($"width={WindowMotion.Width}:height={WindowMotion.Height}");
+        string graph = "gfxcapture=hwnd=" + target.Handle.ToString(CultureInfo.InvariantCulture)
+            + ":capture_cursor=0:capture_border=0:" + size + ":resize_mode=scale_aspect:max_framerate=12";
+        return
+        [
+            "-hide_banner", "-nostats", "-loglevel", "quiet", "-f", "lavfi", "-i", graph,
+            "-map", "0:v:0", "-an", "-vf", "hwdownload,format=bgra", "-fps_mode", "passthrough",
+            "-c:v", "rawvideo", "-threads", "1", "-frames:v",
+            WindowMotion.MaximumFrames.ToString(CultureInfo.InvariantCulture), "-flush_packets", "1",
+            "-f", "rawvideo", "pipe:1"
+        ];
+    }
+
+    internal bool Observe(WindowTargetSnapshot expected, WindowMotion motion, Func<bool> current)
+    {
+        if (!Ready || !current())
+        {
+            return false;
+        }
+        using var lease = MediaDependency.OpenVerifiedExecutable(MediaDependency.ExecutablePath);
+        using var job = new Native.ProcessJob();
+        var args = Arguments(expected);
+        if (!current())
+        {
+            return false;
+        }
+
+        // Charge even a failed launch. A successful one gets the full
+        // interval after the process has actually started.
+        _lastStart = Stopwatch.GetTimestamp();
+        using var process = CaptureSession.StartVerifiedProcess(lease, args);
+        _lastStart = Stopwatch.GetTimestamp();
+        Task<bool>? reading = null;
+        bool valid = false;
+        try
+        {
+            job.Add(process);
+            reading = ReadAsync(process.StandardOutput.BaseStream, motion);
+            var deadline = TimeSpan.FromMilliseconds(DeadlineMilliseconds);
+            while (!reading.IsCompleted && Stopwatch.GetElapsedTime(_lastStart.Value) < deadline)
+            {
+                if (!current())
+                {
+                    return false;
+                }
+                Thread.Sleep(40);
+            }
+            valid = reading.IsCompletedSuccessfully && reading.Result && Stopwatch.GetElapsedTime(_lastStart.Value) < deadline
+                && (!process.HasExited || process.ExitCode == 0);
+        }
+        finally
+        {
+            try
+            {
+                Stop(process);
+            }
+            finally
+            {
+                // Closing the job requests termination. Only the process
+                // handle proves exit, even if the graceful stop failed.
+                job.Dispose();
+                process.WaitForExit();
+                if (reading != null)
+                {
+                    reading.GetAwaiter().GetResult();
+                }
+            }
+        }
+        return valid && current();
+    }
+
+    internal static async Task<bool> ReadAsync(Stream output, WindowMotion motion)
+    {
+        var frame = new byte[WindowMotion.FrameBytes];
+        try
+        {
+            for (int i = 0; i < WindowMotion.MaximumFrames; i++)
+            {
+                await output.ReadExactlyAsync(frame).ConfigureAwait(false);
+                if (motion.Observe(frame, Stopwatch.GetTimestamp()))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        finally
+        {
+            Array.Clear(frame);
+        }
+    }
+
+    static void Stop(Process process)
+    {
+        if (process.HasExited)
+        {
+            return;
+        }
+        try
+        {
+            process.StandardInput.WriteLine("q");
+            process.StandardInput.Flush();
+        }
+        catch (IOException)
+        {
+            // The producer can close stdin before the process handle signals.
+        }
+        if (!process.WaitForExit(200))
+        {
+            process.Kill();
+        }
+    }
+}

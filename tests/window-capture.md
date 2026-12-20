@@ -51,9 +51,21 @@ the retry wait on startup and Resume. Pause, a newer restart and shutdown
 must supersede it. A shortcut-only edit keeps the resized session's
 canvas. Recheck the launch size for any new session.
 
-A window that remains open after a video stall must be minimized and restored
-or selected again. An advancing frame counter alone cannot distinguish stale
-pixels from a stationary scene. The offline fixture analyzer checks decoded
+If video stalls while the selected window remains open, check that the
+worker first stops the producer and confirms storage closure. A counter
+increase or one late picture must leave the interruption in place. After
+checking the original window and storage, it may start a silent reader
+at most once every two seconds. Each attempt examines at most twelve
+160 × 90 pictures in memory without the cursor. Require four distinct
+pictures within a second, at least 60 ms apart. At least 288 pixels must
+change by 24 or more on a colour channel against each earlier sample.
+
+Verify that pause, a hold, cancelled selection or a different window
+prevents automatic recovery. The reader must exit before the new session
+can start. After movement, require normal admission, a new producer and
+fresh completed history before readiness. A quiet scene can still wait.
+Minimizing and restoring the original or explicitly selecting the window
+again remain available. The offline fixture analyzer checks decoded
 picture numbers against actual paints, including between audio markers.
 These controls do not establish live response time or exclusive fullscreen
 support on a new build.

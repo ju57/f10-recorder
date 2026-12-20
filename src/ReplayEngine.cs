@@ -1563,10 +1563,59 @@ namespace F10Recorder
             CaptureSession current = null; ReplaySessionId? currentReplay = null;
             CaptureAttempt attempt = default;
             var binding = new WindowReplayBinding();
+            var recovery = new WindowReturnProbe();
             long generation = -1;
             long? interruptedGeneration = null;
             bool capturing = false, awaitingLoss = false;
             int failures = 0;
+            WindowTargetSnapshot CheckReturn(WindowTargetSnapshot expected, WindowTargetSnapshot waiting)
+            {
+                bool Available() => !capture.Closing && !capture.Paused && !capture.RestartPending &&
+                    !capturing && !awaitingLoss && (current == null || current.CaptureProducerAbsent) &&
+                    CaptureClosedSafely;
+                bool Current()
+                {
+                    if (!Available())
+                    {
+                        return false;
+                    }
+                    var actual = binding.Verify(windowTarget());
+                    return ScreenshotCapture.SameTarget(expected, actual) && WindowReplayProfile.ReferenceSize(actual);
+                }
+
+                if (!recovery.Ready || !Available() || !WindowReplayProfile.ReferenceSize(expected))
+                {
+                    return waiting;
+                }
+                try
+                {
+                    // This is a read-only observation. Check the real profile
+                    // before it, then use normal admission for the new session.
+                    storage.RequireAdmission(cache, settings.OutputDirectory, settings);
+                }
+                catch (Exception error)
+                {
+                    RetirementFailed(currentReplay, error);
+                    return waiting;
+                }
+                // Pause can invalidate the reader immediately. Do not accept
+                // Resume until the process and its last pipe read have joined.
+                draining = true;
+                try
+                {
+                    using var pictures = new WindowMotion(expected);
+                    if (!recovery.Observe(expected, pictures, Current))
+                    {
+                        return waiting;
+                    }
+                    return WindowReplayProfile.CheckDelivery(expected, ref interruptedGeneration, false, pictures);
+                }
+                finally
+                {
+                    draining = false;
+                }
+            }
+
             // A producer exit can precede the first unavailable poll. Keep
             // that freeze time even if the window returned before discovery.
             void ConfirmWindowStop()
@@ -1593,8 +1642,14 @@ namespace F10Recorder
                             target = windowTarget == null
                                 ? new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Window capture is available only through the independent Windows worker." }
                                 : binding.Verify(windowTarget());
-                            target = WindowReplayProfile.CheckDelivery(target, ref interruptedGeneration,
-                                capturing && target.Available && target.Generation == generation && current.ReadHealth().WindowVideoInterrupted);
+                            var observed = target;
+                            bool stalled = capturing && target.Available && target.Generation == generation &&
+                                current.ReadHealth().WindowVideoInterrupted;
+                            target = WindowReplayProfile.CheckDelivery(observed, ref interruptedGeneration, stalled);
+                            if (!capturing && observed.Available && !target.Available && observed.Generation == interruptedGeneration)
+                            {
+                                target = CheckReturn(observed, target);
+                            }
                             target = WindowReplayProfile.ForSession(target, capturing ? generation : null);
                         }
                         if (capture.Paused || capture.RestartPending || target?.Available != true || (capturing && target.Generation != generation))
@@ -1700,6 +1755,7 @@ namespace F10Recorder
                                 continue;
                             }
                             generation = target.Generation;
+                            interruptedGeneration = null;
                             capturing = true;
                             awaitingLoss = true;
                             AttachReplay(currentReplay.Value, current);
