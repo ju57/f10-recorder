@@ -200,8 +200,39 @@ internal static class StorageNoticeChecks
         Require(!stack.Target.HasNotice, "Recovery left a stale action.");
     }
 
+    static void CheckIndexedDisplay()
+    {
+        int lookups = 0;
+        var foreground = Native.GetForegroundWindow();
+        var monitor = Native.WindowMonitor(foreground);
+        string expected = System.Windows.Forms.Screen.FromHandle(foreground).DeviceName;
+        var display = new IndexedNotificationDisplay(index =>
+        {
+            Require(index == (lookups < 4 ? 3 : 1), "The selected output changed during retry.");
+            lookups++;
+            return lookups switch
+            {
+                1 => IntPtr.Zero,
+                2 => new IntPtr(-1),
+                _ => monitor
+            };
+        });
+        Require(display.Read(3, 1000) == null && display.Read(3, 1499) == null && lookups == 1,
+            "A missing output was guessed or enumerated on every poll.");
+        Require(display.Read(3, 1500) == null && display.Read(3, 1999) == null && lookups == 2,
+            "An unusable monitor handle prevented a bounded retry.");
+        Require(display.Read(3, 2000) == expected && display.Read(3, 3000) == expected && lookups == 3,
+            "The original output did not recover without another display event.");
+        display.Invalidate();
+        Require(display.Read(3, 3001) == expected && lookups == 4, "A new topology reused the previous binding.");
+        Require(display.Read(1, 3002) == expected && lookups == 5, "A new index reused the previous binding.");
+    }
+
     static void CheckNotificationDisplay(string root)
     {
+        static string DeviceName(PixelRect bounds) => System.Windows.Forms.Screen.FromPoint(
+            new System.Drawing.Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2)).DeviceName;
+
         using var notices = new StorageNoticeStack();
         var foreground = Native.DisplayBounds(Native.GetForegroundWindow());
         var screens = notices.Transient.Screens;
@@ -214,7 +245,7 @@ internal static class StorageNoticeChecks
             Config = new Settings { CaptureMode = "window" },
             Phase = CapturePhase.Buffering,
             Ready = true,
-            NotificationDisplay = new { Left = bounds.X, Top = bounds.Y, bounds.Right, bounds.Bottom }
+            NotificationDisplayName = DeviceName(bounds)
         }, WorkerProtocol.Json);
         var status = JsonSerializer.Deserialize<WorkerStatus>(wire, WorkerProtocol.Json);
         using var client = new WorkerRecorder(status.ForClient(), _ => throw new IOException("Unexpected action."), root);
@@ -254,24 +285,18 @@ internal static class StorageNoticeChecks
         foreach (var screen in screens.All)
         {
             status.Revision++;
-            status.NotificationDisplay = new Native.DesktopRectangle
-            {
-                Left = screen.Bounds.X,
-                Top = screen.Bounds.Y,
-                Right = screen.Bounds.Right,
-                Bottom = screen.Bounds.Bottom
-            };
+            status.NotificationDisplayName = DeviceName(screen.Bounds);
             client.Update(status.ForClient());
             notices.ObserveSource(client, null);
             CheckStack(screen);
         }
         status.Revision++;
-        status.NotificationDisplay = new Native.DesktopRectangle { Left = -1, Top = -1, Right = 0, Bottom = 0 };
+        status.NotificationDisplayName = "unplugged display";
         client.Update(status.ForClient());
         notices.ObserveSource(client, null);
         CheckStack(primary);
         status.Revision++;
-        status.NotificationDisplay = null;
+        status.NotificationDisplayName = null;
         status.Config.CaptureMode = "monitor";
         status.Paused = true;
         status.Phase = CapturePhase.Paused;
@@ -285,6 +310,7 @@ internal static class StorageNoticeChecks
 
     internal static async Task CheckHiddenAsync(string root)
     {
+        CheckIndexedDisplay();
         CheckNotificationDisplay(root);
         CaptureVisibility.Configure(new Settings { CaptureMode = "window" });
         double first = NoticeWindow.StackY(720 / 2, 300, 0);

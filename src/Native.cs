@@ -138,7 +138,7 @@ namespace F10Recorder
                 FindOutput(index, out _, out IntPtr monitor);
                 return monitor;
             }
-            catch (COMException)
+            catch (Exception ex) when (ex is COMException or ArgumentException or UnauthorizedAccessException)
             {
                 // A failed placement lookup must not interrupt capture during a topology change.
                 return IntPtr.Zero;
@@ -208,10 +208,15 @@ namespace F10Recorder
         internal static DesktopRectangle DisplayBounds(IntPtr window) { return Monitor(WindowMonitor(window)).Bounds; }
         internal static IntPtr WindowMonitor(IntPtr window) => MonitorFromWindow(window, 2);
 
-        internal static DesktopRectangle? MonitorBounds(IntPtr monitor)
+        // A GDI display name is shared across the worker and UI even when their
+        // coordinate systems differ. Resolve pixels only in the displaying process.
+        internal static string DisplayNameAt(int x, int y) =>
+            MonitorName(MonitorFromPoint(new DesktopPoint { X = x, Y = y }, 0));
+
+        internal static string MonitorName(IntPtr monitor)
         {
             var info = new MonitorInformation { Size = Marshal.SizeOf<MonitorInformation>() };
-            return monitor != IntPtr.Zero && GetMonitorInformation(monitor, ref info) ? info.Bounds : null;
+            return monitor != IntPtr.Zero && GetMonitorInformation(monitor, ref info) ? info.DeviceName : null;
         }
         [StructLayout(LayoutKind.Sequential)] struct BasicLimit
         {

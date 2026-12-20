@@ -119,22 +119,23 @@ internal sealed class NoticeWindow : Window
         double offset = 0)
     {
         Prepare(heading, message, kind, duration);
-        var area = NotificationBounds(settings?.NotificationDisplay);
+        var area = NotificationBounds(settings?.NotificationDisplayName);
         double scale = DisplayScale(area.X, area.Y);
         Width = Math.Max(160, Math.Min(360, area.Width / scale));
         Position = new PixelPoint(area.Right - (int)(Width * scale),
             area.Y + (int)(StackY(area.Height / scale, Height + offset, offset) * scale));
         ShowPrepared();
     }
-    internal PixelRect NotificationBounds(Native.DesktopRectangle? display)
+
+    internal PixelRect NotificationBounds(string displayName)
     {
-        if (display is { } selected)
+        if (!string.IsNullOrEmpty(displayName))
         {
             foreach (var screen in Screens.All)
             {
                 var bounds = screen.Bounds;
-                if (bounds.X == selected.Left && bounds.Y == selected.Top &&
-                    bounds.Right == selected.Right && bounds.Bottom == selected.Bottom)
+                string name = Native.DisplayNameAt(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+                if (string.Equals(name, displayName, StringComparison.OrdinalIgnoreCase))
                 {
                     return bounds;
                 }

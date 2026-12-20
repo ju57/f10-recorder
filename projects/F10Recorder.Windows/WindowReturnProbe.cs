@@ -11,7 +11,7 @@ namespace F10Recorder;
 internal sealed class WindowReturnProbe
 {
     const int DeadlineMilliseconds = 1650;
-    long? _lastStart;
+    long? _lastStartQpc;
     WindowTargetSnapshot? _failure;
 
     internal void ProducerAttached() => _failure = null;
@@ -19,10 +19,10 @@ internal sealed class WindowReturnProbe
     internal WindowTargetSnapshot Waiting(WindowTargetSnapshot pending) =>
         _failure?.Generation == pending.Generation ? _failure : pending;
 
-    internal static bool Due(long? lastStart, long now) => !lastStart.HasValue ||
-        Stopwatch.GetElapsedTime(lastStart.Value, now) >= TimeSpan.FromSeconds(2);
+    internal static bool Due(long? lastStartQpc, long nowQpc) => !lastStartQpc.HasValue ||
+        Stopwatch.GetElapsedTime(lastStartQpc.Value, nowQpc) >= TimeSpan.FromSeconds(2);
 
-    internal bool Ready => Due(_lastStart, Stopwatch.GetTimestamp());
+    internal bool Ready => Due(_lastStartQpc, Stopwatch.GetTimestamp());
 
     internal static string[] Arguments(WindowTargetSnapshot target)
     {
@@ -59,9 +59,9 @@ internal sealed class WindowReturnProbe
 
         // Charge even a failed launch. A successful one gets the full
         // interval after the process has actually started.
-        _lastStart = Stopwatch.GetTimestamp();
+        _lastStartQpc = Stopwatch.GetTimestamp();
         using var process = CaptureSession.StartVerifiedProcess(lease, args);
-        _lastStart = Stopwatch.GetTimestamp();
+        _lastStartQpc = Stopwatch.GetTimestamp();
         Task<bool>? reading = null;
         bool valid = false;
         try
@@ -69,7 +69,7 @@ internal sealed class WindowReturnProbe
             job.Add(process);
             reading = ReadAsync(process.StandardOutput.BaseStream, motion);
             var deadline = TimeSpan.FromMilliseconds(DeadlineMilliseconds);
-            while (!reading.IsCompleted && Stopwatch.GetElapsedTime(_lastStart.Value) < deadline)
+            while (!reading.IsCompleted && Stopwatch.GetElapsedTime(_lastStartQpc.Value) < deadline)
             {
                 if (!current())
                 {
@@ -77,7 +77,7 @@ internal sealed class WindowReturnProbe
                 }
                 Thread.Sleep(40);
             }
-            valid = reading.IsCompletedSuccessfully && reading.Result && Stopwatch.GetElapsedTime(_lastStart.Value) < deadline
+            valid = reading.IsCompletedSuccessfully && reading.Result && Stopwatch.GetElapsedTime(_lastStartQpc.Value) < deadline
                 && (!process.HasExited || process.ExitCode == 0);
         }
         finally

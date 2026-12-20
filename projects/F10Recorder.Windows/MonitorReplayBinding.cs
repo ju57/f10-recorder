@@ -10,7 +10,7 @@ internal sealed class MonitorReplayBinding
     string? _selected;
     nint _monitor;
 
-    internal Native.DesktopRectangle? NotificationDisplay => Native.MonitorBounds(Volatile.Read(ref _monitor));
+    internal string? NotificationDisplayName => Native.MonitorName(Volatile.Read(ref _monitor));
 
     // Engine replacement preserves the applied primary selection. Switching
     // away and explicitly selecting the primary again starts a new binding.
@@ -55,5 +55,38 @@ internal sealed class MonitorReplayBinding
             identity = device.Identity;
         }
         return false;
+    }
+}
+
+// Explicit output indices are independent of primary replay admission.
+// The display change event can arrive before DXGI enumerates the new output.
+internal sealed class IndexedNotificationDisplay(Func<int, nint> resolve)
+{
+    nint _monitor;
+    int _index;
+    long _retryAtTickMs;
+
+    internal void Invalidate()
+    {
+        _monitor = 0;
+        _retryAtTickMs = 0;
+    }
+
+    internal string? Read(int index, long nowTickMs)
+    {
+        if (index != _index)
+        {
+            Invalidate();
+            _index = index;
+        }
+        string? name = Native.MonitorName(_monitor);
+        if (name != null || nowTickMs < _retryAtTickMs)
+        {
+            return name;
+        }
+        _monitor = resolve(index);
+        name = Native.MonitorName(_monitor);
+        _retryAtTickMs = name == null ? nowTickMs + 500 : 0;
+        return name;
     }
 }

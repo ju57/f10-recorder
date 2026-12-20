@@ -15,24 +15,24 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected) : IDisposable
     const int MinimumChangedPixels = Width * Height / 50;
     readonly byte[] _samples = new byte[(RequiredFrames - 1) * FrameBytes];
     int _count;
-    long _first, _last;
+    long _firstQpc, _lastQpc;
 
-    internal bool Confirmed(WindowTargetSnapshot target, long now) =>
-        _count == RequiredFrames && now >= _last && Stopwatch.GetElapsedTime(_last, now) <= TimeSpan.FromSeconds(1)
+    internal bool Confirmed(WindowTargetSnapshot target, long nowQpc) =>
+        _count == RequiredFrames && nowQpc >= _lastQpc && Stopwatch.GetElapsedTime(_lastQpc, nowQpc) <= TimeSpan.FromSeconds(1)
         && ScreenshotCapture.SameTarget(expected, target);
 
-    internal bool Observe(ReadOnlySpan<byte> bgra, long tick)
+    internal bool Observe(ReadOnlySpan<byte> bgra, long frameQpc)
     {
         if (bgra.Length != FrameBytes)
         {
             throw new InvalidDataException("A recovery picture was incomplete.");
         }
-        if (_count != 0 && (tick < _last || Stopwatch.GetElapsedTime(_first, tick) > TimeSpan.FromSeconds(1)))
+        if (_count != 0 && (frameQpc < _lastQpc || Stopwatch.GetElapsedTime(_firstQpc, frameQpc) > TimeSpan.FromSeconds(1)))
         {
             _count = 0;
         }
         if (_count == RequiredFrames || (_count != 0 &&
-            Stopwatch.GetElapsedTime(_last, tick) < TimeSpan.FromMilliseconds(60)))
+            Stopwatch.GetElapsedTime(_lastQpc, frameQpc) < TimeSpan.FromMilliseconds(60)))
         {
             return false;
         }
@@ -45,9 +45,9 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected) : IDisposable
         }
         if (_count == 0)
         {
-            _first = tick;
+            _firstQpc = frameQpc;
         }
-        _last = tick;
+        _lastQpc = frameQpc;
         if (++_count == RequiredFrames)
         {
             return true;

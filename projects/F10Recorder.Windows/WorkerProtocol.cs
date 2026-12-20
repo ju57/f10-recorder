@@ -117,7 +117,7 @@ internal sealed class WorkerStatus
     public Settings Config;
     // A layout hint only. Never send the selected window handle or its proof in status.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public Native.DesktopRectangle? NotificationDisplay;
+    public string NotificationDisplayName;
     public int RetainedPreferenceCount;
     public ProfileStatus ProfileStatus = new();
     public bool Paused, Ready, Applying, Saving, ScreenshotInProgress, SaveRegistered, OverlayRegistered, ScreenshotRegistered, Stopping;

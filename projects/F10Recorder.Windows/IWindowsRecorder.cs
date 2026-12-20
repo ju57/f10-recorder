@@ -3,7 +3,7 @@ namespace F10Recorder;
 internal interface IWindowsRecorder : IDisposable
 {
     Settings Config { get; }
-    Native.DesktopRectangle? NotificationDisplay { get; }
+    string NotificationDisplayName { get; }
     ProfileStatus ProfileStatus { get; }
     string DataDirectory { get; }
     bool Paused { get; }

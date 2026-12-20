@@ -133,7 +133,7 @@ internal static class WindowPrivacyChecks
                 "--engine-root", MediaDependency.RootDirectory, "--ownership-root", Path.Combine(root, "authority"));
             var connected = Call(new());
             Check(connected.Error == null, "Cannot connect to paused worker.");
-            Check(connected.Status.NotificationDisplay == null, "Unbound profile supplied a window display.");
+            Check(connected.Status.NotificationDisplayName == null, "Unbound profile supplied a window display.");
             using (var unbound = new WindowCaptureTarget(config))
                 Check(!unbound.Read().Available && !unbound.ReadForScreenshot().Available, "Profile silently selected a window.");
             Note("No automatic selection on worker startup.");
@@ -156,12 +156,10 @@ internal static class WindowPrivacyChecks
             using var target = new WindowCaptureTarget(config, proof);
             var applied = Apply(proof);
             Check(applied.Error == null, "Window Apply failed. " + applied.Error);
-            static bool SameDisplay(WorkerReply reply, System.Drawing.Rectangle expected) =>
-                reply.Status.NotificationDisplay is { } display &&
-                display.Left == expected.Left && display.Top == expected.Top &&
-                display.Right == expected.Right && display.Bottom == expected.Bottom;
+            static bool SameDisplay(WorkerReply reply, System.Windows.Forms.Screen expected) =>
+                string.Equals(reply.Status.NotificationDisplayName, expected.DeviceName, StringComparison.OrdinalIgnoreCase);
 
-            var display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle).Bounds;
+            var display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
             Check(SameDisplay(applied, display), "Apply did not identify the selected window's display.");
             row.Dispose();
             Check(Apply(proof).Error != null, "Expired UI proof accepted.");
@@ -313,10 +311,10 @@ internal static class WindowPrivacyChecks
             {
                 Send("secondDisplay");
                 Until(() => System.Windows.Forms.Screen.FromHandle((nint)first.Handle).Bounds == second.Bounds &&
-                    SameDisplay(Call(new()), second.Bounds), "Notifications did not follow the original window.");
+                    SameDisplay(Call(new()), second), "Notifications did not follow the original window.");
                 Note("Paused worker followed the selected window to the second screen.");
             }
-            display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle).Bounds;
+            display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
             Observe("minimize", CapturePhase.TargetMinimized);
             Check(SameDisplay(Call(new()), display), "Minimization moved the notification to another display.");
             Shot(false);
@@ -341,7 +339,7 @@ internal static class WindowPrivacyChecks
             proof = WindowCaptureTarget.Select(next);
             var selected = Apply(proof);
             Check(selected.Error == null, "Explicit replacement failed. " + selected.Error);
-            Check(SameDisplay(selected, System.Windows.Forms.Screen.FromHandle((nint)next.Handle).Bounds),
+            Check(SameDisplay(selected, System.Windows.Forms.Screen.FromHandle((nint)next.Handle)),
                 "The explicitly selected replacement did not own the notice display.");
             using var replacement = new WindowCaptureTarget(config, proof);
             WindowCaptureTarget.Release(proof);

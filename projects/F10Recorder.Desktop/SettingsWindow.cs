@@ -8,7 +8,7 @@ namespace F10Recorder;
 internal sealed class SettingsWindow : Window
 {
     readonly IWindowsRecorder _recorder;
-    internal Native.DesktopRectangle? NotificationDisplay => _recorder.NotificationDisplay;
+    internal string NotificationDisplayName => _recorder.NotificationDisplayName;
     internal SettingsPanel Panel
     {
         get;

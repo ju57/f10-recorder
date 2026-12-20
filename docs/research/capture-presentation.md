@@ -2458,14 +2458,14 @@ trial remains in the evidence.
 
 ## Notification display after the placement failure
 
-The worker reports a display rectangle for the selected source. For window
-capture the hint follows only the verified original window. A replacement
-cannot move a warning by reusing the title or handle. For monitor capture
-it follows the bound monitor or the configured output on adapter zero.
-The UI checks that the rectangle still belongs to an attached display.
-It places the whole stack there and repositions existing cards when the
-source moves. If the screen has gone away, the primary display keeps the
-warning reachable. The hint cannot change what the recorder captures.
+The worker reports the Windows display name for the selected source.
+For window capture the hint follows only the verified original window.
+A replacement cannot move a warning by reusing the title or handle.
+For monitor capture it follows the bound monitor or the configured output
+on adapter zero. The UI matches the name to an attached screen and uses
+its own pixel coordinates and scale. The whole stack moves with the
+source. If the screen has gone away, the primary display keeps the warning
+reachable. The hint cannot change what the recorder captures.
 
 Before the fix, the hidden stack check failed with keyboard focus on a
 different display. The corrected stack passed with simultaneous target,
@@ -2475,6 +2475,17 @@ worker followed the selected window to the other screen. It retained that
 display through minimization and replacement until explicit re-selection.
 The visible target and storage notice tests passed without taking focus.
 These checks do not time the corrected live notification.
+
+A review of the initial rectangle implementation exposed a second issue
+with an explicit output index. After a simulated failed lookup, the prior
+host kept reporting no display in all 19 polls over 2.595 s despite a
+valid output. The new check simulates a missing output and an invalid
+handle in sequence, then verifies a successful retry without a second
+display event. Failed lookups are spaced by at least 500 ms. A valid
+cached handle avoids enumeration until a display or selection change.
+The updated client, paused worker on two screens and visible notice checks
+passed again. This test did not vary system DPI settings. The measured
+monitor recording profile still requires the primary display.
 
 A closed-input comparison kept the exact Native receipt, host, engine and
 playback profile fixed. The previous product accepted the model and both

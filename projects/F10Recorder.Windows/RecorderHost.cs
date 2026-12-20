@@ -32,7 +32,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     RecordingProfile profile;
     WindowCaptureTarget windowTarget;
     MonitorReplayBinding _monitorBinding;
-    nint? _indexedMonitor;
+    readonly IndexedNotificationDisplay _indexedDisplay = new(Native.OutputMonitor);
     bool disposed, ready;
     bool savedPauseIntent;
     bool storageWarningPresented, storageHoldPresented;
@@ -58,21 +58,19 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool ScreenshotRegistered => shortcuts.ScreenshotRegistered;
     public string ApplicationName => Config.CaptureMode == "window" ? Path.GetFileNameWithoutExtension(Config.WindowExecutable) : foreground.ApplicationName;
     public int CaptureProcessId => engine?.CaptureProcessId ?? 0;
-    public Native.DesktopRectangle? NotificationDisplay
+    public string NotificationDisplayName
     {
         get
         {
             if (Config.CaptureMode == "window")
             {
-                return windowTarget?.NotificationDisplay;
+                return windowTarget?.NotificationDisplayName;
             }
             if (Config.DisplayIndex < 0)
             {
-                return _monitorBinding?.NotificationDisplay;
+                return _monitorBinding?.NotificationDisplayName;
             }
-            // DXGI enumeration belongs to a selection or display change, never each status poll.
-            _indexedMonitor ??= Native.OutputMonitor(Config.DisplayIndex);
-            return Native.MonitorBounds(_indexedMonitor.Value);
+            return _indexedDisplay.Read(Config.DisplayIndex, Environment.TickCount64);
         }
     }
     public RecorderMetrics Metrics
@@ -249,7 +247,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     {
         var Dispatch = owner.NextGeneration();
         EngineCapabilityContext = Guid.NewGuid().ToString("N");
-        _indexedMonitor = null;
+        _indexedDisplay.Invalidate();
         _monitorBinding = MonitorReplayBinding.ForSelection(Config, _monitorBinding);
         // An engine restart, pause or repair does not authorize another window.
         if (Config.CaptureMode == "window" && !synthetic) windowTarget ??= new WindowCaptureTarget(Config);
@@ -468,10 +466,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     public void Restart() => Restart(environmentChange: false);
     void Restart(bool environmentChange)
     {
-        if (environmentChange)
-        {
-            _indexedMonitor = null;
-        }
+        _indexedDisplay.Invalidate();
         if (Applying || disposed) return;
         if (engine == null) return;
         engine.Restart(environmentChange);

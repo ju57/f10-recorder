@@ -59,7 +59,7 @@ namespace F10Recorder
 
         // Only the worker's bound lifetime may move notifications. Keep the last display
         // for closure notices, even when Windows has already recycled the handle.
-        internal Native.DesktopRectangle? NotificationDisplay
+        internal string NotificationDisplayName
         {
             get
             {
@@ -71,7 +71,7 @@ namespace F10Recorder
                         _notificationMonitor = current;
                     }
                 }
-                return Native.MonitorBounds(_notificationMonitor);
+                return Native.MonitorName(_notificationMonitor);
             }
         }
 

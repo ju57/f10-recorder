@@ -252,7 +252,7 @@ internal sealed class StorageNoticeStack : IDisposable
 
     void FollowCapture(IWindowsRecorder recorder, SettingsWindow currentSettings)
     {
-        var next = Problem.NotificationBounds(recorder.NotificationDisplay);
+        var next = Problem.NotificationBounds(recorder.NotificationDisplayName);
         if (_notificationBounds != next)
         {
             _notificationBounds = next;
@@ -429,7 +429,7 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             return;
         }
-        var area = _notificationBounds ?? Problem.NotificationBounds(currentSettings?.NotificationDisplay);
+        var area = _notificationBounds ?? Problem.NotificationBounds(currentSettings?.NotificationDisplayName);
         double scale = Problem.DisplayScale(area.X, area.Y);
         double available = area.Height / scale;
         // On very short displays, continue to the left instead of hiding a result below the screen.
