@@ -102,13 +102,17 @@ Read the selected route's complete effects and bounds before execution.
 
 ### F10Recorder.MigrationTests
 
-`F10Recorder.MigrationTests <fresh-root> --storage-notice-ui` shows only an owned
-non-activating notification using software rendering. It verifies persistence
+`F10Recorder.MigrationTests <fresh-root> --storage-notice-ui` shows only owned
+non-activating notifications using software rendering. It verifies persistence
 beyond six seconds, individual dismissal from a separate interactive control,
 native click-through styles and layer opacity, simultaneous problem/save independence,
 screenshot-preparation hiding/restoration, and a later success notice's finite
-lifetime. It writes its own rendered PNG
-and report, then closes the window within twenty seconds. No recorder/worker,
+lifetime. Simulate two independent holds on a result timer from the
+interactive panels. The result remains while either hold is active.
+After release it must expire, leaving the storage problem intact.
+A recycled card showing an export failure must stay until dismissal and
+carry no previous file actions. Use no physical input. It writes its own rendered PNG
+and report, then closes the windows within twenty seconds. No recorder/worker,
 engine, desktop/audio capture, model activation, preference/startup write or
 installation occurs. Malformed notice routes reject before UI creation.
 
@@ -145,7 +149,13 @@ Queue a Save behind an active request. Verify the queued card disappears
 when promoted or finished and preserves the active request's result.
 Deliver a pending launch through the worker protocol. Verify that the
 waiting message clears on the first positive count and stays dismissed
-for the same attempt if hidden by the user.
+for the same attempt if hidden by the user, including across Apply.
+Send a recovery and a second loss with the original reason in one poll.
+The second warning must appear once even if the first was dismissed.
+Check both recovery and minimization. Give two identical gap descriptions
+different published paths. Require independent actions on the desktop
+and overlay, preserving the file and request ID on a queued result
+even when the saved event arrives in a later reply.
 No actual shortcut is registered by this control.
 It checks native notification styles and opacity before first show, plus separate
 overlay and desktop dismissal during simulated screenshot preparation. It also

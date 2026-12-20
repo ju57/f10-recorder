@@ -30,7 +30,9 @@ The [functional monitor recovery](#physical-warning-on-4e753a2) and the
 [window-closure notice](#window-closure-with-continuous-display-output)
 address different parts of the loss contract. The [software witness](#visible-pixels-in-a-controlled-window-loss-on-e648456)
 checks the polling client and legible text on e648456. The [paused worker checks](#closed-worker-verification-on-e648456)
-use real exports from closed samples. [Recheck and acceptance](#recheck-and-acceptance) lists the
+use real exports from closed samples. [A quiet window](#same-window-delivery-after-a-quiet-interval)
+separates rate conversion from actual new input. The [first lookup and notice checks](#first-discovery-and-repeated-failures)
+cover 3d1d674 and c282292. [Recheck and acceptance](#recheck-and-acceptance) lists the
 remaining conditions. For a common failure, revisit scope before release.
 Borderless is a tested diagnostic alternative on this machine. It is not
 a universal workaround. Genuine exclusive capture stays with
@@ -2058,6 +2060,112 @@ or a different revision must stop use of that binding. Keep #19 and all
 account activation separate. The [e648456 reader](#isolated-window-admission-on-e648456)
 now supports this separate binding. A successful live start remains open.
 
+## Same-window delivery after a quiet interval
+
+On 20 December, two controlled observations separated the following cases.
+
+1. Can an existing input produce a burst of repeated pictures after a real
+   pause in presentation?
+2. Can a new reader opened during that pause distinguish a single static
+   picture from subsequent motion on the original window?
+
+Both ran on the same host as the prior game diagnostics. Each used its
+own nonactivating 960 × 540 D3D11 test window and a 120 Hz flip source.
+The window stayed open and at a fixed size. Escape, foreground change,
+loss of the original window or a time or space limit ended the trial.
+The source logged QPC around each submission. The reader used the
+selected handle only, with cursor and window border off. Both omitted
+audio. Neither started the replay worker or wrote a calibration.
+
+### What the current reader reports
+
+Use the pinned c8b8529 engine and compare two 510-frame testsrc2 inputs
+at 60 fps. Omit indices 150–344 in the second, retaining the time gap
+before applying the same nearest-rounding fps filter. Hash the raw
+outputs in order. All 195 omitted indices became copies of index 149.
+The unmodified control produced different pictures. An earlier attempt
+with nullsrc failed before processing because the filter was absent.
+
+Next encode the numbered window through gfxcapture, H.264 NVENC,
+20 Mbps, first-sample relative PTS and the same 60 fps conversion.
+Stop submitting after ID 316, then resume after 3.2654 s. The last
+input and the next were 3.2658 s apart by input PTS. All 25 progress
+messages inside the gap, excluding 250 ms on either side, reported
+frame 130. The fps filter logged the held output only after new input.
+
+| Independent observation | Result |
+| --- | --- |
+| Source and input | 688 submitted IDs, 588 reads observed at the filter |
+| Closed output | One video stream, 510 frames, 310 distinct decoded IDs |
+| Held run | 196 copies of ID 316 at indices 132–327 |
+| After the run | First ID 318 at index 328, 178 distinct pictures through index 509 |
+| Packet and picture checks | PTS and DTS equal and advancing, durations within 1.01 µs of the 60 Hz period, valid checksums and complements on every decoded picture |
+
+The held picture was correct during this deliberately static interval.
+No unseen ID or return to an earlier ID appeared. The same progress
+pattern could conceal missing motion in a different scene. Counting
+converted pictures cannot decide whether the source has returned.
+
+### A new reader on a stationary window
+
+Start a separate reader 200 ms into the quiet period. Use only the
+original window, gfxcapture with a 160 × 90 canvas and a 12 Hz ceiling,
+download BGRA with passthrough timing, and read up to twelve whole
+pictures from a private pipe. Keep only the times and counts. Use no fps
+conversion, cursor, encoder delay estimate, fixture IDs or file output
+to make the decision.
+
+For this experiment require four pictures in a one-second interval,
+each arriving at least 60 ms after the preceding accepted one. For each
+pair, at least 288 of the 14,400 pixels must differ by 24 or more in one
+RGB channel. Ignore alpha. Check a static picture, a lone late change,
+three repeating pictures, a burst, an expired sequence, an incomplete
+frame, alpha only, the pixel-count boundary and a moving control. All
+behaved as expected. Testsrc2 with nominal spacing also passed through
+the raw pipe.
+
+During the 3.2584 s quiet interval the live observation returned a single
+picture. The first new submission was ID 94. The reader discarded the
+old sample from its time window and satisfied the rule **320.0675 ms**
+after rendering resumed, 316.9188 ms after that first Present returned.
+The clock measures delivery to software. No pixel files were retained
+from this observation.
+
+Low-motion scenes can remain unconfirmed. Animation unrelated to
+gameplay in the selected window can satisfy a pixel-change rule.
+A new reader cannot prove what a later replay producer will receive.
+This is evidence for a candidate eligibility check. It leaves the
+ten-second worker recovery, real game modes and capture clock checks open.
+
+### First discovery and repeated failures
+
+On 3d1d674 the first failed lookup on startup or Resume now reports
+Recovering before retry backoff. The prior control missed both reports
+(30/32). The new [retirement checks](../../projects/F10Recorder.WorkerChecks/ReplayRetirementChecks.cs)
+passed 33/33 including superseding commands and the original backoff.
+A paused worker and its actual selected test window supplied the geometry
+for a separate check. An in-place shortcut change kept the resized canvas.
+An edit requiring a new session still failed the 1920 × 1080 launch check.
+The geometry control did not apply settings to a running producer.
+
+On c282292 the [notice checks](../../tests/storage-controls.md#launch-effects)
+replayed two losses with the same reason, including a recovery and new
+loss in one reply. The earlier client discarded the second warning
+in both Recovering and TargetMinimized. It also undid a dismissal of
+Waiting for video during an unrelated Apply. The new client displayed
+the new warning once, suppressed obsolete readiness and kept the
+dismissal for the original launch.
+
+The same controls initially failed to associate two separate pairs of
+file actions with two saved intervals. The successful result now carries
+its request ID and published path, including across worker replies and
+a reused result slot. Both interactive surfaces kept their own file and
+folder actions. A visible passive result stayed while either of two
+controlled interactions held its timer, then expired without dismissing
+the storage warning. An export failure stayed until dismissal. These
+tests exercised timer ownership directly and did not move the pointer
+or inject keys. The earlier e648456 pixel timing belongs to that build.
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. The native run passed 104 checks on f91ea34 and 106 on the 3bb3975 source build. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
@@ -2066,6 +2174,20 @@ now supports this separate binding. A successful live start remains open.
 4. Before claiming a row, bind source, actual presentation, displayed IDs, acquisition timestamps, full decode, packet timing and privacy across transitions on the same candidate. Verify visible loss within 2 s, continued Save ownership, gap disclosure, fresh session where required and healthy return within 10 s subject to pause and explicit manual restart. No desktop fallback. Repeat on each claimed hardware route with representative games. Reassess common failures before release. Borderless remains a possible workaround pending verification. Sustained genuine exclusive capture belongs to #106. Display affinity and NVIDIA coexistence remain separate under #44.
 
 ### Private inputs
+
+Additional SHA-256 manifest identifiers for the 20 December controls.
+
+| Observation | Manifest |
+| --- | --- |
+| Synthetic gap | `330c71858139949adf5bc433126050a48f3d3d13d41cf93a85671bc826293d52` |
+| Quiet interval and return | `6f627c9f1ebcc73870a8e21c5ba396140c61b9a4a478599beca741a5729026c0` |
+| Full decoding and timestamps | `f74b28896b9b3fc0756f5c15edd9e82290ac95f047852cb5bc82dd9231086048` |
+| Motion controls | `6ea57e3957c9e93f7752d14f34e2861d8ac7f94505a9655dbee9156ca028c6ed` |
+| Fresh reader | `849b04a98df171533ade2ec3576efcb59396789e9c16c024e58bee3cd9e6b53d` |
+| Discovery and reset precedence | `9ca93e30329c905f168e750bef2438728d88d7ab432d725016a3b1b4fc643914` |
+| Launch geometry | `94855576cfb409d3ae7ff4ffbe11d602be0d2fc6c3d159209b19af216a3e90c2` |
+| Hidden loss and result checks | `4660e9f2380122301908fc2bc69322e3f665dd44860c09dcc053cf4a60cf0a1d` |
+| Passive lifetime | `3ecfeba2de8b8bc3da32cfe3c4e40eb99870dfa6624632414fbba40ffcb39b46` |
 
 SHA-256 identifiers in reproduction order. Retain the original manifests, matching binaries, logs, traces and media privately through independent review and dependent evidence decisions. No automatic retirement. Without those inputs the affected comparisons remain historical.
 

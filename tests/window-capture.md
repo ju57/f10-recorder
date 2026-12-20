@@ -46,6 +46,11 @@ that there is no producer, readiness stays false and Save remains available.
 Resume starts a fresh session. Restarting the worker preserves pause intent
 without offering the previous session. Storage stops remain separate.
 
+If window discovery throws, check the first unavailable status before
+the retry wait on startup and Resume. Pause, a newer restart and shutdown
+must supersede it. A shortcut-only edit keeps the resized session's
+canvas. Recheck the launch size for any new session.
+
 A window that remains open after a video stall must be minimized and restored
 or selected again. An advancing frame counter alone cannot distinguish stale
 pixels from a stationary scene. The offline fixture analyzer checks decoded
