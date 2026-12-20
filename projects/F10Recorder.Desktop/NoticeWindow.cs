@@ -173,20 +173,27 @@ internal sealed class NoticeWindow : Window
         {
             return;
         }
-        if (dismiss.IsEnabled)
-        {
-            dismiss.Stop();
-            _remaining -= System.Diagnostics.Stopwatch.GetElapsedTime(_started);
-        }
+        PauseTimer();
         // A pointer can arrive during the short fade.
         if (IsVisible)
         {
-            if (_remaining <= TimeSpan.Zero)
-            {
-                _remaining = TimeSpan.FromMilliseconds(160);
-            }
             ++presentation;
             Opacity = 1;
+        }
+    }
+
+    void PauseTimer()
+    {
+        if (!dismiss.IsEnabled)
+        {
+            return;
+        }
+        dismiss.Stop();
+        _remaining -= System.Diagnostics.Stopwatch.GetElapsedTime(_started);
+        if (_remaining <= TimeSpan.Zero)
+        {
+            // Zero is reserved for persistent problems.
+            _remaining = TimeSpan.FromMilliseconds(1);
         }
     }
 
@@ -222,7 +229,7 @@ internal sealed class NoticeWindow : Window
     internal void Suspend()
     {
         ++presentation;
-        dismiss.Stop();
+        PauseTimer();
         Hide();
     }
 

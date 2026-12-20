@@ -80,9 +80,13 @@ Check these separately for each supported [display mode](../docs/beta-spec.md#fu
 Use a harmless input target for click tests. A window visibility flag or a
 successful render alone cannot establish that the player saw a notice.
 
-1. With the overlay closed, verify a readable save confirmation for about four
+1. With the overlay closed, verify a readable save confirmation for about five
    seconds. The game must retain focus and receive pointer and keyboard input
-   even over the card. The card has no buttons or hover actions.
+   even over the card. The card has no buttons or hover actions. Check the
+   separate interactive surfaces for file and folder actions. Hovering over
+   their result or focusing an action pauses the timer. Briefly hiding the
+   notices for screenshots preserves the remaining time. Other transient
+   notices keep their individual durations.
 2. Keep a storage warning visible through a transient save result. Open F10's
    overlay intentionally and dismiss the warning there. Check that the control
    responds, the game receives no corresponding action, and the storage hold
@@ -110,6 +114,8 @@ screenshot-preparation hiding/restoration, and a later success notice's finite
 lifetime. Simulate two independent holds on a result timer from the
 interactive panels. The result remains while either hold is active.
 After release it must expire, leaving the storage problem intact.
+Twice suspend a partly elapsed result during simulated screenshot
+preparation and restore it. It must keep the remaining time.
 A recycled card showing an export failure must stay until dismissal and
 carry no previous file actions. Use no physical input. It writes its own rendered PNG
 and report, then closes the windows within twenty seconds. No recorder/worker,

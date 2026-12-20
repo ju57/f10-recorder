@@ -127,6 +127,22 @@ internal static class StorageNoticeChecks
         await Task.Delay(600);
         Require(!result.IsVisible && !result.HasNotice && result.Publication == null && stack.Problem.IsVisible,
             "The released result kept actions, failed to expire or hid the independent storage hold.");
+        // A screenshot hides the stack. It cannot grant each queued
+        // result another full lifetime or consume time while hidden.
+        stack.PresentFromRecorder(client, "Replay saved", "Saved 2 s.", NotificationKind.ReplaySaved, 1200, null, publication);
+        for (int i = 0; i < 2; i++)
+        {
+            await Task.Delay(400);
+            stack.HideForScreenshot();
+            await Task.Delay(300);
+            Require(!result.IsVisible && result.HasNotice, "Hidden time consumed the saved result.");
+            stack.Observe(true, false, null, "Still held", "third-hold");
+            Require(result.IsVisible && result.HasNotice && stack.Problem.IsVisible,
+                "A suspended result or storage hold did not return.");
+        }
+        await Task.Delay(800);
+        Require(!result.HasNotice && !result.IsVisible && stack.Problem.IsVisible,
+            "Repeated screenshot preparation reset the entire saved lifetime.");
         stack.PresentFromRecorder(client, "Replay not saved", "Controlled failure.",
             NotificationKind.ReplayFailed, 150, null);
         await Task.Delay(450);
