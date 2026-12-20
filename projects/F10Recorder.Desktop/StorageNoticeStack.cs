@@ -9,6 +9,7 @@ internal sealed class StorageNoticeStack : IDisposable
     internal NoticeWindow Target { get; } = new();
     internal NoticeWindow RecordingChange { get; } = new();
     bool _showingPause;
+    long? _pendingVideoStartQpc;
     NotificationKind _transientKind;
     // One exporting and two waiting requests can complete in one update.
     // Allocate passive windows on demand, then reuse them.
@@ -78,8 +79,9 @@ internal sealed class StorageNoticeStack : IDisposable
         if (kind is NotificationKind.ReplayPaused or NotificationKind.ReplayResuming)
         {
             bool paused = kind == NotificationKind.ReplayPaused;
-            if (CurrentChange(recorder, paused))
+            if (CurrentChange(recorder, paused) && (paused || recorder.Metrics?.PendingVideoStartQpc == null))
             {
+                _pendingVideoStartQpc = null;
                 _showingPause = paused;
                 Show(RecordingChange, title, message, paused ? NotificationKind.Warning : NotificationKind.Info,
                     duration, currentSettings);
@@ -187,12 +189,35 @@ internal sealed class StorageNoticeStack : IDisposable
             window.ShowPrepared();
         }
     }
-    internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, bool lossEvent = false)
+    void ObserveStartup(IWindowsRecorder recorder, SettingsWindow currentSettings)
     {
-        if (RecordingChange.HasNotice && !CurrentChange(recorder, _showingPause))
+        long? pending = CurrentChange(recorder, paused: false) ? recorder.Metrics?.PendingVideoStartQpc : null;
+        if (pending.HasValue)
+        {
+            // Use the startup card, keeping real loss, storage and saved intervals independent.
+            // A dismissal applies only to this launch, even if a poll skips the next transition.
+            if (pending != _pendingVideoStartQpc)
+            {
+                if (recorder.ScreenshotInProgress)
+                {
+                    HideForScreenshot();
+                }
+                _pendingVideoStartQpc = pending;
+                Show(RecordingChange, "Waiting for video", "No video frame confirmed yet. F10 is still trying.",
+                    NotificationKind.Warning, 0, currentSettings);
+            }
+            return;
+        }
+        if (RecordingChange.HasNotice && (_pendingVideoStartQpc.HasValue || !CurrentChange(recorder, _showingPause)))
         {
             RecordingChange.Dismiss();
         }
+        _pendingVideoStartQpc = null;
+    }
+
+    internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, bool lossEvent = false)
+    {
+        ObserveStartup(recorder, currentSettings);
         if (Transient.HasNotice && (IsObsoleteProgress(recorder, _transientKind) ||
             _transientKind == NotificationKind.RecordingReady && !IsBuffering(recorder)))
         {

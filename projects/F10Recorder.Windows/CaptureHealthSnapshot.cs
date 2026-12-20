@@ -8,11 +8,26 @@ internal sealed class CaptureVideoProgress
     internal const double StallSeconds = 1.5;
     long frames = -1;
     double advancedAt;
+    long _pendingLaunchQpc;
+
+    // Arm only once the real producer exists. The status reader can run while audio is still connecting.
+    internal void Launched(long startQpc) => Volatile.Write(ref _pendingLaunchQpc, startQpc);
+
+    internal long? PendingStartQpc(long nowQpc)
+    {
+        long start = Volatile.Read(ref _pendingLaunchQpc);
+        // Keep one second for transport and presentation without treating slow startup as source loss.
+        return start > 0 && nowQpc - start >= System.Diagnostics.Stopwatch.Frequency ? start : null;
+    }
 
     // Called under the session lock, on FFmpeg's 250 ms progress stream.
     internal void Observe(long count, double elapsed)
     {
         if (count <= frames) return;
+        if (frames <= 0 && count > 0)
+        {
+            Volatile.Write(ref _pendingLaunchQpc, 0);
+        }
         frames = count;
         advancedAt = elapsed;
     }

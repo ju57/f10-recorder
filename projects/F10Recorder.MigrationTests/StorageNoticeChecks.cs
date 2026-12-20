@@ -255,6 +255,7 @@ internal static class StorageNoticeChecks
         CheckPairedNotices(root, resume: false, dismissSave: false);
         CheckResultBurst(root);
         CheckQueuedNotice(root);
+        await CheckWaitingForVideoAsync(root);
     }
 
     static Button Dismiss(NoticeActions actions, string title) => actions.GetLogicalDescendants().OfType<Button>()
@@ -271,6 +272,73 @@ internal static class StorageNoticeChecks
             NotificationKind = (int)kind,
             Duration = duration
         }));
+
+    static async Task CheckWaitingForVideoAsync(string root)
+    {
+        const string Instance = "first-frame";
+        const string Heading = "Waiting for video";
+        using var stack = new StorageNoticeStack();
+        using var client = new WorkerRecorder(new WorkerStatus { Instance = Instance },
+            _ => throw new IOException("Unexpected action."), root);
+        client.Changed += () => stack.ObserveSource(client, null);
+        var config = new Settings();
+        var actions = new NoticeActions(client);
+        actions.Attach(stack);
+        var metrics = new RecorderMetrics { BufferedSeconds = 2 };
+        var status = new WorkerStatus
+        {
+            Instance = Instance, Config = config, Phase = CapturePhase.Starting, State = "Starting",
+            Metrics = metrics, CanSave = true, ScreenshotInProgress = true
+        };
+        async Task PollAsync()
+        {
+            status.Revision++;
+            using var wire = new MemoryStream();
+            var update = new WorkerReply { Status = status.ForClient() };
+            await WorkerProtocol.WriteAsync(wire, update, CancellationToken.None);
+            wire.Position = 0;
+            var reply = await WorkerProtocol.ReadAsync<WorkerReply>(wire, CancellationToken.None);
+            client.Update(reply.Status);
+            Require(stack.FirstVisible == null, "A notice escaped screenshot preparation.");
+        }
+        await PollAsync();
+        Require(!stack.RecordingChange.HasNotice, "Normal startup reported a delay.");
+        metrics.PendingVideoStartQpc = 100;
+        await PollAsync();
+        Require(client.Metrics.PendingVideoStartQpc == 100, "The worker message lost the pending launch.");
+        Require(stack.RecordingChange.HasNotice && stack.RecordingChange.Heading == Heading &&
+            !stack.Target.HasNotice && client.CanSave && !client.Ready,
+            "The worker reported no confirmed video but the desktop hid the delay or lost the prior replay.");
+        CheckPassive(stack.RecordingChange);
+        Dismiss(actions, Heading).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await PollAsync();
+        Require(!stack.RecordingChange.HasNotice, "A poll undid dismissal for the same attempt.");
+        metrics.PendingVideoStartQpc = 200;
+        await PollAsync();
+        Require(stack.RecordingChange.HasNotice, "A different producer inherited the old dismissal.");
+        metrics.PendingVideoStartQpc = null;
+        metrics.EncodedFrames = 1;
+        await PollAsync();
+        Require(!stack.RecordingChange.HasNotice && !stack.Target.HasNotice && !client.Ready,
+            "First progress implied a lost interval or premature readiness.");
+        metrics.EncodedFrames = 0;
+        metrics.PendingVideoStartQpc = 300;
+        await PollAsync();
+        status.Phase = CapturePhase.Recovering;
+        status.State = "Display unavailable.";
+        await PollAsync();
+        Require(stack.Target.HasNotice && !stack.RecordingChange.HasNotice,
+            "The provisional warning displaced a real loss.");
+        status.Paused = true;
+        status.Phase = CapturePhase.Paused;
+        await PollAsync();
+        Require(!stack.RecordingChange.HasNotice && !stack.Target.HasNotice, "Pause kept stale video warnings.");
+        status.Paused = false;
+        status.Phase = CapturePhase.Starting;
+        metrics.ReplayStorageSafetyHeld = true;
+        await PollAsync();
+        Require(!stack.RecordingChange.HasNotice && !client.CanSave, "A hold looked like ordinary delayed video.");
+    }
 
     static void CheckQueuedNotice(string root)
     {

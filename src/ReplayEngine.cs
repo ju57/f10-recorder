@@ -51,6 +51,8 @@ namespace F10Recorder
         double lastSegmentEnd, lastSegmentAt;
         long encodedFrames, reportedDrops, reportedDuplicates;
         readonly CaptureVideoProgress _videoProgress = new CaptureVideoProgress();
+        internal long? PendingVideoStartQpc => stopped || disposed
+            ? null : _videoProgress.PendingStartQpc(Stopwatch.GetTimestamp());
         double encodingSpeed, metricsAt, cpuSeconds, cpuPercent;
         volatile bool disposed;
         volatile bool stopped;
@@ -301,6 +303,10 @@ namespace F10Recorder
                     captureProducerAbsent = false;
                     process = StartProcess(executable, args, directory);
                     job.Add(process);
+                }
+                if (!synthetic)
+                {
+                    _videoProgress.Launched(Stopwatch.GetTimestamp());
                 }
                 process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
                 {
@@ -905,6 +911,8 @@ namespace F10Recorder
                     storage.OutputDemand.WriteMetrics(result);
                     result.ReplayStorageError = ReplayOutputDemand.Bounded(storage.StorageError, 512);
                 }
+                // The new launch can be waiting on its audio pipe before it owns the Save target.
+                result.PendingVideoStartQpc = Volatile.Read(ref storageSession)?.PendingVideoStartQpc;
                 storage.WriteMetrics(result);
                 return result;
             }
@@ -1037,7 +1045,7 @@ namespace F10Recorder
         void ForwardStorageWarning(string reason) => StorageWarning?.Invoke(reason);
         void BeforeCaptureLaunch(CaptureSession source)
         {
-            storageSession = source;
+            Volatile.Write(ref storageSession, source);
             bool resume = resumeStorage; resumeStorage = false;
             Interlocked.Exchange(ref preserveForStorage, 0);
             storage.BeginCapture(source.ReferenceScope, source.DirectoryPath, settings.OutputDirectory, () =>
@@ -1073,7 +1081,10 @@ namespace F10Recorder
             if (storage.Stopped || storage.Hold.Held) capture.Pause(true);
             // Retain the latched process proof and actual audio-thread observer
             // while closure is unknown; a later explicit Resume may recheck it.
-            if (absent) storageSession = null;
+            if (absent)
+            {
+                Volatile.Write(ref storageSession, null);
+            }
         }
         // A window observation can finish after a pause requested during
         // discovery. Use the earlier boundary, including on discovery failure.

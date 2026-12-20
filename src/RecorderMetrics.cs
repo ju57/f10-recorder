@@ -9,6 +9,8 @@ namespace F10Recorder
     {
         public string SampledUtc;
         public int CaptureProcessId;
+        // An optional worker clock tag distinguishes consecutive delayed launches, including before PID attachment.
+        public long? PendingVideoStartQpc;
         public bool PlaybackUnavailable;
         public bool PlaybackFormatMismatch;
         public int WorkerProcessId;

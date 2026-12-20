@@ -17,6 +17,29 @@ internal static class CaptureStatusChecks
             try { body(); checks.Add(new { name, result = "passed" }); }
             catch (Exception ex) { failed++; checks.Add(new { name, result = "failed", error = ex.ToString() }); }
         }
+        Check("unconfirmed-video-launch-is-feedback-only", () =>
+        {
+            var progress = new CaptureVideoProgress();
+            long second = System.Diagnostics.Stopwatch.Frequency;
+            long launch = 5 * second;
+            Require(progress.PendingStartQpc(launch) == null, "A session that never launched announced a wait.");
+            progress.Launched(launch);
+            Require(progress.PendingStartQpc(launch + second - 1) == null, "Premature video wait.");
+            Require(progress.PendingStartQpc(launch + second) == launch &&
+                progress.PendingStartQpc(launch + 8 * second) == launch && !progress.Stalled(8),
+                "A silent producer stayed invisible or waiting forced an early stop.");
+            progress.Observe(0, 8);
+            progress.Observe(0, 8.25);
+            Require(progress.PendingStartQpc(launch + 9 * second) == launch && !progress.Stalled(9.24),
+                "Zero reports cleared the warning or changed the stall deadline.");
+            progress.Observe(1, 9.25);
+            Require(progress.PendingStartQpc(launch + 10 * second) == null && !progress.Stalled(10.74) &&
+                progress.Stalled(10.75), "The first frame left a warning or defeated normal stall detection.");
+            var prompt = new CaptureVideoProgress();
+            prompt.Launched(launch);
+            prompt.Observe(3, .25);
+            Require(prompt.PendingStartQpc(launch + second) == null, "A prompt start displayed a false warning.");
+        });
         Check("window-diagnostics-redact-source-handles", () =>
         {
             const string error = "gfxcapture=hwnd=123456:fps=30 failed (HWND = 0xffc)";
