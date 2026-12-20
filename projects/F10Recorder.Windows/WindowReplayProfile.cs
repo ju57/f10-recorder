@@ -120,3 +120,5 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
 }
 
 internal sealed record WindowReplayReceipt(WindowReplayProfile Profile, ReplayCalibrationReceipt Measurement);
+internal sealed record WindowReceiptBinding(string Directory, int Minutes, string FileHash)
+    : ReplayQualificationBinding(Directory, FileHash);

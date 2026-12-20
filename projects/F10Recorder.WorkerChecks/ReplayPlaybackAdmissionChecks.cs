@@ -190,7 +190,7 @@ internal static partial class ReplayCalibrationRun
             && model.Training == null && model.Revision == prior.Model.Revision && model.Revision != measured.Revision);
         using var guard = new ReplayStorageCoordinator(new(profile, authority), new(authority, ReplayStorageSafety.MinimumBytes),
             qualification: binding);
-        Check("same-pinned-receipt", guard.MonitorQualification == binding && model.Playback == binding);
+        Check("same-pinned-receipt", guard.SourceQualification == binding && model.Playback == binding);
         Check("reject-replaced-binding", ReplayCalibrationCatalog.LoadForSource(key, false,
             binding with { FileHash = new string('0', 64) }).Model == null);
         Check("reject-window", ReplayCalibrationCatalog.LoadForSource(key, true, binding).Model == null);

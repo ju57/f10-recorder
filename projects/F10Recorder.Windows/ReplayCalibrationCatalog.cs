@@ -147,18 +147,23 @@ internal static partial class ReplayCalibrationCatalog
         ?? LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: replayMinutes);
 
     internal static ReplayCalibrationAvailability LoadForSource(ReplayPlaybackKey key, bool window,
-        ReplayPlaybackBinding qualification = null)
+        ReplayQualificationBinding qualification = null)
     {
         // A qualification worker is pinned to one complete receipt. Never try the
         // account catalog if that file disappears, changes or fails validation.
+        if (qualification is WindowReceiptBinding selected && window)
+        {
+            return LoadPrivateWindow(selected, key);
+        }
         if (qualification != null)
         {
-            if (window || key != new ReplayPlaybackKey(1, false, "") || key != qualification.Key)
+            if (window || qualification is not ReplayPlaybackBinding monitor
+                || key != new ReplayPlaybackKey(1, false, "") || key != monitor.Key)
             {
                 return new(null, "Private qualification belongs to a different capture profile.");
             }
             var result = LoadPlaybackFrom(qualification.Directory, key);
-            return result.Model == null || result.Model.Playback == qualification
+            return result.Model == null || result.Model.Playback == monitor
                 ? result : new(null, "Private monitor calibration changed.");
         }
         if (!window)
@@ -170,6 +175,21 @@ internal static partial class ReplayCalibrationCatalog
             return new(null, "Window recording has no separate audio storage measurement.");
         }
         return LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: key.Minutes, window: true);
+    }
+
+    internal static ReplayCalibrationAvailability LoadPrivateWindow(WindowReceiptBinding selected, ReplayPlaybackKey key,
+        string hostIdentity = null)
+    {
+        if (selected is not { Minutes: 1 } || key.Minutes != selected.Minutes || !key.Audio
+            || key.TrackLayout != AudioTrackLayout.Mixed || string.IsNullOrWhiteSpace(key.Endpoint))
+        {
+            return new(null, "Private qualification requires the measured one-minute window and playback profile.");
+        }
+        var result = LoadFrom(selected.Directory, hostIdentity, key.Minutes, window: true);
+        if (result.Model == null) return result;
+        return result.Model.WindowReceipt == selected
+            && result.Model.WindowProfile.EndpointHash == ReplayReferenceModel.Hash(key.Endpoint)
+            ? result : new(null, "Private window calibration or playback device changed.");
     }
 
     internal static ReplayCalibrationAvailability LoadFrom(string protectedDirectory, string hostIdentity = null, int replayMinutes = 5,
@@ -213,7 +233,8 @@ internal static partial class ReplayCalibrationCatalog
                 // The issuer must independently check the six original graphs.
                 Require(receipt.Sources.Select(s => s.CaptureArgumentsHash).Distinct().Count() == 6,
                     "Selected-window evidence reuses a capture command.");
-                return new(receipt.Model with { WindowProfile = profile }, null);
+                var windowReceipt = new WindowReceiptBinding(Path.GetFullPath(protectedDirectory), replayMinutes, ByteHash(bytes));
+                return new(receipt.Model with { WindowProfile = profile, WindowReceipt = windowReceipt }, null);
             }
             return new(receipt.Model, null);
         }
@@ -225,12 +246,23 @@ internal static partial class ReplayCalibrationCatalog
         }
     }
 
+    static bool WindowReceiptStillPresent(WindowReceiptBinding binding)
+    {
+        using var owner = TrustedStorage.Acquire(binding.Directory);
+        string file = Path.Combine(binding.Directory, $"window-{binding.Minutes}m-v1.json");
+        using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        TrustedStorage.ValidateFile(file);
+        return input.Length is > 0 and <= MaximumBytes && Convert.ToHexString(SHA256.HashData(input)) == binding.FileHash;
+    }
+
     // Call before numeric use, for the actual destination. Never infer filesystem
     // identity from a nominal drive letter (mount points may name another volume).
     internal static bool IsApplicableToDestination(ReplayReferenceModel model, string destination, string hostIdentity = null)
     {
         try
         {
+            if (model?.WindowReceipt is { } window && (model.WindowProfile == null
+                || model.ReplayMinutes != window.Minutes || !WindowReceiptStillPresent(window))) return false;
             if (model?.Coverage != null) return CoverageApplicable(model, destination, hostIdentity);
             if (model == null) return false;
             hostIdentity ??= HostIdentity;

@@ -49,6 +49,7 @@ internal static class ReplayStorageHostResumeChecks
             CheckClosedHost(root, checks, ClosedCase.Repair);
             CheckClosedHost(root, checks, ClosedCase.DelayedOutcome);
             CheckInactiveSaves(root, checks, () => startupWrites++);
+            CheckPrivateWindowResume(root, checks, () => startupWrites++);
             Require(startupWrites == 0, "A Save rejection changed startup settings.");
         }
         catch (Exception error) { failure = error; }
@@ -63,6 +64,38 @@ internal static class ReplayStorageHostResumeChecks
             effects = "Private hosts, hidden shortcuts and a closed nonmedia source. No producer, media, audio, visible UI, account model or startup write." }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine("Host storage Resume checks: " + (failure == null ? "passed" : "failed")); return failure == null ? 0 : 1;
     }
+    static void CheckPrivateWindowResume(string root, List<string> checks, Action startupWrite)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, "window-profile")).FullName;
+        string directory = Path.Combine(root, "private-window");
+        TrustedStorage.CreatePrivateDirectory(directory);
+        var settings = new Settings
+        {
+            CaptureMode = "window", WindowExecutable = Path.Combine(profile, "fixture.exe"), WindowClass = "fixture",
+            ReplayMinutes = 1, SystemAudio = true, PlaybackEndpointId = "controlled",
+            OutputDirectory = Directory.CreateDirectory(Path.Combine(profile, "output")).FullName,
+            ScreenshotDirectory = Path.Combine(profile, "pictures"),
+            SaveKey = 115, OverlayKey = 116, ScreenshotKey = 117, SaveModifiers = 7, OverlayModifiers = 7, ScreenshotModifiers = 7
+        };
+        RecordingProfile.Load(profile).Commit(settings, true, false, false);
+        var pin = new WindowReceiptBinding(directory, settings.ReplayMinutes, new string('A', 64));
+        using var host = new RecorderHost(profile, action => action(), true, "F10Recorder.PrivateWindow." + Guid.NewGuid().ToString("N"),
+            setStartup: _ => startupWrite(), qualification: pin);
+        foreach (string state in new[] { "absent", "invalid", "withdrawn" })
+        {
+            string file = Path.Combine(directory, "window-1m-v1.json");
+            if (state == "invalid") File.WriteAllText(file, "{");
+            if (state == "withdrawn") File.Move(file, file + ".withdrawn");
+            string error = null;
+            try { host.Pause(false); }
+            catch (IOException refusal) { error = refusal.Message; }
+            Require(error?.Contains("private window calibration") == true && host.Paused && !host.Ready && !host.CanSave
+                && host.CaptureProcessId == 0 && RecordingProfile.Load(profile).State.Paused,
+                $"Expected refusal from the private window calibration ({state}). Observed {error}");
+            checks.Add("window-private-resume-" + state);
+        }
+    }
+
     static void CheckDelayedLoss(RecorderHost host)
     {
         var queue = new Queue<Action>();

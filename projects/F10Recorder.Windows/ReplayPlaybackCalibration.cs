@@ -17,7 +17,9 @@ internal readonly record struct ReplayPlaybackKey(int Minutes, bool Audio, strin
         + (TrackLayout == AudioTrackLayout.Separate ? "-separate-v3.json" : "-v1.json");
 }
 
-internal sealed record ReplayPlaybackBinding(string Directory, ReplayPlaybackKey Key, string FileHash, string Revision);
+internal abstract record ReplayQualificationBinding(string Directory, string FileHash);
+internal sealed record ReplayPlaybackBinding(string Directory, ReplayPlaybackKey Key, string FileHash, string Revision)
+    : ReplayQualificationBinding(Directory, FileHash);
 internal sealed record ReplayPlaybackTraining(string Root, ReplayPlaybackKey Key, string FrozenHash, int DisplayOutput = -1)
 {
     internal const string FileName = "frozen-training-model.json";

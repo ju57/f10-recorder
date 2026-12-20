@@ -68,6 +68,22 @@ internal static partial class ReplayCalibrationCatalogChecks
             && Load(catalog).Model?.Revision == fixture.Model.Revision, "Only the measured source and duration may load.");
         cases.Add("window-isolated-duration-and-scope");
 
+        var selected = Read().Model;
+        Require(Applicable(selected, catalog), "The verified window measurement did not apply to its original volume.");
+        File.AppendAllText(file, " ");
+        Require(Read().Model?.Revision == model.Revision, "The replacement must be valid on its own.");
+        Require(!Applicable(selected, catalog), "A different window receipt stayed applicable to the selected session.");
+        WriteWindow(new(profile, measurement));
+        using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+        {
+            Require(!Applicable(selected, catalog), "An active writer kept window evidence applicable.");
+        }
+        File.Move(file, file + ".withdrawn");
+        Require(!Applicable(selected, catalog), "Withdrawn window evidence stayed applicable.");
+        File.Move(file + ".withdrawn", file);
+        Require(Applicable(selected, catalog), "Restoring the original window bytes failed.");
+        cases.Add("window-withdrawal-invalidates-loaded-model");
+
         var root = Path.GetDirectoryName(catalog);
         var security = Path.Combine(root, "window-security");
         var settings = new Settings { CaptureMode = "window", WindowExecutable = Path.Combine(root, "fixture.exe"),
@@ -113,6 +129,7 @@ internal static partial class ReplayCalibrationCatalogChecks
         storage.RequireResume(root, root, key, window: true);
         CheckWindowClientScope(profile, model, key, root, security, () => Read(), cases);
         CheckMeasuredClient(profile, key, root, security, cases);
+        CheckPrivateWindow(root, cases);
         Reject(() => storage.BeginCapture(Bind(456, "other").Scope(5), root, root, () => { }, playback: key, window: true));
         Require(!storage.CapturePending && storage.Hold.Held, "A mismatched window must stop retries before acquiring a capture guard.");
         cases.Add("window-admission-resume-and-prelaunch-recheck");
@@ -127,6 +144,18 @@ internal static partial class ReplayCalibrationCatalogChecks
             && storage.Hold.Reason.Contains("withdrawn"), "Withdrawal must stop the bound capture.");
         storage.CompleteCapture(true);
         cases.Add("window-withdrawal-stops-capture");
+
+        WriteWindow(new(profile, measurement));
+        stopped = false;
+        storage.RequireResume(root, root, key, window: true);
+        storage.BeginCapture(scope, root, root, () => stopped = true, explicitResume: true, playback: key,
+            expectedRevision: model.Revision, window: true);
+        File.AppendAllText(file, " ");
+        Require(Read().Model?.Revision == model.Revision, "The envelope changed its numerical terms.");
+        Require(SpinWait.SpinUntil(() => storage.Poll(), 3000) && stopped && storage.Stopped
+            && storage.Hold.Reason.Contains("withdrawn"), "A replacement window receipt silently took over an armed capture.");
+        storage.CompleteCapture(true);
+        cases.Add("window-same-model-replacement-stops-capture");
     }
 
     static void CheckWindowClientScope(WindowReplayProfile profile, ReplayReferenceModel model, ReplayPlaybackKey key,
@@ -189,15 +218,13 @@ internal static partial class ReplayCalibrationCatalogChecks
         return true;
     }
 
-    static void CheckMeasuredClient(WindowReplayProfile profile, ReplayPlaybackKey key,
-        string root, string security, List<string> cases)
+    static (ClientObservation[] observations, Func<ClientObservation[], ReplayCalibrationReceipt> measure) ClientMeasurement(
+        string directory, WindowReplayProfile profile, ReplayPlaybackKey key, int width, int height)
     {
-        string directory = Path.Combine(root, "client-1600x900");
-        TrustedStorage.CreatePrivateDirectory(directory);
-        string scope = profile.ScopeForClient(key.Minutes, 1600, 900);
+        string scope = profile.ScopeForClient(key.Minutes, width, height);
         var fixture = Fixture(directory, key.Minutes);
         var observations = fixture.Sources.Select(s => new ClientObservation(
-            Hash("client acquisition " + s.Label), Hash("client command " + s.Label), 1600, 900)).ToArray();
+            Hash("client acquisition " + s.Label), Hash("client command " + s.Label), width, height)).ToArray();
         ReplayCalibrationSourceReceipt Sample(ReplayCalibrationSourceReceipt s, int index) => s with
         {
             Scope = scope, AcquisitionIdentity = observations[index].Acquisition,
@@ -219,8 +246,53 @@ internal static partial class ReplayCalibrationCatalogChecks
         ReplayCalibrationReceipt Measure(ClientObservation[] observed) => ReplayCalibrationCatalog.CreateReceipt(
             model, packet, 100, ReplayReferenceModel.Hash(observed), Hash("controlled client admission"),
             ControlledHost, exact, ControlledHostFacts);
+        return (observations, Measure);
+    }
 
-        var candidate = new ClientFixture(observations, Measure(observations));
+    static void CheckPrivateWindow(string root, List<string> cases)
+    {
+        // This synthetic host can never authorize a real worker.
+        string directory = Path.Combine(root, "private-window");
+        TrustedStorage.CreatePrivateDirectory(directory);
+        var key = new ReplayPlaybackKey(1, true, "controlled");
+        var profile = WindowReplayProfile.FromContext(CaptureSession.WindowReferenceRecipe(key));
+        var (observations, measure) = ClientMeasurement(directory, profile, key, 1920, 1080);
+        string file = Path.Combine(directory, "window-1m-v1.json");
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new WindowReplayReceipt(profile, measure(observations)));
+        File.WriteAllBytes(file, bytes);
+        var pin = new WindowReceiptBinding(directory, key.Minutes, ReplayCalibrationCatalog.ByteHash(bytes));
+        ReplayCalibrationAvailability Read() => ReplayCalibrationCatalog.LoadPrivateWindow(pin, key, ControlledHost);
+        var selected = Read();
+        Require(selected.Model?.WindowReceipt == pin && Applicable(selected.Model, directory),
+            "Expected the matching private one-minute window receipt. " + selected.Reason);
+        foreach (var other in new[] { key with { Minutes = 5 }, key with { Audio = false }, key with { Endpoint = "" },
+            key with { Endpoint = "Controlled" }, key with { TrackLayout = AudioTrackLayout.Separate } })
+        {
+            Require(ReplayCalibrationCatalog.LoadPrivateWindow(pin, other, ControlledHost).Model == null,
+                "The isolated window measurement transferred to another profile.");
+        }
+        Require(ReplayCalibrationCatalog.LoadForSource(key, false, pin).Model == null
+            && ReplayCalibrationCatalog.LoadForSource(key, true, pin).Model == null,
+            "The controlled window measurement must not admit a monitor or a different host.");
+        File.AppendAllText(file, " ");
+        Require(Read().Model == null, "A new private reader accepted a different receipt at the same path.");
+        File.WriteAllText(file, "{");
+        Require(Read().Model == null, "Malformed private window evidence was accepted.");
+        File.Move(file, file + ".withdrawn");
+        Require(Read().Model == null, "Missing private window evidence was accepted.");
+        File.WriteAllBytes(file, bytes);
+        Require(Read().Model?.WindowReceipt == pin, "Restoring the same private receipt was ineffective.");
+        cases.Add("window-private-pins-original-bytes");
+    }
+
+    static void CheckMeasuredClient(WindowReplayProfile profile, ReplayPlaybackKey key,
+        string root, string security, List<string> cases)
+    {
+        string directory = Path.Combine(root, "client-1600x900");
+        TrustedStorage.CreatePrivateDirectory(directory);
+        string scope = profile.ScopeForClient(key.Minutes, 1600, 900);
+        var (observations, measure) = ClientMeasurement(directory, profile, key, 1600, 900);
+        var candidate = new ClientFixture(observations, measure(observations));
         bool Matches(ClientFixture value) => MatchesClient(value, profile, key, 1600, 900);
         Require(Matches(candidate) && !MatchesClient(candidate, profile, key, 1920, 1080)
             && !MatchesClient(candidate, profile, key, 900, 1600), "Controlled client did not require its exact dimensions.");
@@ -228,14 +300,14 @@ internal static partial class ReplayCalibrationCatalogChecks
         {
             var changed = observations.ToArray();
             changed[i] = changed[i] with { Width = 1920, Height = 1080 };
-            Require(!Matches(new(changed, Measure(changed))), "Rehashing an inconsistent client size was accepted.");
+            Require(!Matches(new(changed, measure(changed))), "Rehashing an inconsistent client size was accepted.");
             changed[i] = observations[i] with { Acquisition = observations[(i + 1) % 6].Acquisition };
-            Require(!Matches(new(changed, Measure(changed))), "Another acquisition supplied the client size.");
+            Require(!Matches(new(changed, measure(changed))), "Another acquisition supplied the client size.");
             changed[i] = observations[i] with { Command = Hash("different command") };
-            Require(!Matches(new(changed, Measure(changed))), "Another capture command supplied the client size.");
+            Require(!Matches(new(changed, measure(changed))), "Another capture command supplied the client size.");
         }
-        Require(!Matches(new(observations[..5], Measure(observations[..5]))), "Missing client observation was accepted.");
-        Require(!Matches(new(observations, Measure(observations.Reverse().ToArray()))),
+        Require(!Matches(new(observations[..5], measure(observations[..5]))), "Missing client observation was accepted.");
+        Require(!Matches(new(observations, measure(observations.Reverse().ToArray()))),
             "The receipt did not bind the supplied client observations.");
         cases.Add("window-client-rejects-mixed-geometry-and-foreign-observations");
 
@@ -256,7 +328,7 @@ internal static partial class ReplayCalibrationCatalogChecks
             new ReplayVolumeReservations(security), catalog: Read, applicable: Applicable);
         bool stopped = false;
         storage.BeginCapture(scope, directory, directory, () => stopped = true, playback: key,
-            expectedRevision: model.Revision, window: true);
+            expectedRevision: candidate.Measurement.Model.Revision, window: true);
         Require(storage.CapturePending && !stopped, "The measured fixture failed storage admission.");
         candidate = candidate with { Observations = observations[..5] };
         Require(SpinWait.SpinUntil(() => storage.Poll(), 3000) && stopped && storage.Stopped

@@ -60,7 +60,7 @@ namespace F10Recorder
         readonly ReplaySessionInfo replayInfo;
         double? stoppedPosition;
         internal ReplayReferenceModel OutputCalibration;
-        readonly ReplayPlaybackBinding _monitorQualification;
+        readonly ReplayQualificationBinding _sourceQualification;
         internal ReplayPlaybackKey PlaybackKey { get; private set; }
         internal bool ObserveOutputDemand;
         string outputCalibrationReason = "Output/finalization calibration is not available for this recording profile.";
@@ -95,8 +95,8 @@ namespace F10Recorder
         {
             var qualification = ObserveOutputDemand
                 ? new ReplayCalibrationAvailability(OutputCalibration, outputCalibrationReason)
-                : ReplayCalibrationCatalog.LoadForSource(PlaybackKey, settings.CaptureMode == "window", _monitorQualification);
-            if (!ObserveOutputDemand && OutputCalibration != null && qualification.Model?.Revision != OutputCalibration.Revision)
+                : ReplayCalibrationCatalog.LoadForSource(PlaybackKey, settings.CaptureMode == "window", _sourceQualification);
+            if (!ObserveOutputDemand && OutputCalibration != null && !OutputCalibration.SameMeasurement(qualification.Model))
                 return ReplayOutputDemand.Unmeasured(qualification.Reason
                     ?? "Reference calibration changed after this capture session started.");
             return qualification.Estimate(selection, ReferenceScope, directory);
@@ -185,10 +185,10 @@ namespace F10Recorder
             stopped = true; stoppedPosition = end; producerLaunchSealed = true; RetainEvidence = true;
             ReferenceScope = originalScope; ObserveOutputDemand = true;
         }
-        internal CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled, WindowTargetSnapshot target, Func<bool> sourceStillValid = null, Action<CaptureSession> beforeLaunch = null, Action<CaptureSession> afterLaunch = null, bool qualifyDesktopTiming = false, bool playbackPreselected = false, WorkerMicrophone microphone = null, MonitorReplayBinding monitor = null, ReplayPlaybackBinding qualificationBinding = null)
+        internal CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled, WindowTargetSnapshot target, Func<bool> sourceStillValid = null, Action<CaptureSession> beforeLaunch = null, Action<CaptureSession> afterLaunch = null, bool qualifyDesktopTiming = false, bool playbackPreselected = false, WorkerMicrophone microphone = null, MonitorReplayBinding monitor = null, ReplayQualificationBinding qualificationBinding = null)
         {
             settings = config;
-            _monitorQualification = qualificationBinding;
+            _sourceQualification = qualificationBinding;
             recordAudio = synthetic || settings.SystemAudio;
             // Leave window acquisition headroom before the downstream output-FPS filter.
             // The requested rate is a ceiling, not a guarantee of fresh pictures.
@@ -218,8 +218,15 @@ namespace F10Recorder
                     && WindowReplayProfile.ReferenceSize(target);
                 bool delayedDesktop = MediaDependency.SupportsDelayedDesktop && referenceDesktop;
                 var delayedCalibration = delayedDesktop && RecorderRuntime.CaptureArgumentProbe == null
-                    ? ReplayCalibrationCatalog.LoadForSource(PlaybackKey, false, _monitorQualification) : null;
-                if (_monitorQualification != null && delayedCalibration?.Model == null)
+                    ? ReplayCalibrationCatalog.LoadForSource(PlaybackKey, false, _sourceQualification) : null;
+                if (_sourceQualification is WindowReceiptBinding)
+                {
+                    if (!referenceWindow || RecorderRuntime.CaptureArgumentProbe != null)
+                    {
+                        throw new IOException("Private qualification requires the measured window recipe.");
+                    }
+                }
+                else if (_sourceQualification != null && delayedCalibration?.Model == null)
                 {
                     throw new IOException(delayedCalibration?.Reason ?? "Private qualification requires the measured desktop recipe.");
                 }
@@ -269,7 +276,7 @@ namespace F10Recorder
                 }
                 if (ReferenceScope != null)
                 {
-                    var qualification = delayedCalibration ?? ReplayCalibrationCatalog.LoadForSource(PlaybackKey, referenceWindow, _monitorQualification);
+                    var qualification = delayedCalibration ?? ReplayCalibrationCatalog.LoadForSource(PlaybackKey, referenceWindow, _sourceQualification);
                     OutputCalibration = qualification.Model;
                     outputCalibrationReason = qualification.Reason ?? "Waiting for a closed reference replay selection.";
                 }
@@ -291,9 +298,10 @@ namespace F10Recorder
                 VerifyLaunchSource();
                 StartingForChecks?.Invoke(this);
                 beforeLaunch?.Invoke(this);
-                if (_monitorQualification != null && !ReplayCalibrationCatalog.IsApplicableToDestination(OutputCalibration, directory))
+                if ((_sourceQualification != null || OutputCalibration?.WindowReceipt != null)
+                    && !ReplayCalibrationCatalog.IsApplicableToDestination(OutputCalibration, directory))
                 {
-                    throw new IOException("Private monitor calibration was withdrawn before launch.");
+                    throw new IOException("Capture calibration was withdrawn before launch.");
                 }
                 lock (producerGate)
                 {
@@ -1370,7 +1378,7 @@ namespace F10Recorder
                 {
                     settings.Validate();
                     current = new CaptureSession(settings, cache, synthetic, () => !capture.IsCurrent(attempt), null, beforeLaunch: BeforeCaptureLaunch, afterLaunch: AfterCaptureLaunch, playbackPreselected: true, microphone: microphone, monitor: _monitorBinding,
-                        qualificationBinding: storage.MonitorQualification);
+                        qualificationBinding: storage.SourceQualification);
                     currentReplay = replays.RegisterSession(current);
                     PreserveStorageSession(currentReplay);
                     var observed = current;
@@ -1670,7 +1678,8 @@ namespace F10Recorder
                             var expected = target;
                             var starting = attempt;
                             current = new CaptureSession(settings, cache, false, () => !capture.IsCurrent(starting), target,
-                                () => ScreenshotCapture.SameTarget(expected, windowTarget()), BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone);
+                                () => ScreenshotCapture.SameTarget(expected, windowTarget()), BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone,
+                            qualificationBinding: storage.SourceQualification);
                             currentReplay = replays.RegisterSession(current);
                             PreserveStorageSession(currentReplay);
                             var verified = binding.Verify(windowTarget());
