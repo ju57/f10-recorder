@@ -2,6 +2,12 @@
 
 20 December 2026 · Game diagnostics through 99e42cf and a [functional monitor recovery pass](#physical-warning-on-4e753a2) on 4e753a2. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
+On [04e7565](#paused-publication-and-notifications-on-04e7565), all seven
+paused exports matched the earlier files. [Same-window recovery](#recovery-on-the-original-window)
+and [Native 1600 × 900](#native-window-evidence-at-1600--900) now have separate
+controls. Live admission on this build, visible loss within two seconds and
+healthy return within ten seconds remain open.
+
 ## Evidence by source
 
 The reference PC has six video diagnostics on two games. Only the
@@ -14,7 +20,7 @@ play. This does not establish genuine exclusive presentation.
 | SRC-D-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 360 frames | [Framed desktop](#numbered-window-on-the-primary-desktop), title strip, margins and outside marker | Current worker and displayed game identity through transitions |
 | SRC-D-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice), 360 frames | [Desktop transition](#complete-desktop-recording-with-a-fixed-render-surface), 360 decoded, 359 distinct IDs and raw acquisition stamps | Two disputed presentations, game timing and worker |
 | SRC-D-OPT | [LoL Fullscreen](#league-of-legends-primary-monitor-diagnostic), 360 frames | Independent Flip with the normal fullscreen setting | Game picture identity, raw acquisition, worker and transitions |
-| SRC-W-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 660 raw timestamps | [Selected client](#selected-client-of-the-numbered-window), 360 distinct IDs | [1600 × 900 startup](#production-verification-boundary), worker recovery and game identity |
+| SRC-W-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 660 raw timestamps | [Selected client](#selected-client-of-the-numbered-window), 360 distinct IDs | [Native 1600 × 900 measurement](#native-window-evidence-at-1600--900), worker recovery and game identity |
 | SRC-W-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice), 360 frames | [Window transition](#selected-window-transition-and-marker-exclusion), 360 distinct IDs, no external marker pixels | Two disputed presentations, first acquisition gap, game privacy and worker recovery |
 | SRC-W-OPT | [LoL Fullscreen](#league-of-legends-selected-window-diagnostic), 680 handoffs and 360 frames | Historical CS2 Fullscreen on 1232ed1, 814 decoded | Current worker, game picture identity, timing, transitions and privacy |
 
@@ -1919,24 +1925,21 @@ audio, source loss or recovery.
 
 ## Production verification boundary
 
-**The selected-window worker cannot start at the tested 1600 × 900 client
-size.** The observer scaled that client to 1920 × 1080. The worker's
-[session check](../../projects/F10Recorder.Windows/WindowReplayProfile.cs)
-requires a 1920 × 1080 client at startup and after a generation change.
-An already running session can fit a resize into its fixed canvas. A new
-session waits for the reference size, including after a supported window
-returns smaller. This limitation affects both initial capture and recovery.
-Changing it requires addressing the measured scope in the
-[selected-window storage contract](../storage-admission.md#selected-window-evidence).
+**Historical limits before 0dfe9d7 and b4154c5.** The selected-window worker
+could not start at the tested 1600 × 900 client size. The observer scaled
+that client to 1920 × 1080. The worker's session check required a 1920 × 1080
+client at startup and after a generation change. A running session could fit
+a resize into its fixed canvas. A new session waited for the reference size,
+including after a supported window returned smaller. The
+[Native profile](#native-window-evidence-at-1600--900) now has its own scope.
 
-A second limitation affects a window whose video stalls while the
-original window stays open. If a supported presentation returns without
-an observed change of window generation, the [delivery check](../../projects/F10Recorder.Windows/WindowReplayProfile.cs)
-can still be waiting for a verified return. The [current recovery steps](../../tests/window-capture.md)
-are to minimize and restore the original window or select it again.
-The handle alone cannot establish that the same window and fresh video
-have returned. Automatic recovery within ten seconds in this case
-remains unproven.
+If video stalled while the original window stayed open, returning to a
+supported presentation without a new window generation could leave the
+worker waiting. The original options were to minimize and restore the
+window or select it again. The handle alone could not establish fresh
+delivery. The [motion check](#recovery-on-the-original-window) adds a
+conditional route back to normal admission. The ten-second bound on the
+live worker remains unproven.
 
 On the [1d5adf4 build](#storage-stops-and-delayed-notices-on-1d5adf4)
 the 54 retained pre-quit reports from i19-44 still first indicated a
@@ -1978,12 +1981,14 @@ checks. The independent release checks remain separate.
 
 ### Separating client size from output size
 
+The following comparison predates the second Native profile.
+
 The 1600 × 900 and 1920 × 1080 diagnostics can produce the same normalized
 WGC arguments. The width and height in that graph describe the output.
 The window identity check also survives a resize. Neither one proves the
 client size when the producer starts.
 
-The launch check now reads the client rectangle before storage admission
+The launch check in this comparison reads the client rectangle before storage admission
 and again after admission immediately before process creation. It checks
 the original selection separately. For a 1920 × 1080 client the request
 uses the original v1 scope. For other positive dimensions it hashes the
@@ -2001,7 +2006,7 @@ acquiring the capture guard. Changing height by one pixel, swapping the
 dimensions, changing duration, endpoint or arguments each changed the
 request. The [identity check](../../tests/window-capture.md#isolated-window-identity-checks)
 also rejected a previously matching scope after a real resize. These are
-nonmedia checks. The catalog still accepts only its existing v1 format.
+nonmedia checks. At that point the catalog accepted only v1.
 
 **Controlled 1600 × 900 experiment.** A digest alone could describe six
 observations even when one came from a 1920 × 1080 client. The generic
@@ -2020,9 +2025,10 @@ Removing one observation caused the coordinator to request a safety stop
 on withdrawal. This exercises the guard without starting a producer.
 It neither measures capacity nor establishes the origin of real observations.
 
-**Proposed first additional measurement.** Keep a 1600 × 900 client with
-explicit 1080p output separate from Native at 1600 × 900. Native needs its
-own output recipe and evidence. For the fixed-output case:
+**Earlier proposal for fixed 1080p output.** A 1600 × 900 client with
+explicit 1080p output would need an additional measurement. The owner
+selected Native at 1600 × 900. The following conditions describe the
+separate fixed-output proposal, which remains outside this change.
 
 1. Select the receipt by the original window's current client width and
    height, output recipe and requested duration. Require a separate,
@@ -2166,9 +2172,120 @@ the storage warning. An export failure stayed until dismissal. These
 tests exercised timer ownership directly and did not move the pointer
 or inject keys. The earlier e648456 pixel timing belongs to that build.
 
+### Recovery on the original window
+
+The same-generation regression in the [status tests](../../tests/capture-status.md)
+failed on the previous logic. Even verified motion on the original window
+left it waiting for a manual restore. From 0dfe9d7 a stalled replay can
+request another attempt after the producer has stopped safely. The
+[supervisor](../../src/ReplayEngine.cs) checks the source, client size,
+pause, pending commands and storage admission. The
+[reader](../../projects/F10Recorder.Windows/WindowReturnProbe.cs)
+uses only the selected HWND. It inspects at most twelve 160 × 90 BGRA
+pictures in memory, without audio, cursor or pixel files. Starts are at
+least two seconds apart. A failed launch also consumes the interval.
+
+The [motion check](../../projects/F10Recorder.Windows/WindowMotion.cs)
+requires four distinct pictures in one second under the spacing and
+pixel thresholds above. Withdrawal invalidates the result. The reader
+joins its process and pipe before any restart. Motion only permits an
+attempt. A new producer still requires fresh identity and storage checks.
+The supervisor keeps the interruption recorded until it attaches that
+producer. Pause prevents automatic recovery. For a quiet scene, minimize
+and restore the original window or select it again.
+
+A direct trial used the production reader on the development build before
+nullable annotations. An owned D3D11 window stopped drawing for 3.252 s
+without losing its identity. The first check rejected the still image.
+The second recognized motion within 797.602 ms of resuming drawing,
+796.216 ms after the first returning Present. The third rejected a
+withdrawn validity check. Starts were 3.014 and 2.051 s apart.
+The [earlier observation](#same-window-delivery-after-a-quiet-interval)
+used a separate reader. Neither measured the subsequent worker startup,
+a new replay session or the ten-second recovery bound. Low motion can
+remain unconfirmed. Window animation can pass even if gameplay is frozen.
+
+### Native window evidence at 1600 × 900
+
+The approved second size uses a Native output of 1600 × 900.
+[Launch geometry](../../projects/F10Recorder.Windows/WindowReplayProfile.cs)
+and [storage admission](../storage-admission.md#selected-window-evidence)
+distinguish it from the original 1920 × 1080 scope. It needs a separately
+measured v2 receipt per duration. The private worker pins the file, size
+and duration. It cannot borrow v1 data, another window size or a monitor
+measurement. A failed check blocks acquisition. The scope change added
+no preference or UI control.
+
+The [identity-only test](../../tests/window-capture.md#isolated-window-identity-checks)
+first failed on the missing size. On the b4154c5 build the client changed
+from 1920 × 1080 to 820 × 540, then 1600 × 900 and back. The paused worker
+recognized the supported sizes and refused a mismatched scope. In the
+controlled receipt, substituting one field at a time across twelve paired
+outputs failed in all 72 cases. A different valid receipt could not replace
+the selected one in use. The [collector](../../projects/F10Recorder.WorkerChecks/WindowCalibration.cs)
+checks input streams before decoder mapping. Two synthetic clips each
+decoded to 60 pictures and 48,000 stereo frames. Only the Native input
+passed the size rule. The other was 1920 × 1080 with a misleading filename
+and metadata. Neither clip counts toward a measurement.
+
+The capture-disabled [previews](../../tests/window-capture.md) on 04e7565
+retain the original 1080p plan and give Native its own fixture and crop.
+Each one-minute profile needs six fresh sources with system playback and
+two verified exports per source. No window measurement was issued.
+A Native launch and recovery on the live worker remain unverified.
+
+### Paused publication and notifications on 04e7565
+
+The 17e7ff0 timer fix deducts time already shown before a screenshot
+suspends a result. The previous native test gave a saved result another
+full lifetime on each return. Two suspensions now preserve the remaining
+time. A separate failure stays visible. These controls use the notification
+windows without a real screenshot, focus injection or audio.
+
+From 04e7565 one immutable notification carries both message and file
+through the [worker protocol](../../projects/F10Recorder.Windows/WorkerProtocol.cs)
+and [client queue](../../projects/F10Recorder.Desktop/StorageNoticeStack.cs).
+Only a saved result may carry that file. A simulated error containing a
+file reference lost the reference on receipt. The saved result still
+exposed the matching actions.
+
+The [closed worker comparison](#closed-worker-verification-on-e648456)
+now also checks the notification returned on the actual control channel.
+In seven cases it had the published file, accepted request ID and a
+five-second duration. The worker stayed paused during Save with zero producer starts.
+The four retained cases saved 861 monitor pictures or 75 selected-window
+pictures per file. Each loss case named the correct lost source.
+The controls without a loss had no false warning. The three generated
+audio cases each yielded 600 pictures and 480,000 stereo frames per track.
+All seven MP4 hashes, selected intervals and loss reasons matched e648456.
+The cases used closed inputs and a controlled capacity model. They cannot
+establish live storage capacity or the delay until a visible warning.
+
+The same locked build passed 106 ownership, 34 status, 33 retirement,
+22 host, 6 paused Resume, 144 catalog, 137 playback storage, 106 playback
+acquisition, 12 runtime, 251 duration and 12 manifest checks. The host
+rejected missing, invalid and withdrawn private window receipts.
+The monitor receipt from 4e753a2 failed admission on this build.
+Of 28 profile checks all passed on the intended input. The changed
+control failed only its existing-profile assertion. Both native notice
+checks passed. The source checks, product and Avalonia builds and
+architecture checks passed with the existing audio allocation advisory.
+
+| Private input or inventory | SHA-256 |
+| --- | --- |
+| Reader observation | `64072363fdf70e1cd8fe9040226a8612912b712a8c0809d35f394de6cdb39ede` |
+| Native client identity | `562de73bfd61cfa0cd899387143c4d7c99b577f08b6e21c98e9076318feccf79` |
+| Synthetic decoder comparison | `1b3ad6ea1e9e43f3a8b836f1ba0e4b747612e32955cdc833b7fc86298255591f` |
+| Joint build | `b5b57403f683ca3eec4eea5c4005d3c7d20cb5e2d48dc58beaf5348dcc5c2d7e` |
+| Core | `4bc9aa05edbcd8b9dc404b7fc54991d066a9019cfa2b41c8844e3704ec2e0888` |
+| Windows | `041eb5968c3e53b3b123a1a994bf4863005b72cc836be5b69906856d62ed8613` |
+| Desktop | `15a1e586680261744f0b075f10d4ba39b13ae6da658e428695ad5c681088f1f9` |
+| WorkerChecks | `00ce1893de9e3643f2276a65a646e4666fcb4f48bca2b50685221f30fd57a8e0` |
+| 51 manifests and 4,989 files including the seven exports | `0faa101dcece42371984df827235ebfc563bcf4a0a43168fbcd2c155b8995316` |
+
 ## Recheck and acceptance
 
-1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. The native run passed 104 checks on f91ea34 and 106 on the 3bb3975 source build. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 passed).
+1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. The native run passed 104 checks on f91ea34 and 106 on the 3bb3975 source build. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 on the previous build and 251 on 04e7565).
 2. In the retained i19-47 evidence directory run python -B replay.py and python -B minimize.py. Expect exit 1 for the two reproduced stalls, 2 for invalid evidence. One simulated handoff a second later prevents expiry within the short replay. To repeat the timing comparison, feed `CaptureVideoProgress.Observe` (formerly `WindowVideoProgress.Observe`) each pre-quit frame count and elapsed time from i19-44 and evaluate Stalled immediately afterwards. Repeat with constant one and strictly increasing counts.
 3. For each i19-05 clip run ffmpeg -xerror with video and audio mapped to the null muxer. Compare ffprobe video frame PTS against packet PTS and check packet DTS in demux order. Group the corresponding PresentMon CSV by PID, swap chain, drop flag and presentation mode. Restrict conclusions to covered intervals.
 4. Before claiming a row, bind source, actual presentation, displayed IDs, acquisition timestamps, full decode, packet timing and privacy across transitions on the same candidate. Verify visible loss within 2 s, continued Save ownership, gap disclosure, fresh session where required and healthy return within 10 s subject to pause and explicit manual restart. No desktop fallback. Repeat on each claimed hardware route with representative games. Reassess common failures before release. Borderless remains a possible workaround pending verification. Sustained genuine exclusive capture belongs to #106. Display affinity and NVIDIA coexistence remain separate under #44.
