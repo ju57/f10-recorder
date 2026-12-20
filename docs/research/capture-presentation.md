@@ -2,9 +2,10 @@
 
 20 December 2026 · Game diagnostics through 99e42cf and a [functional monitor recovery pass](#physical-warning-on-4e753a2) on 4e753a2. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
 
-On [04e7565](#paused-publication-and-notifications-on-04e7565), all seven
-paused exports matched the earlier files. [Same-window recovery](#recovery-on-the-original-window)
-and [Native 1600 × 900](#native-window-evidence-at-1600--900) now have separate
+On [5da23a3](#collector-admission-and-interrupted-saves-on-5da23a3), the
+collector checks the selected size through held-out admission and all
+seven paused replays matched 04e7565. [Same-window recovery](#recovery-on-the-original-window)
+and [Native 1600 × 900](#native-window-evidence-at-1600--900) have separate
 controls. Live admission on this build, visible loss within two seconds and
 healthy return within ten seconds remain open.
 
@@ -2282,6 +2283,53 @@ architecture checks passed with the existing audio allocation advisory.
 | Desktop | `15a1e586680261744f0b075f10d4ba39b13ae6da658e428695ad5c681088f1f9` |
 | WorkerChecks | `00ce1893de9e3643f2276a65a646e4666fcb4f48bca2b50685221f30fd57a8e0` |
 | 51 manifests and 4,989 files including the seven exports | `0faa101dcece42371984df827235ebfc563bcf4a0a43168fbcd2c155b8995316` |
+
+### Collector admission and interrupted saves on 5da23a3
+
+Review exposed two independent faults in the Native path. A synthetic
+1600 × 900 proposal failed the [capacity document check](../../projects/F10Recorder.WorkerChecks/ReplayCapacityQualification.cs)
+because that check expected the 1080p recipe. Fixing it exposed a second
+failure. The collector asked for the default canvas before H02, the first
+held-out run. It would have rejected the measured size after the three
+training runs. On 7e26118 both checks use the proposed canvas. The
+[collector test](../../projects/F10Recorder.WorkerChecks/WindowCalibrationChecks.cs)
+accepts the matching controlled profile and rejects substitution in both
+directions. The independent 1080p and Native previews kept the same bytes
+as on 04e7565. Neither preview supplies an admission receipt.
+
+Two more controls failed on 7e26118. An input read error looked like
+a stationary picture. Three undismissed errors could also hide the
+saved file and its gap. On 5da23a3 the [reader](../../projects/F10Recorder.Windows/WindowReturnProbe.cs)
+reports an unexpected pipe failure during recovery and distinguishes it
+from the requested shutdown. The [notice stack](../../projects/F10Recorder.Desktop/StorageNoticeStack.cs)
+can show a fourth, timed result when the three earlier results require
+dismissal. The existing waiting queue still has a limit of 64. These
+tests exercise the error paths. They do not measure screen latency.
+
+The pinned build passed 35 status, 106 ownership, 33 retirement, 22 host,
+6 paused Resume, 145 catalog, 38 capacity and 251 duration checks.
+The 17 interface cases, 15 replay actions and two native notice checks
+passed. The old monitor measurement failed admission as expected. The
+changed profile control failed only the intended sensitivity check.
+All seven [paused exports](#paused-publication-and-notifications-on-04e7565)
+matched 04e7565 byte for byte with the same intervals and loss reasons.
+The recheck covered 49 current trial manifests and four earlier failing
+cases, 5,081 files in all. Source, product, Avalonia and architecture
+checks passed with the unchanged audio buffer advisory.
+
+| Private input or inventory | SHA-256 |
+| --- | --- |
+| Joint build | `e1408a4304bcc8eaca05d6170b0e2b469a80588d6bb04d526237e6796f706a38` |
+| Core | `751ad1cf6bb1b9b58e0660046b56d79365187e80679a6f6ea502a1f6824c1e93` |
+| Windows | `6cbfd8525b4024e7abba1322cb8312129cc5d77c5dacdad167ef692231fe4557` |
+| Desktop | `a55af71b860b2ce441ff7faef7a77d30dc668f7862ed095fbf77b1112e75a58f` |
+| WorkerChecks | `e3c36cc0e18f681120f597f8fd08e718c7d4115b08816270e06454515b91de75` |
+| Four regressions and 49 current trials | `983c895877290a0f2f5e3be7a322a658ddd53ea6437a5c7a5a7278dda06df86c` |
+
+The worker read completed inputs. No producer was running. A separate
+measurement on each current binary and profile is still required before
+its live worker test. The acquisition, visibility and return checks
+remain open on all six rows.
 
 ## Recheck and acceptance
 
