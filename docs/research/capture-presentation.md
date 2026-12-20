@@ -2655,6 +2655,40 @@ model and insufficient space. These controls open no recorder.
 | First contention suite | `1ae8a0378c0a4243fe3cd445881c3842ba73da76f460f8a35f8ddbfe86da2da1` |
 | Extended contention suite | `a86f3c6147be398766c241dce82a6797d9f7d7905013e55bd69ab78dbe2a01fb` |
 
+## Source loss during screenshot exclusion
+
+The host hides F10 notices before taking a screenshot. A stalled video
+stream can retain its original window identity. Previously, a screenshot
+could keep the loss notice hidden while waiting for an image for up to
+15 seconds. The host could also start reading after a delayed UI reply,
+even though an interruption had already reached the worker.
+
+On a new source warning or a coalesced interruption, the host now cancels
+the pending image request. If the reader has not started, no image can
+be acquired and the UI may present the warning. The old request still
+owns the outstanding acknowledgement. Once reading has started, keep
+exclusion in force until the reader closes. The capture process checks
+for cancellation at 50 ms intervals while waiting, then rechecks before
+publishing. The identity checks still apply. An unsuccessful request
+does not consume replay history or switch to desktop capture.
+
+The [closed host checks](../../tests/replay-output-demand.md#--replay-storage-host-resume)
+used no live image source. On the earlier host, a late acknowledgement
+reached the rejecting test reader after the interruption. On the changed
+host, all 25 checks passed. The two interrupted preparations admitted no
+reads, including an interruption followed by a retry in the same update.
+A controlled in-flight read kept exclusion until it returned. Capture
+status passed 35/35 and retirement passed 33/33. This checks when the
+UI may show the notice. It does not time visible pixels on an interrupted
+source or qualify actual screenshot content under [#21](https://github.com/ju57/f10-recorder/issues/21).
+
+| Private check | SHA-256 of manifest |
+| --- | --- |
+| Late reply on earlier host | `65de98a473494ebeecac72e9ea68abde5250b41d144d12a11af31a5a764b2535` |
+| Three new interruption controls with previous host cases | `1ee7a5b044b277403b0e96a347174541ce44601fb20c913264f3f5f6a035cdb3` |
+| Capture status | `e930f372688582986c525bcb09d3114e6739625c5418bd13ea6b54ec1efdab11` |
+| Retirement | `368467601aa9e5cbe2e2107f9463c3ae68dcb24fe603a65d7bd629b2160fdffd` |
+
 ## Recheck and acceptance
 
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. The native run passed 104 checks on f91ea34 and 106 on the 3bb3975 source build. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 on the previous build and 251 on 04e7565).

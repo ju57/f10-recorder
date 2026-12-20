@@ -180,7 +180,11 @@ namespace F10Recorder
             stopped = true; stoppedPosition = end; producerLaunchSealed = true; RetainEvidence = true;
             ReferenceScope = originalScope; ObserveOutputDemand = true;
         }
-        internal CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled, WindowTargetSnapshot target, Func<bool> sourceStillValid = null, Action<CaptureSession> beforeLaunch = null, Action<CaptureSession> afterLaunch = null, bool qualifyDesktopTiming = false, bool playbackPreselected = false, WorkerMicrophone microphone = null, MonitorReplayBinding monitor = null, ReplayQualificationBinding qualificationBinding = null)
+        internal CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled,
+            WindowTargetSnapshot target, Func<bool> sourceStillValid = null, Action<CaptureSession> beforeLaunch = null,
+            Action<CaptureSession> afterLaunch = null, bool qualifyDesktopTiming = false,
+            bool playbackPreselected = false, WorkerMicrophone microphone = null, MonitorReplayBinding monitor = null,
+            ReplayQualificationBinding qualificationBinding = null)
         {
             settings = config;
             _sourceQualification = qualificationBinding;
@@ -1203,10 +1207,19 @@ namespace F10Recorder
 
         void HoldStoppedCapture(ReplaySessionId? id, string operation, Exception error)
         {
-            if (id.HasValue) replays.PreserveSession(id.Value);
+            if (id.HasValue)
+            {
+                replays.PreserveSession(id.Value);
+            }
             capture.Pause(true);
-            try { storage.StopForStorageFailure(operation + " failed: " + error.Message); }
-            catch (Exception persistence) { Log.Write(operation + " hold persistence failed: " + persistence); }
+            try
+            {
+                storage.StopForStorageFailure(operation + " failed: " + error.Message);
+            }
+            catch (Exception persistence)
+            {
+                Log.Write(operation + " hold persistence failed: " + persistence);
+            }
             Log.Write(operation + " retained its session: " + error);
         }
         internal int CaptureProcessId { get { lock (gate) return session == null ? 0 : session.ProcessId; } }
@@ -1385,7 +1398,9 @@ namespace F10Recorder
                 try
                 {
                     settings.Validate();
-                    current = new CaptureSession(settings, cache, synthetic, () => !capture.IsCurrent(attempt), null, beforeLaunch: BeforeCaptureLaunch, afterLaunch: AfterCaptureLaunch, playbackPreselected: true, microphone: microphone, monitor: _monitorBinding,
+                    current = new CaptureSession(settings, cache, synthetic, () => !capture.IsCurrent(attempt), null,
+                        beforeLaunch: BeforeCaptureLaunch, afterLaunch: AfterCaptureLaunch, playbackPreselected: true,
+                        microphone: microphone, monitor: _monitorBinding,
                         qualificationBinding: storage.SourceQualification);
                     currentReplay = replays.RegisterSession(current);
                     PreserveStorageSession(currentReplay);
@@ -1745,8 +1760,9 @@ namespace F10Recorder
                             var expected = target;
                             var starting = attempt;
                             current = new CaptureSession(settings, cache, false, () => !capture.IsCurrent(starting), target,
-                                () => ScreenshotCapture.SameTarget(expected, windowTarget()), BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone,
-                            qualificationBinding: storage.SourceQualification);
+                                () => ScreenshotCapture.SameTarget(expected, windowTarget()),
+                                BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone,
+                                qualificationBinding: storage.SourceQualification);
                             currentReplay = replays.RegisterSession(current);
                             PreserveStorageSession(currentReplay);
                             var verified = binding.Verify(windowTarget());

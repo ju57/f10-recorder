@@ -56,6 +56,7 @@ internal static class ReplayStorageHostResumeChecks
             CheckClosedHost(root, checks, ClosedCase.DelayedOutcome);
             CheckInactiveSaves(root, checks, () => startupWrites++);
             CheckPrivateWindowResume(root, checks, () => startupWrites++);
+            CheckScreenshotLoss(root, checks, () => startupWrites++);
             Require(startupWrites == 0, "A Save rejection changed startup settings.");
         }
         catch (Exception error) { failure = error; }
@@ -112,6 +113,115 @@ internal static class ReplayStorageHostResumeChecks
                 $"Expected refusal from the private window calibration ({state}). Observed {error}");
             checks.Add("window-private-resume-" + state);
         }
+    }
+
+    static void CheckScreenshotLoss(string root, List<string> checks, Action startupWrite)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, "image-loss")).FullName;
+        var settings = new Settings
+        {
+            SystemAudio = false,
+            OutputDirectory = Path.Combine(profile, "output"),
+            ScreenshotDirectory = Path.Combine(profile, "pictures")
+        };
+        RecordingProfile.Load(profile).Commit(settings, true, false, false);
+        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(profile),
+            new ReplayVolumeReservations(ProfileOwnership.RootDirectory));
+        var closed = new ClosedReplayCheck(storage, () => null, (_, _, _) => { });
+        using var reading = new ManualResetEventSlim();
+        using var finish = new ManualResetEventSlim();
+        int reads = 0;
+        bool delayReader = false;
+        using var host = new RecorderHost(profile, action => action(), true, "F10Recorder.ImageLoss." +
+            Guid.NewGuid().ToString("N"), setStartup: _ => startupWrite(), closed: closed, screenshotSource: (_, _) =>
+            {
+                Interlocked.Increment(ref reads);
+                if (delayReader)
+                {
+                    reading.Set();
+                    Require(finish.Wait(4000), "Controlled reader was never released.");
+                }
+                throw new IOException("Image sources are disabled.");
+            });
+        Require(!host.ProfileStatus.ActivationRequired && host.CaptureProcessId == 0,
+            "The closed host must be able to prepare an image without starting a producer.");
+        // This is the worker's existing acknowledgement boundary. Never open
+        // an image source. A late reply cannot admit a cancelled screenshot.
+        foreach (bool recovered in new[] { false, true })
+        {
+            host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Ready"), new(), false, false);
+            var preparation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool cancelled = false;
+            void Observe(RecorderNotice item)
+            {
+                if (item.Title == "Screenshot not saved")
+                {
+                    cancelled = item.Message.Contains("interrupted", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            void Changed()
+            {
+                if (cancelled && !host.ScreenshotInProgress)
+                {
+                    completed.TrySetResult();
+                }
+            }
+
+            host.Notification += Observe;
+            host.Changed += Changed;
+            host.PrepareRemoteScreenshot = () => preparation.Task;
+            try
+            {
+                host.TakeScreenshot();
+                Require(host.ScreenshotInProgress, "Missing screenshot exclusion during preparation.");
+                host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Updated"), new(), false, false);
+                Require(host.ScreenshotInProgress, "An ordinary status update interrupted a healthy screenshot.");
+                var reported = recovered
+                    ? new CaptureStatus(CapturePhase.Starting, false, "Retry") { EarlierSourceLoss = true }
+                    : new CaptureStatus(CapturePhase.WaitingForTarget, false, "Video stopped.");
+                host.PresentCaptureStatus(reported, new(), false, false);
+                bool released = !host.ScreenshotInProgress;
+                preparation.SetResult();
+                Require(completed.Task.Wait(2000) && released && host.LastScreenshot == null &&
+                    Volatile.Read(ref reads) == 0,
+                    "An interrupted screenshot delayed the loss notice or admitted a late read.");
+                checks.Add(recovered ? "earlier-loss-cancels-pending-screenshot" : "loss-cancels-pending-screenshot");
+            }
+            finally
+            {
+                preparation.TrySetResult();
+                host.PrepareRemoteScreenshot = null;
+                host.Notification -= Observe;
+                host.Changed -= Changed;
+            }
+        }
+
+        // Cancellation cannot expose a notice to an outstanding image read.
+        delayReader = true;
+        host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Ready"), new(), false, false);
+        var joined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Changed += () =>
+        {
+            if (finish.IsSet && !host.ScreenshotInProgress)
+            {
+                joined.TrySetResult();
+            }
+        };
+        host.TakeScreenshot();
+        try
+        {
+            Require(reading.Wait(2000), "The controlled reader did not begin.");
+            host.PresentCaptureStatus(new(CapturePhase.Recovering, false, "Lost display"), new(), false, false);
+            Require(host.ScreenshotInProgress, "Exclusion ended before the reader closed.");
+        }
+        finally
+        {
+            finish.Set();
+        }
+        Require(joined.Task.Wait(2000) && host.LastScreenshot == null && Volatile.Read(ref reads) == 1,
+            "The controlled reader failed to release exclusion after closing.");
+        checks.Add("source-loss-keeps-exclusion-through-reader-closure");
     }
 
     static void CheckDelayedLoss(RecorderHost host)

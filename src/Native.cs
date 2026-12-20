@@ -205,7 +205,7 @@ namespace F10Recorder
             if (!GetMonitorInformation(handle, ref info)) throw new System.ComponentModel.Win32Exception(); return info;
         }
         static string PrimaryDisplayName() { return Monitor(MonitorFromPoint(new DesktopPoint(), 1)).DeviceName; }
-        internal static DesktopRectangle DisplayBounds(IntPtr window) { return Monitor(WindowMonitor(window)).Bounds; }
+        internal static DesktopRectangle DisplayBounds(IntPtr window) => Monitor(WindowMonitor(window)).Bounds;
         internal static IntPtr WindowMonitor(IntPtr window) => MonitorFromWindow(window, 2);
 
         // A GDI display name is shared across the worker and UI even when their

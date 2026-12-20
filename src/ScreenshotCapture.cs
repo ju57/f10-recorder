@@ -1,54 +1,95 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace F10Recorder
 {
     internal static class ScreenshotCapture
     {
-        internal static string Capture(int displayIndex, string outputDirectory)
+        internal static string Capture(int displayIndex, string outputDirectory, CancellationToken sourceLoss = default)
         {
-            return CaptureSource("ddagrab=output_idx=" + (displayIndex < 0 ? Native.PrimaryOutputIndex() : displayIndex) + ":framerate=1:draw_mouse=0", outputDirectory, true);
+            int output = displayIndex < 0 ? Native.PrimaryOutputIndex() : displayIndex;
+            return CaptureSource("ddagrab=output_idx=" + output + ":framerate=1:draw_mouse=0",
+                outputDirectory, true, sourceLoss: sourceLoss);
         }
+
         internal static bool SameTarget(WindowTargetSnapshot expected, WindowTargetSnapshot actual)
         {
             return expected != null && actual != null && expected.Available && actual.Available && expected.Generation == actual.Generation
                 && expected.Handle == actual.Handle && expected.ProcessId == actual.ProcessId && expected.ProcessStartedUtcTicks == actual.ProcessStartedUtcTicks;
         }
-        static void RequireSource(Func<bool> valid)
+        internal static string CaptureSource(string source, string outputDirectory, bool hardware,
+            Func<bool> sourceStillValid = null, CancellationToken sourceLoss = default)
         {
-            if (valid != null && !valid()) throw new IOException("The selected window changed. No screenshot was saved.");
-        }
-        internal static string CaptureSource(string source, string outputDirectory, bool hardware, Func<bool> sourceStillValid = null)
-        {
+            void RequireSource()
+            {
+                sourceLoss.ThrowIfCancellationRequested();
+                if (sourceStillValid != null && !sourceStillValid())
+                {
+                    throw new IOException("The selected window changed. No screenshot was saved.");
+                }
+                sourceLoss.ThrowIfCancellationRequested();
+            }
+
+            sourceLoss.ThrowIfCancellationRequested();
             outputDirectory = Path.GetFullPath(outputDirectory); Directory.CreateDirectory(outputDirectory);
             string name = "Screenshot-" + DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss-fff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6);
             string temporary = Path.Combine(outputDirectory, "." + name + ".partial.png"), destination = Path.Combine(outputDirectory, name + ".png");
             try
             {
-                RequireSource(sourceStillValid);
+                RequireSource();
                 var arguments = new System.Collections.Generic.List<string> { "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i", source };
                 if (hardware) arguments.AddRange(new[] { "-vf", "hwdownload,format=bgra" });
                 arguments.AddRange(new[] { "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", "-y", temporary });
                 using (var job = new Native.ProcessJob())
                 using (var process = CaptureSession.StartProcess(MediaDependency.ResolveExecutable(), arguments, outputDirectory))
                 {
-                    job.Add(process); Task<string> error = process.StandardError.ReadToEndAsync(), output = process.StandardOutput.ReadToEndAsync();
+                    job.Add(process);
+                    // Even on loss, both pipes must drain through process exit.
+                    // The worker joins these readers before revealing the notice.
+                    var output = Task.WhenAll(process.StandardError.ReadToEndAsync(CancellationToken.None),
+                        process.StandardOutput.ReadToEndAsync(CancellationToken.None));
                     var deadline = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
                         while (!process.WaitForExit(50))
                         {
-                            RequireSource(sourceStillValid);
-                            if (deadline.ElapsedMilliseconds >= 15000) throw new TimeoutException("Screenshot capture timed out. Check that the display is available.");
+                            RequireSource();
+                            if (deadline.ElapsedMilliseconds >= 15000)
+                            {
+                                throw new TimeoutException(
+                                    "Screenshot capture timed out. Check that the display is available.");
+                            }
                         }
                     }
-                    catch { if (!process.HasExited) { process.Kill(); process.WaitForExit(); } throw; }
-                    string detail = WindowCaptureTarget.RedactHandle(error.Result); var ignored = output.Result;
-                    if (process.ExitCode != 0 || !File.Exists(temporary)) throw new IOException("Screenshot capture failed. " + detail.Trim());
+                    catch
+                    {
+                        if (!process.HasExited)
+                        {
+                            process.Kill();
+                            process.WaitForExit();
+                        }
+                        try
+                        {
+                            output.GetAwaiter().GetResult();
+                        }
+                        catch (IOException error)
+                        {
+                            // Preserve the interruption or validation failure.
+                            Log.Write("Screenshot pipe closed during shutdown: " + error.Message);
+                        }
+                        throw;
+                    }
+                    string detail = WindowCaptureTarget.RedactHandle(output.GetAwaiter().GetResult()[0]);
+                    sourceLoss.ThrowIfCancellationRequested();
+                    if (process.ExitCode != 0 || !File.Exists(temporary))
+                    {
+                        throw new IOException("Screenshot capture failed. " + detail.Trim());
+                    }
                 }
                 ValidatePng(temporary);
-                RequireSource(sourceStillValid);
+                RequireSource();
                 File.Move(temporary, destination); Log.Write("Screenshot saved: " + destination); return destination;
             }
             finally { CaptureSession.TryDeleteFile(temporary); }

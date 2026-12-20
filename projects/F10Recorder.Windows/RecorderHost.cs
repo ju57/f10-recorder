@@ -17,6 +17,8 @@ internal sealed class RecorderHost : IWindowsRecorder
     readonly bool synthetic;
     readonly ClosedReplayCheck closed;
     readonly Func<int, string, string> captureScreenshot;
+    CancellationTokenSource _screenshot;
+    bool _readingScreenshot;
     readonly Action<bool> startupWriter;
     readonly bool customStartupWriter;
     readonly Func<int> repairMedia;
@@ -50,7 +52,9 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool CanSave => !Applying && !disposed && engine?.CanSave == true;
     public bool Applying { get; private set; }
     public bool CaptureModeKnown => !Applying && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection;
-    public bool ScreenshotInProgress { get; private set; }
+    // A cancelled preparation cannot read an image. Once reading has begun,
+    // keep the UI hidden until the reader has actually joined.
+    public bool ScreenshotInProgress => _readingScreenshot || _screenshot is { IsCancellationRequested: false };
     public string LastScreenshot { get; private set; }
     public string State { get; private set; } = "Starting replay buffer…";
     public bool SaveRegistered => shortcuts.SaveRegistered;
@@ -101,7 +105,12 @@ internal sealed class RecorderHost : IWindowsRecorder
         bool nativeMicrophone = false, ReplayQualificationBinding qualification = null)
     {
         data = WorkerIdentity.DataPath(data);
-        Initialize(data); owner = new RecorderDispatch(dispatch); synthetic = syntheticSource; customStartupWriter = setStartup != null; startupWriter = setStartup ?? WindowsStartup.SetEnabled; captureScreenshot = screenshotSource ?? ScreenshotCapture.Capture;
+        Initialize(data);
+        owner = new RecorderDispatch(dispatch);
+        synthetic = syntheticSource;
+        customStartupWriter = setStartup != null;
+        startupWriter = setStartup ?? WindowsStartup.SetEnabled;
+        captureScreenshot = screenshotSource;
         DataDirectory = data; settingsPath = Path.Combine(data, "settings.json"); profile = RecordingProfile.Load(data); Config = profile.Settings;
         if (qualification != null && (closed != null || syntheticSource || nativeMicrophone || virtualInput != null))
         {
@@ -313,6 +322,13 @@ internal sealed class RecorderHost : IWindowsRecorder
         => PresentCaptureStatus(status, Metrics, engine?.StorageHeld == true, engine?.Paused ?? Paused);
     internal void PresentCaptureStatus(CaptureStatus status, RecorderMetrics metrics, bool storageHeld, bool capturePaused)
     {
+        // A window can keep its identity while delivery stops. Do not let a
+        // pending image hide the interruption for the entire screenshot timeout.
+        if (_screenshot != null && !capturePaused && !storageHeld && (status.EarlierSourceLoss ||
+            status.Phase != Phase && RecorderNotifications.TargetHeading(status.Phase) != null))
+        {
+            _screenshot.Cancel();
+        }
         State = status.Ready && !shortcuts.SaveRegistered ? "Buffering · save shortcut unavailable" : status.Message;
         Phase = status.Phase; Ready = status.Ready;
         if (metrics.ReplayStorageSafetyWarning && !storageWarningPresented)
@@ -666,34 +682,77 @@ internal sealed class RecorderHost : IWindowsRecorder
     }
     public async void TakeScreenshot()
     {
-        if (disposed || ScreenshotInProgress || Applying) return;
+        if (disposed || ScreenshotInProgress || Applying)
+        {
+            return;
+        }
+        if (_screenshot != null)
+        {
+            Notification?.Invoke(new("Screenshot not saved", "Wait for the previous request to finish.",
+                NotificationKind.Warning, 6000));
+            return;
+        }
         if (ProfileStatus.ActivationRequired)
         {
             Notification?.Invoke(new("Recording profile needs attention", ProfileStatus.Message,
                 NotificationKind.Warning, 6000));
             return;
         }
-        ScreenshotInProgress = true; PreparingScreenshot?.Invoke(); Changed?.Invoke();
-        int display = Config.DisplayIndex; string folder = Config.ScreenshotDirectory;
+
+        using var interruption = new CancellationTokenSource();
+        _screenshot = interruption;
+        var token = interruption.Token;
         try
         {
+            PreparingScreenshot?.Invoke();
+            Changed?.Invoke();
+            int display = Config.DisplayIndex;
+            string folder = Config.ScreenshotDirectory;
             // A paused compatible profile still supports screenshots without
             // constructing a replay engine or clearing its retained inputs.
-            var selected = Config.CaptureMode == "window" ? windowTarget?.ReadForScreenshot() : null;
-            if (PrepareRemoteScreenshot != null) await PrepareRemoteScreenshot();
-            await Task.Delay(150);
+            bool window = Config.CaptureMode == "window";
+            var selected = window ? windowTarget?.ReadForScreenshot() : null;
+            if (PrepareRemoteScreenshot != null)
+            {
+                // Drain this acknowledgement even after loss. A late reply
+                // must never release the next screenshot's exclusion barrier.
+                await PrepareRemoteScreenshot();
+            }
+            await Task.Delay(150, token);
+            token.ThrowIfCancellationRequested();
+            _readingScreenshot = true;
             string file = await Task.Run(() =>
             {
-                if (Config.CaptureMode != "window") return captureScreenshot(display, folder);
+                if (!window)
+                {
+                    return captureScreenshot != null
+                        ? captureScreenshot(display, folder)
+                        : ScreenshotCapture.Capture(display, folder, token);
+                }
                 var verified = windowTarget?.ReadForScreenshot();
-                if (!ScreenshotCapture.SameTarget(selected, verified)) throw new IOException("No screenshot was saved. " + (selected != null && !selected.Available ? selected.Reason : verified != null && !verified.Available ? verified.Reason : "The selected window changed."));
-                return ScreenshotCapture.CaptureSource(CaptureSession.WindowVideoSource(verified, 1).Replace(":capture_cursor=1", ":capture_cursor=0"), folder, true,
-                    () => !disposed && ScreenshotCapture.SameTarget(verified, windowTarget?.ReadForScreenshot()));
-            });
+                if (!ScreenshotCapture.SameTarget(selected, verified))
+                {
+                    string reason = selected is { Available: false } ? selected.Reason
+                        : verified is { Available: false } ? verified.Reason : "The selected window changed.";
+                    throw new IOException("No screenshot was saved. " + reason);
+                }
+                string source = CaptureSession.WindowVideoSource(verified, 1)
+                    .Replace(":capture_cursor=1", ":capture_cursor=0");
+                return ScreenshotCapture.CaptureSource(source, folder, true,
+                    () => !disposed && ScreenshotCapture.SameTarget(verified, windowTarget?.ReadForScreenshot()), token);
+            }, token);
             if (!disposed)
             {
                 LastScreenshot = file;
                 Notification?.Invoke(new("Screenshot saved", Path.GetFileName(file), NotificationKind.Success, 4000));
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (!disposed)
+            {
+                Notification?.Invoke(new("Screenshot not saved", "The recording source was interrupted.",
+                    NotificationKind.Warning, 6000));
             }
         }
         catch (Exception ex)
@@ -704,8 +763,17 @@ internal sealed class RecorderHost : IWindowsRecorder
                 Notification?.Invoke(new("Screenshot not saved", ex.Message, NotificationKind.Warning, 6000));
             }
         }
-        finally { ScreenshotInProgress = false; if (!disposed) Changed?.Invoke(); }
+        finally
+        {
+            _readingScreenshot = false;
+            _screenshot = null;
+            if (!disposed)
+            {
+                Changed?.Invoke();
+            }
+        }
     }
+
     public static void OpenFolder(string path) { Directory.CreateDirectory(path); Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
     public void Dispose()
     {
