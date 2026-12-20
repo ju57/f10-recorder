@@ -255,13 +255,13 @@ internal static partial class ReplayCalibrationCatalogChecks
 
     static void CheckNativeWindow(string root, List<string> cases)
     {
-        const WindowCanvas canvas = WindowCanvas.Native900;
-        var key = new ReplayPlaybackKey(1, true, "controlled") { Canvas = canvas };
+        const WindowCanvas NativeSize = WindowCanvas.Native900;
+        var key = new ReplayPlaybackKey(1, true, "controlled") { Canvas = NativeSize };
         var hd = key with { Canvas = WindowCanvas.FullHd };
         var recipe = CaptureSession.WindowReferenceRecipe(key);
         var profile = WindowReplayProfile.FromContext(recipe);
         var reference = WindowReplayProfile.FromContext(CaptureSession.WindowReferenceRecipe(hd));
-        Require(!recipe.Valid && recipe.ValidWindow && profile?.Canvas == canvas &&
+        Require(!recipe.Valid && recipe.ValidWindow && profile?.Canvas == NativeSize &&
             recipe.Arguments.Any(a => a.Contains("gfxcapture=hwnd=<window>") && a.Contains("width=1600:height=900")) &&
             profile.ArgumentsHash != reference.ArgumentsHash && profile.Scope(1) != reference.ScopeForClient(1, 1600, 900),
             "Native must have its own window-only acquisition recipe.");
@@ -278,7 +278,7 @@ internal static partial class ReplayCalibrationCatalogChecks
             : a.Replace("<window>", "123").Replace("<common-clock-filter>", "clock-123")).ToArray();
         WindowReplayProfile Bind(WindowCanvas size) =>
             WindowReplayProfile.Bind(args, target, session, "clock-123", key.Endpoint, 48000, 2, "f32le", size);
-        Require(Bind(canvas) == profile && Bind(WindowCanvas.FullHd) == null, "The wrong live graph entered Native.");
+        Require(Bind(NativeSize) == profile && Bind(WindowCanvas.FullHd) == null, "The wrong live graph entered Native.");
         cases.Add("native-canvas-cross-checks-client-recipe-and-output");
 
         var (observations, measure) = ClientMeasurement(directory, profile, key, 1600, 900);
@@ -317,7 +317,7 @@ internal static partial class ReplayCalibrationCatalogChecks
                 })
                 {
                     samples[i] = other;
-                    Refuse(() => Reissue(exact ? receipt.Sources : samples, exact ? samples : receipt.LegacyOutputs, canvas));
+                    Refuse(() => Reissue(exact ? receipt.Sources : samples, exact ? samples : receipt.LegacyOutputs, NativeSize));
                 }
             }
         }
@@ -331,18 +331,18 @@ internal static partial class ReplayCalibrationCatalogChecks
         ReplayCalibrationAvailability LoadWindow(WindowCanvas size) =>
             ReplayCalibrationCatalog.LoadFrom(directory, ControlledHost, 1, window: true, canvas: size);
         File.WriteAllBytes(normalFile, fullBytes);
-        Require(LoadWindow(canvas).Model == null && LoadWindow(WindowCanvas.FullHd).Model != null, "Missing Native fell back.");
+        Require(LoadWindow(NativeSize).Model == null && LoadWindow(WindowCanvas.FullHd).Model != null, "Missing Native fell back.");
         File.WriteAllBytes(nativeFile, fullBytes);
         File.WriteAllBytes(normalFile, bytes);
-        Require(LoadWindow(canvas).Model == null && LoadWindow(WindowCanvas.FullHd).Model == null,
+        Require(LoadWindow(NativeSize).Model == null && LoadWindow(WindowCanvas.FullHd).Model == null,
             "Changing a filename transferred a receipt.");
         File.WriteAllBytes(normalFile, fullBytes);
         File.WriteAllBytes(nativeFile, JsonSerializer.SerializeToUtf8Bytes(new WindowReplayReceipt(
-            reference with { Canvas = canvas }, receipt)));
-        Require(LoadWindow(canvas).Model == null, "Native label transferred a 1080p command.");
+            reference with { Canvas = NativeSize }, receipt)));
+        Require(LoadWindow(NativeSize).Model == null, "Native label transferred a 1080p command.");
         File.WriteAllBytes(nativeFile, bytes);
-        var loaded = LoadWindow(canvas);
-        var pin = new WindowReceiptBinding(directory, 1, ReplayCalibrationCatalog.ByteHash(bytes)) { Canvas = canvas };
+        var loaded = LoadWindow(NativeSize);
+        var pin = new WindowReceiptBinding(directory, 1, ReplayCalibrationCatalog.ByteHash(bytes)) { Canvas = NativeSize };
         var selected = loaded.Model;
         Require(selected?.WindowReceipt == pin && Applicable(selected, directory) &&
             ReplayCalibrationCatalog.LoadPrivateWindow(pin, key, ControlledHost).Model?.WindowReceipt == pin,
@@ -357,25 +357,37 @@ internal static partial class ReplayCalibrationCatalogChecks
 
         string security = Path.Combine(root, "native-security");
         using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(directory, security),
-            new ReplayVolumeReservations(security), catalog: () => LoadWindow(canvas), applicable: Applicable);
+            new ReplayVolumeReservations(security), catalog: () => LoadWindow(NativeSize), applicable: Applicable);
         var settings = new Settings
         {
             CaptureMode = "window", WindowExecutable = Path.Combine(root, "fixture.exe"), WindowClass = "fixture",
             ReplayMinutes = 1, SystemAudio = true, PlaybackEndpointId = key.Endpoint
         };
+        void CheckTraining(ReplayCalibrationReceipt measurement, WindowReplayProfile binding)
+        {
+            var training = measurement.Model with { WindowProfile = binding };
+            using var collector = new ReplayStorageCoordinator(new ReplayStorageStopLatch(directory, security),
+                new ReplayVolumeReservations(security), catalog: () => new(training, null), applicable: Applicable);
+            ReplayCalibrationRun.CheckWindowCollection(directory, collector, settings, binding.Canvas);
+            Require(!collector.CapturePending && !collector.Hold.Held, "Preflight started or stopped a capture.");
+        }
+        CheckTraining(receipt, profile);
+        CheckTraining(fullMeasurement(fullSamples), reference);
+        cases.Add("window-cohort-and-held-out-use-the-same-native-or-reference-recipe");
+
         Refuse(() => storage.RequireAdmission(directory, directory, settings));
         Refuse(() => storage.RequireResume(directory, directory, hd, window: true));
         Refuse(() => storage.RequirePlaybackModel(recipe, settings, false));
-        storage.RequireAdmission(directory, directory, settings, canvas);
+        storage.RequireAdmission(directory, directory, settings, NativeSize);
         storage.RequireResume(directory, directory, key, window: true);
-        Require(storage.RequirePlaybackModel(recipe, settings, false, canvas).WindowReceipt == pin,
+        Require(storage.RequirePlaybackModel(recipe, settings, false, NativeSize).WindowReceipt == pin,
             "The admission model changed.");
         bool stopped = false;
         storage.BeginCapture(profile.Scope(1), directory, directory, () => stopped = true, replayMinutes: 1,
             playback: key, expectedRevision: selected.Revision, window: true);
         Require(storage.CapturePending && !stopped, "The matching Native model could not hold a capture guard.");
         File.AppendAllText(nativeFile, " ");
-        Require(!Applicable(selected, directory) && LoadWindow(canvas).Model?.Revision == selected.Revision &&
+        Require(!Applicable(selected, directory) && LoadWindow(NativeSize).Model?.Revision == selected.Revision &&
             ReplayCalibrationCatalog.LoadPrivateWindow(pin, key, ControlledHost).Model == null,
             "Replacement did not invalidate the original pin.");
         Require(SpinWait.SpinUntil(() => storage.Poll(), 3000) && stopped && storage.Stopped &&

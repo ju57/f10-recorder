@@ -89,14 +89,14 @@ internal static partial class ReplayCalibrationCatalog
     const string StagingRecipe = "staging=accepted-calibrated-scratch-and-held-authority-only|training=unstaged|packet-heldouts=protected-input-sha256-at-most8MiB-feed-and-producer-joined|exact-fallback=unstaged";
     const string AcquisitionRecipe = "index=complete-accepted-selection-prepared-hits-plus-real-misses|hits<=live-prepared-owners<=inputs|misses=actual-finished-sources|miss-workers=min(4,misses)-cancellable30s-real-joined|all-hit=pristine-unused-batch-no-started-reader-empty-lifetime-joined|all-accepted-source-byte-hashes-remain-complete";
     internal static readonly string RecipeHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Recipe + "|" + StagingRecipe + "|" + AcquisitionRecipe)));
-    static readonly string NativeWindowRecipe = ByteHash(Encoding.UTF8.GetBytes(
+    static readonly string s_nativeWindowRecipe = ByteHash(Encoding.UTF8.GetBytes(
         Recipe.Replace("1920x1080-video", "1600x900-video", StringComparison.Ordinal) + "|" + StagingRecipe + "|"
         + AcquisitionRecipe + "|selected-window-native-v2|client=1600x900|each-command-and-acquisition-bound"));
 
     internal static string RecipeFor(WindowCanvas canvas) => canvas switch
     {
         WindowCanvas.FullHd => RecipeHash,
-        WindowCanvas.Native900 => NativeWindowRecipe,
+        WindowCanvas.Native900 => s_nativeWindowRecipe,
         _ => throw new IOException("Unknown measurement recipe.")
     };
 

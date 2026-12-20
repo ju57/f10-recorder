@@ -41,12 +41,15 @@ internal static class WindowGeometry
         _ => throw new IOException("Unmeasured window dimensions.")
     };
 
-    internal static WindowCanvas? Supported(int width, int height) => (width, height) switch
+    internal static WindowCanvas? Supported(int width, int height)
     {
-        (1920, 1080) => WindowCanvas.FullHd,
-        (1600, 900) => WindowCanvas.Native900,
-        _ => null
-    };
+        var size = (width, height);
+        if (size == WindowCanvas.FullHd.Size())
+        {
+            return WindowCanvas.FullHd;
+        }
+        return size == WindowCanvas.Native900.Size() ? WindowCanvas.Native900 : null;
+    }
 }
 
 // Only the per-session values are variable. The selected HWND remains mandatory

@@ -1346,6 +1346,11 @@ internal static partial class ReplayCalibrationRun
         ReplayTransportBatchTiming IndexBatch = null, ReplaySaveTiming Timing = null, Sample LegacyOutput = null, string Variant = null,
         string AcquisitionSelectionHash = null, ReplayCalibrationNativeReceipt NativeExport = null);
 
+    static void RequireCollectorAdmission(CalibrationPlan plan, ReplayStorageCoordinator storage, string root, Settings settings)
+    {
+        storage.RequireAdmission(Path.Combine(root, "buffer"), root, settings, MeasurementCanvas(plan));
+    }
+
     static Sample Collect(CalibrationPlan plan, string label, Sampler sampler, ReplayReferenceModel model, List<object> processes,
         Action<int, IntPtr> beforeForeground = null, Dictionary<string, ReplayPublicationLease> qualificationOutputs = null,
         PlaybackContext diagnostic = null, string windowEndpoint = null)
@@ -1710,7 +1715,7 @@ internal static partial class ReplayCalibrationRun
                 captureStorage = diagnostic == null
                     ? new ReplayStorageCoordinator(captureLatch, sharedClaims, catalog: () => new(model, null))
                     : PlaybackGuard(captureLatch, sharedClaims, diagnostic);
-                captureStorage.RequireAdmission(Path.Combine(root, "buffer"), root, settings);
+                RequireCollectorAdmission(plan, captureStorage, root, settings);
             }
             if (Exact14(plan) && label == "H03")
             {

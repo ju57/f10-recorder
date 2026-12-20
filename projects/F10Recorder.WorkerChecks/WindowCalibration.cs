@@ -152,12 +152,12 @@ internal static partial class ReplayCalibrationRun
     sealed class CalibrationWindow : IDisposable
     {
         readonly WindowCaptureTarget target;
-        readonly WindowCanvas canvas;
+        readonly WindowCanvas _canvas;
         internal readonly WindowTargetSnapshot Original;
 
         internal CalibrationWindow(Process fixture, IntPtr hwnd, Settings settings, WindowCanvas canvas)
         {
-            this.canvas = canvas;
+            _canvas = canvas;
             var choice = WindowCaptureTarget.Inspect(hwnd);
             Require(choice != null && choice.ProcessId == fixture.Id
                 && choice.ProcessStartedUtcTicks == fixture.StartTime.ToUniversalTime().Ticks
@@ -174,11 +174,15 @@ internal static partial class ReplayCalibrationRun
                 Require(Original.Available && Original.Handle == choice.Handle && Original.ProcessId == fixture.Id
                     && WindowReplayProfile.ClientCanvas(Original) == canvas, "A unique fixture of the reviewed size is required.");
             }
-            catch { target.Dispose(); throw; }
+            catch
+            {
+                target.Dispose();
+                throw;
+            }
         }
 
         internal bool Valid() => ScreenshotCapture.SameTarget(Original, target.Read())
-            && WindowReplayProfile.ClientCanvas(Original) == canvas;
+            && WindowReplayProfile.ClientCanvas(Original) == _canvas;
         public void Dispose() => target.Dispose();
     }
 }
