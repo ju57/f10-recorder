@@ -75,7 +75,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public RecorderMetrics Metrics => status.Metrics;
     public string EngineCapabilityContext => status.Instance + ":" + status.EngineCapabilityContext;
     public event Action Changed, OpenSettingsRequested, OverlayRequested, QuitRequested, PreparingScreenshot;
-    public event RecorderNotice Notification;
+    public event Action<RecorderNotice> Notification;
     public event Action<string, bool> Saved;
     internal void Update(WorkerStatus next)
     {
@@ -100,8 +100,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 case "quit": QuitRequested?.Invoke(); break;
                 case "prepareScreenshot": PreparingScreenshot?.Invoke(); Fire("screenshotPrepared"); break;
                 case "notification":
-                    Notification?.Invoke(item.Title, item.Message, (NotificationKind)item.NotificationKind,
-                        item.Duration, item.PublishedReplay);
+                    Notification?.Invoke(item.ToNotice());
                     break;
                 case "saved": Saved?.Invoke(item.Message, item.Success); break;
             }
@@ -124,7 +123,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 post(() => { if (!disposed) { capabilityRevision++; modeKnown = false; status.Ready = false; status.CanSave = false; status.Phase = CapturePhase.Reconnecting; status.State = "Recorder unavailable · reconnecting…"; Changed?.Invoke(); } });
                 if (ex is WorkerProtocolMismatchException)
                 {
-                    post(() => { if (!disposed) { status.State = ex.Message; Notification?.Invoke("Recorder build mismatch", ex.Message, NotificationKind.Warning, 6000); Changed?.Invoke(); } });
+                    post(() => { if (!disposed) { status.State = ex.Message; Notification?.Invoke(new("Recorder build mismatch", ex.Message, NotificationKind.Warning, 6000)); Changed?.Invoke(); } });
                     break;
                 }
                 if (!stopping && WorkerProtocol.WasStopped(DataDirectory))
@@ -152,7 +151,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     {
         if (disposed || stopping) return;
         try { await Command(new WorkerRequest { Command = command, Value = value }); }
-        catch (Exception ex) { if (!disposed) Notification?.Invoke("Recorder command failed", ex.Message, NotificationKind.Warning, 6000); Log.Write(ex.ToString()); }
+        catch (Exception ex) { if (!disposed) Notification?.Invoke(new("Recorder command failed", ex.Message, NotificationKind.Warning, 6000)); Log.Write(ex.ToString()); }
     }
     public void SampleForeground() { }
     // The UI thread owns this queue. Only wait for admission, never for export.
@@ -162,7 +161,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         if (Applying || disposed || stopping) return;
         if (submissions.Count >= 3)
         {
-            Notification?.Invoke("Replay not saved", "Three replay requests are awaiting confirmation.", NotificationKind.Warning, 6000);
+            Notification?.Invoke(new("Replay not saved", "Three replay requests are awaiting confirmation.", NotificationKind.Warning, 6000));
             return;
         }
         submissions.Enqueue(new WorkerRequest { Command = "save" }.ForDispatch());
@@ -182,7 +181,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             }
             catch (Exception ex)
             {
-                if (!disposed) Notification?.Invoke("Recorder command failed", ex.Message, NotificationKind.Warning, 6000);
+                if (!disposed) Notification?.Invoke(new("Recorder command failed", ex.Message, NotificationKind.Warning, 6000));
                 Log.Write(ex.ToString());
             }
             finally { submissions.Dequeue(); }

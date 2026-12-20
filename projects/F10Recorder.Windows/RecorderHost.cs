@@ -70,7 +70,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     public event Action OverlayRequested;
     public event Action QuitRequested;
     public event Action PreparingScreenshot;
-    public event RecorderNotice Notification;
+    public event Action<RecorderNotice> Notification;
     public event Action<string, bool> Saved;
     internal event Action<string, bool, ReplayRequestInfo, string> ReplayOutcome;
 
@@ -119,8 +119,7 @@ internal sealed class RecorderHost : IWindowsRecorder
                 finally { SyncMicrophoneShortcut(); }
             });
         }
-        notices = new RecorderNotifications((title, message, kind, duration, saved) =>
-            Notification?.Invoke(title, message, kind, duration, saved));
+        notices = new RecorderNotifications(item => Notification?.Invoke(item));
         shortcuts.Pressed += () => ShortcutAction(SaveReplay); shortcuts.OverlayPressed += () => OverlayRequested?.Invoke(); shortcuts.ScreenshotPressed += TakeScreenshot;
         shortcuts.EnvironmentChanged += () => Restart(environmentChange: true);
         shortcuts.CommandRequested += command => ShortcutAction(() => { switch (command) { case 1: OpenSettingsRequested?.Invoke(); break; case 2: Pause(true); break; case 3: Pause(false); break; case 4: QuitRequested?.Invoke(); break; case 5: OverlayRequested?.Invoke(); break; case 6: TakeScreenshot(); break; } });
@@ -176,7 +175,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     void ShortcutAction(Action action)
     {
         try { action(); }
-        catch (Exception ex) { Notification?.Invoke("Recording profile needs attention", ex.Message, NotificationKind.Warning, 6000); Log.Write(ex.Message); }
+        catch (Exception ex) { Notification?.Invoke(new("Recording profile needs attention", ex.Message, NotificationKind.Warning, 6000)); Log.Write(ex.Message); }
     }
     void Register(Settings settings)
     {
@@ -254,7 +253,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         var current = engine;
         current.StorageWarning += reason => Dispatch(() =>
         {
-            if (!storageWarningPresented) Notification?.Invoke("Replay storage is low", reason, NotificationKind.Warning, 6000);
+            if (!storageWarningPresented) Notification?.Invoke(new("Replay storage is low", reason, NotificationKind.Warning, 6000));
             storageWarningPresented = true;
         });
         current.CaptureStatusChanged += () => Dispatch(() => PresentCaptureStatus(current.ReadForPresentation()));
@@ -293,7 +292,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         State = status.Ready && !shortcuts.SaveRegistered ? "Buffering · save shortcut unavailable" : status.Message;
         Phase = status.Phase; Ready = status.Ready;
         if (metrics.ReplayStorageSafetyWarning && !storageWarningPresented)
-            Notification?.Invoke("Replay storage is low", "Unreserved replay storage is below five decimal GB.", NotificationKind.Warning, 6000);
+            Notification?.Invoke(new("Replay storage is low", "Unreserved replay storage is below five decimal GB.", NotificationKind.Warning, 6000));
         storageWarningPresented = metrics.ReplayStorageSafetyWarning;
         if (storageHeld)
         {
@@ -302,7 +301,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             // otherwise a later Pause is skipped as already satisfied.
             Paused = capturePaused; Ready = false; Phase = CapturePhase.Paused;
             State = "Storage safety hold: " + metrics.ReplayStorageSafetyReason;
-            if (!storageHoldPresented) Notification?.Invoke("Replay recording paused for storage", metrics.ReplayStorageSafetyReason, NotificationKind.Warning, 0);
+            if (!storageHoldPresented) Notification?.Invoke(new("Replay recording paused for storage", metrics.ReplayStorageSafetyReason, NotificationKind.Warning, 0));
             storageHoldPresented = true;
         }
         else storageHoldPresented = false;
@@ -636,7 +635,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     public async void TakeScreenshot()
     {
         if (disposed || ScreenshotInProgress || Applying) return;
-        if (ProfileStatus.ActivationRequired) { Notification?.Invoke("Recording profile needs attention", ProfileStatus.Message, NotificationKind.Warning, 6000); return; }
+        if (ProfileStatus.ActivationRequired) { Notification?.Invoke(new("Recording profile needs attention", ProfileStatus.Message, NotificationKind.Warning, 6000)); return; }
         ScreenshotInProgress = true; PreparingScreenshot?.Invoke(); Changed?.Invoke();
         int display = Config.DisplayIndex; string folder = Config.ScreenshotDirectory;
         try
@@ -654,9 +653,9 @@ internal sealed class RecorderHost : IWindowsRecorder
                 return ScreenshotCapture.CaptureSource(CaptureSession.WindowVideoSource(verified, 1).Replace(":capture_cursor=1", ":capture_cursor=0"), folder, true,
                     () => !disposed && ScreenshotCapture.SameTarget(verified, windowTarget?.ReadForScreenshot()));
             });
-            if (!disposed) { LastScreenshot = file; Notification?.Invoke("Screenshot saved", Path.GetFileName(file), NotificationKind.Success, 4000); }
+            if (!disposed) { LastScreenshot = file; Notification?.Invoke(new("Screenshot saved", Path.GetFileName(file), NotificationKind.Success, 4000)); }
         }
-        catch (Exception ex) { Log.Write(ex.ToString()); if (!disposed) Notification?.Invoke("Screenshot not saved", ex.Message, NotificationKind.Warning, 6000); }
+        catch (Exception ex) { Log.Write(ex.ToString()); if (!disposed) Notification?.Invoke(new("Screenshot not saved", ex.Message, NotificationKind.Warning, 6000)); }
         finally { ScreenshotInProgress = false; if (!disposed) Changed?.Invoke(); }
     }
     public static void OpenFolder(string path) { Directory.CreateDirectory(path); Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }

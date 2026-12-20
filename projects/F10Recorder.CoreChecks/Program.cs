@@ -204,7 +204,7 @@ var disconnected = ReplayPresentation.Describe(CapturePhase.Reconnecting, "", fa
 Require(!disconnected.Healthy && !disconnected.CanSave && disconnected.Heading == "Recorder unavailable" &&
     disconnected.Detail.Contains("cannot be confirmed"), "Unconfirmed worker status must override stale storage and save state.");
 var notices = new List<string>();
-var notifications = new RecorderNotifications((title, message, kind, duration, _) => notices.Add(title));
+var notifications = new RecorderNotifications(item => notices.Add(item.Title));
 for (int i = 0; i < 10; i++) notifications.CaptureChanged(CapturePhase.WaitingForTarget, "No matching window.", false, false, settings, true);
 Require(notices.Count == 1, "Polling a missing window must not repeatedly interrupt the user.");
 notifications.CaptureChanged(CapturePhase.Buffering, "", true, false, settings, true);

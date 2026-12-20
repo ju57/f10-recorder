@@ -464,13 +464,24 @@ internal static class CaptureStatusChecks
             capture.CompleteReset(request);
             Require(capture.RestartPending && capture.ReadCaptureStatus().Phase == CapturePhase.Paused, "Old cleanup acknowledged a newer command.");
         });
+        Check("only-saved-notice-carries-the-matching-file", () =>
+        {
+            var saved = new SavedReplay("selected.mp4", Guid.NewGuid());
+            var item = new RecorderNotice("Replay saved", "Gap", NotificationKind.ReplaySaved, 5000, saved);
+            var wire = WorkerEvent.Notice(item);
+            Require(wire.ToNotice() == item, "Lost the replay request or interval message in transit.");
+            var other = item with { Kind = NotificationKind.ReplayFailed };
+            Require(WorkerEvent.Notice(other).PublishedReplay == null, "A failure offered a file.");
+            wire.NotificationKind = (int)NotificationKind.TargetWarning;
+            Require(wire.ToNotice().Saved == null, "A different notification inherited a replay action.");
+        });
         Check("recovery-survives-same-batch-save-result", () =>
         {
             var cards = new Dictionary<NotificationKind, string>();
-            var notices = new RecorderNotifications((title, _, kind, _, _) =>
+            var notices = new RecorderNotifications(item =>
             {
-                var slot = kind == NotificationKind.TargetWarning ? kind : NotificationKind.Info;
-                cards[slot] = title;
+                var slot = item.Kind == NotificationKind.TargetWarning ? item.Kind : NotificationKind.Info;
+                cards[slot] = item.Title;
             });
             notices.CaptureChanged(CapturePhase.Recovering, "Display unavailable.", false, false,
                 new Settings(), true);
@@ -482,12 +493,12 @@ internal static class CaptureStatusChecks
         Check("typed-recovery-notification-does-not-parse-message", () =>
         {
             var titles = new List<string>();
-            var notices = new RecorderNotifications((title, _, _, _, _) => titles.Add(title));
+            var notices = new RecorderNotifications(item => titles.Add(item.Title));
             notices.CaptureChanged(CapturePhase.Recovering, "Encoder exited", false, false, new Settings(), true);
             notices.CaptureChanged(CapturePhase.Buffering, "Advancing", true, false, new Settings(), true);
             Require(titles.SequenceEqual(new[] { "Recording is recovering", "Replay recording recovered" }), "Typed recovery lost its notices.");
             titles.Clear();
-            notices = new RecorderNotifications((title, _, _, _, _) => titles.Add(title));
+            notices = new RecorderNotifications(item => titles.Add(item.Title));
             notices.CaptureChanged(CapturePhase.Starting, "Recovering: arbitrary display text", false, false, new Settings(), true);
             Require(titles.Count == 0, "English display text changed the notification phase.");
         });
@@ -564,7 +575,7 @@ internal static class CaptureStatusChecks
         {
             var titles = new List<string>(); var log = new List<string>(); var queue = new Queue<Action>();
             var capture = new CaptureLifecycle(false, log.Add);
-            var notices = new RecorderNotifications((title, _, _, _, _) => titles.Add(title));
+            var notices = new RecorderNotifications(item => titles.Add(item.Title));
             var dispatch = new RecorderDispatch(queue.Enqueue).NextGeneration();
             capture.CaptureStatusChanged += () => dispatch(() =>
             {
@@ -582,7 +593,7 @@ internal static class CaptureStatusChecks
         {
             var queue = new System.Collections.Concurrent.ConcurrentQueue<Action>();
             var dispatch = new RecorderDispatch(queue.Enqueue).NextGeneration();
-            var titles = new List<string>(); var notices = new RecorderNotifications((title, _, _, _, _) => titles.Add(title));
+            var titles = new List<string>(); var notices = new RecorderNotifications(item => titles.Add(item.Title));
             var capture = new CaptureLifecycle(false, _ => { });
             capture.CaptureStatusChanged += () => dispatch(() => capture.ReadCaptureStatus());
             var saves = new ReplaySaveNotifications();

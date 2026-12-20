@@ -18,16 +18,16 @@ namespace F10Recorder
         ReplayQueued
     }
     internal sealed record SavedReplay(string Path, Guid? RequestId);
-    internal delegate void RecorderNotice(string title, string message, NotificationKind kind,
-        int duration, SavedReplay saved = null);
+    internal sealed record RecorderNotice(string Title, string Message, NotificationKind Kind,
+        int DurationMilliseconds, SavedReplay Saved = null);
 
     internal sealed class RecorderNotifications
     {
-        readonly RecorderNotice show;
+        readonly Action<RecorderNotice> show;
         bool buffering, recovering;
         DateTime lastRecovery = DateTime.MinValue;
         CapturePhase lastTargetPhase = CapturePhase.Unknown;
-        internal RecorderNotifications(RecorderNotice present)
+        internal RecorderNotifications(Action<RecorderNotice> present)
         {
             show = present;
         }
@@ -36,9 +36,9 @@ namespace F10Recorder
             buffering = false;
             recovering = false;
             lastTargetPhase = CapturePhase.Unknown;
-            show(paused ? "Replay recording paused" : "Starting replay recording",
+            show(new(paused ? "Replay recording paused" : "Starting replay recording",
                 paused ? "Replay buffering is off until you resume." : "Preparing your replay buffer…",
-                paused ? NotificationKind.ReplayPaused : NotificationKind.ReplayResuming, 4000);
+                paused ? NotificationKind.ReplayPaused : NotificationKind.ReplayResuming, 4000));
         }
         internal void StateChanged(CapturePhase phase, string message, bool ready, bool paused, Settings settings,
             bool saveShortcutAvailable)
@@ -53,9 +53,9 @@ namespace F10Recorder
             {
                 if (!buffering)
                 {
-                    show(recovering ? "Replay recording recovered" : "Replay recording active", "Up to " +
+                    show(new(recovering ? "Replay recording recovered" : "Replay recording active", "Up to " +
                         settings.ReplayMinutes + " minutes · " + (saveShortcutAvailable ? settings.HotkeyText +
-                        " to save" : "Save from the overlay"), NotificationKind.RecordingReady, 4000);
+                        " to save" : "Save from the overlay"), NotificationKind.RecordingReady, 4000));
                 }
                 buffering = true;
                 recovering = false;
@@ -72,13 +72,13 @@ namespace F10Recorder
                     lastRecovery = DateTime.UtcNow;
                     // A Save can finish in this same worker batch. Keep the
                     // interruption on the independent source notice.
-                    show(TargetHeading(phase), message, NotificationKind.TargetWarning, 6000);
+                    show(new(TargetHeading(phase), message, NotificationKind.TargetWarning, 6000));
                 }
             }
         }
         internal const string InterruptionDetail = "Capture was interrupted. Check recording status for current availability.";
         internal void ReportInterruption() =>
-            show("Recording was interrupted", InterruptionDetail, NotificationKind.TargetWarning, 4000);
+            show(new("Recording was interrupted", InterruptionDetail, NotificationKind.TargetWarning, 4000));
         internal static string TargetHeading(CapturePhase phase) => phase switch
         {
             CapturePhase.Recovering => "Recording is recovering",
@@ -95,7 +95,7 @@ namespace F10Recorder
                 buffering = false;
                 if (!paused && phase != lastTargetPhase)
                 {
-                    show(heading, message, NotificationKind.TargetWarning, 4000);
+                    show(new(heading, message, NotificationKind.TargetWarning, 4000));
                 }
                 lastTargetPhase = phase;
                 return;
@@ -105,13 +105,13 @@ namespace F10Recorder
         }
         internal void SaveQueued()
         {
-            show("Replay queued", "Your replay will save after the earlier request.",
-                NotificationKind.ReplayQueued, 2500);
+            show(new("Replay queued", "Your replay will save after the earlier request.",
+                NotificationKind.ReplayQueued, 2500));
         }
 
         internal void SaveStarted()
         {
-            show("Saving replay…", "Saving the available completed footage.", NotificationKind.ReplaySaving, 0);
+            show(new("Saving replay…", "Saving the available completed footage.", NotificationKind.ReplaySaving, 0));
         }
         internal void SaveFinished(string message, bool success) => SaveFinished(message, success, null);
         internal void SaveFinished(string message, bool success, RecorderMetrics metrics, Guid? requestId = null)
@@ -119,8 +119,8 @@ namespace F10Recorder
             if (metrics?.ReplaySaveState is "Skipped" or "Canceled")
             {
                 bool skipped = metrics.ReplaySaveState == "Skipped";
-                show(skipped ? "Replay skipped" : "Replay canceled", message,
-                    skipped ? NotificationKind.ReplaySkipped : NotificationKind.ReplayCanceled, 4000);
+                show(new(skipped ? "Replay skipped" : "Replay canceled", message,
+                    skipped ? NotificationKind.ReplaySkipped : NotificationKind.ReplayCanceled, 4000));
                 return;
             }
             string detail = success ? System.IO.Path.GetFileName(message) : message;
@@ -158,8 +158,8 @@ namespace F10Recorder
             var kind = success ? NotificationKind.ReplaySaved
                 : metrics == null ? NotificationKind.Warning : NotificationKind.ReplayFailed;
             int visibleMilliseconds = success ? 5000 : kind == NotificationKind.ReplayFailed ? 0 : 6000;
-            show(success ? "Replay saved" : "Replay not saved", detail, kind, visibleMilliseconds,
-                success ? new SavedReplay(message, requestId) : null);
+            show(new(success ? "Replay saved" : "Replay not saved", detail, kind, visibleMilliseconds,
+                success ? new SavedReplay(message, requestId) : null));
         }
     }
 }

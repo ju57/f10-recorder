@@ -110,7 +110,8 @@ internal static class StorageNoticeChecks
         var overlay = new NoticeActions(client, () => { });
         overlay.Attach(stack);
         var publication = new SavedReplay(Path.Combine(root, "fixture.mp4"), Guid.NewGuid());
-        stack.PresentFromRecorder(client, "Replay saved", "Saved 2 s.", NotificationKind.ReplaySaved, 200, null, publication);
+        stack.PresentFromRecorder(client,
+            new("Replay saved", "Saved 2 s.", NotificationKind.ReplaySaved, 200, publication), null);
         var result = stack.Results.Single();
         Require(result.IsVisible && result.Publication == publication, "The visible result lost its request or file.");
         CheckPassive(result);
@@ -129,7 +130,8 @@ internal static class StorageNoticeChecks
             "The released result kept actions, failed to expire or hid the independent storage hold.");
         // A screenshot hides the stack. It cannot grant each queued
         // result another full lifetime or consume time while hidden.
-        stack.PresentFromRecorder(client, "Replay saved", "Saved 2 s.", NotificationKind.ReplaySaved, 1200, null, publication);
+        stack.PresentFromRecorder(client,
+            new("Replay saved", "Saved 2 s.", NotificationKind.ReplaySaved, 1200, publication), null);
         for (int i = 0; i < 2; i++)
         {
             await Task.Delay(400);
@@ -143,8 +145,8 @@ internal static class StorageNoticeChecks
         await Task.Delay(800);
         Require(!result.HasNotice && !result.IsVisible && stack.Problem.IsVisible,
             "Repeated screenshot preparation reset the entire saved lifetime.");
-        stack.PresentFromRecorder(client, "Replay not saved", "Controlled failure.",
-            NotificationKind.ReplayFailed, 150, null);
+        stack.PresentFromRecorder(client,
+            new("Replay not saved", "Controlled failure.", NotificationKind.ReplayFailed, 150), null);
         await Task.Delay(450);
         Require(result.IsVisible && result.HasNotice && result.Publication == null,
             "A failed outcome expired or inherited another outcome's path.");
@@ -319,9 +321,9 @@ internal static class StorageNoticeChecks
             AutomationProperties.GetName(button) == "Dismiss " + title);
 
     static RecorderNotifications RecordNotices(List<WorkerEvent> events) =>
-        new((title, message, kind, duration, saved) =>
+        new(item =>
         {
-            var notice = WorkerEvent.Notice(title, message, kind, duration, saved);
+            var notice = WorkerEvent.Notice(item);
             notice.Sequence = events.Count + 1;
             events.Add(notice);
         });
@@ -330,8 +332,7 @@ internal static class StorageNoticeChecks
     {
         var client = new WorkerRecorder(new WorkerStatus { Instance = instance, Config = config },
             _ => throw new IOException("Unexpected action."), root);
-        client.Notification += (title, message, kind, duration, saved) =>
-            stack.PresentFromRecorder(client, title, message, kind, duration, null, saved);
+        client.Notification += item => stack.PresentFromRecorder(client, item, null);
         return client;
     }
 
@@ -636,8 +637,7 @@ internal static class StorageNoticeChecks
             Config = new Settings(), Phase = CapturePhase.Paused, Paused = true, ScreenshotInProgress = true
         }, _ => throw new IOException("Unexpected action."), root);
         stack.Observe(true, true, null, "Still held", "hold");
-        var notices = new RecorderNotifications((title, message, kind, duration, saved) =>
-            stack.PresentFromRecorder(client, title, message, kind, duration, null, saved));
+        var notices = new RecorderNotifications(item => stack.PresentFromRecorder(client, item, null));
         notices.SaveStarted();
         notices.SaveFinished("kept.mp4", true);
         notices.SaveFinished("One", false, new RecorderMetrics { ReplaySaveState = "Skipped" });
@@ -890,8 +890,7 @@ internal static class StorageNoticeChecks
         }, root);
         receiver = client;
         client.Changed += () => stack.ObserveSource(client, null);
-        client.Notification += (title, message, kind, duration, saved) =>
-            stack.PresentFromRecorder(client, title, message, kind, duration, null, saved);
+        client.Notification += item => stack.PresentFromRecorder(client, item, null);
         stack.ObserveSource(client, null, lossEvent: true);
         await client.ApplyAsync(new Settings { CaptureMode = "monitor", SaveKey = 119 }, false);
         bool delivered = !client.Applying && client.CaptureModeKnown && stack.Target.HasNotice &&

@@ -111,15 +111,15 @@ public sealed class App : Application
                 try
                 {
                     await Recorder.RepairMediaAsync();
-                    PresentNotice(
+                    PresentNotice(new(
                         "Recording engine ready",
                         "The approved recording engine is available.",
                         NotificationKind.Success,
-                        4000);
+                        4000));
                 }
                 catch (Exception ex)
                 {
-                    PresentNotice("Recording engine repair failed", ex.Message, NotificationKind.Warning, 6000);
+                    PresentNotice(new("Recording engine repair failed", ex.Message, NotificationKind.Warning, 6000));
                 }
             });
         menu.Items.Add(new NativeMenuItemSeparator());
@@ -175,9 +175,9 @@ public sealed class App : Application
         SettingsWindow.ToggleOverlay();
         Update();
     }
-    void PresentNotice(string title, string message, NotificationKind kind, int duration, SavedReplay saved = null)
+    void PresentNotice(RecorderNotice notice)
     {
-        noticeStack.PresentFromRecorder(Recorder, title, message, kind, duration, SettingsWindow, saved);
+        noticeStack.PresentFromRecorder(Recorder, notice, SettingsWindow);
         Update();
     }
     internal void Update()
@@ -247,7 +247,7 @@ public sealed class App : Application
         }
         catch (Exception ex)
         {
-            PresentNotice("Folder could not open", ex.Message, NotificationKind.Warning, 6000);
+            PresentNotice(new("Folder could not open", ex.Message, NotificationKind.Warning, 6000));
         }
     }
     internal async void Quit()
@@ -265,7 +265,7 @@ public sealed class App : Application
         {
             quitting = false;
             Log.Write(ex.ToString());
-            PresentNotice("Recorder could not stop", ex.Message, NotificationKind.Warning, 6000);
+            PresentNotice(new("Recorder could not stop", ex.Message, NotificationKind.Warning, 6000));
             return;
         }
         if (exiting)

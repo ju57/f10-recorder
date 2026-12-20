@@ -239,10 +239,10 @@ internal static class NoticeFixture
             else
             {
                 await Watch(3000);
-                new RecorderNotifications((title, message, kind, duration, _) =>
+                new RecorderNotifications(item =>
                 {
-                    note("present " + title);
-                    stack.Present(title, message, kind, duration, null);
+                    note("present " + item.Title);
+                    stack.Present(item.Title, item.Message, item.Kind, item.DurationMilliseconds, null);
                 }).PauseChanged(false);
                 if (!notice.IsVisible)
                     throw new IOException("Notice never opened.");

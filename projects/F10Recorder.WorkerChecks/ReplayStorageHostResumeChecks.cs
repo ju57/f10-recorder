@@ -26,7 +26,13 @@ internal static class ReplayStorageHostResumeChecks
                 syntheticSource: true, setStartup: _ => startupWrites++);
             var held = new RecorderMetrics { ReplayStorageSafetyHeld = true, ReplayStorageSafetyReason = "Previous producer's durable guard awaits replacement." };
             int problemDuration = -1;
-            host.Notification += (title, _, kind, duration, _) => { if (title == "Replay recording paused for storage" && kind == NotificationKind.Warning) problemDuration = duration; };
+            host.Notification += item =>
+        {
+            if (item.Title == "Replay recording paused for storage" && item.Kind == NotificationKind.Warning)
+            {
+                problemDuration = item.DurationMilliseconds;
+            }
+        };
             host.PresentCaptureStatus(new(CapturePhase.Starting, false, "Explicit Resume pending"), held, true, false);
             Require(!host.Paused && !host.Ready, "A prior durable guard overwrote the explicitly resumed capture intent.");
             checks.Add("pending-explicit-resume-keeps-running-intent-without-readiness");
@@ -114,9 +120,9 @@ internal static class ReplayStorageHostResumeChecks
         var dispatch = new RecorderDispatch(queue.Enqueue).NextGeneration();
         var capture = new CaptureLifecycle(false, _ => { });
         int interruptions = 0;
-        host.Notification += (_, _, kind, _, _) =>
+        host.Notification += item =>
         {
-            if (kind == NotificationKind.TargetWarning)
+            if (item.Kind == NotificationKind.TargetWarning)
             {
                 interruptions++;
             }
@@ -261,11 +267,11 @@ internal static class ReplayStorageHostResumeChecks
         Require(latch.Stop("Controlled hold after Pause.", producerNeverLaunched: true).Durable && !host.CanSave,
             "The controlled hold did not block a new save.");
         string detail = null;
-        host.Notification += (title, message, _, _, _) =>
+        host.Notification += item =>
         {
-            if (title == "Replay not saved")
+            if (item.Title == "Replay not saved")
             {
-                detail = message;
+                detail = item.Message;
             }
         };
         // Same host action as the shortcut. No physical input is generated.
@@ -280,8 +286,7 @@ internal static class ReplayStorageHostResumeChecks
         var events = new List<WorkerEvent>();
         host.ReplayOutcome += (message, success, request, state) =>
             events.Add(WorkerEvent.Saved(message, success, request, state));
-        host.Notification += (title, message, kind, duration, replay) =>
-            events.Add(WorkerEvent.Notice(title, message, kind, duration, replay));
+        host.Notification += item => events.Add(WorkerEvent.Notice(item));
         string initialEngine = host.EngineCapabilityContext;
         var submission = host.SubmitReplay(System.Diagnostics.Stopwatch.GetTimestamp());
         Require(submission.Accepted, submission.Rejection ?? "Save was not accepted.");
@@ -316,12 +321,12 @@ internal static class ReplayStorageHostResumeChecks
         var notices = new List<string>();
         var paths = new List<string>();
         SavedReplay publication = null;
-        client.Notification += (_, message, kind, _, replay) =>
+        client.Notification += item =>
         {
-            if (kind is NotificationKind.ReplaySaved or NotificationKind.ReplaySaving)
+            if (item.Kind is NotificationKind.ReplaySaved or NotificationKind.ReplaySaving)
             {
-                notices.Add(message);
-                publication = replay;
+                notices.Add(item.Message);
+                publication = item.Saved;
             }
         };
         client.Saved += (path, success) => paths.Add(success ? path : null);
@@ -356,13 +361,13 @@ internal static class ReplayStorageHostResumeChecks
         const string Missing = "Measurement withdrawn at repair.";
         string shortcut = null;
         int resumes = 0;
-        host.Notification += (title, message, kind, _, _) =>
+        host.Notification += item =>
         {
-            if (title == "Replay not saved")
+            if (item.Title == "Replay not saved")
             {
-                shortcut = message;
+                shortcut = item.Message;
             }
-            if (kind == NotificationKind.ReplayResuming)
+            if (item.Kind == NotificationKind.ReplayResuming)
             {
                 resumes++;
             }
@@ -450,11 +455,11 @@ internal static class ReplayStorageHostResumeChecks
             var reply = WorkerReply.FromAdmission(host.SubmitReplay(System.Diagnostics.Stopwatch.GetTimestamp()),
                 new WorkerStatus());
             string shortcut = null;
-            host.Notification += (title, message, kind, _, _) =>
+            host.Notification += item =>
             {
-                if (title == "Replay not saved" && kind == NotificationKind.Warning)
+                if (item.Title == "Replay not saved" && item.Kind == NotificationKind.Warning)
                 {
-                    shortcut = message;
+                    shortcut = item.Message;
                 }
             };
             try

@@ -17,9 +17,7 @@ internal sealed class StorageNoticeStack : IDisposable
     const int VisibleResults = 3;
     const int PendingResults = 64; // One full worker event history.
     readonly List<NoticeWindow> _results = [];
-    readonly Queue<ReplayNotice> _pending = new();
-    readonly record struct ReplayNotice(string Title, string Message, NotificationKind Kind,
-        int DurationMilliseconds, SavedReplay Saved);
+    readonly Queue<RecorderNotice> _pending = new();
     internal IReadOnlyList<NoticeWindow> Results => _results;
     internal event Action<NoticeWindow> ResultAdded;
     CapturePhase targetPhase;
@@ -65,9 +63,9 @@ internal sealed class StorageNoticeStack : IDisposable
         _ => false
     };
 
-    internal void PresentFromRecorder(IWindowsRecorder recorder, string title, string message,
-        NotificationKind kind, int duration, SettingsWindow currentSettings, SavedReplay saved = null)
+    internal void PresentFromRecorder(IWindowsRecorder recorder, RecorderNotice notice, SettingsWindow currentSettings)
     {
+        var (title, message, kind, duration, _) = notice;
         if (recorder.ScreenshotInProgress)
         {
             HideForScreenshot();
@@ -122,14 +120,18 @@ internal sealed class StorageNoticeStack : IDisposable
                 NotificationKind.ReplayFailed => NotificationKind.Warning,
                 _ => NotificationKind.Info
             };
-            ShowResult(new(title, message, style, kind == NotificationKind.ReplayFailed ? 0 : duration,
-                kind == NotificationKind.ReplaySaved ? saved : null), currentSettings);
+            ShowResult(notice with
+            {
+                Kind = style,
+                DurationMilliseconds = kind == NotificationKind.ReplayFailed ? 0 : duration,
+                Saved = kind == NotificationKind.ReplaySaved ? notice.Saved : null
+            }, currentSettings);
             return;
         }
         Present(title, message, kind, duration, currentSettings);
     }
 
-    void ShowResult(ReplayNotice result, SettingsWindow currentSettings)
+    void ShowResult(RecorderNotice result, SettingsWindow currentSettings)
     {
         var card = _results.Find(window => !window.HasNotice);
         if (card == null && _results.Count == VisibleResults)
