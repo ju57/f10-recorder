@@ -607,9 +607,11 @@ ledger changes during sampling, the worker opens no reader and takes no
 capacity credit. The next supervisor poll may check the original target,
 profile, calibration and unreserved capacity again. A second consecutive
 conflict reaches the storage hold. Other admission errors reach it
-immediately. A successful check or a newly attached producer resets this
-single deferral. No active writer gains observation time and a new
-producer still requires full launch admission.
+immediately. The stored reason identifies the window recovery storage
+check and includes the cause. The previous producer has already closed.
+A successful check or a newly attached producer resets this single
+deferral. No active writer gains observation time and a new producer
+still requires full launch admission.
 
 Export checks storage and its model on a 200 ms start cadence through the actual
 process adapter, including after capture stops. Scan work counts toward that

@@ -1198,13 +1198,16 @@ namespace F10Recorder
                 finally { draining = false; }
             }
         }
-        void RetirementFailed(ReplaySessionId? id, Exception error)
+        void RetirementFailed(ReplaySessionId? id, Exception error) =>
+            HoldStoppedCapture(id, "Capture retirement", error);
+
+        void HoldStoppedCapture(ReplaySessionId? id, string operation, Exception error)
         {
             if (id.HasValue) replays.PreserveSession(id.Value);
             capture.Pause(true);
-            try { storage.StopForStorageFailure("Capture retirement failed: " + error.Message); }
-            catch (Exception persistence) { Log.Write("Capture retirement hold persistence failed: " + persistence); }
-            Log.Write("Capture retirement retained its session: " + error);
+            try { storage.StopForStorageFailure(operation + " failed: " + error.Message); }
+            catch (Exception persistence) { Log.Write(operation + " hold persistence failed: " + persistence); }
+            Log.Write(operation + " retained its session: " + error);
         }
         internal int CaptureProcessId { get { lock (gate) return session == null ? 0 : session.ProcessId; } }
         // Only the supervisor moves a stopped session through a replacement.
@@ -1602,7 +1605,7 @@ namespace F10Recorder
                 }
                 catch (Exception error)
                 {
-                    RetirementFailed(currentReplay, error);
+                    HoldStoppedCapture(currentReplay, "Window recovery storage check", error);
                     return waiting;
                 }
                 // Pause can invalidate the reader immediately. Do not accept
