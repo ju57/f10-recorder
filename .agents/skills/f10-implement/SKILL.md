@@ -53,8 +53,9 @@ Never weaken checks or bypass [protected change approval](../../../docs/agents/i
 
 Before native or UI checks, inspect [test effects](../../../tests/test-effects.md)
 and preview supported plans. Respect evidence reuse, experiment admission,
-artifact budgets and retention. Require [fresh permission](../../../docs/agents/issue-tracker.md#recording-permission)
-immediately before each bounded live batch and explicit microphone consent.
+artifact budgets and retention. Check [recording permission](../../../docs/agents/issue-tracker.md#recording-permission)
+before each bounded batch. Honor explicit ongoing recording permission
+within its scope. Require separate microphone consent.
 Never overlap recordings. Keep required live proof open while working offline.
 
 Run the full applicable checks from [CI](../../../.github/workflows/ci.yml)

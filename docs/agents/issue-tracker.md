@@ -99,12 +99,22 @@ where possible. Never execute a second issue in the same session.
 
 ## Recording permission
 
-Prepare offline first. Immediately before each live batch request permission
-for the specific sources, purpose, run count, duration, disk limits, isolated
-outputs and stop conditions. Include desktop and system audio even in
-isolation. Require explicit microphone opt-in. Run approved trials serially
-within those bounds. While waiting, finish independent work on this issue,
-retain ownership and pause. Required recording remains mandatory.
+Prepare offline first. Immediately before each live batch, record the
+purpose, sources (including desktop and system audio), run count, duration,
+disk limits, isolated outputs and stop conditions. Check the current user
+instructions and any holds against that plan. Require separate explicit
+microphone opt-in.
+
+When the user explicitly authorizes ongoing recording, run covered batches
+without asking again. Keep the grant within the stated task, sources and
+limits. Announce disruptive effects before starting. Never infer ongoing
+permission from a previous batch, a checkpoint or a handoff. A pause or
+revocation stops affected runs.
+
+If permission is missing, request it for the specific batch once any hold
+has been lifted. While waiting, finish independent work on this issue,
+retain ownership and pause. Run authorized trials serially within their
+bounds. Required recording remains mandatory.
 
 ## Issue checkpoint
 
@@ -172,8 +182,8 @@ that requires physical verification or reviewer judgment.
 
 Respect holds, safety checks and the scope of each approval throughout.
 For example, after a one-run recording grant is spent, inspect logs and
-test the controller offline where possible. A retry that records again
-requires fresh permission.
+test the controller offline where possible. Check [recording permission](#recording-permission)
+again before any retry. A spent one-run grant cannot cover it.
 
 ## Final integration
 
