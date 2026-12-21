@@ -78,12 +78,36 @@ internal static class CaptureStatusChecks
             var probe = new WindowReturnProbe();
             Require(!probe.Observe(target, motion, () => false) && probe.Ready,
                 "A stopped observation launched a reader.");
-            using var partial = new MemoryStream(new byte[WindowMotion.FrameBytes - 1]);
-            Require(!WindowReturnProbe.ReadAsync(partial, motion).GetAwaiter().GetResult(), "Partial frame accepted.");
             using var staticInput = new MemoryStream(new byte[13 * WindowMotion.FrameBytes]);
-            Require(!WindowReturnProbe.ReadAsync(staticInput, motion).GetAwaiter().GetResult() &&
+            var still = WindowReturnProbe.ReadAsync(staticInput, motion);
+            Require(!still.GetAwaiter().GetResult() &&
                 staticInput.Position == 12 * WindowMotion.FrameBytes, "Read exceeded twelve static pictures.");
+            var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
+            probe.JoinReader(still, 7, interrupted: false);
+            Require(probe.Waiting(waiting) == waiting, "A complete static sample was reported as a failure.");
+            probe.JoinReader(still, 7, interrupted: false, failedExit: true);
+            Require(probe.Waiting(waiting).Phase == CapturePhase.Recovering,
+                "A nonzero spontaneous exit was hidden by a static sample.");
         });
+        foreach (int bytes in new[] { 0, WindowMotion.FrameBytes - 1, WindowMotion.FrameBytes })
+        {
+            Check($"window-return-early-eof-after-{bytes}-bytes", () =>
+            {
+                using var input = new MemoryStream(new byte[bytes]);
+                var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
+                using var motion = new WindowMotion(waiting);
+                var probe = new WindowReturnProbe();
+                var early = WindowReturnProbe.ReadAsync(input, motion);
+                probe.JoinReader(early, 7, interrupted: true);
+                Require(probe.Waiting(waiting) == waiting, "A deliberate stop raised a false alarm.");
+                probe.JoinReader(early, 7, interrupted: false);
+                var failed = probe.Waiting(waiting);
+                Require(early.IsFaulted && early.Exception?.InnerException is EndOfStreamException &&
+                    !failed.Available && failed.Phase == CapturePhase.Recovering &&
+                    failed.Reason.Contains("Could not read the selected window"),
+                    "A truncated stream was accepted as an ordinary static sample.");
+            });
+        }
         Check("window-return-pipe-failure-is-not-still-video", () =>
         {
             using var broken = new FailedReader();

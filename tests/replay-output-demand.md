@@ -1334,6 +1334,11 @@ the local nor remote UI may be asked to hide. Repeat the status after
 two seconds and verify preparation is available. Pause explicitly after
 a fresh warning and verify independent screenshot preparation. Reject
 these preparations before reading. No image or screen content is read.
+On a second paused profile, replace the simulated primary during the UI
+acknowledgement. Keep the output number and change its identity, then
+keep the identity and change the output number. Neither request may
+reach the reader. A stable request passes the verified output number to
+the rejecting test reader. No request may launch a replay producer.
 These hosts use hidden shortcut windows, small private files and startup
 stubs. Temporary Ctrl+Alt+Shift shortcuts use F4 to F10. No producer,
 child, media, audio, account registration, visible UI or startup write runs.

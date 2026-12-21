@@ -3,6 +3,9 @@ using System.Runtime.InteropServices;
 
 namespace F10Recorder;
 
+internal readonly record struct PrimaryMonitor(int Output, nint Handle, string? Identity);
+internal readonly record struct MonitorScreenshot(int Output, Func<bool> StillSelected);
+
 // The measured monitor recipe uses the primary output on adapter zero.
 // A retry must not follow the primary designation to another monitor.
 internal sealed class MonitorReplayBinding
@@ -23,11 +26,44 @@ internal sealed class MonitorReplayBinding
         {
             return false;
         }
-        _selected ??= identity;
-        return string.Equals(_selected, identity, StringComparison.OrdinalIgnoreCase);
+        var selected = Interlocked.CompareExchange(ref _selected, identity, null);
+        return selected == null || string.Equals(selected, identity, StringComparison.OrdinalIgnoreCase);
     }
 
     internal bool Matches(int output)
+    {
+        var primary = ReadPrimary();
+        if (!Accept(output, primary.Output, primary.Identity))
+        {
+            return false;
+        }
+        Volatile.Write(ref _monitor, primary.Handle);
+        return true;
+    }
+
+    internal MonitorScreenshot PrepareScreenshot(Func<PrimaryMonitor>? readPrimary = null)
+    {
+        readPrimary ??= ReadPrimary;
+        var requested = readPrimary();
+        // A paused profile may have no producer yet. Pin this request without
+        // letting a screenshot select or replace the replay's monitor.
+        bool IsSelected(PrimaryMonitor current)
+        {
+            string? selected = Volatile.Read(ref _selected);
+            return requested.Output >= 0 && current.Output == requested.Output &&
+                requested.Handle != 0 && current.Handle == requested.Handle &&
+                !string.IsNullOrWhiteSpace(requested.Identity) &&
+                string.Equals(requested.Identity, current.Identity, StringComparison.OrdinalIgnoreCase) &&
+                (selected == null || string.Equals(selected, current.Identity, StringComparison.OrdinalIgnoreCase));
+        }
+        if (!IsSelected(requested))
+        {
+            throw new IOException("The selected display is unavailable. No screenshot was saved.");
+        }
+        return new MonitorScreenshot(requested.Output, () => IsSelected(readPrimary()));
+    }
+
+    static PrimaryMonitor ReadPrimary()
     {
         int index = Native.PrimaryOutputIndex(out string name, out nint monitor);
         var device = new Native.DisplayDevice { Size = (uint)Marshal.SizeOf<Native.DisplayDevice>() };
@@ -37,12 +73,7 @@ internal sealed class MonitorReplayBinding
         {
             if (!Native.EnumDisplayDevices(name, i, ref device, InterfaceName))
             {
-                if (!Accept(output, index, identity))
-                {
-                    return false;
-                }
-                Volatile.Write(ref _monitor, monitor);
-                return true;
+                return new PrimaryMonitor(index, monitor, identity);
             }
             if ((device.Flags & 1) == 0)
             {
@@ -50,11 +81,11 @@ internal sealed class MonitorReplayBinding
             }
             if (identity != null || string.IsNullOrWhiteSpace(device.Identity))
             {
-                return false;
+                return default;
             }
             identity = device.Identity;
         }
-        return false;
+        return default;
     }
 }
 

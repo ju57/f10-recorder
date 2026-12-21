@@ -357,6 +357,19 @@ internal static partial class ReplayCalibrationCatalog
             concatLimit = ReplayReferenceModel.ConcatLimit(replayMinutes)
         });
 
+    static (string Revision, string Recipe) MeasurementRecipe(WindowCanvas canvas, bool videoOnly, bool separate)
+    {
+        if (separate)
+        {
+            return (SeparateMeasurementRevision, SeparateRecipeHash);
+        }
+        if (videoOnly)
+        {
+            return (VideoOnlyRevision, VideoOnlyRecipeHash);
+        }
+        return (canvas == WindowCanvas.Native900 ? NativeWindowRevision : ReceiptRevision, RecipeFor(canvas));
+    }
+
     internal static ReplayCalibrationReceipt CreateReceipt(ReplayReferenceModel model,
         ReplayCalibrationSourceReceipt[] sources, double maximumActiveGapMs, string observationHash, string admissionHash, string hostIdentity = null,
         ReplayCalibrationSourceReceipt[] legacyOutputs = null, ReplayHostFacts hostFacts = null, bool videoOnly = false,
@@ -364,9 +377,9 @@ internal static partial class ReplayCalibrationCatalog
     {
         hostFacts ??= hostIdentity == null ? CaptureHostFacts() : null;
         hostIdentity ??= hostFacts.Identity;
-        string revision = canvas == WindowCanvas.Native900 ? NativeWindowRevision : ReceiptRevision;
-        var receipt = new ReplayCalibrationReceipt(separate ? SeparateMeasurementRevision : videoOnly ? VideoOnlyRevision : revision,
-            separate ? SeparateRecipeHash : videoOnly ? VideoOnlyRecipeHash : RecipeFor(canvas), ReplayReferenceModel.ExporterIdentity, hostIdentity,
+        var measurement = MeasurementRecipe(canvas, videoOnly, separate);
+        var receipt = new ReplayCalibrationReceipt(measurement.Revision, measurement.Recipe,
+            ReplayReferenceModel.ExporterIdentity, hostIdentity,
             model, sources?.ToArray(), maximumActiveGapMs, observationHash, admissionHash, null, legacyOutputs?.ToArray(), hostFacts);
         receipt = receipt with { ReceiptHash = HashReceipt(receipt) };
         Validate(receipt, hostIdentity, videoOnly: videoOnly, separate: separate, canvas: canvas);
@@ -401,13 +414,13 @@ internal static partial class ReplayCalibrationCatalog
     {
         Require(canvas == WindowCanvas.FullHd || !videoOnly && !separate && original == null,
             "Native window measurements require independent mixed-audio evidence.");
-        string revision = canvas == WindowCanvas.Native900 ? NativeWindowRevision : ReceiptRevision;
         Require(!separate || (!videoOnly && original == null), "Separate measurements require their dedicated recipe.");
         Require(receipt != null, "Receipt is absent.");
         Require(Hash(hostIdentity) && receipt.HostIdentity == hostIdentity, "Host identity mismatch (OS/account/device/driver context).");
-        Require(receipt.RecipeHash == (original?.Recipe ?? (separate ? SeparateRecipeHash : videoOnly ? VideoOnlyRecipeHash : RecipeFor(canvas))), "Measurement recipe changed.");
+        var measurement = MeasurementRecipe(canvas, videoOnly, separate);
+        Require(receipt.RecipeHash == (original?.Recipe ?? measurement.Recipe), "Measurement recipe changed.");
         Require(receipt.ExporterIdentity == (original?.Exporter ?? ReplayReferenceModel.ExporterIdentity), "Measurement exporter bytes changed.");
-        Require(receipt.Revision == (original?.Revision ?? (separate ? SeparateMeasurementRevision : videoOnly ? VideoOnlyRevision : revision))
+        Require(receipt.Revision == (original?.Revision ?? measurement.Revision)
             && Hash(receipt.ReceiptHash) && (original != null || receipt.ReceiptHash == HashReceipt(receipt)) && Gap(receipt.MaximumActiveGapMs)
             && Hash(receipt.ObservationHash) && Hash(receipt.AdmissionHash));
         if (receipt.HostFacts != null) Require(receipt.HostFacts.Valid() && receipt.HostFacts.Identity == receipt.HostIdentity, "Raw host operands changed.");

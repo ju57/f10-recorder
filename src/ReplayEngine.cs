@@ -1260,8 +1260,13 @@ namespace F10Recorder
             }
         }
 
-        bool SelectFreshReplay(CaptureAttempt attempt, ReplaySessionId id, double bufferedSeconds)
+        bool TrySelectFreshReplay(CaptureAttempt attempt, ReplaySessionId id, out double bufferedSeconds)
         {
+            bufferedSeconds = replays.GetStatus(id).BufferedSeconds;
+            if (!(bufferedSeconds > 0))
+            {
+                return false;
+            }
             if (!_retainedReplay.HasValue)
             {
                 return true;
@@ -1355,7 +1360,7 @@ namespace F10Recorder
                 {
                     if (_retainedReplay.HasValue)
                     {
-                        SelectFreshReplay(attempt, id, replays.GetStatus(id).BufferedSeconds);
+                        TrySelectFreshReplay(attempt, id, out _);
                     }
                     check.WaitForReplacement(replays, id, () => !capture.IsCurrent(attempt));
                 }
@@ -1431,13 +1436,7 @@ namespace F10Recorder
                             continue;
                         }
                         maintenanceDue = false;
-                        double bufferedSeconds = replays.GetStatus(currentReplay.Value).BufferedSeconds;
-                        if (!SelectFreshReplay(attempt, currentReplay.Value, bufferedSeconds))
-                        {
-                            Thread.Sleep(250);
-                            continue;
-                        }
-                        if (bufferedSeconds > 0)
+                        if (TrySelectFreshReplay(attempt, currentReplay.Value, out double bufferedSeconds))
                         {
                             failures = 0;
                             int seconds = Math.Min(settings.ReplayMinutes * 60, (int)bufferedSeconds);
@@ -1793,13 +1792,7 @@ namespace F10Recorder
                         {
                             throw new IOException("Window capture stopped advancing.");
                         }
-                        double bufferedSeconds = replays.GetStatus(currentReplay.Value).BufferedSeconds;
-                        if (!SelectFreshReplay(attempt, currentReplay.Value, bufferedSeconds))
-                        {
-                            Thread.Sleep(250);
-                            continue;
-                        }
-                        if (bufferedSeconds > 0)
+                        if (TrySelectFreshReplay(attempt, currentReplay.Value, out double bufferedSeconds))
                         {
                             failures = 0;
                             capture.Publish(attempt, CapturePhase.Buffering,

@@ -6,7 +6,10 @@ namespace F10Recorder;
 // In-process checks can supply closed sources and an isolated storage model together.
 // Neither the worker protocol nor the desktop can select this acquisition path.
 internal sealed record ClosedReplayCheck(ReplayStorageCoordinator Storage,
-    Func<IReplaySessionSource> Next, Action<ReplayCache, ReplaySessionId, Func<bool>> WaitForReplacement);
+    Func<IReplaySessionSource> Next, Action<ReplayCache, ReplaySessionId, Func<bool>> WaitForReplacement)
+{
+    internal Func<PrimaryMonitor> ReadPrimary { get; init; }
+}
 
 // All members except encoder callbacks run on the host's owner thread.
 // NativeWindow is used only for its Win32 message dispatch, never visual controls.
@@ -730,6 +733,16 @@ internal sealed class RecorderHost : IWindowsRecorder
             // constructing a replay engine or clearing its retained inputs.
             bool window = Config.CaptureMode == "window";
             var selected = window ? windowTarget?.ReadForScreenshot() : null;
+            MonitorScreenshot? monitor = null;
+            if (!window && display < 0 && (captureScreenshot == null || closed?.ReadPrimary != null))
+            {
+                if (_monitorBinding == null)
+                {
+                    throw new IOException("The selected display is unavailable. No screenshot was saved.");
+                }
+                monitor = _monitorBinding.PrepareScreenshot(closed?.ReadPrimary);
+                display = monitor.Value.Output;
+            }
             if (PrepareRemoteScreenshot != null)
             {
                 // Let the pending preparation settle or time out before
@@ -743,9 +756,13 @@ internal sealed class RecorderHost : IWindowsRecorder
             {
                 if (!window)
                 {
+                    if (monitor is { } target && !target.StillSelected())
+                    {
+                        throw new IOException("The selected display changed. No screenshot was saved.");
+                    }
                     return captureScreenshot != null
                         ? captureScreenshot(display, folder)
-                        : ScreenshotCapture.Capture(display, folder, token);
+                        : ScreenshotCapture.Capture(display, folder, token, monitor?.StillSelected);
                 }
                 var verified = windowTarget?.ReadForScreenshot();
                 if (!ScreenshotCapture.SameTarget(selected, verified))

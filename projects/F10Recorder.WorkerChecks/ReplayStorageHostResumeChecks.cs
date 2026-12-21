@@ -57,6 +57,7 @@ internal static class ReplayStorageHostResumeChecks
             CheckInactiveSaves(root, checks, () => startupWrites++);
             CheckPrivateWindowResume(root, checks, () => startupWrites++);
             CheckScreenshotLoss(root, checks, () => startupWrites++);
+            CheckMonitorScreenshot(root, checks, () => startupWrites++);
             Require(startupWrites == 0, "A Save rejection changed startup settings.");
         }
         catch (Exception error) { failure = error; }
@@ -113,6 +114,63 @@ internal static class ReplayStorageHostResumeChecks
                 $"Expected refusal from the private window calibration ({state}). Observed {error}");
             checks.Add("window-private-resume-" + state);
         }
+    }
+
+    static void CheckMonitorScreenshot(string root, List<string> checks, Action startupWrite)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, "image-monitor")).FullName;
+        var settings = new Settings
+        {
+            SystemAudio = false,
+            OutputDirectory = Path.Combine(profile, "output"),
+            ScreenshotDirectory = Path.Combine(profile, "pictures")
+        };
+        RecordingProfile.Load(profile).Commit(settings, true, false, false);
+        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(profile),
+            new ReplayVolumeReservations(ProfileOwnership.RootDirectory));
+        var original = new PrimaryMonitor(1, 23, "original");
+        var primary = original;
+        var closed = new ClosedReplayCheck(storage, () => null, (_, _, _) => { }) { ReadPrimary = () => primary };
+        int reads = 0;
+        int output = -1;
+        using var host = new RecorderHost(profile, action => action(), true,
+            "F10Recorder.ImageMonitor." + Guid.NewGuid().ToString("N"), setStartup: _ => startupWrite(), closed: closed,
+            screenshotSource: (index, _) =>
+            {
+                reads++;
+                output = index;
+                throw new IOException("Controlled reader. No desktop access.");
+            });
+        using var finished = new ManualResetEventSlim();
+        host.Changed += () =>
+        {
+            if (!host.ScreenshotInProgress)
+            {
+                finished.Set();
+            }
+        };
+        void Request(PrimaryMonitor afterPreparation)
+        {
+            primary = original;
+            finished.Reset();
+            host.PrepareRemoteScreenshot = () =>
+            {
+                primary = afterPreparation;
+                return Task.CompletedTask;
+            };
+            host.TakeScreenshot();
+            Require(finished.Wait(3000) && host.LastScreenshot == null && host.Paused && host.CaptureProcessId == 0,
+                "A monitor screenshot changed the paused replay or failed to finish.");
+        }
+
+        Request(original with { Identity = "replacement" });
+        Require(reads == 0, "A different primary reached the reader at the original output index.");
+        Request(original with { Output = 0 });
+        Require(reads == 0, "A moved primary left a stale output index in the reader.");
+        checks.Add("paused-screenshot-preserves-display-across-preparation");
+        Request(original);
+        Require(reads == 1 && output == original.Output, "The original paused monitor was not passed to the reader.");
+        checks.Add("paused-screenshot-passes-verified-primary-output");
     }
 
     static void CheckScreenshotLoss(string root, List<string> checks, Action startupWrite)

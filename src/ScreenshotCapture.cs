@@ -7,11 +7,12 @@ namespace F10Recorder
 {
     internal static class ScreenshotCapture
     {
-        internal static string Capture(int displayIndex, string outputDirectory, CancellationToken sourceLoss = default)
+        internal static string Capture(int displayIndex, string outputDirectory, CancellationToken sourceLoss = default,
+            Func<bool> sourceStillValid = null)
         {
             int output = displayIndex < 0 ? Native.PrimaryOutputIndex() : displayIndex;
             return CaptureSource("ddagrab=output_idx=" + output + ":framerate=1:draw_mouse=0",
-                outputDirectory, true, sourceLoss: sourceLoss);
+                outputDirectory, true, sourceStillValid, sourceLoss);
         }
 
         internal static bool SameTarget(WindowTargetSnapshot expected, WindowTargetSnapshot actual)
@@ -27,7 +28,7 @@ namespace F10Recorder
                 sourceLoss.ThrowIfCancellationRequested();
                 if (sourceStillValid != null && !sourceStillValid())
                 {
-                    throw new IOException("The selected window changed. No screenshot was saved.");
+                    throw new IOException("The selected source changed. No screenshot was saved.");
                 }
                 sourceLoss.ThrowIfCancellationRequested();
             }

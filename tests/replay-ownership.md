@@ -22,6 +22,14 @@ reports the gap. A replacement with 0.99 seconds cannot displace the
 retained history. At one second the new session owns subsequent requests.
 These cases do not launch a producer or time the visible warning.
 
+A paused screenshot can use a primary output before any replay has
+selected one. It cannot bind the replay itself. A replay selection that
+appears during the request must agree with the requested monitor.
+Reject missing, substituted or re-enumerated monitors before publishing
+an image. These checks use synthetic monitor identities. The [closed
+host](replay-output-demand.md#--replay-storage-host-resume) also changes
+the primary while the client prepares to hide its controls.
+
 A producer failure alone does not establish that the monitor or window
 disappeared. The stopped session still reports a gap on Save. Exercise
 an audio error, a video stall and two topology changes before drain. Keep

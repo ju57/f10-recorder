@@ -1792,6 +1792,37 @@ internal static class ReplayOwnershipChecks
             return Task.CompletedTask;
         });
 
+        await Check("monitor-screenshot-preserves-replay-selection", path =>
+        {
+            var monitor = new MonitorReplayBinding();
+            var original = new PrimaryMonitor(1, 23, "original");
+            var current = original;
+            var unbound = monitor.PrepareScreenshot(() => current);
+            Require(unbound.Output == 1 && unbound.StillSelected(), "The initial paused primary was refused.");
+            Require(monitor.Accept(0, 0, "another") && !unbound.StillSelected(),
+                "The pending screenshot selected a replay monitor or ignored a new binding.");
+            try
+            {
+                monitor.PrepareScreenshot(() => original);
+                throw new InvalidOperationException("The replacement primary was accepted for a screenshot.");
+            }
+            catch (IOException error) when (error.Message.Contains("selected display is unavailable"))
+            {
+                // The selected monitor is missing. A newly designated primary must not replace it.
+            }
+            current = new PrimaryMonitor(0, 17, "Another");
+            var bound = monitor.PrepareScreenshot(() => current);
+            Require(bound.Output == 0 && bound.StillSelected(), "The bound monitor was unavailable.");
+            current = current with { Identity = "replacement" };
+            Require(!bound.StillSelected(), "The same output number authorized a replacement display.");
+            current = new PrimaryMonitor(0, 19, "another");
+            Require(!bound.StillSelected(), "A changed monitor handle survived the screenshot request.");
+            current = default;
+            Require(!bound.StillSelected() && monitor.Accept(1, 1, "another"),
+                "A missing monitor was accepted or the replay binding changed.");
+            return Task.CompletedTask;
+        });
+
         await Check("monitor-video-stall-retains-completed-history", async path =>
         {
             using var f = new Fixture(path);

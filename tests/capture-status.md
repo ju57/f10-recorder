@@ -13,6 +13,14 @@ The pause check simulates minimization, a display reset and late output. Only
 an explicit resume and a fresh attempt can restore readiness. These checks do
 not time a real source return.
 
+The window motion reader distinguishes a complete static sample from a
+broken stream. End the input before the first picture, one byte short of
+a full picture and after one complete picture. In each case require a
+read failure if the stream ended spontaneously. The same end of stream
+after a requested stop must stay quiet. A normal twelve-picture static
+sample needs no warning. A nonzero process exit seen before shutdown
+does, even with a complete sample. These checks use memory streams.
+
 Paused Save has a separate admission check. The worker samples metrics
 and replay availability at different instants. A paused reply with missing
 or empty history, an active producer or a storage hold must keep Save off,

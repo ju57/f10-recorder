@@ -87,6 +87,7 @@ internal sealed class WindowReturnProbe
         _lastStartQpc = Stopwatch.GetTimestamp();
         Task<bool>? reading = null;
         bool valid = false;
+        bool failedExit = false;
         try
         {
             job.Add(process);
@@ -100,8 +101,11 @@ internal sealed class WindowReturnProbe
                 }
                 Thread.Sleep(40);
             }
-            valid = reading.IsCompletedSuccessfully && reading.Result && Stopwatch.GetElapsedTime(_lastStartQpc.Value) < deadline
-                && (!process.HasExited || process.ExitCode == 0);
+            // Inspect the exit before asking the reader to stop. A nonzero
+            // spontaneous exit is a failure even after a complete static sample.
+            failedExit = process.HasExited && process.ExitCode != 0;
+            valid = !failedExit && reading.IsCompletedSuccessfully && reading.Result &&
+                Stopwatch.GetElapsedTime(_lastStartQpc.Value) < deadline;
         }
         finally
         {
@@ -118,33 +122,35 @@ internal sealed class WindowReturnProbe
                 process.WaitForExit();
                 if (reading != null)
                 {
-                    JoinReader(reading, expected.Generation, interruptedRead);
+                    JoinReader(reading, expected.Generation, interruptedRead, failedExit);
                 }
             }
         }
         return valid && current();
     }
 
-    internal void JoinReader(Task<bool> reading, long generation, bool interrupted)
+    internal void JoinReader(Task<bool> reading, long generation, bool interrupted, bool failedExit = false)
     {
+        bool failed = failedExit;
         try
         {
             reading.GetAwaiter().GetResult();
         }
         catch (IOException)
         {
-            // Stopping a blocked reader can itself break the pipe. A fault that
-            // preceded Stop is a different state. Keep one stable warning until
-            // the next producer attaches, including between retries.
-            if (!interrupted && _failure?.Generation != generation)
+            // Stopping a blocked reader can itself break the pipe. A read
+            // failure before Stop, including premature EOF, must be reported.
+            failed |= !interrupted;
+        }
+        if (failed && _failure?.Generation != generation)
+        {
+            // Keep one stable warning until the next producer attaches.
+            _failure = new WindowTargetSnapshot
             {
-                _failure = new WindowTargetSnapshot
-                {
-                    Generation = generation,
-                    Phase = CapturePhase.Recovering,
-                    Reason = "Could not read the selected window. Retrying. You can also minimize and restore it."
-                };
-            }
+                Generation = generation,
+                Phase = CapturePhase.Recovering,
+                Reason = "Could not read the selected window. Retrying. You can also minimize and restore it."
+            };
         }
     }
 
@@ -161,12 +167,6 @@ internal sealed class WindowReturnProbe
                     return true;
                 }
             }
-            return false;
-        }
-        catch (EndOfStreamException)
-        {
-            // The producer can end between pictures or partway through one.
-            // Neither is a complete sample or proof of a return.
             return false;
         }
         finally
