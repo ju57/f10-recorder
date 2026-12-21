@@ -23,6 +23,14 @@ namespace F10Recorder
 
     internal sealed class RecorderNotifications
     {
+        // Presentation data ships separately from the worker's storage components.
+        // Older isolated test packages may contain only the two product DLLs.
+        static readonly System.Resources.ResourceSet s_titles = new System.Resources.ResourceManager(
+            "F10Recorder.Core.NoticeTitles", typeof(RecorderNotifications).Assembly)
+            .GetResourceSet(System.Globalization.CultureInfo.GetCultureInfo("en"), true, false);
+
+        static string Title(string key, string fallback) => s_titles?.GetString(key) ?? fallback;
+
         readonly Action<RecorderNotice> _show;
         bool buffering, recovering;
         DateTime lastRecovery = DateTime.MinValue;
@@ -36,7 +44,8 @@ namespace F10Recorder
             buffering = false;
             recovering = false;
             lastTargetPhase = CapturePhase.Unknown;
-            _show(new(paused ? "Replay recording paused" : "Starting replay recording",
+            _show(new(paused ? Title("Paused", "Replay recording paused")
+                : Title("Starting", "Starting replay recording"),
                 paused ? "Replay buffering is off until you resume." : "Preparing your replay buffer…",
                 paused ? NotificationKind.ReplayPaused : NotificationKind.ReplayResuming, 4000));
         }
@@ -53,7 +62,8 @@ namespace F10Recorder
             {
                 if (!buffering)
                 {
-                    _show(new(recovering ? "Replay recording recovered" : "Replay recording active", "Up to " +
+                    _show(new(recovering ? Title("Recovered", "Replay recording recovered")
+                        : Title("Active", "Replay recording active"), "Up to " +
                         settings.ReplayMinutes + " minutes · " + (saveShortcutAvailable ? settings.HotkeyText +
                         " to save" : "Save from the overlay"), NotificationKind.RecordingReady, 4000));
                 }
@@ -81,10 +91,10 @@ namespace F10Recorder
             _show(new("Recording was interrupted", InterruptionDetail, NotificationKind.TargetWarning, 4000));
         internal static string TargetHeading(CapturePhase phase) => phase switch
         {
-            CapturePhase.Recovering => "Recording is recovering",
-            CapturePhase.TargetMinimized => "Selected window minimized",
-            CapturePhase.TargetClosed => "Selected window unavailable",
-            CapturePhase.WaitingForTarget => "Waiting for a window",
+            CapturePhase.Recovering => Title("Recovering", "Recording is recovering"),
+            CapturePhase.TargetMinimized => Title("Minimized", "Selected window minimized"),
+            CapturePhase.TargetClosed => Title("Closed", "Selected window unavailable"),
+            CapturePhase.WaitingForTarget => Title("Waiting", "Waiting for a window"),
             _ => null
         };
         internal void CaptureChanged(CapturePhase phase, string message, bool ready, bool paused,
@@ -105,13 +115,14 @@ namespace F10Recorder
         }
         internal void SaveQueued()
         {
-            _show(new("Replay queued", "Your replay will save after the earlier request.",
+            _show(new(Title("Queued", "Replay queued"), "Your replay will save after the earlier request.",
                 NotificationKind.ReplayQueued, 2500));
         }
 
         internal void SaveStarted()
         {
-            _show(new("Saving replay…", "Saving the available completed footage.", NotificationKind.ReplaySaving, 0));
+            _show(new(Title("Saving", "Saving replay…"),
+                "Saving the available completed footage.", NotificationKind.ReplaySaving, 0));
         }
         internal void SaveFinished(string message, bool success) => SaveFinished(message, success, null);
         internal void SaveFinished(string message, bool success, RecorderMetrics metrics, Guid? requestId = null)
@@ -119,7 +130,8 @@ namespace F10Recorder
             if (metrics?.ReplaySaveState is "Skipped" or "Canceled")
             {
                 bool skipped = metrics.ReplaySaveState == "Skipped";
-                _show(new(skipped ? "Replay skipped" : "Replay canceled", message,
+                _show(new(skipped ? Title("Skipped", "Replay skipped")
+                    : Title("Canceled", "Replay canceled"), message,
                     skipped ? NotificationKind.ReplaySkipped : NotificationKind.ReplayCanceled, 4000));
                 return;
             }
@@ -158,7 +170,8 @@ namespace F10Recorder
             var kind = success ? NotificationKind.ReplaySaved
                 : metrics == null ? NotificationKind.Warning : NotificationKind.ReplayFailed;
             int visibleMilliseconds = success ? 5000 : kind == NotificationKind.ReplayFailed ? 0 : 6000;
-            _show(new(success ? "Replay saved" : "Replay not saved", detail, kind, visibleMilliseconds,
+            _show(new(success ? Title("Saved", "Replay saved") : Title("Failed", "Replay not saved"),
+                detail, kind, visibleMilliseconds,
                 success ? new SavedReplay(message, requestId) : null));
         }
     }

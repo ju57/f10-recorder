@@ -498,7 +498,7 @@ internal static class ReplayStorageHostResumeChecks
         };
         // Same host action as the shortcut. No physical input is generated.
         host.SaveReplay();
-        Require(detail == ReplayPresentation.StorageHoldDetail && host.Metrics.BufferedSeconds == 2 &&
+        Require(detail == ReplayRejections.StorageHold && host.Metrics.BufferedSeconds == 2 &&
             host.Paused && host.CaptureProcessId == 0 && starts == 1, "Incorrect shortcut rejection. " + detail);
         checks.Add("pause-shortcut-reports-hold-with-history");
     }
@@ -602,7 +602,7 @@ internal static class ReplayStorageHostResumeChecks
         var reply = WorkerReply.FromAdmission(host.SubmitReplay(System.Diagnostics.Stopwatch.GetTimestamp()),
             new WorkerStatus());
         host.SaveReplay();
-        Require(reply.ReplayAccepted == false && reply.ReplayRejection == ReplayPresentation.StorageHoldDetail &&
+        Require(reply.ReplayAccepted == false && reply.ReplayRejection == ReplayRejections.StorageHold &&
             shortcut == reply.ReplayRejection && !host.Saving,
             $"Replacement hold reported shortcut={shortcut}, reply={reply.ReplayRejection}.");
         checks.Add("replacement-refusal-keeps-hold-visible-to-both-save-paths");
@@ -673,7 +673,7 @@ internal static class ReplayStorageHostResumeChecks
                 lookups == (scenario == "missing-measurement" ? 1 : 0), "Invalid inactive host. " + scenario);
             string expected = activation ? host.ProfileStatus.Message
                 : paused ? "Replay paused. No confirmed footage is available to save."
-                : ReplayPresentation.StorageHoldDetail;
+                : ReplayRejections.StorageHold;
             var reply = WorkerReply.FromAdmission(host.SubmitReplay(System.Diagnostics.Stopwatch.GetTimestamp()),
                 new WorkerStatus());
             string shortcut = null;

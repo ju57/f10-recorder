@@ -4,6 +4,8 @@ using System.Text.Json.Serialization;
 
 namespace F10Recorder;
 
+internal sealed record ReplayMeasurementOrigin(string ReceiptHash, string Exporter, string Revision);
+
 // A finite empirical model for this recorder recipe, never an arbitrary MP4 bound.
 internal sealed record ReplayReferenceModel(string Revision, string Scope, string Volume, long AllocationUnit,
     long FinalResidual, long SampledFinalizationExtra, string[] TrainingReceipts, ReplayCaptureHeadroom CaptureHeadroom = null,
@@ -18,13 +20,14 @@ internal sealed record ReplayReferenceModel(string Revision, string Scope, strin
     // never deserializes a training model as an ordinary measurement.
     [JsonIgnore] internal ReplayPlaybackTraining Training { get; init; }
     [JsonIgnore] internal WindowReplayProfile WindowProfile { get; init; }
+    [JsonIgnore] internal ReplayMeasurementOrigin Measurement { get; init; }
     [JsonIgnore] internal WindowReceiptBinding WindowReceipt { get; init; }
 
     // Two window envelopes can carry identical numerical terms. Keep the
     // selected receipt through supervision and every later Save decision.
     internal bool SameMeasurement(ReplayReferenceModel current) =>
-        current != null && Revision == current.Revision && WindowReceipt == current.WindowReceipt;
-
+        current != null && Revision == current.Revision && Measurement == current.Measurement
+        && WindowReceipt == current.WindowReceipt;
     internal const long Guard = 16 * 1024 * 1024;
     internal const long MaximumInputBytes = 1_000_000_000;
     // Legacy measurements retain their three cells. Only a validated coverage

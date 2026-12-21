@@ -395,13 +395,13 @@ internal sealed class RecorderHost : IWindowsRecorder
     {
         if (storage.Hold.Held)
         {
-            return (ReplayPresentation.StorageHoldDetail, false);
+            return (ReplayRejections.StorageHold, false);
         }
         if (ProfileStatus.ActivationRequired || ProfileStatus.RequiresCorrection || !ProfileStatus.CanWrite)
         {
             return (ProfileStatus.Message, true);
         }
-        return (Paused ? ReplayPresentation.PausedEmptyDetail : "The recorder is unavailable.", false);
+        return (Paused ? ReplayRejections.PausedEmpty : "The recorder is unavailable.", false);
     }
 
     void ReportReplayOutcome(string message, bool success, ReplayRequestInfo request, string state)

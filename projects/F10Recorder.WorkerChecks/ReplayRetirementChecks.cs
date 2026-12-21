@@ -122,7 +122,7 @@ internal static class ReplayRetirementChecks
         {
             var denied = engine.SubmitSave(Stopwatch.GetTimestamp(), null);
             var reply = WorkerReply.FromAdmission(denied, new WorkerStatus());
-            Require(reply.ReplayAccepted == false && reply.ReplayRejection == ReplayPresentation.StorageHoldDetail &&
+            Require(reply.ReplayAccepted == false && reply.ReplayRejection == ReplayRejections.StorageHold &&
                 rejected == reply.ReplayRejection,
                 $"Incorrect storage rejection. Reply={reply.ReplayRejection}, event={rejected}.");
         }

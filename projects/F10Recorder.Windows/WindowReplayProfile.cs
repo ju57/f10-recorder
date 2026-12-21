@@ -188,14 +188,14 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         expectedScope != null && target?.Available == true && GetClientRect((nint)target.Handle, out var r)
         && ScopeForClient(minutes, r.Right - r.Left, r.Bottom - r.Top) == expectedScope;
 
-    internal string Scope(int minutes)
+    internal string Scope(int minutes, string measuredExporter = null)
     {
         var (width, height) = Canvas.Size();
         return ReplayReferenceModel.Hash(new
         {
             source = Canvas == WindowCanvas.FullHd ? "selected-window-v1" : "selected-window-native-v2",
             ArgumentsHash, EndpointHash, width, height, sampleRate = 48000, channels = 2, format = "f32le",
-            exporter = ReplayReferenceModel.ExporterIdentity, minutes
+            exporter = measuredExporter ?? ReplayReferenceModel.ExporterIdentity, minutes
         });
     }
 }

@@ -78,7 +78,6 @@ internal sealed record ReplayCoverageReceipt(string Revision, ReplayCoverageFree
     ReplayCoverageConfirmation CurrentContext, ReplayCoverageConfirmation RetainedMinute,
     ReplayConfirmationAcceptance[] Acceptances, string ReceiptHash);
 internal sealed record ReplayCoverageBinding(string ReceiptHash, ReplayCoverageFreeze Frozen, string CatalogDirectory);
-internal sealed record ReplayMeasurementIdentity(string Revision, string Recipe, string Exporter);
 
 internal static partial class ReplayCalibrationCatalog
 {
@@ -108,9 +107,24 @@ internal static partial class ReplayCalibrationCatalog
     internal static string ConfirmationHash(ReplayCoverageConfirmation c) => ReplayReferenceModel.Hash(c with { ConfirmationHash = null });
     internal static string CoverageHash(ReplayCoverageReceipt c) => ReplayReferenceModel.Hash(c with { ReceiptHash = null });
 
+    sealed record ExportFormat(string Policy, string ExactRecipe)
+    {
+        internal static readonly ExportFormat Current = new(ReplaySaveExport.PolicyIdentity, ReplayExactExport.Recipe);
+        // Before separate tracks, exact audio trimming used fractional seconds.
+        // Only the offline comparison may inspect this format as a baseline.
+        internal static readonly ExportFormat BeforeSeparateAudio = new(
+            "replay-avc-aac-owned-completed-history-direct-avcc-with-reserved-staging-exact-fallback-v6",
+            "replay-exact-reencode-mp4-v2");
+    }
+
+    sealed record ReplayMeasurementIdentity(string Revision, string Recipe, string Exporter, ExportFormat Format);
+
+    internal static ReplayCalibrationReceipt ReadMeasurement(ReplayQualificationParent parent) =>
+        ReadMeasurement(parent, ExportFormat.Current);
+
     // Hash using the ORIGINAL serialized shape. In particular v7 never gains a
     // ReplayMinutes member or v9 raw operands during historical verification.
-    internal static ReplayCalibrationReceipt ReadMeasurement(ReplayQualificationParent parent)
+    static ReplayCalibrationReceipt ReadMeasurement(ReplayQualificationParent parent, ExportFormat format)
     {
         Require(parent != null && Hash(parent.Sha256) && parent.ReceiptBytes is { Length: > 0 and <= MaximumBytes }
             && ByteHash(parent.ReceiptBytes) == parent.Sha256, "Original parent bytes changed.");
@@ -124,7 +138,7 @@ internal static partial class ReplayCalibrationCatalog
         Require(receipt.RecipeHash == (v7 ? LegacyRecipeHash : RecipeHash), "Parent capture/export recipe changed.");
         Require(parent.OriginalModelHash == OriginalModelHash(parent.ReceiptBytes), "Original model bytes changed.");
         if (v7) Require(!JsonNode.Parse(parent.ReceiptBytes)["Model"].AsObject().ContainsKey("ReplayMinutes"), "v7 original schema changed.");
-        Validate(receipt, receipt.HostIdentity, new(receipt.Revision, receipt.RecipeHash, receipt.ExporterIdentity));
+        Validate(receipt, receipt.HostIdentity, new(receipt.Revision, receipt.RecipeHash, receipt.ExporterIdentity, format));
         bool missing = receipt.Sources.Concat(receipt.LegacyOutputs).Any(s => !IdentifiedProcess(s.Capture) || !IdentifiedProcess(s.Source));
         Require(!missing || Hash(parent.MissingProcessIdentityReviewHash), "Historical process identity omissions need an explicit review; never invent identities.");
         return receipt;

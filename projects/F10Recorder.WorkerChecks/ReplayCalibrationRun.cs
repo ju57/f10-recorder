@@ -630,7 +630,7 @@ internal static partial class ReplayCalibrationRun
             inventoryFiles.OutputObserved = (path, extent) => outputExtents[path] = extent;
             if (plan.ReuseCurrentMetadataHandles) inventoryFiles.RetainHandlesUnder(root);
             Require(!plan.FreezeRetainedAllocations || !active, "Historical leases must be acquired outside active media coverage.");
-            Require(plan.SelectedRetainedFiles == null || plan.FreshCandidateAdmission is RetainedCoverageAdmission or SameCaptureRetainedAdmission
+            Require(plan.SelectedRetainedFiles == null || RetainedPair(plan.FreshCandidateAdmission)
                 && plan.FreezeRetainedAllocations && !active, "Selected-only leases are restricted to the fixed retained pair.");
             try
             {
@@ -2351,7 +2351,8 @@ internal static partial class ReplayCalibrationRun
     }
 
     static Inspection Inspect(string engine, string root, string file, double seconds, string label, int timeoutSeconds,
-        ReplayPublicationLease retainedOutput = null, CalibrationPlan creatorPlan = null, PlaybackInspection playback = null)
+        ReplayPublicationLease retainedOutput = null, CalibrationPlan creatorPlan = null, PlaybackInspection playback = null,
+        string expectedOutputHash = null)
     {
         var input = new ReplayDecodeLease(file, retainedOutput); bool absent = true;
         try
@@ -2373,7 +2374,7 @@ internal static partial class ReplayCalibrationRun
         PublishInspectionCreatorProof(creatorPlan, root, label, Path.Combine(root, Path.GetFileName(file) + ".decode-arguments.json"), args, receipt);
         Write(Path.Combine(root, Path.GetFileName(file) + ".decode.json"), SaveProcess(root, Path.GetFileName(file) + ".decode", receipt));
         object frameContract = null;
-        if (creatorPlan != null && creatorPlan.FreshCandidateAdmission is not (RetainedCoverageAdmission or SameCaptureRetainedAdmission))
+        if (creatorPlan != null && !RetainedPair(creatorPlan.FreshCandidateAdmission))
         {
             string fixtureRoot = Path.Combine(creatorPlan.Root, label);
             using var fixtureReady = CalibrationFixturePublication.Read(fixtureRoot);
@@ -2386,8 +2387,15 @@ internal static partial class ReplayCalibrationRun
         }
         int sourceIdRange=creatorPlan?.FreshCandidateAdmission is SameCaptureContextAdmission or SameCaptureRetainedAdmission or FiveMinuteStorageAdmission
             ? CalibrationPattern.ReferenceSourceIdRange : CalibrationPattern.SourceIdRange;
-        var inspection = ReadInspectionEvidence(receipt, root, file, seconds, label, input.CheckedIdentity, true, input.VerifyUnchanged, frameContract,sourceIdRange,
-            (SameCaptureQualification(creatorPlan) || creatorPlan?.FreshCandidateAdmission == SameCaptureRetainedAdmission) ? HashFile(file) : null, observation, MeasurementCanvas(creatorPlan));
+        string inspectedHash = expectedOutputHash != null || SameCaptureQualification(creatorPlan)
+            || creatorPlan?.FreshCandidateAdmission == SameCaptureRetainedAdmission ? HashFile(file) : null;
+        if (expectedOutputHash != null)
+        {
+            input.VerifyUnchanged();
+            VerifyMp4Hash(expectedOutputHash, inspectedHash);
+        }
+        var inspection = ReadInspectionEvidence(receipt, root, file, seconds, label, input.CheckedIdentity, true,
+            input.VerifyUnchanged, frameContract, sourceIdRange, inspectedHash, observation, MeasurementCanvas(creatorPlan));
         if (playback != null)
         {
             input.VerifyUnchanged();

@@ -1890,12 +1890,12 @@ namespace F10Recorder
                     }
                     else if (held || storage.Stopped)
                     {
-                        submission = new SaveSubmission(ReplayPresentation.StorageHoldDetail, null);
+                        submission = new SaveSubmission(ReplayRejections.StorageHold, null);
                     }
                     else if (!AllowsSave(expectedId, paused))
                     {
                         submission = new SaveSubmission(capture.Paused
-                            ? ReplayPresentation.PausedEmptyDetail
+                            ? ReplayRejections.PausedEmpty
                             : "The replay buffer is warming up or recovering.", null);
                     }
                     else

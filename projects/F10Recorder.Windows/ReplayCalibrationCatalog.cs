@@ -9,8 +9,17 @@ using System.Text.Json.Serialization;
 
 namespace F10Recorder;
 
+internal enum ReplayBuildProblem { None, MissingProof, MissingPackage, Incompatible }
+
+internal sealed class ReplayBuildException(ReplayBuildProblem problem, string action)
+    : IOException(problem == ReplayBuildProblem.MissingPackage ? action : "Measurement exporter bytes changed. " + action)
+{
+    internal ReplayBuildProblem Problem => problem;
+}
+
 internal sealed record ReplayCalibrationAvailability(ReplayReferenceModel Model, string Reason)
 {
+    internal ReplayBuildProblem BuildProblem { get; init; }
     internal ReplayOutputDemand Estimate(ReplayOutputSelection selection, string scope, string sourceDirectory, string hostIdentity = null)
     {
         if (Model == null) return ReplayOutputDemand.Unmeasured(Reason ?? "Reference calibration is absent.");
@@ -64,7 +73,8 @@ internal sealed record ReplayCalibrationSourceReceipt(string Label, string Acqui
 internal sealed record ReplayCalibrationReceipt(string Revision, string RecipeHash, string ExporterIdentity, string HostIdentity,
     ReplayReferenceModel Model, ReplayCalibrationSourceReceipt[] Sources, double MaximumActiveGapMs,
     string ObservationHash, string AdmissionHash, string ReceiptHash, ReplayCalibrationSourceReceipt[] LegacyOutputs = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReplayHostFacts HostFacts = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReplayHostFacts HostFacts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReplayBuildEvidence Build = null);
 
 // Read-only account-private catalog. No settings/profile path or executable is
 // loaded. No coefficient, empirical result or qualified receipt ships here.
@@ -214,7 +224,7 @@ internal static partial class ReplayCalibrationCatalog
     }
 
     internal static ReplayCalibrationAvailability LoadFrom(string protectedDirectory, string hostIdentity = null, int replayMinutes = 5,
-        bool window = false, WindowCanvas canvas = WindowCanvas.FullHd)
+        bool window = false, WindowCanvas canvas = WindowCanvas.FullHd, ReplayPlaybackKey? playback = null)
     {
         try
         {
@@ -243,13 +253,14 @@ internal static partial class ReplayCalibrationCatalog
             UniqueProperties(document.RootElement);
             var binding = window ? JsonSerializer.Deserialize<WindowReplayReceipt>(bytes, Json) : null;
             var receipt = window ? binding?.Measurement : JsonSerializer.Deserialize<ReplayCalibrationReceipt>(bytes, Json);
-            Validate(receipt, hostIdentity ?? HostIdentity, canvas: canvas);
+            Validate(receipt, hostIdentity ?? HostIdentity, canvas: canvas, directory: protectedDirectory);
             Require(receipt.Model.ReplayMinutes == replayMinutes, "Catalog duration differs from the requested profile.");
             if (window)
             {
                 var profile = binding.Profile;
                 Require(profile != null && profile.Canvas == canvas && Hash(profile.ArgumentsHash) && Hash(profile.EndpointHash)
-                    && receipt.Model.CaptureHeadroom != null && profile.Scope(replayMinutes) == receipt.Model.Scope,
+                    && receipt.Model.CaptureHeadroom != null
+                    && profile.Scope(replayMinutes, receipt.ExporterIdentity) == receipt.Model.Scope,
                     "Selected-window evidence does not match the capture profile.");
                 // Every acquisition has a new audio pipe and session path.
                 // The issuer must independently check the six original graphs.
@@ -265,9 +276,26 @@ internal static partial class ReplayCalibrationCatalog
                 {
                     Canvas = canvas
                 };
-                return new(receipt.Model with { WindowProfile = profile, WindowReceipt = windowReceipt }, null);
+                return new(Project(receipt, profile.Scope(replayMinutes)) with
+                {
+                    WindowProfile = profile,
+                    WindowReceipt = windowReceipt
+                }, null);
+            }
+            if (receipt.ExporterIdentity != ReplayReferenceModel.ExporterIdentity)
+            {
+                Require(playback is { Audio: true, TrackLayout: AudioTrackLayout.Mixed } && playback.Value.Minutes == replayMinutes
+                    && !string.IsNullOrEmpty(playback.Value.Endpoint), "A measured playback device is required to verify reuse.");
+                var context = Enumerable.Range(0, 32).Select(index => CaptureSession.ReferenceRecipe(playback.Value, index))
+                    .FirstOrDefault(c => c.Scope(receipt.ExporterIdentity, replayMinutes) == receipt.Model.Scope);
+                Require(context != null, "The original playback scope does not match.");
+                return new(Project(receipt, context.Scope(ReplayReferenceModel.ExporterIdentity, replayMinutes)), null);
             }
             return new(receipt.Model, null);
+        }
+        catch (ReplayBuildException error)
+        {
+            return new(null, error.Message) { BuildProblem = error.Problem };
         }
         catch (FileNotFoundException) { return new(null, "Reference calibration is absent."); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception
@@ -330,7 +358,10 @@ internal static partial class ReplayCalibrationCatalog
                 if (model.ReplayMinutes != 5 || model.Revision != PrivateRevision(revision, binding.FileHash)
                     || !PrivateReceiptStillPresent(binding)) return false;
             }
-            else if (model.Revision != revision) return false;
+            else if (model.Revision != RuntimeRevision(revision, model.Measurement))
+            {
+                return false;
+            }
             var capacity = ReplayStorage.ObserveCapacity(destination);
             if (capacity.Volume != model.Volume || capacity.AllocationUnit != model.AllocationUnit
                 || GetDriveType(capacity.Volume) != 3) return false; // DRIVE_FIXED
@@ -380,13 +411,32 @@ internal static partial class ReplayCalibrationCatalog
         var measurement = MeasurementRecipe(canvas, videoOnly, separate);
         var receipt = new ReplayCalibrationReceipt(measurement.Revision, measurement.Recipe,
             ReplayReferenceModel.ExporterIdentity, hostIdentity,
-            model, sources?.ToArray(), maximumActiveGapMs, observationHash, admissionHash, null, legacyOutputs?.ToArray(), hostFacts);
+            model, sources?.ToArray(), maximumActiveGapMs, observationHash, admissionHash, null, legacyOutputs?.ToArray(), hostFacts,
+            ReplayBuildEvidence.Current ?? ReplayBuildEvidence.ExactOnly);
         receipt = receipt with { ReceiptHash = HashReceipt(receipt) };
         Validate(receipt, hostIdentity, videoOnly: videoOnly, separate: separate, canvas: canvas);
         // Serializability and the same cap apply before a future collector writes.
         Require(JsonSerializer.SerializeToUtf8Bytes(receipt, Json).Length <= MaximumBytes);
         return receipt;
     }
+
+    static ReplayReferenceModel Project(ReplayCalibrationReceipt receipt, string scope)
+    {
+        var m = receipt.Model;
+        if (receipt.ExporterIdentity == ReplayReferenceModel.ExporterIdentity)
+        {
+            return m;
+        }
+        var projected = m with { Scope = scope, CaptureHeadroom = m.CaptureHeadroom == null ? null : m.CaptureHeadroom with { Scope = scope } };
+        var origin = new ReplayMeasurementOrigin(receipt.ReceiptHash, receipt.ExporterIdentity, m.Revision);
+        string revision = MeasurementModelRevision(projected, receipt.RecipeHash, ReplayReferenceModel.ExporterIdentity, receipt.HostIdentity, false);
+        return projected with {
+            Revision = RuntimeRevision(revision, origin), Measurement = origin
+        };
+    }
+
+    static string RuntimeRevision(string revision, ReplayMeasurementOrigin origin) =>
+        origin == null ? revision : ReplayReferenceModel.Hash(new { revision, origin });
 
     static string HashReceipt(ReplayCalibrationReceipt receipt) => ReplayReferenceModel.Hash(receipt with { ReceiptHash = null });
     static void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool condition, string reason = null) { if (!condition) throw new IOException("Incomplete reference qualification." + (reason == null ? "" : " " + reason)); }
@@ -409,8 +459,37 @@ internal static partial class ReplayCalibrationCatalog
         && file.Volume == source.Volume && !string.IsNullOrWhiteSpace(file.Identity) && file.Identity.Length <= 128
         && file.Length == source.FinalBytes && file.AllocatedBytes == source.FinalAllocation && file.AllocationUnit == source.AllocationUnit;
 
+    static void RequireBuildFiles()
+    {
+        if (ReplayBuildEvidence.MissingLocalFiles)
+        {
+            throw new ReplayBuildException(ReplayBuildProblem.MissingPackage,
+                "Restore the recorder package's original build verification files and restart the recorder.");
+        }
+    }
+
+    static ReplayBuildEvidence BuildProof(ReplayCalibrationReceipt receipt, ReplayExporterIdentity exporter, string directory)
+    {
+        if (receipt.Build != null || directory == null)
+        {
+            return receipt.Build;
+        }
+        using var owner = TrustedStorage.Acquire(directory);
+        try
+        {
+            return ReplayBuildEvidence.Read(Path.Combine(directory, exporter.WindowsArchive),
+                Path.Combine(directory, exporter.CoreArchive), exporter, catalog: true)
+                ?? throw new ReplayBuildException(ReplayBuildProblem.Incompatible, "Invalid or unsupported measured binary.");
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+    }
+
     static void Validate(ReplayCalibrationReceipt receipt, string hostIdentity, ReplayMeasurementIdentity original = null,
-        bool videoOnly = false, bool separate = false, WindowCanvas canvas = WindowCanvas.FullHd)
+        bool videoOnly = false, bool separate = false, WindowCanvas canvas = WindowCanvas.FullHd,
+        string directory = null)
     {
         Require(canvas == WindowCanvas.FullHd || !videoOnly && !separate && original == null,
             "Native window measurements require independent mixed-audio evidence.");
@@ -419,10 +498,44 @@ internal static partial class ReplayCalibrationCatalog
         Require(Hash(hostIdentity) && receipt.HostIdentity == hostIdentity, "Host identity mismatch (OS/account/device/driver context).");
         var measurement = MeasurementRecipe(canvas, videoOnly, separate);
         Require(receipt.RecipeHash == (original?.Recipe ?? measurement.Recipe), "Measurement recipe changed.");
-        Require(receipt.ExporterIdentity == (original?.Exporter ?? ReplayReferenceModel.ExporterIdentity), "Measurement exporter bytes changed.");
         Require(receipt.Revision == (original?.Revision ?? measurement.Revision)
             && Hash(receipt.ReceiptHash) && (original != null || receipt.ReceiptHash == HashReceipt(receipt)) && Gap(receipt.MaximumActiveGapMs)
-            && Hash(receipt.ObservationHash) && Hash(receipt.AdmissionHash));
+            && Hash(receipt.ObservationHash) && Hash(receipt.AdmissionHash), "Invalid measurement receipt.");
+        if (original != null)
+        {
+            Require(receipt.ExporterIdentity == original.Exporter, "Original exporter changed.");
+        }
+        else if (receipt.ExporterIdentity == ReplayReferenceModel.ExporterIdentity)
+        {
+            if (receipt.Build != null && receipt.Build != ReplayBuildEvidence.ExactOnly)
+            {
+                RequireBuildFiles();
+            }
+            Require(receipt.Build == null || receipt.Build == ReplayBuildEvidence.ExactOnly
+                || receipt.Build == ReplayBuildEvidence.Current, "Build evidence changed.");
+        }
+        else
+        {
+            var exporter = ReplayExporterIdentity.ForCurrentEngine(receipt.ExporterIdentity);
+            if (exporter?.Policy != ReplaySaveExport.PolicyIdentity || receipt.Build == ReplayBuildEvidence.ExactOnly)
+            {
+                throw new ReplayBuildException(ReplayBuildProblem.Incompatible, "Revalidate storage for this build.");
+            }
+            RequireBuildFiles();
+            if (ReplayBuildEvidence.Current == null)
+            {
+                throw new ReplayBuildException(ReplayBuildProblem.Incompatible, "Revalidate storage for this build.");
+            }
+            var proof = BuildProof(receipt, exporter, directory);
+            if (proof == null)
+            {
+                throw new ReplayBuildException(ReplayBuildProblem.MissingProof, "Supply historical build evidence.");
+            }
+            if (!proof.Matches(exporter))
+            {
+                throw new ReplayBuildException(ReplayBuildProblem.Incompatible, "Revalidate storage for this build.");
+            }
+        }
         if (receipt.HostFacts != null) Require(receipt.HostFacts.Valid() && receipt.HostFacts.Identity == receipt.HostIdentity, "Raw host operands changed.");
         Require(original != null && receipt.Revision != ReceiptRevision || receipt.HostFacts != null, "New measurement evidence requires exact raw host operands.");
         var model = receipt.Model;
@@ -438,6 +551,7 @@ internal static partial class ReplayCalibrationCatalog
             "Six packet observations and six paired legacy outputs are required.");
         var sources = receipt.Sources;
         var legacyOutputs = receipt.LegacyOutputs;
+        var format = original?.Format ?? ExportFormat.Current;
         var outputs = sources.Concat(legacyOutputs).ToArray();
         Require(sources.Select(s => s.Label).SequenceEqual(Order)
             && sources.Select(s => s.AcquisitionIdentity).Distinct(StringComparer.Ordinal).Count() == 6
@@ -450,7 +564,7 @@ internal static partial class ReplayCalibrationCatalog
         {
             var packet = sources[n]; var legacy = legacyOutputs[n];
             Require(packet.NormalValidation?.ExportRecipe == ReplaySaveExport.PacketRecipe
-                && legacy.NormalValidation?.ExportRecipe == ReplayExactExport.Recipe
+                && legacy.NormalValidation?.ExportRecipe == format.ExactRecipe
                 && packet.AcquisitionIdentity == legacy.AcquisitionIdentity && packet.Capture == legacy.Capture
                 && packet.Source == legacy.Source && packet.SelectionHash == legacy.SelectionHash
                 && packet.CaptureArgumentsHash == legacy.CaptureArgumentsHash && packet.InputBytes == legacy.InputBytes
@@ -466,7 +580,7 @@ internal static partial class ReplayCalibrationCatalog
             "Every variant needs distinct sample, final object and independent decode evidence.");
         foreach (var source in outputs)
         {
-            ValidateOutput(source, model, receipt.MaximumActiveGapMs, videoOnly, canvas);
+            ValidateOutput(source, model, receipt.MaximumActiveGapMs, videoOnly, canvas, format);
         }
         var outputProcesses = outputs.SelectMany(s => s.ExportProcesses.Append(s.Decode)
             .Concat(s.RuntimeValidation == null ? [] : new[] { s.RuntimeValidation })).ToArray();
@@ -503,7 +617,11 @@ internal static partial class ReplayCalibrationCatalog
     }
 
     internal static void ValidateOutput(ReplayCalibrationSourceReceipt source, ReplayReferenceModel model, double maximumActiveGapMs,
-        bool videoOnly = false, WindowCanvas canvas = WindowCanvas.FullHd)
+        bool videoOnly = false, WindowCanvas canvas = WindowCanvas.FullHd) =>
+        ValidateOutput(source, model, maximumActiveGapMs, videoOnly, canvas, ExportFormat.Current);
+
+    static void ValidateOutput(ReplayCalibrationSourceReceipt source, ReplayReferenceModel model, double maximumActiveGapMs,
+        bool videoOnly, WindowCanvas canvas, ExportFormat format)
     {
             var (width, height) = canvas.Size();
             Require(canvas == WindowCanvas.Native900
@@ -540,7 +658,7 @@ internal static partial class ReplayCalibrationCatalog
             bool packet = normal.ExportRecipe == ReplaySaveExport.PacketRecipe;
             var native = source.NativeExport;
             Require(native is { OwnedRequest: true, EligibleAtExport: true, ScopeClosed: true }
-                && Hash(native.EvidenceHash) && native.PolicyIdentity == ReplaySaveExport.PolicyIdentity
+                && Hash(native.EvidenceHash) && native.PolicyIdentity == format.Policy
                 && native.PipelineSelected == packet,
                 "Native-v2 qualification requires actual owned export entry, selected pipeline/fallback and closed scope evidence.");
             if (!packet)
@@ -567,12 +685,14 @@ internal static partial class ReplayCalibrationCatalog
                     "Packet calibration requires complete prepared/fresh acquisition, actual miss-reader work and closed input receipts.");
             }
             else
-                Require(normal.ExportRecipe == ReplayExactExport.Recipe && normal.Kind == "FullDecode"
+            {
+                Require(normal.ExportRecipe == format.ExactRecipe && normal.Kind == "FullDecode"
                     && normal.Frames >= ReplayReferenceModel.Seconds(model.ReplayMinutes)*60-1
                     && normal.Frames <= ReplayReferenceModel.Seconds(model.ReplayMinutes)*60+1 && normal.SourceProofHash == null && source.ManagedExport == null
                     && IdentifiedProcess(source.RuntimeValidation) && Hash(source.RuntimeValidationArgumentsHash)
                     && source.RuntimeValidation.EvidenceHash != source.Decode.EvidenceHash,
                     "Legacy fallback requires fresh normal decoding plus a separate qualification decoder.");
+            }
             var work = ReplaySaveExport.WorkDemand(source.InputBytes, model.AllocationUnit);
             Require(source.CombinedPeakAllocation.HasValue && source.WorkPeakAllocation.HasValue && source.AssemblyPeakAllocation.HasValue
                 && source.CombinedPeakAllocation >= source.PeakAllocation && source.CombinedPeakAllocation >= source.WorkPeakAllocation

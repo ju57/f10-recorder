@@ -155,7 +155,7 @@ internal sealed class WorkerStatus
             {
                 result.Phase = CapturePhase.Paused;
             }
-            result.State = ReplayPresentation.StorageHoldDetail;
+            result.State = ReplayRejections.StorageHold;
         }
         else if (Paused)
         {

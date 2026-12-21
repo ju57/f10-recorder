@@ -51,7 +51,8 @@ internal static partial class ReplayCalibrationRun
     // Separate from the existing per-case auxiliary allowance: one possible
     // re-rooted hardlink per input, conservatively booked at64KiB per name.
     // Native ID deduplication credits no namespace allocation or file count.
-    static long DurationAliasNamespaceBytes(string kind, int minutes, int sources) => kind is DurationRetainedHistoryAdmission or RetainedCoverageAdmission or SameCaptureRetainedAdmission
+    static long DurationAliasNamespaceBytes(string kind, int minutes, int sources) =>
+        kind == DurationRetainedHistoryAdmission || RetainedPair(kind)
         ? checked((long)sources * ReplayReferenceModel.InputCountLimit(minutes) * 65536) : 0;
     static long QualificationAliasNamespaceBytes(CalibrationPlan p) => DurationAliasNamespaceBytes(p.FreshCandidateAdmission, p.ReplayMinutes, p.Order.Length);
     static int QualificationFileForecast(CalibrationPlan p) => DurationQualification(p)
