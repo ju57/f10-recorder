@@ -33,8 +33,14 @@ then rerun both commands. Any new, missing or modified recognized build
 input invalidates the graph. Supplying even a pinned build path as changed
 also includes every project.
 
+The [shared target](../../projects/Directory.Build.targets) compiles the
+[replay storage generator](../../projects/ReplayStorageGenerator.cs) directly.
+Both are shared build inputs. The tool verifies their blob IDs without
+executing the target or generator.
+
 The tool also recognizes the 12-project snapshot at `6cfb5a5` for historical
-comparisons. It omits the PacketMeasurement and Metrics pins only when the SHA-256 of
+comparisons. It omits the PacketMeasurement, Metrics and two storage build
+pins only when the SHA-256 of
 all sorted path records outside `tools/project-impact/` matches that snapshot.
 Each record is a Git blob ID, tab, repository path and LF. Any other tree
 missing either project reports drift. [PacketMeasurement.xml](PacketMeasurement.xml)
