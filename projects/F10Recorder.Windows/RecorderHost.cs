@@ -22,7 +22,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     readonly Func<int, string, string> captureScreenshot;
     CancellationTokenSource _screenshot;
     bool _readingScreenshot;
-    long? _sourceWarningQpc;
+    (long Qpc, Guid? RecoveryId)? _sourceWarning;
     readonly Action<bool> startupWriter;
     readonly bool customStartupWriter;
     readonly Func<int> repairMedia;
@@ -177,9 +177,12 @@ internal sealed class RecorderHost : IWindowsRecorder
         }
         notices = new RecorderNotifications(item =>
         {
-            if (item.Kind == NotificationKind.TargetWarning)
+            // A periodic reminder for the same outage does not start a new
+            // warning on the desktop. Keep the original screenshot deadline.
+            if (item.Kind == NotificationKind.TargetWarning &&
+                (!RecoveryWarningId.HasValue || RecoveryWarningId != _sourceWarning?.RecoveryId))
             {
-                _sourceWarningQpc = Stopwatch.GetTimestamp();
+                _sourceWarning = (Stopwatch.GetTimestamp(), RecoveryWarningId);
             }
             Notification?.Invoke(item);
         });
@@ -782,8 +785,8 @@ internal sealed class RecorderHost : IWindowsRecorder
 
         // A hotkey can arrive after the worker queued the warning but before
         // the UI polled it. Protect its first two seconds from either hide path.
-        if (!Paused && _sourceWarningQpc is long warning &&
-            Stopwatch.GetElapsedTime(warning) < TimeSpan.FromSeconds(2))
+        if (!Paused && _sourceWarning is { } warning &&
+            Stopwatch.GetElapsedTime(warning.Qpc) < TimeSpan.FromSeconds(2))
         {
             Notification?.Invoke(new("Screenshot not saved", "Recording was interrupted. Try again in a moment.",
                 NotificationKind.Warning, 6000));

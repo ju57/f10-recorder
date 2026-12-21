@@ -310,12 +310,21 @@ internal static class ReplayStorageHostResumeChecks
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Observe(RecorderNotice item)
         {
-            if (item.Kind == NotificationKind.TargetWarning) warnings++;
-            if (item.Title == "Screenshot not saved") rejected++;
+            if (item.Kind == NotificationKind.TargetWarning)
+            {
+                warnings++;
+            }
+            if (item.Title == "Screenshot not saved")
+            {
+                rejected++;
+            }
         }
         void Changed()
         {
-            if (rejected > 0 && !host.ScreenshotInProgress) finished.TrySetResult();
+            if (rejected > 0 && !host.ScreenshotInProgress)
+            {
+                finished.TrySetResult();
+            }
         }
 
         // The image fixture starts paused. Model explicit Resume pending guard
@@ -334,7 +343,16 @@ internal static class ReplayStorageHostResumeChecks
             host.PresentCaptureStatus(first, new(), false, false);
             Require(!host.Paused && warnings == 1, "Missing first warning on the running host.");
             Thread.Sleep(2050);
+            // Advance only the reminder clock. The screenshot guard uses QPC.
+            const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic;
+            var notices = typeof(RecorderHost).GetField("notices", Fields).GetValue(host);
+            var reminder = typeof(RecorderNotifications).GetField("lastRecovery", Fields);
+            reminder.SetValue(notices, DateTime.UtcNow.AddMinutes(-3));
+            host.PresentCaptureStatus(first, new(), false, false);
+            Require(warnings == 2, "The periodic reminder was not delivered.");
             host.TakeScreenshot();
+            Require(requests == 1 && host.ScreenshotInProgress, "The reminder renewed screenshot exclusion.");
             host.PresentCaptureStatus(first, new(), false, false);
             Require(requests == 1 && host.ScreenshotInProgress, "The same warning blocked a later preparation.");
             host.PresentCaptureStatus(second, new(), false, false);
@@ -342,7 +360,7 @@ internal static class ReplayStorageHostResumeChecks
             preparation.SetResult();
             Require(finished.Task.Wait(2000), "Pending screenshot never finished.");
             host.TakeScreenshot();
-            Require(released && requests == 1 && warnings == 2 && rejected == 2 && !host.ScreenshotInProgress,
+            Require(released && requests == 1 && warnings == 3 && rejected == 2 && !host.ScreenshotInProgress,
                 $"Repeated recovery. Released={released}, warnings={warnings}, preparations={requests}, rejected={rejected}.");
             checks.Add("new-recovery-cancels-preparation-and-protects-the-next-warning");
         }

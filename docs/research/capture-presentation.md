@@ -550,10 +550,19 @@ warnings and refused the immediate second request. Repeating the same
 warning after two seconds still allowed a screenshot. The controlled
 test used a rejecting reader and read no screen content.
 
-The corrected WorkerChecks build passed 36 retirement, 39 host, 44
+The WorkerChecks build on `60abdec` passed 36 retirement, 39 host, 44
 status and 108 ownership cases, plus the 263 admission controls.
 Its Windows SHA-256 was
 `4666e6fd27a6fac95ab91cad0f335fb0d79cf078570e40b86541803b428c2433`.
+
+The host can also repeat a reminder after two minutes without changing
+the identity of the interruption. Advancing only the reminder clock
+reproduced a second screenshot block for the same warning. With the
+warning ID bound to the original deadline, the host still delivered
+the reminder and allowed preparation. A new ID canceled the pending
+preparation and protected the new warning. All 39 host cases passed
+with WorkerChecks Windows SHA-256
+`ca2ad2966c46fbdf00aa479c3c81a83b0ca811690a062a11e12bf6d57545f455`.
 
 ### Earlier results by candidate
 
