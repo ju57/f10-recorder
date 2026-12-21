@@ -73,7 +73,7 @@ before retrying. Incomplete metadata cannot establish eligibility.
    them. Assess agent eligibility even when readiness is missing. Require clear
    objective and scope, verifiable acceptance criteria, satisfied prerequisites,
    no pending decision or hold, and understood delivery and verification
-   paths. A known recording procedure awaiting batch consent is compatible
+   paths. A known procedure awaiting [microphone consent](#recording-permission) is compatible
    with readiness. Add `ready-for-agent` to **all** qualifying issues. Remove
    it on concrete contrary evidence. Document each change in a short comment
    with sources. Investigate uncertainty before demotion and skip unknowns.
@@ -99,8 +99,10 @@ where possible. Never execute a second issue in the same session.
 
 ## Recording permission
 
-For all F10 agents and sessions, an assigned task includes necessary screen
-and system audio recording without asking the user again. Apply this rule
+Across F10 sessions, verify the user's execution assignment under
+[scope and ownership](#scope-and-ownership) first. For every assigned
+executor this includes necessary screen and system audio recording without
+asking the user again. Read-only support and reviewers cannot record. Apply this rule
 to recording permission references in test guides, including retries.
 Never infer task assignment from this policy. Later restrictions, pauses
 and revocation prevail. Require separate explicit microphone opt-in.

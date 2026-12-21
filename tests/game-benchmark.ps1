@@ -78,6 +78,7 @@ function Call-Worker([string]$command = 'status', [bool]$value = $false, [long]$
 function Save-Replay {
     param([scriptblock]$Observe)
     $sequence = (Call-Worker).Sequence
+    if ($Observe) { Add-TrialTransition 'Save' (Get-TrialForeground) }
     $null = Call-Worker 'save'
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt 40) {
@@ -206,11 +207,23 @@ $captureStopped = $false
 $trialError = $null
 $capture = $false
 $samples = [Collections.Generic.List[object]]::new()
+$setup = [Collections.Generic.List[object]]::new()
+$state = $null
+$phase = 'Admission'
+function Add-TrialTransition($operation, $window) {
+    $setup.Add([pscustomobject]@{
+        Action=$operation; Foreground=$window; Ready=$state.Ready; Paused=$state.Paused
+        WorkerProcessId=$state.WorkerProcessId; CaptureProcessId=$state.Metrics.CaptureProcessId
+    })
+}
+Add-TrialTransition $phase $initialWindow
 try {
     $games = @(Get-Process | Where-Object { $_.ProcessName -eq 'cs2' })
     if ($games.Count -ne 1) { throw 'Expected exactly one running CS2 process.' }
     Check-GameStorage -VerifyWorker
     $capture = $Action -eq 'On'
+    $phase = if ($capture) { 'Resume' } else { 'Pause' }
+    Add-TrialTransition $phase (Get-TrialForeground)
     $null = Call-Worker 'pause' (-not $capture)
     $readyClock = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -224,6 +237,8 @@ try {
     $captureExecutable = if ($capture) { (Get-Process -Id $state.Metrics.CaptureProcessId -ErrorAction Stop).MainModule.FileName } else { $null }
     Assert-ExperimentInputs -Plan $plan -Root $root -DataDirectory $data -ActualWorkerExecutable $workerExecutable -ActualCaptureExecutable $captureExecutable
     if ($WaitForResume) {
+        $phase = 'AwaitScene'
+        Add-TrialTransition $phase (Get-TrialForeground)
         $resumeFile = Join-Path $evidence ($Label+'-resume.json')
         if (Test-Path -LiteralPath $resumeFile) { throw 'A resume marker already exists for this label.' }
         [pscustomobject]@{Label=$Label;Stage='armed';Mode=$Action;WorkerPid=$state.WorkerProcessId} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence ($Label+'-armed.json')) -Encoding UTF8
@@ -237,6 +252,8 @@ try {
             Start-Sleep -Milliseconds 100
         }
     }
+    $phase = 'StartTrace'
+    Add-TrialTransition $phase (Get-TrialForeground)
     $tool = Join-Path $root '.tools\presentmon\PresentMon-2.6.0-x64.exe'
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName=$tool
@@ -254,7 +271,7 @@ try {
     $observe = {
         param($observedState, $operation='Save')
         $previousSample = if ($samples.Count) { $samples[$samples.Count-1] } else { $null }
-        $previousWindow = if ($previousSample) { $previousSample.Foreground.Current } else { $initialWindow }
+        $previousWindow = if ($previousSample) { $previousSample.Foreground.Current } else { $setup[-1].Foreground }
         $focus = New-ForegroundObservation $previousWindow (Get-TrialForeground) $games[0].Id $observedState $operation
         $sample = [pscustomobject]@{ElapsedSeconds=$measurementClock.Elapsed.TotalSeconds;Status=$observedState;Foreground=$focus}
         $samples.Add($sample)
@@ -263,6 +280,7 @@ try {
         Assert-ExperimentSample -Previous $previousSample -Sample $sample -Plan $plan -Mode $Action
         Check-GameStorage
     }
+    $phase = 'Measure'
     while (-not $trace.HasExited -and $measurementClock.Elapsed.TotalSeconds -lt $Seconds+15) {
         $state = Call-Worker
         & $observe $state Measure
@@ -281,13 +299,14 @@ try {
     if (-not (Test-Path -LiteralPath $csv) -or (Get-Item -LiteralPath $csv).Length -lt 1000) { throw 'PresentMon produced no useful frame trace.' }
     if ($capture) { $null = Save-Replay -Observe $observe }
     if ($capture) { Stop-ExperimentCapture -Pause { Call-Worker 'pause' $true } -ReadStatus { Call-Worker }; $captureStopped = $true }
-    [pscustomobject]@{Mode=$Action;Label=$Label;Seconds=$Seconds;GamePid=$games[0].Id;TraceStartUtc=$traceStartUtc;PresentMonCSV=$csv;TraceExitCode=$trace.ExitCode;Stdout=$stdoutTask.Result;Stderr=$stderrTask.Result;Samples=$samples;ExperimentPlan=$plan;ExperimentPlanSha256=$admitted.plan_sha256} | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $evidence ($Label+'-worker.json')) -Encoding UTF8
+    [pscustomobject]@{Mode=$Action;Label=$Label;Seconds=$Seconds;GamePid=$games[0].Id;TraceStartUtc=$traceStartUtc;PresentMonCSV=$csv;TraceExitCode=$trace.ExitCode;Stdout=$stdoutTask.Result;Stderr=$stderrTask.Result;Samples=$samples;Transitions=$setup;ExperimentPlan=$plan;ExperimentPlanSha256=$admitted.plan_sha256} | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $evidence ($Label+'-worker.json')) -Encoding UTF8
     $null = Invoke-ExperimentContract @('finish',$ExperimentPlan,'--root',$evidence,'--label',$Label,'--trace',(Join-Path $evidence ($Label+'-worker.json')))
     Write-Output ('Completed '+$Label+'; sampled health valid, source/performance acceptance separate.')
 } catch {
     $trialError = $_.Exception.ToString()
+    try { Add-TrialTransition "Failed during $phase" (Get-TrialForeground) } catch { Write-Warning 'Failure foreground unavailable.' }
     @{label=$Label;error=$trialError}|ConvertTo-Json|Set-Content $blocked
-    [pscustomobject]@{Mode=$Action;Label=$Label;Result='failed';Error=$_.Exception.ToString();Seconds=$Seconds;PresentMonCSV=$csv;SamplesFile=$sampleFile;Samples=$samples;ExperimentPlan=$plan;ExperimentPlanSha256=$admitted.plan_sha256} | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $evidence ($Label+'-failure.json')) -Encoding UTF8
+    [pscustomobject]@{Mode=$Action;Label=$Label;Result='failed';Error=$trialError;Seconds=$Seconds;PresentMonCSV=$csv;SamplesFile=$sampleFile;Samples=$samples;Transitions=$setup;ExperimentPlan=$plan;ExperimentPlanSha256=$admitted.plan_sha256} | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $evidence ($Label+'-failure.json')) -Encoding UTF8
     if (Test-Path -LiteralPath (Join-Path $evidence ('experiment-state/'+$Label+'.pending.json'))) {
         try { $null = Invoke-ExperimentContract @('finish',$ExperimentPlan,'--root',$evidence,'--label',$Label,'--error',$trialError) } catch { Write-Warning $_ }
     }

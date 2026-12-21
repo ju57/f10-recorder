@@ -41,7 +41,9 @@ Both CS2 measurement modes require the game in front. The runner defers
 before admission until five seconds of inactivity can be established.
 During measurement the existing status polls include observation time,
 previous and current window handles and process IDs, last input age,
-controller operation and recorder state in the local samples. Keep a
+controller operation and recorder state in the local samples. The worker
+and failure reports include setup transitions with the last known worker
+state, even if the scene never resumes. Keep a
 timestamped record of external controller actions with the trial.
 Polling can miss short transitions. Do not collect input content or
 monitor outside the test. Preserve the failed run and confirm shutdown.

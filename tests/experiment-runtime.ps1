@@ -118,7 +118,11 @@ using System.Runtime.InteropServices;
 public static class F10TrialWindow
 {
     [StructLayout(LayoutKind.Sequential)]
-    private struct LastInput { public uint Size, Tick; }
+    private struct LastInput
+    {
+        public uint Size;
+        public uint Tick;
+    }
 
     [DllImport("user32.dll")]
     private static extern bool GetLastInputInfo(ref LastInput input);
@@ -136,7 +140,10 @@ public static class F10TrialWindow
     public static uint? IdleMilliseconds()
     {
         var input = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
-        if (!GetLastInputInfo(ref input)) return null;
+        if (!GetLastInputInfo(ref input))
+        {
+            return null;
+        }
         int elapsed = unchecked(Environment.TickCount - (int)input.Tick);
         return elapsed < 0 ? null : (uint)elapsed;
     }
