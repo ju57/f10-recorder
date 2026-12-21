@@ -66,7 +66,10 @@ internal static partial class ReplayCalibrationRun
         Reject("an expired manual release", row => row["approvedUtc"] = now.AddMinutes(-16), "");
         Reject("a missing authority", row => row.AsObject().Remove("questionItemId"), "");
         var v9 = ContextFixturePlan();
-        var v10 = v9 with { FreshCandidateAdmission = SameCaptureContextAdmission };
+        var v10 = v9 with
+        {
+            FreshCandidateAdmission = SameCaptureContextAdmission
+        };
         Require(FinalControllerKind(v9) == "issue83-owned-history-cohort-v1"
             && FinalControllerKind(v10) == "issue83-two-confirmation-owner-v2",
             "The historical and maintained C00 preflight controllers must stay distinct.");
