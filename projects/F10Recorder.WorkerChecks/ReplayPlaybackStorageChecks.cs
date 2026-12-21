@@ -143,7 +143,7 @@ internal static partial class ReplayCalibrationCatalogChecks
             var measured = PlaybackFixture(directory, on with { Minutes = minutes });
             if (minutes == 1)
             {
-                CheckBuildProof(measured, Check, MustFail);
+                CheckBuildProof(directory, measured, Check, MustFail);
             }
             CheckSeparateBatch(cell, measured,
                 (name, pass) => Check(name + "-" + minutes + "m", pass),

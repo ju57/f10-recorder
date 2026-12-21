@@ -81,13 +81,35 @@ internal static partial class ReplayCalibrationRun
     internal static int RevalidateExport(string path, string expectedHash, bool checkOnly)
     {
         Require(Path.GetExtension(path) == ".json", "A JSON comparison plan is required.");
+        using var planLease = new FrozenCalibrationHistory([], 1, 1, selectedFiles: [path]);
+        ValidateReviewFile(path, ReplayCalibrationCatalog.MaximumBytes);
         var review = ReplayCalibrationCatalog.ReadEvidence<ExportReview>(ReadCoverageMetadata(path, expectedHash));
         Require(review.Pair?.Resources?.FreshCandidateAdmission == ExportReviewAdmission && review.Pair.SameCapture == null
             && review.Label is "T01" or "T02" or "T03" or "H02" or "H01" or "H03"
             && ReplayExporterIdentity.IsHash(review.PacketSha256) && ReplayExporterIdentity.IsHash(review.ExactSha256),
             "Expected one reviewed original pair and both original output hashes.");
         ValidateReviewPins(review);
+        var files = review.Pair.Resources.Files;
+        using var leases = new FrozenCalibrationHistory([], files.Count, files.Count, selectedFiles: files.Keys.ToArray());
+        foreach (var file in files.Keys)
+        {
+            int limit = file == review.Pair.OriginalSelectionPath ? 2 * 1024 * 1024
+                : file == review.Pair.FreezePath || file == review.MappingReviewPath ? ReplayCalibrationCatalog.MaximumBytes
+                : file == Environment.ProcessPath || file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                    ? 16 * 1024 * 1024 : 256 * 1024 * 1024;
+            ValidateReviewFile(file, limit);
+        }
         return RunRetainedPair(review.Pair, expectedHash, review, checkOnly);
+    }
+
+    // FrozenCalibrationHistory pins the parent directories and file objects
+    // through the last read. A TS hard link must fail before any content hash.
+    internal static void ValidateReviewFile(string path, int maximumBytes)
+    {
+        Require(!path.AsSpan(Path.GetPathRoot(path).Length).Contains(':'), "Alternate streams are not review files.");
+        using var file = File.OpenRead(path);
+        TrialCopies.SingleLinkIdentity(file);
+        Require(file.Length > 0 && file.Length <= maximumBytes, "Review file outside the permitted size range.");
     }
 
     // Validate the entire metadata read set before hashing any of its paths.
@@ -113,6 +135,7 @@ internal static partial class ReplayCalibrationRun
         Require(files?.Count == required.Length && required.Distinct(StringComparer.OrdinalIgnoreCase).Count() == required.Length
             && required.All(f => Path.IsPathFullyQualified(f) && Path.GetFullPath(f) == f
                 && files.TryGetValue(f, out var hash) && ReplayExporterIdentity.IsHash(hash))
+            && pair.Inputs.All(i => !files.ContainsValue(i.ContentSha256))
             && files[review.MappingReviewPath] == pair.MappingReviewHash
             && files.Values.Count(h => h == pair.MappingReviewHash) == 1,
             "Pin only the runtime, helper, both libraries, engine, receipt, selection and independent review.");

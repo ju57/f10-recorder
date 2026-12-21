@@ -33,6 +33,7 @@ public sealed class ReplayStorageGenerator : IIncrementalGenerator
             || type.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken) is not ClassDeclarationSyntax ui
             || ui.BaseList != null || ui.Modifiers.Any(SyntaxKind.PartialKeyword)
             || !(core ? type.IsSealed : type.IsStatic) || type.DeclaredAccessibility != Accessibility.Internal
+            || ui.DescendantNodes().OfType<ExtensionBlockDeclarationSyntax>().Any()
             || ui.DescendantNodes().OfType<ParameterSyntax>().Any(p => p.Modifiers.Any(SyntaxKind.ThisKeyword))
             || ui.DescendantNodes().OfType<AttributeSyntax>().Any(a => a.Name.ToString() != "DllImport"))
         {

@@ -19,8 +19,9 @@ second, in-memory version of each product library. It removes only the
 Git revision suffix and the isolated presentation classes
 `ReplayPresentation` in Core and `WindowStyles` in Windows. It hashes the
 result with SHA-256. A new class in either file still participates. A
-reference to either class from retained code or a failed compilation
-prevents the compiler from issuing a compatible identity.
+reference to either class from retained code, an extension method or
+extension block in either class, or a failed compilation prevents the
+compiler from issuing a compatible identity.
 
 The recorder ships only the normal binaries, their adjacent
 `F10Recorder.{Core,Windows}.storage.sha256` files and the usual product
@@ -28,7 +29,10 @@ dependencies. The worker verifies the installed bytes against these build
 outputs and reads the two compiler identities from assembly metadata.
 New receipts bind both identities to the exact measured exporter. A
 producer that cannot verify its own build marks the measurement as usable
-only by that exact exporter. An archive cannot override this marker. The
+only by that exact exporter. An archive cannot override this marker.
+If a consumer lacks a required build digest, restore the package's original
+build verification files and restart the recorder before considering
+new measurements. The
 receipt hash and protected catalog cover this evidence under the existing
 [current-account trust boundary](adr/0001-windows-account-security-boundary.md).
 These hashes provide integrity within that boundary. Signed consumers
@@ -77,6 +81,12 @@ rehash the historical receipt. A binary predating compiler identities can
 still serve its original exact build. It cannot establish compatibility
 with a new one. Older strict readers may reject new receipts containing the
 additional field. Preserve their original files.
+
+For an archived pair, each catalog reload reopens and verifies both images
+and their digests, including during capture supervision. This keeps removal
+and replacement visible. The additional read and hashing cost depends on
+the image sizes. New receipts with embedded evidence avoid that archive
+read. No performance guarantee follows from compatibility.
 
 Retain source segments according to the [artifact lifecycle](../tests/artifact-lifecycle.md).
 Missing segments prevent [offline export comparison](../tests/replay-output-demand.md#storage-rebuild-and-export-checks)

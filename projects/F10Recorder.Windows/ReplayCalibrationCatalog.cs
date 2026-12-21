@@ -9,10 +9,10 @@ using System.Text.Json.Serialization;
 
 namespace F10Recorder;
 
-internal enum ReplayBuildProblem { None, MissingProof, Incompatible }
+internal enum ReplayBuildProblem { None, MissingProof, MissingPackage, Incompatible }
 
 internal sealed class ReplayBuildException(ReplayBuildProblem problem, string action)
-    : IOException("Measurement exporter bytes changed. " + action)
+    : IOException(problem == ReplayBuildProblem.MissingPackage ? action : "Measurement exporter bytes changed. " + action)
 {
     internal ReplayBuildProblem Problem => problem;
 }
@@ -347,6 +347,15 @@ internal static partial class ReplayCalibrationCatalog
         && file.Volume == source.Volume && !string.IsNullOrWhiteSpace(file.Identity) && file.Identity.Length <= 128
         && file.Length == source.FinalBytes && file.AllocatedBytes == source.FinalAllocation && file.AllocationUnit == source.AllocationUnit;
 
+    static void RequireBuildFiles()
+    {
+        if (ReplayBuildEvidence.MissingLocalFiles)
+        {
+            throw new ReplayBuildException(ReplayBuildProblem.MissingPackage,
+                "Restore the recorder package's original build verification files and restart the recorder.");
+        }
+    }
+
     static ReplayBuildEvidence BuildProof(ReplayCalibrationReceipt receipt, ReplayExporterIdentity exporter, string directory)
     {
         if (receipt.Build != null || directory == null)
@@ -382,13 +391,22 @@ internal static partial class ReplayCalibrationCatalog
         }
         else if (receipt.ExporterIdentity == ReplayReferenceModel.ExporterIdentity)
         {
+            if (receipt.Build != null && receipt.Build != ReplayBuildEvidence.ExactOnly)
+            {
+                RequireBuildFiles();
+            }
             Require(receipt.Build == null || receipt.Build == ReplayBuildEvidence.ExactOnly
                 || receipt.Build == ReplayBuildEvidence.Current, "Build evidence changed.");
         }
         else
         {
             var exporter = ReplayExporterIdentity.ForCurrentEngine(receipt.ExporterIdentity);
-            if (exporter?.Policy != ReplaySaveExport.PolicyIdentity || ReplayBuildEvidence.Current == null)
+            if (exporter?.Policy != ReplaySaveExport.PolicyIdentity || receipt.Build == ReplayBuildEvidence.ExactOnly)
+            {
+                throw new ReplayBuildException(ReplayBuildProblem.Incompatible, "Revalidate storage for this build.");
+            }
+            RequireBuildFiles();
+            if (ReplayBuildEvidence.Current == null)
             {
                 throw new ReplayBuildException(ReplayBuildProblem.Incompatible, "Revalidate storage for this build.");
             }

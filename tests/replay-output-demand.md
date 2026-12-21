@@ -3,17 +3,20 @@
 ## Storage rebuild and export checks
 
 On Windows, preview `./tests/storage-rebuild-checks.ps1 -Plan` and run the
-same script without the switch. It builds six isolated Release candidates
+same script without the switch. It builds seven isolated Release candidates
 using private synthetic metadata on NTFS. The consumer changes the Git
 revision, an actual notice title, the paused state heading in Core and
 the passive window flags in Windows. It exercises mixed, silent and separate
 playback, direct measurements, window admission and Resume. The remaining
 builds change a storage guard, the free-space floor, add an unknown class
-inside a presentation file and introduce a dependency on presentation.
+inside a presentation file, redirect a storage calculation through a C#
+extension block and introduce a direct dependency on presentation.
 The test also tries an altered producer and consumer, substituted historical
 images and digests, changed contracts, engine and policy, missing proof,
-another host, an incompatible volume and allocation
-unit, and insufficient space. It uses no media or account activation.
+missing package files before and after a rebuild, another host, an
+incompatible volume and allocation unit, and insufficient space. It uses
+no media or account activation. Keep the trial and scratch directories,
+the manifest with the verdict and the sibling inventory for review.
 See the [runtime contract](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder).
 
 ### Comparing a retained one-minute pair
@@ -42,8 +45,11 @@ documents. In `Pair.Resources.Files`, pin exactly eight canonical absolute
 paths and their uppercase SHA-256 digests. Include the running host, WorkerChecks,
 Windows and Core assemblies, the approved FFmpeg executable, the original
 receipt, selection and review. Keep TS paths in the input map and selected
-input list. Preflight rejects extra or substituted file pins before reading
-the pinned files.
+input list. Preflight rejects extra or substituted file pins, aliases and
+TS hashes. Use ordinary local files with one link each. The check pins the
+objects and their parents and bounds their size before hashing. The limits
+are 128 KiB for the plan, receipt and review, 2 MiB for the selection,
+16 MiB per runtime or library and 256 MiB for the engine.
 
 The diagnostic can read the original v6 policy with v2 exact re-encoding
 or the current policy with its current exact recipe. Runtime admission and

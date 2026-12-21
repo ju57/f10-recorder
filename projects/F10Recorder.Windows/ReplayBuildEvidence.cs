@@ -25,9 +25,10 @@ internal sealed record ReplayBuildEvidence(string Contract, string Windows, stri
 {
     const string Version = "F10.ReplayStorage.v1";
     sealed record Components(string Windows, string Core);
-    static readonly Lazy<Components?> s_local = new(Local);
+    static readonly Lazy<(Components? Images, bool MissingFiles)> s_local = new(Local);
 
-    internal static ReplayBuildEvidence? Current => Bind(s_local.Value, ReplayReferenceModel.ExporterIdentity);
+    internal static ReplayBuildEvidence? Current => Bind(s_local.Value.Images, ReplayReferenceModel.ExporterIdentity);
+    internal static bool MissingLocalFiles => s_local.Value.MissingFiles;
     // Null belongs to historical receipts. Never turn a failed build-time
     // binding on a new measurement into an invitation to migrate it later.
     internal static readonly ReplayBuildEvidence ExactOnly = new("exact-only", "", "");
@@ -37,9 +38,7 @@ internal sealed record ReplayBuildEvidence(string Contract, string Windows, stri
     {
         try
         {
-            string? first = BuiltImage(windows, exporter.Windows, catalog);
-            string? second = BuiltImage(core, exporter.Core, catalog);
-            return first == null || second == null ? null : Bind(new(first, second), exporter.Value);
+            return Bind(ReadImages(windows, core, exporter, catalog), exporter.Value);
         }
         catch (BadImageFormatException error)
         {
@@ -64,20 +63,31 @@ internal sealed record ReplayBuildEvidence(string Contract, string Windows, stri
     }
 
     internal bool Matches(ReplayExporterIdentity? exporter) =>
-        exporter?.Policy == ReplaySaveExport.PolicyIdentity && this == Bind(s_local.Value, exporter.Value);
+        exporter?.Policy == ReplaySaveExport.PolicyIdentity && this == Bind(s_local.Value.Images, exporter.Value);
 
-    static Components? Local()
+    static Components? ReadImages(string windows, string core, ReplayExporterIdentity exporter, bool catalog)
+    {
+        string? windowsIdentity = BuiltImage(windows, exporter.Windows, catalog);
+        string? coreIdentity = BuiltImage(core, exporter.Core, catalog);
+        return windowsIdentity == null || coreIdentity == null ? null : new(windowsIdentity, coreIdentity);
+    }
+
+    static (Components? Images, bool MissingFiles) Local()
     {
         try
         {
-            string? first = BuiltImage(typeof(CaptureSession).Assembly.Location, ReplayReferenceModel.AssemblyHash);
-            string? second = BuiltImage(typeof(Settings).Assembly.Location, ReplayReferenceModel.CoreHash);
-            return first == null || second == null ? null : new(first, second);
+            var exporter = ReplayExporterIdentity.ForCurrentEngine(ReplayReferenceModel.ExporterIdentity);
+            return (exporter == null ? null : ReadImages(typeof(CaptureSession).Assembly.Location,
+                typeof(Settings).Assembly.Location, exporter, catalog: false), false);
+        }
+        catch (FileNotFoundException)
+        {
+            return (null, true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or BadImageFormatException)
         {
             // Missing or damaged optional build outputs leave only exact-build admission.
-            return null;
+            return (null, false);
         }
     }
 

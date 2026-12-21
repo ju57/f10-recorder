@@ -5,7 +5,7 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationCatalogChecks
 {
-    static void CheckBuildProof(ReplayPlaybackReceipt envelope, Action<string, bool> check,
+    static void CheckBuildProof(string directory, ReplayPlaybackReceipt envelope, Action<string, bool> check,
         Action<string, Action> reject)
     {
         var measured = envelope.Measurement;
@@ -40,10 +40,10 @@ internal static partial class ReplayCalibrationCatalogChecks
             }
         }, proof)));
         CheckExportEvidence(measured);
-        CheckReviewPins(reject);
+        CheckReviewPins(directory, reject);
     }
 
-    static void CheckReviewPins(Action<string, Action> reject)
+    static void CheckReviewPins(string directory, Action<string, Action> reject)
     {
         string root = Path.GetFullPath("artifacts");
         string engine = Path.Combine(root, "ffmpeg-" + MediaDependency.PackageVersion, "bin", "ffmpeg.exe");
@@ -62,6 +62,20 @@ internal static partial class ReplayCalibrationCatalogChecks
             selection, files[selection], [new(media, media, Hash(media))], files[review], "reviewer", DateTime.UtcNow);
         var plan = new ReplayCalibrationRun.ExportReview(pair, "T01", Hash("packet"), Hash("exact"), review);
         ReplayCalibrationRun.ValidateReviewPins(plan);
+        string marker = Path.Combine(directory, "synthetic.ts");
+        string alias = Path.Combine(directory, "review.md");
+        File.WriteAllBytes(marker, [1, 2]);
+        ReplayCalibrationRun.ValidateReviewFile(marker, 2);
+        reject("offline-pre-hash-limit", () => ReplayCalibrationRun.ValidateReviewFile(marker, 1));
+        Require(Native.CreateHardLink(alias, marker, IntPtr.Zero), "Missing synthetic review alias.");
+        reject("offline-media-alias", () => ReplayCalibrationRun.ValidateReviewFile(alias, 2));
+        reject("offline-media-hash", () => ReplayCalibrationRun.ValidateReviewPins(plan with
+        {
+            Pair = pair with
+            {
+                Inputs = [new(media, media, files[review])]
+            }
+        }));
         reject("offline-null-input", () => ReplayCalibrationRun.ValidateReviewPins(plan with
         {
             Pair = pair with
@@ -154,8 +168,15 @@ internal static partial class ReplayCalibrationCatalogChecks
         }
         byte[] bytes = ReplayCalibrationCatalog.ReadPlaybackFile(root, key);
         var original = ReplayCalibrationCatalog.ReadEvidence<ReplayPlaybackReceipt>(bytes);
-        Require(original.Measurement.ExporterIdentity != ReplayReferenceModel.ExporterIdentity, "Need distinct builds.");
         var result = ReplayCalibrationCatalog.LoadPlaybackFrom(root, key, ControlledHost);
+        if (action == "missing-package")
+        {
+            Require(result.Model == null && result.BuildProblem == ReplayBuildProblem.MissingPackage
+                && result.Reason.Contains("Restore the recorder package", StringComparison.Ordinal),
+                "Missing local proof should request package repair. " + result.Reason);
+            return 0;
+        }
+        Require(original.Measurement.ExporterIdentity != ReplayReferenceModel.ExporterIdentity, "Need distinct builds.");
         if (original.Measurement.Build != null && original.Measurement.Build != ReplayBuildEvidence.ExactOnly)
         {
             CheckLayout(root, silent);
