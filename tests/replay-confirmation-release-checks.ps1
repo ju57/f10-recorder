@@ -9,11 +9,53 @@ if(-not$Root.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)-or(Test-P
 . (Join-Path $PSScriptRoot 'confirmation-controller/ProcessController.Release.ps1')
 $watch=[Diagnostics.Stopwatch]::StartNew();$results=[Collections.Generic.List[object]]::new()
 function Write-Json([string]$Path,$Value){[IO.File]::WriteAllText($Path,($Value|ConvertTo-Json -Depth 30))}
+function New-FixtureExecutor([string]$Sources, [datetime]$VerifiedUtc) {
+    return @{
+        role='executor'; assignmentRef='fixture-assignment'; runId='fixture-run'; reviewRef='fixture-review'
+        sources=$Sources; holdsClear=$true; verifiedUtc=$VerifiedUtc.ToString('o')
+    }
+}
+function Write-FixtureGrant([string]$Directory, [hashtable]$Authorization) {
+    $grantBytes = [Text.Encoding]::UTF8.GetBytes(($Authorization | ConvertTo-Json -Depth 8))
+    [IO.File]::WriteAllBytes((Join-Path $Directory current-authorization.json), $grantBytes)
+    if ($Authorization.executor) {
+        return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($grantBytes))
+    }
+}
+
+# The selected-window reader only consumes the grant. Keep these cases
+# independent of the confirmation templates and within the suite file limit.
+foreach ($scenario in @('executor-window','executor-window-wrong-source','executor-window-mixed','executor-window-no-pin',
+                        'manual-window','manual-window-no-zone','manual-window-future')) {
+    $directory = Join-Path $Root $scenario
+    [void][IO.Directory]::CreateDirectory($directory)
+    $entryUtc = [datetime]::UtcNow
+    $t0 = $entryUtc.AddSeconds(-1)
+    $authorization = @{controlledFixture=$true; approvedPlanSha256='A'*64; approvedCaptures=1; approvedUtc=$t0.ToString('o')}
+    if ($scenario.StartsWith('executor-')) {
+        $authorization.executor = New-FixtureExecutor 'selected-window+system-audio' $t0
+        if ($scenario -eq 'executor-window-wrong-source') { $authorization.executor.sources = 'primary-monitor+system-audio' }
+        if ($scenario -eq 'executor-window-mixed') { $authorization.questionItemId = 'controlled-nonempirical-fixture' }
+    } else {
+        $authorization.questionItemId = 'controlled-nonempirical-fixture'
+        if ($scenario -eq 'manual-window-no-zone') { $authorization.approvedUtc = $t0.ToString('o').TrimEnd('Z') }
+        if ($scenario -eq 'manual-window-future') { $authorization.approvedUtc = $entryUtc.AddSeconds(1).ToString('o') }
+    }
+    $pin = Write-FixtureGrant $directory $authorization
+    if ($scenario -eq 'executor-window-no-pin') { $pin = $null }
+    $failure = $null
+    try {
+        $null = Read-RecordingAuthorization $directory 'selected-window+system-audio' $entryUtc $pin
+    } catch { $failure = $_.Exception.Message }
+    if (($scenario -in @('executor-window','manual-window')) -eq [bool]$failure) {
+        throw "Window authorization fixture failed for $scenario. $failure"
+    }
+    $results.Add(@{scenario=$scenario; passed=$true; rejection=$failure})
+}
+
 foreach($scenario in @('exact-conditional-release','changed-static-budget','shifted-expiry','wrong-derived-digest','wrong-approval-identity','manifest-member-changed',
  'retained-exact-order','retained-wrong-C00-plan','retained-wrong-controller-operation',
- 'executor-C00','executor-wrong-pin','executor-held','executor-mic','executor-wrong-release','retained-executor',
- 'executor-window','executor-window-wrong-source','executor-window-mixed','executor-window-no-pin',
- 'manual-window','manual-window-no-zone','manual-window-future')){
+ 'executor-C00','executor-wrong-pin','executor-held','executor-mic','executor-wrong-release','retained-executor')){
  $directory=Join-Path $Root $scenario;[void][IO.Directory]::CreateDirectory($directory)
  $retained=$scenario.StartsWith('retained-');$captures=if($retained){0}else{1};$entryUtc=[DateTime]::UtcNow;$t0=$entryUtc.AddSeconds(-1)
  $manifestPath=Join-Path $directory invariants.json;$templatePath=Join-Path $directory template.json;$planPath=Join-Path $directory plan.json
@@ -51,31 +93,14 @@ foreach($scenario in @('exact-conditional-release','changed-static-budget','shif
  }
  Write-Json $planPath $a;$raw=[IO.File]::ReadAllBytes($planPath);$hash=(Get-FileHash -LiteralPath $planPath).Hash
  $authorization=@{controlledFixture=$true;approvedPlanSha256=$hash;approvedCaptures=$captures;questionItemId='controlled-nonempirical-fixture';approvedUtc=$t0.ToString('o');invariantManifestSha256=$manifestHash}
- $executor = $scenario.Contains('executor')
- if ($executor) {
+ if ($scenario.Contains('executor')) {
     $authorization.invariantApprovalId = $authorization.questionItemId
     $authorization.Remove('questionItemId')
-    $authorization.executor = @{
-        role='executor'; assignmentRef='fixture-assignment'; runId='fixture-run'; reviewRef='fixture-review'
-        sources='primary-monitor+system-audio'; holdsClear=$true; verifiedUtc=$t0.ToString('o')
-    }
+    $authorization.executor = New-FixtureExecutor 'primary-monitor+system-audio' $t0
     if ($scenario -eq 'executor-held') { $authorization.executor.holdsClear = $false }
     if ($scenario -eq 'executor-mic') { $authorization.executor.sources = 'microphone' }
-    if ($scenario.StartsWith('executor-window')) {
-        $authorization.Remove('invariantApprovalId')
-        $authorization.executor.sources = 'selected-window+system-audio'
-        if ($scenario -eq 'executor-window-wrong-source') { $authorization.executor.sources = 'primary-monitor+system-audio' }
-        if ($scenario -eq 'executor-window-mixed') { $authorization.questionItemId = 'controlled-nonempirical-fixture' }
-    }
  }
- $grantPath = Join-Path $directory current-authorization.json
- if ($scenario -eq 'manual-window-no-zone') { $authorization.approvedUtc = $t0.ToString('o').TrimEnd('Z') }
- if ($scenario -eq 'manual-window-future') { $authorization.approvedUtc = $entryUtc.AddSeconds(1).ToString('o') }
- $grantBytes = [Text.Encoding]::UTF8.GetBytes(($authorization | ConvertTo-Json -Depth 8))
- $pin = if ($executor -and $scenario -ne 'executor-window-no-pin') {
-    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($grantBytes))
- }
- [IO.File]::WriteAllBytes($grantPath, $grantBytes)
+ $pin = Write-FixtureGrant $directory $authorization
  if ($scenario -eq 'executor-wrong-pin') { $pin = '0'*64 }
  $release=@{controlledFixture=$true;kind='issue83-two-confirmation-release-v1';questionItemId='controlled-nonempirical-fixture';approvedUtc=$t0.ToString('o');planSha256=$hash;invariantManifest=$manifestPath;invariantManifestSha256=$manifestHash}
  if($retained){$release.C00ControllerPath=$C00Controller;$release.C00PlanSha256=if($scenario-eq'retained-wrong-C00-plan'){'B'*64}else{$C00Hash}}
@@ -85,16 +110,12 @@ foreach($scenario in @('exact-conditional-release','changed-static-budget','shif
  if($scenario-eq'manifest-member-changed'){[IO.File]::AppendAllText($templatePath,' ')}
  $failure = $null
  try {
-    if ($scenario.Contains('-window')) {
-        $null = Read-RecordingAuthorization $directory 'selected-window+system-audio' $entryUtc $pin
-    } else {
-        $checked = Assert-ConfirmationRelease -ExecutorPin $pin
-        if (!$retained -and $checked -cne (Get-FileHash -LiteralPath (Join-Path $directory approval-release.json)).Hash) {
-            throw 'The controller did not return the checked release digest.'
-        }
+    $checked = Assert-ConfirmationRelease -ExecutorPin $pin
+    if (!$retained -and $checked -cne (Get-FileHash -LiteralPath (Join-Path $directory approval-release.json)).Hash) {
+        throw 'The controller did not return the checked release digest.'
     }
  } catch { $failure = $_.Exception.Message }
- if(($scenario-in@('exact-conditional-release','retained-exact-order','executor-C00','executor-window','manual-window'))-eq[bool]$failure){throw "Release fixture failed:$scenario $failure"}
+ if(($scenario-in@('exact-conditional-release','retained-exact-order','executor-C00'))-eq[bool]$failure){throw "Release fixture failed:$scenario $failure"}
  $results.Add(@{scenario=$scenario;passed=$true;rejection=$failure})
 }
 if($watch.Elapsed.TotalSeconds-ge30){throw 'JSON fixture30s bound'}
