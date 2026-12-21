@@ -1,0 +1,47 @@
+<Project>
+  <!-- Derive the storage identity in the compiler. Neither Roslyn nor this
+       build-only generator is a product dependency. -->
+  <PropertyGroup Condition="('$(MSBuildProjectName)' == 'F10Recorder.Core' or '$(MSBuildProjectName)' == 'F10Recorder.Windows')
+                            and '$(DesignTimeBuild)' != 'true' and '$(SkipCompilerExecution)' != 'true'">
+    <_ReplayStorageBuild>true</_ReplayStorageBuild>
+  </PropertyGroup>
+  <Target Name="BuildReplayStorageGenerator"
+          Inputs="$(MSBuildThisFileDirectory)ReplayStorageGenerator.cs;$(MSBuildThisFileFullPath);$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll"
+          Outputs="$(IntermediateOutputPath)ReplayStorageGenerator.dll">
+    <Csc Sources="$(MSBuildThisFileDirectory)ReplayStorageGenerator.cs"
+         References="@(ReferencePathWithRefAssemblies);$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll;$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll"
+         TargetType="Library" NoStandardLib="true" Deterministic="true" TreatWarningsAsErrors="true"
+         OutputAssembly="$(IntermediateOutputPath)ReplayStorageGenerator.dll" />
+  </Target>
+  <Target Name="IncludeReplayStorageGenerator" BeforeTargets="CoreCompile"
+          DependsOnTargets="BuildReplayStorageGenerator"
+          Condition="'$(_ReplayStorageBuild)' == 'true'">
+    <ItemGroup>
+      <!-- A new dependency or generator can affect code outside the compiler
+           projection. Keep the normal build and exact admission in that case. -->
+      <_UnknownReference Include="@(ReferencePathWithRefAssemblies)"
+          Condition="'%(ReferencePathWithRefAssemblies.FrameworkReferenceName)' != 'Microsoft.NETCore.App'
+              and !('%(ReferencePathWithRefAssemblies.ReferenceSourceTarget)' == 'ProjectReference'
+                    and '%(ReferencePathWithRefAssemblies.Filename)' == 'F10Recorder.Core')" />
+      <_UnknownAnalyzer Include="@(Analyzer)"
+          Condition="'%(Analyzer.FrameworkReferenceName)' != 'Microsoft.NETCore.App'
+              and '%(Analyzer.Filename)' != 'Microsoft.CodeAnalysis.CSharp.NetAnalyzers'
+              and '%(Analyzer.Filename)' != 'Microsoft.CodeAnalysis.NetAnalyzers'" />
+      <Analyzer Include="$(IntermediateOutputPath)ReplayStorageGenerator.dll"
+                Condition="'@(_UnknownReference)' == '' and '@(_UnknownAnalyzer)' == ''" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup Condition="'$(_ReplayStorageBuild)' == 'true'">
+    <None Include="$(IntermediateOutputPath)$(MSBuildProjectName).storage.sha256"
+          Link="$(MSBuildProjectName).storage.sha256"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BindReplayStorageImage" AfterTargets="CoreCompile"
+          Condition="'$(_ReplayStorageBuild)' == 'true'">
+    <GetFileHash Files="@(IntermediateAssembly)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_StorageImageHash" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)$(MSBuildProjectName).storage.sha256"
+                      Lines="$(_StorageImageHash)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

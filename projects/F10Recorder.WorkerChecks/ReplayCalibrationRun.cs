@@ -629,7 +629,7 @@ internal static partial class ReplayCalibrationRun
             inventoryFiles.OutputObserved = (path, extent) => outputExtents[path] = extent;
             if (plan.ReuseCurrentMetadataHandles) inventoryFiles.RetainHandlesUnder(root);
             Require(!plan.FreezeRetainedAllocations || !active, "Historical leases must be acquired outside active media coverage.");
-            Require(plan.SelectedRetainedFiles == null || plan.FreshCandidateAdmission is RetainedCoverageAdmission or SameCaptureRetainedAdmission
+            Require(plan.SelectedRetainedFiles == null || RetainedPair(plan.FreshCandidateAdmission)
                 && plan.FreezeRetainedAllocations && !active, "Selected-only leases are restricted to the fixed retained pair.");
             try
             {
@@ -2336,7 +2336,7 @@ internal static partial class ReplayCalibrationRun
         PublishInspectionCreatorProof(creatorPlan, root, label, Path.Combine(root, Path.GetFileName(file) + ".decode-arguments.json"), args, receipt);
         Write(Path.Combine(root, Path.GetFileName(file) + ".decode.json"), SaveProcess(root, Path.GetFileName(file) + ".decode", receipt));
         object frameContract = null;
-        if (creatorPlan != null && creatorPlan.FreshCandidateAdmission is not (RetainedCoverageAdmission or SameCaptureRetainedAdmission))
+        if (creatorPlan != null && !RetainedPair(creatorPlan.FreshCandidateAdmission))
         {
             string fixtureRoot = Path.Combine(creatorPlan.Root, label);
             using var fixtureReady = CalibrationFixturePublication.Read(fixtureRoot);

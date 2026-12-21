@@ -5,25 +5,62 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationCatalogChecks
 {
+    static void CheckBuildProof(ReplayPlaybackReceipt envelope, Action<string, bool> check,
+        Action<string, Action> reject)
+    {
+        var measured = envelope.Measurement;
+        var proof = measured.Build ?? throw new IOException("Missing SDK storage identity in the ordinary build.");
+        string exporter = measured.ExporterIdentity;
+        string[] fields = exporter.Split('/');
+        check("both-compiler-identities", proof.Matches(exporter) && proof == ReplayBuildEvidence.Read(
+            typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location, exporter));
+        for (int i = 0; i < fields.Length; i++)
+        {
+            string[] changed = fields.ToArray();
+            changed[i] = Hash("different");
+            check($"build-proof-binds-exporter-{i}", !proof.Matches(string.Join('/', changed)));
+        }
+        static ReplayCalibrationReceipt Read(ReplayPlaybackReceipt value) =>
+            ReplayCalibrationCatalog.ReadExportBaseline(JsonSerializer.SerializeToUtf8Bytes(value));
+        check("offline-original-envelope", Read(envelope).ReceiptHash == measured.ReceiptHash);
+        reject("offline-replaced-inventory", () => Read(Rehash(envelope with
+        {
+            Inventories = envelope.Inventories.Reverse().ToArray()
+        }, proof)));
+        reject("offline-unknown-policy", () => Read(Rehash(envelope with
+        {
+            Measurement = measured with
+            {
+                ExporterIdentity = exporter + "-future"
+            }
+        }, proof)));
+        CheckExportEvidence(measured);
+    }
+
     internal static int BuildProof(string directory, string exporter)
     {
         string windows = Path.Combine(directory, "F10Recorder.Windows.dll");
         string core = Path.Combine(directory, "F10Recorder.Core.dll");
-        using var first = File.OpenRead(windows);
-        using var second = File.OpenRead(core);
-        string[] parts = exporter.Split('/');
-        Require(parts.Length == 4 && first.Length <= 16 * 1024 * 1024 && second.Length <= 16 * 1024 * 1024
-            && Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(first)) == parts[1]
-            && Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(second)) == parts[2], "Measured assembly hashes differ.");
-        var proof = ReplayBuildEvidence.Read(windows, core);
-        Require(proof?.Matches(exporter) == true, "This build cannot reproduce the measured binaries.");
-        Console.WriteLine(JsonSerializer.Serialize(proof));
+        var proof = ReplayBuildEvidence.Read(windows, core, exporter);
+        Require(proof?.Matches(exporter) == true, "Missing or incompatible measured build.");
+        var parts = exporter.Split('/');
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            Windows = ReplayBuildEvidence.ArchiveName(parts[1]),
+            Core = ReplayBuildEvidence.ArchiveName(parts[2])
+        }));
         return 0;
     }
 
     internal static int Rebuild(string action, string root)
     {
         var key = new ReplayPlaybackKey(1, true, "controlled");
+        var silent = new ReplayPlaybackKey(1, false, "");
+        var separate = key with
+        {
+            TrackLayout = AudioTrackLayout.Separate
+        };
+        string dual = Path.Combine(root, "dual");
         string file = Path.Combine(root, key.FileName);
         if (action is "issue" or "historical")
         {
@@ -41,6 +78,13 @@ internal static partial class ReplayCalibrationCatalogChecks
                 TrustedStorage.CreatePrivateDirectory(legacy);
                 Write(legacy, fixture.Measurement);
                 CheckExportEvidence(fixture.Measurement);
+                var video = PlaybackFixture(root, silent);
+                File.WriteAllBytes(Path.Combine(root, silent.FileName), JsonSerializer.SerializeToUtf8Bytes(video));
+                var data = JsonSerializer.SerializeToUtf8Bytes(SeparateFixtureEvidence(fixture));
+                string input = Path.Combine(root, "dual-input.json");
+                File.WriteAllBytes(input, data);
+                ReplayCalibrationRun.WritePlaybackEvidence(input, ReplayCalibrationCatalog.ByteHash(data), dual,
+                    ControlledHost, AudioTrackLayout.Separate);
             }
             File.WriteAllBytes(file, JsonSerializer.SerializeToUtf8Bytes(fixture));
             return 0;
@@ -49,10 +93,26 @@ internal static partial class ReplayCalibrationCatalogChecks
         var original = ReplayCalibrationCatalog.ReadEvidence<ReplayPlaybackReceipt>(bytes);
         Require(original.Measurement.ExporterIdentity != ReplayReferenceModel.ExporterIdentity, "Need distinct builds.");
         var result = ReplayCalibrationCatalog.LoadPlaybackFrom(root, key, ControlledHost);
-        if (action == "reject")
+        if (original.Measurement.Build != null)
+        {
+            CheckLayout(root, silent);
+            CheckLayout(dual, separate);
+            Require(ReplayCalibrationCatalog.LoadPlaybackFrom(root, key, Hash("wrong host")).Model == null
+                && ReplayCalibrationCatalog.LoadPlaybackFrom(root, key with
+                {
+                    Minutes = 5
+                }, ControlledHost).Model == null
+                && ReplayCalibrationCatalog.LoadPlaybackFrom(root, separate, ControlledHost).Model == null,
+                "A receipt crossed a host, duration or audio boundary.");
+        }
+        if (action is "reject" or "unsupported")
         {
             Require(result.Model == null && result.BuildProblem != ReplayBuildProblem.None,
                 "Expected an exporter rejection.");
+            if (action == "unsupported")
+            {
+                Require(ReplayBuildEvidence.Current == null, "Unknown dependency did not block proof generation.");
+            }
         }
         else
         {
@@ -102,8 +162,8 @@ internal static partial class ReplayCalibrationCatalogChecks
                 string negatives = Path.Combine(root, "negatives");
                 TrustedStorage.CreatePrivateDirectory(negatives);
                 foreach (var change in new ReplayBuildEvidence?[] {
-                    null, proof with { Contract = "future" }, proof with { Windows = new string('0', 184) },
-                    proof with { Core = new string('A', 184) }, proof with { Core = "bad" }
+                    null, proof with { Contract = "future" }, proof with { Windows = new string('0', 64) },
+                    proof with { Core = new string('A', 64) }, proof with { Core = "bad" }, ReplayBuildEvidence.Current
                 })
                 {
                     File.WriteAllBytes(Path.Combine(negatives, key.FileName), JsonSerializer.SerializeToUtf8Bytes(Rehash(original, change)));
@@ -114,6 +174,21 @@ internal static partial class ReplayCalibrationCatalogChecks
         Require(bytes.SequenceEqual(File.ReadAllBytes(file)), "Original measurement changed.");
         Console.WriteLine($"Storage rebuild {action} passed. {result.Reason}");
         return 0;
+
+        void CheckLayout(string directory, ReplayPlaybackKey profile)
+        {
+            var read = ReplayCalibrationCatalog.LoadPlaybackFrom(directory, profile, ControlledHost);
+            if (action == "reuse")
+            {
+                Require(read.Model?.Playback?.Key == profile && read.Model.Measurement?.Exporter == original.Measurement.ExporterIdentity
+                    && Applicable(read.Model, root), "Layout could not reuse its own evidence. " + read.Reason);
+            }
+            else
+            {
+                Require(read.Model == null && read.BuildProblem != ReplayBuildProblem.None,
+                    "Storage changes must also reject the other playback layouts.");
+            }
+        }
     }
 
     static void CheckExportEvidence(ReplayCalibrationReceipt receipt)

@@ -13,24 +13,33 @@ the worker can also verify a rebuild during normal catalog lookup.
 No background recalibration runs. The original model and its six paired
 observations remain unchanged.
 
-The first contract, `replay-storage-pe-v1`, treats Core and Windows as the
-storage components. Desktop and the English [notice titles](../projects/F10Recorder.Core/NoticeTitles.en.resx)
-are separate presentation components. Edit those titles in the resource file.
-The existing English defaults cover isolated packages without satellite resources.
-Each new supported
-measurement includes the build metadata needed to reconstruct the measured
-SHA-256 of **both** assemblies from the running assemblies. The running PE
-layout determines all positions. The only variable values are the Git suffix
-of the managed and native product version, module ID, COFF and portable PDB
-timestamps, PDB identifier and checksum. The comparison runs in memory.
-The loader never executes measured code or writes an assembly.
+For `F10.ReplayStorage.v1`, the [build](../projects/Directory.Build.targets)
+uses the SDK [compiler](../projects/ReplayStorageGenerator.cs) to emit a
+second, in-memory version of each product library. It removes only the
+Git revision suffix and the isolated presentation classes
+`ReplayPresentation` in Core and `WindowStyles` in Windows. It hashes the
+result with SHA-256. A new class in either file still participates. A
+reference to either class from retained code or a failed compilation
+prevents the compiler from issuing a compatible identity.
 
-This conservative test covers an equivalent rebuild, notice title and Desktop-only edits.
-Changes inside the two assemblies, even unrelated IL, a different debug path,
-an unsupported layout, or a new engine or export policy can still require
-fresh evidence. A failed comparison never grants partial coverage. A signed
-consumer or frozen coverage target retains its exact authorization. Training
-bindings cannot use this route.
+The recorder ships only the normal binaries, their adjacent
+`F10Recorder.{Core,Windows}.storage.sha256` files and the usual product
+dependencies. The worker verifies the installed bytes against these build
+outputs and reads the two compiler identities from assembly metadata.
+New receipts bind both identities to the exact measured exporter. The
+receipt hash and protected catalog cover this evidence under the existing
+[current-account trust boundary](adr/0001-windows-account-security-boundary.md).
+These hashes provide integrity within that boundary. Signed consumers
+still need their specified authority.
+
+Equivalent rebuilds, changes confined to the two classes, the English
+[notice titles](../projects/F10Recorder.Core/NoticeTitles.en.resx) and
+Desktop-only edits can reuse measurements. The English defaults cover
+isolated test packages without the language resource. Other changes to
+compiled code, including some unrelated edits, may require fresh proof.
+The engine and export policy must match. Embedded resources, unavailable
+identities and unknown contracts block cross-build reuse. Frozen coverage
+targets and training bindings retain their separate requirements.
 
 The loader checks the original receipt hash, measured scope, model revision,
 host, recipe and observations before projecting the verified profile onto
@@ -52,15 +61,17 @@ in a private evidence directory with the original exporter string.
 dotnet $checks --storage-build-proof $measuredDirectory $measuredExporter
 ```
 
-The command verifies the two measured files against the supplied exporter and
-checks equivalence with the consumer. It prints JSON only on success. Under
-the existing catalog activation procedure, the optional separate proof is
-named `storage-build-<ReceiptHash>.json` using the **inner** measurement hash,
-encoded in UTF-8 without a BOM and limited to 2048 bytes. The protected
-loader checks it again. Never edit or rehash the historical receipt. Proof
-cannot bridge a change to the executable logic, including a build predating
-this loader with different Windows code. Older strict readers may reject
-new receipts containing the additional field. Preserve their original files.
+The command verifies both original files against the measured exporter and
+checks compatibility with the consumer. On success it prints the two archive
+names as JSON. Under the existing catalog activation procedure, retain the
+original DLL bytes as `storage-image-<SHA256>.bin` in that private catalog,
+at most 16 MiB per file. One copy serves all applicable receipts for that
+image. The loader rechecks the ACL, the hashes from the original receipt
+and the embedded identities without executing the files. Never edit or
+rehash the historical receipt. A binary predating compiler identities can
+still serve its original exact build. It cannot establish compatibility
+with a new one. Older strict readers may reject new receipts containing the
+additional field. Preserve their original files.
 
 Retain source segments according to the [artifact lifecycle](../tests/artifact-lifecycle.md).
 Missing segments prevent [offline export comparison](../tests/replay-output-demand.md#storage-rebuild-and-export-checks)

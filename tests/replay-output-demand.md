@@ -3,27 +3,43 @@
 ## Storage rebuild and export checks
 
 On Windows, preview `./tests/storage-rebuild-checks.ps1 -Plan` and run the
-same script without the switch. It uses private synthetic metadata on NTFS,
-two isolated Release builds with distinct Git revisions and a changed notice
-title that the test reads through the recorder. A third build has a
-larger storage guard in a disposable source copy. It checks automatic reuse,
-window admission and Resume, historical proof, changed proof, volume,
-allocation and free space. No media or account activation is involved.
+same script without the switch. It builds six isolated Release candidates
+using private synthetic metadata on NTFS. The consumer changes the Git
+revision, an actual notice title, the paused state heading in Core and
+the passive window flags in Windows. It exercises mixed, silent and separate
+playback, direct measurements, window admission and Resume. The remaining
+builds change a storage guard, the free-space floor, add an unknown class
+inside a presentation file and introduce a dependency on presentation.
+The test also tries an altered DLL, a substituted historical image, a changed
+contract, missing proof, another host, an incompatible volume and allocation
+unit, and insufficient space. It uses no media or account activation.
 See the [runtime contract](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder).
 
 ### Comparing a retained one-minute pair
 
 `dotnet $checks --storage-revalidate-export-plan` is an inert preview.
-The separate `--storage-revalidate-export <plan> <sha256>` operation
+Run `--storage-revalidate-export-check <plan> <sha256>` to verify the plan,
+metadata, applicable host, volume, engine and space before opening the TS
+objects or starting any export. The separate
+`--storage-revalidate-export <plan> <sha256>` operation
 requires a reviewed, hash-bound [ExportReview](../projects/F10Recorder.WorkerChecks/ReplayCoverageRetained.cs)
 plan. It exercises only the original one-minute 1920×1080 mixed reference
 case, one training or held-out label at a time. Use the original label and
 both uppercase MP4 hashes. In `Pair`, bind the original v9 measurement bytes
+or the complete mixed playback envelope, including its stream inventories,
 as `FreezePath` and `FreezeSha256`, the complete ordered selection JSONL,
 native input objects, hashes and independent mapping review. Use the existing
-retained v9 resource limits with a single matching label, fresh private root,
-reviewed file pins, explicit expiry, history budget and all workspace reserves.
+retained v9 resource limits with `FreshCandidateAdmission` set to
+`storage-export-review-v1`, a single matching label, fresh private root,
+reviewed file pins including the mapping review, explicit UTC expiry,
+history budget, at least 60 decimal GB free reserve and all workspace reserves.
 Never use a coverage confirmation as the measurement.
+
+The diagnostic can read the original v6 policy with v2 exact re-encoding
+or the current policy with its current exact recipe. Runtime admission and
+coverage issuance continue to require their own authorized formats. The
+diagnostic always runs the current exporter. A hash mismatch on either MP4
+ends the comparison, including changes to timing tables alone.
 
 Follow [trial admission](experiment-contract.md) and [disk preflight](artifact-lifecycle.md)
 before running. Stop on any mismatch. The report binds the plan, original

@@ -187,6 +187,46 @@ internal static partial class ReplayCalibrationCatalog
 
     static void ValidatePlayback(ReplayPlaybackReceipt receipt, ReplayPlaybackKey key, string host, string directory = null)
     {
+        ValidatePlaybackEnvelope(receipt, key);
+        Validate(receipt.Measurement, host, videoOnly: !key.Audio,
+            separate: key.TrackLayout == AudioTrackLayout.Separate, directory: directory);
+        ValidatePlaybackOutputs(receipt, key);
+    }
+
+    // A diagnostic reads the original evidence under its measured exporter.
+    // It must not project a model or confer authority on the consumer.
+    internal static ReplayCalibrationReceipt ReadExportBaseline(byte[] evidence)
+    {
+        using var document = JsonDocument.Parse(evidence, new JsonDocumentOptions { MaxDepth = 32 });
+        var bytes = evidence;
+        if (document.RootElement.TryGetProperty("Measurement", out var inner))
+        {
+            var envelope = ReadEvidence<ReplayPlaybackReceipt>(evidence);
+            var key = new ReplayPlaybackKey(1, true, envelope.Context?.Endpoint);
+            ValidatePlaybackEnvelope(envelope, key);
+            bytes = System.Text.Encoding.UTF8.GetBytes(inner.GetRawText());
+            var measured = ReadOriginal(bytes);
+            ValidatePlaybackOutputs(envelope, key);
+            return measured;
+        }
+        return ReadOriginal(bytes);
+
+        static ReplayCalibrationReceipt ReadOriginal(byte[] original)
+        {
+            var raw = ReadEvidence<ReplayCalibrationReceipt>(original);
+            var parts = raw.ExporterIdentity?.Split('/');
+            Require(raw.Revision == ReceiptRevision && raw.Model?.ReplayMinutes == 1 && parts?.Length == 4
+                && Hash(parts[1]) && Hash(parts[2]) && parts[0] == MediaDependency.ExecutableSha256,
+                "The reference export requires one minute, the same engine and both original image hashes.");
+            var format = parts[3] == ExportFormat.BeforeSeparateAudio.Policy
+                ? ExportFormat.BeforeSeparateAudio : ExportFormat.Current;
+            Require(parts[3] == format.Policy, "Unknown export policy.");
+            return ReadMeasurement(new("original", original, ByteHash(original), OriginalModelHash(original), null), format);
+        }
+    }
+
+    static void ValidatePlaybackEnvelope(ReplayPlaybackReceipt receipt, ReplayPlaybackKey key)
+    {
         bool separate = key.TrackLayout == AudioTrackLayout.Separate;
         Require(Enum.IsDefined(key.TrackLayout) && (!separate || key.Audio), "Invalid playback layout.");
         Require(!separate || receipt?.Revision != PlaybackRevision, "Playback v1 cannot qualify separate audio tracks.");
@@ -205,7 +245,12 @@ internal static partial class ReplayCalibrationCatalog
         Require(context.Arguments != null && context.Arguments.SequenceEqual(expected.Arguments)
             && context.Scope(measurement.ExporterIdentity, key.Minutes) == measurement.Model.Scope,
             "Capture arguments or scope differ from this playback profile.");
-        Validate(measurement, host, videoOnly: !key.Audio, separate: separate, directory: directory);
+    }
+
+    static void ValidatePlaybackOutputs(ReplayPlaybackReceipt receipt, ReplayPlaybackKey key)
+    {
+        var measurement = receipt.Measurement;
+        bool separate = key.TrackLayout == AudioTrackLayout.Separate;
         if (separate) ValidateSeparateBatch(receipt.Separate, measurement);
         Require(measurement.Sources.Select(s => (s.Capture.ProcessId, s.Capture.StartedUtcTicks)).Distinct().Count() == 6,
             "Each acquisition requires an independent capture.");

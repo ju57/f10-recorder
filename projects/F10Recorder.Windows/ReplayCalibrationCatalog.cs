@@ -353,16 +353,14 @@ internal static partial class ReplayCalibrationCatalog
         {
             return receipt.Build;
         }
-        string path = Path.Combine(directory, $"storage-build-{receipt.ReceiptHash}.json");
+        var parts = receipt.ExporterIdentity?.Split('/');
+        Require(parts?.Length == 4 && Hash(parts[1]) && Hash(parts[2]), "Invalid original exporter.");
         using var owner = TrustedStorage.Acquire(directory);
         try
         {
-            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            TrustedStorage.ValidateFile(path);
-            Require(input.Length is > 0 and <= 2048, "Invalid historical build evidence size.");
-            var bytes = new byte[(int)input.Length];
-            input.ReadExactly(bytes);
-            return ReadEvidence<ReplayBuildEvidence>(bytes);
+            string Image(int index) => Path.Combine(directory, ReplayBuildEvidence.ArchiveName(parts[index]));
+            return ReplayBuildEvidence.Read(Image(1), Image(2), receipt.ExporterIdentity, catalog: true)
+                ?? throw new ReplayBuildException(ReplayBuildProblem.Incompatible, "Invalid or unsupported measured binary.");
         }
         catch (FileNotFoundException)
         {
@@ -415,6 +413,7 @@ internal static partial class ReplayCalibrationCatalog
             "Six packet observations and six paired legacy outputs are required.");
         var sources = receipt.Sources;
         var legacyOutputs = receipt.LegacyOutputs;
+        var format = original?.Format ?? ExportFormat.Current;
         var outputs = sources.Concat(legacyOutputs).ToArray();
         Require(sources.Select(s => s.Label).SequenceEqual(Order)
             && sources.Select(s => s.AcquisitionIdentity).Distinct(StringComparer.Ordinal).Count() == 6
@@ -427,7 +426,7 @@ internal static partial class ReplayCalibrationCatalog
         {
             var packet = sources[n]; var legacy = legacyOutputs[n];
             Require(packet.NormalValidation?.ExportRecipe == ReplaySaveExport.PacketRecipe
-                && legacy.NormalValidation?.ExportRecipe == ReplayExactExport.Recipe
+                && legacy.NormalValidation?.ExportRecipe == format.ExactRecipe
                 && packet.AcquisitionIdentity == legacy.AcquisitionIdentity && packet.Capture == legacy.Capture
                 && packet.Source == legacy.Source && packet.SelectionHash == legacy.SelectionHash
                 && packet.CaptureArgumentsHash == legacy.CaptureArgumentsHash && packet.InputBytes == legacy.InputBytes
@@ -441,7 +440,10 @@ internal static partial class ReplayCalibrationCatalog
             && outputs.Select(s => s.NormalValidation?.CheckedOutput?.Identity).Distinct().Count() == 12
             && outputs.Select(s => s.Decode?.EvidenceHash).Distinct().Count() == 12,
             "Every variant needs distinct sample, final object and independent decode evidence.");
-        foreach (var source in outputs) ValidateOutput(source, model, receipt.MaximumActiveGapMs, videoOnly);
+        foreach (var source in outputs)
+        {
+            ValidateOutput(source, model, receipt.MaximumActiveGapMs, videoOnly, format);
+        }
         var outputProcesses = outputs.SelectMany(s => s.ExportProcesses.Append(s.Decode)
             .Concat(s.RuntimeValidation == null ? [] : new[] { s.RuntimeValidation })).ToArray();
         Require(outputProcesses.Select(p => (p.ProcessId, p.StartedUtcTicks)).Distinct().Count() == outputProcesses.Length
@@ -477,7 +479,10 @@ internal static partial class ReplayCalibrationCatalog
     }
 
     internal static void ValidateOutput(ReplayCalibrationSourceReceipt source, ReplayReferenceModel model, double maximumActiveGapMs,
-        bool videoOnly = false)
+        bool videoOnly = false) => ValidateOutput(source, model, maximumActiveGapMs, videoOnly, ExportFormat.Current);
+
+    static void ValidateOutput(ReplayCalibrationSourceReceipt source, ReplayReferenceModel model, double maximumActiveGapMs,
+        bool videoOnly, ExportFormat format)
     {
             Require(Hash(source.AcquisitionIdentity) && Hash(source.SampleHash) && Hash(source.SelectionHash) && Hash(source.RequestSelectionHash)
                 && Hash(source.CaptureArgumentsHash) && Hash(source.ExportArgumentsHash) && Hash(source.SourcePicturesHash)
@@ -509,7 +514,7 @@ internal static partial class ReplayCalibrationCatalog
             bool packet = normal.ExportRecipe == ReplaySaveExport.PacketRecipe;
             var native = source.NativeExport;
             Require(native is { OwnedRequest: true, EligibleAtExport: true, ScopeClosed: true }
-                && Hash(native.EvidenceHash) && native.PolicyIdentity == ReplaySaveExport.PolicyIdentity
+                && Hash(native.EvidenceHash) && native.PolicyIdentity == format.Policy
                 && native.PipelineSelected == packet,
                 "Native-v2 qualification requires actual owned export entry, selected pipeline/fallback and closed scope evidence.");
             if (!packet)
@@ -536,7 +541,7 @@ internal static partial class ReplayCalibrationCatalog
                     "Packet calibration requires complete prepared/fresh acquisition, actual miss-reader work and closed input receipts.");
             }
             else
-                Require(normal.ExportRecipe == ReplayExactExport.Recipe && normal.Kind == "FullDecode"
+                Require(normal.ExportRecipe == format.ExactRecipe && normal.Kind == "FullDecode"
                     && normal.Frames >= ReplayReferenceModel.Seconds(model.ReplayMinutes)*60-1
                     && normal.Frames <= ReplayReferenceModel.Seconds(model.ReplayMinutes)*60+1 && normal.SourceProofHash == null && source.ManagedExport == null
                     && IdentifiedProcess(source.RuntimeValidation) && Hash(source.RuntimeValidationArgumentsHash)
