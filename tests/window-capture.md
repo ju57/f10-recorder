@@ -19,7 +19,11 @@ and export from closed inputs separately. Production recovery remains unverified
 
 The worker checks the selected window and its encoded frame count. The first
 frame report starts the 1.5-second deadline, even when it reports zero frames.
-Only an increase resets the deadline. If output is still stalled at the next
+Only an increase resets the deadline. The supervisor normally waits 250 ms
+between polls. After cache maintenance and status publication it shortens
+the wait to the time remaining, rounded up to a millisecond. Once due,
+it skips the wait. Scheduling, target inspection and UI delivery still take
+time. If output is still stalled at the next
 supervisor check after expiry, the worker takes the loss path. Before any report,
 ordinary startup checks apply. An encoder exit takes priority over a simultaneous
 audio pipe failure. Save from the stopped session requires confirmed producer and storage
