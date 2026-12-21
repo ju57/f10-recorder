@@ -30,7 +30,11 @@ must replace a previous read warning. A successful verification clears
 that repair advice. An interrupted read cannot clear a read error. A
 complete static sample clears it and still requires motion to resume.
 Keep the two-second retry interval and the same warning on repeated
-failures. At an unsupported client size the size warning takes precedence.
+failures. Give a read error and an unavailable engine identical wording.
+The change in cause must still produce a new warning. Changing only the
+wording of the same error must preserve the warning identity. After an
+interruption, [repair must preserve the original Save source](replay-output-demand.md#--replay-storage-host-resume).
+At an unsupported client size the size warning takes precedence.
 Restoring a supported size alone must leave the interrupted generation
 waiting for proof of return. The check never starts an encoder or reads
 pixels from a window.

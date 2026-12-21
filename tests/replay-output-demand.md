@@ -1386,13 +1386,23 @@ Pause command and a new storage stop. Delay notification delivery until a
 new attempt starts. The host must present the current phase and report
 the earlier display interruption once. A second private host supplies
 two seconds of closed nonmedia history and an in-memory storage fixture.
-Repair and restart-required Apply must be refused before retirement.
+While paused, repair and restart-required Apply must be refused before retirement.
 A shortcut change and a simulated commit failure must retain paused history.
-After a repair retires the engine, withdraw the model. Check the shortcut
+With no interrupted or paused history, let repair retire the engine and
+withdraw the model. Check the shortcut
 and Save command report the hold. A failed final Resume check must preserve
-the pause. Restore the model and require explicit Resume. Delay one Save
-outcome across engine replacement and check that its interval and gap arrive
-once. Also start a paused host with a private window binding and a supplied
+the pause. Restore the model and require explicit Resume.
+
+With acquisition stopped and history confirmed after window loss, display
+loss or another interruption, fail repair before the first Save. Verify the
+same session, both seconds and the original loss reason on that Save. A
+queue-engine build also retries the repair using a private copy of its
+bundled executable (allow 16 MiB extra). Only the verified file lease runs.
+No engine process starts and no network request or installation occurs.
+Delay another Save outcome across an explicit restart and engine replacement.
+Check that its interval and gap arrive once.
+
+Also start a paused host with a private window binding and a supplied
 dummy playback ID. Missing, invalid and withdrawn receipts must all refuse
 Resume without starting a producer or saving a running preference.
 An additional isolated host uses a closed source and a rejecting image

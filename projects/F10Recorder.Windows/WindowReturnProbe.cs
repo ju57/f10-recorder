@@ -14,7 +14,8 @@ internal sealed class WindowReturnProbe
     const string EngineWarning = "Recording engine unavailable. Choose Repair recording engine from the tray menu.";
     const string ReaderWarning = "Could not read the selected window. Retrying. You can also minimize and restore it.";
     long? _lastStartQpc;
-    WindowTargetSnapshot? _failure;
+    enum FailureKind { Engine, Read }
+    (FailureKind Kind, WindowTargetSnapshot Status)? _failure;
     bool _admissionDeferred;
 
     internal bool TryAdmit(ReplayStorageCoordinator storage, string cache, Settings settings, WindowCanvas canvas)
@@ -47,7 +48,8 @@ internal sealed class WindowReturnProbe
         {
             return WindowReplayProfile.WaitingForSize(pending.Generation);
         }
-        return _failure?.Generation == pending.Generation ? _failure : pending;
+        return _failure is { } failure && failure.Status.Generation == pending.Generation
+            ? failure.Status : pending;
     }
 
     internal static bool Due(long? lastStartQpc, long nowQpc) => !lastStartQpc.HasValue ||
@@ -91,14 +93,14 @@ internal sealed class WindowReturnProbe
         }
         catch (Exception error) when (IsLaunchFailure(error))
         {
-            ReportFailure(expected.Generation, EngineWarning);
+            ReportFailure(expected.Generation, FailureKind.Engine);
             return false;
         }
         using (lease)
         {
             // Verification clears the repair instruction. Only a complete
             // read can clear an acquisition error on the same window.
-            if (_failure?.Reason == EngineWarning)
+            if (_failure?.Kind == FailureKind.Engine)
             {
                 _failure = null;
             }
@@ -208,7 +210,7 @@ internal sealed class WindowReturnProbe
         {
             ReportFailure(generation);
         }
-        else if (!interrupted && _failure?.Generation == generation)
+        else if (!interrupted && _failure?.Status.Generation == generation)
         {
             // Reading twelve static pictures proves the pipe works, but
             // only motion can allow the supervisor to seek a new session.
@@ -217,18 +219,18 @@ internal sealed class WindowReturnProbe
         return moved && !interrupted && !failed;
     }
 
-    void ReportFailure(long generation, string reason = ReaderWarning)
+    void ReportFailure(long generation, FailureKind kind = FailureKind.Read)
     {
-        if (_failure?.Generation != generation || _failure.Reason != reason)
+        if (_failure is { } previous && previous.Status.Generation == generation && previous.Kind == kind)
         {
-            // Retries of the same failure must not repeat the card.
-            _failure = new WindowTargetSnapshot
-            {
-                Generation = generation,
-                Phase = CapturePhase.Recovering,
-                Reason = reason
-            };
+            return;
         }
+        _failure = (kind, new WindowTargetSnapshot
+        {
+            Generation = generation,
+            Phase = CapturePhase.Recovering,
+            Reason = kind == FailureKind.Engine ? EngineWarning : ReaderWarning
+        });
     }
 
     internal static async Task<bool> ReadAsync(Stream output, WindowMotion motion)

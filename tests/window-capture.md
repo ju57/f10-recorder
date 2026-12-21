@@ -306,6 +306,10 @@ after close. Decode both clips even when the shutdown check fails.
   timelines are never joined. A voluntary Pause preserves confirmed footage
   until Resume or Exit. Changes to shortcuts keep the session. Replacing a
   paused session through Apply or repair is refused while it owns history.
+  If the recording engine is unavailable during an interruption, explicit
+  repair keeps the stopped source and its completed footage. A failed
+  repair may still leave export unavailable until the engine is restored.
+  Repair alone does not establish a healthy source or authorize a new session.
   No desktop fallback, masking or hidden capture pause is
   used to omit UI. Legitimately static frames are not diagnosed as target failure.
 - Output starts at the client dimensions rounded down to even pixels, then fits
@@ -321,8 +325,10 @@ after close. Decode both clips even when the shutdown check fails.
   This changes only notice placement. Capture never follows the warning.
 - Window-mode UI uses ordinary affinity-zero surfaces. Monitor mode retains its
   experimental exclusion policy and unresolved NVIDIA coexistence gate. The app
-  never changes NVIDIA settings as a workaround. Protocol version 10 rejects older
-  peers. Stop an older build before reusing the same profile. Existing profile
+  never changes NVIDIA settings as a workaround. Protocol version 10 rejects
+  different protocol versions. An earlier build using version 10 can omit
+  recovery notices. Use matching desktop and worker builds and stop the
+  earlier worker before reusing the same profile. Existing profile
   ownership and current-user pipe restrictions remain.
 
 ## Isolated window identity checks

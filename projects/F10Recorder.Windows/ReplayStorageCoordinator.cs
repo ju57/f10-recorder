@@ -33,13 +33,28 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     internal event Action<string> Warning;
     internal bool Stopped => storageStopped;
     internal ReplayVolumeReservations CreateExportReservations() => reservations.CreatePeer();
-    internal bool CapturePending { get { lock (gate) return _guard != null || completing; } }
+    internal bool CapturePending
+    {
+        get
+        {
+            lock (gate)
+            {
+                return _guard != null || completing;
+            }
+        }
+    }
     internal ReplayStorageHold Hold
     {
         get
         {
-            if (storageStopped) return failedHold ?? new(true, assessment?.Reason ?? "Storage safety stopped capture.", false, _guard?.HoldId);
-            if (_guard != null) return new(false, null, true);
+            if (storageStopped)
+            {
+                return failedHold ?? new(true, assessment?.Reason ?? "Storage safety stopped capture.", false, _guard?.HoldId);
+            }
+            if (_guard != null)
+            {
+                return new(false, null, true);
+            }
             return latch.Read();
         }
     }
@@ -209,7 +224,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         lock (gate)
         {
-            if (_guard != null || completing || observation != null) throw new IOException("Wait for the previous capture, capacity observer and accepted replay save to stop.");
+            if (_guard != null || completing || observation != null)
+            {
+                throw new IOException("Wait for the previous capture, capacity observer and accepted replay save to stop.");
+            }
             scope = actualScope; directory = cache; destination = output; requestStop = stop;
             var key = playback ?? ReplayPlaybackKey.Legacy(replayMinutes);
             var qualification = Qualification(key, window);
@@ -242,12 +260,20 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             else armed = latch.BeginCaptureGuard();
             storageStopped = false; failedHold = null;
             _guard = armed.Guard;
-            if (_guard == null) { storageStopped = true; failedHold = armed.Hold; throw new IOException(armed.Hold.Reason); }
+            if (_guard == null)
+            {
+                storageStopped = true;
+                failedHold = armed.Hold;
+                throw new IOException(armed.Hold.Reason);
+            }
             producerAbsenceConfirmed = false;
             try
             {
                 producer = producerProof;
-                if (producer != null) latch.RecordProducer(_guard.HoldId, producer);
+                if (producer != null)
+                {
+                    latch.RecordProducer(_guard.HoldId, producer);
+                }
                 assessment = Observe(directory, headroom);
                 if (assessment.ShouldStop) throw new IOException(assessment.Reason);
                 armedModel = headroom == null ? null : qualification.Model;
@@ -292,9 +318,16 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         lock (gate)
         {
             if (_guard == null || storageStopped || completing || sealing || !ReplayProducerProof.Valid(proof) || !proof.Sealed
-                || producer == null || proof != (producer with { Sealed = true }))
+                || producer == null || proof != (producer with
+                {
+                    Sealed = true
+                }))
+            {
                 throw new IOException("Capture producer launch evidence changed or storage stopped during launch.");
-            owner = _guard; heldClaim = claimHeld; sealing = true;
+            }
+            owner = _guard;
+            heldClaim = claimHeld;
+            sealing = true;
         }
         try
         {
@@ -305,7 +338,9 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             lock (gate)
             {
                 if (_guard != owner || storageStopped || completing)
+                {
                     throw new IOException("Capture stopped while producer sealing completed; ownership remains retained.");
+                }
                 producer = proof;
             }
         }
@@ -315,7 +350,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         lock (gate)
         {
-            if (_guard == null || storageStopped || watcher != null) return;
+            if (_guard == null || storageStopped || watcher != null)
+            {
+                return;
+            }
             finish.Reset();
             watcher = new Thread(() =>
             {
@@ -336,7 +374,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         lock (gate)
         {
-            if (_guard == null || storageStopped || completing) return true;
+            if (_guard == null || storageStopped || completing)
+            {
+                return true;
+            }
             try
             {
                 if (Stopwatch.GetElapsedTime(lastFresh).TotalMilliseconds > MaximumObservationGapMilliseconds)
@@ -379,7 +420,9 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             // for it to record a more specific cause: the existing durable guard
             // already blocks restart. Persist the cause after observer closure.
             if (observation?.Running != true && !sealing)
+            {
                 failedHold = _guard == null ? latch.Stop(reason, producerNeverLaunched: producerAbsenceConfirmed) : _guard.Stop(reason);
+            }
         }
     }
     internal void CompleteCapture(bool producerAbsent)
@@ -402,7 +445,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             try
             {
                 if (producerAbsent) producerAbsenceConfirmed = true;
-                if (_guard == null) return;
+                if (_guard == null)
+                {
+                    return;
+                }
                 if (!producerAbsent) { Stop("Capture producer absence is unconfirmed; storage hold and growth are retained."); return; }
                 if (!supervisorClosed || observation?.Running == true || sealing)
                 { Stop("Capacity observer closure is unconfirmed; storage hold and growth are retained."); return; }
@@ -410,15 +456,23 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 // never its result, before releasing this exact capture's claim.
                 try { observation?.TryComplete(out _); } catch { }
                 if (storageStopped && failedHold?.Durable != true)
+                {
                     failedHold = _guard.Stop(failedHold?.Reason ?? "Capture capacity monitoring stopped.");
+                }
                 latch.RecordProducer(_guard.HoldId, producer, absent: true);
-                if (claimHeld) { reservations.Release(_guard.HoldId); claimHeld = false; }
+                if (claimHeld)
+                {
+                    reservations.Release(_guard.HoldId);
+                    claimHeld = false;
+                }
                 if (!storageStopped)
                 {
                     var result = _guard.CompleteNormally(true);
                     if (result.Held) { storageStopped = true; failedHold = result; }
                 }
-                _guard = null; armedModel = null; observation = null;
+                _guard = null;
+                armedModel = null;
+                observation = null;
             }
             catch (Exception ex) { Stop("Capture storage closure failed: " + ex.Message); }
             finally { completing = false; }

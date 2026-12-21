@@ -54,10 +54,19 @@ internal static class ReplayStorageHostResumeChecks
             CheckClosedHost(root, checks, ClosedCase.Paused);
             CheckClosedHost(root, checks, ClosedCase.Repair);
             CheckClosedHost(root, checks, ClosedCase.DelayedOutcome);
+            CheckClosedHost(root, checks, ClosedCase.WindowRepair);
+            CheckClosedHost(root, checks, ClosedCase.DisplayRepair);
+            CheckClosedHost(root, checks, ClosedCase.InterruptionRepair);
             CheckInactiveSaves(root, checks, () => startupWrites++);
             CheckPrivateWindowResume(root, checks, () => startupWrites++);
             CheckScreenshotLoss(root, checks, () => startupWrites++);
             CheckMonitorScreenshot(root, checks, () => startupWrites++);
+            if (MediaDependency.SupportsDelayedDesktop)
+            {
+                // Use a private copy of the bundled engine for verification only.
+                MediaDependency.RootDirectory = Path.Combine(root, "verified-repair");
+                CheckClosedHost(root, checks, ClosedCase.EngineRetry);
+            }
             Require(startupWrites == 0, "A Save rejection changed startup settings.");
         }
         catch (Exception error) { failure = error; }
@@ -363,13 +372,21 @@ internal static class ReplayStorageHostResumeChecks
             "A delayed host dropped the interruption or revived obsolete capture status.");
     }
 
-    enum ClosedCase { Paused, Repair, DelayedOutcome }
+    enum ClosedCase { Paused, Repair, DelayedOutcome, WindowRepair, DisplayRepair, InterruptionRepair, EngineRetry }
 
     static void CheckClosedHost(string root, List<string> checks, ClosedCase scenario)
     {
         string profile = Directory.CreateDirectory(Path.Combine(root, scenario.ToString())).FullName;
         var callbacks = new ConcurrentQueue<Action>();
         bool delayed = scenario == ClosedCase.DelayedOutcome;
+        ReplaySourceLoss? loss = scenario switch
+        {
+            ClosedCase.WindowRepair or ClosedCase.EngineRetry => ReplaySourceLoss.Window,
+            ClosedCase.InterruptionRepair => ReplaySourceLoss.Interruption,
+            ClosedCase.DisplayRepair or ClosedCase.DelayedOutcome => ReplaySourceLoss.Display,
+            _ => null
+        };
+        Guid original = default;
         using var prepared = new ManualResetEventSlim();
         var settings = new Settings
         {
@@ -407,12 +424,13 @@ internal static class ReplayStorageHostResumeChecks
         },
             (cache, id, stopping) =>
         {
-            if (delayed && starts == 1)
+            if (loss.HasValue && starts == 1)
             {
+                original = id.Value;
                 long cutoffQpc = System.Diagnostics.Stopwatch.GetTimestamp();
-                cache.StopSourceAcquisitionAsync(id, cutoffQpc, ReplaySourceLoss.Display)
-                    .GetAwaiter().GetResult();
-                cache.ConfirmStoppedHistory(id);
+                cache.StopSourceAcquisitionAsync(id, cutoffQpc, loss.Value).GetAwaiter().GetResult();
+                Require(cache.ConfirmStoppedHistory(id) == ReplayHistoryConfirmation.Available,
+                    "The first interrupted session did not confirm stopped history.");
             }
             prepared.Set();
             SpinWait.SpinUntil(stopping, 15000);
@@ -432,13 +450,49 @@ internal static class ReplayStorageHostResumeChecks
                 {
                     Interlocked.Exchange(ref allowedReads, 0);
                 }
-                return ++repairs;
+                repairs++;
+                if (scenario == ClosedCase.EngineRetry && repairs == 2)
+                {
+                    string bin = Path.GetDirectoryName(MediaDependency.ExecutablePath);
+                    TrustedStorage.CreatePrivateDirectory(MediaDependency.RootDirectory);
+                    TrustedStorage.CreatePrivateDirectory(Path.GetDirectoryName(bin));
+                    TrustedStorage.CreatePrivateDirectory(bin);
+                    File.Copy(Path.Combine(AppContext.BaseDirectory, "engine", "ffmpeg-queue.exe"),
+                        MediaDependency.ExecutablePath);
+                    return 0;
+                }
+                return repairs;
             }, closed: closed);
         Require(prepared.Wait(4000) && SpinWait.SpinUntil(() => host.CanSave, 4000),
             "The host did not expose closed history.");
         if (delayed)
         {
-            CheckDeferredOutcome(host, checks, callbacks);
+            CheckDeferredOutcome(host, checks, callbacks, prepared);
+            return;
+        }
+        if (loss.HasValue)
+        {
+            FailRepair(host);
+            Require(repairs == 1 && starts == 1 && !host.Paused && !host.Applying && host.CanSave &&
+                host.Metrics.BufferedSeconds == 2 && host.CaptureProcessId == 0,
+                $"Repair after {loss} lost the original replay. Sources={starts}, seconds={host.Metrics.BufferedSeconds}.");
+            if (scenario == ClosedCase.EngineRetry)
+            {
+                string beforeRepair = host.EngineCapabilityContext;
+                host.RepairMediaAsync().GetAwaiter().GetResult();
+                Require(repairs == 2 && starts == 1 && host.CanSave && !host.Ready && !host.Paused &&
+                    !host.Applying && host.EngineCapabilityContext != beforeRepair && host.CaptureProcessId == 0,
+                    "A verified engine retry replaced the source or announced a healthy producer.");
+            }
+            var save = host.SubmitReplay(System.Diagnostics.Stopwatch.GetTimestamp());
+            Require(save.Accepted && save.Request.SessionId == original && save.Request.AfterSourceLoss == loss,
+                "The first Save after repair did not use the interrupted session and cutoff.");
+            var result = save.Completion.WaitAsync(TimeSpan.FromSeconds(6)).GetAwaiter().GetResult();
+            Require(result.Succeeded && result.Interval is { Start: 0, End: 2 } && File.Exists(result.File),
+                "The retained replay could not be saved after the simulated repair failure. " + result.Error);
+            checks.Add(scenario == ClosedCase.EngineRetry
+                ? "verified-repair-retry-keeps-original-window-replay"
+                : $"repair-before-first-save-keeps-{loss}-history");
             return;
         }
         if (scenario == ClosedCase.Repair)
@@ -503,7 +557,8 @@ internal static class ReplayStorageHostResumeChecks
         checks.Add("pause-shortcut-reports-hold-with-history");
     }
 
-    static void CheckDeferredOutcome(RecorderHost host, List<string> checks, ConcurrentQueue<Action> callbacks)
+    static void CheckDeferredOutcome(RecorderHost host, List<string> checks, ConcurrentQueue<Action> callbacks,
+        ManualResetEventSlim prepared)
     {
         var events = new List<WorkerEvent>();
         host.ReplayOutcome += (message, success, request, state) =>
@@ -517,6 +572,13 @@ internal static class ReplayStorageHostResumeChecks
             result.Interval is { Start: 0, End: 2 } && File.Exists(result.File) && !host.Saving,
             "The controlled display-loss Save did not finish. " + result.Error);
 
+        // A stopped source now survives repair. Explicitly restart into a
+        // fresh source first, so this still exercises a complete replacement
+        // while the first Save's callbacks are queued.
+        prepared.Reset();
+        host.Restart();
+        Require(prepared.Wait(4000) && SpinWait.SpinUntil(() => host.CanSave, 4000),
+            "No new source was attached before the deferred outcome test.");
         FailRepair(host);
         Require(host.EngineCapabilityContext != initialEngine && events.Count == 0,
             "The host did not change generation before observer dispatch.");

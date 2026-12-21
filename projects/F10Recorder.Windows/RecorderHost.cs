@@ -666,22 +666,58 @@ internal sealed class RecorderHost : IWindowsRecorder
         {
             throw new InvalidOperationException(PausedHistoryMessage);
         }
-        Applying = true; Ready = false; Phase = CapturePhase.Recovering; State = "Repairing recording engine…"; Changed?.Invoke();
+        var retained = engine?.HoldInterruptedReplayForRepair() == true ? engine : null;
+        Applying = true;
         try
         {
-            await RetireEngineAsync();
+            Ready = false;
+            Phase = CapturePhase.Recovering;
+            State = "Repairing recording engine…";
+            Changed?.Invoke();
+            if (retained == null)
+            {
+                await RetireEngineAsync();
+            }
             try
             {
                 if (await Task.Run(repairMedia) != 0)
+                {
                     throw new IOException("Recording engine repair failed. Check the connection and retry. Details are in media-install-error.txt.");
+                }
                 MediaDependency.ResolveExecutable();
+                if (retained != null)
+                {
+                    State = "Recording engine repaired. Checking the original capture source…";
+                    return;
+                }
                 Phase = Paused ? CapturePhase.Paused : CapturePhase.Starting;
                 State = Paused ? "Paused" : "Starting replay buffer…";
             }
-            catch (Exception ex) { Phase = CapturePhase.Recovering; State = ex.Message; throw; }
-            finally { StartEngine(); }
+            catch (Exception ex)
+            {
+                Phase = CapturePhase.Recovering;
+                State = ex.Message;
+                throw;
+            }
+            finally
+            {
+                if (retained == null)
+                {
+                    StartEngine();
+                }
+                else
+                {
+                    // Invalidate any capability probe that began before repair.
+                    EngineCapabilityContext = Guid.NewGuid().ToString("N");
+                }
+            }
         }
-        finally { Applying = false; Changed?.Invoke(); }
+        finally
+        {
+            retained?.EndRepair();
+            Applying = false;
+            Changed?.Invoke();
+        }
     }
     public async Task<RecordingEngineCapabilities> ProbeMediaAsync()
     {

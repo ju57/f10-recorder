@@ -159,7 +159,8 @@ internal static class CaptureStatusChecks
                     probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
                     "Pause was treated as a failed reader launch.");
                 probe.JoinReader(Task.FromResult(false), 7, interrupted: false, spontaneousExitCode: 3);
-                Require(probe.Waiting(waiting, WindowCanvas.FullHd).Reason.Contains("Could not read the selected window"),
+                string readMessage = probe.Waiting(waiting, WindowCanvas.FullHd).Reason;
+                Require(readMessage.Contains("Could not read the selected window"),
                     "A failed reader did not warn before the engine disappeared.");
                 Require(!probe.Observe(target, motion, () => true), "A missing engine supplied motion.");
                 var warning = probe.Waiting(waiting, WindowCanvas.FullHd);
@@ -170,6 +171,17 @@ internal static class CaptureStatusChecks
                 Require(!probe.Observe(target, motion, () => true) &&
                     probe.Waiting(waiting, WindowCanvas.FullHd) == warning,
                     "A failed retry repeated the warning.");
+
+                // A translation can give two causes the same title or change its wording.
+                warning.Reason = readMessage;
+                probe.JoinReader(Task.FromResult(false), 7, interrupted: false, spontaneousExitCode: 3);
+                var read = probe.Waiting(waiting, WindowCanvas.FullHd);
+                Require(read != warning && read.Reason == readMessage,
+                    "Identical wording masked the change from an engine to a reader failure.");
+                read.Reason = "Translated";
+                probe.JoinReader(Task.FromResult(false), 7, interrupted: false, spontaneousExitCode: 3);
+                Require(probe.Waiting(waiting, WindowCanvas.FullHd) == read,
+                    "Changed wording alone repeated a recovery warning.");
                 probe.ProducerAttached();
                 Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
                     "A new producer inherited a launch failure.");

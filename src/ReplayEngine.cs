@@ -795,6 +795,7 @@ namespace F10Recorder
         readonly ReplayStorageCoordinator storage;
         CaptureSession storageSession;
         volatile bool draining;
+        volatile bool _repairing;
         volatile bool resumeStorage;
         int preserveForStorage;
         internal bool StorageHeld => storage.Hold.Held;
@@ -840,6 +841,27 @@ namespace F10Recorder
                 }
             }
         }
+        // A missing executable can prevent Save itself. Repair in place while
+        // the interrupted session owns the cutoff, even with no request yet.
+        internal bool HoldInterruptedReplayForRepair()
+        {
+            lock (gate)
+            {
+                if (sessionId is not ReplaySessionId id || !replays.HasSourceLoss(id))
+                {
+                    return false;
+                }
+                if (_repairing || draining || IsSaving || capture.Closing || !ProducerReleased)
+                {
+                    throw new InvalidOperationException("Wait for capture and replay saves to finish stopping before repair.");
+                }
+                _repairing = true;
+                return true;
+            }
+        }
+
+        internal void EndRepair() => _repairing = false;
+
         internal ReplayRequestStatus[] ReplayRequests => replays.GetRequests();
         internal string CancelReplay(Guid id) => replays.Cancel(id);
         bool ProducerReleased => storageSession == null && !storage.CapturePending &&
@@ -1062,7 +1084,16 @@ namespace F10Recorder
         void ForwardStorageWarning(string reason) => StorageWarning?.Invoke(reason);
         void BeforeCaptureLaunch(CaptureSession source)
         {
-            Volatile.Write(ref storageSession, source);
+            // An attempt can have started setup just before the repair.
+            // Admit either its producer or the repair, never both.
+            lock (gate)
+            {
+                if (_repairing)
+                {
+                    throw new InvalidOperationException("Waiting for recording engine repair.");
+                }
+                Volatile.Write(ref storageSession, source);
+            }
             bool resume = resumeStorage; resumeStorage = false;
             Interlocked.Exchange(ref preserveForStorage, 0);
             storage.BeginCapture(source.ReferenceScope, source.DirectoryPath, settings.OutputDirectory, () =>
@@ -1234,6 +1265,11 @@ namespace F10Recorder
 
         bool TryBeginReplay(string message, out CaptureAttempt attempt)
         {
+            if (_repairing)
+            {
+                attempt = default;
+                return false;
+            }
             _historyRetirements.RemoveAll(task => task.IsCompletedSuccessfully);
             if (_historyRetirements.Count < HistoryRetirementLimit)
             {
@@ -1587,7 +1623,7 @@ namespace F10Recorder
             WindowTargetSnapshot CheckReturn(WindowTargetSnapshot expected, WindowTargetSnapshot waiting)
             {
                 var canvas = WindowReplayProfile.ClientCanvas(expected);
-                bool Available() => !capture.Closing && !capture.Paused && !capture.RestartPending &&
+                bool Available() => !_repairing && !capture.Closing && !capture.Paused && !capture.RestartPending &&
                     !capturing && !awaitingLoss && (current == null || current.CaptureProducerAbsent) &&
                     CaptureClosedSafely;
                 bool Current()

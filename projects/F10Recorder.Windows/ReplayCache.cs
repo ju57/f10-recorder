@@ -1154,6 +1154,14 @@ internal sealed partial class ReplayCache : IDisposable
         }
     }
 
+    internal bool HasSourceLoss(ReplaySessionId id)
+    {
+        lock (gate)
+        {
+            return sessions.TryGetValue(id, out var session) && !session.Retiring && session.Loss.HasValue;
+        }
+    }
+
     internal bool HasConfirmedWindowHistory(ReplaySessionId id)
     {
         lock (gate)
