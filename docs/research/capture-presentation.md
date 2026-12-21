@@ -355,6 +355,31 @@ monitor and window samples. All 43 status checks and both window
 measurement previews passed after the rename. The [live results](#evidence-identities-for-21-december)
 and their storage admission remain limited to the measured files.
 
+### Integration with storage compatibility on eb9f817
+
+At `eb9f8172c86d0a509bcd27144d20a35a21f94ad0` the
+[rebuild checks](../../tests/replay-output-demand.md#storage-rebuild-and-export-checks)
+passed 20 checks across seven isolated Release builds. The synthetic
+window receipts cover both 1920 × 1080 and Native 1600 × 900. With
+compatible presentation changes the worker kept the original measurement
+and verified the running scope and headroom. It refused a different
+canvas or audio endpoint, a replaced file with identical model terms,
+and changes to storage code. Worker refusal messages remain inside
+the [storage identity](../storage-admission.md#reuse-after-rebuilding-the-recorder).
+
+The integrated build passed 43 status, 146 catalog, 107 ownership,
+six contention, 33 retirement and 12 manifest checks. The host, replay
+and storage UI checks also passed. All 494 build inputs matched the
+verified source. The [live profile](#evidence-identities-for-21-december)
+predates the compiler identities. These offline checks neither upgrade
+that receipt nor transfer timing evidence to a later build.
+
+| Private manifest | SHA-256 |
+| --- | --- |
+| Integrated build | `52da0f858b892368ce56440a99efb0f23f7c3d159868332023d69cc8091ca093` |
+| Seven build variants | `3d0885d5aea3b0dc35d8afc930593442693817d4f8328c6d9c179fc3cbd1815b` |
+| Ownership in the shorter directory | `ae69c2e68ff62ce52edae7c0e220dc84ddc44cb8109f8eb3e49dd4907fd1bed9` |
+
 ### Earlier results by candidate
 
 The following sections preserve the scope and limitations observed at

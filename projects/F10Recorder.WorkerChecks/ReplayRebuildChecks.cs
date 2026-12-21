@@ -151,7 +151,10 @@ internal static partial class ReplayCalibrationCatalogChecks
             else
             {
                 WriteWindowFixture(root, key, fixture.Measurement);
-                WriteNativeWindowFixture(root, key with { Canvas = WindowCanvas.Native900 });
+                WriteNativeWindowFixture(root, key with
+                {
+                    Canvas = WindowCanvas.Native900
+                });
                 var legacy = Path.Combine(root, "legacy");
                 TrustedStorage.CreatePrivateDirectory(legacy);
                 Write(legacy, fixture.Measurement);
@@ -183,7 +186,10 @@ internal static partial class ReplayCalibrationCatalogChecks
             CheckLayout(root, silent);
             CheckLayout(dual, separate);
             CheckRebuiltWindow(root, key, action == "reuse");
-            CheckRebuiltWindow(root, key with { Canvas = WindowCanvas.Native900 }, action == "reuse");
+            CheckRebuiltWindow(root, key with
+            {
+                Canvas = WindowCanvas.Native900
+            }, action == "reuse");
             Require(ReplayCalibrationCatalog.LoadPlaybackFrom(root, key, Hash("wrong host")).Model == null
                 && ReplayCalibrationCatalog.LoadPlaybackFrom(root, key with
                 {
@@ -369,11 +375,20 @@ internal static partial class ReplayCalibrationCatalogChecks
             source.Measurement.ExporterIdentity, source.Measurement.Model.Revision);
         Require(model.Scope == scope && model.CaptureHeadroom.Scope == scope && model.Measurement == origin
             && model.WindowReceipt == pin && model.WindowProfile == profile && Applicable(model, root)
-            && !model.SameMeasurement(model with { Measurement = null }),
+            && !model.SameMeasurement(model with
+            {
+                Measurement = null
+            }),
             "The projected window lost its original measurement or client scope.");
         var other = key.Canvas == WindowCanvas.Native900 ? WindowCanvas.FullHd : WindowCanvas.Native900;
-        Require(ReplayCalibrationCatalog.LoadPrivateWindow(pin, key with { Canvas = other }, ControlledHost).Model == null
-            && ReplayCalibrationCatalog.LoadPrivateWindow(pin, key with { Endpoint = "other" }, ControlledHost).Model == null,
+        Require(ReplayCalibrationCatalog.LoadPrivateWindow(pin, key with
+        {
+            Canvas = other
+        }, ControlledHost).Model == null
+            && ReplayCalibrationCatalog.LoadPrivateWindow(pin, key with
+            {
+                Endpoint = "other"
+            }, ControlledHost).Model == null,
             "The projected window crossed the measured client or audio boundary.");
 
         // Invalidate only a copy. Both original receipts remain available for the other consumers.
@@ -381,7 +396,10 @@ internal static partial class ReplayCalibrationCatalogChecks
         TrustedStorage.CreatePrivateDirectory(copy);
         string path = Path.Combine(copy, file);
         File.WriteAllBytes(path, bytes);
-        var copied = pin with { Directory = copy };
+        var copied = pin with
+        {
+            Directory = copy
+        };
         var held = ReplayCalibrationCatalog.LoadPrivateWindow(copied, key, ControlledHost).Model
             ?? throw new IOException("Independent private receipt could not be pinned.");
         Require(Applicable(held, copy), "The pinned copy was inapplicable before replacement.");

@@ -7,7 +7,11 @@ same script without the switch. It builds seven isolated Release candidates
 using private synthetic metadata on NTFS. The consumer changes the Git
 revision, an actual notice title, the paused state heading in Core and
 the passive window flags in Windows. It exercises mixed, silent and separate
-playback, direct measurements, window admission and Resume. The remaining
+playback, direct measurements, window admission and Resume. For both
+1920 × 1080 and Native 1600 × 900 the consumer must keep the original
+window receipt, project the scope and headroom together, and refuse a
+different endpoint, canvas or replacement file with the same model.
+The replacement check changes only a private copy. The remaining
 builds change a storage guard, the free-space floor, add an unknown class
 inside a presentation file, redirect a storage calculation through a C#
 extension block and introduce a direct dependency on presentation.

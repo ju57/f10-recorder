@@ -594,6 +594,12 @@ Each row has separate 1-, 5- and 30-minute cells with capture headroom.
 No transfer from monitors, shared coverage, another size or a neighboring
 duration is permitted. No measurement or activation is supplied here.
 
+For a [compatible rebuild](#reuse-after-rebuilding-the-recorder), validate
+the recorded window scope against the measured exporter first. Only then
+derive a scope and capture headroom for the running exporter. Keep the
+original measurement identity and the exact window file binding. Save
+and Resume must continue to refer to the same size, endpoint and evidence.
+
 An isolated qualification worker may instead be bound to one protected
 directory, size, duration and exact SHA-256 of the matching file. This internal
 path requires the one-minute window recipe, a named playback device and
