@@ -298,17 +298,29 @@ internal static class ReplayActionChecks
         Require(Shows("Recording continues with silence") && Hint().Contains(active.Config.HotkeyText),
             "An active capture lost the playback warning or the Save hint.");
 
+        var mismatch = status(false);
+        mismatch.Metrics.PlaybackFormatMismatch = true;
+        client.Update(mismatch);
+        Require(Shows("Playback format incompatible.") && Shows("Recording uses silence"),
+            "An active capture lost the incompatible format warning.");
+
         var stopped = paused(true);
         stopped.Metrics.PlaybackUnavailable = true;
         client.Update(stopped);
-        bool stalePause = Shows("Recording continues with silence");
+        bool stalePause = Shows("Recording continues with silence") || !Shows("Playback device unavailable.");
+        stopped = paused(false);
+        stopped.Metrics.PlaybackFormatMismatch = true;
+        client.Update(stopped);
+        Require(Shows("Playback format incompatible.") && !Shows("Recording uses silence") &&
+            !Shows("Playback device unavailable."), "A paused format warning claimed active recording or stale loss.");
 
         var held = status(false);
         held.Metrics.ReplayStorageSafetyHeld = true;
         held.Metrics.PlaybackFormatMismatch = true;
         client.Update(held.ForClient());
         overlay.UpdateState();
-        bool staleHold = Shows("Recording uses silence") || !Shows("Storage safety hold") ||
+        bool staleHold = Shows("Recording uses silence") || Shows("Playback format incompatible.") ||
+            !Shows("Storage safety hold") ||
             overlay.SaveAction.IsEnabled || Hint().Contains(active.Config.HotkeyText);
 
         var disconnected = status(false);
@@ -317,7 +329,8 @@ internal static class ReplayActionChecks
         disconnected.Metrics = held.Metrics;
         client.Update(disconnected);
         overlay.UpdateState();
-        bool staleConnection = Shows("Recording uses silence") || Hint().Contains("Storage safety hold") ||
+        bool staleConnection = Shows("Recording uses silence") || Shows("Playback format incompatible.") ||
+            Hint().Contains("Storage safety hold") ||
             Hint().Contains(active.Config.HotkeyText) || overlay.SaveAction.IsEnabled;
         Require(!stalePause && !staleHold && !staleConnection,
             $"Stale playback or Save hints. Pause={stalePause}, hold={staleHold}, disconnected={staleConnection}.");

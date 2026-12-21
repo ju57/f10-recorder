@@ -51,7 +51,7 @@ namespace F10Recorder
     internal sealed class ReplayPresentation
     {
         internal string Heading, Detail;
-        internal bool Healthy, CanSave;
+        internal bool Healthy, Paused, CanSave;
 
         internal static ReplayPresentation Describe(CapturePhase phase, string reason, bool paused, bool ready,
             bool canSave, bool applying, bool saving, bool shortcutAvailable, RecorderMetrics metrics, bool canQueueReplay = false)
@@ -83,7 +83,8 @@ namespace F10Recorder
             else if (paused)
             {
                 result.Heading = "Replay paused";
-                result.CanSave &= phase == CapturePhase.Paused && !ready;
+                result.Paused = phase == CapturePhase.Paused && !ready;
+                result.CanSave &= result.Paused;
                 result.Detail = result.CanSave
                     ? "Buffering is off. Save the replay before you choose Resume or exit."
                     : "Buffering is off until you choose Resume. Saved clips are kept.";
