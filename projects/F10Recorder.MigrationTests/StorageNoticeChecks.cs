@@ -639,6 +639,23 @@ internal static class StorageNoticeChecks
         await PollAsync();
         Require(stack.Target.HasNotice && !stack.RecordingChange.HasNotice,
             "The provisional warning displaced a real loss.");
+        stack.Target.Dismiss();
+        status.RecoveryWarningId = Guid.NewGuid();
+        await PollAsync();
+        Require(stack.Target.HasNotice, "The first identified failure with the same wording was hidden.");
+        stack.Target.Dismiss();
+        status.State = "Translated";
+        await PollAsync();
+        Require(!stack.Target.HasNotice, "New wording undid dismissal of the same recovery warning.");
+        status.RecoveryWarningId = Guid.NewGuid();
+        await PollAsync();
+        Require(stack.Target.HasNotice, "An independent failure with identical wording was suppressed.");
+        stack.Target.Dismiss();
+        await PollAsync();
+        Require(!stack.Target.HasNotice, "The second failure appeared twice.");
+        status.RecoveryWarningId = null;
+        await PollAsync();
+        Require(stack.Target.HasNotice, "The expired repair advice hid the next unlabelled interruption.");
         status.Paused = true;
         status.Phase = CapturePhase.Paused;
         await PollAsync();

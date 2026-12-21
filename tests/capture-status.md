@@ -70,6 +70,10 @@ Only supervisor health/progress evidence can establish readiness. A status read
 may reject readiness if the current capture process is unavailable; process
 liveness alone can never establish or restore it. This is a point-in-time check,
 not proof of advancing pictures or a guarantee about subsequent process lifetime.
+Have a status read observe an exited process while the supervisor is
+between polls. Repair must wait until the history is safe. Pause must
+use the first observation as its cutoff and keep the interruption in
+the saved result. A new attempt starts with no inherited cutoff.
 Pause/restart/shutdown invalidate immediately. Source loss invalidates capture
 before acquisition draining, while completed footage can remain available for
 saving. Rebinding starts a fresh attempt and independent replay timeline.

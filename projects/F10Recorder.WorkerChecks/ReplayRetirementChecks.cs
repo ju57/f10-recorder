@@ -9,7 +9,13 @@ namespace F10Recorder;
 internal static class ReplayRetirementChecks
 {
     enum FailureStage { None, ManifestDrain, DiagnosticsDrain, Disposal }
-    enum ReadFailure { None, First, Second, Persistent }
+    enum ReadFailure
+    {
+        None,
+        First,
+        Second,
+        Persistent
+    }
     static string Diagnostic(FailureStage stage) => stage switch
     {
         FailureStage.None => null,
@@ -132,6 +138,26 @@ internal static class ReplayRetirementChecks
         }
     }
 
+    // The closed supervisor is held inside its callback. No device or live
+    // process is needed to deliver the status read ahead of its next poll.
+    static (long Start, long End) ObserveProducerExit(ReplayEngine engine)
+    {
+        var capture = Field<CaptureLifecycle>(engine, "capture");
+        var generation = typeof(CaptureLifecycle).GetField("generation", BindingFlags.Instance | BindingFlags.NonPublic);
+        var attempt = new CaptureAttempt((long)generation.GetValue(capture));
+        bool alive = true;
+        Require(capture.AttachProcess(attempt, () => alive), "Missing active attempt.");
+        capture.Publish(attempt, CapturePhase.Buffering, "Buffering", true);
+        Require(engine.ReadCaptureStatus().Ready, "Process was never ready.");
+        alive = false;
+        long start = Stopwatch.GetTimestamp();
+        Require(engine.ReadForPresentation() is { Phase: CapturePhase.Recovering, Ready: false } && !engine.CanSave,
+            "A dead producer remained available.");
+        long end = Stopwatch.GetTimestamp();
+        Require(!engine.ReadCaptureStatus().Ready, "A later read revived the process.");
+        return (start, end);
+    }
+
     static void CheckPausedHistory(string root, ReplaySourceLoss? loss, ReadFailure failure = ReadFailure.None,
         bool durableHold = false, bool pendingReset = false)
     {
@@ -159,7 +185,7 @@ internal static class ReplayRetirementChecks
         var closed = new ClosedReplayCheck(storage, () => Interlocked.Increment(ref starts) == 1 ? source : fresh,
             (cache, id, stopping) =>
             {
-                if (starts == 1 && loss.HasValue && !pendingReset)
+                if (starts == 1 && loss.HasValue && !pendingReset && loss != ReplaySourceLoss.Interruption)
                 {
                     cache.StopSourceAcquisitionAsync(id, lostAtQpc, loss.Value).GetAwaiter().GetResult();
                     cache.ConfirmStoppedHistory(id);
@@ -180,6 +206,7 @@ internal static class ReplayRetirementChecks
         {
             var before = first.Task.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
             Require(engine.CanSave && engine.Metrics.BufferedSeconds == 2, "Fixture has no eligible pre-pause history.");
+            var exit = loss == ReplaySourceLoss.Interruption ? ObserveProducerExit(engine) : default;
             // A topology notification can precede the owner's Pause command.
             if (pendingReset || loss == ReplaySourceLoss.Display)
             {
@@ -211,8 +238,13 @@ internal static class ReplayRetirementChecks
             Require(SpinWait.SpinUntil(() => engine.CanSave || source.Disposed, 4000) && engine.CanSave &&
                 source.Stopped && !source.Disposed && engine.Metrics.BufferedSeconds == 2,
                 "Pause discarded completed history or published an unconfirmed source.");
-            Require(loss.HasValue ? source.FrozenQpc == lostAtQpc : source.FrozenQpc >= earliestQpc && source.FrozenQpc <= latestQpc,
-                "A later drain extended the pause or source-loss cutoff.");
+            bool timely = loss switch
+            {
+                ReplaySourceLoss.Interruption => source.FrozenQpc >= exit.Start && source.FrozenQpc <= exit.End,
+                null => source.FrozenQpc >= earliestQpc && source.FrozenQpc <= latestQpc,
+                _ => source.FrozenQpc == lostAtQpc
+            };
+            Require(timely, "A later drain extended the pause or source-loss cutoff.");
             // A durable hold can require a slow volume read. It must not
             // monopolize the engine gate or disappear from paused admission.
             int reads = 0;
@@ -358,7 +390,15 @@ internal static class ReplayRetirementChecks
             "Shutdown missed a source or disposed it twice.");
     }
 
-    enum WindowReturn { Normal, TopologyChange, DisposalFailure, StorageStop, DurableStop, ProducerFailure }
+    enum WindowReturn
+    {
+        Normal,
+        TopologyChange,
+        DisposalFailure,
+        StorageStop,
+        DurableStop,
+        ProducerFailure
+    }
 
     static void CheckWindowReturn(string root, WindowReturn condition)
     {
@@ -604,7 +644,13 @@ internal static class ReplayRetirementChecks
         }
     }
 
-    enum DisplayEvent { Topology, VideoStall, AudioFailure }
+    enum DisplayEvent
+    {
+        Topology,
+        VideoStall,
+        AudioFailure,
+        ObservedExit
+    }
 
     static void CheckDisplayNotice(string root, DisplayEvent change)
     {
@@ -631,6 +677,20 @@ internal static class ReplayRetirementChecks
             engine.Restart(environmentChange: true);
             Require(reset != capture.ResetRequest, "The second display change was not delivered.");
         }
+        if (change == DisplayEvent.ObservedExit)
+        {
+            (earliestQpc, latestQpc) = ObserveProducerExit(engine);
+            bool blocked = false;
+            try
+            {
+                engine.HoldInterruptedReplayForRepair();
+            }
+            catch (InvalidOperationException)
+            {
+                blocked = true;
+            }
+            Require(blocked, "Repair could retire history before the supervisor confirmed the exit.");
+        }
         bool observed = false, offered = false, accepted = false, cutoff = false;
         engine.CaptureStatusChanged += () =>
         {
@@ -646,7 +706,7 @@ internal static class ReplayRetirementChecks
         var begin = typeof(ReplayEngine).GetMethod("BeginDisplayLossAsync", Methods);
         string reason = change switch
         {
-            DisplayEvent.Topology => null,
+            DisplayEvent.Topology or DisplayEvent.ObservedExit => null,
             DisplayEvent.VideoStall => "Display unavailable.",
             _ => "Audio pipe failed."
         };
@@ -790,6 +850,8 @@ internal static class ReplayRetirementChecks
             Check("retained-separate-audio", () => CheckTrackCoverage(root));
             Check("previous-verified-tail", () => CheckStoppedTail(root, false));
             Check("no-verified-tail", () => CheckStoppedTail(root, true));
+            Check("exit-before-repair", () => CheckDisplayNotice(root, DisplayEvent.ObservedExit));
+            Check("exit-before-pause", () => CheckPausedHistory(root, ReplaySourceLoss.Interruption));
             Check("display-loss-callback", () => CheckDisplayNotice(root, DisplayEvent.VideoStall));
             Check("audio-failure-without-display-loss", () => CheckDisplayNotice(root, DisplayEvent.AudioFailure));
             Check("two-changes-before-display-drain", () => CheckDisplayNotice(root, DisplayEvent.Topology));

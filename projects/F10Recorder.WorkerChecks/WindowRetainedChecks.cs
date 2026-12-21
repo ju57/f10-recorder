@@ -28,7 +28,12 @@ internal static class WindowRetainedChecks
         if (!ok) throw new IOException(error);
     }
 
-    internal enum Sample { Window, WindowWithPlayback, Display }
+    internal enum Sample
+    {
+        Window,
+        WindowWithPlayback,
+        Display
+    }
 
     internal static int Run(string root, string source, string digests, Sample sample)
     {

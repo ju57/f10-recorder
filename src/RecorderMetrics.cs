@@ -2,7 +2,12 @@ namespace F10Recorder
 {
     // The timeline lost footage. Name a source only if it was observed
     // unavailable. A system change or producer error alone is inconclusive.
-    internal enum ReplaySourceLoss { Window, Display, Interruption }
+    internal enum ReplaySourceLoss
+    {
+        Window,
+        Display,
+        Interruption
+    }
 
     // Measurements from encoder progress and owned processes, not GPU-wide estimates.
     public sealed class RecorderMetrics

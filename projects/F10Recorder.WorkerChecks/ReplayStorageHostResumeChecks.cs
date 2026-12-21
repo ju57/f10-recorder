@@ -27,19 +27,24 @@ internal static class ReplayStorageHostResumeChecks
             var held = new RecorderMetrics { ReplayStorageSafetyHeld = true, ReplayStorageSafetyReason = "Previous producer's durable guard awaits replacement." };
             int problemDuration = -1;
             host.Notification += item =>
-        {
-            if (item.Title == "Replay recording paused for storage" && item.Kind == NotificationKind.Warning)
             {
-                problemDuration = item.DurationMilliseconds;
-            }
-        };
+                if (item.Title == "Replay recording paused for storage" && item.Kind == NotificationKind.Warning)
+                {
+                    problemDuration = item.DurationMilliseconds;
+                }
+            };
             host.PresentCaptureStatus(new(CapturePhase.Starting, false, "Explicit Resume pending"), held, true, false);
             Require(!host.Paused && !host.Ready, "A prior durable guard overwrote the explicitly resumed capture intent.");
             checks.Add("pending-explicit-resume-keeps-running-intent-without-readiness");
             CheckDelayedLoss(host);
             checks.Add("delayed-display-loss-keeps-current-status-and-reports-interruption");
+            var warningId = Guid.NewGuid();
+            host.PresentCaptureStatus(new(CapturePhase.Recovering, false, "Recovery") { RecoveryWarningId = warningId },
+                new(), false, false);
+            Require(host.RecoveryWarningId == warningId, "The owner lost the recovery warning identity.");
             host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Fresh supervisor evidence"), new(), false, false);
             Require(!host.Paused && host.Ready, "Safely resumed acquisition is still presented as paused.");
+            Require(host.RecoveryWarningId == null, "A healthy producer inherited a recovery warning.");
             checks.Add("fresh-resumed-buffering-is-not-paused");
             int changes = 0; host.Changed += () => changes++;
             host.Pause(true);
@@ -372,7 +377,16 @@ internal static class ReplayStorageHostResumeChecks
             "A delayed host dropped the interruption or revived obsolete capture status.");
     }
 
-    enum ClosedCase { Paused, Repair, DelayedOutcome, WindowRepair, DisplayRepair, InterruptionRepair, EngineRetry }
+    enum ClosedCase
+    {
+        Paused,
+        Repair,
+        DelayedOutcome,
+        WindowRepair,
+        DisplayRepair,
+        InterruptionRepair,
+        EngineRetry
+    }
 
     static void CheckClosedHost(string root, List<string> checks, ClosedCase scenario)
     {

@@ -98,7 +98,12 @@ internal sealed record SaveSubmission(string Rejection, Task<ReplaySaveResult> C
 internal sealed record ReplayCacheStatus(bool Saving, ReplaySaveResult LastSave, long? CacheBytes, string StorageError,
     ReplayOutputDemand OutputDemand = null, string CacheBytesObservedUtc = null);
 internal sealed record ReplaySessionStatus(double BufferedSeconds, long CacheBytes);
-internal enum ReplayHistoryConfirmation { Insufficient, Available, Unverified }
+internal enum ReplayHistoryConfirmation
+{
+    Insufficient,
+    Available,
+    Unverified
+}
 internal sealed class ReplayCacheBudgetExceededException(string message) : IOException(message);
 
 // Named policies keep custom/fault providers conservative unless a fixture

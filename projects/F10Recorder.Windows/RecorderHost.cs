@@ -48,6 +48,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool Paused { get; private set; }
     public bool Ready { get => ready && !storage.Stopped; private set => ready = value; }
     public CapturePhase Phase { get; private set; } = CapturePhase.Starting;
+    public Guid? RecoveryWarningId { get; private set; }
     public bool CanQueueReplay => CanSave && ReplayRequests.Length is > 0 and < 3;
     public ReplayRequestStatus[] ReplayRequests => engine?.ReplayRequests ?? [];
     internal string CancelReplay(Guid id) => engine == null ? "The recorder is unavailable." : engine.CancelReplay(id);
@@ -341,7 +342,9 @@ internal sealed class RecorderHost : IWindowsRecorder
             _screenshot.Cancel();
         }
         State = status.Ready && !shortcuts.SaveRegistered ? "Buffering · save shortcut unavailable" : status.Message;
-        Phase = status.Phase; Ready = status.Ready;
+        Phase = status.Phase;
+        Ready = status.Ready;
+        RecoveryWarningId = storageHeld ? null : status.RecoveryWarningId;
         if (metrics.ReplayStorageSafetyWarning && !storageWarningPresented)
         {
             Notification?.Invoke(new("Replay storage is low", "Unreserved replay storage is below five decimal GB.",
@@ -672,6 +675,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         {
             Ready = false;
             Phase = CapturePhase.Recovering;
+            RecoveryWarningId = null;
             State = "Repairing recording engine…";
             Changed?.Invoke();
             if (retained == null)
@@ -687,6 +691,7 @@ internal sealed class RecorderHost : IWindowsRecorder
                 MediaDependency.ResolveExecutable();
                 if (retained != null)
                 {
+                    RecoveryWarningId = Guid.NewGuid();
                     State = "Recording engine repaired. Checking the original capture source…";
                     return;
                 }
@@ -696,6 +701,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             catch (Exception ex)
             {
                 Phase = CapturePhase.Recovering;
+                RecoveryWarningId = Guid.NewGuid();
                 State = ex.Message;
                 throw;
             }

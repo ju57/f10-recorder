@@ -54,6 +54,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public bool Paused => status.Paused;
     public bool Ready => status.Ready;
     public CapturePhase Phase => status.Phase;
+    public Guid? RecoveryWarningId => status.RecoveryWarningId;
     public bool CanSave => status.CanSave;
     public bool Saving => status.Saving;
     public ReplayRequestStatus[] ReplayRequests => status.ReplayRequests ?? [];

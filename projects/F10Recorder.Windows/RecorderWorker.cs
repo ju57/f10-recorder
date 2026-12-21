@@ -107,6 +107,7 @@ internal static class RecorderWorker
             }
             return new WorkerStatus { ReplayRequests = host.ReplayRequests, Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext, Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused, Ready = host.Ready && metrics.CaptureProcessId != 0, Phase = host.Phase, CanSave = host.CanSave, Applying = host.Applying, Saving = host.Saving, ScreenshotInProgress = host.ScreenshotInProgress,
                 NotificationDisplayName = host.NotificationDisplayName,
+                RecoveryWarningId = host.RecoveryWarningId,
                 Microphone = host.Microphone?.State, MicrophoneDevices = host.Microphone?.Devices,
                 MicrophoneError = host.Microphone?.Error,
                 MicrophoneShortcut = host.MicrophoneShortcutState,

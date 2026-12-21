@@ -397,8 +397,8 @@ demonstrate export with an unavailable engine. The delayed publication
 case still exercises full session replacement after a successful Save.
 
 The offline checks passed all 35 host, 43 status and 107 ownership
-cases. Warnings use failure kind and generation even when messages
-match or their wording changes. These checks add no live timing data.
+cases. The probe used failure kind and generation even when messages
+matched or their wording changed. This check ended at the probe.
 
 | Private manifest | SHA-256 |
 | --- | --- |
@@ -407,6 +407,35 @@ match or their wording changes. These checks add no live timing data.
 | Host after correction | `ba8578902c60deabd27c1d1d6a9fb1d980e0ff8c1c6e5cc81680f332db4c9dec` |
 | Status after correction | `943bc17859ed2b5b3fcd5c92b6e669a415dbae9ac92f9dd5c6fe174a940450c9` |
 | Ownership after correction | `538a66d1ae4957ed923c23c112493a467da995957b9bcce1518d4ee32c214a35` |
+
+### Process exit before the supervisor polls
+
+On `d015287`, the status reader could observe a dead capture process
+before the supervisor froze the replay. Holding the supervisor at that
+boundary exposed two failures in 35 [retirement checks](../../tests/replay-ownership.md#f10recorderworkerchecks---replay-retirement).
+Pause moved the last eligible instant forward. Repair could retire the
+session before its history had been confirmed.
+
+With the first observation retained, both new controls passed. Pause
+preserved the original session, two seconds and an interruption in the
+Save result. Repair was refused until the supervisor could confirm the
+cutoff. A new attempt cleared the previous observation. All 35 retirement,
+43 status and 35 host checks passed with simulated process state.
+
+The [hidden desktop controls](../../tests/storage-controls.md#gameplay-notices-and-overlay-controls)
+also passed. Two serialized worker replies can carry distinct warnings
+with the same wording. A new opaque ID makes the second warning visible
+in the controls. Changing the text alone keeps the first one dismissed.
+The test exercised presentation state during screenshot suppression.
+It provides no measurement of physical visibility.
+
+| Offline evidence | SHA-256 |
+| --- | --- |
+| Retirement manifest before | `9b60f4b5eca8f4dc5b5db5baa792ca9e73f28b670a9de092b20b1397d6546acb` |
+| Corrected build manifest, 494 inputs | `6b52764dc11b402b851aa84a276fe5646555f1bcc7eeeb47d7ab631a7a32e806` |
+| Windows assembly | `041dd17bd19d9b63718d8ea0233796727b44c52957d858c76f7026c9561a2d94` |
+| Retirement manifest after | `0301031148adf0a64b2497284452fcfd8f210b730b758636895046ab1f0d14ae` |
+| Desktop controls manifest | `0ab62d34fcb5a29592902e2f2a58bbe815b3edfa14136b9f81647565dfcdfc9f` |
 
 ### Earlier results by candidate
 

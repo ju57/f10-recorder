@@ -61,7 +61,10 @@ internal static class ReplayNoticeChecks
                 passed = true;
             }
             catch (Exception failure) { error = failure.ToString(); }
-            finally { done.Cancel(); }
+            finally
+            {
+                done.Cancel();
+            }
         });
         Dispatcher.UIThread.MainLoop(done.Token);
         File.WriteAllText(Path.Combine(root, "verification.json"), JsonSerializer.Serialize(new { result = passed ? "passed" : "failed", error,

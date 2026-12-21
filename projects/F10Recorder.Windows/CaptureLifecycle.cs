@@ -5,6 +5,7 @@ namespace F10Recorder;
 internal sealed record CaptureStatus(CapturePhase Phase, bool Ready, string Message)
 {
     internal bool EarlierSourceLoss { get; init; }
+    internal Guid? RecoveryWarningId { get; init; }
 }
 internal readonly record struct CaptureAttempt(long Value);
 
@@ -20,6 +21,7 @@ internal sealed class CaptureLifecycle
     long generation, transition;
     bool paused, closing, restart, active;
     long? _environmentChangeQpc;
+    long? _observedExitQpc;
     bool _pendingSourceLoss;
     Func<bool> processAlive;
     internal event Action CaptureStatusChanged;
@@ -57,6 +59,19 @@ internal sealed class CaptureLifecycle
             }
         }
     }
+    // Exit can be observed before the supervisor reaches the cache. It
+    // limits the current history but does not request a topology reset.
+    internal long? InterruptionQpc
+    {
+        get
+        {
+            lock (gate)
+            {
+                return _observedExitQpc ?? _environmentChangeQpc;
+            }
+        }
+    }
+
     // Multiple topology notifications can arrive during a producer drain.
     // Preserve history across those resets, never across an explicit restart.
     internal bool CanRetainHistory
@@ -111,6 +126,7 @@ internal sealed class CaptureLifecycle
             if (paused || closing) return false;
             attempt = new(++generation);
             active = true;
+            _observedExitQpc = null;
             ClearRestart();
             processAlive = null;
             log = Set(new(CapturePhase.Starting, false, message), "begin attempt");
@@ -182,7 +198,8 @@ internal sealed class CaptureLifecycle
         Notify(log);
     }
 
-    internal void SourceUnavailable(CapturePhase phase, string message, bool producerInterrupted = false)
+    internal void SourceUnavailable(CapturePhase phase, string message, bool producerInterrupted = false,
+        Guid? recoveryWarningId = null)
     {
         string log;
         lock (gate)
@@ -197,7 +214,8 @@ internal sealed class CaptureLifecycle
             bool invalidated = active;
             _pendingSourceLoss |= producerInterrupted || invalidated || phase == CapturePhase.Recovering;
             if (invalidated) Invalidate();
-            log = Set(new(phase, false, message), invalidated ? "source unavailable" : null);
+            log = Set(new(phase, false, message) { RecoveryWarningId = recoveryWarningId },
+                invalidated ? "source unavailable" : null);
         }
         Notify(log);
     }
@@ -268,7 +286,9 @@ internal sealed class CaptureLifecycle
             if (status.Ready && (!active || !ProcessAlive()))
             {
                 _pendingSourceLoss = true;
-                log = Set(new(CapturePhase.Recovering, false, "Capture process is no longer running."), "process unavailable at status read");
+                _observedExitQpc ??= Stopwatch.GetTimestamp();
+                log = Set(new(CapturePhase.Recovering, false, "Capture process is no longer running."),
+                    "process unavailable at status read");
             }
             result = status;
             // Only the owner delivering to the UI consumes the observation.

@@ -28,6 +28,7 @@ internal sealed class StorageNoticeStack : IDisposable
     internal event Action<NoticeWindow> ResultAdded;
     CapturePhase targetPhase;
     string targetReason;
+    Guid? _recoveryWarningId;
     bool deferredTarget;
     bool _pendingInterruption;
     int TargetDuration => targetPhase == CapturePhase.Recovering ? 6000 : 4000;
@@ -346,11 +347,11 @@ internal sealed class StorageNoticeStack : IDisposable
         _pendingInterruption = false;
         ObserveTarget(recorder.Phase, recorder.State, recorder.Paused,
             recorder.ScreenshotInProgress, currentSettings, interrupted,
-            monitor: recorder.Config?.CaptureMode == "monitor");
+            monitor: recorder.Config?.CaptureMode == "monitor", recoveryWarningId: recorder.RecoveryWarningId);
     }
 
     internal void ObserveTarget(CapturePhase phase, string reason, bool paused, bool screenshot,
-        SettingsWindow currentSettings, bool lossEvent = false, bool monitor = false)
+        SettingsWindow currentSettings, bool lossEvent = false, bool monitor = false, Guid? recoveryWarningId = null)
     {
         if (screenshot)
         {
@@ -391,11 +392,15 @@ internal sealed class StorageNoticeStack : IDisposable
         else
         {
             // WaitingForTarget covers both stalled video and ambiguous windows.
-            if (!rearmed && phase == targetPhase && reason == targetReason)
+            bool sameWarning = phase == CapturePhase.Recovering
+                ? recoveryWarningId == _recoveryWarningId
+                : reason == targetReason;
+            if (!rearmed && phase == targetPhase && sameWarning)
             {
                 return;
             }
             targetPhase = phase;
+            _recoveryWarningId = recoveryWarningId;
         }
         targetReason = reason;
         Target.KeepInActions = targetPhase != CapturePhase.Unknown;

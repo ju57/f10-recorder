@@ -25,6 +25,7 @@ namespace F10Recorder
         internal string ApplicationName;
         internal CapturePhase Phase;
         internal string Reason;
+        internal Guid? RecoveryWarningId;
         // A reset can interrupt a healthy window without making it unavailable.
         internal static ReplaySourceLoss LossCause(CapturePhase? phase) =>
             phase is CapturePhase.TargetClosed or CapturePhase.TargetMinimized

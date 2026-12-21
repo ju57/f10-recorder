@@ -233,6 +233,7 @@ internal sealed class WindowReturnProbe
         {
             Generation = generation,
             Phase = CapturePhase.Recovering,
+            RecoveryWarningId = Guid.NewGuid(),
             Reason = kind == FailureKind.Engine ? EngineWarning : ReaderWarning
         });
     }

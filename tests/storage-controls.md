@@ -167,7 +167,11 @@ feedback on progress or producer change. The provisional warning must
 leave Save eligibility unchanged and give way to a confirmed interruption.
 Send a recovery and a second loss with the original reason in one poll.
 The second warning must appear once even if the first was dismissed.
-Check both recovery and minimization. Give two identical gap descriptions
+Check both recovery and minimization. Pass two distinct recovery warnings
+with identical wording through consecutive serialized worker replies.
+A change of wording alone must respect dismissal. Returning to an
+unlabelled interruption must retire the previous warning identity.
+Give two identical gap descriptions
 different published paths. Require independent actions on the desktop
 and overlay, preserving the file and request ID on a queued result
 even when the saved event arrives in a later reply.

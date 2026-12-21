@@ -9,6 +9,7 @@ internal interface IWindowsRecorder : IDisposable
     bool Paused { get; }
     bool Ready { get; }
     CapturePhase Phase { get; }
+    Guid? RecoveryWarningId { get; }
     bool CanSave { get; }
     bool Saving { get; }
     bool CanQueueReplay => false;

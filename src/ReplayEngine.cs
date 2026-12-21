@@ -847,8 +847,16 @@ namespace F10Recorder
         {
             lock (gate)
             {
-                if (sessionId is not ReplaySessionId id || !replays.HasSourceLoss(id))
+                if (sessionId is not ReplaySessionId id)
                 {
+                    return false;
+                }
+                if (!replays.HasSourceLoss(id))
+                {
+                    if (capture.InterruptionQpc.HasValue)
+                    {
+                        throw new InvalidOperationException("Wait for the interrupted replay to finish stopping before repair.");
+                    }
                     return false;
                 }
                 if (_repairing || draining || IsSaving || capture.Closing || !ProducerReleased)
@@ -1045,12 +1053,12 @@ namespace F10Recorder
                     _pauseRequest = null;
                     if (value && capture.CanRetainHistory && sessionId.HasValue)
                     {
-                        long? changedQpc = capture.EnvironmentChangeQpc;
+                        long? changedQpc = capture.InterruptionQpc;
                         ReplaySourceLoss? loss = null;
-                        if (changedQpc.HasValue && changedQpc.Value < cutoffQpc)
+                        if (changedQpc.HasValue && changedQpc.Value <= cutoffQpc)
                         {
                             cutoffQpc = changedQpc.Value;
-                            // A session or power change is not proof of losing the selected source.
+                            // Neither a process exit nor a system change identifies the lost source.
                             loss = ReplaySourceLoss.Interruption;
                         }
                         _pauseRequest = (sessionId.Value, cutoffQpc, loss);
@@ -1138,7 +1146,7 @@ namespace F10Recorder
         // discovery. Use the earlier boundary, including on discovery failure.
         Task StopWindowAsync(ReplaySessionId id, ReplaySourceLoss loss)
         {
-            long lostAtQpc = capture.EnvironmentChangeQpc ?? Stopwatch.GetTimestamp();
+            long lostAtQpc = capture.InterruptionQpc ?? Stopwatch.GetTimestamp();
             lock (gate)
             {
                 if (_pauseRequest is { } pause && pause.Id == id && pause.CutoffQpc <= lostAtQpc)
@@ -1576,7 +1584,7 @@ namespace F10Recorder
             Task stopping;
             lock (gate)
             {
-                long? changedQpc = capture.EnvironmentChangeQpc;
+                long? changedQpc = capture.InterruptionQpc;
                 if (!capture.CanRetainHistory || changedQpc == null && failure == null)
                 {
                     return null;
@@ -1724,7 +1732,7 @@ namespace F10Recorder
                                     capture.AcknowledgeUnavailableEnvironmentChange(reset);
                                 }
                                 capture.SourceUnavailable(target.Available ? CapturePhase.Starting : target.Phase, target.Reason,
-                                    producerInterrupted: stopping != null);
+                                    producerInterrupted: stopping != null, recoveryWarningId: target.RecoveryWarningId);
                             }
                             if (stopping != null)
                             {
@@ -1753,7 +1761,8 @@ namespace F10Recorder
                                 capture.CompleteReset(reset);
                                 if (target is { Available: false })
                                 {
-                                    capture.SourceUnavailable(target.Phase, target.Reason);
+                                    capture.SourceUnavailable(target.Phase, target.Reason,
+                                        recoveryWarningId: target.RecoveryWarningId);
                                 }
                                 // Refresh geometry and generation after a reset
                                 // before launching on a formerly active canvas.

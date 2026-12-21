@@ -122,6 +122,9 @@ internal sealed class WorkerStatus
     public ProfileStatus ProfileStatus = new();
     public bool Paused, Ready, Applying, Saving, ScreenshotInProgress, SaveRegistered, OverlayRegistered, ScreenshotRegistered, Stopping;
     public CapturePhase Phase;
+    // Opaque notice identity only. No window handle or target generation.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? RecoveryWarningId;
     public bool CanSave;
     public string State, LastScreenshot, ApplicationName;
     public int WorkerProcessId;

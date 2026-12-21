@@ -176,8 +176,13 @@ internal static class CaptureStatusChecks
                 warning.Reason = readMessage;
                 probe.JoinReader(Task.FromResult(false), 7, interrupted: false, spontaneousExitCode: 3);
                 var read = probe.Waiting(waiting, WindowCanvas.FullHd);
-                Require(read != warning && read.Reason == readMessage,
+                Require(read != warning && read.Reason == readMessage && read.RecoveryWarningId.HasValue &&
+                    warning.RecoveryWarningId.HasValue && read.RecoveryWarningId != warning.RecoveryWarningId,
                     "Identical wording masked the change from an engine to a reader failure.");
+                var capture = new CaptureLifecycle(false, _ => { });
+                capture.SourceUnavailable(read.Phase, read.Reason, recoveryWarningId: read.RecoveryWarningId);
+                Require(capture.ReadCaptureStatus(presenting: true).RecoveryWarningId == read.RecoveryWarningId,
+                    "The supervisor discarded the warning identity.");
                 read.Reason = "Translated";
                 probe.JoinReader(Task.FromResult(false), 7, interrupted: false, spontaneousExitCode: 3);
                 Require(probe.Waiting(waiting, WindowCanvas.FullHd) == read,
@@ -765,7 +770,12 @@ internal static class CaptureStatusChecks
             while (queue.TryDequeue(out var next)) next();
             for (int i = 0; i < 10; i++) Require(!capture.ReadCaptureStatus().Ready, "Read revived readiness.");
             Require(!delivered.Ready && log.Count == before + 1, "Exit was missed or logged repeatedly.");
+            long? exitQpc = capture.InterruptionQpc;
+            Require(exitQpc.HasValue && !capture.RestartPending, "The observed exit was missed or requested a reset.");
+            capture.Restart(environmentChange: true);
+            Require(capture.InterruptionQpc == exitQpc, "A later topology change moved the cutoff.");
             capture.TryBeginAttempt("Retry", out attempt);
+            Require(capture.InterruptionQpc == null, "A new attempt inherited the previous cutoff.");
             capture.AttachProcess(attempt, () => throw new System.ComponentModel.Win32Exception("Unavailable process"));
             capture.Publish(attempt, CapturePhase.Buffering, "Cannot verify", true);
             Require(!capture.ReadCaptureStatus().Ready, "Probe failure advertised readiness.");
