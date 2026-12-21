@@ -1,59 +1,238 @@
 # Windows capture investigation for [#9](https://github.com/ju57/f10-recorder/issues/9)
 
-20 December 2026 · Game diagnostics through 99e42cf and a [functional monitor recovery pass](#physical-warning-on-4e753a2) on 4e753a2. **No beta row qualified.** The [amended contract](../beta-spec.md#fullscreen-coverage) and [source rows](../../tests/beta-qualification-plan.md#source-and-presentation-rows) apply. Keep #10, #18 and #19 blocked. No capture backend change or release recommendation.
+21 December 2026 · **Functional feasibility demonstrated for both capture
+sources in all three modes on the reference PC.** Continue with
+[monitor capture](https://github.com/ju57/f10-recorder/issues/18) and
+[selected-window capture](https://github.com/ju57/f10-recorder/issues/19)
+using the existing backends. No beta row has been qualified.
 
-On [5da23a3](#collector-admission-and-interrupted-saves-on-5da23a3), the
-collector checks the selected size through held-out admission and all
-seven paused replays matched 04e7565. [Same-window recovery](#recovery-on-the-original-window)
-and [Native 1600 × 900](#native-window-evidence-at-1600--900) have separate
-controls. The [active Save check](#native-storage-measurement-and-active-save-on-0ce6b60)
-now covers a measured Native window and a fully decoded replay. A [live minimization](#selected-window-minimization-with-live-notifications)
-produced a legible warning within 391 ms on the wrong screen and a verified
-Save during loss. The test source exited too soon to measure recovery.
-The [corrected worker and client](#automatic-return-on-the-captured-display)
-then showed the warning on the captured display within 288 ms. They retained
-a replay and recovered automatically within 3.078 s on the controlled window.
-A separate [paused Save](#save-during-voluntary-pause) kept the same history
-until explicit Resume. [Stopping submissions](#interruption-without-a-window-change)
-without hiding the window exposed a reservation conflict during an accepted
-Save. The fix has passed the isolated contention checks.
+The investigation asks whether ordinary game configurations can deliver
+progressing pictures and whether replay can fail visibly, keep completed
+footage and recover on its original source. The game videos, numbered
+transitions and worker interruptions answer different parts of that
+question. Each result below belongs to the stated files and interval.
+[Q37 and G-CAP](../beta-spec.md#fullscreen-coverage) still require
+[integrated evidence for release](../../tests/beta-qualification-plan.md#source-and-presentation-rows).
+
+**If fullscreen stalls**, CS2 Fullscreen Windowed delivered advancing
+video on this PC. Try borderless where the game supports it. Reassess
+before release if ordinary configurations fail. The [Legacy Flip
+stall](#what-stopped-advancing) is still reproducible from archived
+traces. Sustained genuine exclusive capture belongs to
+[#106](https://github.com/ju57/f10-recorder/issues/106). The display
+affinity and NVIDIA Replay conflict remains open in
+[#44](https://github.com/ju57/f10-recorder/issues/44).
 
 ## Evidence by source
 
-The reference PC has six video diagnostics on two games. Only the
-numbered fixture provides exact source IDs. Each mode label below is
-the game setting. PresentMon observed Independent Flip during supported
-play. This does not establish genuine exclusive presentation.
+The setting identifies the requested mode. PresentMon observed **Hardware: Independent Flip** on one game process and one swap chain per recording.
+No event inside the measured engine intervals was marked dropped. This
+presentation label alone cannot distinguish the three game settings or
+prove genuine exclusive presentation.
 
-| Source | Game and setting | Strongest additional evidence | Still open |
-| --- | --- | --- | --- |
-| SRC-D-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 360 frames | [Framed desktop](#numbered-window-on-the-primary-desktop), title strip, margins and outside marker | Current worker and displayed game identity through transitions |
-| SRC-D-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice), 360 frames | [Desktop transition](#complete-desktop-recording-with-a-fixed-render-surface), 360 decoded, 359 distinct IDs and raw acquisition stamps | Two disputed presentations, game timing and worker |
-| SRC-D-OPT | [LoL Fullscreen](#league-of-legends-primary-monitor-diagnostic), 360 frames | Independent Flip with the normal fullscreen setting | Game picture identity, raw acquisition, worker and transitions |
-| SRC-W-WIN | [CS2 Windowed](#cs2-windowed-in-practice), 660 raw timestamps | [Controlled Native return](#automatic-return-on-the-captured-display), two sessions, 383 decoded pictures and no marker pixels | Displayed game identity, timing, game recovery and transition privacy |
-| SRC-W-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice), 360 frames | [Window transition](#selected-window-transition-and-marker-exclusion), 360 distinct IDs, no external marker pixels | Two disputed presentations, first acquisition gap, game privacy and worker recovery |
-| SRC-W-OPT | [LoL Fullscreen](#league-of-legends-selected-window-diagnostic), 680 handoffs and 360 frames | Historical CS2 Fullscreen on 1232ed1, 814 decoded | Current worker, game picture identity, timing, transitions and privacy |
+| Source | Game and setting | Present events during recording | Decoded pictures | Increasing raw window times | Additional control |
+| --- | --- | ---: | ---: | ---: | --- |
+| SRC-D-WIN | [CS2 Windowed, 1600 × 900](#cs2-windowed-in-practice) | 1,440 | 360 | — | [Framed window and exterior marker](#numbered-window-on-the-primary-desktop) |
+| SRC-D-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice) | 1,507 | 360 | — | [Desktop Duplication through two switches](#complete-desktop-recording-with-a-fixed-render-surface) |
+| SRC-D-OPT | [League of Legends Fullscreen](#league-of-legends-primary-monitor-diagnostic) | 1,452 | 360 | — | [Monitor interruption and return](#physical-warning-on-4e753a2) |
+| SRC-W-WIN | [CS2 Windowed, 1600 × 900](#cs2-windowed-in-practice) | 1,723 | 360 | 660 | [Live Save and automatic return](#automatic-return-on-the-captured-display) |
+| SRC-W-BFL | [CS2 Fullscreen Windowed](#cs2-fullscreen-windowed-in-practice) | 1,705 | 360 | 644 | [Window capture through two switches](#selected-window-transition-and-marker-exclusion) |
+| SRC-W-OPT | [League of Legends Fullscreen](#league-of-legends-selected-window-diagnostic) | 1,524 | 360 | 680 | [Selected-window acquisition and clock](#clock-and-picture-cross-checks) |
 
-The [desktop](#complete-desktop-recording-with-a-fixed-render-surface) and
-[window](#selected-window-transition-and-marker-exclusion) comparisons
-each found two recorded pictures without corresponding non-dropped rows
-at a switch. [Checking each render interval](#checking-each-render-interval)
-tied every decoded ID to a real submission. This distinction
-matters for investigating stale footage. Do not infer physical display
-from acquisition or silently discard the disputed pictures.
+For the 21 December recheck, match each retained manifest, game process,
+video and trace by hash. Restrict events to the recorded interval. Use
+`ffprobe` to join decoded PTS to packet PTS and check packet PTS and DTS
+in order. All six video-only H.264 recordings decoded through EOF with
+`ffmpeg -xerror`. Packet intervals were 16,665–16,668 µs. Reduce the central
+960 × 540 region to 96 × 54 grayscale. Every aligned group of 60 pictures
+contained variation. Five recordings had 360 distinct reduced images.
+The remaining one, League of Legends on the monitor, had 359.
 
-The [functional monitor recovery](#physical-warning-on-4e753a2) and the
-[window-closure notice](#window-closure-with-continuous-display-output)
-address different parts of the loss contract. The [software witness](#visible-pixels-in-a-controlled-window-loss-on-e648456)
-checks the polling client and legible text on e648456. The [paused worker checks](#closed-worker-verification-on-e648456)
-use real exports from closed samples. [A quiet window](#same-window-delivery-after-a-quiet-interval)
-separates rate conversion from actual new input. The [first lookup and notice checks](#first-discovery-and-repeated-failures)
-cover 3d1d674 and c282292. [Recheck and acceptance](#recheck-and-acceptance) lists the
-remaining conditions. For a common failure, revisit scope before release.
-Borderless is a tested diagnostic alternative on this machine. It is not
-a universal workaround. Genuine exclusive capture stays with
-[#106](https://github.com/ju57/f10-recorder/issues/106) and coexistence
-with [#44](https://github.com/ju57/f10-recorder/issues/44).
+Compression can change pixels even where the scene barely moves. In the
+order shown above, 2, 59, 12, 2, 4 and 5 adjacent pairs changed by less
+than eight levels at every sampled pixel. Raw window times had maximum
+gaps of 45.8829, 58.3991 and 29.2315 ms respectively. Rate conversion
+can repeat an input. Game recordings do not identify every displayed
+picture or provide raw desktop acquisition timestamps. Only the numbered
+controls identify individual source submissions.
+
+### Freshness at the four disputed switches
+
+Recheck the [render intervals](#checking-each-render-interval) in the two
+six-second numbered recordings. Join all 720 decoded pictures to the
+source ID, target, visible digit, client geometry, actual Present return,
+native acquisition stamp, read time and media time. In 716 cases, the
+same ID also had a non-dropped PresentMon event and DXGI statistics.
+The other four were the first recorded pictures of the new phase.
+
+| Source and switch | Decoded ID | Presentation record | Native acquisition after geometry ready | Next ID with both records | Its acquisition from start of switch |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Monitor to borderless | 615 | Absent, no statistics | 21.1555 ms | 617 | 37.6127 ms |
+| Monitor to framed | 879 | Dropped, statistics present | 6.9592 ms | 882 | 37.5235 ms |
+| Window to borderless | 614 | Dropped, no statistics | 25.5915 ms | 617 | 46.8365 ms |
+| Window to framed | 878 | Dropped, no statistics | 6.1999 ms | 880 | 40.3512 ms |
+
+All four submissions began after the geometry was ready. Their decoded
+IDs and digits belong to the new phase. The very next output had both
+presentation records. **Fresh source content is established. Physical
+display of those four pictures remains unresolved.** The original strict
+comparison still rejects both traces. All measurements retain their original times, rows and disputed pictures.
+
+Two other monitor pictures, outputs 107 and 239, required the earlier
+layout to read their markers. Their acquisition was within one output
+period of the start of the respective switch. The monitor recording
+contained 359 distinct IDs and one adjacent repeat. The selected window
+contained 360 distinct IDs. The outside marker appeared in 155 monitor
+pictures and zero selected-window pictures.
+
+| Clock comparison in ms | Monitor | Selected window |
+| --- | ---: | ---: |
+| Largest adjacent acquisition gap | 33.1131 | 25.0267 |
+| Native stamp minus source Present return | 4.3650 to 14.2970 | 3.8050 to 20.4639 |
+| Read minus native stamp | 0.0516 to 3.7389 | −3.6773 to 20.9134 |
+| Output time minus native stamp on the recorded timeline | −8.0668 to 10.3566 | −8.9891 to 2.9303 |
+
+In 306 window observations the read clock led the native timestamp.
+Preserve the sign. The data cannot establish absolute end-to-end delay.
+The offline recheck rejected all 34 altered inputs covering old content,
+wrong digits, stale acquisition, delayed delivery, retiming, wrong target,
+missing or inconsistent presentation and external window markers. These
+are sensitivity controls for the analysis. They do not detect a stalled
+game at runtime.
+
+## Worker interruptions and visible feedback
+
+The following measurements exercise the real replay worker with isolated
+profiles. They include actual files saved during loss and after return.
+For the latest test the controlled client uses the product status polling
+and notice stack. No installed account was activated. The interruption
+and the physical screen blackout use different time origins.
+
+| Interruption | Visible evidence | Retention and supported return |
+| --- | --- | --- |
+| [Monitor removed and restored](#physical-warning-on-4e753a2) on 4e753a2 | First warning seen at 4.025 s, immediately on recovery of the remaining display. **Physical deadline missed.** | 14.867 s retained. New recording of the original display, healthy within 8.859 s. No secondary display markers. |
+| [Window minimized](#automatic-return-on-the-captured-display) on 4cda41b | Warning on the capture display within 288 ms | 3.183 s retained. New session healthy within 3.078 s of restore. 383 decoded pictures across both files. |
+| [Pause during loss](#save-during-voluntary-pause) on 4cda41b | Warning within 549 ms | Saved 3.217 s while paused. No producer on restore until explicit Resume. Healthy within 4.241 s of Resume. |
+| [Submissions stopped](#interruption-without-a-window-change) on 4cda41b | Warning within 1.902 s | **Failed.** Temporary reservation contention during Save was treated as retirement failure. The partial result remains excluded. |
+| No change of window or visibility on 928e744 | Worker event by 1.826 s, first verified pixels at **2.018642 s**. **Missed.** | Retained and fresh Saves succeeded. Healthy by 3.896 s after drawing resumed. |
+| Same experiment with the 314c49e desktop | Delay warning within **1.064 s**, confirmed loss within **1.843 s** on the active capture display | Retained and fresh Saves succeeded. Healthy by **4.719 s** after drawing resumed. |
+
+The power cycle passed the functional check for a disconnected monitor.
+Its blackout cannot establish the two-second visible target on a working
+panel. The earlier [wrong-display notice](#selected-window-minimization-with-live-notifications)
+and the slow reading on 928e744 also remain failures. In the latter
+run a client flag at 1.997 s could not establish legible pixels.
+
+### How to check a stopped surface
+
+Keep the original visible window, renderer and geometry. Hold submissions
+after positive frame progress, without minimizing or selecting a new
+target. Check both the status and the visible warning region on the
+recording display. Time from the last successful Present return through
+the end of each legible read. Save while interrupted. Resume drawing only
+after that Save, then verify the original window, a new session and a new
+Save. Decode both outputs, check packet timing and compare every picture
+with submitted IDs and a marker outside the target.
+
+The [desktop stack](../../projects/F10Recorder.Desktop/StorageNoticeStack.cs)
+now warns when the same positive encoded count persists for at least
+750 ms of observed time on the same worker and producer. A distinct
+status sample contributes up to 250 ms on the local monotonic clock.
+The sample tag only distinguishes observations. A late reply or a redraw
+alone cannot trigger the card. The [controlled checks](../../tests/storage-controls.md)
+cover delayed replies, redraws, Apply, dismissal and resumed progress.
+The worker still decides when recording has been interrupted. The early
+card never grants permission to reopen a source.
+
+In the last run, the encoded count held at 311 for 1,481.9641 ms
+while the shared media clock advanced 109.5 ms. Four observations over
+826.5958 ms supplied 750 ms of evidence. On the captured monitor,
+**Video updates delayed** was legible by 1,063.0305 ms. The worker
+reported loss at 1,636.6371 ms. **Waiting for a window** was legible
+by 1,842.2977 ms. Both readings include the complete read of the native
+pixel region on a continuously available display.
+
+Drawing stopped at ID 1734. There was no premature restart. Drawing
+resumed at ID 1735. The source submitted the first picture later saved in the new
+session within 3,201.6329 ms of return. The new
+producer was healthy by 4,718.7321 ms. This times submission and worker
+health separately. It does not measure optical display latency.
+
+| 1600 × 900 WGC, 60 fps, H.264 and system AAC | Held Save | New session |
+| --- | ---: | ---: |
+| Available history requested from a one-minute profile | 3.2166663 s | 3.2363575 s |
+| Decoded pictures / distinct source IDs | 193 / 192 | 195 / 195 |
+| First and last source IDs | 1347–1733 | 2120–2508 |
+| Last submission before the applicable cutoff | 16.4650 ms | 16.1046 ms |
+| Difference between video length and available request | +0.0003 ms | +13.6425 ms |
+| Outside marker pixels | 0 | 0 |
+
+Both files passed full error-fatal audio and video decoding and ordered
+timestamp checks. The retained Save disclosed the missing tail. Both
+results reported limited history. The second session inherited no gap
+from the first. The longest repeated run in the held video was two
+pictures. No timestamp was rewritten to pass the check.
+
+### What the investigation establishes
+
+1. The selected source, [common clock](#clock-and-picture-cross-checks)
+   and [accepted Save](#paused-publication-and-notifications-on-04e7565)
+   remain protected. A lost window never authorizes desktop capture.
+   [Replay Pause](#retry-and-pause-controls) prevents automatic restart.
+   Manual recording retains its explicit Start requirement under
+   [#28](https://github.com/ju57/f10-recorder/issues/28).
+2. The [offline replay](#what-stopped-advancing) separated absent input
+   from stalls later in the pipeline. Each further experiment added an
+   observation or tested a changed condition. The last run added a
+   separately observable provisional notice and a check for replacement.
+3. [The six game observations](#evidence-by-source) establish a viable
+   route in the three required configurations. The numbered controls
+   supply the independent source IDs missing from ordinary games.
+4. [Switches](#freshness-at-the-four-disputed-switches) and
+   [interruptions](#worker-interruptions-and-visible-feedback) demonstrate
+   progressing input, retention, privacy, disclosure, visible warning on
+   an available panel and recovery within ten seconds in the tested cases.
+   [Motion recovery](#recovery-on-the-original-window) still needs visible
+   change. A nearly static surface can remain waiting.
+5. The existing Desktop Duplication and selected-window WGC routes remain.
+   The [historical comparisons](#historical-controls-and-comparisons)
+   establish no general exclusive fix. No vendor intervention is required
+   for the reported ordinary modes.
+6. [Release verification](#recheck-and-acceptance) still requires the
+   integrated worker, hardware, live encoding, clock, game, resource and
+   performance evidence. No throughput or overhead claim follows here.
+7. [NVIDIA coexistence](https://github.com/ju57/f10-recorder/issues/44)
+   remains a separate requirement. No settings change is recommended.
+
+### Evidence identities for 21 December
+
+The private Native profile passed all six storage measurements and 18
+reader and admission checks on the measured 928e744 assemblies. A fresh
+build produced different dependency hashes, so its outputs were excluded
+from that evidence. The 314c49e desktop and tests were compiled against
+the original measured references, with locked dependencies. Both live
+sessions used the verified original Windows and Core files and the normal
+private catalog checks. The receipt confers no credit on another build,
+installation, path or profile.
+
+| Retained input or result | SHA-256 |
+| --- | --- |
+| Six game rechecks | `fc2a64136cb4872ccced8174d7ff701d72b44b4a417c5a3a8c6d91dcb3832505` |
+| Numbered switch recheck | `3f696533611196192a6896e96bfc4db9b0ed7197199a69953dcf506e5f69d870` |
+| Late warning trial | `3bac77b07bd8e5abf4264c3b64225f71d65ee782758bf4f827e72ed19e6c9980` |
+| Windows assembly | `ef6cd90e1a65523b4721aa4a2bf3974232ca5b63398983dfe1751e360810de87` |
+| Core assembly | `9d2e4af6d6d7ce5c3980f2b3770af9a81faf374d8dd7de07ec54a680caccdb15` |
+| Updated Desktop assembly | `7cd91b93aab1446b06ea00e6b45705e63f4b4f83abe31d8d9a3e13fafaa71915` |
+| Updated trial manifest | `d0ca198a960d5de83b6b2dd542ba0b0f605ec7c957ed7f0413f68f6deb6e62eb` |
+| Updated trial verification | `3c4650e4838350617536089c1dfc27b132a81b20f82f3d2956df94abdd73e25f` |
+| Early notice pixels | `59fe800312a9d111abbe65d88a9fab276f00453a81f80059cd9a1eb6d5cbfec3` |
+| Interruption notice pixels | `c5ee322028a9a9221ddcf1fab5c506f7b030e2b64774ee730fc8d562fb6666e1` |
+
+### Earlier results by candidate
+
+The following sections preserve the scope and limitations observed at
+each step. For the current verdict use the [matrix](#evidence-by-source)
+and the [worker results](#worker-interruptions-and-visible-feedback).
 
 ## What stopped advancing
 
@@ -2714,10 +2893,14 @@ unverified under [#21](https://github.com/ju57/f10-recorder/issues/21).
 
 ## Recheck and acceptance
 
+Steps 1–3 reproduce historical diagnostics using their original inputs.
+Step 4 covers the full release gate. The [functional conclusion](#what-the-investigation-establishes)
+uses the distinct game, transition and worker checks above.
+
 1. Build with the pinned SDK and run [replay ownership](../../tests/replay-ownership.md) after preview. The native run passed 104 checks on f91ea34 and 106 on the 3bb3975 source build. The sandbox run failed five checks involving a catalog timeout, hard links and a pipe. Repeat the duration admission checks with WorkerChecks --replay-duration-admission-checks (218 on the previous build and 251 on 04e7565).
 2. In the retained i19-47 evidence directory run python -B replay.py and python -B minimize.py. Expect exit 1 for the two reproduced stalls, 2 for invalid evidence. One simulated handoff a second later prevents expiry within the short replay. To repeat the timing comparison, feed `CaptureVideoProgress.Observe` (formerly `WindowVideoProgress.Observe`) each pre-quit frame count and elapsed time from i19-44 and evaluate Stalled immediately afterwards. Repeat with constant one and strictly increasing counts.
 3. For each i19-05 clip run ffmpeg -xerror with video and audio mapped to the null muxer. Compare ffprobe video frame PTS against packet PTS and check packet DTS in demux order. Group the corresponding PresentMon CSV by PID, swap chain, drop flag and presentation mode. Restrict conclusions to covered intervals.
-4. Before claiming a row, bind source, actual presentation, displayed IDs, acquisition timestamps, full decode, packet timing and privacy across transitions on the same candidate. Verify visible loss within 2 s, continued Save ownership, gap disclosure, fresh session where required and healthy return within 10 s subject to pause and explicit manual restart. No desktop fallback. Repeat on each claimed hardware route with representative games. Reassess common failures before release. Borderless remains a possible workaround pending verification. Sustained genuine exclusive capture belongs to #106. Display affinity and NVIDIA coexistence remain separate under #44.
+4. Before qualifying a beta row, bind source, actual presentation, displayed IDs, acquisition timestamps, full decode, packet timing and privacy across transitions on the same candidate. Verify visible loss within 2 s, continued Save ownership, gap disclosure, fresh session where required and healthy return within 10 s subject to pause and explicit manual restart. No desktop fallback. Repeat on each claimed hardware route with representative games. Reassess common failures before release. CS2 Fullscreen Windowed worked in the two diagnostic clips on this PC. Verify that option on any other affected configuration. Sustained genuine exclusive capture belongs to #106. Display affinity and NVIDIA coexistence remain separate under #44.
 
 ### Private inputs
 
