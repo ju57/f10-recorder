@@ -140,21 +140,24 @@ internal static class ReplayRetirementChecks
 
     // The closed supervisor is held inside its callback. No device or live
     // process is needed to deliver the status read ahead of its next poll.
-    internal static Action AttachReadyProcess(ReplayEngine engine)
+    internal static Action AttachTestProcess(ReplayEngine engine, bool publishReady)
     {
         var capture = Field<CaptureLifecycle>(engine, "capture");
         var generation = typeof(CaptureLifecycle).GetField("generation", BindingFlags.Instance | BindingFlags.NonPublic);
         var attempt = new CaptureAttempt((long)generation.GetValue(capture));
         bool alive = true;
         Require(capture.AttachProcess(attempt, () => alive), "Missing active attempt.");
-        capture.Publish(attempt, CapturePhase.Buffering, "Buffering", true);
-        Require(engine.ReadCaptureStatus().Ready, "Process was never ready.");
+        if (publishReady)
+        {
+            capture.Publish(attempt, CapturePhase.Buffering, "Buffering", true);
+            Require(engine.ReadCaptureStatus().Ready, "Process was never ready.");
+        }
         return () => alive = false;
     }
 
     static (long Start, long End) ObserveProducerExit(ReplayEngine engine)
     {
-        var exit = AttachReadyProcess(engine);
+        var exit = AttachTestProcess(engine, publishReady: true);
         exit();
         long start = Stopwatch.GetTimestamp();
         Require(engine.ReadForPresentation() is { Phase: CapturePhase.Recovering, Ready: false } && !engine.CanSave,

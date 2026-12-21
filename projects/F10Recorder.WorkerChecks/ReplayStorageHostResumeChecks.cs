@@ -60,6 +60,7 @@ internal static class ReplayStorageHostResumeChecks
             CheckClosedHost(root, checks, ClosedCase.Repair);
             CheckClosedHost(root, checks, ClosedCase.DelayedOutcome);
             CheckClosedHost(root, checks, ClosedCase.ExitBeforeCommands);
+            CheckClosedHost(root, checks, ClosedCase.ExitDuringStartup);
             CheckClosedHost(root, checks, ClosedCase.WindowRepair);
             CheckClosedHost(root, checks, ClosedCase.DisplayRepair);
             CheckClosedHost(root, checks, ClosedCase.InterruptionRepair);
@@ -378,17 +379,22 @@ internal static class ReplayStorageHostResumeChecks
             "A delayed host dropped the interruption or revived obsolete capture status.");
     }
 
-    static void CheckWorkerExit(RecorderHost host, ConcurrentQueue<Action> callbacks)
+    static void CheckWorkerExit(RecorderHost host, ConcurrentQueue<Action> callbacks, bool publishReady)
     {
         const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance |
             System.Reflection.BindingFlags.NonPublic;
         var engine = (ReplayEngine)typeof(RecorderHost).GetField("engine", Fields).GetValue(host);
-        var exit = ReplayRetirementChecks.AttachReadyProcess(engine);
+        host.ReadWorkerMetrics();
+        Require(engine.ReadCaptureStatus().Phase == CapturePhase.Starting, "Missing PID alone triggered recovery.");
+        var exit = ReplayRetirementChecks.AttachTestProcess(engine, publishReady);
         while (callbacks.TryDequeue(out var callback))
         {
             callback();
         }
-        Require(host.Ready && host.CanSave, "The closed fixture never delivered its initial ready state.");
+        host.ReadWorkerMetrics();
+        Require(host.Ready == publishReady && host.CanSave &&
+            host.Phase == (publishReady ? CapturePhase.Buffering : CapturePhase.Starting),
+            "An attached live producer lost its state or its completed history.");
         exit();
         var sample = host.ReadWorkerMetrics();
         Require(sample.CaptureProcessId == 0 && !host.Ready && !host.CanSave &&
@@ -424,6 +430,7 @@ internal static class ReplayStorageHostResumeChecks
         Repair,
         DelayedOutcome,
         ExitBeforeCommands,
+        ExitDuringStartup,
         WindowRepair,
         DisplayRepair,
         InterruptionRepair,
@@ -491,7 +498,8 @@ internal static class ReplayStorageHostResumeChecks
             prepared.Set();
             SpinWait.SpinUntil(stopping, 15000);
         });
-        bool deferEvents = delayed || scenario == ClosedCase.ExitBeforeCommands;
+        bool observedExit = scenario is ClosedCase.ExitBeforeCommands or ClosedCase.ExitDuringStartup;
+        bool deferEvents = delayed || observedExit;
         using var host = new RecorderHost(profile, deferEvents ? callbacks.Enqueue : action => action(), false,
             "F10Recorder.Closed." + Guid.NewGuid(),
             syntheticSource: true, setStartup: _ =>
@@ -522,11 +530,13 @@ internal static class ReplayStorageHostResumeChecks
             }, closed: closed);
         Require(prepared.Wait(4000) && SpinWait.SpinUntil(() => host.CanSave, 4000),
             "The host did not expose closed history.");
-        if (scenario == ClosedCase.ExitBeforeCommands)
+        if (observedExit)
         {
-            CheckWorkerExit(host, callbacks);
+            CheckWorkerExit(host, callbacks, publishReady: scenario == ClosedCase.ExitBeforeCommands);
             Require(starts == 1 && repairs == 0, "A repair ran or replaced the interrupted producer.");
-            checks.Add("worker-poll-before-supervision-protects-history-and-gap");
+            checks.Add(scenario == ClosedCase.ExitDuringStartup
+                ? "worker-poll-before-first-ready-protects-history-and-gap"
+                : "worker-poll-before-supervision-protects-history-and-gap");
             return;
         }
         if (delayed)

@@ -143,23 +143,38 @@ internal sealed class CaptureLifecycle
         }
     }
     // Only called by the supervisor after its existing health/progress checks.
-    internal void Publish(CaptureAttempt attempt, CapturePhase phase, string message, bool ready)
+    internal void Publish(CaptureAttempt attempt, CapturePhase phase, string message, bool ready,
+        long? videoProgressQpc = null)
     {
         string log;
         lock (gate)
         {
-            if (!Current(attempt)) return;
-            if (ready)
+            if (!Current(attempt) || ready && (phase != CapturePhase.Buffering || processAlive == null))
             {
-                if (phase != CapturePhase.Buffering || !ProcessAlive())
+                return;
+            }
+            if (ready && !ProcessAlive())
+            {
+                if (_observedExitQpc.HasValue)
                 {
                     return;
                 }
-                // A failed liveness probe can be transient. Only fresh
-                // supervisor evidence in this attempt can lift the cutoff.
-                _observedExitQpc = null;
+                log = ObserveExit();
             }
-            log = Set(new(phase, ready, message));
+            else
+            {
+                if (ready && _observedExitQpc.HasValue)
+                {
+                    // A healthy snapshot can arrive late. Only video
+                    // progress observed after the failed probe lifts it.
+                    if (!(videoProgressQpc > _observedExitQpc.Value))
+                    {
+                        return;
+                    }
+                    _observedExitQpc = null;
+                }
+                log = Set(new(phase, ready, message));
+            }
         }
         Notify(log);
     }
@@ -286,6 +301,15 @@ internal sealed class CaptureLifecycle
         catch (InvalidOperationException) { return false; }
         catch (System.ComponentModel.Win32Exception) { return false; }
     }
+    // Called with the lifecycle lock held by either source of the first observation.
+    string ObserveExit()
+    {
+        _pendingSourceLoss = true;
+        _observedExitQpc ??= Stopwatch.GetTimestamp();
+        return Set(new(CapturePhase.Recovering, false, "Capture process is no longer running."),
+            "process unavailable");
+    }
+
     internal CaptureStatus ReadCaptureStatus(bool presenting = false)
     {
         CaptureStatus result; string log = null;
@@ -293,12 +317,12 @@ internal sealed class CaptureLifecycle
         {
             // This read may reject readiness, never establish it. A later live
             // process still needs fresh supervisor evidence before becoming ready.
-            if (status.Ready && (!active || !ProcessAlive()))
+            // A completed segment can already exist before the first
+            // Buffering message. Startup without an attached process is normal.
+            bool attached = active && processAlive != null && status.Phase == CapturePhase.Starting;
+            if ((status.Ready || attached) && (!active || !ProcessAlive()))
             {
-                _pendingSourceLoss = true;
-                _observedExitQpc ??= Stopwatch.GetTimestamp();
-                log = Set(new(CapturePhase.Recovering, false, "Capture process is no longer running."),
-                    "process unavailable at status read");
+                log = ObserveExit();
             }
             result = status;
             // Only the owner delivering to the UI consumes the observation.

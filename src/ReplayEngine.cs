@@ -147,7 +147,10 @@ namespace F10Recorder
                 if (failure?.Length > 3000) failure = failure.Substring(0, 3000);
                 return new CaptureHealthSnapshot(exited, exited ? CaptureExitCode : null, failure,
                     now, progress, now - progressAt, lastSegmentEnd, now - lastSegmentAt, encodedFrames, ErrorTail)
-                    { VideoStalled = _videoProgress.Stalled(now) };
+                {
+                    VideoStalled = _videoProgress.Stalled(now),
+                    VideoProgressQpc = _videoProgress.LastAdvanceQpc
+                };
             }
         }
         public CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled = null) : this(config, root, synthetic, cancelled, null) { }
@@ -973,6 +976,9 @@ namespace F10Recorder
         }
         internal CaptureStatus ReadCaptureStatus() => capture.ReadCaptureStatus();
         internal CaptureStatus ReadForPresentation() => capture.ReadCaptureStatus(presenting: true);
+        internal CaptureStatus ReadWorkerInterruption(RecorderMetrics metrics) =>
+            metrics.CaptureProcessId == 0 && capture.ReadCaptureStatus() is { Phase: CapturePhase.Recovering } loss
+                ? loss : null;
         public event Action<string, bool> SaveFinished;
         internal event Action<string, bool> SaveRejected;
         internal event Action<ReplaySaveResult> SaveCompleted;
@@ -1491,7 +1497,8 @@ namespace F10Recorder
                             failures = 0;
                             int seconds = Math.Min(settings.ReplayMinutes * 60, (int)bufferedSeconds);
                             capture.Publish(attempt, CapturePhase.Buffering,
-                                "Buffering · " + seconds + "s · " + settings.HotkeyText + " to save", true);
+                                "Buffering · " + seconds + "s · " + settings.HotkeyText + " to save",
+                                true, health.VideoProgressQpc);
                         }
                         Thread.Sleep(250);
                     }
@@ -1847,7 +1854,8 @@ namespace F10Recorder
                         {
                             failures = 0;
                             capture.Publish(attempt, CapturePhase.Buffering,
-                                "Buffering · " + (int)bufferedSeconds + "s · " + target.ApplicationName, true);
+                                "Buffering · " + (int)bufferedSeconds + "s · " + target.ApplicationName,
+                                true, health.VideoProgressQpc);
                         }
                         Thread.Sleep(250);
                     }

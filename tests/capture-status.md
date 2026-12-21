@@ -74,7 +74,11 @@ Have a status read observe an exited process while the supervisor is
 between polls. Repair must wait until the history is safe. Pause must
 use the first observation as its cutoff and keep the interruption in
 the saved result. Exercise the worker's metrics read with owner events
-queued. A successful liveness probe alone cannot clear the cutoff.
+queued, before and after the first ready publication. A missing PID
+before process attachment must leave startup alone. If the first
+publication detects exit, the next poll must keep its cutoff.
+A positive liveness probe, delayed healthy observation or repeated
+frame count cannot by itself clear the cutoff.
 Fresh supervisor progress on the same live attempt can. A new attempt
 starts with no inherited cutoff. If its launch fails between polls, its
 warning must replace the preceding display outage. Log each new cause

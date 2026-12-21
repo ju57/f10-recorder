@@ -88,8 +88,8 @@ internal sealed class RecorderHost : IWindowsRecorder
         // The reply can precede the next supervisor poll. Recheck the
         // active attempt before lowering readiness. A missing PID alone
         // is normal for startup and retained replay.
-        if (metrics.CaptureProcessId == 0 && !Applying && !Paused &&
-            engine?.ReadCaptureStatus() is { Phase: CapturePhase.Recovering } loss && Ready)
+        if (engine?.ReadWorkerInterruption(metrics) is { } loss && !Applying && !Paused &&
+            Phase is CapturePhase.Buffering or CapturePhase.Starting)
         {
             PresentCaptureStatus(loss, metrics, engine.StorageHeld, engine.Paused);
         }

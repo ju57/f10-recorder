@@ -432,7 +432,9 @@ internal static class CaptureStatusChecks
             var capture = new CaptureLifecycle(false, _ => { });
             capture.TryBeginAttempt("Starting", out var attempt);
             capture.AttachProcess(attempt, () => alive);
-            capture.Publish(attempt, CapturePhase.Buffering, "Advancing", true);
+            var progress = new CaptureVideoProgress();
+            progress.Observe(1, 0.1);
+            capture.Publish(attempt, CapturePhase.Buffering, "Advancing", true, progress.LastAdvanceQpc);
             Require(capture.ReadCaptureStatus().Ready, "Supervisor did not establish readiness.");
             alive = false;
             Require(!capture.ReadCaptureStatus().Ready, "Read advertised readiness after process exit.");
@@ -440,7 +442,13 @@ internal static class CaptureStatusChecks
             alive = true;
             Require(!capture.ReadCaptureStatus().Ready, "Process liveness restored readiness without supervisor evidence.");
             Require(capture.InterruptionQpc.HasValue, "Process liveness alone cleared the cutoff.");
-            capture.Publish(attempt, CapturePhase.Buffering, "Fresh advancing evidence", true);
+            long? firstExit = capture.InterruptionQpc;
+            progress.Observe(1, 0.2);
+            capture.Publish(attempt, CapturePhase.Buffering, "Late sample", true, progress.LastAdvanceQpc);
+            Require(!capture.ReadCaptureStatus().Ready && !capture.AllowsReplaySave &&
+                capture.InterruptionQpc == firstExit, "An old frame count cleared the cutoff.");
+            progress.Observe(2, 0.3);
+            capture.Publish(attempt, CapturePhase.Buffering, "Fresh advancing evidence", true, progress.LastAdvanceQpc);
             Require(capture.ReadCaptureStatus().Ready, "Fresh supervisor evidence was rejected.");
             Require(capture.AllowsReplaySave, "Fresh supervisor evidence did not restore eligibility.");
             Require(capture.InterruptionQpc == null, "A successful probe and fresh progress retained the old cutoff.");
@@ -800,7 +808,10 @@ internal static class CaptureStatusChecks
             Require(capture.InterruptionQpc == null, "A new attempt inherited the previous cutoff.");
             capture.AttachProcess(attempt, () => throw new System.ComponentModel.Win32Exception("Unavailable process"));
             capture.Publish(attempt, CapturePhase.Buffering, "Cannot verify", true);
+            long? rejectedAt = capture.InterruptionQpc;
+            Require(rejectedAt.HasValue, "The rejected first ready publication missed its cutoff.");
             Require(!capture.ReadCaptureStatus().Ready, "Probe failure advertised readiness.");
+            Require(capture.InterruptionQpc == rejectedAt, "The next poll moved the first failed publication.");
         });
         Check("latest-status-skips-ended-recovery-but-retains-history", () =>
         {

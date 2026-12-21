@@ -9,6 +9,7 @@ internal sealed class CaptureVideoProgress
     long frames = -1;
     double advancedAt;
     long _pendingLaunchQpc;
+    internal long? LastAdvanceQpc { get; private set; }
 
     // Arm only once the real producer exists. The status reader can run while audio is still connecting.
     internal void Launched(long startQpc) => Volatile.Write(ref _pendingLaunchQpc, startQpc);
@@ -28,6 +29,10 @@ internal sealed class CaptureVideoProgress
         {
             Volatile.Write(ref _pendingLaunchQpc, 0);
         }
+        if (count > 0)
+        {
+            LastAdvanceQpc = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
         frames = count;
         advancedAt = elapsed;
     }
@@ -43,6 +48,7 @@ internal sealed record CaptureHealthSnapshot(bool HasExited, int? ExitCode, stri
     double CompletedSegmentEnd, double SegmentAgeSeconds, long EncodedFrames, string Diagnostics)
 {
     internal bool VideoStalled { get; init; }
+    internal long? VideoProgressQpc { get; init; }
     // A broken pipe can be the consequence of encoder exit. Both observations
     // must use the same snapshot when choosing between retention and retry.
     internal bool VideoOnlyStall => VideoStalled && AudioFailure == null && !HasExited;

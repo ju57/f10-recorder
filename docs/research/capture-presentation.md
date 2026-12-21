@@ -465,6 +465,27 @@ used synthetic process state and the actual worker metrics method.
 | Host manifest after | `fb404794ea507571b1993fdeb57691c0dfc74cab6c0e90d0cafacef7b07684ef` |
 | Status manifest after | `653160b90f5af5750d6bd326da853a220b0d84000453375713a844c28a098c68` |
 
+### Exit during startup
+
+The worker test above originally published a ready state first. Run the
+same test with an attached process, two completed seconds and no ready
+publication. A PID of zero before attachment leaves startup alone.
+After attachment, a failed process check records the first cutoff even
+if the supervisor itself detects it while trying to publish readiness.
+The poll protected both seconds and the gap through Repair refusal
+and a paused Save, before and after the first ready report.
+
+A delayed healthy sample or unchanged encoded frame count cannot clear
+the observation. The current attempt needs a live producer and a video
+count increase observed after the cutoff. This monotonic timestamp
+orders progress reports only. It never replaces a capture timestamp.
+
+All 37 host and 44 status cases passed offline. The Windows assembly
+SHA-256 was `0c6b30823468f5d4137e63658fb9c30923051f858bfdabd125721563c878d60a`.
+The corresponding host and status manifest hashes are
+`856b2dd491c6b2d228764c509019f9a91ade08a78b990770e098bc73854022d1`
+and `d30ac187350044322516211b5de98bc94014773ee1232caffeeb58cd204894e0`.
+
 ### Earlier results by candidate
 
 The following sections preserve the scope and limitations observed at
