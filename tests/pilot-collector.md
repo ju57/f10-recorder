@@ -5,7 +5,7 @@ This is a **non-executing preparation slice**, based on the reviewed
 one generated 304-second 1920x1080/60 H.264 NVENC 20 Mbps source with generated
 stereo 48 kHz AAC 192 kbps and one 300-second stream-copy MP4 export. Generated
 audio is not the actual system-audio reference. No production estimator or save
-policy changes. Issues #9/#12/#13 and all release gates remain open.
+policy changes. This preparation leaves #12 and all release gates, including G-CAP, open.
 
 The separate [tiny-root Windows storage observer](pilot-storage.md) now supplies
 real volume/file metadata in this observation format. Its fresh-root setup and
