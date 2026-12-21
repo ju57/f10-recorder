@@ -228,6 +228,58 @@ installation, path or profile.
 | Early notice pixels | `59fe800312a9d111abbe65d88a9fab276f00453a81f80059cd9a1eb6d5cbfec3` |
 | Interruption notice pixels | `c5ee322028a9a9221ddcf1fab5c506f7b030e2b64774ee730fc8d562fb6666e1` |
 
+### Review fixes on 5c099fc
+
+Two failure paths were found after the functional recordings. The following
+checks use generated data only. They belong to the product sources in
+`5c099fce87ced2b62a016f8d8d766cdce6802cfe`. The verification build changed
+the Windows and Core hashes. The measured private receipt names the
+earlier hashes. No recording, admission credit or new calibration is
+attributed to this revision.
+
+- A monitor screenshot requested while paused could follow a newly
+  designated primary, even when the replay still required the original
+  display. A controlled host reproduced the request reaching the reader
+  at the old index with a replacement identity. The [binding](../../projects/F10Recorder.Windows/MonitorReplayBinding.cs)
+  now checks the output, monitor handle and active device identity against
+  the request and any replay selection. The [image reader](../../src/ScreenshotCapture.cs)
+  rechecks before launch, during the wait and immediately before publication.
+  An initial paused screenshot cannot bind replay to that monitor. An
+  output change during the request requires a new request.
+- An empty pipe, an incomplete picture and a stream ending after one
+  picture each passed as a quiet sample before the fix. The [motion
+  reader](../../projects/F10Recorder.Windows/WindowReturnProbe.cs) now
+  distinguishes early end of stream and an observed spontaneous nonzero
+  exit from an intentional stop. A complete static sample still waits for
+  movement. No failure can establish a healthy return.
+
+[Capture status](../../tests/capture-status.md) passed 39 cases, up from
+36 of those 39 before the fix. The [closed host](../../tests/replay-output-demand.md#--replay-storage-host-resume)
+passed 31 checks and [replay ownership](../../tests/replay-ownership.md)
+passed 107. A 64 × 64 generated blue source exercised a monitor change
+during a blocked read and after PNG bytes appeared. Neither test published
+an image or left a partial. The stable control produced a 175-byte PNG,
+and a prior file survived. This tests the publication guard. A physical monitor swap and
+[full screenshot qualification](https://github.com/ju57/f10-recorder/issues/21) remain separate.
+
+The supervisors now share the decision to make a fresh replay available.
+Receipt creation and validation share their choice of recipe and revision.
+The original admission checks, historical identities and independent
+expected values remain in force. The 146 catalog, 33 retirement, 12 manifest
+and six contention cases passed. Both hidden UI suites and the Full HD and
+Native plans passed. Planning opens no media source.
+
+| Check | SHA-256 of private manifest |
+| --- | --- |
+| Changed monitor reaching the reader | `3b23dad60bfe3b53b3589cfcc7c85e3065765f6f8be03a6770c519cbfb8bab2e` |
+| Three premature endings before correction | `51f7ce6ac80af99aa1187e618fcac45b4a34fa3a0b83f94aa328dd868284187e` |
+| Verified Release build with the queued engine | `11eb5ee1394de295b5d2a4f2dfb7f904adeeb2495fef551c643ec0b738e7b055` |
+| Closed host after correction | `7516c72bfe2d196a8c679fc53e16f03a907962ff669ab66cf36ba565604c6241` |
+| Status after correction | `3ae90122fb847cbda16cb1ca9969273f0ba3949943d6215a387c316b1dead7db` |
+| Generated screenshot controls | `1b89452bcf4077c06d308ea476e57e06b2de8ade73ae2c3e238fe43b17aa9b3d` |
+| Ownership including unbound and bound primary | `482e709ae7986e52587f0410e823dc64e1b89d6cecb993f1b0e0a56e00b63f41` |
+| Catalog controls | `3bcda2100d14750326a584256c68f64eed8c42d9b24a8619ae132bc583870968` |
+
 ### Earlier results by candidate
 
 The following sections preserve the scope and limitations observed at
