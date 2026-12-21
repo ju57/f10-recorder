@@ -11,6 +11,8 @@ namespace F10Recorder;
 internal sealed class WindowReturnProbe
 {
     const int DeadlineMilliseconds = 1650;
+    const string EngineWarning = "Recording engine unavailable. Choose Repair recording engine from the tray menu.";
+    const string ReaderWarning = "Could not read the selected window. Retrying. You can also minimize and restore it.";
     long? _lastStartQpc;
     WindowTargetSnapshot? _failure;
     bool _admissionDeferred;
@@ -82,18 +84,38 @@ internal sealed class WindowReturnProbe
         // Charge even an unavailable engine. Only a successful launch
         // moves the start of the interval forward.
         _lastStartQpc = Stopwatch.GetTimestamp();
-        bool prepared = false;
+        MediaDependency.ExecutableLease lease;
         try
         {
-            using var lease = MediaDependency.OpenVerifiedExecutable(MediaDependency.ExecutablePath);
-            using var job = new Native.ProcessJob();
-            prepared = true;
-            return current() && ObserveVerified(lease, job, args, expected.Generation, motion, current);
+            lease = MediaDependency.OpenVerifiedExecutable(MediaDependency.ExecutablePath);
         }
-        catch (Exception error) when (!prepared && IsLaunchFailure(error))
+        catch (Exception error) when (IsLaunchFailure(error))
         {
-            ReportFailure(expected.Generation);
+            ReportFailure(expected.Generation, EngineWarning);
             return false;
+        }
+        using (lease)
+        {
+            // Verification clears the repair instruction. Only a complete
+            // read can clear an acquisition error on the same window.
+            if (_failure?.Reason == EngineWarning)
+            {
+                _failure = null;
+            }
+            Native.ProcessJob job;
+            try
+            {
+                job = new Native.ProcessJob();
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                ReportFailure(expected.Generation);
+                return false;
+            }
+            using (job)
+            {
+                return current() && ObserveVerified(lease, job, args, expected.Generation, motion, current);
+            }
         }
     }
 
@@ -186,19 +208,25 @@ internal sealed class WindowReturnProbe
         {
             ReportFailure(generation);
         }
+        else if (!interrupted && _failure?.Generation == generation)
+        {
+            // Reading twelve static pictures proves the pipe works, but
+            // only motion can allow the supervisor to seek a new session.
+            _failure = null;
+        }
         return moved && !interrupted && !failed;
     }
 
-    void ReportFailure(long generation)
+    void ReportFailure(long generation, string reason = ReaderWarning)
     {
-        if (_failure?.Generation != generation)
+        if (_failure?.Generation != generation || _failure.Reason != reason)
         {
-            // Keep one stable warning until the next producer attaches.
+            // Retries of the same failure must not repeat the card.
             _failure = new WindowTargetSnapshot
             {
                 Generation = generation,
                 Phase = CapturePhase.Recovering,
-                Reason = "Could not read the selected window. Retrying. You can also minimize and restore it."
+                Reason = reason
             };
         }
     }

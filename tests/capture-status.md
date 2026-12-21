@@ -24,11 +24,16 @@ movement sample. Exercise both outcomes with memory streams and controlled
 process results.
 
 Point the reader at a missing private engine directory. Pausing must prevent
-the attempt. A failed launch must show a stable read warning for that window
-generation and respect the two-second retry interval. At an unsupported
-client size the size warning takes precedence. Restoring a supported size
-alone must leave the interrupted generation waiting for proof of return.
-The check never starts an encoder or reads pixels from a window.
+the attempt. When the approved engine is missing or fails verification,
+the [explicit repair action](../docs/adr/0002-managed-recording-engine.md)
+must replace a previous read warning. A successful verification clears
+that repair advice. An interrupted read cannot clear a read error. A
+complete static sample clears it and still requires motion to resume.
+Keep the two-second retry interval and the same warning on repeated
+failures. At an unsupported client size the size warning takes precedence.
+Restoring a supported size alone must leave the interrupted generation
+waiting for proof of return. The check never starts an encoder or reads
+pixels from a window.
 
 Paused Save has a separate admission check. The worker samples metrics
 and replay availability at different instants. A paused reply with missing

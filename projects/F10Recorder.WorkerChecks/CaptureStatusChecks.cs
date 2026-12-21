@@ -158,11 +158,15 @@ internal static class CaptureStatusChecks
                 Require(!probe.Observe(target, motion, () => false) && probe.Ready &&
                     probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
                     "Pause was treated as a failed reader launch.");
+                probe.JoinReader(Task.FromResult(false), 7, interrupted: false, spontaneousExitCode: 3);
+                Require(probe.Waiting(waiting, WindowCanvas.FullHd).Reason.Contains("Could not read the selected window"),
+                    "A failed reader did not warn before the engine disappeared.");
                 Require(!probe.Observe(target, motion, () => true), "A missing engine supplied motion.");
                 var warning = probe.Waiting(waiting, WindowCanvas.FullHd);
                 Require(!warning.Available && warning.Phase == CapturePhase.Recovering &&
-                    warning.Reason.Contains("Could not read the selected window") && !probe.Ready,
-                    "A failed launch hid behind a request for movement or retried immediately.");
+                    warning.Reason.Contains("Repair recording engine") &&
+                    !warning.Reason.Contains("minimize") && !probe.Ready,
+                    "A missing engine did not direct the user to repair or retried immediately.");
                 Require(!probe.Observe(target, motion, () => true) &&
                     probe.Waiting(waiting, WindowCanvas.FullHd) == warning,
                     "A failed retry repeated the warning.");
@@ -174,6 +178,26 @@ internal static class CaptureStatusChecks
             {
                 MediaDependency.RootDirectory = previous;
             }
+        });
+        Check("window-return-valid-static-sample-replaces-read-error", () =>
+        {
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, Generation = 7 };
+            long? interrupted = null;
+            var waiting = WindowReplayProfile.CheckDelivery(target, ref interrupted, true);
+            using var motion = new WindowMotion(target);
+            var probe = new WindowReturnProbe();
+            using var truncated = new MemoryStream();
+            probe.JoinReader(WindowReturnProbe.ReadAsync(truncated, motion), 7, interrupted: false);
+            var failure = probe.Waiting(waiting, WindowCanvas.FullHd);
+            Require(failure.Phase == CapturePhase.Recovering, "Missing initial read error.");
+            probe.JoinReader(Task.FromResult(false), 7, interrupted: true);
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd) == failure,
+                "An interrupted read incorrectly cleared the previous error.");
+            using var complete = new MemoryStream(new byte[WindowMotion.MaximumFrames * WindowMotion.FrameBytes]);
+            Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(complete, motion), 7,
+                    interrupted: false, spontaneousExitCode: 0) &&
+                probe.Waiting(waiting, WindowCanvas.FullHd) == waiting && !waiting.Available && interrupted == 7,
+                "A complete static retry left a stale error or granted a new session.");
         });
         Check("window-return-exit-decides-after-sample", () =>
         {
