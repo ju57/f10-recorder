@@ -209,7 +209,9 @@ internal static class WindowMeasurement
                         profile ??= source.ReferenceScope;
                         Require(profile == source.ReferenceScope, "Prepared profile changed.");
                         var clock = source.AcquisitionClock;
-                        Write(run, "source", new { mode, noticeRequired = notify != null, transitionTimingRequired = true, playbackContinuityRequired = true, original.Generation, clock.QpcEpoch, clock.QpcFrequency, clock.BridgeUncertaintyTicks,
+                        Write(run, "source", new { mode, noticeRequired = notify != null, transitionTimingRequired = true,
+                            recoveryTimingRequired = mode == "restore", playbackContinuityRequired = true,
+                            original.Generation, clock.QpcEpoch, clock.QpcFrequency, clock.BridgeUncertaintyTicks,
                             source.WindowProfile, source.ReferenceScope, argumentsHash = ReplayReferenceModel.Hash(source.CaptureArguments),
                             arguments = source.CaptureArguments.Select(WindowCaptureTarget.RedactHandle), source.DirectoryPath, fixture.Id, fixture.StartTime,
                             exporter = ReplayReferenceModel.ExporterIdentity });
@@ -218,10 +220,10 @@ internal static class WindowMeasurement
                 using var cache = new ReplayCache(cacheDirectory: buffer,
                     volumeReservations: new ReplayVolumeReservations(authority, ReplayStorageSafety.MinimumBytes));
                 var source = (IReplaySessionSource)session;
-                var id = cache.RegisterSession(new WindowRetainedChecks.ClosedWindow(source, minute
+                var id = cache.RegisterSession(new WindowRetainedChecks.ClosedReplay(source, minute
                     ? WindowRetainedChecks.SampleLimits.Minute : WindowRetainedChecks.SampleLimits.ShortAudio));
                 cache.PreserveSession(id);
-                bool announced = false;
+                long? firstHealthySegmentQpc = null;
                 Until(() =>
                 {
                     Check();
@@ -229,9 +231,9 @@ internal static class WindowMeasurement
                     Require(Valid() && session.Healthy, "Capture or target failed. " + session.ErrorTail);
                     var rows = source.ReadSegments();
                     session.CheckCaptureHealth(rows.Count == 0 ? 0 : rows[^1].End);
-                    if (!announced && rows.Count >= 1)
+                    if (firstHealthySegmentQpc == null && rows.Count >= 1)
                     {
-                        announced = true;
+                        firstHealthySegmentQpc = Stopwatch.GetTimestamp();
                         notify?.Invoke(CapturePhase.Buffering, (nint)choice.Handle);
                     }
                     return rows.Count >= (minute ? 63 : 7);
@@ -252,11 +254,11 @@ internal static class WindowMeasurement
                 Require(session.CaptureProducerAbsent && session.HasExited && !target.Read().Available, "Missing producer closure.");
                 trace.Phase("closed");
                 if (transition == "close") Require(fixture.WaitForExit(3000) && fixture.ExitCode == 0, "Fixture exit missing.");
-                Write(run, "closure", new { requested, lost, absent, session.CaptureExitCode, session.CaptureProducerAbsent,
+                Write(run, "closure", new { requested, lost, absent, firstHealthySegmentQpc, session.CaptureExitCode, session.CaptureProducerAbsent,
                     phase = expected.ToString(), fixtureExited = fixture.HasExited, session.ErrorTail,
                     playbackBeforeStop, playbackAfterStop = session.ContinuousPlayback });
                 Require(playbackBeforeStop && session.ContinuousPlayback, "Playback interrupted before producer closure.");
-                cache.ConfirmWindowLoss(id);
+                cache.ConfirmStoppedHistory(id);
                 normalExit &= session.CaptureExitCode == 0;
                 Require(!Directory.EnumerateFiles(clips, "*.mp4").Any(), "Unexpected automatic save.");
                 Check();

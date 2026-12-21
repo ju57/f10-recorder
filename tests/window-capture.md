@@ -8,6 +8,15 @@ with an isolated production worker and UI. Coordinate exclusive desktop ownershi
 and apply the [recording policy](../docs/agents/issue-tracker.md#recording-permission) before live mode. Neither mode changes
 startup. The live test closes only its owned fixture/UI/worker processes.
 
+**Synthetic route limitation.** The default headless profile requests
+30 fps at 5 Mbps. The [video admission check](../projects/F10Recorder.Windows/ReplayReferenceCalibration.cs)
+requires 60 fps at 20 Mbps and matching storage evidence. It applies
+before the synthetic worker can reach the readiness and paused Save
+assertions. Do not count this route as pause coverage. Use the
+[controlled retirement checks](replay-ownership.md#f10recorderworkerchecks---replay-retirement)
+and [closed samples](#retained-replay-from-closed-samples) for those
+checks. Neither measures live acquisition.
+
 **Storage prerequisite.** The live worker needs separate [window storage
 evidence](../docs/storage-admission.md#selected-window-evidence). Monitor
 measurements cannot admit a window. No window measurements ship with F10.
@@ -21,29 +30,58 @@ The worker checks the selected window and its encoded frame count. The first
 frame report starts the 1.5-second deadline, even when it reports zero frames.
 Only an increase resets the deadline. If output is still stalled at the next
 supervisor check after expiry, the worker takes the loss path. Before any report,
-ordinary startup checks apply. An encoder exit takes priority over a simultaneous
+ordinary startup checks apply. When a launched producer has no confirmed
+video frame after one second, the worker can report a pending start. The
+client displays “Waiting for video” while the attempt remains in Starting.
+A zero count keeps it pending. The first positive count clears the card.
+This message preserves the original stall and startup deadlines. See the
+[controlled software observation](../docs/research/capture-presentation.md#visible-pixels-in-a-controlled-window-loss-on-e648456).
+
+An encoder exit takes priority over a simultaneous
 audio pipe failure. Save from the stopped session requires confirmed producer and storage
 closure. An automatic display reset must recheck the window after shutdown
-before retiring footage. An explicit restart or pause still resets the buffer.
+before retiring footage. During a voluntary pause, confirmed completed footage
+remains eligible for Save. It must keep its original loss cutoff. Check
+that there is no producer, readiness stays false and Save remains available.
+Resume starts a fresh session. Restarting the worker preserves pause intent
+without offering the previous session. Storage stops remain separate.
 
-A window that remains open after a video stall must be minimized and restored
-or selected again. An advancing frame counter alone cannot distinguish stale
-pixels from a stationary scene. The offline fixture analyzer checks decoded
+If window discovery throws, check the first unavailable status before
+the retry wait on startup and Resume. Pause, a newer restart and shutdown
+must supersede it. A shortcut-only edit keeps the resized session's
+canvas. Recheck the launch size for any new session.
+
+If video stalls while the selected window remains open, check that the
+worker first stops the producer and confirms storage closure. A counter
+increase or one late picture must leave the interruption in place. After
+checking the original window and storage, it may start a silent reader
+at most once every two seconds. Each attempt examines at most twelve
+160 × 90 pictures in memory without the cursor. Require four distinct
+pictures within a second, at least 60 ms apart. At least 288 pixels must
+change by 24 or more on a colour channel against each earlier sample.
+
+Verify that pause, a hold, cancelled selection or a different window
+prevents automatic recovery. The reader must exit before the new session
+can start. After movement, require normal admission, a new producer and
+fresh completed history before readiness. A quiet scene can still wait.
+Minimizing and restoring the original or explicitly selecting the window
+again remain available. The offline fixture analyzer checks decoded
 picture numbers against actual paints, including between audio markers.
 These controls do not establish live response time or exclusive fullscreen
 support on a new build.
 
 ## Selected-window storage preview
 
-Run these commands with the Release WorkerChecks DLL. Both are offline. They
+Run these commands with the Release WorkerChecks DLL. All are offline. They
 open no windows, start no capture and leave the storage catalog unchanged.
 
 ```powershell
 dotnet $checks --window-storage-plan
+dotnet $checks --window-native-storage-plan
 dotnet $checks --replay-duration-admission-checks
 ```
 
-The preview describes the three separate duration cells and their initial
+Each preview describes three separate duration cells and their initial
 free-space requirements. Use the shared-volume value when recording and
 launcher scratch share a volume. Otherwise check the two volumes separately.
 The launcher's 64 MiB reservation is separate from export scratch space.
@@ -52,12 +90,22 @@ Actual disk usage and capture headroom still require measurement. The
 one-minute cell is the prerequisite for the current worker recovery check.
 Five minutes remains the primary performance benchmark.
 
-The collector recognizes `issue19-selected-window-fresh-v1` under the
-[duration procedure](replay-owned-history-qualification.md). Each duration
+Use `issue19-selected-window-fresh-v1` for 1920 × 1080 and
+`selected-window-native-1600x900-fresh-v2` for 1600 × 900 under the
+[duration procedure](replay-owned-history-qualification.md). Each size and duration
 uses six fresh acquisitions, with three training pairs followed by three
 held-out pairs. The controller must launch the collector under `dotnet.exe`
 and recognize the separately hashed `F10Recorder.WorkerChecks.exe` fixture.
-The fixture presents a topmost 1920 × 1080 pattern. Quiet chirps loop as
+The 1080p fixture covers the reference display. The Native fixture runs
+with `--replay-native-window-fixture` and centres a topmost 1600 × 900
+client on that same 1920 × 1080 display. In each duration cell, check
+that `effects.fullScreenControlledFixture` is true for the 1080p fixture
+and false for the centred Native fixture. Both record only the selected
+window. Count the input video streams and verify the actual input size
+before the decoder's stream mapping. The geometry check rejects an
+incorrect input even if a filename or output filter includes the expected
+size. The motion sample excludes the first 96 rows on either canvas.
+Quiet chirps loop as
 soon as it appears, before capture starts. Its lifetime limit per source
 is 375, 615 or 2,115 seconds for the one-, five- or thirty-minute cell.
 Each of the six sources requires a separate foreground handoff within
@@ -255,8 +303,14 @@ after close. Decode both clips even when the shutdown check fails.
   source never reached it. At least one usable second must remain after warmup
   and any Only New Footage exclusion.
   Restoring the original starts a fresh buffer. Separate session
-  timelines are never joined. Explicit pause/restart/apply retain their existing
-  buffer-reset semantics. No desktop fallback, masking or hidden capture pause is
+  timelines are never joined. A voluntary Pause preserves confirmed footage
+  until Resume or Exit. Changes to shortcuts keep the session. Replacing a
+  paused session through Apply or repair is refused while it owns history.
+  If the recording engine is unavailable during an interruption, explicit
+  repair keeps the stopped source and its completed footage. A failed
+  repair may still leave export unavailable until the engine is restored.
+  Repair alone does not establish a healthy source or authorize a new session.
+  No desktop fallback, masking or hidden capture pause is
   used to omit UI. Legitimately static frames are not diagnosed as target failure.
 - Output starts at the client dimensions rounded down to even pixels, then fits
   resizes with preserved aspect ratio in that initial canvas. Black bars from an
@@ -264,10 +318,17 @@ after close. Decode both clips even when the shutdown check fails.
 - Screenshots use the selected window in this mode and fail if it is unavailable.
   Whole-system audio still follows the Windows default endpoint. Clip folders
   follow the selected executable, independently of foreground F10 controls.
+- Recorder notifications follow the display containing the selected window,
+  even when another application has focus. A minimized or closed window keeps
+  its last known display. Monitor capture uses the selected output. If that
+  display is unavailable, the primary screen keeps warnings reachable.
+  This changes only notice placement. Capture never follows the warning.
 - Window-mode UI uses ordinary affinity-zero surfaces. Monitor mode retains its
   experimental exclusion policy and unresolved NVIDIA coexistence gate. The app
-  never changes NVIDIA settings as a workaround. Protocol version 10 rejects older
-  peers. Stop an older build before reusing the same profile. Existing profile
+  never changes NVIDIA settings as a workaround. Protocol version 10 rejects
+  different protocol versions. An earlier build using version 10 can omit
+  recovery notices. Use matching desktop and worker builds and stop the
+  earlier worker before reusing the same profile. Existing profile
   ownership and current-user pipe restrictions remain.
 
 ## Isolated window identity checks
@@ -288,10 +349,19 @@ python tests/window_privacy.py artifacts/window-video --ffmpeg (Get-Command ffmp
 
 The identity route shows moving windows, may change focus and runs the paused
 worker with private settings, temporary shortcuts and a fixture startup writer.
-Identity-only mode also checks the borderless fixture at 1920×1080 and after
-resize. Running sessions keep their canvas. A new session needs a matching
-client area. If the restored window is too small, completed history remains
-available while the worker waits. The opt-in live worker route requests
+On two screens the identity check moves the fixture to the second screen.
+It checks that the worker reports that display through minimization and
+replacement until the new window is explicitly selected.
+Identity-only mode checks the borderless fixture at 1920 × 1080, a size
+outside the measured set, 1600 × 900 and back at 1920 × 1080. The same
+window must match the prepared scope only at the corresponding size.
+Running sessions keep their canvas. A new session needs a matching client
+area and measurement. At an unsupported size, completed history remains
+available while the worker waits. During recovery the worker reports the
+required dimensions before asking for motion. A supported size alone cannot
+restart stalled capture. See the [status checks](capture-status.md#contract).
+
+The opt-in live worker route requests
 one minute, 60 FPS, 20 Mbps H.264 and system audio on the borderless fixture.
 It removes one test marker on a live window while holding every other identifier
 constant. [Exact handle reuse](security.md) is a separate native test.
@@ -376,6 +446,16 @@ The analyzer reports signal delay and a range for detection by the
 controller's target poll. The lower bound is zero if the poll succeeds
 before the call returns. Older runs have no bounds. These timings do not
 measure a worker status update, notification visibility or encoder stalls.
+
+For `restore`, analyze the full root together. The checker verifies the fixture
+process and start time, increasing window generation, distinct session directories
+and advancing picture IDs across the two decoded sources, including preroll.
+The first recovered picture must come from a paint after the restore call
+returned. The controller timestamps the first closed segment observed after
+checking the target, capture health and playback. The checker allows at most
+10 seconds from the start of the restore call to that observation. Older
+trials without the observation report a null bound. This measures the private
+controller. A standalone re-export cannot establish recovery or worker readiness.
 
 The controller checks for producer exit and no automatic MP4 before it
 requests Save. It checks loopback availability at launch, during capture and
@@ -493,3 +573,27 @@ Local machine-specific reports and third-party source extracts remain in ignored
 clean-footage/coexistence and applicable acceptance gates are met. Early prototype
 source integration does not assert those gates passed; see
 [prototype status](../docs/prototype-status.md).
+
+## Retained display replay
+
+For private, closed 1080p60 H.264 monitor evidence without audio, use
+the queue build that includes the pinned media executable. Review
+`--window-retained-plan` first. Supply the reviewed SHA-256 of
+`segments.csv` followed by each listed chunk digest in order starting
+at chunk **1**. The manifest must start at zero and include the warmup
+row even when the excluded chunk zero is gone. Allow 2–20 eligible
+chunks, at most 20 seconds total and 48 MiB of inputs.
+
+```powershell
+dotnet $checks --window-retained-plan
+dotnet $checks --display-retained-checks artifacts/display-save $session ($digests -join ',')
+```
+
+Use a fresh task-owned root. Allow 512 MiB with a stop at 384 MiB,
+64 MiB sibling scratch and 100 GiB free. The check copies and verifies
+the selected evidence, simulates loss 250 ms beyond the final row and
+runs one closed Save with normal validation and a test-only reservation.
+It can use NVENC. It starts no acquisition or playback and installs no
+calibration. Limit the controller to 60 s plus producer cleanup. Keep
+the copies and output for independent decoding and marker comparison.
+This does not test the visible warning or the live restart.

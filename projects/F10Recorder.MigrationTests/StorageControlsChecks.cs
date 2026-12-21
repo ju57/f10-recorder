@@ -264,7 +264,7 @@ internal static class StorageControlsChecks
                     Require(!fixtureWindow.IsVisible, "Render fixture must never be shown."); fixtureWindow.Content = null; fixtureWindow.Close();
                     if (workerExecutable == null)
                     {
-                        StorageNoticeChecks.CheckHidden(data);
+                        await StorageNoticeChecks.CheckHiddenAsync(data);
                         checks.Add("passive-notices-before-first-show-and-after-style-refresh");
                     }
                     report["result"] = "passed";

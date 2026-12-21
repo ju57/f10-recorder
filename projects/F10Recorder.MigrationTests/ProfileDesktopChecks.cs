@@ -60,7 +60,7 @@ internal static class ProfileDesktopChecks
                 {
                     var panel = new SettingsPanel(client); client.Changed += panel.UpdateState;
                     var notice = new System.Threading.Tasks.TaskCompletionSource<string>();
-                    client.Notification += (_, message, _, _) => notice.TrySetResult(message);
+                    client.Notification += item => notice.TrySetResult(item.Message);
                     client.Pause(false);
                     string message = await notice.Task.WaitAsync(TimeSpan.FromSeconds(3));
                     Require(message.Contains("Encoded profile exceeds 1 MiB") && message.Contains("Original preserved") && client.Paused && client.ProfileStatus.ActivationRequired && client.Config.VideoCodec == "hevc_nvenc" && !client.Config.SystemAudio,

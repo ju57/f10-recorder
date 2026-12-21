@@ -7,6 +7,12 @@ namespace F10Recorder;
 internal static class CaptureStatusChecks
 {
     static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    sealed class FailedReader : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => ValueTask.FromException<int>(new IOException("Controlled window pipe failure."));
+    }
+
     internal static int Run(string root)
     {
         Directory.CreateDirectory(root);
@@ -17,6 +23,328 @@ internal static class CaptureStatusChecks
             try { body(); checks.Add(new { name, result = "passed" }); }
             catch (Exception ex) { failed++; checks.Add(new { name, result = "failed", error = ex.ToString() }); }
         }
+        Check("closed-samples-preserve-bounds-and-cannot-qualify", () =>
+        {
+            foreach (var sample in Enum.GetValues<WindowRetainedChecks.Sample>())
+            {
+                bool display = sample == WindowRetainedChecks.Sample.Display;
+                bool audio = sample == WindowRetainedChecks.Sample.WindowWithPlayback;
+                double last = display ? 21 : 12;
+                var info = WindowRetainedChecks.SampleInfo(root, sample, last);
+                Require(info.RecordAudio == audio && info.FramesPerSecond == (audio || display ? 60 : 30)
+                    && info.BitrateMbps == (audio || display ? 20 : 5) && info.ExcludeInitialSegment &&
+                    info.Codec == "h264_nvenc" && info.ReplaySeconds == 60 && info.Extension == ".ts" && !info.SeparateAudio,
+                    "Closed sample characteristics changed.");
+                foreach (double end in new[] { double.NaN, double.PositiveInfinity, -1, 0, Math.BitIncrement(last), 60 })
+                {
+                    try
+                    {
+                        WindowRetainedChecks.SampleInfo(root, sample, end);
+                        throw new InvalidOperationException("Out-of-range closed fixture was admitted.");
+                    }
+                    catch (IOException)
+                    {
+                        // Require refusal before consulting the closed media.
+                    }
+                }
+                try
+                {
+                    CaptureSession.OpenRetainedForQualification(info, "controlled", last);
+                    throw new InvalidOperationException("Short fixture could qualify.");
+                }
+                catch (IOException)
+                {
+                    // A qualification pair still needs at least one full minute.
+                }
+            }
+        });
+        Check("window-return-pipe-is-silent-and-bounded", () =>
+        {
+            long second = System.Diagnostics.Stopwatch.Frequency;
+            Require(WindowReturnProbe.Due(null, second) && !WindowReturnProbe.Due(second, second * 3 - 1) &&
+                WindowReturnProbe.Due(second, second * 3), "Two-second spacing lost.");
+            var target = new WindowTargetSnapshot
+            {
+                Phase = CapturePhase.Starting, Handle = 123, ProcessId = 44, ProcessStartedUtcTicks = 654, Generation = 7
+            };
+            var args = WindowReturnProbe.Arguments(target);
+            int graph = Array.IndexOf(args, "-i") + 1;
+            Require(args.Count(a => a == "-i") == 1 && args[graph] ==
+                "gfxcapture=hwnd=123:capture_cursor=0:capture_border=0:width=160:height=90:resize_mode=scale_aspect:max_framerate=12"
+                && args.Contains("-an") && args[Array.IndexOf(args, "-frames:v") + 1] == "12"
+                && args[^1] == "pipe:1" && !args.Any(a => a.Contains("ddagrab") || a.Contains("hmonitor")),
+                "Observation changed source, acquired audio or changed the frame limit.");
+            using var motion = new WindowMotion(target);
+            var probe = new WindowReturnProbe();
+            Require(!probe.Observe(target, motion, () => false) && probe.Ready,
+                "A stopped observation launched a reader.");
+            using var staticInput = new MemoryStream(new byte[13 * WindowMotion.FrameBytes]);
+            var still = WindowReturnProbe.ReadAsync(staticInput, motion);
+            Require(!still.GetAwaiter().GetResult() &&
+                staticInput.Position == 12 * WindowMotion.FrameBytes, "Read exceeded twelve static pictures.");
+            var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
+            probe.JoinReader(still, 7, interrupted: false);
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
+                "A complete static sample was reported as a failure.");
+            probe.JoinReader(still, 7, interrupted: false, spontaneousExitCode: 3);
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
+                "A nonzero spontaneous exit was hidden by a static sample.");
+        });
+        foreach (int bytes in new[] { 0, WindowMotion.FrameBytes - 1, WindowMotion.FrameBytes })
+        {
+            Check($"window-return-early-eof-after-{bytes}-bytes", () =>
+            {
+                using var input = new MemoryStream(new byte[bytes]);
+                var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
+                using var motion = new WindowMotion(waiting);
+                var probe = new WindowReturnProbe();
+                var early = WindowReturnProbe.ReadAsync(input, motion);
+                probe.JoinReader(early, 7, interrupted: true);
+                Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
+                    "A deliberate stop raised a false alarm.");
+                probe.JoinReader(early, 7, interrupted: false);
+                var failed = probe.Waiting(waiting, WindowCanvas.FullHd);
+                Require(early.IsFaulted && early.Exception?.InnerException is EndOfStreamException &&
+                    !failed.Available && failed.Phase == CapturePhase.Recovering &&
+                    failed.Reason.Contains("Could not read the selected window"),
+                    "A truncated stream was accepted as an ordinary static sample.");
+            });
+        }
+        Check("window-return-pipe-failure-is-not-still-video", () =>
+        {
+            using var broken = new FailedReader();
+            using var motion = new WindowMotion(new WindowTargetSnapshot { Phase = CapturePhase.Starting });
+            var failure = WindowReturnProbe.ReadAsync(broken, motion);
+            try
+            {
+                failure.GetAwaiter().GetResult();
+                throw new InvalidOperationException("The pipe hid a read failure as a quiet window.");
+            }
+            catch (IOException error) when (error.Message == "Controlled window pipe failure.")
+            {
+                // A failed pipe must reach its owner so recovery can report it.
+            }
+            var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
+            var probe = new WindowReturnProbe();
+            probe.JoinReader(failure, 7, interrupted: true);
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
+                "Stopping a blocked reader raised a false alarm.");
+            probe.JoinReader(failure, 7, interrupted: false);
+            var warning = probe.Waiting(waiting, WindowCanvas.FullHd);
+            Require(warning.Phase == CapturePhase.Recovering && !warning.Available &&
+                warning.Reason.Contains("Could not read the selected window"), "The pipe failure was not actionable.");
+            probe.JoinReader(WindowReturnProbe.ReadAsync(broken, motion), 7, interrupted: false);
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd) == warning, "Retries repeated a read warning.");
+            var next = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 8 };
+            Require(probe.Waiting(next, WindowCanvas.FullHd) == next, "A new generation inherited the warning.");
+            probe.ProducerAttached();
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting, "A new session inherited the warning.");
+        });
+        Check("window-return-missing-engine-reports-once-without-launch", () =>
+        {
+            var target = new WindowTargetSnapshot
+            {
+                Phase = CapturePhase.Starting, Handle = 123, ProcessId = 44,
+                ProcessStartedUtcTicks = 654, Generation = 7
+            };
+            long? interrupted = null;
+            var waiting = WindowReplayProfile.CheckDelivery(target, ref interrupted, true);
+            using var motion = new WindowMotion(target);
+            var probe = new WindowReturnProbe();
+            string previous = MediaDependency.RootDirectory;
+            try
+            {
+                MediaDependency.RootDirectory = Path.Combine(root, Guid.NewGuid().ToString("N"), "absent");
+                Require(!probe.Observe(target, motion, () => false) && probe.Ready &&
+                    probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
+                    "Pause was treated as a failed reader launch.");
+                probe.JoinReader(Task.FromResult(false), 7, interrupted: false, spontaneousExitCode: 3);
+                string readMessage = probe.Waiting(waiting, WindowCanvas.FullHd).Reason;
+                Require(readMessage.Contains("Could not read the selected window"),
+                    "A failed reader did not warn before the engine disappeared.");
+                Require(!probe.Observe(target, motion, () => true), "A missing engine supplied motion.");
+                var warning = probe.Waiting(waiting, WindowCanvas.FullHd);
+                Require(!warning.Available && warning.Phase == CapturePhase.Recovering &&
+                    warning.Reason.Contains("Repair recording engine") &&
+                    !warning.Reason.Contains("minimize") && !probe.Ready,
+                    "A missing engine did not direct the user to repair or retried immediately.");
+                Require(!probe.Observe(target, motion, () => true) &&
+                    probe.Waiting(waiting, WindowCanvas.FullHd) == warning,
+                    "A failed retry repeated the warning.");
+
+                // A translation can give two causes the same title or change its wording.
+                warning.Reason = readMessage;
+                probe.JoinReader(Task.FromResult(false), 7, interrupted: false, spontaneousExitCode: 3);
+                var read = probe.Waiting(waiting, WindowCanvas.FullHd);
+                Require(read != warning && read.Reason == readMessage && read.RecoveryWarningId.HasValue &&
+                    warning.RecoveryWarningId.HasValue && read.RecoveryWarningId != warning.RecoveryWarningId,
+                    "Identical wording masked the change from an engine to a reader failure.");
+                var transitions = new List<string>();
+                var capture = new CaptureLifecycle(false, transitions.Add);
+                capture.SourceUnavailable(warning.Phase, warning.Reason, recoveryWarningId: warning.RecoveryWarningId);
+                capture.SourceUnavailable(read.Phase, read.Reason, recoveryWarningId: read.RecoveryWarningId);
+                capture.SourceUnavailable(read.Phase, read.Reason, recoveryWarningId: read.RecoveryWarningId);
+                Require(transitions.Count == 2, "A change of warning cause was lost or a poll flooded the log.");
+                Require(capture.ReadCaptureStatus(presenting: true).RecoveryWarningId == read.RecoveryWarningId,
+                    "The supervisor discarded the warning identity.");
+                read.Reason = "Translated";
+                probe.JoinReader(Task.FromResult(false), 7, interrupted: false, spontaneousExitCode: 3);
+                Require(probe.Waiting(waiting, WindowCanvas.FullHd) == read,
+                    "Changed wording alone repeated a recovery warning.");
+                probe.ProducerAttached();
+                Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
+                    "A new producer inherited a launch failure.");
+            }
+            finally
+            {
+                MediaDependency.RootDirectory = previous;
+            }
+        });
+        Check("window-return-valid-static-sample-replaces-read-error", () =>
+        {
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, Generation = 7 };
+            long? interrupted = null;
+            var waiting = WindowReplayProfile.CheckDelivery(target, ref interrupted, true);
+            using var motion = new WindowMotion(target);
+            var probe = new WindowReturnProbe();
+            using var truncated = new MemoryStream();
+            probe.JoinReader(WindowReturnProbe.ReadAsync(truncated, motion), 7, interrupted: false);
+            var failure = probe.Waiting(waiting, WindowCanvas.FullHd);
+            Require(failure.Phase == CapturePhase.Recovering, "Missing initial read error.");
+            probe.JoinReader(Task.FromResult(false), 7, interrupted: true);
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd) == failure,
+                "An interrupted read incorrectly cleared the previous error.");
+            using var complete = new MemoryStream(new byte[WindowMotion.MaximumFrames * WindowMotion.FrameBytes]);
+            Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(complete, motion), 7,
+                    interrupted: false, spontaneousExitCode: 0) &&
+                probe.Waiting(waiting, WindowCanvas.FullHd) == waiting && !waiting.Available && interrupted == 7,
+                "A complete static retry left a stale error or granted a new session.");
+        });
+        Check("window-return-exit-decides-after-sample", () =>
+        {
+            var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
+            var probe = new WindowReturnProbe();
+            var movement = Task.FromResult(true);
+            Require(probe.JoinReader(movement, 7, interrupted: false, spontaneousExitCode: 0) &&
+                probe.JoinReader(movement, 7, interrupted: false) &&
+                !probe.JoinReader(movement, 7, interrupted: true) &&
+                probe.Waiting(waiting, WindowCanvas.Native900) == waiting,
+                "A clean sample or requested stop was mistaken for a reader failure.");
+            Require(!probe.JoinReader(movement, 7, interrupted: false, spontaneousExitCode: 3) &&
+                probe.Waiting(waiting, WindowCanvas.Native900).Phase == CapturePhase.Recovering,
+                "Movement from a reader that exited with an error was accepted.");
+            probe.ProducerAttached();
+            using var broken = new FailedReader();
+            using var motion = new WindowMotion(waiting);
+            var failure = WindowReturnProbe.ReadAsync(broken, motion);
+            Require(!probe.JoinReader(failure, 7, interrupted: true, spontaneousExitCode: 0) &&
+                probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
+                "A spontaneous exit masked an incomplete read during shutdown.");
+        });
+        Check("window-return-size-precedes-motion-without-clearing-loss", () =>
+        {
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, Generation = 7 };
+            var probe = new WindowReturnProbe();
+            long? interrupted = null;
+            var waiting = WindowReplayProfile.CheckDelivery(target, ref interrupted, true);
+            var unsupported = WindowGeometry.Supported(1280, 720);
+            var size = probe.Waiting(waiting, unsupported);
+            Require(!size.Available && size.Phase == CapturePhase.WaitingForTarget && size.Generation == 7 &&
+                size.Reason == WindowReplayProfile.SizeMessage &&
+                WindowReplayProfile.ForSession(size, null) == size,
+                "A resized source requested movement without a supported canvas.");
+            Require(probe.Waiting(waiting, WindowGeometry.Supported(1600, 900)) == waiting &&
+                probe.Waiting(waiting, WindowGeometry.Supported(1920, 1080)) == waiting &&
+                !WindowReplayProfile.CheckDelivery(target, ref interrupted, false).Available && interrupted == 7,
+                "A return to supported dimensions forgot the interruption.");
+            probe.JoinReader(Task.FromResult(false), 7, interrupted: false, spontaneousExitCode: 3);
+            Require(probe.Waiting(waiting, unsupported).Reason == WindowReplayProfile.SizeMessage &&
+                probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
+                "The size and read warnings did not follow the observed window.");
+        });
+        Check("original-window-requires-independent-motion", () =>
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long tick = System.Diagnostics.Stopwatch.Frequency / 1000;
+            WindowTargetSnapshot Target() => new()
+            {
+                Phase = CapturePhase.Starting, Handle = 123, ProcessId = 44, ProcessStartedUtcTicks = 654, Generation = 7
+            };
+            var original = Target();
+            var frame = new byte[WindowMotion.FrameBytes];
+            long? interrupted = null;
+            Require(!WindowReplayProfile.CheckDelivery(original, ref interrupted, true).Available && interrupted == 7,
+                "The first interruption did not latch.");
+            bool Accepted(int[] levels, int[] times, int pixels = WindowMotion.Width * WindowMotion.Height, int channel = 0)
+            {
+                using var pictures = new WindowMotion(original);
+                long end = System.Diagnostics.Stopwatch.GetTimestamp();
+                Array.Clear(frame);
+                for (int i = 0; i < levels.Length; i++)
+                {
+                    for (int p = 0; p < pixels; p++)
+                    {
+                        frame[4 * p + channel] = (byte)levels[i];
+                    }
+                    pictures.Observe(frame, end - (times[^1] - times[i]) * tick);
+                }
+                return WindowReplayProfile.CheckDelivery(Target(), ref interrupted, false, pictures).Available;
+            }
+
+            int[] motion = [0, 40, 80, 120];
+            int[] regular = [0, 80, 160, 240];
+            Require(!Accepted([0, 0, 0, 0], regular) && !Accepted([0, 0, 0, 120], regular),
+                "A static or single late frame allowed launch.");
+            Require(!Accepted([0, 40, 80, 0], regular) && !Accepted(motion, [0, 4, 8, 12]) &&
+                !Accepted(motion, [0, 80, 160, 1100]), "Old, repeated or burst frames allowed launch.");
+            Require(!Accepted(motion, regular, 287) && !Accepted(motion, regular, channel: 3),
+                "Small or transparent-only changes allowed launch.");
+            using var sample = new WindowMotion(original);
+            foreach (int i in Enumerable.Range(0, 4))
+            {
+                Array.Fill(frame, (byte)motion[i]);
+                sample.Observe(frame, now - (240 - regular[i]) * tick);
+            }
+            Require(sample.Confirmed(Target(), now), "Four independent pictures failed the motion check.");
+            foreach (var replace in new Action<WindowTargetSnapshot>[]
+            {
+                t => t.Handle++, t => t.ProcessId++, t => t.ProcessStartedUtcTicks++, t => t.Generation++,
+                t => t.Phase = CapturePhase.TargetMinimized
+            })
+            {
+                var other = Target();
+                replace(other);
+                Require(!sample.Confirmed(other, now), "A different or unavailable target consumed motion proof.");
+            }
+            Require(!sample.Confirmed(Target(), now + 1100 * tick), "Expired evidence allowed launch.");
+            Require(Accepted(motion, regular, 288), "The verified original still waited for manual restoration after motion.");
+            Require(!WindowReplayProfile.CheckDelivery(original, ref interrupted, false).Available &&
+                !WindowReplayProfile.CheckDelivery(original, ref interrupted, true, sample).Available,
+                "Uncommitted proof or another interruption erased the original latch.");
+        });
+        Check("unconfirmed-video-launch-is-feedback-only", () =>
+        {
+            var progress = new CaptureVideoProgress();
+            long second = System.Diagnostics.Stopwatch.Frequency;
+            long launch = 5 * second;
+            Require(progress.PendingStartQpc(launch) == null, "A session that never launched announced a wait.");
+            progress.Launched(launch);
+            Require(progress.PendingStartQpc(launch + second - 1) == null, "Premature video wait.");
+            Require(progress.PendingStartQpc(launch + second) == launch &&
+                progress.PendingStartQpc(launch + 8 * second) == launch && !progress.Stalled(8),
+                "A silent producer stayed invisible or waiting forced an early stop.");
+            progress.Observe(0, 8);
+            progress.Observe(0, 8.25);
+            Require(progress.PendingStartQpc(launch + 9 * second) == launch && !progress.Stalled(9.24),
+                "Zero reports cleared the warning or changed the stall deadline.");
+            progress.Observe(1, 9.25);
+            Require(progress.PendingStartQpc(launch + 10 * second) == null && !progress.Stalled(10.74) &&
+                progress.Stalled(10.75), "The first frame left a warning or defeated normal stall detection.");
+            var prompt = new CaptureVideoProgress();
+            prompt.Launched(launch);
+            prompt.Observe(3, .25);
+            Require(prompt.PendingStartQpc(launch + second) == null, "A prompt start displayed a false warning.");
+        });
         Check("window-diagnostics-redact-source-handles", () =>
         {
             const string error = "gfxcapture=hwnd=123456:fps=30 failed (HWND = 0xffc)";
@@ -48,6 +376,41 @@ internal static class CaptureStatusChecks
                 "Restoration must permit a fresh session only.");
             Require(new WindowReplayBinding().Verify(Source(handle: 10)).Available, "New selection inherited old binding.");
         });
+        Check("capture-retry-leaves-time-for-supported-return", () =>
+        {
+            Require(ReplayEngine.RetryDelaySeconds(0) == 0 && ReplayEngine.RetryDelaySeconds(1) == 2,
+                "A clean reset or first retry changed its delay.");
+            foreach (int failures in new[] { 2, 3, 4, 5, 6, 32, int.MaxValue })
+            {
+                int delay = ReplayEngine.RetryDelaySeconds(failures);
+                Require(delay == 4, $"After {failures} failures the supervisor waits {delay} s before retrying.");
+            }
+        });
+        Check("restored-window-cannot-override-pause", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            Require(capture.TryBeginAttempt("Starting", out var original), "Initial attempt rejected.");
+            capture.AttachProcess(original, () => true);
+            capture.Publish(original, CapturePhase.Buffering, "Active", true);
+            Require(capture.ReadCaptureStatus().Ready, "Missing initial readiness.");
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            capture.Pause(true);
+            capture.Restart(environmentChange: true);
+            capture.CompleteReset(capture.ResetRequest);
+            capture.Publish(original, CapturePhase.Buffering, "Late frame", true);
+            Require(!capture.TryBeginAttempt("Restored", out _) &&
+                capture.ReadCaptureStatus() is { Phase: CapturePhase.Paused, Ready: false },
+                "Restoration started acquisition during pause.");
+            capture.Pause(false);
+            capture.CompleteReset(capture.ResetRequest);
+            Require(capture.TryBeginAttempt("Resuming", out var fresh) && fresh != original,
+                "Resume did not start a fresh attempt.");
+            capture.Publish(original, CapturePhase.Buffering, "Old buffer", true);
+            Require(!capture.ReadCaptureStatus().Ready, "Resume reused retired readiness.");
+            capture.AttachProcess(fresh, () => true);
+            capture.Publish(fresh, CapturePhase.Buffering, "Fresh buffer", true);
+            Require(capture.ReadCaptureStatus().Ready, "Fresh output after resume was rejected.");
+        });
         Check("delayed-ready-after-pause", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });
@@ -69,14 +432,26 @@ internal static class CaptureStatusChecks
             var capture = new CaptureLifecycle(false, _ => { });
             capture.TryBeginAttempt("Starting", out var attempt);
             capture.AttachProcess(attempt, () => alive);
-            capture.Publish(attempt, CapturePhase.Buffering, "Advancing", true);
+            var progress = new CaptureVideoProgress();
+            progress.Observe(1, 0.1);
+            capture.Publish(attempt, CapturePhase.Buffering, "Advancing", true, progress.LastAdvanceQpc);
             Require(capture.ReadCaptureStatus().Ready, "Supervisor did not establish readiness.");
             alive = false;
             Require(!capture.ReadCaptureStatus().Ready, "Read advertised readiness after process exit.");
+            Require(!capture.AllowsReplaySave, "Exit allowed live admission before the source cutoff.");
             alive = true;
             Require(!capture.ReadCaptureStatus().Ready, "Process liveness restored readiness without supervisor evidence.");
-            capture.Publish(attempt, CapturePhase.Buffering, "Fresh advancing evidence", true);
+            Require(capture.InterruptionQpc.HasValue, "Process liveness alone cleared the cutoff.");
+            long? firstExit = capture.InterruptionQpc;
+            progress.Observe(1, 0.2);
+            capture.Publish(attempt, CapturePhase.Buffering, "Late sample", true, progress.LastAdvanceQpc);
+            Require(!capture.ReadCaptureStatus().Ready && !capture.AllowsReplaySave &&
+                capture.InterruptionQpc == firstExit, "An old frame count cleared the cutoff.");
+            progress.Observe(2, 0.3);
+            capture.Publish(attempt, CapturePhase.Buffering, "Fresh advancing evidence", true, progress.LastAdvanceQpc);
             Require(capture.ReadCaptureStatus().Ready, "Fresh supervisor evidence was rejected.");
+            Require(capture.AllowsReplaySave, "Fresh supervisor evidence did not restore eligibility.");
+            Require(capture.InterruptionQpc == null, "A successful probe and fresh progress retained the old cutoff.");
         });
         Check("retired-attempt-cannot-publish-after-restart", () =>
         {
@@ -114,17 +489,187 @@ internal static class CaptureStatusChecks
             Require(!capture.TryBeginAttempt("Too late", out _), "Shutdown admitted a new attempt.");
             Require(!capture.AllowsReplaySave, "Shutdown admitted retained footage.");
         });
+        Check("display-warning-distinguishes-a-failed-retry-between-polls", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.TryBeginAttempt("Starting", out _);
+            capture.SourceUnavailable(CapturePhase.Recovering, "Display unavailable.", producerInterrupted: true);
+            var first = capture.ReadCaptureStatus();
+            capture.TryBeginAttempt("Retry", out var retry);
+            capture.Publish(retry, CapturePhase.Recovering, "Choose Repair recording engine.", false);
+            var second = capture.ReadCaptureStatus();
+            Require(first.RecoveryWarningId.HasValue && second.RecoveryWarningId.HasValue &&
+                first.RecoveryWarningId != second.RecoveryWarningId,
+                "The failed launch inherited dismissal of the previous display failure.");
+            capture.Publish(retry, CapturePhase.Recovering, "Translated", false);
+            Require(capture.ReadCaptureStatus().RecoveryWarningId == second.RecoveryWarningId,
+                "Changing text within the same failure repeated the warning.");
+        });
+        Check("retirement-wait-is-independent-of-display-text", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.WaitForHistoryRetirement();
+            string sameMessage = capture.ReadCaptureStatus(presenting: true).Message;
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, sameMessage);
+            int changes = 0;
+            capture.CaptureStatusChanged += () => changes++;
+            capture.WaitForHistoryRetirement();
+            Require(capture.ReadCaptureStatus(presenting: true) is { Phase: CapturePhase.Recovering, Ready: false }
+                && changes == 1 && capture.AllowsReplaySave,
+                "Equal display text suppressed a new retirement wait or blocked retained history.");
+            capture.WaitForHistoryRetirement();
+            Require(changes == 1, "A repeated retirement poll published another warning.");
+            Require(capture.TryBeginAttempt("Fresh attempt", out var current) &&
+                !capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                "A duplicate poll invented another interruption.");
+            capture.WaitForHistoryRetirement();
+            Require(capture.IsCurrent(current), "A late retirement poll invalidated the new producer.");
+            capture.Pause(true);
+            capture.WaitForHistoryRetirement();
+            Require(capture.ReadCaptureStatus().Phase == CapturePhase.Paused,
+                "A retirement poll overwrote voluntary Pause.");
+        });
+        Check("only-presentation-consumes-a-completed-source-interruption", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.TryBeginAttempt("Starting", out _);
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            capture.TryBeginAttempt("Rebinding", out var rebound);
+            capture.AttachProcess(rebound, () => true);
+            capture.Publish(rebound, CapturePhase.Buffering, "Rebound", true);
+            Require(capture.ReadCaptureStatus() is { Ready: true, EarlierSourceLoss: false } &&
+                capture.ReadCaptureStatus(presenting: true) is { Ready: true, EarlierSourceLoss: true } &&
+                capture.ReadCaptureStatus(presenting: true) is { Ready: true, EarlierSourceLoss: false },
+                "The next current status must carry the interruption exactly once to the owner.");
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            capture.Pause(true);
+            capture.Pause(false);
+            Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                "A completed owner Pause was followed by an obsolete interruption.");
+        });
+        foreach (bool minimize in new[] { false, true })
+        {
+            Check(minimize ? "minimized-window-during-reset" : "available-window-during-reset", () =>
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                capture.TryBeginAttempt("Starting", out var attempt);
+                capture.AttachProcess(attempt, () => true);
+                capture.Publish(attempt, CapturePhase.Buffering, "Buffering", true);
+                capture.Restart(environmentChange: true);
+                long reset = capture.ResetRequest;
+                if (minimize)
+                {
+                    capture.AcknowledgeUnavailableEnvironmentChange(reset);
+                }
+                var target = new WindowTargetSnapshot
+                {
+                    Handle = 123, Generation = 7,
+                    Phase = minimize ? CapturePhase.TargetMinimized : CapturePhase.Starting
+                };
+                var checkedTarget = WindowReplayProfile.ForSession(target, activeGeneration: 7);
+                var expected = minimize ? ReplaySourceLoss.Window : ReplaySourceLoss.Interruption;
+                Require(checkedTarget.Available != minimize &&
+                    WindowTargetSnapshot.LossCause(checkedTarget.Phase) == expected,
+                    "An environment reset was mistaken for a window observation.");
+                capture.SourceUnavailable(checkedTarget.Phase, "Window stopped",
+                    producerInterrupted: true);
+                Require(capture.RestartPending != minimize, "An observation consumed an unrelated reset.");
+                capture.CompleteReset(reset);
+                capture.TryBeginAttempt("Retry", out _);
+                Require(capture.ReadCaptureStatus(presenting: true) is
+                    { EarlierSourceLoss: true, Phase: CapturePhase.Starting, Ready: false } &&
+                    !capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                    "A display reset erased the window interruption before delivery.");
+            });
+        }
+        Check("late-window-failure-before-next-owner-read", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.TryBeginAttempt("Original window", out var attempt);
+            capture.AttachProcess(attempt, () => true);
+            capture.Publish(attempt, CapturePhase.Buffering, "Buffering", true);
+            capture.SourceUnavailable(CapturePhase.Recovering, "Audio pipe failed.", producerInterrupted: true);
+            capture.EndAttempt(attempt);
+            capture.TryBeginAttempt("Checking original window", out _);
+            Require(capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss &&
+                !capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                "The next attempt erased a producer failure before its first presentation.");
+        });
+        Check("explicit-intent-precedes-window-interruption", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.TryBeginAttempt("Starting", out _);
+            capture.Restart(environmentChange: true);
+            capture.Restart();
+            capture.SourceUnavailable(CapturePhase.TargetClosed, "Stale window", producerInterrupted: true);
+            Require(capture.ReadCaptureStatus(presenting: true) is
+                { Phase: CapturePhase.Starting, EarlierSourceLoss: false } && capture.RestartPending,
+                "A late observation overwrote an explicit restart.");
+            capture.Pause(true);
+            capture.SourceUnavailable(CapturePhase.TargetClosed, "Stale window", producerInterrupted: true);
+            Require(capture.ReadCaptureStatus(presenting: true) is
+                { Phase: CapturePhase.Paused, EarlierSourceLoss: false }, "A late interruption overrode Pause.");
+        });
         Check("pause-resume-blocks-the-retained-timeline-until-reset", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });
             capture.TryBeginAttempt("Starting", out _);
             capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
             capture.Pause(true);
-            Require(!capture.AllowsReplaySave, "Pause admitted retained footage.");
+            Require(!capture.AllowsReplaySave, "Pause admitted an unconfirmed live timeline.");
             capture.Pause(false);
             Require(!capture.AllowsReplaySave, "Resume admitted the previous timeline before reset.");
             capture.TryBeginAttempt("Rebinding", out _);
             Require(capture.AllowsReplaySave, "Fresh session remained blocked after Resume.");
+        });
+        Check("worker-reply-with-held-storage", () =>
+        {
+            var reply = new WorkerStatus
+            {
+                CanSave = true,
+                Phase = CapturePhase.Recovering,
+                Metrics = new RecorderMetrics { ReplayStorageSafetyHeld = true, BufferedSeconds = 2 }
+            };
+            Require(!reply.ForClient().CanSave, "A durable stop advertised the retained session before Pause.");
+            reply.Ready = true;
+            reply.Phase = CapturePhase.Buffering;
+            reply.State = "Buffering · 2s · F10 to save";
+            var held = reply.ForClient();
+            Require(held is { Ready: false, CanSave: false, Paused: false, Phase: CapturePhase.Paused } &&
+                held.State == "Storage safety hold. New replay saves are blocked." &&
+                reply.State == "Buffering · 2s · F10 to save",
+                "Contradictory status exposed a healthy session during a hold.");
+            reply.Ready = false;
+            reply.Phase = CapturePhase.Recovering;
+            reply.Metrics.ReplayStorageSafetyHeld = false;
+            Require(reply.ForClient().CanSave, "An ordinary source loss hid completed footage.");
+        });
+        Check("paused-worker-reply-requires-consistent-closure-and-buffer-evidence", () =>
+        {
+            var status = new WorkerStatus { Phase = CapturePhase.Paused, Paused = true, CanSave = true };
+            Require(!status.ForClient().CanSave, "Missing pause metrics allowed Save.");
+            // A drain can finish between collecting metrics and checking admission.
+            status.Metrics = new RecorderMetrics();
+            Require(!status.ForClient().CanSave, "A zero-history reply advertised Save.");
+            status.Metrics.BufferedSeconds = 2;
+            status.Metrics.CaptureProcessId = 42;
+            Require(!status.ForClient().CanSave, "A live producer appeared eligible during pause.");
+            status.Metrics.CaptureProcessId = 0;
+            status.Metrics.ReplayStorageSafetyHeld = true;
+            Require(!status.ForClient().CanSave, "A storage hold appeared eligible during pause.");
+            status.Metrics.ReplayStorageSafetyHeld = false;
+            Require(status.ForClient().CanSave && !status.ForClient().Ready, "Confirmed paused history was hidden.");
+            status.Ready = true;
+            Require(status.ForClient() is { Ready: false, CanSave: false, State: "Replay paused." },
+                "Contradictory readiness survived a paused reply.");
+            status.Phase = CapturePhase.Buffering;
+            status.State = "Buffering · 2s · F10 to save";
+            Require(status.ForClient() is { Phase: CapturePhase.Paused, State: "Replay paused.", CanSave: false },
+                "A stale buffering message contradicted Pause.");
+            status.Phase = CapturePhase.Paused;
+            status.Ready = false;
+            status.CanSave = false;
+            Require(!status.ForClient().CanSave, "Metrics alone admitted a paused request.");
         });
         Check("transition-history-survives-delayed-delivery-without-progress-spam", () =>
         {
@@ -153,15 +698,41 @@ internal static class CaptureStatusChecks
             capture.CompleteReset(request);
             Require(capture.RestartPending && capture.ReadCaptureStatus().Phase == CapturePhase.Paused, "Old cleanup acknowledged a newer command.");
         });
+        Check("only-saved-notice-carries-the-matching-file", () =>
+        {
+            var saved = new SavedReplay("selected.mp4", Guid.NewGuid());
+            var item = new RecorderNotice("Replay saved", "Gap", NotificationKind.ReplaySaved, 5000, saved);
+            var wire = WorkerEvent.Notice(item);
+            Require(wire.ToNotice() == item, "Lost the replay request or interval message in transit.");
+            var other = item with { Kind = NotificationKind.ReplayFailed };
+            Require(WorkerEvent.Notice(other).PublishedReplay == null, "A failure offered a file.");
+            wire.NotificationKind = (int)NotificationKind.TargetWarning;
+            Require(wire.ToNotice().Saved == null, "A different notification inherited a replay action.");
+        });
+        Check("recovery-survives-same-batch-save-result", () =>
+        {
+            var cards = new Dictionary<NotificationKind, string>();
+            var notices = new RecorderNotifications(item =>
+            {
+                var slot = item.Kind == NotificationKind.TargetWarning ? item.Kind : NotificationKind.Info;
+                cards[slot] = item.Title;
+            });
+            notices.CaptureChanged(CapturePhase.Recovering, "Display unavailable.", false, false,
+                new Settings(), true);
+            notices.SaveFinished("controlled.mp4", true);
+            Require(cards.GetValueOrDefault(NotificationKind.TargetWarning) == "Recording is recovering" &&
+                cards.GetValueOrDefault(NotificationKind.Info) == "Replay saved",
+                "A successful save replaced the display outage warning.");
+        });
         Check("typed-recovery-notification-does-not-parse-message", () =>
         {
             var titles = new List<string>();
-            var notices = new RecorderNotifications((title, _, _, _) => titles.Add(title));
+            var notices = new RecorderNotifications(item => titles.Add(item.Title));
             notices.CaptureChanged(CapturePhase.Recovering, "Encoder exited", false, false, new Settings(), true);
             notices.CaptureChanged(CapturePhase.Buffering, "Advancing", true, false, new Settings(), true);
             Require(titles.SequenceEqual(new[] { "Recording is recovering", "Replay recording recovered" }), "Typed recovery lost its notices.");
             titles.Clear();
-            notices = new RecorderNotifications((title, _, _, _) => titles.Add(title));
+            notices = new RecorderNotifications(item => titles.Add(item.Title));
             notices.CaptureChanged(CapturePhase.Starting, "Recovering: arbitrary display text", false, false, new Settings(), true);
             Require(titles.Count == 0, "English display text changed the notification phase.");
         });
@@ -229,16 +800,24 @@ internal static class CaptureStatusChecks
             while (queue.TryDequeue(out var next)) next();
             for (int i = 0; i < 10; i++) Require(!capture.ReadCaptureStatus().Ready, "Read revived readiness.");
             Require(!delivered.Ready && log.Count == before + 1, "Exit was missed or logged repeatedly.");
+            long? exitQpc = capture.InterruptionQpc;
+            Require(exitQpc.HasValue && !capture.RestartPending, "The observed exit was missed or requested a reset.");
+            capture.Restart(environmentChange: true);
+            Require(capture.InterruptionQpc == exitQpc, "A later topology change moved the cutoff.");
             capture.TryBeginAttempt("Retry", out attempt);
+            Require(capture.InterruptionQpc == null, "A new attempt inherited the previous cutoff.");
             capture.AttachProcess(attempt, () => throw new System.ComponentModel.Win32Exception("Unavailable process"));
             capture.Publish(attempt, CapturePhase.Buffering, "Cannot verify", true);
+            long? rejectedAt = capture.InterruptionQpc;
+            Require(rejectedAt.HasValue, "The rejected first ready publication missed its cutoff.");
             Require(!capture.ReadCaptureStatus().Ready, "Probe failure advertised readiness.");
+            Require(capture.InterruptionQpc == rejectedAt, "The next poll moved the first failed publication.");
         });
         Check("latest-status-skips-ended-recovery-but-retains-history", () =>
         {
             var titles = new List<string>(); var log = new List<string>(); var queue = new Queue<Action>();
             var capture = new CaptureLifecycle(false, log.Add);
-            var notices = new RecorderNotifications((title, _, _, _) => titles.Add(title));
+            var notices = new RecorderNotifications(item => titles.Add(item.Title));
             var dispatch = new RecorderDispatch(queue.Enqueue).NextGeneration();
             capture.CaptureStatusChanged += () => dispatch(() =>
             {
@@ -256,7 +835,8 @@ internal static class CaptureStatusChecks
         {
             var queue = new System.Collections.Concurrent.ConcurrentQueue<Action>();
             var dispatch = new RecorderDispatch(queue.Enqueue).NextGeneration();
-            var titles = new List<string>(); var notices = new RecorderNotifications((title, _, _, _) => titles.Add(title));
+            var titles = new List<string>();
+            var notices = new RecorderNotifications(item => titles.Add(item.Title));
             var capture = new CaptureLifecycle(false, _ => { });
             capture.CaptureStatusChanged += () => dispatch(() => capture.ReadCaptureStatus());
             var saves = new ReplaySaveNotifications();

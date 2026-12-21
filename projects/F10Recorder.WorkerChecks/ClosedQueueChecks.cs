@@ -369,7 +369,8 @@ internal static class ClosedQueueChecks
 
             cache.StopWindowAcquisitionAsync(newId, Stopwatch.GetTimestamp()).WaitAsync(TimeSpan.FromSeconds(5))
                 .GetAwaiter().GetResult();
-            cache.ConfirmWindowLoss(newId);
+            Check(cache.ConfirmStoppedHistory(newId) == ReplayHistoryConfirmation.Available,
+                "The stopped window did not confirm its retained tail.");
             var retained = CheckStatusRead(replacement);
             Check(retained is { Ready: false, CanSave: false, Saving: false, Metrics.BufferedSeconds: 9.75 },
                 "Already published retained footage was eligible again.");

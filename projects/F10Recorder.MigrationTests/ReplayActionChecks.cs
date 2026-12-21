@@ -25,6 +25,7 @@ internal static class ReplayActionChecks
         if (Directory.Exists(root)) throw new IOException("Fresh replay action root required.");
         Directory.CreateDirectory(root);
         AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
+        Application.Current.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
         Application.Current.Styles.Add(new FluentTheme()); Ui.AddStyles(Application.Current.Styles);
         using var done = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         bool passed = false; string error = null; var checks = new List<string>();
@@ -40,7 +41,7 @@ internal static class ReplayActionChecks
                     Require(request.Command == "save", "Unexpected command from actual desktop action."); commands++;
                     return Task.FromResult(response ?? throw new IOException("Unplanned desktop command."));
                 }, root);
-                client.Notification += (title, message, kind, _) => notices.Add((title, message, kind));
+                client.Notification += item => notices.Add((item.Title, item.Message, item.Kind));
                 client.Saved += (_, success) => { if (success) successful++; else failed++; };
                 var panel = new SettingsPanel(client); client.Changed += panel.UpdateState; panel.UpdateState();
                 var overlay = new OverlayPanel(client, () => { }, () => { });
@@ -206,6 +207,42 @@ internal static class ReplayActionChecks
                 client.Update(Status(false));
                 Require(!Shows("2 of 2 waiting") && !Shows(original) && save.IsEnabled, "Drained queue stayed visible.");
                 checks.Add("queue-capable-settings-save-reconnect-and-drain");
+                WorkerStatus Paused(bool retained)
+                {
+                    var status = Status(false);
+                    status.Paused = true;
+                    status.Phase = CapturePhase.Paused;
+                    status.Ready = false;
+                    status.CanSave = retained;
+                    return status;
+                }
+                client.Update(Paused(false));
+                overlay.UpdateState();
+                Require(!save.IsEnabled && !overlay.SaveAction.IsEnabled, "Paused buttons ignored unavailable history.");
+                client.Update(Paused(true));
+                overlay.UpdateState();
+                Require(save.IsEnabled && overlay.SaveAction.IsEnabled && Shows("Replay paused"),
+                    "Confirmed history did not enable both paused Save actions.");
+                // This panel has no Window from which to inherit application styles.
+                Ui.AddStyles(overlay.Styles);
+                Prepare(overlay);
+                overlay.Measure(new Size(440, 900));
+                overlay.Arrange(new Rect(0, 0, 440, 900));
+                Require(overlay.SaveAction.Background == Ui.Accent && overlay.SaveAction.Bounds.Height >= 76,
+                    "Offscreen overlay lost the primary Save styling or layout.");
+                using (var bitmap = new RenderTargetBitmap(new PixelSize(440, 900)))
+                {
+                    bitmap.Render(overlay);
+                    bitmap.Save(Path.Combine(root, "paused-overlay.png"), PngBitmapEncoderOptions.Default);
+                }
+                response = new WorkerReply { ReplayAccepted = true, Status = Paused(false) };
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                overlay.UpdateState();
+                Require(commands == 5 && client.Paused && !client.Ready && !save.IsEnabled && !overlay.SaveAction.IsEnabled,
+                    "Saving paused footage resumed capture or ignored the worker's new admission state.");
+                checks.Add("paused-history-settings-and-overlay-follow-worker-admission");
+                CheckStorageAndConnection(client, panel, overlay, Status, Paused);
+                checks.Add("desktop-hold-disconnect-and-playback-status");
 
                 var reconnecting = Status(false);
                 reconnecting.Phase = CapturePhase.Reconnecting;
@@ -230,7 +267,13 @@ internal static class ReplayActionChecks
                     submitted.Add(request.ReadReplayTrigger());
                     return submitted.Count == 1 ? firstReply.Task : Task.FromResult(new WorkerReply { ReplayAccepted = true });
                 }, root);
-                delayed.Notification += (_, _, kind, _) => { if (kind == NotificationKind.Warning) warnings++; };
+                delayed.Notification += item =>
+                {
+                    if (item.Kind == NotificationKind.Warning)
+                    {
+                        warnings++;
+                    }
+                };
                 var bounds = new List<(long Before, long After)>();
                 for (int i = 0; i < 4; i++)
                 {
@@ -272,5 +315,56 @@ internal static class ReplayActionChecks
             limits = "UI event policy only. Media validity and real worker publication are verified separately." }));
         return passed ? 0 : 1;
     }
+    static void CheckStorageAndConnection(WorkerRecorder client, SettingsPanel panel, OverlayPanel overlay,
+        Func<bool, WorkerStatus> status, Func<bool, WorkerStatus> paused)
+    {
+        bool Shows(string text) => panel.GetLogicalDescendants().OfType<TextBlock>()
+            .Any(label => label.Text?.Contains(text) == true);
+        string Hint() => ((StackPanel)overlay.SaveAction.Content).Children.OfType<TextBlock>().Last().Text;
+        var active = status(false);
+        active.Metrics.PlaybackUnavailable = true;
+        client.Update(active);
+        overlay.UpdateState();
+        Require(Shows("Recording continues with silence") && Hint().Contains(active.Config.HotkeyText),
+            "An active capture lost the playback warning or the Save hint.");
+
+        var mismatch = status(false);
+        mismatch.Metrics.PlaybackFormatMismatch = true;
+        client.Update(mismatch);
+        Require(Shows("Playback format incompatible.") && Shows("Recording uses silence"),
+            "An active capture lost the incompatible format warning.");
+
+        var stopped = paused(true);
+        stopped.Metrics.PlaybackUnavailable = true;
+        client.Update(stopped);
+        bool stalePause = Shows("Recording continues with silence") || !Shows("Playback device unavailable.");
+        stopped = paused(false);
+        stopped.Metrics.PlaybackFormatMismatch = true;
+        client.Update(stopped);
+        Require(Shows("Playback format incompatible.") && !Shows("Recording uses silence") &&
+            !Shows("Playback device unavailable."), "A paused format warning claimed active recording or stale loss.");
+
+        var held = status(false);
+        held.Metrics.ReplayStorageSafetyHeld = true;
+        held.Metrics.PlaybackFormatMismatch = true;
+        client.Update(held.ForClient());
+        overlay.UpdateState();
+        bool staleHold = Shows("Recording uses silence") || Shows("Playback format incompatible.") ||
+            !Shows("Storage safety hold") ||
+            overlay.SaveAction.IsEnabled || Hint().Contains(active.Config.HotkeyText);
+
+        var disconnected = status(false);
+        disconnected.Phase = CapturePhase.Reconnecting;
+        disconnected.Ready = disconnected.CanSave = false;
+        disconnected.Metrics = held.Metrics;
+        client.Update(disconnected);
+        overlay.UpdateState();
+        bool staleConnection = Shows("Recording uses silence") || Shows("Playback format incompatible.") ||
+            Hint().Contains("Storage safety hold") ||
+            Hint().Contains(active.Config.HotkeyText) || overlay.SaveAction.IsEnabled;
+        Require(!stalePause && !staleHold && !staleConnection,
+            $"Stale playback or Save hints. Pause={stalePause}, hold={staleHold}, disconnected={staleConnection}.");
+    }
+
     static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
 }

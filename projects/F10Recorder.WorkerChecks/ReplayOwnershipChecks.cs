@@ -317,6 +317,125 @@ internal static class ReplayOwnershipChecks
         catch (Exception error) { failed++; Console.Error.WriteLine(error); }
         Console.WriteLine($"Export read cadence: {3 - failed}/3 passed"); return failed == 0 ? 0 : 1;
     }
+    // Before observing new motion the previous producer has closed. A busy ledger
+    // must block sampling, and no previous capacity or calibration can be reused.
+    static void CheckWindowReturnContention(string root)
+    {
+        Directory.CreateDirectory(root);
+        var authority = Path.Combine(root, "private");
+        var capacity = ReplayStorage.ObserveCapacity(root);
+        var scope = new string('C', 64);
+        var headroom = new ReplayCaptureHeadroom(scope, capacity.Volume, capacity.AllocationUnit, 4096, 8192,
+            ReplayCapacityPolicy.CoverageMilliseconds);
+        var settings = new Settings
+        {
+            CaptureMode = "window",
+            WindowExecutable = Path.Combine(root, "fixture.exe"),
+            WindowClass = "fixture",
+            PlaybackEndpointId = "controlled",
+            ReplayMinutes = 1,
+            OutputDirectory = root
+        };
+        var model = new ReplayReferenceModel("controlled-window", scope, capacity.Volume, capacity.AllocationUnit,
+            0, 0, [], headroom, settings.ReplayMinutes)
+        {
+            WindowProfile = new WindowReplayProfile(scope, ReplayReferenceModel.Hash(settings.PlaybackEndpointId))
+            {
+                Canvas = WindowCanvas.Native900
+            }
+        };
+        var files = new Files();
+        int reads = 0;
+        files.CapacityObservation = _ =>
+        {
+            reads++;
+            return capacity;
+        };
+        var store = new ReplayVolumeReservations(authority, ReplayStorageSafety.MinimumBytes);
+        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(root, authority), store, files,
+            catalog: () => new(model, null), applicable: (_, _) => true);
+        var probe = new WindowReturnProbe();
+        bool Admit() => probe.TryAdmit(storage, root, settings, WindowCanvas.Native900);
+        IDisposable HoldLedger() => TrustedStorage.AcquireLock(authority, "replay-volume-reservations");
+
+        Require(Admit() && reads == 1, "The original window profile was not eligible.");
+        using (HoldLedger())
+        {
+            Require(!Admit() && reads == 1, "A busy ledger admitted the return reader.");
+        }
+        Require(Admit() && reads == 2, "Return did not require a new observation after contention.");
+        // A writer can acquire and release the ledger between the two
+        // samples without keeping the lock. Never reuse that capacity.
+        var original = files.CapacityObservation;
+        var peer = store.CreatePeer();
+        var owner = Guid.NewGuid().ToString("N");
+        var claim = new ReplayVolumeClaim(Path.Combine(root, "future"), root, capacity.Volume,
+            capacity.AllocationUnit, capacity.AllocationUnit);
+        files.CapacityObservation = _ =>
+        {
+            peer.Update(owner, [claim], new ReplayFiles());
+            peer.Release(owner);
+            return capacity;
+        };
+        Require(!Admit(), "Return used a capacity sample with intervening commitments.");
+        files.CapacityObservation = original;
+        Require(Admit(), "A stable observation did not re-establish return eligibility.");
+        using (HoldLedger())
+        {
+            Require(!Admit(), "The contention budget did not reset after success.");
+            probe.ProducerAttached();
+            Require(!Admit(), "A different producer inherited an earlier deferred check.");
+        }
+        probe.ProducerAttached();
+        using (HoldLedger())
+        {
+            Require(!Admit(), "A second interruption lost its deferral.");
+        }
+        capacity = capacity with { AvailableBytes = 0 };
+        bool lowSpace = false;
+        try
+        {
+            Admit();
+        }
+        catch (IOException error) when (error is not ReplayVolumeReservationBusyException)
+        {
+            lowSpace = true;
+        }
+        Require(lowSpace && reads == 4, "The deferred check reused headroom after space ran out.");
+
+        probe = new WindowReturnProbe();
+        using (HoldLedger())
+        {
+            Require(!Admit(), "An initial conflict did not block the reader.");
+            bool persistent = false;
+            try
+            {
+                Admit();
+            }
+            catch (ReplayVolumeReservationBusyException)
+            {
+                persistent = true;
+            }
+            Require(persistent && reads == 4, "Persistent contention did not reach the storage failure path.");
+        }
+        probe = new WindowReturnProbe();
+        using (HoldLedger())
+        {
+            Require(!Admit(), "Expected an unavailable reservation.");
+        }
+        model = null;
+        bool withdrawn = false;
+        try
+        {
+            Admit();
+        }
+        catch (IOException error) when (error.Message.Contains("headroom", StringComparison.Ordinal))
+        {
+            withdrawn = true;
+        }
+        Require(withdrawn && reads == 4, "A deferred check reused a withdrawn model.");
+    }
+
     internal static int RunContention(string root)
     {
         if (Directory.Exists(root)) throw new IOException("Contention checks require fresh evidence.");
@@ -441,6 +560,24 @@ internal static class ReplayOwnershipChecks
                 store.Release(owner);
             }
             results.Add(new { name = sealing ? "accepted-producer-sealing-recovers-transient-contention" : "accepted-claim-release-recovers-transient-contention", passed = failure == null, error = failure?.ToString() });
+        }
+        {
+            Exception failure = null;
+            try
+            {
+                CheckWindowReturnContention(Path.Combine(root, "window-return"));
+            }
+            catch (Exception error)
+            {
+                failure = error;
+                failures++;
+            }
+            results.Add(new
+            {
+                name = "window-return-rechecks-reservations-before-reading",
+                passed = failure == null,
+                error = failure?.ToString()
+            });
         }
         File.WriteAllText(Path.Combine(root, "contention-checks.json"), JsonSerializer.Serialize(new { failures, results,
             effects = "Actual native ledger, capture coordinator, replay snapshot/export lifecycle with300tiny text inputs and controlled80ms/persistent lock schedules. Export is a2048byte stand-in; no child, engine, media, GPU, audio, UI, shortcut, startup or account catalog action." }, new JsonSerializerOptions { WriteIndented = true }));
@@ -1633,9 +1770,95 @@ internal static class ReplayOwnershipChecks
             return Task.CompletedTask;
         });
 
+        await Check("monitor-retry-keeps-original-display", path =>
+        {
+            var monitor = new MonitorReplayBinding();
+            Require(!monitor.Accept(1, 0, "other") && !monitor.Accept(0, 0, null)
+                && monitor.Accept(0, 0, "original") && !monitor.Accept(0, 0, "other")
+                && !monitor.Accept(0, 1, "original") && monitor.Accept(1, 1, "original"),
+                "A retry changed display identity or ignored the selected output.");
+            var applied = new Settings { CaptureMode = "monitor", DisplayIndex = -1 };
+            var shortcut = new Settings { CaptureMode = "monitor", DisplayIndex = -1, SaveKey = 115 };
+            var selected = MonitorReplayBinding.ForSelection(shortcut, monitor);
+            Require(RecorderHost.KeepsSession(applied, shortcut) && ReferenceEquals(selected, monitor) &&
+                !selected.Accept(0, 0, "substitute") && selected.Accept(0, 0, "original"),
+                "Changing the shortcut changed the selected monitor.");
+            shortcut.ReplayMinutes = applied.ReplayMinutes == 5 ? 1 : 5;
+            Require(!RecorderHost.KeepsSession(applied, shortcut) &&
+                !MonitorReplayBinding.ForSelection(shortcut, monitor).Accept(0, 0, "substitute"),
+                "A replay duration change retargeted the replacement engine.");
+            shortcut.CaptureMode = "window";
+            var cleared = MonitorReplayBinding.ForSelection(shortcut, monitor);
+            Require(cleared == null && MonitorReplayBinding.ForSelection(applied, cleared).Accept(0, 0, "substitute"),
+                "An explicit new source selection inherited the previous display.");
+            return Task.CompletedTask;
+        });
+
+        await Check("monitor-screenshot-preserves-replay-selection", path =>
+        {
+            var monitor = new MonitorReplayBinding();
+            var original = new PrimaryMonitor(1, 23, "original");
+            var current = original;
+            var unbound = monitor.PrepareScreenshot(() => current);
+            Require(unbound.Output == 1 && unbound.StillSelected(), "The initial paused primary was refused.");
+            Require(monitor.Accept(0, 0, "another") && !unbound.StillSelected(),
+                "The pending screenshot selected a replay monitor or ignored a new binding.");
+            try
+            {
+                monitor.PrepareScreenshot(() => original);
+                throw new InvalidOperationException("The replacement primary was accepted for a screenshot.");
+            }
+            catch (IOException error) when (error.Message.Contains("selected display is unavailable"))
+            {
+                // The selected monitor is missing. A newly designated primary must not replace it.
+            }
+            current = new PrimaryMonitor(0, 17, "Another");
+            var bound = monitor.PrepareScreenshot(() => current);
+            Require(bound.Output == 0 && bound.StillSelected(), "The bound monitor was unavailable.");
+            current = current with { Identity = "replacement" };
+            Require(!bound.StillSelected(), "The same output number authorized a replacement display.");
+            current = new PrimaryMonitor(0, 19, "another");
+            Require(!bound.StillSelected(), "A changed monitor handle survived the screenshot request.");
+            current = default;
+            Require(!bound.StillSelected() && monitor.Accept(1, 1, "another"),
+                "A missing monitor was accepted or the replay binding changed.");
+            return Task.CompletedTask;
+        });
+
+        await Check("monitor-video-stall-retains-completed-history", async path =>
+        {
+            using var f = new Fixture(path);
+            var video = new CaptureVideoProgress();
+            video.Observe(600, 10);
+            video.Observe(600, 11.25);
+            var health = new CaptureHealthSnapshot(false, null, null, 11.5, 11.5, 0, 10, 1.5, 600, "")
+                { VideoStalled = video.Stalled(11.5) };
+            Require(!health.Healthy && health.VideoOnlyStall && !video.Stalled(11.49), "Advancing audio masked stalled monitor video.");
+            Require(!(health with { AudioFailure = "Broken pipe" }).VideoOnlyStall &&
+                !(health with { HasExited = true }).VideoOnlyStall,
+                "A producer failure was classified as a display video stall.");
+            await f.Cache.StopSourceAcquisitionAsync(f.Id, f.Source.Trigger(3.25), ReplaySourceLoss.Display);
+            Require(!f.Save(5).Accepted, "Monitor history opened before confirmed closure.");
+            f.Cache.ConfirmStoppedHistory(f.Id);
+            var next = new Source(Path.Combine(path, "buffer", "session-return"));
+            var fresh = f.Cache.RegisterSession(next);
+            ReplaySessionId Selected(double bufferedSeconds) => ReplayEngine.SaveSource(f.Id, fresh, bufferedSeconds);
+            Require(Selected(0) == f.Id && Selected(.99) == f.Id, "An empty replacement displaced retained footage.");
+            var saved = await Finish(f.Cache.TrySave(Selected(0), f.Source.Trigger(6), f.Destination));
+            Require(saved.Succeeded && saved.Request.End == 3 && SavedNotice(saved).Contains("No footage after display loss."),
+                "The retained Save must disclose display loss and end at the last complete segment.");
+            next.Segments(0, 3);
+            Require(Selected(1) == fresh && Selected(f.Cache.GetStatus(fresh).BufferedSeconds) == fresh,
+                "A healthy new session failed to replace the frozen history.");
+            await f.Cache.RetireSessionAsync(f.Id);
+            var resumed = await Finish(f.Cache.TrySave(fresh, next.Trigger(3), f.Destination));
+            Require(resumed.Succeeded && resumed.Request.SessionId == fresh.Value && !resumed.Request.AfterSourceLoss.HasValue,
+                "The next session inherited the display interruption.");
+        });
+
         await Check("window-zero-output-after-progress-starts", path =>
         {
-            var video = new WindowVideoProgress();
+            var video = new CaptureVideoProgress();
             Require(!video.Stalled(8), "Startup before the first frame report timed out.");
             video.Observe(0, 8);
             video.Observe(0, 9.25);
@@ -1649,7 +1872,7 @@ internal static class ReplayOwnershipChecks
             Require(!WindowReplayProfile.CheckDelivery(target, ref interrupted, health.WindowVideoInterrupted).Available,
                 "A zero-output window stayed available.");
 
-            var slow = new WindowVideoProgress();
+            var slow = new CaptureVideoProgress();
             slow.Observe(0, 8);
             slow.Observe(1, 9.25);
             Require(!slow.Stalled(9.5) && slow.Stalled(10.75),
@@ -1660,7 +1883,7 @@ internal static class ReplayOwnershipChecks
         await Check("window-stalled-video-retains-save-until-restore", async path =>
         {
             using var f = new Fixture(path);
-            var video = new WindowVideoProgress();
+            var video = new CaptureVideoProgress();
             var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 71, Generation = 7 };
             long? interrupted = null;
             Require(!video.Stalled(3), "Startup was mistaken for a stalled session.");
@@ -1685,7 +1908,7 @@ internal static class ReplayOwnershipChecks
                 resumed.WindowVideoInterrupted).Available, "A late frame erased a detected stall before the next poll.");
             await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
             Require(!f.Save(5).Accepted, "Save opened before confirmed producer and storage closure.");
-            f.Cache.ConfirmWindowLoss(f.Id);
+            f.Cache.ConfirmStoppedHistory(f.Id);
             Require(!WindowReplayProfile.CheckDelivery(target, ref interrupted, false).Available &&
                 (await Finish(f.Save(6))).Succeeded, "Idle HWND replaced retained footage.");
             var minimized = new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Generation = 8 };
@@ -1710,7 +1933,7 @@ internal static class ReplayOwnershipChecks
             await stop.WaitAsync(Deadline);
             Require(!f.Save(5).Accepted && f.Cache.GetStatus(f.Id).BufferedSeconds == 0,
                 "Process exit alone reopened Save before storage closure.");
-            f.Cache.ConfirmWindowLoss(f.Id);
+            f.Cache.ConfirmStoppedHistory(f.Id);
             Require(!f.Save(3.125).Accepted, "A delayed trigger lost its requested endpoint.");
             Require(f.Cache.GetStatus(f.Id).BufferedSeconds == 3, "Closed history did not become available.");
         });
@@ -1720,7 +1943,9 @@ internal static class ReplayOwnershipChecks
             using var f = new Fixture(path);
             await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
             using (File.Open(f.Source.ReplayInfo.Manifest, FileMode.Open, FileAccess.Read, FileShare.None))
-                f.Cache.ConfirmWindowLoss(f.Id);
+            {
+                f.Cache.ConfirmStoppedHistory(f.Id);
+            }
             Require(!f.Save(5).Accepted && f.Cache.GetStatus(f.Id).BufferedSeconds == 0,
                 "A later read reopened unverified window footage.");
         });
@@ -1731,21 +1956,34 @@ internal static class ReplayOwnershipChecks
             f.Source.FreezeAt(f.Source.Trigger(2.5));
             await f.Cache.StopAcquisitionAsync(f.Id);
             await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(5));
-            f.Cache.ConfirmWindowLoss(f.Id);
+            f.Cache.ConfirmStoppedHistory(f.Id);
             Require((await Finish(f.Save(6))).Interval.End == 2.5, "Late loss moved an earlier frozen endpoint.");
         });
+
+        static string SavedNotice(ReplaySaveResult result)
+        {
+            var metrics = new RecorderMetrics();
+            result.WriteInterval(metrics);
+            string detail = null;
+            var notices = new RecorderNotifications(item => detail = item.Message);
+            notices.SaveFinished(result.File, result.Succeeded, metrics);
+            return detail;
+        }
 
         await Check("window-loss-saves-only-the-completed-tail", async path =>
         {
             using var f = new Fixture(path, audio: true, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
             f.EnableQueueDemand();
             await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
-            f.Cache.ConfirmWindowLoss(f.Id);
+            f.Cache.ConfirmStoppedHistory(f.Id);
             var save = f.NewFootage(9);
             Require(save.Accepted && save.Request.End == 3 && save.Interval.Start == 1 && save.Interval.End == 3,
                 $"After loss, expected the closed interval [1,3]. Actual end {save.Request?.End}. {save.Rejection}");
             var result = await Finish(save);
             Require(result.Succeeded && result.Interval.LimitedHistory, result.Error ?? "Expected a short retained save.");
+            string notice = SavedNotice(result);
+            Require(notice.Contains("No footage after window loss.") && notice.Contains("Saved 2 s of"),
+                $"Retained save did not disclose the missing tail and duration: {notice}");
             var retained = f.Cache.ReadSnapshot(f.Id, onlyNewFootage: true);
             Require(!f.NewFootage(10).Accepted && retained is { BufferedSeconds: 2, EligibleSeconds: 0 } &&
                 f.Cache.GetStatus(f.Id).BufferedSeconds == 2, "Retained footage availability ignored the saved endpoint.");
@@ -1762,7 +2000,7 @@ internal static class ReplayOwnershipChecks
             {
                 await waiting.Task.WaitAsync(Deadline);
                 await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(3.25));
-                f.Cache.ConfirmWindowLoss(f.Id);
+                f.Cache.ConfirmStoppedHistory(f.Id);
                 resume.SetResult();
                 var result = await Finish(save);
                 Require(!result.Succeeded && save.Request.End == 3.125 && f.Source.ExportCount == 0,
@@ -1777,13 +2015,23 @@ internal static class ReplayOwnershipChecks
         {
             using var f = new Fixture(path, audio: true);
             await f.Cache.StopWindowAcquisitionAsync(f.Id, f.Source.Trigger(2.5));
-            f.Cache.ConfirmWindowLoss(f.Id);
+            f.Cache.ConfirmStoppedHistory(f.Id);
             var saved = await Finish(f.Save(7));
             Require(saved.Succeeded && saved.Interval.End == 2.5, "Post-loss output extended beyond the stop clock.");
-            Require((await Finish(f.Save(2))).Interval.End == 2, "Earlier trigger moved forward.");
+            Require(SavedNotice(saved).Contains("No footage after window loss."), "Retained Save omitted window loss.");
+            var earlier = await Finish(f.Save(2));
+            Require(earlier.Interval.End == 2, "Earlier trigger moved forward.");
+            Require(!SavedNotice(earlier).Contains("window loss"), "Earlier trigger reported a later interruption.");
+            using var full = new Fixture(Path.Combine(path, "full"), replaySeconds: 2);
+            await full.Cache.StopWindowAcquisitionAsync(full.Id, full.Source.Trigger(3));
+            full.Cache.ConfirmStoppedHistory(full.Id);
+            var atLoss = await Finish(full.Save(3));
+            Require(atLoss.Succeeded && !atLoss.Interval.LimitedHistory &&
+                SavedNotice(atLoss) == "No footage after window loss. Saved 2 s.",
+                "A full interval requested at loss must still identify the interruption.");
             using var shortBuffer = new Fixture(Path.Combine(path, "short"), audio: true);
             await shortBuffer.Cache.StopWindowAcquisitionAsync(shortBuffer.Id, shortBuffer.Source.Trigger(1.75));
-            shortBuffer.Cache.ConfirmWindowLoss(shortBuffer.Id);
+            shortBuffer.Cache.ConfirmStoppedHistory(shortBuffer.Id);
             Require(shortBuffer.Cache.GetStatus(shortBuffer.Id).BufferedSeconds == 0.75 && !shortBuffer.Save(4).Accepted,
                 "Less than one usable second was reported or saved incorrectly.");
         });
@@ -2495,7 +2743,7 @@ internal static class ReplayOwnershipChecks
             var notifications = new ReplaySaveNotifications();
             var events = new ConcurrentQueue<string>();
             var firstDelivery = Signal(); var releaseFirst = Signal(); var secondStarted = Signal();
-            var notices = new RecorderNotifications((title, _, _, _) => events.Enqueue(title));
+            var notices = new RecorderNotifications(item => events.Enqueue(item.Title));
             var first = f.Save();
             // Hold A's result delivery after its export has released admission.
             var delayedFirst = new TaskCompletionSource<ReplaySaveResult>(TaskCreationOptions.RunContinuationsAsynchronously);

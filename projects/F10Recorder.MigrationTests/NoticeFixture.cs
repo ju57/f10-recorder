@@ -47,6 +47,25 @@ internal static class NoticeFixture
         CaptureVisibility.Configure(new Settings { CaptureMode = "window" });
     }
 
+    internal static WorkerRecorder CreateClient(string root, CapturePhase phase) => new(new WorkerStatus
+    {
+        Config = new Settings { CaptureMode = "window" },
+        ProfileStatus = new ProfileStatus { ExistingProfile = true },
+        Phase = phase,
+        Ready = phase == CapturePhase.Buffering,
+        Metrics = new RecorderMetrics()
+    }, _ => throw new IOException("Recorder commands are disabled."), root);
+
+    internal static void PresentStart(StorageNoticeStack stack, string root, Action<string> note)
+    {
+        using var client = CreateClient(root, CapturePhase.Starting);
+        new RecorderNotifications(item =>
+        {
+            note("present " + item.Title);
+            stack.PresentFromRecorder(client, item, null);
+        }).PauseChanged(false);
+    }
+
     internal static int Run(string[] args)
     {
         if (args is ["--notice-measure-plan" or "--notice-measure-close", var output] &&
@@ -126,7 +145,12 @@ internal static class NoticeFixture
     {
         using var stack = new StorageNoticeStack();
         bool interactive = action == "overlay";
-        var notice = witness == null ? stack.Transient : stack.Target;
+        var notice = action switch
+        {
+            "loss" => stack.Target,
+            "notice" => stack.RecordingChange,
+            _ => stack.Transient
+        };
         bool activated = false;
         notice.Activated += (_, _) => { activated = true; note("notice activated"); };
         notice.Opened += (_, _) => note($"opened {notice.Position} {notice.Bounds} scale={notice.RenderScaling}");
@@ -194,13 +218,7 @@ internal static class NoticeFixture
                         throw new TimeoutException("Press O in the source.");
                     await Watch(50);
                 }
-                using var client = new WorkerRecorder(new WorkerStatus
-                {
-                    Config = new Settings { CaptureMode = "window" },
-                    ProfileStatus = new ProfileStatus { ExistingProfile = true },
-                    Metrics = new RecorderMetrics()
-                },
-                    _ => throw new IOException("Recorder commands are disabled."), root);
+                using var client = CreateClient(root, CapturePhase.Unknown);
                 var settings = new SettingsWindow(client);
                 try
                 {
@@ -239,11 +257,7 @@ internal static class NoticeFixture
             else
             {
                 await Watch(3000);
-                new RecorderNotifications((title, message, kind, duration) =>
-                {
-                    note("present " + title);
-                    stack.Present(title, message, kind, duration, null);
-                }).PauseChanged(false);
+                PresentStart(stack, root, note);
                 if (!notice.IsVisible)
                     throw new IOException("Notice never opened.");
                 var rect = notice.PointToScreen(new Point(notice.Bounds.Width, notice.Bounds.Height));

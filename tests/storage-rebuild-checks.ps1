@@ -82,7 +82,7 @@ try {
     Invoke-StorageCheck measured @('--storage-rebuild-check','issue',$fixture)
     Invoke-StorageCheck measured @('--storage-rebuild-check','historical',$old)
     Update-FixtureSource 'projects/F10Recorder.Core/NoticeTitles.en.resx' 'Replay recording active' 'Changed presentation fixture'
-    Update-FixtureSource 'src/ReplayStatus.cs' 'Replay paused' 'Changed pause heading fixture'
+    Update-FixtureSource 'src/ReplayStatus.cs' '"Replay paused"' '"Changed pause heading fixture"'
     Update-FixtureSource 'projects/F10Recorder.Windows/WindowStyles.cs' 'Layered | Transparent);' 'Layered | Transparent | 1u);'
     Build-StorageCandidate consumer ('2' * 40)
     Invoke-StorageCheck consumer @('--storage-notice-check','Changed presentation fixture','Changed pause heading fixture')

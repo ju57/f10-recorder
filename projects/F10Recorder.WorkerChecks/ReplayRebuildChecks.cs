@@ -151,6 +151,10 @@ internal static partial class ReplayCalibrationCatalogChecks
             else
             {
                 WriteWindowFixture(root, key, fixture.Measurement);
+                WriteNativeWindowFixture(root, key with
+                {
+                    Canvas = WindowCanvas.Native900
+                });
                 var legacy = Path.Combine(root, "legacy");
                 TrustedStorage.CreatePrivateDirectory(legacy);
                 Write(legacy, fixture.Measurement);
@@ -181,6 +185,11 @@ internal static partial class ReplayCalibrationCatalogChecks
         {
             CheckLayout(root, silent);
             CheckLayout(dual, separate);
+            CheckRebuiltWindow(root, key, action == "reuse");
+            CheckRebuiltWindow(root, key with
+            {
+                Canvas = WindowCanvas.Native900
+            }, action == "reuse");
             Require(ReplayCalibrationCatalog.LoadPlaybackFrom(root, key, Hash("wrong host")).Model == null
                 && ReplayCalibrationCatalog.LoadPlaybackFrom(root, key with
                 {
@@ -328,6 +337,78 @@ internal static partial class ReplayCalibrationCatalogChecks
             }, exact));
             Reject(() => ReplayCalibrationRun.VerifyMp4Hash(Hash("original"), Hash("other")));
         }
+    }
+
+    static void WriteNativeWindowFixture(string root, ReplayPlaybackKey key)
+    {
+        var profile = WindowReplayProfile.FromContext(CaptureSession.WindowReferenceRecipe(key));
+        var (observations, measure) = ClientMeasurement(root, profile, key, 1600, 900);
+        var receipt = new WindowReplayReceipt(profile, measure(observations));
+        File.WriteAllBytes(Path.Combine(root, "window-native-1600x900-1m-v2.json"),
+            JsonSerializer.SerializeToUtf8Bytes(receipt));
+        var exact = ReplayCalibrationCatalog.LoadFrom(root, ControlledHost, 1, window: true, canvas: key.Canvas);
+        Require(exact.Model?.Revision == receipt.Measurement.Model.Revision && exact.Model.Measurement == null
+            && Applicable(exact.Model, root), "Native measurement failed on its own build. " + exact.Reason);
+    }
+
+    static void CheckRebuiltWindow(string root, ReplayPlaybackKey key, bool reuse)
+    {
+        string file = ReplayCalibrationCatalog.WindowReceiptName(key.Minutes, key.Canvas);
+        byte[] bytes = File.ReadAllBytes(Path.Combine(root, file));
+        var pin = new WindowReceiptBinding(root, key.Minutes, ReplayCalibrationCatalog.ByteHash(bytes))
+        {
+            Canvas = key.Canvas
+        };
+        var current = ReplayCalibrationCatalog.LoadPrivateWindow(pin, key, ControlledHost);
+        if (!reuse)
+        {
+            Require(current.Model == null && current.BuildProblem != ReplayBuildProblem.None,
+                "A storage-incompatible build accepted a window receipt. " + current.Reason);
+            return;
+        }
+
+        var source = ReplayCalibrationCatalog.ReadEvidence<WindowReplayReceipt>(bytes);
+        var model = current.Model ?? throw new IOException(current.Reason);
+        var profile = WindowReplayProfile.FromContext(CaptureSession.WindowReferenceRecipe(key));
+        string scope = profile.Scope(key.Minutes);
+        var origin = new ReplayMeasurementOrigin(source.Measurement.ReceiptHash,
+            source.Measurement.ExporterIdentity, source.Measurement.Model.Revision);
+        Require(model.Scope == scope && model.CaptureHeadroom.Scope == scope && model.Measurement == origin
+            && model.WindowReceipt == pin && model.WindowProfile == profile && Applicable(model, root)
+            && !model.SameMeasurement(model with
+            {
+                Measurement = null
+            }),
+            "The projected window lost its original measurement or client scope.");
+        var other = key.Canvas == WindowCanvas.Native900 ? WindowCanvas.FullHd : WindowCanvas.Native900;
+        Require(ReplayCalibrationCatalog.LoadPrivateWindow(pin, key with
+        {
+            Canvas = other
+        }, ControlledHost).Model == null
+            && ReplayCalibrationCatalog.LoadPrivateWindow(pin, key with
+            {
+                Endpoint = "other"
+            }, ControlledHost).Model == null,
+            "The projected window crossed the measured client or audio boundary.");
+
+        // Invalidate only a copy. Both original receipts remain available for the other consumers.
+        string copy = Path.Combine(root, "withdraw-" + key.Canvas);
+        TrustedStorage.CreatePrivateDirectory(copy);
+        string path = Path.Combine(copy, file);
+        File.WriteAllBytes(path, bytes);
+        var copied = pin with
+        {
+            Directory = copy
+        };
+        var held = ReplayCalibrationCatalog.LoadPrivateWindow(copied, key, ControlledHost).Model
+            ?? throw new IOException("Independent private receipt could not be pinned.");
+        Require(Applicable(held, copy), "The pinned copy was inapplicable before replacement.");
+        File.AppendAllText(path, " ");
+        var changed = ReplayCalibrationCatalog.LoadFrom(copy, ControlledHost, key.Minutes, window: true, canvas: key.Canvas);
+        Require(changed.Model?.Revision == held.Revision && !held.SameMeasurement(changed.Model)
+            && !Applicable(held, copy) && ReplayCalibrationCatalog.LoadPrivateWindow(copied, key, ControlledHost).Model == null
+            && File.ReadAllBytes(Path.Combine(root, file)).SequenceEqual(bytes),
+            "An equivalent replacement kept a stale window binding alive or changed the original file.");
     }
 
     static void WriteWindowFixture(string root, ReplayPlaybackKey key, ReplayCalibrationReceipt fixture)

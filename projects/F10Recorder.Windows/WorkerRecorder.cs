@@ -30,6 +30,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         status = initial; send = transport; post = action => action(); DataDirectory = dataDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
     }
     public Settings Config => status.Config;
+    public string NotificationDisplayName => status.NotificationDisplayName;
     internal MicrophoneState Microphone => status.Microphone;
     internal MicrophoneDevice[] MicrophoneDevices => status.MicrophoneDevices;
     internal string MicrophoneError => status.MicrophoneError;
@@ -53,6 +54,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public bool Paused => status.Paused;
     public bool Ready => status.Ready;
     public CapturePhase Phase => status.Phase;
+    public Guid? RecoveryWarningId => status.RecoveryWarningId;
     // A busy worker with no request rows has not demonstrated queue support.
     public bool CanSave => status.CanSave && (!status.Saving || status.ReplayRequests is { Length: > 0 });
     public bool Saving => status.Saving;
@@ -75,7 +77,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public RecorderMetrics Metrics => status.Metrics;
     public string EngineCapabilityContext => status.Instance + ":" + status.EngineCapabilityContext;
     public event Action Changed, OpenSettingsRequested, OverlayRequested, QuitRequested, PreparingScreenshot;
-    public event Action<string, string, NotificationKind, int> Notification;
+    public event Action<RecorderNotice> Notification;
     public event Action<string, bool> Saved;
     internal void Update(WorkerStatus next)
     {
@@ -99,7 +101,9 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 case "overlay": OverlayRequested?.Invoke(); break;
                 case "quit": QuitRequested?.Invoke(); break;
                 case "prepareScreenshot": PreparingScreenshot?.Invoke(); Fire("screenshotPrepared"); break;
-                case "notification": Notification?.Invoke(item.Title, item.Message, (NotificationKind)item.NotificationKind, item.Duration); break;
+                case "notification":
+                    Notification?.Invoke(item.ToNotice());
+                    break;
                 case "saved": Saved?.Invoke(item.Message, item.Success); break;
             }
         }
@@ -121,7 +125,15 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 post(() => { if (!disposed) { capabilityRevision++; modeKnown = false; status.Ready = false; status.CanSave = false; status.Phase = CapturePhase.Reconnecting; status.State = "Recorder unavailable · reconnecting…"; Changed?.Invoke(); } });
                 if (ex is WorkerProtocolMismatchException)
                 {
-                    post(() => { if (!disposed) { status.State = ex.Message; Notification?.Invoke("Recorder build mismatch", ex.Message, NotificationKind.Warning, 6000); Changed?.Invoke(); } });
+                    post(() =>
+                    {
+                        if (!disposed)
+                        {
+                            status.State = ex.Message;
+                            Notification?.Invoke(new("Recorder build mismatch", ex.Message, NotificationKind.Warning, 6000));
+                            Changed?.Invoke();
+                        }
+                    });
                     break;
                 }
                 if (!stopping && WorkerProtocol.WasStopped(DataDirectory))
@@ -147,9 +159,27 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     }
     async void Fire(string command, bool value = false)
     {
-        if (disposed || stopping) return;
-        try { await Command(new WorkerRequest { Command = command, Value = value }); }
-        catch (Exception ex) { if (!disposed) Notification?.Invoke("Recorder command failed", ex.Message, NotificationKind.Warning, 6000); Log.Write(ex.ToString()); }
+        if (disposed || stopping)
+        {
+            return;
+        }
+        try
+        {
+            await Command(new WorkerRequest { Command = command, Value = value });
+        }
+        catch (Exception ex)
+        {
+            ReportCommandFailure(ex);
+        }
+    }
+
+    void ReportCommandFailure(Exception error)
+    {
+        if (!disposed)
+        {
+            Notification?.Invoke(new("Recorder command failed", error.Message, NotificationKind.Warning, 6000));
+        }
+        Log.Write(error.ToString());
     }
     public void SampleForeground() { }
     // The UI thread owns this queue. Only wait for admission, never for export.
@@ -159,7 +189,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         if (Applying || disposed || stopping) return;
         if (submissions.Count >= 3)
         {
-            Notification?.Invoke("Replay not saved", "Three replay requests are awaiting confirmation.", NotificationKind.Warning, 6000);
+            Notification?.Invoke(new("Replay not saved", "Three replay requests are awaiting confirmation.", NotificationKind.Warning, 6000));
             return;
         }
         submissions.Enqueue(new WorkerRequest { Command = "save" }.ForDispatch());
@@ -179,8 +209,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             }
             catch (Exception ex)
             {
-                if (!disposed) Notification?.Invoke("Recorder command failed", ex.Message, NotificationKind.Warning, 6000);
-                Log.Write(ex.ToString());
+                ReportCommandFailure(ex);
             }
             finally { submissions.Dequeue(); }
         }

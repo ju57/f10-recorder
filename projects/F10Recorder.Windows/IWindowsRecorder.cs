@@ -3,11 +3,13 @@ namespace F10Recorder;
 internal interface IWindowsRecorder : IDisposable
 {
     Settings Config { get; }
+    string NotificationDisplayName { get; }
     ProfileStatus ProfileStatus { get; }
     string DataDirectory { get; }
     bool Paused { get; }
     bool Ready { get; }
     CapturePhase Phase { get; }
+    Guid? RecoveryWarningId { get; }
     bool CanSave { get; }
     bool Saving { get; }
     ReplayRequestStatus[] ReplayRequests => [];
@@ -25,7 +27,7 @@ internal interface IWindowsRecorder : IDisposable
     RecorderMetrics Metrics { get; }
     string EngineCapabilityContext { get; }
     event Action Changed, OpenSettingsRequested, OverlayRequested, QuitRequested, PreparingScreenshot;
-    event Action<string, string, NotificationKind, int> Notification;
+    event Action<RecorderNotice> Notification;
     event Action<string, bool> Saved;
     void SampleForeground();
     void SaveReplay();

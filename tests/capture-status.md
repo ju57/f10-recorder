@@ -8,6 +8,52 @@ used. Windows CI runs the dedicated `--capture-status` route.
 
 ## Contract
 
+The retry checks cover both supervisors' shared delay after repeated failures.
+The pause check simulates minimization, a display reset and late output. Only
+an explicit resume and a fresh attempt can restore readiness. These checks do
+not time a real source return.
+
+The window motion reader distinguishes a complete static sample from a
+broken stream. End the input before the first picture, one byte short of
+a full picture and after one complete picture. In each case require a
+read failure if the stream ended spontaneously. The same end of stream
+after a requested stop must stay quiet. A normal twelve-picture static
+sample needs no warning. Inspect a spontaneous exit after joining the
+reader. A nonzero exit must raise a warning and veto even a complete
+movement sample. Exercise both outcomes with memory streams and controlled
+process results.
+
+Point the reader at a missing private engine directory. Pausing must prevent
+the attempt. When the approved engine is missing or fails verification,
+the [explicit repair action](../docs/adr/0002-managed-recording-engine.md)
+must replace a previous read warning. A successful verification clears
+that repair advice. An interrupted read cannot clear a read error. A
+complete static sample clears it and still requires motion to resume.
+Keep the two-second retry interval and the same warning on repeated
+failures. Give a read error and an unavailable engine identical wording.
+The change in cause must still produce a new warning. Changing only the
+wording of the same error must preserve the warning identity. After an
+interruption, [repair must preserve the original Save source](replay-output-demand.md#--replay-storage-host-resume).
+At an unsupported client size the size warning takes precedence.
+Restoring a supported size alone must leave the interrupted generation
+waiting for proof of return. The check never starts an encoder or reads
+pixels from a window.
+
+The worker observes producer exit and storage before checking the same
+session for Save. It reads queue capacity, completed history and eligible
+footage from one snapshot after those observations. A paused reply with
+missing or empty history, an active producer or a storage hold must
+keep Save off. A subsequent consistent reply can expose a stopped
+session without granting recording readiness.
+The [retirement checks](replay-ownership.md#f10recorderworkerchecks---replay-retirement)
+exercise the session and export behind that reply.
+
+Send a recovery warning and a successful Save in one batch. The warning
+must use the source notice so the Save result cannot overwrite it. Include a
+return to healthy capture in the same batch. Its ready notification must
+leave the Save result and any missing interval visible.
+The [hidden controls](storage-controls.md) exercise the desktop receiver.
+
 Capture supervision owns the current immutable phase/readiness/message snapshot.
 Its status-changed event is a wake-up signal: the owner-thread callback reads the
 latest status at delivery, after the engine-generation/disposal guard. Historical
@@ -15,10 +61,29 @@ payloads cannot overwrite a newer state. Capture attempts have identities distin
 from replay sessions, including during initialization before replay registration.
 Retired attempts cannot publish ready or non-ready observations.
 
+When four earlier sessions are still closing, the supervisor waits between
+producers. A different phase with identical text must not suppress the recovery
+warning. Repeated polls in the same wait must leave retained Save available
+without announcing another loss. A late poll cannot invalidate a new producer
+or override Pause.
+
 Only supervisor health/progress evidence can establish readiness. A status read
 may reject readiness if the current capture process is unavailable; process
 liveness alone can never establish or restore it. This is a point-in-time check,
 not proof of advancing pictures or a guarantee about subsequent process lifetime.
+Have a status read observe an exited process while the supervisor is
+between polls. Repair must wait until the history is safe. Pause must
+use the first observation as its cutoff and keep the interruption in
+the saved result. Exercise the worker's metrics read with owner events
+queued, before and after the first ready publication. A missing PID
+before process attachment must leave startup alone. If the first
+publication detects exit, the next poll must keep its cutoff.
+A positive liveness probe, delayed healthy observation or repeated
+frame count cannot by itself clear the cutoff.
+Fresh supervisor progress on the same live attempt can. A new attempt
+starts with no inherited cutoff. If its launch fails between polls, its
+warning must replace the preceding display outage. Log each new cause
+once even when the visible phase stays the same.
 Pause/restart/shutdown invalidate immediately. Source loss invalidates capture
 before acquisition draining, while completed footage can remain available for
 saving. Rebinding starts a fresh attempt and independent replay timeline.
@@ -31,10 +96,30 @@ ReplayCache retains accepted-save ownership, first-stop cutoffs and retirement.
 Phases are explicit; English display text never determines a phase or recovery
 notification. Logs record meaningful capture transitions at their authoritative
 transition point, with sequence/attempt identity and reason. Duration-only updates
-do not flood the log. Callbacks and logging run outside the status lock. Latest
-capture status wins when the owner queue catches up: ended recovery notices may
-be skipped, while diagnostic history remains. Pause confirmations and ordered
-save results remain separate events.
+do not flood the log. Callbacks and logging run outside the status lock.
+The owner queue presents current status. An intermediate retry message can
+expire before delivery. A confirmed source interruption remains pending
+until the owner reads it for presentation. If capture is already restarting
+or healthy, report the interruption once alongside the new status. Ordinary
+status reads cannot consume it. Pause clears a pending interruption.
+Pause confirmations and ordered save results remain separate events.
+
+A display reset can invalidate the capture attempt before the selected
+window producer stops. Check both an available window and one minimized
+at that moment. In both cases the interruption must reach a delayed
+reader exactly once. A late observation must leave an explicit restart
+or Pause in control. Repeat with a producer failure followed by a
+new attempt before the next owner read. A process exit observed by a
+status read must also block live Save while the supervisor establishes
+the cutoff. Repeat with the previous warning still visible and the new
+attempt's ready callback pending. The reply must identify the new loss
+and refuse Save without reading the queue again. Begin a display drain
+inside the worker's exit callback on the same session. With one list
+read the reply must show zero eligible seconds until the supervisor
+confirms the cutoff. The following reply must show the two confirmed
+seconds and allow Save. When sampled metrics report a storage hold,
+the reply must not offer Save or report readiness, even before Pause
+is observed.
 
 ## Coverage and effects
 

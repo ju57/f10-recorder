@@ -67,6 +67,8 @@ internal sealed record ReplayCalibrationSourceReceipt(string Label, string Acqui
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string HybridHash { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WindowLaunchEvidence WindowLaunch { get; init; }
 }
 internal sealed record ReplayCalibrationReceipt(string Revision, string RecipeHash, string ExporterIdentity, string HostIdentity,
     ReplayReferenceModel Model, ReplayCalibrationSourceReceipt[] Sources, double MaximumActiveGapMs,
@@ -79,6 +81,7 @@ internal sealed record ReplayCalibrationReceipt(string Revision, string RecipeHa
 internal static partial class ReplayCalibrationCatalog
 {
     internal static Func<int, ReplayCalibrationAvailability> CandidateForChecks;
+    const string NativeWindowRevision = "selected-window-native-measurement-v2";
     internal const string ReceiptRevision = "reference-measurement-qualification-v9";
     internal const string FileName = "reference-v1.json";
     internal static string FileNameFor(int replayMinutes) => replayMinutes == 5 ? FileName
@@ -96,6 +99,16 @@ internal static partial class ReplayCalibrationCatalog
     const string StagingRecipe = "staging=accepted-calibrated-scratch-and-held-authority-only|training=unstaged|packet-heldouts=protected-input-sha256-at-most8MiB-feed-and-producer-joined|exact-fallback=unstaged";
     const string AcquisitionRecipe = "index=complete-accepted-selection-prepared-hits-plus-real-misses|hits<=live-prepared-owners<=inputs|misses=actual-finished-sources|miss-workers=min(4,misses)-cancellable30s-real-joined|all-hit=pristine-unused-batch-no-started-reader-empty-lifetime-joined|all-accepted-source-byte-hashes-remain-complete";
     internal static readonly string RecipeHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Recipe + "|" + StagingRecipe + "|" + AcquisitionRecipe)));
+    static readonly string s_nativeWindowRecipe = ByteHash(Encoding.UTF8.GetBytes(
+        Recipe.Replace("1920x1080-video", "1600x900-video", StringComparison.Ordinal) + "|" + StagingRecipe + "|"
+        + AcquisitionRecipe + "|selected-window-native-v2|client=1600x900|each-command-and-acquisition-bound"));
+
+    internal static string RecipeFor(WindowCanvas canvas) => canvas switch
+    {
+        WindowCanvas.FullHd => RecipeHash,
+        WindowCanvas.Native900 => s_nativeWindowRecipe,
+        _ => throw new IOException("Unknown measurement recipe.")
+    };
 
     internal static bool IndexAcquisitionValid(ReplayCalibrationIndexReceipt index,int inputs,int replayMinutes=5)
     {
@@ -112,18 +125,6 @@ internal static partial class ReplayCalibrationCatalog
             && index.FinishedSources==a.Misses && index.Joined && index.CancellableReads && index.ReadDeadlineMilliseconds==30000;
     }
     // Native metadata only: no device context, probe, renderer or encoder starts.
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    struct DisplayDevice
-    {
-        internal uint Size;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] internal string Name;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Description;
-        internal uint Flags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Identity;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Key;
-    }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    static extern bool EnumDisplayDevices(string device, uint index, ref DisplayDevice display, uint flags);
     internal static ReplayHostFacts CaptureHostFacts()
     {
             using var account = WindowsIdentity.GetCurrent();
@@ -131,8 +132,11 @@ internal static partial class ReplayCalibrationCatalog
             for (uint index = 0; ; index++)
             {
                 Require(index < 32);
-                var display = new DisplayDevice { Size = (uint)Marshal.SizeOf<DisplayDevice>() };
-                if (!EnumDisplayDevices(null, index, ref display, 0)) break;
+                var display = new Native.DisplayDevice { Size = (uint)Marshal.SizeOf<Native.DisplayDevice>() };
+                if (!Native.EnumDisplayDevices(null, index, ref display, 0))
+                {
+                    break;
+                }
                 if (!display.Identity.StartsWith(@"PCI\", StringComparison.OrdinalIgnoreCase)) continue;
                 const string prefix = @"\Registry\Machine\";
                 Require(display.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
@@ -165,16 +169,66 @@ internal static partial class ReplayCalibrationCatalog
     internal static ReplayCalibrationAvailability Load(int replayMinutes) => CandidateForChecks?.Invoke(replayMinutes)
         ?? LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: replayMinutes);
 
-    internal static ReplayCalibrationAvailability LoadForSource(ReplayPlaybackKey key, bool window) =>
-        window && key.TrackLayout == AudioTrackLayout.Separate ? new(null, "Window recording has no separate audio storage measurement.") : window
-        ? LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: key.Minutes, window: true)
-        : LoadPlayback(key);
+    internal static ReplayCalibrationAvailability LoadForSource(ReplayPlaybackKey key, bool window,
+        ReplayQualificationBinding qualification = null)
+    {
+        // A qualification worker is pinned to one complete receipt. Never try the
+        // account catalog if that file disappears, changes or fails validation.
+        if (!window && key.Canvas != WindowCanvas.FullHd)
+        {
+            return new(null, "A window measurement cannot authorize a display.");
+        }
+        if (qualification is WindowReceiptBinding selected && window)
+        {
+            return LoadPrivateWindow(selected, key);
+        }
+        if (qualification != null)
+        {
+            if (window || qualification is not ReplayPlaybackBinding monitor
+                || key != new ReplayPlaybackKey(1, false, "") || key != monitor.Key)
+            {
+                return new(null, "Private qualification belongs to a different capture profile.");
+            }
+            var result = LoadPlaybackFrom(qualification.Directory, key);
+            return result.Model == null || result.Model.Playback == monitor
+                ? result : new(null, "Private monitor calibration changed.");
+        }
+        if (!window)
+        {
+            return LoadPlayback(key);
+        }
+        if (key.TrackLayout == AudioTrackLayout.Separate)
+        {
+            return new(null, "Window recording has no separate audio storage measurement.");
+        }
+        return LoadFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), replayMinutes: key.Minutes,
+            window: true, canvas: key.Canvas);
+    }
+
+    internal static ReplayCalibrationAvailability LoadPrivateWindow(WindowReceiptBinding selected, ReplayPlaybackKey key,
+        string hostIdentity = null)
+    {
+        if (selected is not { Minutes: 1 } || key.Minutes != selected.Minutes || selected.Canvas != key.Canvas || !key.Audio
+            || key.TrackLayout != AudioTrackLayout.Mixed || string.IsNullOrWhiteSpace(key.Endpoint))
+        {
+            return new(null, "Private qualification requires the measured one-minute window and playback profile.");
+        }
+        var result = LoadFrom(selected.Directory, hostIdentity, key.Minutes, window: true, canvas: key.Canvas);
+        if (result.Model == null)
+        {
+            return result;
+        }
+        return result.Model.WindowReceipt == selected
+            && result.Model.WindowProfile.EndpointHash == ReplayReferenceModel.Hash(key.Endpoint)
+            ? result : new(null, "Private window calibration or playback device changed.");
+    }
 
     internal static ReplayCalibrationAvailability LoadFrom(string protectedDirectory, string hostIdentity = null, int replayMinutes = 5,
-        bool window = false, ReplayPlaybackKey? playback = null)
+        bool window = false, WindowCanvas canvas = WindowCanvas.FullHd, ReplayPlaybackKey? playback = null)
     {
         try
         {
+            Require(window || canvas == WindowCanvas.FullHd, "Only window receipts have a Native canvas.");
             if (!Directory.Exists(protectedDirectory)) return new(null, "Reference calibration is absent.");
             if (window && !ReplayReferenceModel.SupportedMinutes(replayMinutes))
                 return new(null, "Selected-window replay duration is unmeasured.");
@@ -188,7 +242,7 @@ internal static partial class ReplayCalibrationCatalog
             if (!window && File.Exists(Path.Combine(protectedDirectory, CoverageFileName)))
                 return LoadCoverageFrom(protectedDirectory, hostIdentity, replayMinutes);
             using var directory = TrustedStorage.Acquire(protectedDirectory);
-            string file = Path.Combine(protectedDirectory, window ? $"window-{replayMinutes}m-v1.json" : FileNameFor(replayMinutes));
+            string file = Path.Combine(protectedDirectory, window ? WindowReceiptName(replayMinutes, canvas) : FileNameFor(replayMinutes));
             // A read lease denies replacement, deletion and writers through validation.
             using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             TrustedStorage.ValidateFile(file);
@@ -199,19 +253,34 @@ internal static partial class ReplayCalibrationCatalog
             UniqueProperties(document.RootElement);
             var binding = window ? JsonSerializer.Deserialize<WindowReplayReceipt>(bytes, Json) : null;
             var receipt = window ? binding?.Measurement : JsonSerializer.Deserialize<ReplayCalibrationReceipt>(bytes, Json);
-            Validate(receipt, hostIdentity ?? HostIdentity, directory: protectedDirectory);
+            Validate(receipt, hostIdentity ?? HostIdentity, canvas: canvas, directory: protectedDirectory);
             Require(receipt.Model.ReplayMinutes == replayMinutes, "Catalog duration differs from the requested profile.");
             if (window)
             {
                 var profile = binding.Profile;
-                Require(profile != null && Hash(profile.ArgumentsHash) && Hash(profile.EndpointHash)
-                    && receipt.Model.CaptureHeadroom != null && profile.Scope(replayMinutes, receipt.ExporterIdentity) == receipt.Model.Scope,
+                Require(profile != null && profile.Canvas == canvas && Hash(profile.ArgumentsHash) && Hash(profile.EndpointHash)
+                    && receipt.Model.CaptureHeadroom != null
+                    && profile.Scope(replayMinutes, receipt.ExporterIdentity) == receipt.Model.Scope,
                     "Selected-window evidence does not match the capture profile.");
                 // Every acquisition has a new audio pipe and session path.
                 // The issuer must independently check the six original graphs.
                 Require(receipt.Sources.Select(s => s.CaptureArgumentsHash).Distinct().Count() == 6,
                     "Selected-window evidence reuses a capture command.");
-                return new(Project(receipt, profile.Scope(replayMinutes)) with { WindowProfile = profile }, null);
+                if (canvas == WindowCanvas.Native900)
+                {
+                    var key = new ReplayPlaybackKey(replayMinutes, true, "recipe-only") { Canvas = canvas };
+                    Require(profile.ArgumentsHash == ReplayReferenceModel.Hash(CaptureSession.WindowReferenceRecipe(key).Arguments),
+                        "Native measurement uses a different capture command.");
+                }
+                var windowReceipt = new WindowReceiptBinding(Path.GetFullPath(protectedDirectory), replayMinutes, ByteHash(bytes))
+                {
+                    Canvas = canvas
+                };
+                return new(Project(receipt, profile.Scope(replayMinutes)) with
+                {
+                    WindowProfile = profile,
+                    WindowReceipt = windowReceipt
+                }, null);
             }
             if (receipt.ExporterIdentity != ReplayReferenceModel.ExporterIdentity)
             {
@@ -236,17 +305,46 @@ internal static partial class ReplayCalibrationCatalog
         }
     }
 
+    internal static string WindowReceiptName(int minutes, WindowCanvas canvas) => canvas switch
+    {
+        WindowCanvas.FullHd => $"window-{minutes}m-v1.json",
+        WindowCanvas.Native900 => $"window-native-1600x900-{minutes}m-v2.json",
+        _ => throw new IOException("No receipt for this window size.")
+    };
+
+    static bool WindowReceiptStillPresent(WindowReceiptBinding binding)
+    {
+        using var owner = TrustedStorage.Acquire(binding.Directory);
+        string file = Path.Combine(binding.Directory, WindowReceiptName(binding.Minutes, binding.Canvas));
+        using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        TrustedStorage.ValidateFile(file);
+        return input.Length is > 0 and <= MaximumBytes && Convert.ToHexString(SHA256.HashData(input)) == binding.FileHash;
+    }
+
     // Call before numeric use, for the actual destination. Never infer filesystem
     // identity from a nominal drive letter (mount points may name another volume).
     internal static bool IsApplicableToDestination(ReplayReferenceModel model, string destination, string hostIdentity = null)
     {
         try
         {
-            if (model?.Coverage != null) return CoverageApplicable(model, destination, hostIdentity);
-            if (model == null) return false;
+            if (model?.WindowReceipt is { } window && (model.WindowProfile == null
+                || model.WindowProfile.Canvas != window.Canvas || model.WindowProfile.Scope(window.Minutes) != model.Scope
+                || model.ReplayMinutes != window.Minutes || !WindowReceiptStillPresent(window)))
+            {
+                return false;
+            }
+            if (model?.Coverage != null)
+            {
+                return CoverageApplicable(model, destination, hostIdentity);
+            }
+            if (model == null)
+            {
+                return false;
+            }
             hostIdentity ??= HostIdentity;
             var revision = ModelRevision(model.Scope, model.Volume, model.AllocationUnit, model.FinalResidual,
-                model.SampledFinalizationExtra, model.TrainingReceipts, hostIdentity, model.CaptureHeadroom, model.ReplayMinutes);
+                model.SampledFinalizationExtra, model.TrainingReceipts, hostIdentity, model.CaptureHeadroom, model.ReplayMinutes,
+                model.WindowProfile?.Canvas ?? WindowCanvas.FullHd);
             if (model.Training is { } training)
             {
                 if (!training.Applies(model, destination, hostIdentity)) return false;
@@ -282,27 +380,41 @@ internal static partial class ReplayCalibrationCatalog
     // any held-out sample. The receipt creation path never refits a model.
     internal static string ModelRevision(string scope, string volume, long allocationUnit,
         long residual, long extra, string[] trainingReceipts, string hostIdentity = null, ReplayCaptureHeadroom captureHeadroom = null,
-        int replayMinutes = 5) => ReplayReferenceModel.Hash(new
+        int replayMinutes = 5, WindowCanvas canvas = WindowCanvas.FullHd) => ReplayReferenceModel.Hash(new
         {
-            recipe = RecipeHash, exporter = ReplayReferenceModel.ExporterIdentity, host = hostIdentity ?? HostIdentity,
+            recipe = RecipeFor(canvas), exporter = ReplayReferenceModel.ExporterIdentity, host = hostIdentity ?? HostIdentity,
             scope, volume, allocationUnit, residual, extra, trainingReceipts, captureHeadroom, replayMinutes,
             inputLimit = ReplayReferenceModel.InputLimit(replayMinutes), inputCountLimit = ReplayReferenceModel.InputCountLimit(replayMinutes),
             concatLimit = ReplayReferenceModel.ConcatLimit(replayMinutes)
         });
 
+    static (string Revision, string Recipe) MeasurementRecipe(WindowCanvas canvas, bool videoOnly, bool separate)
+    {
+        if (separate)
+        {
+            return (SeparateMeasurementRevision, SeparateRecipeHash);
+        }
+        if (videoOnly)
+        {
+            return (VideoOnlyRevision, VideoOnlyRecipeHash);
+        }
+        return (canvas == WindowCanvas.Native900 ? NativeWindowRevision : ReceiptRevision, RecipeFor(canvas));
+    }
+
     internal static ReplayCalibrationReceipt CreateReceipt(ReplayReferenceModel model,
         ReplayCalibrationSourceReceipt[] sources, double maximumActiveGapMs, string observationHash, string admissionHash, string hostIdentity = null,
         ReplayCalibrationSourceReceipt[] legacyOutputs = null, ReplayHostFacts hostFacts = null, bool videoOnly = false,
-        bool separate = false)
+        bool separate = false, WindowCanvas canvas = WindowCanvas.FullHd)
     {
         hostFacts ??= hostIdentity == null ? CaptureHostFacts() : null;
         hostIdentity ??= hostFacts.Identity;
-        var receipt = new ReplayCalibrationReceipt(separate ? SeparateMeasurementRevision : videoOnly ? VideoOnlyRevision : ReceiptRevision,
-            separate ? SeparateRecipeHash : videoOnly ? VideoOnlyRecipeHash : RecipeHash, ReplayReferenceModel.ExporterIdentity, hostIdentity,
+        var measurement = MeasurementRecipe(canvas, videoOnly, separate);
+        var receipt = new ReplayCalibrationReceipt(measurement.Revision, measurement.Recipe,
+            ReplayReferenceModel.ExporterIdentity, hostIdentity,
             model, sources?.ToArray(), maximumActiveGapMs, observationHash, admissionHash, null, legacyOutputs?.ToArray(), hostFacts,
             ReplayBuildEvidence.Current ?? ReplayBuildEvidence.ExactOnly);
         receipt = receipt with { ReceiptHash = HashReceipt(receipt) };
-        Validate(receipt, hostIdentity, videoOnly: videoOnly, separate: separate);
+        Validate(receipt, hostIdentity, videoOnly: videoOnly, separate: separate, canvas: canvas);
         // Serializability and the same cap apply before a future collector writes.
         Require(JsonSerializer.SerializeToUtf8Bytes(receipt, Json).Length <= MaximumBytes);
         return receipt;
@@ -376,13 +488,17 @@ internal static partial class ReplayCalibrationCatalog
     }
 
     static void Validate(ReplayCalibrationReceipt receipt, string hostIdentity, ReplayMeasurementIdentity original = null,
-        bool videoOnly = false, bool separate = false, string directory = null)
+        bool videoOnly = false, bool separate = false, WindowCanvas canvas = WindowCanvas.FullHd,
+        string directory = null)
     {
+        Require(canvas == WindowCanvas.FullHd || !videoOnly && !separate && original == null,
+            "Native window measurements require independent mixed-audio evidence.");
         Require(!separate || (!videoOnly && original == null), "Separate measurements require their dedicated recipe.");
         Require(receipt != null, "Receipt is absent.");
         Require(Hash(hostIdentity) && receipt.HostIdentity == hostIdentity, "Host identity mismatch (OS/account/device/driver context).");
-        Require(receipt.RecipeHash == (original?.Recipe ?? (separate ? SeparateRecipeHash : videoOnly ? VideoOnlyRecipeHash : RecipeHash)), "Measurement recipe changed.");
-        Require(receipt.Revision == (original?.Revision ?? (separate ? SeparateMeasurementRevision : videoOnly ? VideoOnlyRevision : ReceiptRevision))
+        var measurement = MeasurementRecipe(canvas, videoOnly, separate);
+        Require(receipt.RecipeHash == (original?.Recipe ?? measurement.Recipe), "Measurement recipe changed.");
+        Require(receipt.Revision == (original?.Revision ?? measurement.Revision)
             && Hash(receipt.ReceiptHash) && (original != null || receipt.ReceiptHash == HashReceipt(receipt)) && Gap(receipt.MaximumActiveGapMs)
             && Hash(receipt.ObservationHash) && Hash(receipt.AdmissionHash), "Invalid measurement receipt.");
         if (original != null)
@@ -464,7 +580,7 @@ internal static partial class ReplayCalibrationCatalog
             "Every variant needs distinct sample, final object and independent decode evidence.");
         foreach (var source in outputs)
         {
-            ValidateOutput(source, model, receipt.MaximumActiveGapMs, videoOnly, format);
+            ValidateOutput(source, model, receipt.MaximumActiveGapMs, videoOnly, canvas, format);
         }
         var outputProcesses = outputs.SelectMany(s => s.ExportProcesses.Append(s.Decode)
             .Concat(s.RuntimeValidation == null ? [] : new[] { s.RuntimeValidation })).ToArray();
@@ -501,11 +617,17 @@ internal static partial class ReplayCalibrationCatalog
     }
 
     internal static void ValidateOutput(ReplayCalibrationSourceReceipt source, ReplayReferenceModel model, double maximumActiveGapMs,
-        bool videoOnly = false) => ValidateOutput(source, model, maximumActiveGapMs, videoOnly, ExportFormat.Current);
+        bool videoOnly = false, WindowCanvas canvas = WindowCanvas.FullHd) =>
+        ValidateOutput(source, model, maximumActiveGapMs, videoOnly, canvas, ExportFormat.Current);
 
     static void ValidateOutput(ReplayCalibrationSourceReceipt source, ReplayReferenceModel model, double maximumActiveGapMs,
-        bool videoOnly, ExportFormat format)
+        bool videoOnly, WindowCanvas canvas, ExportFormat format)
     {
+            var (width, height) = canvas.Size();
+            Require(canvas == WindowCanvas.Native900
+                ? !videoOnly && source.WindowLaunch == new WindowLaunchEvidence(source.AcquisitionIdentity,
+                    source.CaptureArgumentsHash, width, height)
+                : source.WindowLaunch == null, "Launch dimensions, acquisition or command do not match.");
             Require(Hash(source.AcquisitionIdentity) && Hash(source.SampleHash) && Hash(source.SelectionHash) && Hash(source.RequestSelectionHash)
                 && Hash(source.CaptureArgumentsHash) && Hash(source.ExportArgumentsHash) && Hash(source.SourcePicturesHash)
                 && source.Scope == model.Scope && source.Volume == model.Volume && source.AllocationUnit == model.AllocationUnit
@@ -520,7 +642,7 @@ internal static partial class ReplayCalibrationCatalog
                 && source.MaximumActiveGapMs <= maximumActiveGapMs
                 && Process(source.Capture) && Process(source.Source) && IdentifiedProcess(source.Decode)
                 && source.AllTracksDecoded && source.ReferenceVideoFormat && source.SourceLineageVerified
-                && source.VideoWidth == 1920 && source.VideoHeight == 1080
+                && source.VideoWidth == width && source.VideoHeight == height
                 && source.SourcePictureIds?.Length == 3 && source.SourcePictureHashes?.Length == 3 && source.SourcePictureHashes.All(Hash));
             var normal = source.NormalValidation;
             Require(videoOnly

@@ -30,8 +30,16 @@ internal static class CalibrationPattern
     }
     internal const string VideoOnlyRecipe = "GDI texture320x180-nearest-scale; static/translation/cut-every15frames; barcode=frame/divisor-bounded25000; no audio";
     internal static bool ValidLabel(string label) => label is "T01" or "T02" or "T03" or "H02" or "H01" or "H03";
-    internal static int Run(string root, string label, bool manualHandoff = false, int? lifetimeSeconds = null, bool sourceReference = false,PresentationPlanBinding presentation=null, bool videoOnly = false, string namedEndpoint = null, bool microphone = false)
+    internal static int Run(string root, string label, bool manualHandoff = false, int? lifetimeSeconds = null,
+        bool sourceReference = false, PresentationPlanBinding presentation = null, bool videoOnly = false,
+        string namedEndpoint = null, bool microphone = false,
+        WindowCanvas canvas = WindowCanvas.FullHd)
     {
+        if (canvas != WindowCanvas.FullHd && (canvas != WindowCanvas.Native900 || !manualHandoff || sourceReference
+            || presentation != null || videoOnly || namedEndpoint != null || microphone))
+        {
+            return 2;
+        }
         if (!ValidLabel(label) || videoOnly && (sourceReference || presentation != null)) return 2;
         if (microphone && namedEndpoint == null) return 2;
         if (namedEndpoint != null && (!manualHandoff || videoOnly || sourceReference || presentation != null || namedEndpoint.Length == 0)) return 2;
@@ -45,7 +53,8 @@ internal static class CalibrationPattern
             wake = new CalibrationWakeLease();
             display.AwaitDisplayOn();
             File.WriteAllText(Path.Combine(root, "fixture-desktop-admitted.json"), JsonSerializer.Serialize(display.Snapshot()));
-            using var form = new Pattern(root, label, lifetimeSeconds ?? (manualHandoff ? ManualLifetimeSeconds : 350), activate: !manualHandoff, sourceReference,presentation,videoOnly,namedEndpoint,microphone);
+            using var form = new Pattern(root, label, lifetimeSeconds ?? (manualHandoff ? ManualLifetimeSeconds : 350),
+                activate: !manualHandoff, sourceReference, presentation, videoOnly, namedEndpoint, microphone, canvas);
             Forms.Application.Run(form);
             return 0;
         }
@@ -137,7 +146,9 @@ internal static class CalibrationPattern
         readonly bool nativeReference;
         long armQpc,preRows;double preMaximumSeconds;double? armCpu;
         int frame;
-        internal Pattern(string root, string label, int lifetimeSeconds, bool activate, bool sourceReference,PresentationPlanBinding presentationBinding, bool videoOnly, string namedEndpoint, bool microphone)
+        internal Pattern(string root, string label, int lifetimeSeconds, bool activate, bool sourceReference,
+            PresentationPlanBinding presentationBinding, bool videoOnly, string namedEndpoint, bool microphone,
+            WindowCanvas canvas)
         {
             if(presentationBinding!=null)PresentationMethod.ValidateFixture(label,sourceReference,lifetimeSeconds);
             this.root = root; this.label = label;
@@ -146,7 +157,20 @@ internal static class CalibrationPattern
             this.lifetimeSeconds = lifetimeSeconds;
             maximumAnimatedFrame = MaximumAnimatedFrame(lifetimeSeconds);
             FormBorderStyle = Forms.FormBorderStyle.None; StartPosition = Forms.FormStartPosition.Manual;
-            Bounds = Forms.Screen.PrimaryScreen.Bounds; TopMost = true; DoubleBuffered = true;
+            var screen = Forms.Screen.PrimaryScreen.Bounds;
+            Bounds = screen;
+            if (canvas == WindowCanvas.Native900)
+            {
+                var (width, height) = canvas.Size();
+                if (screen.Width != 1920 || screen.Height != 1080)
+                {
+                    throw new IOException("The Native window fixture requires the reviewed primary display.");
+                }
+                Bounds = new Drawing.Rectangle(screen.X + (screen.Width - width) / 2,
+                    screen.Y + (screen.Height - height) / 2, width, height);
+            }
+            TopMost = true;
+            DoubleBuffered = true;
             Text = "F10 bounded storage calibration " + label;
             if (videoOnly || namedEndpoint != null)
             {

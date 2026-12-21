@@ -7,7 +7,11 @@ same script without the switch. It builds seven isolated Release candidates
 using private synthetic metadata on NTFS. The consumer changes the Git
 revision, an actual notice title, the paused state heading in Core and
 the passive window flags in Windows. It exercises mixed, silent and separate
-playback, direct measurements, window admission and Resume. The remaining
+playback, direct measurements, window admission and Resume. For both
+1920 × 1080 and Native 1600 × 900 the consumer must keep the original
+window receipt, project the scope and headroom together, and refuse a
+different endpoint, canvas or replacement file with the same model.
+The replacement check changes only a private copy. The remaining
 builds change a storage guard, the free-space floor, add an unknown class
 inside a presentation file, redirect a storage calculation through a C#
 extension block and introduce a direct dependency on presentation.
@@ -335,6 +339,12 @@ Run these WorkerChecks modes in order, using fresh private directories below
    checking the host or starting a child.
 2. `--playback-acquisition-checks <fresh-folder>` exercises the schedule
    with controlled metadata and 60 small placeholder files per acquisition.
+   It also checks the exact delayed timing message and rejects extra or
+   malformed lines. The pinned window-stop queue build requires one such
+   line for the one-minute video-only primary display recipe, after the
+   diagnostic reader drains and the capture producer exits normally.
+   The standard build rejects this message. The tests use simulated
+   closure evidence and cannot qualify an actual capture.
    The existing literal receipt fixture needs 4096-byte NTFS allocation units.
    Real private guards, claims, file reads and capacity checks apply.
    The supplied child counts, input identities and output records are simulated.
@@ -1373,10 +1383,53 @@ overflow rejection, unmeasured rejection and volume binding without Windows.
 `--replay-storage-host-resume <fresh-root>` supplies supervisor observations to
 an isolated paused host and checks explicit Resume intent while the previous
 durable guard is still present, later healthy buffering, an effective subsequent
-Pause command and a new storage stop. It owns only a hidden shortcut window and
-tiny profile/report files; no capture engine, child, media, audio, model, visible
-UI or startup write runs. Native acquisition/producer shutdown remain separate
-verification requirements.
+Pause command and a new storage stop. Delay notification delivery until a
+new attempt starts. The host must present the current phase and report
+the earlier display interruption once. A second private host supplies
+two seconds of closed nonmedia history and an in-memory storage fixture.
+While paused, repair and restart-required Apply must be refused before retirement.
+A shortcut change and a simulated commit failure must retain paused history.
+With no interrupted or paused history, let repair retire the engine and
+withdraw the model. Check the shortcut
+and Save command report the hold. A failed final Resume check must preserve
+the pause. Restore the model and require explicit Resume.
+
+With acquisition stopped and history confirmed after window loss, display
+loss or another interruption, fail repair before the first Save. Verify the
+same session, both seconds and the original loss reason on that Save. A
+queue-engine build also retries the repair using a private copy of its
+bundled executable (allow 16 MiB extra). Only the verified file lease runs.
+No engine process starts and no network request or installation occurs.
+Delay another Save outcome across an explicit restart and engine replacement.
+Check that its interval and gap arrive once.
+
+Also start a paused host with a private window binding and a supplied
+dummy playback ID. Missing, invalid and withdrawn receipts must all refuse
+Resume without starting a producer or saving a running preference.
+An additional isolated host uses a closed source and a rejecting image
+reader. Delay the UI acknowledgement, then deliver a new loss or a
+coalesced interruption. Neither late reply can start a read. Hold a
+controlled read through a loss and require screenshot exclusion until
+the reader finishes. Reverse the order and request an image immediately
+after a source warning, including one coalesced with recovery. Neither
+the local nor remote UI may be asked to hide. Repeat the status after
+two seconds and verify preparation is available. Age only the reminder
+timestamp and require a periodic reminder without renewing the screenshot
+block. Start a preparation and repeat the same recovery warning.
+Only a different warning ID in that phase should cancel it and protect
+the following two seconds from another request. Keep the image reader
+closed. Pause explicitly after a fresh warning and verify independent
+screenshot preparation. Reject these preparations before reading. No
+image or screen content is read.
+On a second paused profile, replace the simulated primary during the UI
+acknowledgement. Keep the output number and change its identity, then
+keep the identity and change the output number. Neither request may
+reach the reader. A stable request passes the verified output number to
+the rejecting test reader. No request may launch a replay producer.
+These hosts use hidden shortcut windows, small private files and startup
+stubs. Temporary Ctrl+Alt+Shift shortcuts use F4 to F10. No producer,
+child, media, audio, account registration, visible UI or startup write runs.
+Native acquisition and producer shutdown require separate verification.
 
 ### --replay-calibration-snapshot-inventory-checks
 
@@ -1445,6 +1498,12 @@ Two empty named native-job fixtures check accepted producer sealing and claim
 release under transient contention; no process is assigned or started.
 New admission/polling remain nonblocking; accepted mutations may retry for at
 most 200 ms. A busy capture poll retries after 5 ms without refreshing evidence.
+A controlled Native window profile also exercises storage admission before a
+motion check. While the producer is absent, a held reservation lock or a
+commitment changed during sampling must prevent the reader from starting.
+A later poll needs fresh capacity and the current model. Verify the
+persistent conflict, low space, withdrawn model and producer-change cases.
+The test exercises the admission decision without starting a reader.
 No child, engine, playable media, recording/audio, GPU, window/shortcut, startup,
 installed-profile, vendor or account-catalog action occurs. All reports/failures
 remain; ordinary successful fixture cleanup removes only its own tiny inputs.
@@ -1461,6 +1520,11 @@ No engine/probe/capture/GPU workload/audio/visible UI/startup write/install occu
 
 `--replay-calibration-catalog-checks` uses bounded controlled receipts and private
 ACL/file fixtures with controlled host metadata and read-only native volume observation. This does not qualify hardware or media.
+The [client size experiment](../docs/research/capture-presentation.md#separating-client-size-from-output-size)
+checks six synthetic acquisition and command bindings, rejection by the v1
+window reader and a storage stop after withdrawal through a test callback.
+It does not install a receipt or enable another client size.
+
 `--replay-staging-evidence-costs-plan` previews a smaller follow-up component.
 `--replay-staging-evidence-costs <fresh-artifact-root>` executes four fixed
 301-call local/full/full/local loops on an idle private Cache's unchanged native

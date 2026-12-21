@@ -1,10 +1,21 @@
 namespace F10Recorder
 {
+    // The timeline lost footage. Name a source only if it was observed
+    // unavailable. A system change or producer error alone is inconclusive.
+    internal enum ReplaySourceLoss
+    {
+        Window,
+        Display,
+        Interruption
+    }
+
     // Measurements from encoder progress and owned processes, not GPU-wide estimates.
     public sealed class RecorderMetrics
     {
         public string SampledUtc;
         public int CaptureProcessId;
+        // An optional worker clock tag distinguishes consecutive delayed launches, including before PID attachment.
+        public long? PendingVideoStartQpc;
         public bool PlaybackUnavailable;
         public bool PlaybackFormatMismatch;
         public int WorkerProcessId;
@@ -45,6 +56,7 @@ namespace F10Recorder
         public double LastSaveRequestedSeconds, LastSaveAvailableSeconds, LastSaveStart, LastSaveEnd;
         public bool LastSaveLimitedHistory;
         public bool LastSaveOnlyNewFootage, LastSaveEarlierFootageExpired;
+        internal ReplaySourceLoss? LastSaveAfterSourceLoss { get; set; }
         public string LastSaveValidation;
         public long LastSaveDecodedFrames;
         public long LastSaveCodedPictures, LastSaveAudioPackets;

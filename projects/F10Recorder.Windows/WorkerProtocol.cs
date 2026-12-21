@@ -79,6 +79,26 @@ internal sealed class WorkerEvent
     public string ReplayOutcome;
     public int NotificationKind, Duration;
     public bool Success;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SavedReplay PublishedReplay;
+
+    internal static WorkerEvent Notice(RecorderNotice notice) => new()
+    {
+        Kind = "notification",
+        Title = notice.Title,
+        Message = notice.Message,
+        NotificationKind = (int)notice.Kind,
+        Duration = notice.DurationMilliseconds,
+        PublishedReplay = notice.Kind == F10Recorder.NotificationKind.ReplaySaved ? notice.Saved : null
+    };
+
+    internal RecorderNotice ToNotice()
+    {
+        var kind = (F10Recorder.NotificationKind)NotificationKind;
+        return new(Title, Message, kind, Duration,
+            kind == F10Recorder.NotificationKind.ReplaySaved ? PublishedReplay : null);
+    }
+
     internal static WorkerEvent Saved(string message, bool success, ReplayRequestInfo request, string state = null) =>
         new() { Kind = "saved", Message = message, Success = success, ReplayRequestId = request?.RequestId,
             ReplayRequestedQpc = request?.RequestedQpc, ReplayRequestedUtc = request?.RequestedUtc,
@@ -95,10 +115,16 @@ internal sealed class WorkerStatus
     public string EngineCapabilityContext;
     public long Revision;
     public Settings Config;
+    // A layout hint only. Never send the selected window handle or its proof in status.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string NotificationDisplayName;
     public int RetainedPreferenceCount;
     public ProfileStatus ProfileStatus = new();
     public bool Paused, Ready, Applying, Saving, ScreenshotInProgress, SaveRegistered, OverlayRegistered, ScreenshotRegistered, Stopping;
     public CapturePhase Phase;
+    // Opaque notice identity only. No window handle or target generation.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? RecoveryWarningId;
     public bool CanSave;
     public string State, LastScreenshot, ApplicationName;
     public int WorkerProcessId;
@@ -120,6 +146,35 @@ internal sealed class WorkerStatus
     internal WorkerStatus ForClient()
     {
         var result = (WorkerStatus)MemberwiseClone();
+        // A paused reply must confirm both stopped acquisition and completed
+        // history. Incomplete or inconsistent diagnostics cannot grant Save.
+        if (Metrics?.ReplayStorageSafetyHeld == true)
+        {
+            result.CanSave = false;
+            result.Ready = false;
+            // A stale buffering message must not advertise Save. As in
+            // RecorderHost, keep Resume intent separate from this phase.
+            if (Phase == CapturePhase.Buffering)
+            {
+                result.Phase = CapturePhase.Paused;
+            }
+            result.State = ReplayRejections.StorageHold;
+        }
+        else if (Paused)
+        {
+            result.Ready = false;
+            result.CanSave = CanSave && Phase == CapturePhase.Paused && !Ready && !Applying && !Stopping &&
+                Metrics is
+                {
+                    CaptureProcessId: 0, ReplayStorageSafetyHeld: false,
+                    BufferedSeconds: >= ReplayCache.MinimumSaveSeconds
+                };
+            if (Phase == CapturePhase.Buffering || Phase == CapturePhase.Paused && Ready)
+            {
+                result.State = "Replay paused.";
+                result.Phase = CapturePhase.Paused;
+            }
+        }
         if (Config != null)
         {
             result.Config = new Settings();

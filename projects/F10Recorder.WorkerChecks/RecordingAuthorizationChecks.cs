@@ -160,9 +160,9 @@ internal static partial class ReplayCalibrationRun
 
         Executor(grant)["sources"] = "selected-window+system-audio";
         grant["approvedUtc"] = now.AddMinutes(-20);
-        foreach (string kind in new[] { WindowAdmission, WindowRecoveryAdmission })
+        foreach (string kind in new[] { WindowAdmission, NativeWindowAdmission, WindowRecoveryAdmission })
         {
-            string[] order = kind == WindowAdmission ? Order : ["H03"];
+            string[] order = kind == WindowRecoveryAdmission ? ["H03"] : Order;
             plan = Plan(kind, order);
             grant["approvedCaptures"] = order.Length;
             bytes = Bytes();

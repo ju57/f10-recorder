@@ -9,15 +9,21 @@ internal readonly record struct ReplayPlaybackKey(int Minutes, bool Audio, strin
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public AudioTrackLayout TrackLayout { get; init; }
-    internal static ReplayPlaybackKey From(Settings settings) =>
+    // Session-local. A measured window's dimensions also select its playback
+    // and storage receipt, including during Save after an in-session resize.
+    internal WindowCanvas Canvas { get; init; }
+
+    internal static ReplayPlaybackKey From(Settings settings, WindowCanvas canvas = WindowCanvas.FullHd) =>
         new(settings.ReplayMinutes, settings.SystemAudio, settings.SystemAudio ? settings.PlaybackEndpointId : "")
-        { TrackLayout = settings.AppliedAudioLayout };
+        { TrackLayout = settings.AppliedAudioLayout, Canvas = canvas };
     internal static ReplayPlaybackKey Legacy(int minutes) => new(minutes, true, "");
     internal string FileName => $"playback-{Minutes}m-{(Audio ? ReplayReferenceModel.Hash(Endpoint) : "video-only")}"
         + (TrackLayout == AudioTrackLayout.Separate ? "-separate-v3.json" : "-v1.json");
 }
 
-internal sealed record ReplayPlaybackBinding(string Directory, ReplayPlaybackKey Key, string FileHash, string Revision);
+internal abstract record ReplayQualificationBinding(string Directory, string FileHash);
+internal sealed record ReplayPlaybackBinding(string Directory, ReplayPlaybackKey Key, string FileHash, string Revision)
+    : ReplayQualificationBinding(Directory, FileHash);
 internal sealed record ReplayPlaybackTraining(string Root, ReplayPlaybackKey Key, string FrozenHash, int DisplayOutput = -1)
 {
     internal const string FileName = "frozen-training-model.json";

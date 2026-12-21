@@ -18,6 +18,10 @@ internal sealed class NoticeWindow : Window
     internal event Action PresentationChanged;
     internal event Action Dismissed;
     int presentation;
+    readonly HashSet<Control> _interacting = [];
+    TimeSpan _remaining;
+    long _started;
+    internal SavedReplay Publication { get; private set; }
     internal bool KeepInActions
     {
         get; set;
@@ -26,7 +30,9 @@ internal sealed class NoticeWindow : Window
     {
         get; private set;
     }
+    internal bool RequiresDismissal => HasNotice && _remaining == TimeSpan.Zero;
     public string Heading => title.Text;
+    internal string Detail => detail.Text;
     public NoticeWindow()
     {
         // Register before changing decorations. Avalonia recalculates both styles
@@ -84,10 +90,14 @@ internal sealed class NoticeWindow : Window
         CaptureVisibility.Exclude(this);
         dismiss.Tick += (_, _) => Expire();
     }
-    internal void Prepare(string heading, string message, NotificationKind kind)
+    internal void Prepare(string heading, string message, NotificationKind kind, int durationMilliseconds,
+        SavedReplay saved = null)
     {
         ++presentation;
         dismiss.Stop();
+        _interacting.Clear();
+        Publication = saved;
+        _remaining = TimeSpan.FromMilliseconds(durationMilliseconds);
         title.Text = heading;
         detail.Text = message;
         frame.BorderBrush = kind == NotificationKind.Warning ? Ui.Warning : Ui.Accent;
@@ -108,14 +118,33 @@ internal sealed class NoticeWindow : Window
         SettingsWindow settings,
         double offset = 0)
     {
-        Prepare(heading, message, kind);
-        var area = Native.DisplayBounds(Native.GetForegroundWindow());
-        double scale = DisplayScale(area.Left, area.Top);
+        Prepare(heading, message, kind, duration);
+        var area = NotificationBounds(settings?.NotificationDisplayName);
+        double scale = DisplayScale(area.X, area.Y);
         Width = Math.Max(160, Math.Min(360, area.Width / scale));
         Position = new PixelPoint(area.Right - (int)(Width * scale),
-            area.Top + (int)(StackY(area.Height / scale, Height + offset, offset) * scale));
-        ShowPrepared(duration);
+            area.Y + (int)(StackY(area.Height / scale, Height + offset, offset) * scale));
+        ShowPrepared();
     }
+
+    internal PixelRect NotificationBounds(string displayName)
+    {
+        if (!string.IsNullOrEmpty(displayName))
+        {
+            foreach (var screen in Screens.All)
+            {
+                var bounds = screen.Bounds;
+                string name = Native.DisplayNameAt(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+                if (string.Equals(name, displayName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return bounds;
+                }
+            }
+        }
+        // The source display may have disappeared while its loss was being reported.
+        return Screens.Primary?.Bounds ?? Screens.All.FirstOrDefault()?.Bounds ?? new PixelRect(0, 0, 360, 144);
+    }
+
     internal double DisplayScale(int left, int top) =>
         Screens.ScreenFromPoint(new PixelPoint(left, top))?.Scaling ?? 1;
 
@@ -123,7 +152,7 @@ internal sealed class NoticeWindow : Window
     internal static double StackY(double available, double total, double offset) =>
         Math.Clamp(available - total, 0, 105) + offset;
 
-    internal void ShowPrepared(int duration)
+    internal void ShowPrepared()
     {
         if (!HasNotice)
         {
@@ -135,15 +164,68 @@ internal sealed class NoticeWindow : Window
         {
             Show();
         }
-        if (duration > 0)
+        StartTimer();
+    }
+
+    void StartTimer()
+    {
+        if (_remaining > TimeSpan.Zero && _interacting.Count == 0 && IsVisible && !dismiss.IsEnabled)
         {
-            dismiss.Interval = TimeSpan.FromMilliseconds(duration);
+            _started = System.Diagnostics.Stopwatch.GetTimestamp();
+            dismiss.Interval = _remaining;
             dismiss.Start();
         }
     }
+
+    // Desktop and overlay can both refer to the same passive card.
+    // Leaving one surface must not expire it while another still has focus.
+    internal void Interact(Control surface, bool active)
+    {
+        if (!active)
+        {
+            if (_interacting.Remove(surface))
+            {
+                StartTimer();
+            }
+            return;
+        }
+        if (!HasNotice || Publication == null || !_interacting.Add(surface) || _interacting.Count != 1)
+        {
+            return;
+        }
+        PauseTimer();
+        // A pointer can arrive during the short fade.
+        if (IsVisible)
+        {
+            ++presentation;
+            Opacity = 1;
+        }
+    }
+
+    void PauseTimer()
+    {
+        if (!dismiss.IsEnabled)
+        {
+            return;
+        }
+        dismiss.Stop();
+        _remaining -= System.Diagnostics.Stopwatch.GetElapsedTime(_started);
+        if (_remaining <= TimeSpan.Zero)
+        {
+            // Zero is reserved for persistent problems.
+            _remaining = TimeSpan.FromMilliseconds(1);
+        }
+    }
+
     void Expire()
     {
         dismiss.Stop();
+        if (_interacting.Count != 0)
+        {
+            return;
+        }
+        // A screenshot or interaction can interrupt the fade.
+        _remaining = TimeSpan.FromMilliseconds(160);
         int current = ++presentation;
         Opacity = 0;
         DispatcherTimer.RunOnce(() =>
@@ -162,13 +244,21 @@ internal sealed class NoticeWindow : Window
                 }
             }, TimeSpan.FromMilliseconds(160));
     }
-    // Screenshot preparation must hide synchronously, without waiting for a fade.
-    public void Dismiss()
+    // Hide synchronously, including during a fade. Keep a pending result
+    // through screenshot preparation until it can be shown again.
+    internal void Suspend()
     {
         ++presentation;
-        dismiss.Stop();
+        PauseTimer();
         Hide();
+    }
+
+    public void Dismiss()
+    {
+        Suspend();
         HasNotice = false;
+        Publication = null;
+        _interacting.Clear();
         PresentationChanged?.Invoke();
         Dismissed?.Invoke();
     }

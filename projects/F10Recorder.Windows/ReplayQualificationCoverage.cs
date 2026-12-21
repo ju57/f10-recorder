@@ -49,8 +49,11 @@ internal sealed record ReplayQualificationContext(string[] Arguments, int Width,
     internal string Scope(string exporter, int minutes) => ReplayReferenceModel.Hash(new {
         arguments = Arguments, width = Width, height = Height, endpoint = Endpoint,
         SampleRate, Channels, FfmpegFormat, exporter, ReplayMinutes = minutes });
-    internal bool Valid => Arguments is { Length: > 0 and <= 256 } && Arguments.All(a => a != null && a.Length <= 4096)
-        && Width == 1920 && Height == 1080 && !string.IsNullOrWhiteSpace(Endpoint) && Endpoint.Length <= 1024
+    internal bool Valid => Width == 1920 && Height == 1080 && ValidStream;
+    internal bool ValidWindow => WindowGeometry.Supported(Width, Height) is { } canvas && ValidStream &&
+        Arguments.Count(a => a == CaptureSession.WindowReferenceGraph(canvas)) == 1;
+    bool ValidStream => Arguments is { Length: > 0 and <= 256 } && Arguments.All(a => a != null && a.Length <= 4096)
+        && !string.IsNullOrWhiteSpace(Endpoint) && Endpoint.Length <= 1024
         && SampleRate == 48000 && Channels == 2 && FfmpegFormat == "f32le";
 }
 

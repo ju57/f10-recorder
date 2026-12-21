@@ -288,18 +288,24 @@ UI or user state are involved. The same family/free-space bounds apply.
 `F10Recorder.MigrationTests <fresh-root> --replay-notice-ui` shows one owned
 passive notice for under 10 s and renders only that notice to PNG. It verifies
 available/requested duration and unavailable-history copy fit the actual card.
-The isolated process disables capture exclusion before constructing the window;
-no recording/engine, desktop/device/audio capture, preference/startup/vendor
-change or capture-affinity request runs.
+The isolated process disables capture exclusion before constructing the
+notice stack. A disconnected client sends the result through the desktop
+handler. The [hidden checks](storage-controls.md) verify its success mark
+and the separate starting card. No recording engine, desktop, device or
+audio capture, preference, startup or vendor change, or capture-affinity
+request is involved.
 
-### F10Recorder.MigrationTests
+### Offscreen replay action checks
 
 `F10Recorder.MigrationTests <fresh-root> --replay-action-checks` exercises the
 actual offscreen Settings Save button and worker-client event policy with
 controlled replies. It checks admission, busy clicks, validated publication,
 warm-up disclosure, explicit rejection and validation failure separately. It also checks
-the Only new footage default and applied setting after reattachment and Reset edits. The
-queue preview checks the rendered Cancel buttons, repeated clicks, promotion while a reply
+the Only new footage default and applied setting after reattachment and Reset edits.
+Paused controls follow the worker's admission state on Settings and Overlay.
+Check the generated `paused-overlay.png` at 440 × 900. Save must remain
+visible and enabled with confirmed history, and must leave replay paused.
+The queue preview checks the rendered Cancel buttons, repeated clicks, promotion while a reply
 is pending, and a lost cancellation reply without resubmission. It
 creates no native Window/worker/engine, capture, input or preference/startup write.
 Media validity and real worker publication are separate checks.

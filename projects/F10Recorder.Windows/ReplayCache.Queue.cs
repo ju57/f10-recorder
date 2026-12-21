@@ -356,7 +356,7 @@ internal sealed partial class ReplayCache
                 if (job.Request.OnlyNewFootage)
                 {
                     job.Interval = job.Interval.Since(job.Session.PublishedEnd);
-                    if (job.Interval.Seconds < 1 - 1e-9)
+                    if (job.Interval.Seconds < MinimumSaveSeconds)
                     {
                         ReleaseWaiting(job.Owner, job.Session);
                         bool uncertain = abandonedWaiters.ContainsKey(job.Owner);

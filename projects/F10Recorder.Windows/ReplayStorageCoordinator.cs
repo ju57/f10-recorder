@@ -12,10 +12,11 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     readonly ReplayVolumeReservations reservations;
     readonly ReplayFiles files;
     readonly Func<ReplayPlaybackKey, ReplayCalibrationAvailability> catalog;
+    internal ReplayQualificationBinding SourceQualification { get; }
     readonly Func<ReplayReferenceModel, string, bool> applicable;
     readonly object gate = new();
     readonly ManualResetEventSlim finish = new(false);
-    ReplayStorageCaptureGuard guard;
+    volatile ReplayStorageCaptureGuard _guard;
     ReplayReferenceModel armedModel;
     ReplayProducerProof producer;
     string scope, directory, destination;
@@ -32,31 +33,66 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     internal event Action<string> Warning;
     internal bool Stopped => storageStopped;
     internal ReplayVolumeReservations CreateExportReservations() => reservations.CreatePeer();
-    internal bool CapturePending { get { lock (gate) return guard != null || completing; } }
+    internal bool CapturePending
+    {
+        get
+        {
+            lock (gate)
+            {
+                return _guard != null || completing;
+            }
+        }
+    }
     internal ReplayStorageHold Hold
     {
         get
         {
-            if (storageStopped) return failedHold ?? new(true, assessment?.Reason ?? "Storage safety stopped capture.", false, guard?.HoldId);
-            if (guard != null) return new(false, null, true);
+            if (storageStopped)
+            {
+                return failedHold ?? new(true, assessment?.Reason ?? "Storage safety stopped capture.", false, _guard?.HoldId);
+            }
+            if (_guard != null)
+            {
+                return new(false, null, true);
+            }
             return latch.Read();
         }
     }
     internal ReplayStorageCoordinator(ReplayStorageStopLatch latch, ReplayVolumeReservations reservations,
         ReplayFiles files = null, Func<ReplayCalibrationAvailability> catalog = null,
         Func<ReplayReferenceModel, string, bool> applicable = null,
-        Func<ReplayPlaybackKey, ReplayCalibrationAvailability> playbackCatalog = null)
+        Func<ReplayPlaybackKey, ReplayCalibrationAvailability> playbackCatalog = null, ReplayQualificationBinding qualification = null)
     {
         this.latch = latch; this.reservations = reservations; this.files = files ?? new ReplayFiles();
         producerAbsenceConfirmed = !latch.Read().Held;
+        if (qualification != null && (catalog != null || playbackCatalog != null || applicable != null))
+        {
+            throw new ArgumentException("Private qualification requires the standard storage checks.");
+        }
+        SourceQualification = qualification;
         this.catalog = playbackCatalog ?? (catalog == null ? null : _ => catalog());
         this.applicable = applicable ?? ((model, path) => ReplayCalibrationCatalog.IsApplicableToDestination(model, path));
     }
+    internal WindowCanvas LaunchCanvas(WindowTargetSnapshot target)
+    {
+        if (target?.Available == true)
+        {
+            return WindowReplayProfile.ClientCanvas(target) ?? throw new IOException(WindowReplayProfile.SizeMessage);
+        }
+        // While waiting for selection this is only a storage preflight.
+        // The live producer must always resolve and verify the actual client.
+        return SourceQualification is WindowReceiptBinding selected ? selected.Canvas : WindowCanvas.FullHd;
+    }
+
     ReplayCalibrationAvailability Qualification(ReplayPlaybackKey key, bool window)
     {
+        if (!window && key.Canvas != WindowCanvas.FullHd)
+        {
+            return new(null, "Selected-window evidence cannot qualify a display.");
+        }
         if (window && key.TrackLayout == AudioTrackLayout.Separate)
             return new(null, "Window recording has no separate audio storage measurement.");
-        var result = catalog?.Invoke(key) ?? ReplayCalibrationCatalog.LoadForSource(key, window);
+        var result = catalog?.Invoke(key) ?? ReplayCalibrationCatalog.LoadForSource(key, window, SourceQualification);
         if (result.Model is not { } model) return result;
         // Only the isolated calibration controller supplies an in-memory
         // training binding. The ordinary catalog must have a complete receipt.
@@ -65,6 +101,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             return new(null, "Separate audio requires a matching two-track storage measurement.");
         if ((model.WindowProfile != null) != window)
             return new(null, "Capture evidence belongs to a different source.");
+        if (window && model.WindowProfile.Canvas != key.Canvas)
+        {
+            return new(null, "Selected-window evidence belongs to another window size.");
+        }
         if (model.ReplayMinutes != key.Minutes
             || ((model.Playback?.Key ?? model.Training?.Key) is { } bound ? bound != key : !key.Audio))
             return new(null, "Calibration belongs to another replay duration or playback profile.");
@@ -101,12 +141,17 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     }
     // This nonmedia preflight deliberately precedes Commit, dependency discovery,
     // audio metadata and probing. Actual scope is checked again before acquisition.
-    internal void RequireAdmission(string cache, string output, Settings settings = null)
+    internal void RequireAdmission(string cache, string output, Settings settings = null,
+        WindowCanvas canvas = WindowCanvas.FullHd)
     {
-        var key = settings == null ? ReplayPlaybackKey.Legacy(5) : ReplayPlaybackKey.From(settings);
+        var key = settings == null ? ReplayPlaybackKey.Legacy(5) : ReplayPlaybackKey.From(settings, canvas);
         bool window = settings?.CaptureMode == "window";
         var qualification = CheckBuild(key, window);
         var model = qualification.Model;
+        if (model == null && SourceQualification is WindowReceiptBinding)
+        {
+            throw new IOException("Capture requires matching private window calibration. Verify the selected receipt and playback device.");
+        }
         if ((!key.Audio || key.TrackLayout == AudioTrackLayout.Separate) && model == null)
             throw new IOException("Capture requires qualified capture headroom. " + qualification.Reason);
         if (model?.CaptureHeadroom == null || settings != null
@@ -124,9 +169,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     }
     // Changing the selected endpoint changes the measured scope. Reject an
     // unqualified switch before tearing down the user's current replay history.
-    internal ReplayReferenceModel RequirePlaybackModel(ReplayQualificationContext active, Settings next, bool waitingForWindow)
+    internal ReplayReferenceModel RequirePlaybackModel(ReplayQualificationContext active, Settings next, bool waitingForWindow,
+        WindowCanvas canvas = WindowCanvas.FullHd)
     {
-        var key = ReplayPlaybackKey.From(next);
+        var key = ReplayPlaybackKey.From(next, canvas);
         if ((active == null && !waitingForWindow) || (key.Audio && string.IsNullOrEmpty(key.Endpoint)))
             throw new IOException("Cannot verify the playback change while capture is starting. Current settings are unchanged.");
         bool window = next.CaptureMode == "window";
@@ -135,10 +181,11 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             throw new IOException("This audio setting lacks matching recording storage measurements. Current settings are unchanged.");
         return model;
     }
-    internal void RequirePlaybackChange(ReplayQualificationContext active, Settings next, bool waitingForWindow = false)
+    internal void RequirePlaybackChange(ReplayQualificationContext active, Settings next, bool waitingForWindow = false,
+        WindowCanvas canvas = WindowCanvas.FullHd)
     {
-        var model = RequirePlaybackModel(active, next, waitingForWindow);
-        var key = ReplayPlaybackKey.From(next);
+        var model = RequirePlaybackModel(active, next, waitingForWindow, canvas);
+        var key = ReplayPlaybackKey.From(next, canvas);
         bool window = next.CaptureMode == "window";
         var proposed = window ? CaptureSession.WindowReferenceRecipe(key)
             : CaptureSession.ReferenceRecipe(key, Native.PrimaryOutputIndex());
@@ -177,7 +224,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         lock (gate)
         {
-            if (guard != null || completing || observation != null) throw new IOException("Wait for the previous capture, capacity observer and accepted replay save to stop.");
+            if (_guard != null || completing || observation != null)
+            {
+                throw new IOException("Wait for the previous capture, capacity observer and accepted replay save to stop.");
+            }
             scope = actualScope; directory = cache; destination = output; requestStop = stop;
             var key = playback ?? ReplayPlaybackKey.Legacy(replayMinutes);
             var qualification = Qualification(key, window);
@@ -209,22 +259,30 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             }
             else armed = latch.BeginCaptureGuard();
             storageStopped = false; failedHold = null;
-            guard = armed.Guard;
-            if (guard == null) { storageStopped = true; failedHold = armed.Hold; throw new IOException(armed.Hold.Reason); }
+            _guard = armed.Guard;
+            if (_guard == null)
+            {
+                storageStopped = true;
+                failedHold = armed.Hold;
+                throw new IOException(armed.Hold.Reason);
+            }
             producerAbsenceConfirmed = false;
             try
             {
                 producer = producerProof;
-                if (producer != null) latch.RecordProducer(guard.HoldId, producer);
+                if (producer != null)
+                {
+                    latch.RecordProducer(_guard.HoldId, producer);
+                }
                 assessment = Observe(directory, headroom);
                 if (assessment.ShouldStop) throw new IOException(assessment.Reason);
                 armedModel = headroom == null ? null : qualification.Model;
                 if (headroom != null)
                 {
-                    reservations.Update(guard.HoldId, [new(Path.Combine(directory, "capture-growth-" + guard.HoldId), directory,
+                    reservations.Update(_guard.HoldId, [new(Path.Combine(directory, "capture-growth-" + _guard.HoldId), directory,
                         headroom.Volume, headroom.AllocationUnit, checked(headroom.PollGrowthBytes + headroom.StopGrowthBytes), ReplayVolumeClaimKind.UnmaterializedGrowth)], files, producer);
                     claimHeld = true;
-                    assessment = Observe(directory, headroom, guard.HoldId);
+                    assessment = Observe(directory, headroom, _guard.HoldId);
                     if (assessment.ShouldStop) throw new IOException(assessment.Reason);
                 }
                 lastFresh = Stopwatch.GetTimestamp();
@@ -232,17 +290,21 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 // metadata I/O, including catalog and durable-guard reads, runs
                 // outside the lock used to request a stop.
                 var captureModel = armedModel;
-                string captureScope = scope, cachePath = directory, outputPath = destination, holdId = guard.HoldId;
+                string captureScope = scope, cachePath = directory, outputPath = destination, holdId = _guard.HoldId;
                 string excluded = claimHeld ? holdId : null;
                 observation = new(() =>
                 {
                     var current = Qualification(key, window);
-                    if (captureModel != null && (current.Model?.Revision != captureModel.Revision
+                    if (captureModel != null && (!captureModel.SameMeasurement(current.Model)
                         || Headroom(current.Model, captureScope, cachePath, outputPath) != captureModel.CaptureHeadroom))
+                    {
                         throw new IOException("Qualified capture headroom changed or was withdrawn during capture.");
+                    }
                     var currentHold = latch.Read();
                     if (!currentHold.Held || currentHold.HoldId != holdId)
+                    {
                         throw new IOException("The durable capture storage guard changed or became unavailable.");
+                    }
                     return Observe(cachePath, captureModel?.CaptureHeadroom, excluded);
                 });
             }
@@ -255,10 +317,17 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         bool heldClaim;
         lock (gate)
         {
-            if (guard == null || storageStopped || completing || sealing || !ReplayProducerProof.Valid(proof) || !proof.Sealed
-                || producer == null || proof != (producer with { Sealed = true }))
+            if (_guard == null || storageStopped || completing || sealing || !ReplayProducerProof.Valid(proof) || !proof.Sealed
+                || producer == null || proof != (producer with
+                {
+                    Sealed = true
+                }))
+            {
                 throw new IOException("Capture producer launch evidence changed or storage stopped during launch.");
-            owner = guard; heldClaim = claimHeld; sealing = true;
+            }
+            owner = _guard;
+            heldClaim = claimHeld;
+            sealing = true;
         }
         try
         {
@@ -268,8 +337,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             if (heldClaim) reservations.SetProducer(owner.HoldId, proof);
             lock (gate)
             {
-                if (guard != owner || storageStopped || completing)
+                if (_guard != owner || storageStopped || completing)
+                {
                     throw new IOException("Capture stopped while producer sealing completed; ownership remains retained.");
+                }
                 producer = proof;
             }
         }
@@ -279,7 +350,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         lock (gate)
         {
-            if (guard == null || storageStopped || watcher != null) return;
+            if (_guard == null || storageStopped || watcher != null)
+            {
+                return;
+            }
             finish.Reset();
             watcher = new Thread(() =>
             {
@@ -300,7 +374,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         lock (gate)
         {
-            if (guard == null || storageStopped || completing) return true;
+            if (_guard == null || storageStopped || completing)
+            {
+                return true;
+            }
             try
             {
                 if (Stopwatch.GetElapsedTime(lastFresh).TotalMilliseconds > MaximumObservationGapMilliseconds)
@@ -334,8 +411,8 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         if (storageStopped) return;
         storageStopped = true; // In-memory fence and stop request precede cause I/O.
         reason = ReplayOutputDemand.Bounded(reason?.Replace('\r', ' ').Replace('\n', ' '), 512) ?? "Capture storage observation failed.";
-        failedHold = new(true, reason, false, guard?.HoldId);
-        guard?.RequestStop(); // In-memory fence; the pre-existing guard is durable.
+        failedHold = new(true, reason, false, _guard?.HoldId);
+        _guard?.RequestStop(); // In-memory fence; the pre-existing guard is durable.
         try { requestStop?.Invoke(); }
         finally
         {
@@ -343,7 +420,9 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             // for it to record a more specific cause: the existing durable guard
             // already blocks restart. Persist the cause after observer closure.
             if (observation?.Running != true && !sealing)
-                failedHold = guard == null ? latch.Stop(reason, producerNeverLaunched: producerAbsenceConfirmed) : guard.Stop(reason);
+            {
+                failedHold = _guard == null ? latch.Stop(reason, producerNeverLaunched: producerAbsenceConfirmed) : _guard.Stop(reason);
+            }
         }
     }
     internal void CompleteCapture(bool producerAbsent)
@@ -366,7 +445,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             try
             {
                 if (producerAbsent) producerAbsenceConfirmed = true;
-                if (guard == null) return;
+                if (_guard == null)
+                {
+                    return;
+                }
                 if (!producerAbsent) { Stop("Capture producer absence is unconfirmed; storage hold and growth are retained."); return; }
                 if (!supervisorClosed || observation?.Running == true || sealing)
                 { Stop("Capacity observer closure is unconfirmed; storage hold and growth are retained."); return; }
@@ -374,15 +456,23 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 // never its result, before releasing this exact capture's claim.
                 try { observation?.TryComplete(out _); } catch { }
                 if (storageStopped && failedHold?.Durable != true)
-                    failedHold = guard.Stop(failedHold?.Reason ?? "Capture capacity monitoring stopped.");
-                latch.RecordProducer(guard.HoldId, producer, absent: true);
-                if (claimHeld) { reservations.Release(guard.HoldId); claimHeld = false; }
+                {
+                    failedHold = _guard.Stop(failedHold?.Reason ?? "Capture capacity monitoring stopped.");
+                }
+                latch.RecordProducer(_guard.HoldId, producer, absent: true);
+                if (claimHeld)
+                {
+                    reservations.Release(_guard.HoldId);
+                    claimHeld = false;
+                }
                 if (!storageStopped)
                 {
-                    var result = guard.CompleteNormally(true);
+                    var result = _guard.CompleteNormally(true);
                     if (result.Held) { storageStopped = true; failedHold = result; }
                 }
-                guard = null; armedModel = null; observation = null;
+                _guard = null;
+                armedModel = null;
+                observation = null;
             }
             catch (Exception ex) { Stop("Capture storage closure failed: " + ex.Message); }
             finally { completing = false; }

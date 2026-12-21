@@ -111,15 +111,15 @@ public sealed class App : Application
                 try
                 {
                     await Recorder.RepairMediaAsync();
-                    PresentNotice(
+                    PresentNotice(new(
                         "Recording engine ready",
                         "The approved recording engine is available.",
                         NotificationKind.Success,
-                        4000);
+                        4000));
                 }
                 catch (Exception ex)
                 {
-                    PresentNotice("Recording engine repair failed", ex.Message, NotificationKind.Warning, 6000);
+                    PresentNotice(new("Recording engine repair failed", ex.Message, NotificationKind.Warning, 6000));
                 }
             });
         menu.Items.Add(new NativeMenuItemSeparator());
@@ -175,48 +175,19 @@ public sealed class App : Application
         SettingsWindow.ToggleOverlay();
         Update();
     }
-    void PresentNotice(string title, string message, NotificationKind kind, int duration)
+    void PresentNotice(RecorderNotice notice)
     {
-        // A worker batch may already include recovery. Use the current snapshot
-        // for target warnings, including on attach when old events are skipped.
-        if (kind == NotificationKind.TargetWarning)
-        {
-            noticeStack.ObserveTarget(
-                Recorder.Phase,
-                Recorder.State,
-                Recorder.Paused,
-                Recorder.ScreenshotInProgress,
-                SettingsWindow,
-                true);
-        }
-        else
-        {
-            noticeStack.Present(title, message, kind, duration, SettingsWindow);
-        }
+        noticeStack.PresentFromRecorder(Recorder, notice, SettingsWindow);
         Update();
     }
     internal void Update()
     {
         CaptureVisibility.Configure(Recorder.Config, Recorder.CaptureModeKnown);
         var metrics = Recorder.Metrics;
-        noticeStack.ObserveTarget(
-            Recorder.Phase,
-            Recorder.State,
-            Recorder.Paused,
-            Recorder.ScreenshotInProgress,
-            SettingsWindow);
+        noticeStack.ObserveSource(Recorder, SettingsWindow);
         noticeStack.Observe(metrics?.ReplayStorageSafetyHeld == true, Recorder.ScreenshotInProgress, SettingsWindow,
             metrics?.ReplayStorageSafetyReason, metrics?.ReplayStorageSafetyHoldId);
-        var status = ReplayPresentation.Describe(
-            Recorder.Phase,
-            Recorder.State,
-            Recorder.Paused,
-            Recorder.Ready,
-            Recorder.CanSave,
-            Recorder.Applying,
-            Recorder.Saving,
-            Recorder.SaveRegistered,
-            Recorder.Metrics?.BufferedSeconds ?? 0);
+        var status = Ui.DescribeReplay(Recorder);
         SettingsWindow.UpdateState();
         statusItem.Header = status.Heading;
         pauseItem.Header = Recorder.Paused ? "Resume recording" : "Pause recording";
@@ -235,6 +206,7 @@ public sealed class App : Application
         }
         // Freeze mutable capture metrics and native window state before handing off to the writer.
         var metrics = Recorder.Metrics;
+        var notice = noticeStack.FirstVisible;
         string json = new JavaScriptSerializer().Serialize(new
         {
             Ui = "Avalonia",
@@ -256,9 +228,8 @@ public sealed class App : Application
             OverlayWindow = SettingsWindow.OverlaySurface?.TryGetPlatformHandle()?.Handle.ToInt64() ?? 0,
             OverlayShortcutRegistered = Recorder.OverlayRegistered,
             OverlayShortcut = Recorder.Config.OverlayHotkeyText,
-            NotificationVisible = noticeStack.Target.IsVisible || Notice.IsVisible || noticeStack.Problem.IsVisible,
-            NotificationTitle = noticeStack.Target.IsVisible ? noticeStack.Target.Heading :
-                noticeStack.Problem.IsVisible ? noticeStack.Problem.Heading : Notice.Heading,
+            NotificationVisible = notice != null,
+            NotificationTitle = notice?.Heading ?? "",
             ScreenshotShortcutRegistered = Recorder.ScreenshotRegistered,
             ScreenshotShortcut = Recorder.Config.ScreenshotHotkeyText,
             ScreenshotInProgress = Recorder.ScreenshotInProgress,
@@ -276,7 +247,7 @@ public sealed class App : Application
         }
         catch (Exception ex)
         {
-            PresentNotice("Folder could not open", ex.Message, NotificationKind.Warning, 6000);
+            PresentNotice(new("Folder could not open", ex.Message, NotificationKind.Warning, 6000));
         }
     }
     internal async void Quit()
@@ -294,7 +265,7 @@ public sealed class App : Application
         {
             quitting = false;
             Log.Write(ex.ToString());
-            PresentNotice("Recorder could not stop", ex.Message, NotificationKind.Warning, 6000);
+            PresentNotice(new("Recorder could not stop", ex.Message, NotificationKind.Warning, 6000));
             return;
         }
         if (exiting)

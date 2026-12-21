@@ -16,7 +16,8 @@ internal static class WindowPrivacyChecks
         --window-identity-checks: owned visible moving window and same-title duplicate,
         focus, minimize, restore, close, temporary private window properties, paused
         worker with isolated profile, temporary shortcuts and startup writer stub.
-        Identity-only mode checks a borderless 1920x1080 client and unsupported resize.
+        Identity-only mode checks 1920x1080 and Native 1600x900 clients and an unsupported resize.
+        On multiple displays it also moves the owned window to check notification placement.
         --window-screenshot-checks adds owned-window PNGs to the identity checks.
         --window-privacy-checks includes those PNGs and additionally takes two bounded
         video-only NVENC samples (up to 8 s each). These modes have no audio.
@@ -130,7 +131,9 @@ internal static class WindowPrivacyChecks
             RecordingProfile.Load(data).Commit(config, true, false, false);
             worker = Start(host, typeof(WindowPrivacyChecks).Assembly.Location, "--profile-correction-worker", data,
                 "--engine-root", MediaDependency.RootDirectory, "--ownership-root", Path.Combine(root, "authority"));
-            Check(Call(new()).Error == null, "Cannot connect to paused worker.");
+            var connected = Call(new());
+            Check(connected.Error == null, "Cannot connect to paused worker.");
+            Check(connected.Status.NotificationDisplayName == null, "Unbound profile supplied a window display.");
             using (var unbound = new WindowCaptureTarget(config))
                 Check(!unbound.Read().Available && !unbound.ReadForScreenshot().Available, "Profile silently selected a window.");
             Note("No automatic selection on worker startup.");
@@ -153,6 +156,11 @@ internal static class WindowPrivacyChecks
             using var target = new WindowCaptureTarget(config, proof);
             var applied = Apply(proof);
             Check(applied.Error == null, "Window Apply failed. " + applied.Error);
+            static bool SameDisplay(WorkerReply reply, System.Windows.Forms.Screen expected) =>
+                string.Equals(reply.Status.NotificationDisplayName, expected.DeviceName, StringComparison.OrdinalIgnoreCase);
+
+            var display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
+            Check(SameDisplay(applied, display), "Apply did not identify the selected window's display.");
             row.Dispose();
             Check(Apply(proof).Error != null, "Expired UI proof accepted.");
             Check(!File.ReadAllText(Path.Combine(data, "settings.json")).Contains(proof.Marker.ToString()), "Transient identity persisted.");
@@ -164,6 +172,9 @@ internal static class WindowPrivacyChecks
                 Send("reference");
                 Until(() => WindowReplayProfile.ReferenceSize(target.Read()), "Reference client size was not observed.");
                 WindowReplayProfile.RequireSize(target.Read());
+                var profile = WindowReplayProfile.FromContext(CaptureSession.WindowReferenceRecipe(new ReplayPlaybackKey(1, true, "fixture")));
+                string admitted = profile.Scope(1);
+                Check(profile.MatchesLaunch(target.Read(), 1, admitted), "Reference geometry did not match the prepared scope.");
                 Send("resize");
                 Until(() => !WindowReplayProfile.ReferenceSize(target.Read()), "Unsupported resize was not observed.");
                 bool rejected = false;
@@ -171,11 +182,51 @@ internal static class WindowPrivacyChecks
                 catch (IOException error) { rejected = error.Message == WindowReplayProfile.SizeMessage; }
                 Check(rejected && target.Read().Generation == initial.Generation, "Unsupported client size changed the selection or was admitted.");
                 var resized = target.Read();
+                Check(!profile.MatchesLaunch(resized, 1, admitted), "The same window changed size during admission.");
                 Check(WindowReplayProfile.ForSession(resized, initial.Generation).Available
                     && WindowReplayProfile.ForSession(resized, null).Phase == CapturePhase.WaitingForTarget
                     && WindowReplayProfile.ForSession(resized, initial.Generation - 1).Phase == CapturePhase.WaitingForTarget,
                     "Resize must preserve a running session and keep a fresh or restored one waiting.");
+                var previous = new Settings { CaptureMode = "window", WindowExecutable = first.Executable, WindowClass = first.ClassName };
+                var shortcut = new Settings
+                {
+                    CaptureMode = "window", WindowExecutable = first.Executable, WindowClass = first.ClassName,
+                    SaveKey = previous.SaveKey == 115 ? 116 : 115
+                };
+                bool keepSession = RecorderHost.KeepsSession(previous, shortcut);
+                Check(keepSession, "A shortcut edit should keep the selected session.");
+                RecorderHost.CheckWindowApply(resized, keepSession);
+                shortcut.FramesPerSecond = previous.FramesPerSecond == 60 ? 30 : 60;
+                rejected = false;
+                try
+                {
+                    RecorderHost.CheckWindowApply(resized, RecorderHost.KeepsSession(previous, shortcut));
+                }
+                catch (IOException error)
+                {
+                    rejected = error.Message == WindowReplayProfile.SizeMessage;
+                }
+                Check(rejected, "Changing the capture profile skipped launch geometry after resize.");
                 Note("The same selected window passed at 1920x1080 and failed launch geometry after resize.");
+                Note("A shortcut-only edit kept the running canvas. A new session still required a measured size.");
+                Send("native900");
+                Until(() => File.Exists(Path.Combine(root, "native900.txt")), "Native fixture did not resize.");
+                var smaller = target.Read();
+                Check(smaller.Available && smaller.Generation == initial.Generation &&
+                    !WindowReplayProfile.ReferenceSize(smaller) && !profile.MatchesLaunch(smaller, 1, admitted),
+                    "A 1600x900 client inherited the 1080p scope or lost its identity.");
+                Check(WindowReplayProfile.ForSession(smaller, null).Available,
+                    "Native 1600x900 did not reach independent measurement admission.");
+                RecorderHost.CheckWindowApply(smaller, false);
+                var nativeKey = new ReplayPlaybackKey(1, true, "fixture") { Canvas = WindowCanvas.Native900 };
+                var native = WindowReplayProfile.FromContext(CaptureSession.WindowReferenceRecipe(nativeKey));
+                Check(native != null && native.MatchesLaunch(smaller, 1, native.Scope(1))
+                    && !native.MatchesLaunch(smaller, 1, admitted), "Native did not bind its own launch scope.");
+                Send("reference");
+                Until(() => WindowReplayProfile.ReferenceSize(target.Read()), "Return to full HD failed.");
+                Check(!native.MatchesLaunch(target.Read(), 1, native.Scope(1)) && profile.MatchesLaunch(target.Read(), 1, admitted),
+                    "A prelaunch resize escaped the final geometry check.");
+                Note("Native 1600x900 and 1920x1080 required different scopes on the same live HWND.");
             }
             // Exercise the private startup writer after commit. A failed
             // adoption must dispose only the proposed tracker.
@@ -255,7 +306,17 @@ internal static class WindowPrivacyChecks
                 if (live) Check(session.CaptureExitCode == 0,
                     $"Encoder did not shut down cleanly after {transition} (exit {session.CaptureExitCode}).");
             }
+            if (!screenshots && !live &&
+                System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => !screen.Primary) is { } second)
+            {
+                Send("secondDisplay");
+                Until(() => System.Windows.Forms.Screen.FromHandle((nint)first.Handle).Bounds == second.Bounds &&
+                    SameDisplay(Call(new()), second), "Notifications did not follow the original window.");
+                Note("Paused worker followed the selected window to the second screen.");
+            }
+            display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
             Observe("minimize", CapturePhase.TargetMinimized);
+            Check(SameDisplay(Call(new()), display), "Minimization moved the notification to another display.");
             Shot(false);
             Send("restore");
             Until(() => target.Read().Available, "Original failed to restore.");
@@ -269,6 +330,7 @@ internal static class WindowPrivacyChecks
             Send("replace");
             Until(() => target.Read().Phase == CapturePhase.TargetClosed, "Replacement silently selected.");
             Check(!target.ReadForScreenshot().Available, "Screenshot followed replacement.");
+            Check(SameDisplay(Call(new()), display), "A replacement window moved the original notification.");
             try { _ = staleRow.Selection; throw new InvalidOperationException("Stale picker row survived replacement."); }
             catch (IOException) { Note("Stale picker row rejected."); }
             Shot(false);
@@ -277,6 +339,8 @@ internal static class WindowPrivacyChecks
             proof = WindowCaptureTarget.Select(next);
             var selected = Apply(proof);
             Check(selected.Error == null, "Explicit replacement failed. " + selected.Error);
+            Check(SameDisplay(selected, System.Windows.Forms.Screen.FromHandle((nint)next.Handle)),
+                "The explicitly selected replacement did not own the notice display.");
             using var replacement = new WindowCaptureTarget(config, proof);
             WindowCaptureTarget.Release(proof);
             Check(replacement.Read().Available && !target.Read().Available, "Selection crossed window lifetimes.");

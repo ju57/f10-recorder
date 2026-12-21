@@ -105,26 +105,89 @@ namespace F10Recorder
         {
             return Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(Marshal.ReadIntPtr(self), slot * IntPtr.Size), typeof(T)) as T;
         }
-        // FFmpeg ddagrab uses adapter 0. Match its outputs to Windows' actual primary display.
-        internal static int PrimaryOutputIndex()
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        internal struct DisplayDevice
         {
+            internal uint Size;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] internal string Name;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Description;
+            internal uint Flags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Identity;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Key;
+        }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern bool EnumDisplayDevices(string device, uint index, ref DisplayDevice display, uint flags);
+        // FFmpeg ddagrab uses adapter 0. Match its outputs to Windows' actual primary display.
+        internal static int PrimaryOutputIndex() => PrimaryOutputIndex(out _, out _);
+
+        internal static int PrimaryOutputIndex(out string primary, out IntPtr monitor)
+        {
+            int index = FindOutput(-1, out primary, out monitor);
+            if (index < 0)
+            {
+                throw new InvalidOperationException("Primary display is not attached to adapter 0. Select a display index in Settings.");
+            }
+            return index;
+        }
+
+        // A display index is an output on DXGI adapter zero, not an index into the UI's screen list.
+        internal static IntPtr OutputMonitor(int index)
+        {
+            try
+            {
+                FindOutput(index, out _, out IntPtr monitor);
+                return monitor;
+            }
+            catch (Exception ex) when (ex is COMException or ArgumentException or UnauthorizedAccessException)
+            {
+                // A failed placement lookup must not interrupt capture during a topology change.
+                return IntPtr.Zero;
+            }
+        }
+
+        static int FindOutput(int index, out string primary, out IntPtr monitor)
+        {
+            monitor = IntPtr.Zero;
             IntPtr factory = IntPtr.Zero, adapter = IntPtr.Zero;
             try
             {
                 Guid iid = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
                 Marshal.ThrowExceptionForHR(CreateDXGIFactory1(ref iid, out factory));
                 Marshal.ThrowExceptionForHR(Method<Enumerate>(factory, 12)(factory, 0, out adapter));
-                string primary = PrimaryDisplayName();
+                primary = index < 0 ? PrimaryDisplayName() : null;
                 for (uint i = 0; i < 32; i++)
                 {
-                    IntPtr output;
-                    if (Method<Enumerate>(adapter, 7)(adapter, i, out output) < 0) break;
-                    try { OutputDescription d; Marshal.ThrowExceptionForHR(Method<GetDescription>(output, 7)(output, out d)); if (d.Attached && d.DeviceName == primary) return (int)i; }
-                    finally { Marshal.Release(output); }
+                    if (Method<Enumerate>(adapter, 7)(adapter, i, out IntPtr output) < 0)
+                    {
+                        break;
+                    }
+                    try
+                    {
+                        Marshal.ThrowExceptionForHR(Method<GetDescription>(output, 7)(output, out var description));
+                        if (description.Attached && (index < 0 ? description.DeviceName == primary : i == index))
+                        {
+                            monitor = description.Monitor;
+                            return (int)i;
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.Release(output);
+                    }
                 }
-                throw new InvalidOperationException("Primary display is not attached to adapter 0. Select a display index in Settings.");
+                return -1;
             }
-            finally { if (adapter != IntPtr.Zero) Marshal.Release(adapter); if (factory != IntPtr.Zero) Marshal.Release(factory); }
+            finally
+            {
+                if (adapter != IntPtr.Zero)
+                {
+                    Marshal.Release(adapter);
+                }
+                if (factory != IntPtr.Zero)
+                {
+                    Marshal.Release(factory);
+                }
+            }
         }
         [StructLayout(LayoutKind.Sequential)] internal struct DesktopPoint { public int X, Y; }
         [StructLayout(LayoutKind.Sequential)] internal struct DesktopRectangle { public int Left, Top, Right, Bottom; public int Width { get { return Right - Left; } } public int Height { get { return Bottom - Top; } } }
@@ -142,7 +205,19 @@ namespace F10Recorder
             if (!GetMonitorInformation(handle, ref info)) throw new System.ComponentModel.Win32Exception(); return info;
         }
         static string PrimaryDisplayName() { return Monitor(MonitorFromPoint(new DesktopPoint(), 1)).DeviceName; }
-        internal static DesktopRectangle DisplayBounds(IntPtr window) { return Monitor(MonitorFromWindow(window, 2)).Bounds; }
+        internal static DesktopRectangle DisplayBounds(IntPtr window) => Monitor(WindowMonitor(window)).Bounds;
+        internal static IntPtr WindowMonitor(IntPtr window) => MonitorFromWindow(window, 2);
+
+        // A GDI display name is shared across the worker and UI even when their
+        // coordinate systems differ. Resolve pixels only in the displaying process.
+        internal static string DisplayNameAt(int x, int y) =>
+            MonitorName(MonitorFromPoint(new DesktopPoint { X = x, Y = y }, 0));
+
+        internal static string MonitorName(IntPtr monitor)
+        {
+            var info = new MonitorInformation { Size = Marshal.SizeOf<MonitorInformation>() };
+            return monitor != IntPtr.Zero && GetMonitorInformation(monitor, ref info) ? info.DeviceName : null;
+        }
         [StructLayout(LayoutKind.Sequential)] struct BasicLimit
         {
             public long PerProcess, PerJob;

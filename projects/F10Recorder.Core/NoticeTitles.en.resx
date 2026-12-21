@@ -12,6 +12,7 @@
   <data name="Minimized"><value>Selected window minimized</value></data>
   <data name="Closed"><value>Selected window unavailable</value></data>
   <data name="Waiting"><value>Waiting for a window</value></data>
+  <data name="Queued"><value>Replay queued</value></data>
   <data name="Saving"><value>Saving replay…</value></data>
   <data name="Skipped"><value>Replay skipped</value></data>
   <data name="Canceled"><value>Replay canceled</value></data>

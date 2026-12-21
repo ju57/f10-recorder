@@ -28,6 +28,15 @@ internal static class WindowCaptureChecks
                 case "minimize": form.WindowState = Forms.FormWindowState.Minimized; break;
                 case "restore": form.WindowState = Forms.FormWindowState.Normal; break;
                 case "resize": form.Size = new System.Drawing.Size(820, 540); break;
+                case "secondDisplay":
+                    var second = Forms.Screen.AllScreens.First(screen => !screen.Primary);
+                    form.Size = new System.Drawing.Size(600, 400);
+                    form.Location = second.WorkingArea.Location;
+                    break;
+                case "native900":
+                    form.ClientSize = new System.Drawing.Size(1600, 900);
+                    File.WriteAllText(Path.Combine(data, "native900.txt"), form.ClientSize.ToString());
+                    break;
                 case "reference":
                     form.Location = System.Drawing.Point.Empty;
                     form.ClientSize = new System.Drawing.Size(1920, 1080);
@@ -164,7 +173,8 @@ internal static class WindowCaptureChecks
             var failedShot = await Until(s => !s.ScreenshotInProgress, "Missing-target screenshot did not finish.");
             Require(string.IsNullOrEmpty(failedShot.LastScreenshot), "Missing target silently produced a screenshot.");
             await Call("pause", true);
-            await Until(s => s.Paused && !s.Ready && !s.CanSave, "Deliberate pause was not retained.");
+            report["pausedHistory"] = await Until(s => s.Paused && !s.Ready && s.CanSave && s.Metrics.CaptureProcessId == 0 &&
+                s.Metrics.BufferedSeconds >= 1, "Deliberate pause lost the closed window's eligible history.");
             await Call("quit"); worker.WaitForExit(15000);
             worker.Dispose(); worker = null;
             worker = Launch(desktop, "--recorder-worker", "--data-dir", data);

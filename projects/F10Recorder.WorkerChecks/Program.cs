@@ -53,6 +53,10 @@ internal static class WorkerChecks
             return 0;
         }
         if (args is ["--window-storage-plan"]) return ReplayCalibrationRun.WindowStoragePlan();
+        if (args is ["--window-native-storage-plan"])
+        {
+            return ReplayCalibrationRun.WindowStoragePlan(WindowCanvas.Native900);
+        }
         if (args is ["--window-signal-fixture", var visualRoot]) return WindowMeasurement.Fixture(Path.GetFullPath(visualRoot));
         if (args is ["--window-measure", var measureRoot, "close" or "restore" or "minute"])
             return WindowMeasurement.Run(Path.GetFullPath(measureRoot), args[2]);
@@ -186,10 +190,10 @@ internal static class WorkerChecks
         if (args is ["--storage-notice-check", var expectedHeading, var expectedPause])
         {
             string actual = null;
-            new RecorderNotifications((title, _, _, _) => actual = title)
+            new RecorderNotifications(notice => actual = notice.Title)
                 .StateChanged(CapturePhase.Buffering, "", true, false, new Settings(), true);
             var paused = ReplayPresentation.Describe(CapturePhase.Paused, "", true, false,
-                false, false, false, true, 0);
+                false, false, false, true, new RecorderMetrics());
             return actual == expectedHeading && paused.Heading == expectedPause
                 && WindowStyles.Passive(0, 0).Item2 == 0x080800A1 ? 0 : 1;
         }
@@ -204,9 +208,18 @@ internal static class WorkerChecks
             Console.WriteLine(WindowRetainedChecks.Plan);
             return 0;
         }
-        if (args is ["--window-retained-checks" or "--window-retained-av-checks", var retainedRoot, var retainedWindow, var windowHashes])
-            return WindowRetainedChecks.Run(Path.GetFullPath(retainedRoot), Path.GetFullPath(retainedWindow), windowHashes,
-                args[0] == "--window-retained-av-checks");
+        if (args is ["--window-retained-checks" or "--window-retained-av-checks" or "--display-retained-checks",
+            var retainedRoot, var retainedWindow, var windowHashes])
+        {
+            var sample = args[0] switch
+            {
+                "--window-retained-av-checks" => WindowRetainedChecks.Sample.WindowWithPlayback,
+                "--display-retained-checks" => WindowRetainedChecks.Sample.Display,
+                _ => WindowRetainedChecks.Sample.Window
+            };
+            return WindowRetainedChecks.Run(Path.GetFullPath(retainedRoot), Path.GetFullPath(retainedWindow),
+                windowHashes, sample);
+        }
         if (args is ["--window-av-checks", var avRoot])
             return WindowPrivacyChecks.Run(Path.GetFullPath(avRoot), live: true, screenshots: false, systemAudio: true);
         if (args is ["--window-privacy-plan"])
@@ -313,6 +326,14 @@ internal static class WorkerChecks
         if(args is ["--replay-failure-observer-checks",var observerRoot])return ReplayFailureObserverChecks.Run(Path.GetFullPath(observerRoot));
         if(args is ["--replay-duration-admission-checks"])return ReplayCalibrationRun.DurationAdmissionChecks();
         if(args is ["--replay-source-witness-probe",var witnessPlan,var witnessHash])return ReplaySourceWitnessProbe.Run(Path.GetFullPath(witnessPlan),witnessHash);
+        if (args is ["--replay-native-window-fixture", var nativeRoot, var nativeLabel, var nativeMinutes]
+            && int.TryParse(nativeMinutes, out int duration) && ReplayReferenceModel.SupportedMinutes(duration)
+            && CalibrationPattern.ValidLabel(nativeLabel))
+        {
+            return CalibrationPattern.Run(Path.GetFullPath(nativeRoot), nativeLabel, manualHandoff: true,
+                lifetimeSeconds: CalibrationForeground.UserHandoffSeconds + duration * 60 + 120 + 15,
+                canvas: WindowCanvas.Native900);
+        }
         if(args is ["--replay-calibration-duration-fixture",var durationRoot,var durationLabel,var durationMinutes]
             && int.TryParse(durationMinutes,out int minutes) && ReplayReferenceModel.SupportedMinutes(minutes) && CalibrationPattern.ValidLabel(durationLabel))
             return CalibrationPattern.Run(Path.GetFullPath(durationRoot),durationLabel,manualHandoff:true,

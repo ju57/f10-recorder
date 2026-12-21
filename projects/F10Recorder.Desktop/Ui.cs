@@ -9,6 +9,17 @@ namespace F10Recorder;
 
 internal static class Ui
 {
+    internal static ReplayPresentation DescribeReplay(IWindowsRecorder recorder) => ReplayPresentation.Describe(
+        recorder.Phase,
+        recorder.State,
+        recorder.Paused,
+        recorder.Ready,
+        recorder.CanSave,
+        recorder.Applying,
+        recorder.Saving,
+        recorder.SaveRegistered,
+        recorder.Metrics);
+
     public static readonly IBrush Background = Brush("#171B19"), Surface = Brush("#202622"), Input = Brush("#29312C"), Border = Brush("#344239"), Text = Brush("#EDF4EF"), Muted = Brush("#A5B5AB"), Accent = Brush("#53C58B"), Warning = Brush("#E6BB75");
     static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
     public static TextBlock Label(string text, double size = 14, IBrush color = null, FontWeight? weight = null) => new()
