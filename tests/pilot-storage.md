@@ -176,7 +176,7 @@ to a changed supplied contract while converting it to preparation JSON.
 | N11 | Exact native interval/IDs, source/build/command receipts and bounded serialization/output; persistence/cleanup failures cannot be success. Old JSON stays supplied. |
 | N12/N13 | Engine/process/trust/lease/producer cleanup adapters deferred. Wrapper only supervises its own nonmedia verification invocation. |
 | N14 | Existing project links/seams reused; early kernel-storage route, maintained headless CI check, no production policy changes. |
-| N15 | No system-audio/NVENC/source-clock/IDR/CSV/speed/tail/physical-peak/margin or release qualification. Original issue13 criteria, #9/#12 and all release gates remain open. |
+| N15 | No system-audio/NVENC/source-clock/IDR/CSV/speed/tail/physical-peak/margin or release qualification. This check alone cannot satisfy the original #13 criteria. It leaves #12 and all release gates, including G-CAP, open. |
 
 ## Launch effects
 
