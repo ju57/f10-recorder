@@ -26,7 +26,10 @@ tables and GitHub-style heading identifiers. Inline and reference-style
 links and images resolve relative to the source or from the repository
 root with a leading slash. Check exact path case, file existence, image
 file targets and fragments on Markdown files. Ignore query strings.
-Symlinks and submodules cannot supply targets. External URLs are advisory
+In AGENTS.md, coding standards, the issue tracker and F10 skill files, each
+local `$f10-` invocation must resolve to a tracked skill document. This
+check also runs for guidance-only changes. Symlinks and submodules cannot
+supply targets. External URLs are advisory
 and never fetched. Raw HTML, unresolved reference labels, prose paths,
 image decoding and fragments on other file formats are outside these rules.
 Heading generation can differ from GitHub for unusual markup.

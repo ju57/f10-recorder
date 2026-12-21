@@ -5,7 +5,7 @@ profiles retain monitor capture. No installation or default switch is implied.
 `tests/window-capture.ps1` defaults to headless synthetic monitor compatibility;
 `-Mode Window` requests a controlled visible window and Windows default system audio
 with an isolated production worker and UI. Coordinate exclusive desktop ownership
-and obtain capture authorization before the live mode. Neither mode changes
+and apply the [recording policy](../docs/agents/issue-tracker.md#recording-permission) before live mode. Neither mode changes
 startup. The live test closes only its owned fixture/UI/worker processes.
 
 **Storage prerequisite.** The live worker needs separate [window storage
@@ -91,7 +91,7 @@ Use the plan's `STOP.REQUEST` to interrupt the owner. Preserve the resulting
 evidence. The historical monitor controllers do not support this fixture.
 Before recording, verify the controller's process
 and argument checks, rehearse the storage workload, review the exact final
-plan independently and bind the recording authorization to that plan. Keep
+plan independently and [bind the recording authority](replay-calibration-effects.md#recording-authorization) to that plan. Keep
 the fresh root, private runtime and scratch paths under the declared budget.
 Never reuse monitor data or substitute a diagnostic recording.
 
@@ -273,8 +273,8 @@ after close. Decode both clips even when the shutdown check fails.
 ## Isolated window identity checks
 
 Use a Release WorkerChecks build with the pinned queue engine staged in its
-output. Preview the effects first. Use a fresh directory per command, explicit
-capture authorization, and the [disk and evidence plan](../AGENTS.md#test-disk-budget-and-artifact-retention).
+output. Preview the effects first. Use a fresh directory per command, the
+[recording policy](../docs/agents/issue-tracker.md#recording-permission) and the [disk and evidence plan](../AGENTS.md#test-disk-budget-and-artifact-retention).
 Run each command only when its specific evidence is needed.
 
 ```powershell
@@ -307,8 +307,8 @@ the report, closed segments, timestamps, motion and source colors. Preserve
 any incomplete output separately from the closed segment count. These checks
 provide no system audio, game, exclusive fullscreen or worker save qualification.
 
-The separate `--window-av-checks` route requires explicit system audio and
-window recording authorization. Preview `--window-privacy-plan`. Run with
+For `--window-av-checks`, verify window and system audio scope under the
+[recording policy](../docs/agents/issue-tracker.md#recording-permission). Preview `--window-privacy-plan`. Run with
 `dotnet $checks --window-av-checks artifacts/window-av` only when the two
 short samples are needed. It verifies the actual window arguments, mix format
 and stable profile across restore, then records the borderless fixture and
@@ -347,7 +347,7 @@ loss timing, A/V sync, worker eligibility or measured storage headroom.
 ## Selected-window measurements
 
 Preview before live execution. Use an isolated private root, a free recording
-host and explicit authorization for the window and system audio. The owned
+host and verified window and system audio scope. The owned
 borderless window may take focus. The renderer plays low-level coded tones on
 the default stereo 48 kHz float endpoint. Other sounds can enter the recording.
 The test leaves device and volume settings alone.
@@ -403,8 +403,8 @@ that the readable card was inside this area during the interval saved.
 For a separate attended close run, build MigrationTests in Release with
 the same pinned window engine property as WorkerChecks. Preview with
 `dotnet $migration --notice-measure-plan artifacts/notice-close`, where
-`$migration` points to F10Recorder.MigrationTests.dll. Only after explicit
-recording approval, use `--notice-measure-close` with that fresh path.
+`$migration` points to F10Recorder.MigrationTests.dll. After checking
+recording scope and coordinating the attended steps, use `--notice-measure-close` with that fresh path.
 The close budgets and effects above apply. Keep the primary monitor at
 1920x1080. Read both three-digit codes without clicking, report them in
 order and describe any interruption before inspecting notice-observation.json.

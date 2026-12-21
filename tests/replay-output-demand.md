@@ -221,7 +221,7 @@ activate a catalog entry, qualify a release or launch T02.
    the waiting screen to a private 1920×1080 PNG offline and checks that
    a focused click clears the instructions before release. Allow
    50 MB. Neither preparation nor checking launches a child or captures media.
-3. Only after separate authorization for this exact desktop recording, use
+3. After verifying the exact desktop test under the [recording policy](../docs/agents/issue-tracker.md#recording-permission), use
    `--playback-t01-run <t01.json> <SHA256> --record-primary-video-once`.
    The silent, topmost 1920×1080 test keeps the display awake. Click anywhere
    on the F10 replay test screen within three minutes. The instructions
@@ -297,7 +297,7 @@ paths and uppercase digests. All three offline modes leave capture disabled.
    process accounting and final loader. Simulated admissions start no tools.
    The reserved `continuation/` directory must remain absent.
 
-Only with separate permission to record the primary monitor, use
+After verifying primary monitor scope under the [recording policy](../docs/agents/issue-tracker.md#recording-permission), use
 `--playback-continuation-run <continuation.json> <sha256> --record-five-primary-video-cases`.
 It verifies both plans and the retained inputs again, charges the original
 time, storage and child counts once, and creates the reserved directory
@@ -428,7 +428,7 @@ reads the new receipt back through the protected loader. It writes one
 receipt and `assembly.json` in the fresh folder, under 256 KiB combined.
 It opens no media and never modifies the account catalog. Existing live
 plans exclude the additional probes. Review child, time and storage bounds
-and obtain recording authorization separately before any acquisition.
+and verify the [recording policy](../docs/agents/issue-tracker.md#recording-permission) before acquisition.
 
 ### Separate audio collector
 
@@ -624,8 +624,9 @@ layout stays the default.
    H02 uses a virtual endpoint in rehearsal. Neither step starts a device
    stream, playback or capture. Leave `attended-acquisition/` and
    `attended.spent` absent.
-4. **Only after explicit permission for six captures, H02 microphone input and
-   playback**, use
+4. **Verify recording scope for six captures and obtain explicit H02 microphone
+   and playback permission.** Prepare the independent checks before requesting
+   participation. Coordinate the phone tone, foreground clicks and stop signal, then use
    `--playback-dual-live-run <attended.json> <plan-sha256> <controller-check.json> <check-sha256> --record-six-primary-playback-with-stereo-tones-and-microphone-only-H02`.
    The controller rechecks the plan, rehearsal and selected devices, then
    consumes the plan once. Hide private content and mute other apps.
@@ -809,7 +810,7 @@ metadata private. Start with the [reviewed endpoint plan](#offline-named-playbac
    prompt offscreen and simulates all six pairs through a private loader.
    There is no live window, sound, recording, native media child or account
    write. Leave the reserved acquisition directory absent.
-4. **Only after separate permission to record and play sound**, use
+4. **Verify screen and system audio scope and obtain playback permission**, then use
    `--playback-stereo-run <stereo.json> <SHA256> --record-six-primary-and-play-selected-audio`.
    Review the endpoint, silence unrelated apps and hide private content.
    The fixture keeps the display awake. Click once in each focused test
@@ -1090,7 +1091,7 @@ for initial, sealed and duplicate-sealed cases without files or native calls.
 `--replay-capacity-drain-plan` previews a separate actual capture-stop control.
 Preparation reads display/default-audio metadata and pins a fresh plan; it records
 no media. `tests/replay-capacity-drain.ps1 -PlanFile <plan> -Plan` previews it.
-Run needs separate recording authorization and independent exact-plan review.
+Run needs verified [recording scope](../docs/agents/issue-tracker.md#recording-permission) and independent exact-plan review.
 It uses a 15-second primary-desktop/default-system-audio acquisition deadline,
 plus 25 seconds reserved for owned stopping/cleanup, with one owned moving
 fixture/quiet chirp, using unchanged qualified binaries and a real

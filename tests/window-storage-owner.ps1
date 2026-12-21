@@ -128,9 +128,9 @@ $purposeDeadline = ([DateTimeOffset]$a.originalPurposeDeadlineUtc).UtcDateTime
 $wholeLimitSeconds = [Math]::Min([double]$remaining,($purposeDeadline-$entryUtc).TotalSeconds)
 if ($wholeLimitSeconds -lt 3600 -or $entryUtc.AddSeconds($remaining) -ge $deadline) { throw 'Review window expired or too short.' }
 $preflight = [Text.Encoding]::UTF8.GetString((Read-Bounded (Join-Path $directory PREFLIGHT.json) 8192)) | ConvertFrom-Json
-$grant = [Text.Encoding]::UTF8.GetString((Read-Bounded (Join-Path $directory current-authorization.json) 8192)) | ConvertFrom-Json
+$grant = Read-RecordingAuthorization $directory 'selected-window+system-audio' $entryUtc $env:F10_TEST_EXECUTOR_AUTHORIZATION_SHA256
 if ($preflight.planSha256 -cne $hash -or $preflight.result -cne 'passed' -or $grant.approvedPlanSha256 -cne $hash -or
-    $grant.approvedCaptures -ne $captures -or !$grant.questionItemId) { throw 'Matching preflight and recording authorization required.' }
+    $grant.approvedCaptures -ne $captures) { throw 'Matching preflight and recording authorization required.' }
 # The managed collector checks the complete signed-off inputs again before any fixture.
 $stdout = Join-Path $directory stdout.txt
 $stderr = Join-Path $directory stderr.txt
