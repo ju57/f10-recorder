@@ -92,6 +92,13 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         bool window = settings?.CaptureMode == "window";
         var qualification = Qualification(key, window);
         var model = qualification.Model;
+        if (qualification.BuildProblem != ReplayBuildProblem.None)
+        {
+            Log.Write(qualification.Reason);
+            throw new IOException(qualification.BuildProblem == ReplayBuildProblem.MissingProof
+                ? "Verify the original recorder build before reusing replay storage measurements."
+                : "Revalidate replay storage for this recorder version.");
+        }
         if ((!key.Audio || key.TrackLayout == AudioTrackLayout.Separate) && model == null)
             throw new IOException("Capture requires qualified capture headroom. " + qualification.Reason);
         if (model?.CaptureHeadroom == null || settings != null
@@ -101,6 +108,11 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             throw new IOException("Capture requires a qualified model matching the current cache and output volumes.");
         var result = Observe(cache, model.CaptureHeadroom);
         if (!result.SafeToResume) throw new IOException(result.Reason);
+        if (model.Measurement is { } origin)
+        {
+            Log.Write($"Replay storage reused receipt {origin.ReceiptHash} from {origin.Exporter}. " +
+                $"Verified build metadata differences only. Current exporter {ReplayReferenceModel.ExporterIdentity}.");
+        }
     }
     // Changing the selected endpoint changes the measured scope. Reject an
     // unqualified switch before tearing down the user's current replay history.

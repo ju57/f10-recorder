@@ -2313,7 +2313,8 @@ internal static partial class ReplayCalibrationRun
     }
 
     static Inspection Inspect(string engine, string root, string file, double seconds, string label, int timeoutSeconds,
-        ReplayPublicationLease retainedOutput = null, CalibrationPlan creatorPlan = null, PlaybackInspection playback = null)
+        ReplayPublicationLease retainedOutput = null, CalibrationPlan creatorPlan = null, PlaybackInspection playback = null,
+        string expectedOutputHash = null)
     {
         var input = new ReplayDecodeLease(file, retainedOutput); bool absent = true;
         try
@@ -2348,8 +2349,15 @@ internal static partial class ReplayCalibrationRun
         }
         int sourceIdRange=creatorPlan?.FreshCandidateAdmission is SameCaptureContextAdmission or SameCaptureRetainedAdmission or FiveMinuteStorageAdmission
             ? CalibrationPattern.ReferenceSourceIdRange : CalibrationPattern.SourceIdRange;
-        var inspection = ReadInspectionEvidence(receipt, root, file, seconds, label, input.CheckedIdentity, true, input.VerifyUnchanged, frameContract,sourceIdRange,
-            (SameCaptureQualification(creatorPlan) || creatorPlan?.FreshCandidateAdmission == SameCaptureRetainedAdmission) ? HashFile(file) : null, observation);
+        string inspectedHash = expectedOutputHash != null || SameCaptureQualification(creatorPlan)
+            || creatorPlan?.FreshCandidateAdmission == SameCaptureRetainedAdmission ? HashFile(file) : null;
+        if (expectedOutputHash != null)
+        {
+            input.VerifyUnchanged();
+            VerifyDecodedHash(expectedOutputHash, inspectedHash);
+        }
+        var inspection = ReadInspectionEvidence(receipt, root, file, seconds, label, input.CheckedIdentity, true,
+            input.VerifyUnchanged, frameContract, sourceIdRange, inspectedHash, observation);
         if (playback != null)
         {
             input.VerifyUnchanged();

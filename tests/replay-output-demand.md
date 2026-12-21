@@ -1,5 +1,40 @@
 # Supplied replay output demand checks
 
+## Storage rebuild and export checks
+
+On Windows, preview `./tests/storage-rebuild-checks.ps1 -Plan` and run the
+same script without the switch. It uses private synthetic metadata on NTFS,
+two isolated Release builds with distinct Git revisions and a changed notice
+title that the test reads through the recorder. A third build has a
+larger storage guard in a disposable source copy. It checks automatic reuse,
+window admission and Resume, historical proof, changed proof, volume,
+allocation and free space. No media or account activation is involved.
+See the [runtime contract](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder).
+
+### Comparing a retained one-minute pair
+
+`dotnet $checks --storage-revalidate-export-plan` is an inert preview.
+The separate `--storage-revalidate-export <plan> <sha256>` operation
+requires a reviewed, hash-bound [ExportReview](../projects/F10Recorder.WorkerChecks/ReplayCoverageRetained.cs)
+plan. It exercises only the original one-minute 1920×1080 mixed reference
+case, one training or held-out label at a time. Use the original label and
+both uppercase MP4 hashes. In `Pair`, bind the original v9 measurement bytes
+as `FreezePath` and `FreezeSha256`, the complete ordered selection JSONL,
+native input objects, hashes and independent mapping review. Use the existing
+retained v9 resource limits with a single matching label, fresh private root,
+reviewed file pins, explicit expiry, history budget and all workspace reserves.
+Never use a coverage confirmation as the measurement.
+
+Follow [trial admission](experiment-contract.md) and [disk preflight](artifact-lifecycle.md)
+before running. Stop on any mismatch. The report binds the plan, original
+receipt, running exporter, selection, storage trace, both output hashes
+and observed allocation. Preserve all failures. Review the report and raw
+evidence independently. A passing pair verifies only that selection. It
+cannot refit a model, authorize a new consumer, replace live growth or
+shutdown evidence, or qualify another profile. No receipt is issued.
+
+## Supplied demand
+
 This is a partial implementation of issue #13 criterion 2. Ordinary capture
 sessions now read the account-private reference calibration catalog. No qualified
 empirical model is shipped: missing, stale, malformed or inapplicable evidence

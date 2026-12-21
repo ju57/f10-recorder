@@ -156,6 +156,30 @@ internal static class WorkerChecks
             try { return ReplayCalibrationRun.PlaybackAdmissionCommand(args); }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
+        if (args is ["--storage-revalidate-export-plan"])
+        {
+            Console.WriteLine("Offline one-minute reference pair. Requires a reviewed ExportReview plan and SHA256, preserved original TS objects and original MP4 hashes. No capture, account activation or admission. Up to 600 s, seven roles, 200 MB inputs, 500 MB output component, separate copy, scratch, history and closure reserves, 60 GB free floor. Keep all evidence. --storage-revalidate-export <plan> <sha256>");
+            return 0;
+        }
+        if (args is ["--storage-revalidate-export", var exportReview, var reviewDigest])
+        {
+            return ReplayCalibrationRun.RevalidateExport(Path.GetFullPath(exportReview), reviewDigest);
+        }
+        if (args is ["--storage-build-proof", var measuredDirectory, var measuredExporter])
+        {
+            return ReplayCalibrationCatalogChecks.BuildProof(Path.GetFullPath(measuredDirectory), measuredExporter);
+        }
+        if (args is ["--storage-rebuild-check", var action, var rebuildRoot])
+        {
+            return ReplayCalibrationCatalogChecks.Rebuild(action, Path.GetFullPath(rebuildRoot));
+        }
+        if (args is ["--storage-notice-check", var expectedHeading])
+        {
+            string actual = null;
+            new RecorderNotifications((title, _, _, _) => actual = title)
+                .StateChanged(CapturePhase.Buffering, "", true, false, new Settings(), true);
+            return actual == expectedHeading ? 0 : 1;
+        }
         if (args is ["--playback-storage", var playbackRoot])
             return ReplayCalibrationCatalogChecks.PlaybackChecks(Path.GetFullPath(playbackRoot));
         if (args is ["--playback-storage", var inventoryRoot, var stereoReport, var videoReport])

@@ -4,6 +4,68 @@ For issue #83, the [paused checkpoint](agents/issue-83-checkpoint.md) records
 current task authority. The versioned procedures below preserve their original
 bounds; documentation maintenance does not resume execution or authorize recording.
 
+## Reuse after rebuilding the recorder
+
+[ADR 0007](adr/0007-replay-storage-compatibility.md) separates the recorded
+exporter from the running exporter. The exact-build route remains available.
+For ordinary playback, selected-window and mixed reference measurements,
+the worker can also verify a rebuild during normal catalog lookup.
+No background recalibration runs. The original model and its six paired
+observations remain unchanged.
+
+The first contract, `replay-storage-pe-v1`, treats Core and Windows as the
+storage components. Desktop and the English [notice titles](../projects/F10Recorder.Core/NoticeTitles.en.resx)
+are separate presentation components. Edit those titles in the resource file.
+The existing English defaults cover isolated packages without satellite resources.
+Each new supported
+measurement includes the build metadata needed to reconstruct the measured
+SHA-256 of **both** assemblies from the running assemblies. The running PE
+layout determines all positions. The only variable values are the Git suffix
+of the managed and native product version, module ID, COFF and portable PDB
+timestamps, PDB identifier and checksum. The comparison runs in memory.
+The loader never executes measured code or writes an assembly.
+
+This conservative test covers an equivalent rebuild, notice title and Desktop-only edits.
+Changes inside the two assemblies, even unrelated IL, a different debug path,
+an unsupported layout, or a new engine or export policy can still require
+fresh evidence. A failed comparison never grants partial coverage. A signed
+consumer or frozen coverage target retains its exact authorization. Training
+bindings cannot use this route.
+
+The loader checks the original receipt hash, measured scope, model revision,
+host, recipe and observations before projecting the verified profile onto
+the current exporter. The runtime revision binds the original receipt,
+revision and exporter. Playback also binds the outer file. Direct mixed
+receipts need an explicit endpoint to reconstruct the measured scope.
+Current cache and output volumes, allocation units, free space, reservations,
+growth, closure and every save recheck still apply. The recorder logs reuse
+at admission without displaying a success notice. Performance and release
+qualification remain specific to the tested build.
+
+### Historical receipts
+
+Keep the original receipt, manifests, build identity and original measured
+DLLs. If a valid receipt lacks build metadata, use the consumer's WorkerChecks
+in a private evidence directory with the original exporter string.
+
+```powershell
+dotnet $checks --storage-build-proof $measuredDirectory $measuredExporter
+```
+
+The command verifies the two measured files against the supplied exporter and
+checks equivalence with the consumer. It prints JSON only on success. Under
+the existing catalog activation procedure, the optional separate proof is
+named `storage-build-<ReceiptHash>.json` using the **inner** measurement hash,
+encoded in UTF-8 without a BOM and limited to 2048 bytes. The protected
+loader checks it again. Never edit or rehash the historical receipt. Proof
+cannot bridge a change to the executable logic, including a build predating
+this loader with different Windows code. Older strict readers may reject
+new receipts containing the additional field. Preserve their original files.
+
+Retain source segments according to the [artifact lifecycle](../tests/artifact-lifecycle.md).
+Missing segments prevent [offline export comparison](../tests/replay-output-demand.md#storage-rebuild-and-export-checks)
+but do not invalidate a compatible complete receipt.
+
 ## Playback-specific measurements
 
 For mixed audio or video only, the worker looks in the protected account catalog for
