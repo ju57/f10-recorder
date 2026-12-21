@@ -330,6 +330,30 @@ internal static class CaptureStatusChecks
             Require(!capture.TryBeginAttempt("Too late", out _), "Shutdown admitted a new attempt.");
             Require(!capture.AllowsReplaySave, "Shutdown admitted retained footage.");
         });
+        Check("retirement-wait-is-independent-of-display-text", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.WaitForHistoryRetirement();
+            string sameMessage = capture.ReadCaptureStatus(presenting: true).Message;
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, sameMessage);
+            int changes = 0;
+            capture.CaptureStatusChanged += () => changes++;
+            capture.WaitForHistoryRetirement();
+            Require(capture.ReadCaptureStatus(presenting: true) is { Phase: CapturePhase.Recovering, Ready: false }
+                && changes == 1 && capture.AllowsReplaySave,
+                "Equal display text suppressed a new retirement wait or blocked retained history.");
+            capture.WaitForHistoryRetirement();
+            Require(changes == 1, "A repeated retirement poll published another warning.");
+            Require(capture.TryBeginAttempt("Fresh attempt", out var current) &&
+                !capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                "A duplicate poll invented another interruption.");
+            capture.WaitForHistoryRetirement();
+            Require(capture.IsCurrent(current), "A late retirement poll invalidated the new producer.");
+            capture.Pause(true);
+            capture.WaitForHistoryRetirement();
+            Require(capture.ReadCaptureStatus().Phase == CapturePhase.Paused,
+                "A retirement poll overwrote voluntary Pause.");
+        });
         Check("only-presentation-consumes-a-completed-source-interruption", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });

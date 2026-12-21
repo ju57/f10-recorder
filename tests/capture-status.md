@@ -34,6 +34,12 @@ payloads cannot overwrite a newer state. Capture attempts have identities distin
 from replay sessions, including during initialization before replay registration.
 Retired attempts cannot publish ready or non-ready observations.
 
+When four earlier sessions are still closing, the supervisor waits between
+producers. A different phase with identical text must not suppress the recovery
+warning. Repeated polls in the same wait must leave retained Save available
+without announcing another loss. A late poll cannot invalidate a new producer
+or override Pause.
+
 Only supervisor health/progress evidence can establish readiness. A status read
 may reject readiness if the current capture process is unavailable; process
 liveness alone can never establish or restore it. This is a point-in-time check,

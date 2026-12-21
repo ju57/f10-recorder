@@ -12,6 +12,8 @@ internal readonly record struct CaptureAttempt(long Value);
 // may outlive an attempt; neither its session id nor a retained PID grants readiness.
 internal sealed class CaptureLifecycle
 {
+    static readonly CaptureStatus s_retirementWait = new(CapturePhase.Recovering, false,
+        "Waiting for earlier replay sessions to close.");
     readonly object gate = new();
     readonly Action<string> diagnostic;
     CaptureStatus status;
@@ -159,6 +161,23 @@ internal sealed class CaptureLifecycle
             }
             _pendingSourceLoss = true;
             log = Set(new(CapturePhase.Recovering, false, message));
+        }
+        Notify(log);
+    }
+
+    internal void WaitForHistoryRetirement()
+    {
+        string log;
+        lock (gate)
+        {
+            // Only the supervisor between producers can enter this wait.
+            // Compare the shared state by identity, never by its display text.
+            if (closing || paused || restart || active || ReferenceEquals(status, s_retirementWait))
+            {
+                return;
+            }
+            _pendingSourceLoss = true;
+            log = Set(s_retirementWait);
         }
         Notify(log);
     }

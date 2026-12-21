@@ -1242,11 +1242,7 @@ namespace F10Recorder
 
             // Poll only between producers. Keep the stopped replay available to Save and never
             // block the supervisor, hold an admission lock or reuse stale window observations.
-            const string Waiting = "Waiting for earlier replay sessions to close.";
-            if (capture.ReadCaptureStatus().Message != Waiting)
-            {
-                capture.SourceUnavailable(CapturePhase.Recovering, Waiting);
-            }
+            capture.WaitForHistoryRetirement();
             attempt = default;
             return false;
         }
