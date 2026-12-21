@@ -318,6 +318,43 @@ These are offline results. The [live timings](#worker-interruptions-and-visible-
 remain bound to their measured files. The new Windows and Core assemblies
 do not match the previous private receipt.
 
+### Repair and retry on 9f3f487
+
+A read error could hide an unavailable recording engine. Conversely, an
+old read error could persist after a successful retry. Both cases failed
+before the correction. On `9f3f487097c98d45b62928cb33c15bebf2f03043`
+all 43 [status checks](../../tests/capture-status.md#contract) passed.
+The user now sees **Repair recording engine** if the verified engine is
+unavailable. The checks rejected a four-byte placeholder twice without
+replacing the file or repeating the warning. A verified file cleared the
+advice. The target check then prevented startup. A complete static retry
+cleared a read error but left the interruption in place. The six controlled
+process outcomes above also passed on this build. No live recording was
+made with it.
+
+The [ownership suite](../../tests/replay-ownership.md) passed 107 of 107
+cases in a short private directory. Two runs in deeper directories passed
+106 of 107. Both timed out waiting 60 s for a simulated Save before testing
+catalog withdrawal. Neither counts as a pass. The same binaries completed
+the 300-copy case in 42.339 s at the shorter path, with 412,660 inventory
+observations and the original deadline. Withdrawal then refused the next
+Save. This is a path-sensitive test result. It does not isolate a single
+cause or measure live Save latency.
+
+| Private manifest | SHA-256 |
+| --- | --- |
+| Both diagnostics before correction | `76d6218cdf41e7ca70d81e84aefef789feafc9a4b91af2631a09eface5f2fe9f` |
+| Status after correction | `82be399370f93c6d593b66661cbf476a218024bcde397f785b19a0cf0ec7c216` |
+| Untrusted input, verification and process exits | `e486b0ff5b25411e55bdd89236e63e8994d61f0a624f62c66f50b939dc86ca76` |
+| First timeout | `7379128636ade88bccf6611bf9c5f1b369bb6f75bdafeffa8ae6e3e30aacc406` |
+| Isolated timeout | `04bb137e111ab66b58813348aa4afeb3c5651088cca62af6e10f0414b656cbbc` |
+| Same suite in shorter directory | `07d9f483c17e69c1a7b1fba286f334b8e550ad70ec67fe1bbcf022faf4ef7e58` |
+
+The test-only name and diagnostic changes in `1292b21` cover closed
+monitor and window samples. All 43 status checks and both window
+measurement previews passed after the rename. The [live results](#evidence-identities-for-21-december)
+and their storage admission remain limited to the measured files.
+
 ### Earlier results by candidate
 
 The following sections preserve the scope and limitations observed at
