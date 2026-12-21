@@ -72,3 +72,89 @@ function Assert-ExperimentSample {
         if (-not $state.Ready -or $state.Paused -or $state.Metrics.CaptureProcessId -le 0) { throw 'Recording is not ready.' }
     } elseif (-not $state.Paused -or $state.Metrics.CaptureProcessId -ne 0) { throw 'Recorder-off control is recording.' }
 }
+
+# The controller applies this advice across fresh experiments. It never unblocks a failed run.
+function Get-TrialDecision {
+    param(
+        [switch]$RequiresForeground, [Nullable[long]]$IdleMilliseconds,
+        [ValidateSet('None','Human','Technical','Inconclusive')][string]$Interruption='None',
+        [ValidateRange(0,2147483647)][int]$HumanRetries=0,
+        [ValidateRange(0,2147483647)][int]$DiagnosticRetries=0
+    )
+    switch ($Interruption) {
+        Human {
+            if ($HumanRetries -ge 2) { return 'Suspend' }
+            return 'RetryWhenIdle'
+        }
+        Technical { return 'Investigate' }
+        Inconclusive {
+            if ($DiagnosticRetries -ge 1) { return 'Investigate' }
+            return 'Diagnose'
+        }
+    }
+    if ($RequiresForeground -and ($null -eq $IdleMilliseconds -or $IdleMilliseconds -lt 5000)) { return 'Wait' }
+    return 'Proceed'
+}
+
+function New-ForegroundObservation {
+    param($Previous, $Current, [int]$GameId, $Status, [string]$Action)
+    $lost = $Current.ProcessId -ne $GameId -or $Status.ApplicationName -ne 'cs2'
+    [pscustomobject]@{
+        Previous=$Previous
+        Current=$Current
+        Action=$Action
+        Ready=$Status.Ready
+        Paused=$Status.Paused
+        # Input timing alone cannot identify the actor or cause.
+        Interruption=if ($lost) { 'Inconclusive' } else { 'None' }
+    }
+}
+
+function Get-TrialForeground {
+    if (-not ('F10TrialWindow' -as [type])) {
+        Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class F10TrialWindow
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput
+    {
+        public uint Size;
+        public uint Tick;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LastInput input);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    public static uint Owner(IntPtr window)
+    {
+        GetWindowThreadProcessId(window, out uint process);
+        return process;
+    }
+
+    public static uint? IdleMilliseconds()
+    {
+        var input = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        if (!GetLastInputInfo(ref input))
+        {
+            return null;
+        }
+        int elapsed = unchecked(Environment.TickCount - (int)input.Tick);
+        return elapsed < 0 ? null : (uint)elapsed;
+    }
+}
+"@
+    }
+    $window = [F10TrialWindow]::GetForegroundWindow()
+    [pscustomobject]@{
+        ObservedUtc=[DateTime]::UtcNow.ToString('O')
+        Window=$window.ToInt64()
+        ProcessId=[F10TrialWindow]::Owner($window)
+        IdleMilliseconds=[F10TrialWindow]::IdleMilliseconds()
+    }
+}

@@ -61,7 +61,7 @@ See the [beta coverage decision](docs/beta-spec.md#fullscreen-coverage) and [pos
 
 ## Verify
 
-[Preview local verification](tools/verification-plan/README.md) for a Git range or paths. Select checks by changed behavior and their [documented launch effects](tests/test-effects.md). Preview supported `-Plan` routes before execution. Live desktop/system-audio recording requires authorization within the current task; an active recording hold remains in force until explicitly lifted.
+[Preview local verification](tools/verification-plan/README.md) for a Git range or paths. Select checks by changed behavior and their [documented launch effects](tests/test-effects.md). Preview supported `-Plan` routes before execution. Follow the [recording policy](docs/agents/issue-tracker.md#recording-permission) and [maintenance and integration procedures](docs/agents/operations.md).
 
 Portable checks need no GPU or capture:
 

@@ -1,5 +1,4 @@
 """Audit the Windows migration against the reviewed pre-split workflow (PyYAML)."""
-import hashlib
 from pathlib import Path
 import subprocess
 import unittest
@@ -57,17 +56,7 @@ class Migration(unittest.TestCase):
             settings = {k: v for k, v in windows.items() if k not in ("name", "steps", "strategy")}
             return {**workflow, "jobs": jobs}, settings
 
-        # Permit exactly the reviewed additive shadow report. Still compare
-        # every original byte of the routing script and all other job fields.
-        candidate = yaml.load(Path(WORKFLOW).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-        select = candidate["jobs"]["route"]["steps"][1]
-        script = select["run"]
-        start = script.index("    # Advisory only.")
-        end = script.index('    if any(c["validate_docs"]', start)
-        self.assertEqual(hashlib.sha256(script[start:end].encode()).hexdigest(),
-                         "3c39a341a1c1ba7c4e1f71314f1a7193a3303558343a2f4f154d8d23fdaee05e")
-        select["run"] = script[:start] + script[end:]
-        self.assertEqual(unchanged(candidate), unchanged(BASELINE))
+        self.assertEqual(unchanged(CANDIDATE), unchanged(BASELINE))
 
     def test_portable_and_gate_inputs(self):
         self.assertEqual(NEW["core-ubuntu"]["steps"], OLD["core-ubuntu"]["steps"])

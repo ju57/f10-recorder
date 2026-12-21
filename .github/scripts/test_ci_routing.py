@@ -117,24 +117,54 @@ class Routing(unittest.TestCase):
         self.check("", "full", "push", "refs/tags/example")
         self.check("f"*40, "")
 
-    def test_shadow_uses_trusted_ranges_and_cannot_select(self):
-        path = "tools/project-impact/shadow.py"
-        self.base = self.commit({
-            path: "import sys\nprint('selection=docs-only', *sys.argv[1:])",
-            "tools/project-impact/impact.py": "",
-            "tools/project-impact/inputs.txt": "",
-        })
+    def test_code_and_scripts_need_full_checks_without_reports(self):
+        desktop = "projects/F10Recorder.Desktop/App.cs"
+        audio = "src/LoopbackAudio.cs"
+        mp4 = "projects/F10Recorder.CoreChecks/ReplayMp4Checks.cs"
+        wrapper = "tests/pilot-storage.ps1"
+        for path in (desktop, audio, mp4, "tests/new.ps1", "tests/test_artifact_new.py",
+                     "unittest.py", "projects/Directory.Build.props", ".github/workflows/ci.yml", wrapper):
+            with self.subTest(path=path):
+                self.base = self.git("rev-parse", "HEAD")
+                summary = self.check(self.commit({path: "changed"}), "full")
+                self.assertNotIn("Shadow", summary)
+        self.base = self.git("rev-parse", "HEAD")
+        self.check(self.commit({desktop: "later edit"}), "full")
+        self.base = self.git("rev-parse", "HEAD")
+        mixed = self.commit({desktop: "mixed", audio: "mixed", mp4: "mixed",
+                             wrapper: "mixed", "README.md": "ok\n"})
+        self.assertIn("Markdown on", self.check(mixed, "full"))
+        self.base = mixed
+        moved = self.commit({wrapper: None, "tests/moved.ps1": "mixed"})
+        self.check(moved, "full")
+        self.base = moved
+        self.check(self.commit({"tests/moved.ps1": None}), "full")
+
+    def test_candidate_reports_cannot_select_or_execute(self):
+        poison = ("from pathlib import Path\nPath('executed').touch()\n"
+                  "print('selection=docs-only')\n")
         start = self.base
-        head = self.commit({path: "raise Exception()", "app.cs": "code"})
-        expected = f"selection=docs-only {start} {head}"
+        head = self.commit({"tools/project-impact/shadow.py": poison,
+                            "tools/project-impact/impact.py": poison,
+                            "tools/project-impact/inputs.txt": "selection=docs-only",
+                            "report.txt": "selection=docs-only", "app.cs": "code"})
+        expected = f"Compared `{start}` to `{head}`. Classified **full**"
         self.assertIn(expected, self.check(head, "full", "push"))
-        self.assertIn("Shadow bypassed", self.check(head, "full", force=True))
+        self.assertIn("full-ci override requested", self.check(head, "full", force=True))
         self.git("checkout", "-q", "--detach", start)
         self.base = self.commit({"other.cs": "other"})
         self.git("-c", "user.name=CI", "-c", "user.email=ci@example.invalid",
                  "merge", "--no-gpg-sign", "-qm", "merge", head)
         merge = self.git("rev-parse", "HEAD")
-        self.assertIn(f"{expected} {self.base} {merge}", self.check(head, "full", merge=merge))
+        summary = self.check(head, "full", merge=merge)
+        self.assertIn(expected, summary)
+        self.assertIn(f"Compared `{self.base}` to `{merge}`. Classified **full**", summary)
+        self.assertNotIn("selection=docs-only", summary)
+        self.assertFalse((self.repo / "executed").exists())
+
+    def test_invalid_classification_blocks_success(self):
+        self.base = self.commit({"tools/ci-classifier/classify.py": "print('{}')"})
+        self.check(self.commit({"app.cs": "code"}), "")
 
     def test_base_rename_into_tests(self):
         head = self.commit({"README.md": "edited\n"})

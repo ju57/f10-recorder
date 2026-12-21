@@ -1,75 +1,22 @@
-# CI suite proposals, version 1
+# Historical CI suite predictions
 
-Refs #176 and #143. This is a shadow rollout. All applicable code suites
-remain mandatory. No job consumes the proposal.
+Refs #176 and #143. This experiment ended without enabling exclusions.
+The [event rules](../../docs/ci-events.md) determine which checks run.
+The [offline graph](README.md) remains available to the
+[local verification planner](../verification-plan/README.md).
 
-## Map and coverage
+The [original report at 9ba3467](https://github.com/ju57/f10-recorder/blob/9ba34672044c20cdaa474b27002924aa0e6f0e53/tools/project-impact/shadow.md)
+records the suite map, coverage assumptions and historical samples.
+The reporter compared both ends of each range and combined their impact.
+It always retained portable checks and Desktop, and could suggest omitting
+Worker only when no affected project required it. Uncertainty kept all suites.
+The proposal never selected jobs.
 
-[shadow.py](shadow.py) pins the two reviewed workflow blobs at the
-[Windows split](../../docs/research/ci-inventory/migration.md) and this
-reporting change. Recheck the command allocation with
-`python -B docs/research/ci-inventory/test_migration.py` (PyYAML).
-The test compares every Windows step with the original job, checks the
-exact additional reporting block by digest and compares the remaining
-workflow with 7ab0d58. Reconcile command or fixture changes before
-refreshing either pin. Run the [graph tests](README.md) as well.
+## Evidence and limits
 
-| Suite | Project roots and indirect work | Proposal |
-| --- | --- | --- |
-| core-ubuntu | CoreChecks, Metrics, repository lint, routing and accounting | Always keep |
-| desktop-calibration | Desktop, Guards, WorkerChecks, MigrationTests, confirmation and calibration | Always keep for Guards |
-| worker-storage-audio | WorkerChecks and LoopbackChecks, storage, pilot and virtual audio fixtures | Only propose exclusion for fully mapped edits without either root |
-
-The [graph](impact.py) checks the build inventory at both ends, follows
-literal links and transitive references and includes conditional edges.
-Both Windows groups build WorkerChecks. LoopbackAudio.cs reaches Windows
-and LoopbackChecks directly, Desktop and WorkerChecks through Windows and
-MigrationTests transitively. ReplayMp4Checks.cs reaches CoreChecks,
-WorkerChecks by link and MigrationTests through WorkerChecks. Keep all
-three suites for either edit.
-
-From a550e93 through 87d14c3 no project, props or lock file changed.
-Refs #188 and #197 supplied Markdown and draft routing. Refs #198
-changed acknowledgement checks, #199 and #200 changed Core and Desktop
-sources and #201 assigned the Windows commands. Refs #202 added teardown
-fixtures, changed endpoint, platform and audio sources and updated the
-Guards baseline and audit. Keep the entire mixed range. No fixture
-crosses the Windows split. Recheck future script or runtime dependencies
-before considering any exclusion.
-
-Through bc2d3c1, the review and skill updates changed guidance only.
-The [profile checks](https://github.com/ju57/f10-recorder/actions/runs/50293925229)
-added a report alongside MigrationTests edits. The
-[exception audit](https://github.com/ju57/f10-recorder/actions/runs/50296623635)
-added WorkerChecks fixtures alongside audit and check edits. Replaying
-each landed range keeps all groups. Both full runs passed. Neither
-changed the workflow or project pins. Actual savings were zero.
-
-## Ranges and controls
-
-The [router](../../.github/workflows/ci.yml) supplies merge-base to PR
-head plus base to merge when diverged, or before to after on main.
-The trusted base supplies the inventory and Python files. Candidate
-tests run separately in portable CI. On initial deployment the base
-lacks shadow.py and the route reports unavailable. Subsequent full
-runs append one reason per group. Existing [event rules](../../docs/ci-events.md)
-still govern drafts, docs, full-ci, release tags and manual runs.
-
-Run `python -I -B tools/project-impact/shadow.py START END` with full
-commit IDs and optionally a second pair. Use the complete router pairs.
-Exit 2 indicates an uncertain result. A missing object or any nonzero
-exit means keep all. The tool unions
-ordinary edits across both snapshots and ranges. Empty, shallow,
-ambiguous, unknown, build, mode, added and removed inputs keep all.
-Renames include deletion because rename detection is off. Treat a
-missing report or timeout the same way. The summary cannot select jobs.
-
-## Replay against completed PRs
-
-Each head below has the exact tree of its squash on main. Replay the
-listed range with the CLI. Suite seconds are completed minus started
-from each linked run's jobs, excluding queue, route and gates.
-All listed jobs passed.
+The following full runs passed. Each PR head had the tree of its squash.
+Times are suite runner seconds from job start to completion, excluding queue,
+routing and gates. The proposal column comes from offline replay.
 
 | PR and run | Base to head | Paths | Portable | Windows before split or desktop + worker | Shadow result |
 | --- | --- | ---: | ---: | --- | --- |
@@ -79,32 +26,33 @@ All listed jobs passed.
 | [201](https://github.com/ju57/f10-recorder/actions/runs/50279980828) | 7ab0d58 to 414d173 | 4 | 83 | 167 + 222 | Full, allocation change |
 | [202](https://github.com/ju57/f10-recorder/actions/runs/50282619723) | 361fecb to fbda377 | 7 | 95 | 305 + 247 | Full, mixed fixtures |
 
-Five of five kept all available suites, 12 of 12 suite jobs green,
-zero observed missed failures and zero proposed runner seconds saved
-out of 2,498. These successful runs alone cannot estimate failure
-sensitivity. Replaying only the 14 Desktop paths from #200 on the
-87d14c3 graph proposes dropping worker-storage-audio. The original
-job was combined so there is no measured saving for that proposal.
-The split worker times above describe other workloads. Actual savings
-remain zero and the 30% target is open.
+All 12 suite jobs were retained across five PRs, totalling 2,498 runner
+seconds. None failed, so these runs cannot establish failure sensitivity.
+The [profile checks](https://github.com/ju57/f10-recorder/actions/runs/50293925229)
+and [exception audit](https://github.com/ju57/f10-recorder/actions/runs/50296623635)
+also passed with all groups retained on replay. The code-only prefix of
+#203 (`87d14c3` to `85b2488`) suggested omitting Worker offline, but the
+complete PR added a report and retained every group.
 
-[Failure fixtures](test_shadow.py) replace Desktop, linked audio and
-linked MP4 sources with the same compiler directive (verified separately
-as CS1029 with SDK 10.0.401). The Desktop case retains its build and
-proposes excluding worker only. Both linked cases retain every build
-that consumes the error. Zero missed affected groups in three injections.
-This checks selection against known compile errors without running three
-broken builds. A multi-commit edit and two-range union restore worker.
-[Routing tests](../../.github/scripts/test_ci_routing.py) inject a failed
-suite into the actual gate, check both override paths and tags, and show
-that a proposal printing a fake selection leaves full checks required.
+The [controlled #209 comparison](https://github.com/ju57/f10-recorder/issues/176#issuecomment-7869755692)
+replayed a formatting change from #200. Worker was proposed for omission
+and passed in 250 seconds. All three groups ran. Actual savings were zero.
+This single artificial case did not establish representative benefit, the
+30% target or independence from runtime dependencies.
+
+The [historical failure fixtures](https://github.com/ju57/f10-recorder/blob/9ba34672044c20cdaa474b27002924aa0e6f0e53/tools/project-impact/test_shadow.py)
+used a compiler error directive as data in Desktop, linked audio and linked
+MP4 files. The map retained every affected build in all three cases. It did
+not compile the broken trees. Mixed changes and a two-range union retained
+Worker. An earlier wrapper edit could invalidate later Desktop predictions,
+so #211 pinned 125 script inputs. Retiring the prediction removes that
+maintenance cost. The [routing tests](../../.github/scripts/test_ci_routing.py)
+check actual selection without prediction files, including untrusted reports.
 
 ## Rollback
 
-Apply full-ci to force all suites immediately. The routing fixture
-verifies the bypass and full output. Manual dispatch and release tags
-also use full verification. To remove reporting revert this change,
-including its exact-block migration assertion, preserving any later
-changes. No settings or scheduling changes are needed. Keep exclusions
-disabled until representative split runs show parity and benefit,
-runtime dependencies are reviewed and the owner explicitly approves.
+Use `full-ci` to force all suites on a PR. Removing the label re-evaluates
+the event. Manual dispatch and tags also run full verification. To restore
+the previous reporting behavior, revert only the simplification through a
+reviewed PR, reconciling later changes to the workflow, tests and observer.
+The label cannot restore removed code.
