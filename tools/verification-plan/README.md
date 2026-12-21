@@ -51,5 +51,5 @@ leave the full checklist in place.
 Run the offline fixtures separately with
 `python -I -B -m unittest discover -s tools/verification-plan -v`.
 They create a temporary Git repository, compare output with maintained
-sources, verify required F10 skills and local invocations, and audit Python
+sources, verify required F10 skills and declared names, and audit Python
 process launches and file opens during planning. The portable CI job runs them too.

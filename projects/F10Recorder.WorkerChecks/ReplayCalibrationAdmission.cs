@@ -178,17 +178,26 @@ internal static partial class ReplayCalibrationRun
     }
     static void RequireRecordingAuthorization(string path, string hash, JsonDocument document)
     {
-        string file = Path.Combine(Path.GetDirectoryName(path), "current-authorization.json");
-        Require(File.Exists(file), "Fresh recording authorization required.");
-        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-        Require(stream.Length is > 0 and <= 8192, "Recording authorization exceeds 8 KiB.");
-        byte[] bytes = new byte[(int)stream.Length];
-        stream.ReadExactly(bytes);
+        string directory = Path.GetDirectoryName(path);
+        byte[] bytes = ReadAuthorizationFile(Path.Combine(directory, "current-authorization.json"), 8192);
         ValidateRecordingAuthorization(bytes, hash, document.RootElement,
-            Environment.GetEnvironmentVariable("F10_TEST_EXECUTOR_AUTHORIZATION_SHA256"), DateTime.UtcNow);
+            Environment.GetEnvironmentVariable("F10_TEST_EXECUTOR_AUTHORIZATION_SHA256"), DateTime.UtcNow,
+            () => (ReadAuthorizationFile(Path.Combine(directory, "approval-release.json"), 65536),
+                Environment.GetEnvironmentVariable("F10_TEST_CONFIRMATION_RELEASE_SHA256")));
     }
 
-    static void ValidateRecordingAuthorization(byte[] bytes, string hash, JsonElement plan, string executorPin, DateTime now)
+    static byte[] ReadAuthorizationFile(string file, int maximum)
+    {
+        Require(File.Exists(file), "Missing recording authorization input: " + Path.GetFileName(file));
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        Require(stream.Length > 0 && stream.Length <= maximum, "Invalid recording authorization input length.");
+        byte[] bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        return bytes;
+    }
+
+    static void ValidateRecordingAuthorization(byte[] bytes, string hash, JsonElement plan, string executorPin,
+        DateTime now, Func<(byte[] Bytes, string Pin)> readRelease = null)
     {
         using var input = JsonDocument.Parse(bytes);
         var approval = input.RootElement;
@@ -234,8 +243,43 @@ internal static partial class ReplayCalibrationRun
             && approval.GetProperty("aggregatePromisesBytes").GetInt64() == plan.GetProperty("aggregatePromiseBytes").GetInt64()
             && approval.GetProperty("approvedAggregateEarlyBytes").GetInt64() == plan.GetProperty("proposedAggregateEarlyBytes").GetInt64()
             && approval.GetProperty("approvedAggregateHardBytes").GetInt64() == plan.GetProperty("proposedAggregateHardBytes").GetInt64()
-            && approval.GetProperty("minimumFreeBytes").GetInt64() == 60_000_000_000, "Recording/resource authorization does not match this exact final plan.");
+            && approval.GetProperty("minimumFreeBytes").GetInt64() == 60_000_000_000,
+            "Recording/resource authorization does not match this exact final plan.");
+
+        // The two-operation owner checks the complete conditional template.
+        // A direct helper call must still present that owner's exact independent release.
+        if (kind == SameCaptureContextAdmission)
+        {
+            Require(readRelease != null, "Missing independent confirmation release.");
+            var release = readRelease();
+            Require(release.Pin == Convert.ToHexString(SHA256.HashData(release.Bytes)),
+                "Confirmation release changed or the controller did not verify it.");
+            using var releaseDocument = JsonDocument.Parse(release.Bytes);
+            ValidateConfirmationRelease(releaseDocument.RootElement, approval, plan, hash);
+        }
     }
+
+    static void ValidateConfirmationRelease(JsonElement release, JsonElement approval, JsonElement plan, string hash)
+    {
+        RequireUniqueJsonMembers(release);
+        string field = approval.TryGetProperty("executor", out _) ? "invariantApprovalId" : "questionItemId";
+        string approvalId = approval.GetProperty(field).GetString();
+        string manifest = release.GetProperty("invariantManifest").GetString();
+        string digest = release.GetProperty("invariantManifestSha256").GetString();
+        DateTime start = release.GetProperty("approvedUtc").GetDateTime();
+        Require(release.GetProperty("kind").GetString() == "issue83-two-confirmation-release-v1"
+            && !string.IsNullOrWhiteSpace(approvalId)
+            && release.GetProperty("questionItemId").GetString() == approvalId
+            && release.GetProperty("planSha256").GetString() == hash
+            && start.Kind == DateTimeKind.Utc && start == approval.GetProperty("approvedUtc").GetDateTime()
+            && plan.GetProperty("createdUtc").GetDateTime() == start
+            && plan.GetProperty("originalPurposeDeadlineUtc").GetDateTime() == start.AddMinutes(30)
+            && plan.GetProperty("expiresUtc").GetDateTime() == start.AddHours(1)
+            && digest == approval.GetProperty("invariantManifestSha256").GetString()
+            && digest == plan.GetProperty("plan").GetProperty("Files").GetProperty(manifest).GetString(),
+            "Independent confirmation release does not match the approved plan, manifest or fixed window.");
+    }
+
     static int ReportStartupFailure(string path, string hash, string phase, Exception error)
     {
         var report = new { result = "failed-before-source", phase, planSha256 = hash, errorType = error.GetType().Name,

@@ -11,7 +11,8 @@ function Assert-ConfirmationRelease {
   $approvalId -isnot [string] -or [string]::IsNullOrWhiteSpace($approvalId) -or
   ([DateTimeOffset]$authorization.approvedUtc).UtcDateTime-gt$entryUtc){throw 'Explicit current-task exact-plan release required'}
  $releasePath=Join-Path $directory approval-release.json
- $release=[Text.Encoding]::UTF8.GetString((Read-Bounded $releasePath 65536))|ConvertFrom-Json
+ $releaseBytes = Read-Bounded $releasePath 65536
+ $release=[Text.Encoding]::UTF8.GetString($releaseBytes)|ConvertFrom-Json
  if($release.kind-cne'issue83-two-confirmation-release-v1'-or $release.questionItemId -isnot [string] -or
   $release.questionItemId-cne$approvalId-or
   $release.approvedUtc-cne$authorization.approvedUtc-or$release.planSha256-cne$hash){throw 'One actual approval release must bind the final raw plan'}
@@ -92,4 +93,6 @@ function Assert-ConfirmationRelease {
  $preflight=[Text.Encoding]::UTF8.GetString((Read-Bounded (Join-Path $directory PREFLIGHT.json) 8192))|ConvertFrom-Json
  if($preflight.kind-cne'final-calibration-admission-v1'-or$preflight.result-cne'passed'-or$preflight.planSha256-cne$hash-or
   $preflight.helperSha256-cne$p.Files.($helper[0])){throw 'Actual final helper admission required'}
+ # Pin the bytes just validated, never a second read at launch.
+ return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($releaseBytes))
 }

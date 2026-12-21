@@ -82,7 +82,14 @@ internal static class ReplayAcceptanceBatch
             source = "Same qualified H02 full-screen moving fixture+quietchirp; primary1920x1080/60fps/h26420Mbps/default48k2channel systemaudio. Each pair needs owned foreground handoff observed and explicitly released before capture; no UI automation duringcapture.",
             ui, uiPlan, uiResult, hardwareFile, hardwareSha256 = ReplayWorkerLatencyPilot.Hash(hardwareFile), hardware = machine,
             productionFiles, createdUtc = DateTime.UtcNow, startup = ReplayWorkerLatencyPilot.Startup(),
-            boundaries = "Separate preparation1GB+batch31GB; preserve every older media/fullpromise unchanged, including failed1835F4ED whole35GB cap/full12GB failed slot and its two prior Saved observations, which are NOT imported into this fresh10pair cohort. No install, accountcatalogactivation, startup/vendor/game/settings change, public issue edit, push/merge/release. This plan alone does NOT authorize ten additional live captures. Verify task recording scope and independent exact-plan review before Run." });
+            boundaries =
+                "Separate preparation1GB+batch31GB; preserve every older media/fullpromise unchanged, including " +
+                "failed1835F4ED whole35GB cap/full12GB failed slot and its two prior Saved observations, which " +
+                "are NOT imported into this fresh10pair cohort. No install, accountcatalogactivation, " +
+                "startup/vendor/game/settings change, public issue edit, push/merge/release. This plan alone " +
+                "does NOT authorize ten additional live captures. Verify task recording scope and independent " +
+                "exact-plan review before Run."
+        });
         Console.WriteLine("BATCH " + planFile + " " + ReplayWorkerLatencyPilot.Hash(planFile)); return 0;
     }
 }

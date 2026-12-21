@@ -68,12 +68,16 @@ The [two-operation owner](test-effects.md#confirmation-readiness-controls)
 still requires the separately approved invariant manifest and actual
 `approval-release.json`. For executor C00, bind `invariantApprovalId` to
 that release's real `questionItemId` and keep its `approvedUtc` and
-`invariantManifestSha256`. Retained-media execution still needs its own
+`invariantManifestSha256`. After validating the conditional template the
+v10 owner passes the exact release digest to its C00 child as
+`F10_TEST_CONFIRMATION_RELEASE_SHA256`. The helper checks the file, digest,
+approval identity, plan, manifest and clock before device access. Always
+use the owner for this pair. Retained-media execution still needs its own
 manual release. Neither route grants microphone input, lifts a hold,
 restarts a failed operation or replaces foreground handoffs.
 
 Offline checks use `--replay-duration-admission-checks` for in-memory
-authorization controls and the [pure confirmation checks](replay-confirmation-package.md#focused-checks)
+authorization controls and the [pure confirmation checks](test-effects.md#static-confirmation-tooling-and-pure-ci-regressions)
 for controller bindings. These exercise no live sources.
 
 ## Launch effects

@@ -12,13 +12,17 @@ internal static partial class ReplayCalibrationRun
     {
         DateTime now = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         string hash = new('A', 64);
+        string manifestHash = new('B', 64);
         JsonElement Plan(string kind, string[] order) => JsonSerializer.SerializeToElement(new
         {
             plan = new
             {
                 Order = order,
-                FreshCandidateAdmission = kind
+                FreshCandidateAdmission = kind,
+                Files = new Dictionary<string, string> { ["manifest"] = manifestHash }
             },
+            createdUtc = now,
+            expiresUtc = now.AddHours(1),
             originalPurposeDeadlineUtc = now.AddMinutes(30),
             aggregatePromiseBytes = 100L,
             proposedAggregateEarlyBytes = 120L,
@@ -38,14 +42,16 @@ internal static partial class ReplayCalibrationRun
             ["questionItemId"] = "nonempirical-control"
         };
         byte[] Bytes() => JsonSerializer.SerializeToUtf8Bytes(grant);
-        void Reject(string name, Action<JsonNode> change, string? pin = null)
+        void Reject(string name, Action<JsonNode> change, string? pin = null,
+            Func<(byte[] Bytes, string Pin)>? readRelease = null)
         {
             var copy = grant.DeepClone();
             change(copy);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(copy);
             try
             {
-                ValidateRecordingAuthorization(bytes, hash, plan, pin ?? Convert.ToHexString(SHA256.HashData(bytes)), now);
+                ValidateRecordingAuthorization(bytes, hash, plan, pin ?? Convert.ToHexString(SHA256.HashData(bytes)),
+                    now, readRelease);
             }
             catch (Exception error) when (error is IOException or KeyNotFoundException or InvalidOperationException)
             {
@@ -96,6 +102,45 @@ internal static partial class ReplayCalibrationRun
         Reject("different early stop", row => row["approvedAggregateEarlyBytes"] = 121);
         Reject("different hard stop", row => row["approvedAggregateHardBytes"] = 131);
         Reject("lower reserve", row => row["minimumFreeBytes"] = 1);
+
+        plan = Plan(SameCaptureContextAdmission, ["H03"]);
+        Reject("direct confirmation without an independent release", _ => { });
+        var release = new JsonObject
+        {
+            ["kind"] = "issue83-two-confirmation-release-v1",
+            ["questionItemId"] = "nonempirical-invariant",
+            ["planSha256"] = hash,
+            ["approvedUtc"] = now,
+            ["invariantManifest"] = "manifest",
+            ["invariantManifestSha256"] = manifestHash
+        };
+        (byte[] Bytes, string Pin) ReadRelease()
+        {
+            byte[] data = JsonSerializer.SerializeToUtf8Bytes(release);
+            return (data, Convert.ToHexString(SHA256.HashData(data)));
+        }
+        grant["invariantApprovalId"] = "nonempirical-invariant";
+        grant["invariantManifestSha256"] = manifestHash;
+        var manual = grant.DeepClone().AsObject();
+        manual.Remove("executor");
+        manual.Remove("invariantApprovalId");
+        manual["questionItemId"] = "nonempirical-invariant";
+        ValidateRecordingAuthorization(JsonSerializer.SerializeToUtf8Bytes(manual), hash, plan, null, now, ReadRelease);
+        bytes = Bytes();
+        ValidateRecordingAuthorization(bytes, hash, plan, Convert.ToHexString(SHA256.HashData(bytes)), now, ReadRelease);
+        Reject("missing release pin", _ => { }, readRelease: () => (ReadRelease().Bytes, ""));
+        Reject("another invariant approval", row => row["invariantApprovalId"] = "changed", readRelease: ReadRelease);
+        Reject("another manifest", row => row["invariantManifestSha256"] = hash, readRelease: ReadRelease);
+        release["approvedUtc"] = now.AddSeconds(-1);
+        Reject("shifted release clock", _ => { }, readRelease: ReadRelease);
+        release["approvedUtc"] = now;
+        release["planSha256"] = manifestHash;
+        Reject("another release plan", _ => { }, readRelease: ReadRelease);
+        release["planSha256"] = hash;
+        release["invariantManifestSha256"] = hash;
+        Reject("unbound manifest", row => row["invariantManifestSha256"] = hash, readRelease: ReadRelease);
+        grant.Remove("invariantApprovalId");
+        grant.Remove("invariantManifestSha256");
 
         Executor(grant)["sources"] = "selected-window+system-audio";
         grant["approvedUtc"] = now.AddMinutes(-20);

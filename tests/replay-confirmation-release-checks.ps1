@@ -85,7 +85,10 @@ foreach($scenario in @('exact-conditional-release','changed-static-budget','shif
     if ($scenario.StartsWith('executor-window')) {
         $null = Read-RecordingAuthorization $directory 'selected-window+system-audio' $entryUtc $pin
     } else {
-        Assert-ConfirmationRelease -ExecutorPin $pin
+        $checked = Assert-ConfirmationRelease -ExecutorPin $pin
+        if (!$retained -and $checked -cne (Get-FileHash -LiteralPath (Join-Path $directory approval-release.json)).Hash) {
+            throw 'The controller did not return the checked release digest.'
+        }
     }
  } catch { $failure = $_.Exception.Message }
  if(($scenario-in@('exact-conditional-release','retained-exact-order','executor-C00','executor-window'))-eq[bool]$failure){throw "Release fixture failed:$scenario $failure"}

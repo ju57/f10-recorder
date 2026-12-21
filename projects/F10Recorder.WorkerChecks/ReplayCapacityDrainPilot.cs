@@ -76,7 +76,13 @@ internal static class ReplayCapacityDrainPilot
             budgetBytes = Cap, stopBytes = Stop, minimumFreeBytes = Floor, expectedForwardBytes = forward, qualifiedGrowthBytes = growth,
             maximumFiles = 1024, maximumDirectories = 128, maximumBlockedQueryMilliseconds = 8000,
             startup = ReplayWorkerLatencyPilot.Startup(), createdUtc = DateTime.UtcNow,
-            effects = "Verify task recording scope for one primary-desktop/default-loopback capture,15s acquisition deadline plus25s reserved owned stop/cleanup,300s whole including handoff. Owned fullscreen moving pattern/quiet chirp. Actual ReplayEngine and real private catalog/volume observations. One delayed actual capacity query; no save, synthetic capacity/epoch, installation/startup/vendor/account-catalog change. Private media retained. Deadlines and sampled stops are finite controller policy, not an OS quota or universal absence guarantee.",
+            effects =
+                "Verify task recording scope for one primary-desktop/default-loopback capture,15s acquisition " +
+                "deadline plus25s reserved owned stop/cleanup,300s whole including handoff. Owned fullscreen " +
+                "moving pattern/quiet chirp. Actual ReplayEngine and real private catalog/volume observations. " +
+                "One delayed actual capacity query; no save, synthetic capacity/epoch, " +
+                "installation/startup/vendor/account-catalog change. Private media retained. Deadlines and " +
+                "sampled stops are finite controller policy, not an OS quota or universal absence guarantee.",
             decision = "Require advancing FFmpeg and live audio before arming. Observe real pause fence, exact retained FFmpeg exit and actual audio absence separately. Keep exact growth claim while query is blocked, then release and explicitly retry closure with actual absence if required. Retain durable safety hold. Timing is sampled, includes this observer, and does not certify universal drain latency or save/resource acceptance." });
         Console.WriteLine(planFile + " " + ReplayWorkerLatencyPilot.Hash(planFile)); return 0;
     }
