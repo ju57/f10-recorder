@@ -39,8 +39,14 @@ internal sealed class WindowReturnProbe
         _failure = null;
     }
 
-    internal WindowTargetSnapshot Waiting(WindowTargetSnapshot pending) =>
-        _failure?.Generation == pending.Generation ? _failure : pending;
+    internal WindowTargetSnapshot Waiting(WindowTargetSnapshot pending, WindowCanvas? canvas)
+    {
+        if (!canvas.HasValue)
+        {
+            return WindowReplayProfile.WaitingForSize(pending.Generation);
+        }
+        return _failure?.Generation == pending.Generation ? _failure : pending;
+    }
 
     internal static bool Due(long? lastStartQpc, long nowQpc) => !lastStartQpc.HasValue ||
         Stopwatch.GetElapsedTime(lastStartQpc.Value, nowQpc) >= TimeSpan.FromSeconds(2);
@@ -72,26 +78,49 @@ internal sealed class WindowReturnProbe
         {
             return false;
         }
-        using var lease = MediaDependency.OpenVerifiedExecutable(MediaDependency.ExecutablePath);
-        using var job = new Native.ProcessJob();
         var args = Arguments(expected);
-        if (!current())
-        {
-            return false;
-        }
-
-        // Charge even a failed launch. A successful one gets the full
-        // interval after the process has actually started.
+        // Charge even an unavailable engine. Only a successful launch
+        // moves the start of the interval forward.
         _lastStartQpc = Stopwatch.GetTimestamp();
-        using var process = CaptureSession.StartVerifiedProcess(lease, args);
-        _lastStartQpc = Stopwatch.GetTimestamp();
-        Task<bool>? reading = null;
-        bool valid = false;
-        bool failedExit = false;
+        bool prepared = false;
         try
         {
-            job.Add(process);
-            reading = ReadAsync(process.StandardOutput.BaseStream, motion);
+            using var lease = MediaDependency.OpenVerifiedExecutable(MediaDependency.ExecutablePath);
+            using var job = new Native.ProcessJob();
+            prepared = true;
+            return current() && ObserveVerified(lease, job, args, expected.Generation, motion, current);
+        }
+        catch (Exception error) when (!prepared && IsLaunchFailure(error))
+        {
+            ReportFailure(expected.Generation);
+            return false;
+        }
+    }
+
+    static bool IsLaunchFailure(Exception error) =>
+        error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception;
+
+    bool ObserveVerified(MediaDependency.ExecutableLease lease, Native.ProcessJob job, string[] args,
+        long generation, WindowMotion motion, Func<bool> current)
+    {
+        Process? process = null;
+        Task<bool>? reading = null;
+        bool inTime;
+        bool moved = false;
+        try
+        {
+            try
+            {
+                process = CaptureSession.StartVerifiedProcess(lease, args);
+                _lastStartQpc = Stopwatch.GetTimestamp();
+                job.Add(process);
+                reading = ReadAsync(process.StandardOutput.BaseStream, motion);
+            }
+            catch (Exception error) when (IsLaunchFailure(error))
+            {
+                ReportFailure(generation);
+                return false;
+            }
             var deadline = TimeSpan.FromMilliseconds(DeadlineMilliseconds);
             while (!reading.IsCompleted && Stopwatch.GetElapsedTime(_lastStartQpc.Value) < deadline)
             {
@@ -101,48 +130,68 @@ internal sealed class WindowReturnProbe
                 }
                 Thread.Sleep(40);
             }
-            // Inspect the exit before asking the reader to stop. A nonzero
-            // spontaneous exit is a failure even after a complete static sample.
-            failedExit = process.HasExited && process.ExitCode != 0;
-            valid = !failedExit && reading.IsCompletedSuccessfully && reading.Result &&
-                Stopwatch.GetElapsedTime(_lastStartQpc.Value) < deadline;
+            inTime = reading.IsCompleted && Stopwatch.GetElapsedTime(_lastStartQpc.Value) < deadline;
         }
         finally
         {
-            bool interruptedRead = reading is { IsCompleted: false };
-            try
+            if (process != null)
             {
-                Stop(process);
-            }
-            finally
-            {
-                // Closing the job requests termination. Only the process
-                // handle proves exit, even if the graceful stop failed.
-                job.Dispose();
-                process.WaitForExit();
-                if (reading != null)
+                using (process)
                 {
-                    JoinReader(reading, expected.Generation, interruptedRead, failedExit);
+                    moved = StopAndJoin(process, job, reading, generation);
                 }
             }
         }
-        return valid && current();
+        return inTime && moved && current();
     }
 
-    internal void JoinReader(Task<bool> reading, long generation, bool interrupted, bool failedExit = false)
+    bool StopAndJoin(Process process, Native.ProcessJob job, Task<bool>? reading, long generation)
     {
-        bool failed = failedExit;
+        bool interrupted = reading is { IsCompleted: false };
+        bool requested = false;
+        bool moved = false;
         try
         {
-            reading.GetAwaiter().GetResult();
+            requested = RequestStop(process);
+        }
+        finally
+        {
+            // Closing the job requests termination. Only the handle proves
+            // exit. Decide after joining, including an exit seen at Stop.
+            job.Dispose();
+            process.WaitForExit();
+            if (reading != null)
+            {
+                moved = JoinReader(reading, generation, interrupted, requested ? null : process.ExitCode);
+            }
+        }
+        return moved;
+    }
+
+    internal bool JoinReader(Task<bool> reading, long generation, bool interrupted, int? spontaneousExitCode = null)
+    {
+        bool failed = spontaneousExitCode is not (null or 0);
+        bool moved = false;
+        try
+        {
+            moved = reading.GetAwaiter().GetResult();
         }
         catch (IOException)
         {
-            // Stopping a blocked reader can itself break the pipe. A read
-            // failure before Stop, including premature EOF, must be reported.
-            failed |= !interrupted;
+            // A requested stop can itself break a blocked pipe. An exit
+            // before that request cannot explain away a short read.
+            failed |= !interrupted || spontaneousExitCode.HasValue;
         }
-        if (failed && _failure?.Generation != generation)
+        if (failed)
+        {
+            ReportFailure(generation);
+        }
+        return moved && !interrupted && !failed;
+    }
+
+    void ReportFailure(long generation)
+    {
+        if (_failure?.Generation != generation)
         {
             // Keep one stable warning until the next producer attaches.
             _failure = new WindowTargetSnapshot
@@ -175,16 +224,18 @@ internal sealed class WindowReturnProbe
         }
     }
 
-    static void Stop(Process process)
+    static bool RequestStop(Process process)
     {
         if (process.HasExited)
         {
-            return;
+            return false;
         }
+        bool sent = false;
         try
         {
             process.StandardInput.WriteLine("q");
             process.StandardInput.Flush();
+            sent = true;
         }
         catch (IOException)
         {
@@ -193,6 +244,8 @@ internal sealed class WindowReturnProbe
         if (!process.WaitForExit(200))
         {
             process.Kill();
+            return true;
         }
+        return sent;
     }
 }

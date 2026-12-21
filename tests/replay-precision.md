@@ -288,9 +288,12 @@ UI or user state are involved. The same family/free-space bounds apply.
 `F10Recorder.MigrationTests <fresh-root> --replay-notice-ui` shows one owned
 passive notice for under 10 s and renders only that notice to PNG. It verifies
 available/requested duration and unavailable-history copy fit the actual card.
-The isolated process disables capture exclusion before constructing the window;
-no recording/engine, desktop/device/audio capture, preference/startup/vendor
-change or capture-affinity request runs.
+The isolated process disables capture exclusion before constructing the
+notice stack. A disconnected client sends the result through the desktop
+handler. The [hidden checks](storage-controls.md) verify its success mark
+and the separate starting card. No recording engine, desktop, device or
+audio capture, preference, startup or vendor change, or capture-affinity
+request is involved.
 
 ### Offscreen replay action checks
 

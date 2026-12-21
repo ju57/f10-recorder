@@ -351,7 +351,11 @@ outside the measured set, 1600 × 900 and back at 1920 × 1080. The same
 window must match the prepared scope only at the corresponding size.
 Running sessions keep their canvas. A new session needs a matching client
 area and measurement. At an unsupported size, completed history remains
-available while the worker waits. The opt-in live worker route requests
+available while the worker waits. During recovery the worker reports the
+required dimensions before asking for motion. A supported size alone cannot
+restart stalled capture. See the [status checks](capture-status.md#contract).
+
+The opt-in live worker route requests
 one minute, 60 FPS, 20 Mbps H.264 and system audio on the borderless fixture.
 It removes one test marker on a live window while holding every other identifier
 constant. [Exact handle reuse](security.md) is a separate native test.

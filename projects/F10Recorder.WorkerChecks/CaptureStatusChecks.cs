@@ -84,9 +84,10 @@ internal static class CaptureStatusChecks
                 staticInput.Position == 12 * WindowMotion.FrameBytes, "Read exceeded twelve static pictures.");
             var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
             probe.JoinReader(still, 7, interrupted: false);
-            Require(probe.Waiting(waiting) == waiting, "A complete static sample was reported as a failure.");
-            probe.JoinReader(still, 7, interrupted: false, failedExit: true);
-            Require(probe.Waiting(waiting).Phase == CapturePhase.Recovering,
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
+                "A complete static sample was reported as a failure.");
+            probe.JoinReader(still, 7, interrupted: false, spontaneousExitCode: 3);
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
                 "A nonzero spontaneous exit was hidden by a static sample.");
         });
         foreach (int bytes in new[] { 0, WindowMotion.FrameBytes - 1, WindowMotion.FrameBytes })
@@ -99,9 +100,10 @@ internal static class CaptureStatusChecks
                 var probe = new WindowReturnProbe();
                 var early = WindowReturnProbe.ReadAsync(input, motion);
                 probe.JoinReader(early, 7, interrupted: true);
-                Require(probe.Waiting(waiting) == waiting, "A deliberate stop raised a false alarm.");
+                Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
+                    "A deliberate stop raised a false alarm.");
                 probe.JoinReader(early, 7, interrupted: false);
-                var failed = probe.Waiting(waiting);
+                var failed = probe.Waiting(waiting, WindowCanvas.FullHd);
                 Require(early.IsFaulted && early.Exception?.InnerException is EndOfStreamException &&
                     !failed.Available && failed.Phase == CapturePhase.Recovering &&
                     failed.Reason.Contains("Could not read the selected window"),
@@ -125,17 +127,95 @@ internal static class CaptureStatusChecks
             var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
             var probe = new WindowReturnProbe();
             probe.JoinReader(failure, 7, interrupted: true);
-            Require(probe.Waiting(waiting) == waiting, "Stopping a blocked reader raised a false alarm.");
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
+                "Stopping a blocked reader raised a false alarm.");
             probe.JoinReader(failure, 7, interrupted: false);
-            var warning = probe.Waiting(waiting);
+            var warning = probe.Waiting(waiting, WindowCanvas.FullHd);
             Require(warning.Phase == CapturePhase.Recovering && !warning.Available &&
                 warning.Reason.Contains("Could not read the selected window"), "The pipe failure was not actionable.");
             probe.JoinReader(WindowReturnProbe.ReadAsync(broken, motion), 7, interrupted: false);
-            Require(probe.Waiting(waiting) == warning, "Retries repeated a read warning.");
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd) == warning, "Retries repeated a read warning.");
             var next = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 8 };
-            Require(probe.Waiting(next) == next, "A new generation inherited the warning.");
+            Require(probe.Waiting(next, WindowCanvas.FullHd) == next, "A new generation inherited the warning.");
             probe.ProducerAttached();
-            Require(probe.Waiting(waiting) == waiting, "A new session inherited the warning.");
+            Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting, "A new session inherited the warning.");
+        });
+        Check("window-return-missing-engine-reports-once-without-launch", () =>
+        {
+            var target = new WindowTargetSnapshot
+            {
+                Phase = CapturePhase.Starting, Handle = 123, ProcessId = 44,
+                ProcessStartedUtcTicks = 654, Generation = 7
+            };
+            long? interrupted = null;
+            var waiting = WindowReplayProfile.CheckDelivery(target, ref interrupted, true);
+            using var motion = new WindowMotion(target);
+            var probe = new WindowReturnProbe();
+            string previous = MediaDependency.RootDirectory;
+            try
+            {
+                MediaDependency.RootDirectory = Path.Combine(root, Guid.NewGuid().ToString("N"), "absent");
+                Require(!probe.Observe(target, motion, () => false) && probe.Ready &&
+                    probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
+                    "Pause was treated as a failed reader launch.");
+                Require(!probe.Observe(target, motion, () => true), "A missing engine supplied motion.");
+                var warning = probe.Waiting(waiting, WindowCanvas.FullHd);
+                Require(!warning.Available && warning.Phase == CapturePhase.Recovering &&
+                    warning.Reason.Contains("Could not read the selected window") && !probe.Ready,
+                    "A failed launch hid behind a request for movement or retried immediately.");
+                Require(!probe.Observe(target, motion, () => true) &&
+                    probe.Waiting(waiting, WindowCanvas.FullHd) == warning,
+                    "A failed retry repeated the warning.");
+                probe.ProducerAttached();
+                Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
+                    "A new producer inherited a launch failure.");
+            }
+            finally
+            {
+                MediaDependency.RootDirectory = previous;
+            }
+        });
+        Check("window-return-exit-decides-after-sample", () =>
+        {
+            var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
+            var probe = new WindowReturnProbe();
+            var movement = Task.FromResult(true);
+            Require(probe.JoinReader(movement, 7, interrupted: false, spontaneousExitCode: 0) &&
+                probe.JoinReader(movement, 7, interrupted: false) &&
+                !probe.JoinReader(movement, 7, interrupted: true) &&
+                probe.Waiting(waiting, WindowCanvas.Native900) == waiting,
+                "A clean sample or requested stop was mistaken for a reader failure.");
+            Require(!probe.JoinReader(movement, 7, interrupted: false, spontaneousExitCode: 3) &&
+                probe.Waiting(waiting, WindowCanvas.Native900).Phase == CapturePhase.Recovering,
+                "Movement from a reader that exited with an error was accepted.");
+            probe.ProducerAttached();
+            using var broken = new FailedReader();
+            using var motion = new WindowMotion(waiting);
+            var failure = WindowReturnProbe.ReadAsync(broken, motion);
+            Require(!probe.JoinReader(failure, 7, interrupted: true, spontaneousExitCode: 0) &&
+                probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
+                "A spontaneous exit masked an incomplete read during shutdown.");
+        });
+        Check("window-return-size-precedes-motion-without-clearing-loss", () =>
+        {
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, Generation = 7 };
+            var probe = new WindowReturnProbe();
+            long? interrupted = null;
+            var waiting = WindowReplayProfile.CheckDelivery(target, ref interrupted, true);
+            var unsupported = WindowGeometry.Supported(1280, 720);
+            var size = probe.Waiting(waiting, unsupported);
+            Require(!size.Available && size.Phase == CapturePhase.WaitingForTarget && size.Generation == 7 &&
+                size.Reason == WindowReplayProfile.SizeMessage &&
+                WindowReplayProfile.ForSession(size, null) == size,
+                "A resized source requested movement without a supported canvas.");
+            Require(probe.Waiting(waiting, WindowGeometry.Supported(1600, 900)) == waiting &&
+                probe.Waiting(waiting, WindowGeometry.Supported(1920, 1080)) == waiting &&
+                !WindowReplayProfile.CheckDelivery(target, ref interrupted, false).Available && interrupted == 7,
+                "A return to supported dimensions forgot the interruption.");
+            probe.JoinReader(Task.FromResult(false), 7, interrupted: false, spontaneousExitCode: 3);
+            Require(probe.Waiting(waiting, unsupported).Reason == WindowReplayProfile.SizeMessage &&
+                probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
+                "The size and read warnings did not follow the observed window.");
         });
         Check("original-window-requires-independent-motion", () =>
         {

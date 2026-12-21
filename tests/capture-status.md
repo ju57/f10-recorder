@@ -18,8 +18,17 @@ broken stream. End the input before the first picture, one byte short of
 a full picture and after one complete picture. In each case require a
 read failure if the stream ended spontaneously. The same end of stream
 after a requested stop must stay quiet. A normal twelve-picture static
-sample needs no warning. A nonzero process exit seen before shutdown
-does, even with a complete sample. These checks use memory streams.
+sample needs no warning. Inspect a spontaneous exit after joining the
+reader. A nonzero exit must raise a warning and veto even a complete
+movement sample. Exercise both outcomes with memory streams and controlled
+process results.
+
+Point the reader at a missing private engine directory. Pausing must prevent
+the attempt. A failed launch must show a stable read warning for that window
+generation and respect the two-second retry interval. At an unsupported
+client size the size warning takes precedence. Restoring a supported size
+alone must leave the interrupted generation waiting for proof of return.
+The check never starts an encoder or reads pixels from a window.
 
 Paused Save has a separate admission check. The worker samples metrics
 and replay availability at different instants. A paused reply with missing

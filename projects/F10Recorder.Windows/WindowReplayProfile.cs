@@ -120,8 +120,15 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         {
             return target;
         }
-        return new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = SizeMessage };
+        return WaitingForSize(target.Generation);
     }
+
+    internal static WindowTargetSnapshot WaitingForSize(long generation) => new()
+    {
+        Generation = generation,
+        Phase = CapturePhase.WaitingForTarget,
+        Reason = SizeMessage
+    };
 
     internal static void RequireSize(WindowTargetSnapshot target)
     {

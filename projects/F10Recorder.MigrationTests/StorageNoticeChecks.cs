@@ -416,6 +416,7 @@ internal static class StorageNoticeChecks
         CheckPairedNotices(root, resume: true, dismissSave: false);
         CheckPairedNotices(root, resume: false, dismissSave: true);
         CheckPairedNotices(root, resume: false, dismissSave: false);
+        CheckFixtureNotices(root);
         CheckResultBurst(root);
         CheckPersistentFailures(root);
         CheckQueuedNotice(root);
@@ -426,6 +427,20 @@ internal static class StorageNoticeChecks
         await CheckWaitingForVideoAsync(root, failures);
         CheckStalledVideoFeedback(root);
         Require(failures.Count == 0, string.Join(" ", failures));
+    }
+
+    static void CheckFixtureNotices(string root)
+    {
+        using var stack = new StorageNoticeStack();
+        stack.HideForScreenshot();
+        var result = ReplayNoticeChecks.PresentWarmup(stack, root);
+        NoticeFixture.PresentStart(stack, root, _ => { });
+        Require(result.HasNotice && !result.IsVisible && result.Detail.Contains("1.25 s of 1800 s") &&
+            result.GetLogicalDescendants().OfType<TextBlock>().Any(label => label.Text == "✓"),
+            "The warm-up fixture did not use the success card or lost the available interval.");
+        Require(stack.RecordingChange.HasNotice && !stack.RecordingChange.IsVisible &&
+            stack.RecordingChange.Heading == "Starting replay recording" && !stack.Transient.HasNotice,
+            "The start fixture missed its recording change card or overwrote the result.");
     }
 
     static Button Dismiss(NoticeActions actions, string title) => actions.GetLogicalDescendants().OfType<Button>()

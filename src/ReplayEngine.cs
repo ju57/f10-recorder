@@ -1602,7 +1602,7 @@ namespace F10Recorder
 
                 if (!recovery.Ready || !Available() || !canvas.HasValue)
                 {
-                    return recovery.Waiting(waiting);
+                    return recovery.Waiting(waiting, canvas);
                 }
                 try
                 {
@@ -1610,7 +1610,7 @@ namespace F10Recorder
                     // before it, then use normal admission for the new session.
                     if (!recovery.TryAdmit(storage, cache, settings, canvas.Value))
                     {
-                        return recovery.Waiting(waiting);
+                        return recovery.Waiting(waiting, canvas);
                     }
                 }
                 catch (Exception error)
@@ -1626,7 +1626,7 @@ namespace F10Recorder
                     using var pictures = new WindowMotion(expected);
                     if (!recovery.Observe(expected, pictures, Current))
                     {
-                        return recovery.Waiting(waiting);
+                        return recovery.Waiting(waiting, canvas);
                     }
                     return WindowReplayProfile.CheckDelivery(expected, ref interruptedGeneration, false, pictures);
                 }
