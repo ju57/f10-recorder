@@ -82,6 +82,19 @@ internal sealed class RecorderHost : IWindowsRecorder
             return _indexedDisplay.Read(Config.DisplayIndex, Environment.TickCount64);
         }
     }
+    internal RecorderMetrics ReadWorkerMetrics()
+    {
+        var metrics = Metrics;
+        // The reply can precede the next supervisor poll. Recheck the
+        // active attempt before lowering readiness. A missing PID alone
+        // is normal for startup and retained replay.
+        if (metrics.CaptureProcessId == 0 && !Applying && !Paused &&
+            engine?.ReadCaptureStatus() is { Phase: CapturePhase.Recovering } loss && Ready)
+        {
+            PresentCaptureStatus(loss, metrics, engine.StorageHeld, engine.Paused);
+        }
+        return metrics;
+    }
     public RecorderMetrics Metrics
     {
         get { var result = engine?.Metrics ?? new RecorderMetrics(); storage.WriteMetrics(result); return result; }

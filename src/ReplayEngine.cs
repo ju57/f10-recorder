@@ -845,6 +845,8 @@ namespace F10Recorder
         // the interrupted session owns the cutoff, even with no request yet.
         internal bool HoldInterruptedReplayForRepair()
         {
+            // The command can reach the owner before the next status poll.
+            capture.ReadCaptureStatus();
             lock (gate)
             {
                 if (sessionId is not ReplaySessionId id)
@@ -1008,6 +1010,10 @@ namespace F10Recorder
         public void Restart(bool environmentChange = false) => capture.Restart(environmentChange);
         public void Pause(bool value)
         {
+            if (value)
+            {
+                capture.ReadCaptureStatus();
+            }
             long cutoffQpc = Stopwatch.GetTimestamp();
             bool resumeHeld = false;
             if (!value)

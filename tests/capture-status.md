@@ -73,7 +73,12 @@ not proof of advancing pictures or a guarantee about subsequent process lifetime
 Have a status read observe an exited process while the supervisor is
 between polls. Repair must wait until the history is safe. Pause must
 use the first observation as its cutoff and keep the interruption in
-the saved result. A new attempt starts with no inherited cutoff.
+the saved result. Exercise the worker's metrics read with owner events
+queued. A successful liveness probe alone cannot clear the cutoff.
+Fresh supervisor progress on the same live attempt can. A new attempt
+starts with no inherited cutoff. If its launch fails between polls, its
+warning must replace the preceding display outage. Log each new cause
+once even when the visible phase stays the same.
 Pause/restart/shutdown invalidate immediately. Source loss invalidates capture
 before acquisition draining, while completed footage can remain available for
 saving. Rebinding starts a fresh attempt and independent replay timeline.

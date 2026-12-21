@@ -14,7 +14,7 @@ internal readonly record struct CaptureAttempt(long Value);
 internal sealed class CaptureLifecycle
 {
     static readonly CaptureStatus s_retirementWait = new(CapturePhase.Recovering, false,
-        "Waiting for earlier replay sessions to close.");
+        "Waiting for earlier replay sessions to close.") { RecoveryWarningId = Guid.NewGuid() };
     readonly object gate = new();
     readonly Action<string> diagnostic;
     CaptureStatus status;
@@ -22,6 +22,7 @@ internal sealed class CaptureLifecycle
     bool paused, closing, restart, active;
     long? _environmentChangeQpc;
     long? _observedExitQpc;
+    Guid? _attemptWarningId;
     bool _pendingSourceLoss;
     Func<bool> processAlive;
     internal event Action CaptureStatusChanged;
@@ -148,7 +149,16 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             if (!Current(attempt)) return;
-            if (ready && (phase != CapturePhase.Buffering || !ProcessAlive())) return;
+            if (ready)
+            {
+                if (phase != CapturePhase.Buffering || !ProcessAlive())
+                {
+                    return;
+                }
+                // A failed liveness probe can be transient. Only fresh
+                // supervisor evidence in this attempt can lift the cutoff.
+                _observedExitQpc = null;
+            }
             log = Set(new(phase, ready, message));
         }
         Notify(log);
@@ -307,7 +317,19 @@ internal sealed class CaptureLifecycle
     }
     string Set(CaptureStatus next, string reason = null)
     {
-        bool meaningful = reason != null || status.Phase != next.Phase || status.Ready != next.Ready;
+        // Starting can fall between worker polls. Give the next failure
+        // its own identity even when both sampled phases are Recovering.
+        if (next.Phase == CapturePhase.Recovering && !next.RecoveryWarningId.HasValue)
+        {
+            _attemptWarningId ??= Guid.NewGuid();
+            next = next with { RecoveryWarningId = _attemptWarningId };
+        }
+        else if (next.Phase != CapturePhase.Recovering || next.RecoveryWarningId != _attemptWarningId)
+        {
+            _attemptWarningId = null;
+        }
+        bool meaningful = reason != null || status.Phase != next.Phase || status.Ready != next.Ready ||
+            status.RecoveryWarningId != next.RecoveryWarningId;
         status = next;
         return meaningful ? $"Capture transition {++transition}; attempt={generation}; phase={next.Phase}; ready={next.Ready}; reason={reason ?? next.Message}" : null;
     }

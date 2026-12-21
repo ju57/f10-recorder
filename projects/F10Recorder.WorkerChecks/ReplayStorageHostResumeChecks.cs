@@ -59,6 +59,7 @@ internal static class ReplayStorageHostResumeChecks
             CheckClosedHost(root, checks, ClosedCase.Paused);
             CheckClosedHost(root, checks, ClosedCase.Repair);
             CheckClosedHost(root, checks, ClosedCase.DelayedOutcome);
+            CheckClosedHost(root, checks, ClosedCase.ExitBeforeCommands);
             CheckClosedHost(root, checks, ClosedCase.WindowRepair);
             CheckClosedHost(root, checks, ClosedCase.DisplayRepair);
             CheckClosedHost(root, checks, ClosedCase.InterruptionRepair);
@@ -377,11 +378,52 @@ internal static class ReplayStorageHostResumeChecks
             "A delayed host dropped the interruption or revived obsolete capture status.");
     }
 
+    static void CheckWorkerExit(RecorderHost host, ConcurrentQueue<Action> callbacks)
+    {
+        const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic;
+        var engine = (ReplayEngine)typeof(RecorderHost).GetField("engine", Fields).GetValue(host);
+        var exit = ReplayRetirementChecks.AttachReadyProcess(engine);
+        while (callbacks.TryDequeue(out var callback))
+        {
+            callback();
+        }
+        Require(host.Ready && host.CanSave, "The closed fixture never delivered its initial ready state.");
+        exit();
+        var sample = host.ReadWorkerMetrics();
+        Require(sample.CaptureProcessId == 0 && !host.Ready && !host.CanSave &&
+            host.Phase == CapturePhase.Recovering && host.RecoveryWarningId.HasValue,
+            "The status poll missed the exit or exposed the live Save before the cutoff.");
+        var warning = host.RecoveryWarningId;
+        Require(callbacks.TryDequeue(out var delivery), "The poll consumed the queued warning.");
+        delivery();
+        Require(host.RecoveryWarningId == warning, "Delayed delivery repeated the same interruption.");
+        bool blocked = false;
+        try
+        {
+            host.RepairMediaAsync().GetAwaiter().GetResult();
+        }
+        catch (InvalidOperationException)
+        {
+            blocked = true;
+        }
+        Require(blocked, "Repair was allowed to retire history before the stop was confirmed.");
+        host.Pause(true);
+        Require(SpinWait.SpinUntil(() => host.CanSave, 4000) && host.Paused, "Paused history was discarded.");
+        var save = host.SubmitReplay(System.Diagnostics.Stopwatch.GetTimestamp());
+        Require(save.Accepted && save.Request.AfterSourceLoss == ReplaySourceLoss.Interruption,
+            "Pause omitted the observed interruption.");
+        var outcome = save.Completion.WaitAsync(TimeSpan.FromSeconds(6)).GetAwaiter().GetResult();
+        Require(outcome.Succeeded && outcome.Interval is { Start: 0, End: 2 } && File.Exists(outcome.File),
+            "The first paused Save lost its completed interval.");
+    }
+
     enum ClosedCase
     {
         Paused,
         Repair,
         DelayedOutcome,
+        ExitBeforeCommands,
         WindowRepair,
         DisplayRepair,
         InterruptionRepair,
@@ -449,7 +491,8 @@ internal static class ReplayStorageHostResumeChecks
             prepared.Set();
             SpinWait.SpinUntil(stopping, 15000);
         });
-        using var host = new RecorderHost(profile, delayed ? callbacks.Enqueue : action => action(), false,
+        bool deferEvents = delayed || scenario == ClosedCase.ExitBeforeCommands;
+        using var host = new RecorderHost(profile, deferEvents ? callbacks.Enqueue : action => action(), false,
             "F10Recorder.Closed." + Guid.NewGuid(),
             syntheticSource: true, setStartup: _ =>
             {
@@ -479,6 +522,13 @@ internal static class ReplayStorageHostResumeChecks
             }, closed: closed);
         Require(prepared.Wait(4000) && SpinWait.SpinUntil(() => host.CanSave, 4000),
             "The host did not expose closed history.");
+        if (scenario == ClosedCase.ExitBeforeCommands)
+        {
+            CheckWorkerExit(host, callbacks);
+            Require(starts == 1 && repairs == 0, "A repair ran or replaced the interrupted producer.");
+            checks.Add("worker-poll-before-supervision-protects-history-and-gap");
+            return;
+        }
         if (delayed)
         {
             CheckDeferredOutcome(host, checks, callbacks, prepared);

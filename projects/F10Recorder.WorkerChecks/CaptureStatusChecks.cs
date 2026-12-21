@@ -179,8 +179,12 @@ internal static class CaptureStatusChecks
                 Require(read != warning && read.Reason == readMessage && read.RecoveryWarningId.HasValue &&
                     warning.RecoveryWarningId.HasValue && read.RecoveryWarningId != warning.RecoveryWarningId,
                     "Identical wording masked the change from an engine to a reader failure.");
-                var capture = new CaptureLifecycle(false, _ => { });
+                var transitions = new List<string>();
+                var capture = new CaptureLifecycle(false, transitions.Add);
+                capture.SourceUnavailable(warning.Phase, warning.Reason, recoveryWarningId: warning.RecoveryWarningId);
                 capture.SourceUnavailable(read.Phase, read.Reason, recoveryWarningId: read.RecoveryWarningId);
+                capture.SourceUnavailable(read.Phase, read.Reason, recoveryWarningId: read.RecoveryWarningId);
+                Require(transitions.Count == 2, "A change of warning cause was lost or a poll flooded the log.");
                 Require(capture.ReadCaptureStatus(presenting: true).RecoveryWarningId == read.RecoveryWarningId,
                     "The supervisor discarded the warning identity.");
                 read.Reason = "Translated";
@@ -435,9 +439,11 @@ internal static class CaptureStatusChecks
             Require(!capture.AllowsReplaySave, "Exit allowed live admission before the source cutoff.");
             alive = true;
             Require(!capture.ReadCaptureStatus().Ready, "Process liveness restored readiness without supervisor evidence.");
+            Require(capture.InterruptionQpc.HasValue, "Process liveness alone cleared the cutoff.");
             capture.Publish(attempt, CapturePhase.Buffering, "Fresh advancing evidence", true);
             Require(capture.ReadCaptureStatus().Ready, "Fresh supervisor evidence was rejected.");
             Require(capture.AllowsReplaySave, "Fresh supervisor evidence did not restore eligibility.");
+            Require(capture.InterruptionQpc == null, "A successful probe and fresh progress retained the old cutoff.");
         });
         Check("retired-attempt-cannot-publish-after-restart", () =>
         {
@@ -474,6 +480,22 @@ internal static class CaptureStatusChecks
             Require(capture.ReadCaptureStatus().Phase == CapturePhase.Stopped && !capture.ReadCaptureStatus().Ready, "Shutdown accepted a late update.");
             Require(!capture.TryBeginAttempt("Too late", out _), "Shutdown admitted a new attempt.");
             Require(!capture.AllowsReplaySave, "Shutdown admitted retained footage.");
+        });
+        Check("display-warning-distinguishes-a-failed-retry-between-polls", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.TryBeginAttempt("Starting", out _);
+            capture.SourceUnavailable(CapturePhase.Recovering, "Display unavailable.", producerInterrupted: true);
+            var first = capture.ReadCaptureStatus();
+            capture.TryBeginAttempt("Retry", out var retry);
+            capture.Publish(retry, CapturePhase.Recovering, "Choose Repair recording engine.", false);
+            var second = capture.ReadCaptureStatus();
+            Require(first.RecoveryWarningId.HasValue && second.RecoveryWarningId.HasValue &&
+                first.RecoveryWarningId != second.RecoveryWarningId,
+                "The failed launch inherited dismissal of the previous display failure.");
+            capture.Publish(retry, CapturePhase.Recovering, "Translated", false);
+            Require(capture.ReadCaptureStatus().RecoveryWarningId == second.RecoveryWarningId,
+                "Changing text within the same failure repeated the warning.");
         });
         Check("retirement-wait-is-independent-of-display-text", () =>
         {

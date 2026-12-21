@@ -437,6 +437,34 @@ It provides no measurement of physical visibility.
 | Retirement manifest after | `0301031148adf0a64b2497284452fcfd8f210b730b758636895046ab1f0d14ae` |
 | Desktop controls manifest | `0ab62d34fcb5a29592902e2f2a58bbe815b3edfa14136b9f81647565dfcdfc9f` |
 
+### Worker status before Pause or Repair
+
+The previous exit tests called the lifecycle reader directly. In the
+worker, the metrics query could instead see a missing process before
+the supervisor recorded the exit. On the `2ba512b` path that query
+failed the new host check. Three additional status controls also failed.
+The cutoff could survive fresh progress, a failed monitor restart could
+inherit a dismissed warning, and a change of cause could go unlogged.
+
+Exercise the [worker query](../../tests/replay-output-demand.md#--replay-storage-host-resume)
+while its owner callbacks are queued. Use a closed two-second source,
+report progress, simulate exit, request status, try Repair, then Pause
+and Save. On the corrected worker the poll rechecked the active
+attempt, blocked live Save and kept the warning pending for delivery.
+Repair waited. The paused Save included both seconds and the gap.
+The [status controls](../../tests/capture-status.md#contract) also
+verify a new failure between polls and fresh progress after a transient
+liveness failure. All 36 host and 44 status checks passed. These cases
+used synthetic process state and the actual worker metrics method.
+
+| Offline evidence | SHA-256 |
+| --- | --- |
+| Host manifest before | `fee2641323650869fab61533db43491eb3086846f964bf80fc21ad9d9049f6c3` |
+| Status manifest before | `ffbdde6c49f5a65d48a845930e31bed007b904a6a38b87c37a1f1de2c1372647` |
+| Corrected Windows assembly | `36e848b8045b1eb2a892116dc4cbe144b1292b06f30ebdc21baee01ae88ea654` |
+| Host manifest after | `fb404794ea507571b1993fdeb57691c0dfc74cab6c0e90d0cafacef7b07684ef` |
+| Status manifest after | `653160b90f5af5750d6bd326da853a220b0d84000453375713a844c28a098c68` |
+
 ### Earlier results by candidate
 
 The following sections preserve the scope and limitations observed at
