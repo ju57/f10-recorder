@@ -106,6 +106,7 @@ internal static partial class ReplayCalibrationRun
         Check(Rejected(() => DurationPreparation(DurationRetainedHistoryAdmission,30)));
         Check(Rejected(() => DurationPreparation(DurationRetainedHistoryAdmission,2)));
         CheckWindowAdmission(Check, Rejected);
+        CheckRecordingAuthorization();
         Check(Rejected(() => DurationPreparation(WindowRecoveryAdmission, 5)));
         var h03 = DurationPreview(WindowRecoveryAdmission, 30) with
         {

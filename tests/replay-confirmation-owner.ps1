@@ -66,7 +66,7 @@ if($Plan){[ordered]@{planSha256=$hash;operation=$a.operation;prospectiveTemplate
  effects='Plan reads bounded NONMEDIA plans/bindings/runtime members only. Run requires explicit conditional release, invokes media owner, and never accepts precise A/V without its independent oracle.'}|ConvertTo-Json -Depth 6;return}
 # The release is separate from the plan; it cannot be made true by a Plan preview.
 . (Join-Path $shared 'ProcessController.Release.ps1')
-Assert-ConfirmationRelease
+$confirmationReleaseHash = Assert-ConfirmationRelease
 if((Get-Process -Id $PID).Path-ine$a.controllerRuntime){throw 'Actual pinned controller host required'}
 $deadline=([DateTimeOffset]$a.expiresUtc).UtcDateTime
 $purposeDeadline=if($retained){$deadline}else{([DateTimeOffset]$a.originalPurposeDeadlineUtc).UtcDateTime}

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace F10Recorder;
@@ -60,6 +61,23 @@ internal static partial class ReplayCalibrationRun
         return purpose.Kind == DateTimeKind.Utc && remaining >= MinimumFixedPurposeSeconds(plan)
             && remaining <= plan.DeadlineSeconds && purpose < expires;
     }
+    static string FinalControllerKind(CalibrationPlan plan)
+    {
+        if (WindowQualification(plan))
+        {
+            return WindowController;
+        }
+        if (FiveMinuteStorage(plan))
+        {
+            return "issue83-five-minute-c00-owner-v1";
+        }
+        if (SameCaptureQualification(plan))
+        {
+            return "issue83-two-confirmation-owner-v2";
+        }
+        return OwnedHistoryQualification(plan) ? "issue83-owned-history-cohort-v1" : "issue83-fresh-guard2-cohort-v1";
+    }
+
     static CalibrationPlan ValidateFinalAdmission(string path, string hash, JsonDocument document, out string engine)
     {
         var root = document.RootElement;
@@ -67,7 +85,7 @@ internal static partial class ReplayCalibrationRun
         var plan = root.GetProperty("plan").Deserialize<CalibrationPlan>();
         Require(plan?.Files != null, "Final plan bindings are absent.");
         string directory = Path.GetDirectoryName(path);
-        Require(root.GetProperty("controllerKind").GetString() == (WindowQualification(plan) ? WindowController : FiveMinuteStorage(plan) ? "issue83-five-minute-c00-owner-v1" : SameCaptureQualification(plan) ? "issue83-two-confirmation-owner-v2" : OwnedHistoryQualification(plan) ? "issue83-owned-history-cohort-v1" : "issue83-fresh-guard2-cohort-v1")
+        Require(root.GetProperty("controllerKind").GetString() == FinalControllerKind(plan)
             && root.GetProperty("parentHandleBudget").GetInt32() == (SameCaptureQualification(plan) ? 49152 : OwnedHistoryQualification(plan) ? CompositeParentHandleBudget(plan) : 98304)
             && root.GetProperty("maximumSupportChildren").GetInt32() == 1
             && root.GetProperty("maximumManagedRoles").GetInt32() == (SameCaptureQualification(plan) ? 16 : 61) && root.GetProperty("maximumOuterRoles").GetInt32() == 1
@@ -177,25 +195,116 @@ internal static partial class ReplayCalibrationRun
     }
     static void RequireRecordingAuthorization(string path, string hash, JsonDocument document)
     {
-        string file = Path.Combine(Path.GetDirectoryName(path), "current-authorization.json");
-        Require(File.Exists(file) && new FileInfo(file).Length is > 0 and <= 8192, "Fresh recording authorization required.");
-        using var input = JsonDocument.Parse(File.ReadAllBytes(file)); var approval = input.RootElement; var plan = document.RootElement;
-        if (plan.GetProperty("plan").TryGetProperty("FreshCandidateAdmission", out var admission)
-            && admission.ValueKind == JsonValueKind.String && admission.GetString() == FiveMinuteStorageAdmission)
+        string directory = Path.GetDirectoryName(path);
+        byte[] bytes = ReadAuthorizationFile(Path.Combine(directory, "current-authorization.json"), 8192);
+        ValidateRecordingAuthorization(bytes, hash, document.RootElement,
+            Environment.GetEnvironmentVariable("F10_TEST_EXECUTOR_AUTHORIZATION_SHA256"), DateTime.UtcNow,
+            () => (ReadAuthorizationFile(Path.Combine(directory, "approval-release.json"), 65536),
+                Environment.GetEnvironmentVariable("F10_TEST_CONFIRMATION_RELEASE_SHA256")));
+    }
+
+    static byte[] ReadAuthorizationFile(string file, int maximum)
+    {
+        Require(File.Exists(file), "Missing recording authorization input: " + Path.GetFileName(file));
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        Require(stream.Length > 0 && stream.Length <= maximum, "Invalid recording authorization input length.");
+        byte[] bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        return bytes;
+    }
+
+    static void ValidateRecordingAuthorization(byte[] bytes, string hash, JsonElement plan, string executorPin,
+        DateTime now, Func<(byte[] Bytes, string Pin)> readRelease = null)
+    {
+        using var input = JsonDocument.Parse(bytes);
+        var approval = input.RootElement;
+        RequireUniqueJsonMembers(approval);
+        var resources = plan.GetProperty("plan");
+        string kind = resources.TryGetProperty("FreshCandidateAdmission", out var admission) ? admission.GetString() : null;
+        DateTime granted = approval.GetProperty("approvedUtc").GetDateTime();
+        Require(granted.Kind == DateTimeKind.Utc && granted <= now,
+            "Recording release needs an explicit UTC time no later than entry.");
+        if (kind == FiveMinuteStorageAdmission)
         {
-            DateTime granted = approval.GetProperty("approvedUtc").GetDateTime();
-            Require(granted.Kind == DateTimeKind.Utc && DateTime.UtcNow - granted <= TimeSpan.FromMinutes(15),
+            Require(now - granted <= TimeSpan.FromMinutes(15),
                 "Five-minute C00 launch grant expired.");
         }
-        Require(approval.GetProperty("approvedPlanSha256").GetString() == hash && approval.GetProperty("approvedCaptures").GetInt32() == plan.GetProperty("plan").GetProperty("Order").GetArrayLength()
-            && !string.IsNullOrWhiteSpace(approval.GetProperty("questionItemId").GetString())
-            && approval.GetProperty("approvedUtc").GetDateTime() <= DateTime.UtcNow
+        bool isExecutor = approval.TryGetProperty("executor", out var executor);
+        if (isExecutor)
+        {
+            // The assigned operator pins the verified record outside the plan. A file alone cannot opt in.
+            string sources = kind is WindowAdmission or WindowRecoveryAdmission
+                ? "selected-window+system-audio" : "primary-monitor+system-audio";
+            Require(!approval.TryGetProperty("questionItemId", out _)
+                && executorPin == Convert.ToHexString(SHA256.HashData(bytes)),
+                "The executor launch must pin exactly one recording authority.");
+            DateTime verified = executor.GetProperty("verifiedUtc").GetDateTime();
+            Require(executor.EnumerateObject().Count() == 7
+                && executor.GetProperty("role").GetString() == "executor"
+                && !string.IsNullOrWhiteSpace(executor.GetProperty("assignmentRef").GetString())
+                && !string.IsNullOrWhiteSpace(executor.GetProperty("runId").GetString())
+                && !string.IsNullOrWhiteSpace(executor.GetProperty("reviewRef").GetString())
+                && executor.GetProperty("sources").GetString() == sources
+                && executor.GetProperty("holdsClear").GetBoolean()
+                && verified.Kind == DateTimeKind.Utc
+                && granted <= verified && verified <= now && now - verified <= TimeSpan.FromMinutes(15),
+                "Current executor assignment, review, hold check and exact screen/audio scope required.");
+        }
+        else
+        {
+            Require(string.IsNullOrEmpty(executorPin)
+                && !string.IsNullOrWhiteSpace(approval.GetProperty("questionItemId").GetString()),
+                "A manual launch requires the original approval reference.");
+        }
+        Require(approval.GetProperty("approvedPlanSha256").GetString() == hash
+            && approval.GetProperty("approvedCaptures").GetInt32() == resources.GetProperty("Order").GetArrayLength()
             && approval.GetProperty("originalPurposeDeadlineUtc").GetString() == plan.GetProperty("originalPurposeDeadlineUtc").GetString()
             && approval.GetProperty("aggregatePromisesBytes").GetInt64() == plan.GetProperty("aggregatePromiseBytes").GetInt64()
             && approval.GetProperty("approvedAggregateEarlyBytes").GetInt64() == plan.GetProperty("proposedAggregateEarlyBytes").GetInt64()
             && approval.GetProperty("approvedAggregateHardBytes").GetInt64() == plan.GetProperty("proposedAggregateHardBytes").GetInt64()
-            && approval.GetProperty("minimumFreeBytes").GetInt64() == 60_000_000_000, "Recording/resource authorization does not match this exact final plan.");
+            && approval.GetProperty("minimumFreeBytes").GetInt64() == 60_000_000_000,
+            "Recording/resource authorization does not match this exact final plan.");
+
+        // The historical v9 pair's controller is incompatible with final admission.
+        // Keep the original standalone manual route without granting a new launch path.
+        if (kind == ContextConfirmationAdmission)
+        {
+            Require(!isExecutor, "Only standalone manual v9 plans are supported. The paired owner requires v10.");
+        }
+
+        // Even a direct helper call must present the owner's exact independent release.
+        if (kind == SameCaptureContextAdmission)
+        {
+            Require(readRelease != null, "Missing independent confirmation release.");
+            var release = readRelease();
+            Require(release.Pin == Convert.ToHexString(SHA256.HashData(release.Bytes)),
+                "Confirmation release changed or the controller did not verify it.");
+            using var releaseDocument = JsonDocument.Parse(release.Bytes);
+            ValidateConfirmationRelease(releaseDocument.RootElement, approval, plan, hash);
+        }
     }
+
+    static void ValidateConfirmationRelease(JsonElement release, JsonElement approval, JsonElement plan, string hash)
+    {
+        RequireUniqueJsonMembers(release);
+        string field = approval.TryGetProperty("executor", out _) ? "invariantApprovalId" : "questionItemId";
+        string approvalId = approval.GetProperty(field).GetString();
+        string manifest = release.GetProperty("invariantManifest").GetString();
+        string digest = release.GetProperty("invariantManifestSha256").GetString();
+        DateTime start = release.GetProperty("approvedUtc").GetDateTime();
+        Require(release.GetProperty("kind").GetString() == "issue83-two-confirmation-release-v1"
+            && !string.IsNullOrWhiteSpace(approvalId)
+            && release.GetProperty("questionItemId").GetString() == approvalId
+            && release.GetProperty("planSha256").GetString() == hash
+            && start.Kind == DateTimeKind.Utc && start == approval.GetProperty("approvedUtc").GetDateTime()
+            && plan.GetProperty("createdUtc").GetDateTime() == start
+            && plan.GetProperty("originalPurposeDeadlineUtc").GetDateTime() == start.AddMinutes(30)
+            && plan.GetProperty("expiresUtc").GetDateTime() == start.AddHours(1)
+            && digest == approval.GetProperty("invariantManifestSha256").GetString()
+            && digest == plan.GetProperty("plan").GetProperty("Files").GetProperty(manifest).GetString(),
+            "Independent confirmation release does not match the approved plan, manifest or fixed window.");
+    }
+
     static int ReportStartupFailure(string path, string hash, string phase, Exception error)
     {
         var report = new { result = "failed-before-source", phase, planSha256 = hash, errorType = error.GetType().Name,

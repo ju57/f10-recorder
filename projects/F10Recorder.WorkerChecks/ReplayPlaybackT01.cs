@@ -29,7 +29,7 @@ internal static partial class ReplayCalibrationRun
     {
         Console.WriteLine("Capture disabled for --playback-t01-prepare <plan.json> <SHA256> and " +
             "--playback-t01-check <t01.json> <SHA256> <fresh-folder>. Host, display, binary and disk checks, " +
-            "private sampler, offscreen waiting-page PNG and stop controls only. No children. Separate permission required for " +
+            "private sampler, offscreen waiting-page PNG and stop controls only. No children. Verify task recording scope before " +
             "--playback-t01-run <t01.json> <SHA256> --record-primary-video-once. " + T01Effects);
         Console.WriteLine(JsonSerializer.Serialize(T01Limits(PlaybackBounds())));
         return 0;
@@ -97,7 +97,7 @@ internal static partial class ReplayCalibrationRun
             "T01 creator engine or output changed.");
         Write(Path.Combine(plan.Root, "admitted-plan.json"), new {
             planHash = sha, contract, rehearsal, diagnosticOnly = true, stagedPreparation = false,
-            authorization = "Separate external permission required for desktop recording."
+            authorization = "Verify task recording scope under docs/agents/issue-tracker.md#recording-permission."
         });
         Require(CreatorPlanHash(plan) == sha, "T01 creator evidence lost its contract binding.");
     }

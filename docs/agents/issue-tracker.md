@@ -29,8 +29,9 @@ For multiline content, write the exact text to a temporary file and use
 Verify the active user grant and remote before any write. These procedures
 confer no permissions. A named issue permits work on that issue alone.
 Read external dependencies and flag sibling opportunities without editing
-them. An epic assignment covers coordination of the epic and its entire
-descendant tree, plus execution of one issue in one session. Supporting
+them. An epic assignment covers coordination of the entire descendant tree.
+Only an explicit execution assignment (which can accompany coordination)
+allows selecting, claiming and delivering one issue in the session. Supporting
 agents may only investigate, inspect evidence or review that issue read-only.
 They cannot claim, write, publish or record.
 
@@ -57,10 +58,14 @@ before retrying. Incomplete metadata cannot establish eligibility.
 2. Fill specification gaps from cited authoritative sources, preserving intent
    and scope. Document changes. Ask the user about genuine product decisions.
    Check for duplicates before creating necessary missing prerequisites.
-   Give each child explicit criteria and dependencies. Split only oversized
-   unclaimed work into independently valuable, testable deliverables. Preserve
-   every original criterion and relationship. Keep the parent open for
-   coordination and exclude it from execution.
+   Give each child explicit criteria and dependencies. Preserve claimed scope.
+   Classify by agreed outcome. A feature requires explicit user agreement
+   before splitting it into issues or PRs, even before reservation. Within
+   authorized epic coordination, split oversized unclaimed maintenance,
+   infrastructure or investigation work into independently valuable,
+   testable deliverables when useful. Preserve every original criterion
+   and relationship. Keep the parent open for coordination and exclude
+   it from execution. Explain the need for any separate prerequisite PR.
 3. At initial epic assessment find or create one dedicated consolidation
    issue. Require a separate session and PR covering the epic evidence and
    integration checks below. Maintain dependencies on all other required
@@ -77,7 +82,8 @@ before retrying. Incomplete metadata cannot establish eligibility.
    with readiness. Add `ready-for-agent` to **all** qualifying issues. Remove
    it on concrete contrary evidence. Document each change in a short comment
    with sources. Investigate uncertainty before demotion and skip unknowns.
-5. Among open, unclaimed, ready executable issues follow explicit user
+5. Stop before selection for coordination alone. With execution assigned,
+   among open, unclaimed, ready executable issues follow explicit user
    direction, then established priority, then the greatest number of unique
    outstanding downstream issues reachable transitively within the epic,
    then lowest issue number. Count shared descendants once. If none qualify,
@@ -92,29 +98,36 @@ the winner's assignment and may reselect only before execution under an
 epic assignment. Use an isolated worktree and unique feature branch. Check
 shared outputs, storage and devices before parallel work across sessions.
 
-Keep ownership through pauses and merge-ready status until merge, explicit
-release, abandonment or authorized handoff. Inactivity never proves release.
+Keep issue ownership through pauses, merge and [verified closeout](#after-merge)
+unless explicitly released or handed off with authorization. Inactivity never proves release.
 Flag stale claims and skip them. Resume the original session for new findings
 where possible. Never execute a second issue in the same session.
 
 ## Recording permission
 
-Across F10 sessions, verify the user's execution assignment under
-[scope and ownership](#scope-and-ownership) first. For every assigned
-executor this includes necessary screen and system audio recording without
-asking the user again. Read-only support and reviewers cannot record. Apply this rule
-to recording permission references in test guides, including retries.
-Never infer task assignment from this policy. Later restrictions, pauses
-and revocation prevail. Require separate explicit microphone opt-in.
-This changes no other consent, attended step, plan review or safety gate.
+Verify the current [execution assignment and ownership](#scope-and-ownership)
+first. It covers necessary bounded screen and system audio tests, including
+permitted retries, without another permission request. This applies across
+test guides. Coordination alone, read-only support and review exclude recording.
+Later restrictions, holds and revocation prevail. Real microphone input always
+requires explicit opt-in. Synthetic input needs none. Preserve independent
+plan review, other consent, attended steps and every safety gate.
 
-Prefer retained evidence and equivalent background checks. Before every
+Prefer retained evidence and equivalent passive or isolated checks. Before every
 live batch record the purpose, necessary sources, run count, duration,
 disk limits, isolated outputs and stop conditions. Check current holds,
-announce disruptive effects, follow [trial preparation and interruption
+announce the recording and disruptive effects, follow [trial preparation and interruption
 handling](../../tests/experiment-contract.md#trial-preparation) and run
 serially. Continue independent work while blocked. Required live evidence
 remains mandatory.
+
+Coordinate unavoidable interference with
+the user's activity, including focus changes, fullscreen and audible playback.
+Finish independent preparation first. For an attended test, give the exact
+action, timing and stop signal, wait for readiness and resume when the action
+is complete. Ask only for outstanding decisions or participation.
+For final calibration and window storage, follow the
+[plan-bound authorization procedure](../../tests/replay-calibration-effects.md#recording-authorization).
 
 ## Issue checkpoint
 
@@ -231,11 +244,12 @@ With no competition, follow the usual [review gates](#review-before-merge).
    explicit chat consent for that head, including protected changes.
    A turn grants no permissions. Only an authorized merger may perform a
    head-pinned merge. A rejection restarts verification.
-4. **Release explicitly.** Confirm the merge on main or obtain the active
-   owner's acknowledgement that final actions stopped before releasing
-   the turn. Yield for unresolved work. Preserve issue ownership and
-   complete [closeout](#after-merge). Record release before selecting
-   another PR. On interruption retain the outstanding turn. Transfer
+4. **Release explicitly.** Release the turn as soon as the merge on main
+   is confirmed. Before merge, require the active owner's acknowledgement
+   that final actions stopped to release the turn. Yield for unresolved work.
+   The issue owner completes [closeout](#after-merge) independently of the queue.
+   Record release before selecting another PR. On interruption retain
+   the outstanding turn. Transfer
    coordination only with user direction, confirmed stop and reconciled
    release by the outgoing coordinator. If unavailable, require explicit
    user resolution of the outstanding turn and confirmation that previous
@@ -322,8 +336,10 @@ available.
 
 ### After merge
 
-Within scope, independently verify even another session's delivered issue
-once ownership ends. Check the live merged PR and commit on `main`, every
+The execution owner retains closeout even if someone else merges. A blocked
+owner checkpoints the gap. Other sessions may inspect evidence, but take
+over closeout only within scope after explicit release or authorized handoff.
+Independently check the live merged PR and commit on `main`, every
 original criterion, successful required verification and available deliverables.
 Check for remaining work, unresolved findings, holds and explicit keep-open
 instructions. Any gap prevents closure. Record the gap and next action.
