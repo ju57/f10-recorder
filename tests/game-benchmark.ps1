@@ -78,7 +78,6 @@ function Call-Worker([string]$command = 'status', [bool]$value = $false, [long]$
 function Save-Replay {
     param([scriptblock]$Observe)
     $sequence = (Call-Worker).Sequence
-    if ($Observe) { Add-TrialTransition 'Save' (Get-TrialForeground) }
     $null = Call-Worker 'save'
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt 40) {
@@ -291,13 +290,20 @@ try {
                 $progressChangedAt = $measurementClock.Elapsed.TotalSeconds
             } elseif ($measurementClock.Elapsed.TotalSeconds - $progressChangedAt -gt 10) { throw 'Capture progress stalled for more than 10 seconds.' }
         }
-        if ($capture -and $measurementClock.Elapsed.TotalSeconds -ge $nextSave) { $null = Save-Replay -Observe $observe; $nextSave += 60 }
+        if ($capture -and $measurementClock.Elapsed.TotalSeconds -ge $nextSave) {
+            Add-TrialTransition 'Save' (Get-TrialForeground)
+            $null = Save-Replay -Observe $observe
+            $nextSave += 60
+        }
         Start-Sleep -Milliseconds ([int]($plan.sampling_interval_seconds * 1000))
     }
     if (-not $trace.HasExited) { throw 'PresentMon exceeded its time limit.' }
     if ($trace.ExitCode -ne 0) { throw ('PresentMon failed: '+$trace.ExitCode+' '+$stderrTask.Result) }
     if (-not (Test-Path -LiteralPath $csv) -or (Get-Item -LiteralPath $csv).Length -lt 1000) { throw 'PresentMon produced no useful frame trace.' }
-    if ($capture) { $null = Save-Replay -Observe $observe }
+    if ($capture) {
+        Add-TrialTransition 'FinalSave' (Get-TrialForeground)
+        $null = Save-Replay -Observe $observe
+    }
     if ($capture) { Stop-ExperimentCapture -Pause { Call-Worker 'pause' $true } -ReadStatus { Call-Worker }; $captureStopped = $true }
     [pscustomobject]@{Mode=$Action;Label=$Label;Seconds=$Seconds;GamePid=$games[0].Id;TraceStartUtc=$traceStartUtc;PresentMonCSV=$csv;TraceExitCode=$trace.ExitCode;Stdout=$stdoutTask.Result;Stderr=$stderrTask.Result;Samples=$samples;Transitions=$setup;ExperimentPlan=$plan;ExperimentPlanSha256=$admitted.plan_sha256} | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $evidence ($Label+'-worker.json')) -Encoding UTF8
     $null = Invoke-ExperimentContract @('finish',$ExperimentPlan,'--root',$evidence,'--label',$Label,'--trace',(Join-Path $evidence ($Label+'-worker.json')))
