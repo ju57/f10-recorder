@@ -146,8 +146,8 @@ internal sealed class WorkerStatus
     internal WorkerStatus ForClient()
     {
         var result = (WorkerStatus)MemberwiseClone();
-        // The supervisor can confirm a stopped session after this reply sampled
-        // its metrics. Wait for a consistent reply before offering paused Save.
+        // A paused reply must confirm both stopped acquisition and completed
+        // history. Incomplete or inconsistent diagnostics cannot grant Save.
         if (Metrics?.ReplayStorageSafetyHeld == true)
         {
             result.CanSave = false;

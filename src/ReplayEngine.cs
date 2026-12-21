@@ -938,21 +938,28 @@ namespace F10Recorder
             }
         }
 
-        internal (ReplaySnapshot Replay, bool CanSave, RecorderMetrics Metrics) ReadReplayStatus()
+        internal (ReplaySnapshot Replay, bool CanSave, RecorderMetrics Metrics, CaptureStatus Interruption) ReadReplayStatus()
         {
             ReplaySnapshot replay;
             RecorderMetrics metrics;
-            bool canSave;
+            ReplaySessionId? id;
+            bool paused;
             lock (gate)
             {
-                bool paused = capture.Paused;
-                var id = HistorySession(paused);
+                paused = capture.Paused;
+                id = HistorySession(paused);
                 (replay, var status) = replays.ReadWorkerStatus(id, settings.OnlyNewFootage);
-                canSave = AllowsSave(id, paused) && HasAvailableReplay(replay, paused);
                 metrics = ReadMetrics(status, replay.BufferedSeconds);
             }
+            // Observing an exit can notify the host. Keep callbacks outside
+            // admission, then recheck the same session against the new cutoff.
+            var interruption = ReadWorkerInterruption(metrics);
             CompleteMetrics(metrics);
-            return (replay, canSave && !metrics.ReplayStorageSafetyHeld, metrics);
+            lock (gate)
+            {
+                bool canSave = !metrics.ReplayStorageSafetyHeld && AllowsSave(id, paused) && HasAvailableReplay(replay, paused);
+                return (replay, canSave, metrics, interruption);
+            }
         }
 
         internal RecorderMetrics Metrics
@@ -1015,7 +1022,7 @@ namespace F10Recorder
         }
         internal CaptureStatus ReadCaptureStatus() => capture.ReadCaptureStatus();
         internal CaptureStatus ReadForPresentation() => capture.ReadCaptureStatus(presenting: true);
-        internal CaptureStatus ReadWorkerInterruption(RecorderMetrics metrics) =>
+        CaptureStatus ReadWorkerInterruption(RecorderMetrics metrics) =>
             metrics.CaptureProcessId == 0 && capture.ReadCaptureStatus() is { Phase: CapturePhase.Recovering } loss
                 ? loss : null;
         public event Action<string, bool> SaveFinished;

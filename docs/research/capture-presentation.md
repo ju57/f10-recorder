@@ -515,8 +515,25 @@ channel with consecutive timestamps. These are offline checks of replay
 and source retention. The live timing results above remain specific to
 the builds that produced them.
 
-The queue-enabled Windows assembly SHA-256 was
+The queue cases above used `59b7c5e` with Windows SHA-256
 `808a481ebc9d7c1d4691053deb2c5f6f9d13da6dd8089c8407946c0b5a69c995`.
+
+During review of `59b7c5e`, two further offline checks failed. The
+qualification tool rejected a selected-window grant for Native 1600 × 900
+because it expected monitor access. In a separate case a producer exited
+during a retry while the previous warning was still visible. The worker
+offered Save after the host had closed admission.
+
+All three window checks now require the same selected-window scope. The
+worker observes exit and storage state before rechecking the same replay
+session against its cutoff. It keeps the original queue snapshot and
+identifies the new warning even when the previous one is still visible.
+
+Both regressions passed after the fixes. In all, 263 in-memory admission
+controls, 38 host cases, 44 capture status cases and 35 retirement checks
+passed. The corrected WorkerChecks build used Windows SHA-256
+`8242c753aaf006e663943e9f57058e16cab8402ea5eaaf77cb268c727e3ef213`.
+These checks did not start a live recording or qualify another package.
 
 ### Earlier results by candidate
 

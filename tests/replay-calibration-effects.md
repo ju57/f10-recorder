@@ -92,7 +92,9 @@ Standalone v9 keeps its original manual route. The separate five-minute
 storage owner keeps its own contract.
 
 Offline checks use `--replay-duration-admission-checks` for in-memory
-authorization controls and the [pure confirmation checks](test-effects.md#static-confirmation-tooling-and-pure-ci-regressions)
+authorization controls. Both six-run window cohorts, including Native
+1600 × 900, and the single recovery case must accept the selected-window
+scope and reject the monitor scope. Use the [pure confirmation checks](test-effects.md#static-confirmation-tooling-and-pure-ci-regressions)
 for controller bindings. These check record validation in isolation.
 They do not establish that a complete plan can launch or exercise live sources.
 

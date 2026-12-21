@@ -61,6 +61,7 @@ internal static class ReplayStorageHostResumeChecks
             CheckClosedHost(root, checks, ClosedCase.DelayedOutcome);
             CheckClosedHost(root, checks, ClosedCase.ExitBeforeCommands);
             CheckClosedHost(root, checks, ClosedCase.ExitDuringStartup);
+            CheckClosedHost(root, checks, ClosedCase.ExitDuringRetry);
             CheckClosedHost(root, checks, ClosedCase.WindowRepair);
             CheckClosedHost(root, checks, ClosedCase.DisplayRepair);
             CheckClosedHost(root, checks, ClosedCase.InterruptionRepair);
@@ -379,27 +380,41 @@ internal static class ReplayStorageHostResumeChecks
             "A delayed host dropped the interruption or revived obsolete capture status.");
     }
 
-    static void CheckWorkerExit(RecorderHost host, ConcurrentQueue<Action> callbacks, bool publishReady)
+    static void CheckWorkerExit(RecorderHost host, ConcurrentQueue<Action> callbacks, ClosedCase scenario)
     {
         const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance |
             System.Reflection.BindingFlags.NonPublic;
         var engine = (ReplayEngine)typeof(RecorderHost).GetField("engine", Fields).GetValue(host);
         host.ReadReplayStatus();
         Require(engine.ReadCaptureStatus().Phase == CapturePhase.Starting, "Missing PID alone triggered recovery.");
+        bool publishReady = scenario != ClosedCase.ExitDuringStartup;
         var exit = ReplayRetirementChecks.AttachTestProcess(engine, publishReady);
-        while (callbacks.TryDequeue(out var callback))
+        Guid? previous = null;
+        if (scenario == ClosedCase.ExitDuringRetry)
         {
-            callback();
+            // The new attempt has started, but its presentation is still queued.
+            previous = Guid.NewGuid();
+            host.PresentCaptureStatus(new(CapturePhase.Recovering, false, "Earlier interruption")
+                { RecoveryWarningId = previous }, new RecorderMetrics(), false, false);
+            Require(!host.Ready && host.CanSave && callbacks.Count > 0 && host.RecoveryWarningId == previous,
+                "The old presentation did not overlap an eligible new attempt.");
         }
-        var attached = host.ReadReplayStatus();
-        Require(host.Ready == publishReady && attached.CanSave && host.CanSave &&
-            host.Phase == (publishReady ? CapturePhase.Buffering : CapturePhase.Starting),
-            "An attached live producer lost its state or its completed history.");
+        else
+        {
+            while (callbacks.TryDequeue(out var callback))
+            {
+                callback();
+            }
+            var attached = host.ReadReplayStatus();
+            Require(host.Ready == publishReady && attached.CanSave && host.CanSave &&
+                host.Phase == (publishReady ? CapturePhase.Buffering : CapturePhase.Starting),
+                "An attached live producer lost its state or its completed history.");
+        }
         exit();
         var sample = host.ReadReplayStatus();
         Require(sample.Metrics.CaptureProcessId == 0 && !host.Ready && !sample.CanSave && !host.CanSave &&
-            host.Phase == CapturePhase.Recovering && host.RecoveryWarningId.HasValue,
-            "The status poll missed the exit or exposed the live Save before the cutoff.");
+            host.Phase == CapturePhase.Recovering && host.RecoveryWarningId.HasValue && host.RecoveryWarningId != previous,
+            $"Exit on {scenario}. Reply Save={sample.CanSave}, host Save={host.CanSave}, old warning={host.RecoveryWarningId == previous}.");
         var warning = host.RecoveryWarningId;
         Require(callbacks.TryDequeue(out var delivery), "The poll consumed the queued warning.");
         delivery();
@@ -431,6 +446,7 @@ internal static class ReplayStorageHostResumeChecks
         DelayedOutcome,
         ExitBeforeCommands,
         ExitDuringStartup,
+        ExitDuringRetry,
         WindowRepair,
         DisplayRepair,
         InterruptionRepair,
@@ -498,7 +514,7 @@ internal static class ReplayStorageHostResumeChecks
             prepared.Set();
             SpinWait.SpinUntil(stopping, 15000);
         });
-        bool observedExit = scenario is ClosedCase.ExitBeforeCommands or ClosedCase.ExitDuringStartup;
+        bool observedExit = scenario is ClosedCase.ExitBeforeCommands or ClosedCase.ExitDuringStartup or ClosedCase.ExitDuringRetry;
         bool deferEvents = delayed || observedExit;
         using var host = new RecorderHost(profile, deferEvents ? callbacks.Enqueue : action => action(), false,
             "F10Recorder.Closed." + Guid.NewGuid(),
@@ -532,11 +548,14 @@ internal static class ReplayStorageHostResumeChecks
             "The host did not expose closed history.");
         if (observedExit)
         {
-            CheckWorkerExit(host, callbacks, publishReady: scenario == ClosedCase.ExitBeforeCommands);
+            CheckWorkerExit(host, callbacks, scenario);
             Require(starts == 1 && repairs == 0, "A repair ran or replaced the interrupted producer.");
-            checks.Add(scenario == ClosedCase.ExitDuringStartup
-                ? "worker-poll-before-first-ready-protects-history-and-gap"
-                : "worker-poll-before-supervision-protects-history-and-gap");
+            checks.Add(scenario switch
+            {
+                ClosedCase.ExitDuringStartup => "worker-poll-before-first-ready-protects-history-and-gap",
+                ClosedCase.ExitDuringRetry => "worker-exit-replaces-old-warning-before-pending-ready",
+                _ => "worker-poll-before-supervision-protects-history-and-gap"
+            });
             return;
         }
         if (delayed)

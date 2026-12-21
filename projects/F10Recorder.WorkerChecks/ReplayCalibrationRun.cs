@@ -132,7 +132,7 @@ internal static partial class ReplayCalibrationRun
             && candidateKind.GetString() == CapacityContinuationAdmission;
         bool durationContinuation = candidateKind.ValueKind == JsonValueKind.String && candidateKind.GetString() == DurationTrainingAdmission;
         string durationKind = candidateKind.ValueKind == JsonValueKind.String ? candidateKind.GetString() : null;
-        if (durationKind is WindowAdmission or NativeWindowAdmission or WindowRecoveryAdmission)
+        if (WindowAdmissionKind(durationKind))
         {
             Require(composite && compositeExplicitForegroundRelease, "Window measurements require explicit foreground release.");
             foreach (var file in WindowControllerFiles().Append(WindowFixtureHost))

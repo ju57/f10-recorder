@@ -39,11 +39,12 @@ Restoring a supported size alone must leave the interrupted generation
 waiting for proof of return. The check never starts an encoder or reads
 pixels from a window.
 
-Paused Save has a separate admission check. The worker samples metrics
-and replay availability at different instants. A paused reply with missing
-or empty history, an active producer or a storage hold must keep Save off,
-even if the drain completes during the reply. A subsequent consistent
-reply can expose a stopped session without granting recording readiness.
+The worker reads queue capacity, completed history and eligible footage
+from one snapshot. It observes producer exit and storage separately before
+checking the same session for Save. A paused reply with missing or empty
+history, an active producer or a storage hold must keep Save off. A
+subsequent consistent reply can expose a stopped session without granting
+recording readiness.
 The [retirement checks](replay-ownership.md#f10recorderworkerchecks---replay-retirement)
 exercise the session and export behind that reply.
 
@@ -110,8 +111,11 @@ reader exactly once. A late observation must leave an explicit restart
 or Pause in control. Repeat with a producer failure followed by a
 new attempt before the next owner read. A process exit observed by a
 status read must also block live Save while the supervisor establishes
-the cutoff. When sampled metrics report a storage hold, the reply must
-not offer Save or report readiness, even before Pause is observed.
+the cutoff. Repeat with the previous warning still visible and the new
+attempt's ready callback pending. The reply must identify the new loss
+and refuse Save without reading the queue again. When sampled metrics
+report a storage hold, the reply must not offer Save or report readiness,
+even before Pause is observed.
 
 ## Coverage and effects
 

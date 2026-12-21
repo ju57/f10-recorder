@@ -36,8 +36,9 @@ internal static partial class ReplayCalibrationRun
         }
         catch { pin.Dispose(); throw; }
     }
-    static bool WindowQualification(CalibrationPlan plan) =>
-        plan?.FreshCandidateAdmission is WindowAdmission or NativeWindowAdmission or WindowRecoveryAdmission;
+    static bool WindowAdmissionKind(string kind) =>
+        kind is WindowAdmission or NativeWindowAdmission or WindowRecoveryAdmission;
+    static bool WindowQualification(CalibrationPlan plan) => WindowAdmissionKind(plan?.FreshCandidateAdmission);
     static WindowCanvas MeasurementCanvas(CalibrationPlan plan) =>
         plan?.FreshCandidateAdmission == NativeWindowAdmission ? WindowCanvas.Native900 : WindowCanvas.FullHd;
 

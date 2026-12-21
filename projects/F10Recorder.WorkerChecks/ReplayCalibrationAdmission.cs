@@ -233,7 +233,7 @@ internal static partial class ReplayCalibrationRun
         if (isExecutor)
         {
             // The assigned operator pins the verified record outside the plan. A file alone cannot opt in.
-            string sources = kind is WindowAdmission or WindowRecoveryAdmission
+            string sources = WindowAdmissionKind(kind)
                 ? "selected-window+system-audio" : "primary-monitor+system-audio";
             Require(!approval.TryGetProperty("questionItemId", out _)
                 && executorPin == Convert.ToHexString(SHA256.HashData(bytes)),

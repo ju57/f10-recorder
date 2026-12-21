@@ -62,14 +62,13 @@ internal sealed class RecorderHost : IWindowsRecorder
         {
             return (new ReplaySnapshot(0, 0, false, []), false, Metrics);
         }
-        var (replay, canSave, metrics) = engine.ReadReplayStatus();
-        // A producer can exit between supervisor polls. Record the cutoff
-        // before reporting a lost PID, while keeping the original queue sample.
-        if (engine.ReadWorkerInterruption(metrics) is { } loss && !Applying && !Paused &&
-            Phase is CapturePhase.Buffering or CapturePhase.Starting)
+        var (replay, canSave, metrics, loss) = engine.ReadReplayStatus();
+        // An entire retry can fit between owner callbacks. A second exit has
+        // its own warning even if the previous one is still on screen.
+        if (loss != null && !Applying && !Paused &&
+            (Phase != loss.Phase || RecoveryWarningId != loss.RecoveryWarningId))
         {
-            PresentCaptureStatus(loss, metrics, engine.StorageHeld, engine.Paused);
-            canSave = false;
+            PresentCaptureStatus(loss, metrics, metrics.ReplayStorageSafetyHeld, engine.Paused);
         }
         return (replay, SaveEnabled && canSave, metrics);
     }
