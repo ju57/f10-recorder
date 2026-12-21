@@ -10,8 +10,9 @@ the passive window flags in Windows. It exercises mixed, silent and separate
 playback, direct measurements, window admission and Resume. The remaining
 builds change a storage guard, the free-space floor, add an unknown class
 inside a presentation file and introduce a dependency on presentation.
-The test also tries an altered DLL, a substituted historical image, a changed
-contract, missing proof, another host, an incompatible volume and allocation
+The test also tries an altered producer and consumer, substituted historical
+images and digests, changed contracts, engine and policy, missing proof,
+another host, an incompatible volume and allocation
 unit, and insufficient space. It uses no media or account activation.
 See the [runtime contract](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder).
 
@@ -31,9 +32,18 @@ as `FreezePath` and `FreezeSha256`, the complete ordered selection JSONL,
 native input objects, hashes and independent mapping review. Use the existing
 retained v9 resource limits with `FreshCandidateAdmission` set to
 `storage-export-review-v1`, a single matching label, fresh private root,
-reviewed file pins including the mapping review, explicit UTC expiry,
+explicit UTC expiry,
 history budget, at least 60 decimal GB free reserve and all workspace reserves.
 Never use a coverage confirmation as the measurement.
+
+Set `MappingReviewPath` to an independent Markdown or JSON review. Its
+SHA-256 must match `Pair.MappingReviewHash` and differ from the other
+documents. In `Pair.Resources.Files`, pin exactly eight canonical absolute
+paths and their uppercase SHA-256 digests. Include the running host, WorkerChecks,
+Windows and Core assemblies, the approved FFmpeg executable, the original
+receipt, selection and review. Keep TS paths in the input map and selected
+input list. Preflight rejects extra or substituted file pins before reading
+the pinned files.
 
 The diagnostic can read the original v6 policy with v2 exact re-encoding
 or the current policy with its current exact recipe. Runtime admission and

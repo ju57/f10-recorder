@@ -77,8 +77,12 @@ try {
     $receipt = (Get-Content (Get-ChildItem $old -Filter 'playback*.json').FullName -Raw | ConvertFrom-Json).Measurement
     $proof = Invoke-StorageCheck consumer @('--storage-build-proof',(Join-Path $root 'measured'),$receipt.ExporterIdentity) | ConvertFrom-Json
     Copy-Item -LiteralPath (Join-Path $root 'measured/F10Recorder.Windows.dll') -Destination (Join-Path $old $proof.Windows)
+    Copy-Item -LiteralPath (Join-Path $root 'measured/F10Recorder.Windows.storage.sha256') -Destination (Join-Path $old $proof.WindowsDigest)
+    Copy-Item -LiteralPath (Join-Path $root 'consumer/F10Recorder.Core.storage.sha256') -Destination (Join-Path $old $proof.CoreDigest)
+    Invoke-StorageCheck consumer @('--storage-rebuild-check','incompatible',$old)
+    Copy-Item -LiteralPath (Join-Path $root 'measured/F10Recorder.Core.storage.sha256') -Destination (Join-Path $old $proof.CoreDigest)
     Copy-Item -LiteralPath (Join-Path $root 'consumer/F10Recorder.Core.dll') -Destination (Join-Path $old $proof.Core)
-    Invoke-StorageCheck consumer @('--storage-rebuild-check','reject',$old)
+    Invoke-StorageCheck consumer @('--storage-rebuild-check','incompatible',$old)
     Copy-Item -LiteralPath (Join-Path $root 'measured/F10Recorder.Core.dll') -Destination (Join-Path $old $proof.Core)
     Invoke-StorageCheck consumer @('--storage-rebuild-check','reuse',$old)
     # Even a loadable binary with an intact identity needs its build-time hash.
@@ -87,6 +91,9 @@ try {
     $stream = [IO.File]::Open($altered, [IO.FileMode]::Append)
     try { $stream.WriteByte(1) } finally { $stream.Dispose() }
     Invoke-StorageCheck tampered @('--storage-rebuild-check','reject',$fixture)
+    $unsupported = Join-Path $root 'unverified'
+    Invoke-StorageCheck tampered @('--storage-rebuild-check','unverified',$unsupported)
+    Invoke-StorageCheck consumer @('--storage-rebuild-check','incompatible',$unsupported)
     $windows = 'projects/F10Recorder.Windows/ReplayReferenceCalibration.cs'
     Update-FixtureSource $windows 'const long Guard = 16 *' 'const long Guard = 17 *'
     Build-StorageCandidate changed ('2' * 40)

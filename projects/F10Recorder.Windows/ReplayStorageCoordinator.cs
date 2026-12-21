@@ -111,7 +111,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         if (model.Measurement is { } origin)
         {
             Log.Write($"Replay storage reused receipt {origin.ReceiptHash} from {origin.Exporter}. " +
-                $"Verified build metadata differences only. Current exporter {ReplayReferenceModel.ExporterIdentity}.");
+                $"Storage compatibility verified. Current exporter {ReplayReferenceModel.ExporterIdentity}.");
         }
     }
     // Changing the selected endpoint changes the measured scope. Reject an

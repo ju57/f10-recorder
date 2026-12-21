@@ -12,17 +12,22 @@ internal static partial class ReplayCalibrationCatalogChecks
         var proof = measured.Build ?? throw new IOException("Missing SDK storage identity in the ordinary build.");
         string exporter = measured.ExporterIdentity;
         string[] fields = exporter.Split('/');
-        check("both-compiler-identities", proof.Matches(exporter) && proof == ReplayBuildEvidence.Read(
-            typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location, exporter));
+        var current = ReplayExporterIdentity.ForCurrentEngine(exporter);
+        check("both-compiler-identities", current != null && proof.Matches(current) && proof == ReplayBuildEvidence.Read(
+            typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location, current));
         for (int i = 0; i < fields.Length; i++)
         {
             string[] changed = fields.ToArray();
             changed[i] = Hash("different");
-            check($"build-proof-binds-exporter-{i}", !proof.Matches(string.Join('/', changed)));
+            check($"build-proof-binds-exporter-{i}", !proof.Matches(ReplayExporterIdentity.ForCurrentEngine(string.Join('/', changed))));
         }
         static ReplayCalibrationReceipt Read(ReplayPlaybackReceipt value) =>
             ReplayCalibrationCatalog.ReadExportBaseline(JsonSerializer.SerializeToUtf8Bytes(value));
         check("offline-original-envelope", Read(envelope).ReceiptHash == measured.ReceiptHash);
+        var oversized = new byte[ReplayCalibrationCatalog.MaximumBytes + 1];
+        oversized.AsSpan().Fill((byte)' ');
+        JsonSerializer.SerializeToUtf8Bytes(envelope).CopyTo(oversized, 0);
+        reject("offline-envelope-size-limit", () => ReplayCalibrationCatalog.ReadExportBaseline(oversized));
         reject("offline-replaced-inventory", () => Read(Rehash(envelope with
         {
             Inventories = envelope.Inventories.Reverse().ToArray()
@@ -35,19 +40,72 @@ internal static partial class ReplayCalibrationCatalogChecks
             }
         }, proof)));
         CheckExportEvidence(measured);
+        CheckReviewPins(reject);
+    }
+
+    static void CheckReviewPins(Action<string, Action> reject)
+    {
+        string root = Path.GetFullPath("artifacts");
+        string engine = Path.Combine(root, "ffmpeg-" + MediaDependency.PackageVersion, "bin", "ffmpeg.exe");
+        string receipt = Path.Combine(root, "receipt.json");
+        string selection = Path.Combine(root, "selection.jsonl");
+        string review = Path.Combine(root, "review.md");
+        string media = Path.Combine(root, "retained.ts");
+        string[] required = [
+            Environment.ProcessPath!, typeof(ReplayCalibrationRun).Assembly.Location,
+            typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location,
+            engine, receipt, selection, review
+        ];
+        var files = required.ToDictionary(file => file, file => Hash(file));
+        var resources = new CalibrationPlan(root, root, "offline", files, ["T01"], [], 0, 0);
+        var pair = new ReplayCalibrationRun.RetainedCoveragePlan(resources, receipt, files[receipt],
+            selection, files[selection], [new(media, media, Hash(media))], files[review], "reviewer", DateTime.UtcNow);
+        var plan = new ReplayCalibrationRun.ExportReview(pair, "T01", Hash("packet"), Hash("exact"), review);
+        ReplayCalibrationRun.ValidateReviewPins(plan);
+        reject("offline-null-input", () => ReplayCalibrationRun.ValidateReviewPins(plan with
+        {
+            Pair = pair with
+            {
+                Inputs = [null!]
+            }
+        }));
+        reject("offline-receipt-as-review", () => ReplayCalibrationRun.ValidateReviewPins(plan with
+        {
+            MappingReviewPath = receipt,
+            Pair = pair with
+            {
+                MappingReviewHash = files[receipt]
+            }
+        }));
+        files[review] = files[receipt];
+        reject("offline-copy-as-review", () => ReplayCalibrationRun.ValidateReviewPins(plan with
+        {
+            Pair = pair with
+            {
+                MappingReviewHash = files[receipt]
+            }
+        }));
+        files[review] = pair.MappingReviewHash;
+        files.Add(media, Hash(media));
+        reject("offline-unexpected-media-pin", () => ReplayCalibrationRun.ValidateReviewPins(plan));
+        files.Remove(receipt);
+        reject("offline-substituted-media-pin", () => ReplayCalibrationRun.ValidateReviewPins(plan));
     }
 
     internal static int BuildProof(string directory, string exporter)
     {
         string windows = Path.Combine(directory, "F10Recorder.Windows.dll");
         string core = Path.Combine(directory, "F10Recorder.Core.dll");
-        var proof = ReplayBuildEvidence.Read(windows, core, exporter);
-        Require(proof?.Matches(exporter) == true, "Missing or incompatible measured build.");
-        var parts = exporter.Split('/');
+        var source = ReplayExporterIdentity.ForCurrentEngine(exporter)
+            ?? throw new IOException("Missing or incompatible measured exporter.");
+        var proof = ReplayBuildEvidence.Read(windows, core, source);
+        Require(proof?.Matches(source) == true, "Missing or incompatible measured build.");
         Console.WriteLine(JsonSerializer.Serialize(new
         {
-            Windows = ReplayBuildEvidence.ArchiveName(parts[1]),
-            Core = ReplayBuildEvidence.ArchiveName(parts[2])
+            Windows = source.WindowsArchive,
+            WindowsDigest = Path.ChangeExtension(source.WindowsArchive, "storage.sha256"),
+            Core = source.CoreArchive,
+            CoreDigest = Path.ChangeExtension(source.CoreArchive, "storage.sha256")
         }));
         return 0;
     }
@@ -62,12 +120,17 @@ internal static partial class ReplayCalibrationCatalogChecks
         };
         string dual = Path.Combine(root, "dual");
         string file = Path.Combine(root, key.FileName);
-        if (action is "issue" or "historical")
+        if (action is "issue" or "historical" or "unverified")
         {
             Require(!Directory.Exists(root), "Use a fresh fixture directory.");
             TrustedStorage.CreatePrivateDirectory(root);
             var fixture = PlaybackFixture(root, key);
-            if (action == "historical")
+            if (action == "unverified")
+            {
+                Require(fixture.Measurement.Build == ReplayBuildEvidence.ExactOnly && ReplayBuildEvidence.Current == null,
+                    "A producer without a matching build digest must explicitly prohibit migration.");
+            }
+            else if (action == "historical")
             {
                 fixture = Rehash(fixture, null);
             }
@@ -89,11 +152,11 @@ internal static partial class ReplayCalibrationCatalogChecks
             File.WriteAllBytes(file, JsonSerializer.SerializeToUtf8Bytes(fixture));
             return 0;
         }
-        byte[] bytes = File.ReadAllBytes(file);
+        byte[] bytes = ReplayCalibrationCatalog.ReadPlaybackFile(root, key);
         var original = ReplayCalibrationCatalog.ReadEvidence<ReplayPlaybackReceipt>(bytes);
         Require(original.Measurement.ExporterIdentity != ReplayReferenceModel.ExporterIdentity, "Need distinct builds.");
         var result = ReplayCalibrationCatalog.LoadPlaybackFrom(root, key, ControlledHost);
-        if (original.Measurement.Build != null)
+        if (original.Measurement.Build != null && original.Measurement.Build != ReplayBuildEvidence.ExactOnly)
         {
             CheckLayout(root, silent);
             CheckLayout(dual, separate);
@@ -105,13 +168,18 @@ internal static partial class ReplayCalibrationCatalogChecks
                 && ReplayCalibrationCatalog.LoadPlaybackFrom(root, separate, ControlledHost).Model == null,
                 "A receipt crossed a host, duration or audio boundary.");
         }
-        if (action is "reject" or "unsupported")
+        if (action is "reject" or "unsupported" or "incompatible")
         {
             Require(result.Model == null && result.BuildProblem != ReplayBuildProblem.None,
                 "Expected an exporter rejection.");
             if (action == "unsupported")
             {
                 Require(ReplayBuildEvidence.Current == null, "Unknown dependency did not block proof generation.");
+            }
+            if (action == "incompatible")
+            {
+                Require(result.BuildProblem == ReplayBuildProblem.Incompatible,
+                    "Incompatible builds must not request more historical evidence.");
             }
         }
         else
@@ -161,6 +229,22 @@ internal static partial class ReplayCalibrationCatalogChecks
                 storage.RequireResume(root, root, key, window: true);
                 string negatives = Path.Combine(root, "negatives");
                 TrustedStorage.CreatePrivateDirectory(negatives);
+                foreach (int index in new[] { 0, 3 })
+                {
+                    string[] parts = original.Measurement.ExporterIdentity.Split('/');
+                    parts[index] = Hash("different");
+                    var changed = original.Measurement with
+                    {
+                        ExporterIdentity = string.Join('/', parts)
+                    };
+                    Write(negatives, Rehash(original with
+                    {
+                        Measurement = changed
+                    }, null).Measurement);
+                    var refused = ReplayCalibrationCatalog.LoadFrom(negatives, ControlledHost, 1);
+                    Require(refused.BuildProblem == ReplayBuildProblem.Incompatible && refused.Model == null,
+                        "A known engine or policy change must not request historical evidence.");
+                }
                 foreach (var change in new ReplayBuildEvidence?[] {
                     null, proof with { Contract = "future" }, proof with { Windows = new string('0', 64) },
                     proof with { Core = new string('A', 64) }, proof with { Core = "bad" }, ReplayBuildEvidence.Current
@@ -171,7 +255,7 @@ internal static partial class ReplayCalibrationCatalogChecks
                 }
             }
         }
-        Require(bytes.SequenceEqual(File.ReadAllBytes(file)), "Original measurement changed.");
+        Require(bytes.SequenceEqual(ReplayCalibrationCatalog.ReadPlaybackFile(root, key)), "Original measurement changed.");
         Console.WriteLine($"Storage rebuild {action} passed. {result.Reason}");
         return 0;
 
@@ -221,7 +305,7 @@ internal static partial class ReplayCalibrationCatalogChecks
                     PreparationSelected = !packet.NativeExport.PreparationSelected
                 }
             }, exact));
-            Reject(() => ReplayCalibrationRun.VerifyDecodedHash(Hash("original"), Hash("other")));
+            Reject(() => ReplayCalibrationRun.VerifyMp4Hash(Hash("original"), Hash("other")));
         }
     }
 

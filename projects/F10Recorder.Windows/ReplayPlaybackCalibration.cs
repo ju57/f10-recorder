@@ -115,7 +115,7 @@ internal static partial class ReplayCalibrationCatalog
         }
     }
 
-    static byte[] ReadPlaybackFile(string directory, ReplayPlaybackKey key)
+    internal static byte[] ReadPlaybackFile(string directory, ReplayPlaybackKey key)
     {
         using var owner = TrustedStorage.Acquire(directory);
         string path = Path.Combine(directory, key.FileName);
@@ -197,6 +197,7 @@ internal static partial class ReplayCalibrationCatalog
     // It must not project a model or confer authority on the consumer.
     internal static ReplayCalibrationReceipt ReadExportBaseline(byte[] evidence)
     {
+        Require(evidence is { Length: > 0 and <= MaximumBytes }, "Export baseline size is invalid.");
         using var document = JsonDocument.Parse(evidence, new JsonDocumentOptions { MaxDepth = 32 });
         var bytes = evidence;
         if (document.RootElement.TryGetProperty("Measurement", out var inner))
@@ -214,13 +215,12 @@ internal static partial class ReplayCalibrationCatalog
         static ReplayCalibrationReceipt ReadOriginal(byte[] original)
         {
             var raw = ReadEvidence<ReplayCalibrationReceipt>(original);
-            var parts = raw.ExporterIdentity?.Split('/');
-            Require(raw.Revision == ReceiptRevision && raw.Model?.ReplayMinutes == 1 && parts?.Length == 4
-                && Hash(parts[1]) && Hash(parts[2]) && parts[0] == MediaDependency.ExecutableSha256,
+            var exporter = ReplayExporterIdentity.ForCurrentEngine(raw.ExporterIdentity);
+            Require(raw.Revision == ReceiptRevision && raw.Model?.ReplayMinutes == 1 && exporter != null,
                 "The reference export requires one minute, the same engine and both original image hashes.");
-            var format = parts[3] == ExportFormat.BeforeSeparateAudio.Policy
+            var format = exporter.Policy == ExportFormat.BeforeSeparateAudio.Policy
                 ? ExportFormat.BeforeSeparateAudio : ExportFormat.Current;
-            Require(parts[3] == format.Policy, "Unknown export policy.");
+            Require(exporter.Policy == format.Policy, "Unknown export policy.");
             return ReadMeasurement(new("original", original, ByteHash(original), OriginalModelHash(original), null), format);
         }
     }

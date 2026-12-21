@@ -300,7 +300,7 @@ internal static partial class ReplayCalibrationCatalog
         var receipt = new ReplayCalibrationReceipt(separate ? SeparateMeasurementRevision : videoOnly ? VideoOnlyRevision : ReceiptRevision,
             separate ? SeparateRecipeHash : videoOnly ? VideoOnlyRecipeHash : RecipeHash, ReplayReferenceModel.ExporterIdentity, hostIdentity,
             model, sources?.ToArray(), maximumActiveGapMs, observationHash, admissionHash, null, legacyOutputs?.ToArray(), hostFacts,
-            ReplayBuildEvidence.Current);
+            ReplayBuildEvidence.Current ?? ReplayBuildEvidence.ExactOnly);
         receipt = receipt with { ReceiptHash = HashReceipt(receipt) };
         Validate(receipt, hostIdentity, videoOnly: videoOnly, separate: separate);
         // Serializability and the same cap apply before a future collector writes.
@@ -347,19 +347,17 @@ internal static partial class ReplayCalibrationCatalog
         && file.Volume == source.Volume && !string.IsNullOrWhiteSpace(file.Identity) && file.Identity.Length <= 128
         && file.Length == source.FinalBytes && file.AllocatedBytes == source.FinalAllocation && file.AllocationUnit == source.AllocationUnit;
 
-    static ReplayBuildEvidence BuildProof(ReplayCalibrationReceipt receipt, string directory)
+    static ReplayBuildEvidence BuildProof(ReplayCalibrationReceipt receipt, ReplayExporterIdentity exporter, string directory)
     {
         if (receipt.Build != null || directory == null)
         {
             return receipt.Build;
         }
-        var parts = receipt.ExporterIdentity?.Split('/');
-        Require(parts?.Length == 4 && Hash(parts[1]) && Hash(parts[2]), "Invalid original exporter.");
         using var owner = TrustedStorage.Acquire(directory);
         try
         {
-            string Image(int index) => Path.Combine(directory, ReplayBuildEvidence.ArchiveName(parts[index]));
-            return ReplayBuildEvidence.Read(Image(1), Image(2), receipt.ExporterIdentity, catalog: true)
+            return ReplayBuildEvidence.Read(Path.Combine(directory, exporter.WindowsArchive),
+                Path.Combine(directory, exporter.CoreArchive), exporter, catalog: true)
                 ?? throw new ReplayBuildException(ReplayBuildProblem.Incompatible, "Invalid or unsupported measured binary.");
         }
         catch (FileNotFoundException)
@@ -384,16 +382,22 @@ internal static partial class ReplayCalibrationCatalog
         }
         else if (receipt.ExporterIdentity == ReplayReferenceModel.ExporterIdentity)
         {
-            Require(receipt.Build == null || receipt.Build == ReplayBuildEvidence.Current, "Build evidence changed.");
+            Require(receipt.Build == null || receipt.Build == ReplayBuildEvidence.ExactOnly
+                || receipt.Build == ReplayBuildEvidence.Current, "Build evidence changed.");
         }
         else
         {
-            var proof = BuildProof(receipt, directory);
+            var exporter = ReplayExporterIdentity.ForCurrentEngine(receipt.ExporterIdentity);
+            if (exporter?.Policy != ReplaySaveExport.PolicyIdentity || ReplayBuildEvidence.Current == null)
+            {
+                throw new ReplayBuildException(ReplayBuildProblem.Incompatible, "Revalidate storage for this build.");
+            }
+            var proof = BuildProof(receipt, exporter, directory);
             if (proof == null)
             {
                 throw new ReplayBuildException(ReplayBuildProblem.MissingProof, "Supply historical build evidence.");
             }
-            if (receipt.ExporterIdentity == null || !proof.Matches(receipt.ExporterIdentity))
+            if (!proof.Matches(exporter))
             {
                 throw new ReplayBuildException(ReplayBuildProblem.Incompatible, "Revalidate storage for this build.");
             }
@@ -541,12 +545,14 @@ internal static partial class ReplayCalibrationCatalog
                     "Packet calibration requires complete prepared/fresh acquisition, actual miss-reader work and closed input receipts.");
             }
             else
+            {
                 Require(normal.ExportRecipe == format.ExactRecipe && normal.Kind == "FullDecode"
                     && normal.Frames >= ReplayReferenceModel.Seconds(model.ReplayMinutes)*60-1
                     && normal.Frames <= ReplayReferenceModel.Seconds(model.ReplayMinutes)*60+1 && normal.SourceProofHash == null && source.ManagedExport == null
                     && IdentifiedProcess(source.RuntimeValidation) && Hash(source.RuntimeValidationArgumentsHash)
                     && source.RuntimeValidation.EvidenceHash != source.Decode.EvidenceHash,
                     "Legacy fallback requires fresh normal decoding plus a separate qualification decoder.");
+            }
             var work = ReplaySaveExport.WorkDemand(source.InputBytes, model.AllocationUnit);
             Require(source.CombinedPeakAllocation.HasValue && source.WorkPeakAllocation.HasValue && source.AssemblyPeakAllocation.HasValue
                 && source.CombinedPeakAllocation >= source.PeakAllocation && source.CombinedPeakAllocation >= source.WorkPeakAllocation

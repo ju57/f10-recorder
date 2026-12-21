@@ -58,10 +58,11 @@ internal static partial class ReplayCalibrationRun
 
     // A diagnostic has its own envelope and exits before confirmation issuance.
     // Reuse the finite v9 resource limits and the protected paired export path.
-    internal sealed record ExportReview(RetainedCoveragePlan Pair, string Label, string PacketSha256, string ExactSha256);
+    internal sealed record ExportReview(RetainedCoveragePlan Pair, string Label, string PacketSha256, string ExactSha256,
+        string MappingReviewPath);
 
-    internal static void VerifyDecodedHash(string expected, string actual) =>
-        Require(expected?.Length == 64 && expected == actual, "Decoded output differs from the original MP4.");
+    internal static void VerifyMp4Hash(string expected, string actual) =>
+        Require(expected?.Length == 64 && expected == actual, "The MP4 file differs from the original export.");
 
     internal static void VerifyRetainedOutputs(ReplayReferenceModel model, ReplayCalibrationSourceReceipt packet,
         ReplayCalibrationSourceReceipt exact)
@@ -79,13 +80,42 @@ internal static partial class ReplayCalibrationRun
 
     internal static int RevalidateExport(string path, string expectedHash, bool checkOnly)
     {
+        Require(Path.GetExtension(path) == ".json", "A JSON comparison plan is required.");
         var review = ReplayCalibrationCatalog.ReadEvidence<ExportReview>(ReadCoverageMetadata(path, expectedHash));
         Require(review.Pair?.Resources?.FreshCandidateAdmission == ExportReviewAdmission && review.Pair.SameCapture == null
-            && review.Pair.Resources.Files?.ContainsValue(review.Pair.MappingReviewHash) == true
             && review.Label is "T01" or "T02" or "T03" or "H02" or "H01" or "H03"
-            && new[] { review.PacketSha256, review.ExactSha256 }.All(h => h?.Length == 64 && h.All(char.IsAsciiHexDigitUpper)),
+            && ReplayExporterIdentity.IsHash(review.PacketSha256) && ReplayExporterIdentity.IsHash(review.ExactSha256),
             "Expected one reviewed original pair and both original output hashes.");
+        ValidateReviewPins(review);
         return RunRetainedPair(review.Pair, expectedHash, review, checkOnly);
+    }
+
+    // Validate the entire metadata read set before hashing any of its paths.
+    // The TS leases belong exclusively to the admitted export stage.
+    internal static void ValidateReviewPins(ExportReview review)
+    {
+        var pair = review.Pair;
+        var resources = pair.Resources;
+        var files = resources.Files;
+        Require(pair.Inputs is { Length: > 0 and <= 65 }
+            && pair.Inputs.All(i => i != null && Path.GetExtension(i.CurrentPath) == ".ts"
+                && Path.GetExtension(i.OriginalPath) == ".ts" && ReplayExporterIdentity.IsHash(i.ContentSha256)),
+            "The reviewed input map requires 1–65 complete TS objects with hashes.");
+        Require(Path.GetExtension(pair.FreezePath) == ".json" && Path.GetExtension(pair.OriginalSelectionPath) == ".jsonl"
+            && Path.GetExtension(review.MappingReviewPath) is ".md" or ".json" && !string.IsNullOrEmpty(resources.EngineRoot),
+            "Expected the original JSON receipt, JSONL selection and an independent mapping review.");
+        string[] required = [
+            Environment.ProcessPath, typeof(ReplayCalibrationRun).Assembly.Location,
+            typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location,
+            Path.Combine(resources.EngineRoot, "ffmpeg-" + MediaDependency.PackageVersion, "bin", "ffmpeg.exe"),
+            pair.FreezePath, pair.OriginalSelectionPath, review.MappingReviewPath
+        ];
+        Require(files?.Count == required.Length && required.Distinct(StringComparer.OrdinalIgnoreCase).Count() == required.Length
+            && required.All(f => Path.IsPathFullyQualified(f) && Path.GetFullPath(f) == f
+                && files.TryGetValue(f, out var hash) && ReplayExporterIdentity.IsHash(hash))
+            && files[review.MappingReviewPath] == pair.MappingReviewHash
+            && files.Values.Count(h => h == pair.MappingReviewHash) == 1,
+            "Pin only the runtime, helper, both libraries, engine, receipt, selection and independent review.");
     }
 
     static int RunRetainedPair(RetainedCoveragePlan p, string expectedHash, ExportReview review, bool checkOnly = false)
@@ -146,9 +176,7 @@ internal static partial class ReplayCalibrationRun
             var capacity = ReplayStorage.ObserveCapacity(Path.GetDirectoryName(plan.Root));
             Require(measured.Revision == ReplayCalibrationCatalog.ReceiptRevision && measured.Model.ReplayMinutes == 1
                 && measured.Model.CaptureHeadroom != null && measured.HostIdentity == ReplayCalibrationCatalog.HostIdentity
-                && measured.Model.Volume == capacity.Volume && measured.Model.AllocationUnit == capacity.AllocationUnit
-                && measured.ExporterIdentity.Split('/') is [var engineHashAtMeasurement, _, _, _]
-                && engineHashAtMeasurement == MediaDependency.ExecutableSha256,
+                && measured.Model.Volume == capacity.Volume && measured.Model.AllocationUnit == capacity.AllocationUnit,
                 "The original one-minute reference, host, engine and volume must match.");
         }
         if(same)Require(referenceOwner.Volumes.All(v=>v.Identity==frozen.Volume&&v.AllocationUnit==frozen.AllocationUnit),
@@ -234,7 +262,7 @@ internal static partial class ReplayCalibrationRun
         var interval = ReplayInterval.AtRequest(allSegments, original.OutputEnd, 60);
         var selected = ReplaySelection.Select(allSegments, interval.End, interval.Seconds + ReplaySaveExport.Preroll(oldInfo));
         Require(Math.Abs(interval.Seconds - 60) <= .000001 && selected.Count is > 0 and <= 65
-            && p.Inputs != null && p.Inputs.Length == selected.Count,
+            && p.Inputs != null && p.Inputs.Length == selected.Count && p.Inputs.All(i => i != null),
             $"Expected the complete final minute of {selected.Count} inputs, got {p.Inputs?.Length}.");
         Require(p.Inputs.Select(i => i.OriginalPath).SequenceEqual(selected.Select(s => s.Path)),
             "The original selection and the mapping must have identical order.");
@@ -287,8 +315,10 @@ internal static partial class ReplayCalibrationRun
         var actualSamples = new List<Sample>();
         try
         {
-            string caseRoot = Path.Combine(plan.Root, label); Directory.CreateDirectory(caseRoot);
-            string session = Path.Combine(caseRoot, "buffer", "session-retained"); Directory.CreateDirectory(session);
+            string caseRoot = Path.Combine(plan.Root, label);
+            Directory.CreateDirectory(caseRoot);
+            string session = Path.Combine(caseRoot, "buffer", "session-retained");
+            Directory.CreateDirectory(session);
             // Copy once through held current objects, checking the ORIGINAL
             // content expectations from the reviewed archive/current mapping.
             // No original directory, manifest, allocation or identity is edited.
@@ -421,7 +451,8 @@ internal static partial class ReplayCalibrationRun
             SameOracleResult oracle = same ? CollectSameOracle(plan,engine,outputs.ToArray(),actualSamples.ToArray(),sampler,
                 Path.Combine(Path.GetDirectoryName(p.SameCapture.ManifestPath),"H03"),createSource:false,frozen.Context) : null;
             if (same) Require(c00Acceptance.Outputs.All(x=>x.SourceEvidenceHash==oracle.SourceEvidenceHash),"Retained oracle source differs from accepted C00 source evidence.");
-            sampler.SealClosedCase(label); sampler.StopAndCheck();
+            sampler.SealClosedCase(label);
+            sampler.StopAndCheck();
             if (review != null)
             {
                 VerifyRetainedOutputs(measured.Model, outputs[0], outputs[1]);

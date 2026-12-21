@@ -26,7 +26,9 @@ The recorder ships only the normal binaries, their adjacent
 `F10Recorder.{Core,Windows}.storage.sha256` files and the usual product
 dependencies. The worker verifies the installed bytes against these build
 outputs and reads the two compiler identities from assembly metadata.
-New receipts bind both identities to the exact measured exporter. The
+New receipts bind both identities to the exact measured exporter. A
+producer that cannot verify its own build marks the measurement as usable
+only by that exact exporter. An archive cannot override this marker. The
 receipt hash and protected catalog cover this evidence under the existing
 [current-account trust boundary](adr/0001-windows-account-security-boundary.md).
 These hashes provide integrity within that boundary. Signed consumers
@@ -53,21 +55,24 @@ qualification remain specific to the tested build.
 
 ### Historical receipts
 
-Keep the original receipt, manifests, build identity and original measured
-DLLs. If a valid receipt lacks build metadata, use the consumer's WorkerChecks
+Keep the original receipt, build identity, measured DLLs and both adjacent
+`.storage.sha256` files from the original build. If a valid receipt lacks
+build metadata, use the consumer's WorkerChecks
 in a private evidence directory with the original exporter string.
 
 ```powershell
 dotnet $checks --storage-build-proof $measuredDirectory $measuredExporter
 ```
 
-The command verifies both original files against the measured exporter and
-checks compatibility with the consumer. On success it prints the two archive
-names as JSON. Under the existing catalog activation procedure, retain the
-original DLL bytes as `storage-image-<SHA256>.bin` in that private catalog,
-at most 16 MiB per file. One copy serves all applicable receipts for that
-image. The loader rechecks the ACL, the hashes from the original receipt
-and the embedded identities without executing the files. Never edit or
+The command verifies both original DLLs and build digests against the
+measured exporter and checks compatibility with the consumer. On success it
+prints four archive names as JSON. Under the existing catalog activation
+procedure, retain each DLL as `storage-image-<SHA256>.bin` (at most 16 MiB)
+and its original digest as `storage-image-<SHA256>.storage.sha256` in the
+private catalog. One copy serves all applicable receipts for that image.
+The loader rechecks the ACL, build digests, hashes from the original receipt
+and embedded identities without executing the files. Never regenerate a
+missing digest from an archived image. Never edit or
 rehash the historical receipt. A binary predating compiler identities can
 still serve its original exact build. It cannot establish compatibility
 with a new one. Older strict readers may reject new receipts containing the

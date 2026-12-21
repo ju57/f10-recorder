@@ -2354,7 +2354,7 @@ internal static partial class ReplayCalibrationRun
         if (expectedOutputHash != null)
         {
             input.VerifyUnchanged();
-            VerifyDecodedHash(expectedOutputHash, inspectedHash);
+            VerifyMp4Hash(expectedOutputHash, inspectedHash);
         }
         var inspection = ReadInspectionEvidence(receipt, root, file, seconds, label, input.CheckedIdentity, true,
             input.VerifyUnchanged, frameContract, sourceIdRange, inspectedHash, observation);

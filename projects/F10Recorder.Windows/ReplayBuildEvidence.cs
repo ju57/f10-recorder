@@ -5,6 +5,20 @@ using System.Security.Cryptography;
 
 namespace F10Recorder;
 
+internal sealed record ReplayExporterIdentity(string Value, string Windows, string Core, string Policy)
+{
+    internal static ReplayExporterIdentity? ForCurrentEngine(string? value)
+    {
+        return value?.Split('/') is [var engine, var windows, var core, var policy]
+            && engine == MediaDependency.ExecutableSha256 && IsHash(windows) && IsHash(core)
+            ? new(value, windows, core, policy) : null;
+    }
+
+    internal static bool IsHash(string? value) => value?.Length == 64 && value.All(char.IsAsciiHexDigitUpper);
+    internal string WindowsArchive => $"storage-image-{Windows}.bin";
+    internal string CoreArchive => $"storage-image-{Core}.bin";
+}
+
 // Retain the exact exporter in the receipt. Each witness binds that exporter
 // to the compiler projection of one layer, never to a replacement measurement.
 internal sealed record ReplayBuildEvidence(string Contract, string Windows, string Core)
@@ -14,28 +28,18 @@ internal sealed record ReplayBuildEvidence(string Contract, string Windows, stri
     static readonly Lazy<Components?> s_local = new(Local);
 
     internal static ReplayBuildEvidence? Current => Bind(s_local.Value, ReplayReferenceModel.ExporterIdentity);
+    // Null belongs to historical receipts. Never turn a failed build-time
+    // binding on a new measurement into an invitation to migrate it later.
+    internal static readonly ReplayBuildEvidence ExactOnly = new("exact-only", "", "");
 
-    internal static string ArchiveName(string hash)
+    internal static ReplayBuildEvidence? Read(string windows, string core, ReplayExporterIdentity exporter,
+        bool catalog = false)
     {
-        if (!IsHash(hash))
-        {
-            throw new IOException("Invalid measured binary hash.");
-        }
-        return $"storage-image-{hash}.bin";
-    }
-
-    internal static ReplayBuildEvidence? Read(string windows, string core, string exporter, bool catalog = false)
-    {
-        string[] parts = exporter.Split('/');
-        if (parts.Length != 4 || !IsHash(parts[1]) || !IsHash(parts[2]))
-        {
-            return null;
-        }
         try
         {
-            string? first = Identity(windows, parts[1], catalog);
-            string? second = Identity(core, parts[2], catalog);
-            return first == null || second == null ? null : Bind(new(first, second), exporter);
+            string? first = BuiltImage(windows, exporter.Windows, catalog);
+            string? second = BuiltImage(core, exporter.Core, catalog);
+            return first == null || second == null ? null : Bind(new(first, second), exporter.Value);
         }
         catch (BadImageFormatException error)
         {
@@ -59,13 +63,8 @@ internal sealed record ReplayBuildEvidence(string Contract, string Windows, stri
         return new(Version, Witness("Windows", components.Windows), Witness("Core", components.Core));
     }
 
-    internal bool Matches(string exporter)
-    {
-        string[] parts = exporter.Split('/');
-        return parts.Length == 4 && parts[0] == MediaDependency.ExecutableSha256
-            && parts[3] == ReplaySaveExport.PolicyIdentity && IsHash(parts[1]) && IsHash(parts[2])
-            && this == Bind(s_local.Value, exporter);
-    }
+    internal bool Matches(ReplayExporterIdentity? exporter) =>
+        exporter?.Policy == ReplaySaveExport.PolicyIdentity && this == Bind(s_local.Value, exporter.Value);
 
     static Components? Local()
     {
@@ -82,14 +81,17 @@ internal sealed record ReplayBuildEvidence(string Contract, string Windows, stri
         }
     }
 
-    static bool IsHash(string? value) => value?.Length == 64 && value.All(char.IsAsciiHexDigitUpper);
-
-    static string? BuiltImage(string path, string expected)
+    static string? BuiltImage(string path, string expected, bool catalog = false)
     {
-        using var digest = File.OpenRead(Path.ChangeExtension(path, "storage.sha256"));
+        string manifest = Path.ChangeExtension(path, "storage.sha256");
+        using var digest = File.OpenRead(manifest);
+        if (catalog)
+        {
+            TrustedStorage.ValidateFile(manifest);
+        }
         using var text = new StreamReader(digest);
         return digest.Length is >= 64 and <= 70 && text.ReadToEnd().TrimEnd() == expected
-            ? Identity(path, expected, false) : null;
+            ? Identity(path, expected, catalog) : null;
     }
 
     // Never load a supplied assembly or resolve its dependencies. The original
@@ -142,7 +144,7 @@ internal sealed record ReplayBuildEvidence(string Contract, string Windows, stri
                 return null;
             }
             identity = reader.ReadSerializedString();
-            if (!IsHash(identity) || reader.ReadUInt16() != 0 || reader.RemainingBytes != 0)
+            if (!ReplayExporterIdentity.IsHash(identity) || reader.ReadUInt16() != 0 || reader.RemainingBytes != 0)
             {
                 return null;
             }
