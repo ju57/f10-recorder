@@ -61,6 +61,23 @@ internal static partial class ReplayCalibrationRun
         return purpose.Kind == DateTimeKind.Utc && remaining >= MinimumFixedPurposeSeconds(plan)
             && remaining <= plan.DeadlineSeconds && purpose < expires;
     }
+    static string FinalControllerKind(CalibrationPlan plan)
+    {
+        if (WindowQualification(plan))
+        {
+            return WindowController;
+        }
+        if (FiveMinuteStorage(plan))
+        {
+            return "issue83-five-minute-c00-owner-v1";
+        }
+        if (SameCaptureQualification(plan))
+        {
+            return "issue83-two-confirmation-owner-v2";
+        }
+        return OwnedHistoryQualification(plan) ? "issue83-owned-history-cohort-v1" : "issue83-fresh-guard2-cohort-v1";
+    }
+
     static CalibrationPlan ValidateFinalAdmission(string path, string hash, JsonDocument document, out string engine)
     {
         var root = document.RootElement;
@@ -68,7 +85,7 @@ internal static partial class ReplayCalibrationRun
         var plan = root.GetProperty("plan").Deserialize<CalibrationPlan>();
         Require(plan?.Files != null, "Final plan bindings are absent.");
         string directory = Path.GetDirectoryName(path);
-        Require(root.GetProperty("controllerKind").GetString() == (WindowQualification(plan) ? WindowController : FiveMinuteStorage(plan) ? "issue83-five-minute-c00-owner-v1" : SameCaptureQualification(plan) ? "issue83-two-confirmation-owner-v2" : OwnedHistoryQualification(plan) ? "issue83-owned-history-cohort-v1" : "issue83-fresh-guard2-cohort-v1")
+        Require(root.GetProperty("controllerKind").GetString() == FinalControllerKind(plan)
             && root.GetProperty("parentHandleBudget").GetInt32() == (SameCaptureQualification(plan) ? 49152 : OwnedHistoryQualification(plan) ? CompositeParentHandleBudget(plan) : 98304)
             && root.GetProperty("maximumSupportChildren").GetInt32() == 1
             && root.GetProperty("maximumManagedRoles").GetInt32() == (SameCaptureQualification(plan) ? 16 : 61) && root.GetProperty("maximumOuterRoles").GetInt32() == 1
@@ -248,12 +265,15 @@ internal static partial class ReplayCalibrationRun
             && approval.GetProperty("minimumFreeBytes").GetInt64() == 60_000_000_000,
             "Recording/resource authorization does not match this exact final plan.");
 
-        // The two-operation owner checks the complete conditional template.
-        // A direct helper call must still present that owner's exact independent release.
-        // Historical standalone v9 manual plans predate the two-operation owner.
-        bool requiresV9Release = kind == ContextConfirmationAdmission
-            && (isExecutor || (plan.TryGetProperty("operation", out var operation) && operation.GetString() == "C00"));
-        if (kind == SameCaptureContextAdmission || requiresV9Release)
+        // The historical v9 pair's controller is incompatible with final admission.
+        // Keep the original standalone manual route without granting a new launch path.
+        if (kind == ContextConfirmationAdmission)
+        {
+            Require(!isExecutor, "Only standalone manual v9 plans are supported. The paired owner requires v10.");
+        }
+
+        // Even a direct helper call must present the owner's exact independent release.
+        if (kind == SameCaptureContextAdmission)
         {
             Require(readRelease != null, "Missing independent confirmation release.");
             var release = readRelease();

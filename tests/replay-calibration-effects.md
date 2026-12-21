@@ -65,24 +65,36 @@ binds the controller and helper to the operator's reviewed bytes. Only the
 operator can verify the assignment and current chat restrictions. Stop on
 any change, expiry or unknown scope. Preserve the original deadlines.
 
-The [two-operation owner](test-effects.md#confirmation-readiness-controls)
-still requires the separately approved invariant manifest and actual
-`approval-release.json`. For executor C00, bind `invariantApprovalId` to
-that release's real `questionItemId` and keep its `approvedUtc` and
-`invariantManifestSha256`. After validating the conditional template the
-v9 or v10 owner passes the exact release digest to its C00 child as
+### Paired confirmation
+
+The [v10 two-operation owner](test-effects.md#same-c00-v10-offline-controls-and-held-plan)
+requires the separately approved invariant manifest and the actual
+`approval-release.json`. For **both** C00 routes, copy the release's
+`invariantManifestSha256` and `approvedUtc` (including the trailing `Z`)
+into the authorization record. Use its real `questionItemId` as follows.
+
+- For manual C00, keep that value in `questionItemId`.
+- For executor C00, set `invariantApprovalId` to that value and omit
+  `questionItemId`. The executor record covers only the recording.
+
+Use the owner for this pair. After validating the conditional template it
+passes the exact release digest to its C00 child as
 `F10_TEST_CONFIRMATION_RELEASE_SHA256`. The helper checks the file, digest,
-approval identity, plan, manifest and clock before device access. Always
-use the owner for this pair. This also applies to every v9 executor record.
-Historical standalone manual v9 plans retain their original admission rules.
-The separate five-minute storage owner keeps its own contract.
-Retained-media execution still needs its own
-manual release. Neither route grants microphone input, lifts a hold,
-restarts a failed operation or replaces foreground handoffs.
+approval identity, plan, manifest and clock before device access.
+Retained media needs a separate manual release with zero captures,
+its own plan hash, approval ID, UTC time and invariant manifest hash.
+Neither route grants microphone input, lifts a hold, restarts a failed
+operation or replaces foreground handoffs.
+
+The historical v9 pair cannot run. Its v1 owner and the managed preflight
+require incompatible controllers. Do not retry it with a new approval.
+Standalone v9 keeps its original manual route. The separate five-minute
+storage owner keeps its own contract.
 
 Offline checks use `--replay-duration-admission-checks` for in-memory
 authorization controls and the [pure confirmation checks](test-effects.md#static-confirmation-tooling-and-pure-ci-regressions)
-for controller bindings. These exercise no live sources.
+for controller bindings. These check record validation in isolation.
+They do not establish that a complete plan can launch or exercise live sources.
 
 ## Launch effects
 

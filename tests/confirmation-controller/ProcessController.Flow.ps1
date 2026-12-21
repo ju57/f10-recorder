@@ -3,8 +3,7 @@ try{
  Bounds -Full
  $env:DOTNET_CLI_HOME=Join-Path $private cli;$env:TEMP=Join-Path $private tmp;$env:TMP=$env:TEMP;$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0';$env:DOTNET_GENERATE_ASPNET_CERTIFICATE='false';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1';$env:DOTNET_NOLOGO='1';[IO.Directory]::CreateDirectory($env:TEMP)|Out-Null
  $start=[Diagnostics.ProcessStartInfo]::new($runtime[0]);$start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
- if ($a.controllerKind -cin @('issue83-two-confirmation-owner-v1','issue83-two-confirmation-owner-v2') -and
-     $a.operation -ceq 'C00') {
+ if ($a.controllerKind -ceq 'issue83-two-confirmation-owner-v2' -and $a.operation -ceq 'C00') {
     if ($confirmationReleaseHash -cnotmatch '^[A-F0-9]{64}$') { throw 'Missing verified confirmation release' }
     $start.Environment['F10_TEST_CONFIRMATION_RELEASE_SHA256'] = $confirmationReleaseHash
  }

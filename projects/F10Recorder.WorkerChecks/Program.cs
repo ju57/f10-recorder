@@ -283,9 +283,9 @@ internal static class WorkerChecks
                 "private-ledger staging sentinel before codec. No engine/codec/media " +
                 "payload/capture/audio/UI/worker/account activation. One helper, 45s work/60s outer, " +
                 "512MiB/4096 handles, 8MiB private logical output, 60GB floor. Run --replay-coverage-checks " +
-                "<fresh-root>. Future --replay-coverage-freeze/issue are metadata only; C00 uses existing final " +
-                "calibration Run with verified task recording scope and independent exact-plan review; no " +
-                "future operation is authorized here.");
+                "<fresh-root>. Future --replay-coverage-freeze/issue are metadata only. Standalone v9 C00 " +
+                "retains its manual release and exact-plan review. Paired v9 is unsupported. " +
+                "This preview authorizes no operation.");
             return 0;
         }
         if (args is ["--replay-coverage-checks", var coverageRoot]) return ReplayCalibrationCatalogChecks.CoverageChecks(Path.GetFullPath(coverageRoot));

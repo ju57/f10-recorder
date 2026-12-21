@@ -326,8 +326,10 @@ JSON fixtures under the same30s/1MiB policy, with no child/media/native inventor
 `tests/replay-confirmation-owner.ps1 -Plan -PlanFile
 <final-plan> -ExpectedPlanSha256 <hash>` reads bounded NONMEDIA admission/runtime
 bindings and previews one of the fixed C00 or retained-pair owner routes.
-Its `-Run` route requires a separately approved invariant template, actual
-release, [current authorization](replay-calibration-effects.md#recording-authorization)
+The historical v9 pair cannot pass the current helper's controller check.
+Only the [v10 pair](#same-c00-v10-offline-controls-and-held-plan) has a
+maintained owner contract. Its `-Run` route requires the separately approved
+invariant template, actual release, [current authorization](replay-calibration-effects.md#paired-confirmation)
 and the original helper admission.
 It supervises helper/native completion only; it does not supply the precise
 independent source/A/V oracle or historical retained-content expectations.
@@ -377,11 +379,11 @@ historical process omissions remain missing. No media payload is opened.
 
 Future operations are separate from these checks. `--replay-coverage-freeze
 <request> <sha256> <new-output>` captures current canonical host metadata and
-freezes reviewed parent evidence/target context. The existing final calibration
-Run accepts `issue83-C00-current-context-frozen-union-v9`, one dynamic H03-shaped
+freezes reviewed parent evidence/target context. The historical standalone final
+calibration Run uses `issue83-C00-current-context-frozen-union-v9`, one dynamic H03-shaped
 pair, five minutes/420-second collector lifetime, 13 total process roles,
 1,800-second whole/600-second offline bounds, with bound `coverage-freeze.json`
-and [plan-bound recording authority](replay-calibration-effects.md#recording-authorization),
+and its original [manual plan release](replay-calibration-effects.md#recording-authorization),
 foreground release and native admission.
 Its unmodelled source/two-output/scratch/copy/trace/closure promises remain charged;
 normal SafeToResume is not bypassed or fabricated. C00 supplies no benchmark Saved

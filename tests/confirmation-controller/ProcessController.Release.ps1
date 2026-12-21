@@ -2,9 +2,11 @@
 # creates authorization, moves a deadline, changes source policy or retries.
 function Assert-ConfirmationRelease {
  param([string]$ExecutorPin = $env:F10_TEST_EXECUTOR_AUTHORIZATION_SHA256)
- # Retained media needs its own approval. For C00 only the recording
- # authority can differ from the human release of the invariant template.
- $sources = if (!$retained) { 'primary-monitor+system-audio' }
+ # Only the maintained v10 C00 owner can use an executor record.
+ # Retained media always needs its own manual approval.
+ $sources = if (!$retained -and $a.controllerKind -ceq 'issue83-two-confirmation-owner-v2') {
+    'primary-monitor+system-audio'
+ }
  $authorization = Read-RecordingAuthorization $directory $sources $entryUtc $ExecutorPin
  $approvalId = if ($authorization.executor) { $authorization.invariantApprovalId } else { $authorization.questionItemId }
  if($authorization.approvedPlanSha256-cne$hash-or$authorization.approvedCaptures-ne$captures-or
@@ -15,6 +17,7 @@ function Assert-ConfirmationRelease {
  $release=[Text.Encoding]::UTF8.GetString($releaseBytes)|ConvertFrom-Json
  if($release.kind-cne'issue83-two-confirmation-release-v1'-or $release.questionItemId -isnot [string] -or
   $release.questionItemId-cne$approvalId-or
+  $release.approvedUtc -isnot [datetime] -or $release.approvedUtc.Kind -ne 'Utc' -or
   $release.approvedUtc-cne$authorization.approvedUtc-or$release.planSha256-cne$hash){throw 'One actual approval release must bind the final raw plan'}
  $t0=([DateTimeOffset]$release.approvedUtc).UtcDateTime
  if($t0-gt$entryUtc-or([DateTimeOffset]$a.expiresUtc).UtcDateTime-ne$t0.AddSeconds(3600)-or

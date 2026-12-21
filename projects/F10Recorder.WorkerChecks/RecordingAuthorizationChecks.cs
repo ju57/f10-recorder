@@ -65,6 +65,11 @@ internal static partial class ReplayCalibrationRun
         Reject("an empty manual reference", row => row["questionItemId"] = " ", "");
         Reject("an expired manual release", row => row["approvedUtc"] = now.AddMinutes(-16), "");
         Reject("a missing authority", row => row.AsObject().Remove("questionItemId"), "");
+        var v9 = ContextFixturePlan();
+        var v10 = v9 with { FreshCandidateAdmission = SameCaptureContextAdmission };
+        Require(FinalControllerKind(v9) == "issue83-owned-history-cohort-v1"
+            && FinalControllerKind(v10) == "issue83-two-confirmation-owner-v2",
+            "The historical and maintained C00 preflight controllers must stay distinct.");
         ValidateRecordingAuthorization(Bytes(), hash, Plan(ContextConfirmationAdmission, ["H03"]), null, now);
         grant.Remove("questionItemId");
         grant["executor"] = new JsonObject
@@ -131,11 +136,14 @@ internal static partial class ReplayCalibrationRun
         ValidateRecordingAuthorization(JsonSerializer.SerializeToUtf8Bytes(manual), hash, plan, null, now, ReadRelease);
         bytes = Bytes();
         ValidateRecordingAuthorization(bytes, hash, plan, Convert.ToHexString(SHA256.HashData(bytes)), now, ReadRelease);
-        ValidateRecordingAuthorization(bytes, hash, Plan(ContextConfirmationAdmission, ["H03"]),
-            Convert.ToHexString(SHA256.HashData(bytes)), now, ReadRelease);
+        plan = Plan(ContextConfirmationAdmission, ["H03"]);
+        Reject("v9 executor with a release from the incompatible two-operation owner", _ => { }, readRelease: ReadRelease);
+        plan = Plan(SameCaptureContextAdmission, ["H03"]);
         Reject("missing release pin", _ => { }, readRelease: () => (ReadRelease().Bytes, ""));
         Reject("another invariant approval", row => row["invariantApprovalId"] = "changed", readRelease: ReadRelease);
         Reject("another manifest", row => row["invariantManifestSha256"] = hash, readRelease: ReadRelease);
+        release["approvedUtc"] = DateTime.SpecifyKind(now, DateTimeKind.Unspecified);
+        Reject("ambiguous release clock", _ => { }, readRelease: ReadRelease);
         release["approvedUtc"] = now.AddSeconds(-1);
         Reject("shifted release clock", _ => { }, readRelease: ReadRelease);
         release["approvedUtc"] = now;

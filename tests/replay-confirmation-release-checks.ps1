@@ -55,7 +55,7 @@ foreach ($scenario in @('executor-window','executor-window-wrong-source','execut
 
 foreach($scenario in @('exact-conditional-release','changed-static-budget','shifted-expiry','wrong-derived-digest','wrong-approval-identity','manifest-member-changed',
  'retained-exact-order','retained-wrong-C00-plan','retained-wrong-controller-operation',
- 'executor-C00','executor-wrong-pin','executor-held','executor-mic','executor-wrong-release','retained-executor')){
+ 'retained-release-no-zone','executor-v9-pair','executor-C00','executor-wrong-pin','executor-held','executor-mic','executor-wrong-release','retained-executor')){
  $directory=Join-Path $Root $scenario;[void][IO.Directory]::CreateDirectory($directory)
  $retained=$scenario.StartsWith('retained-');$captures=if($retained){0}else{1};$entryUtc=[DateTime]::UtcNow;$t0=$entryUtc.AddSeconds(-1)
  $manifestPath=Join-Path $directory invariants.json;$templatePath=Join-Path $directory template.json;$planPath=Join-Path $directory plan.json
@@ -64,6 +64,11 @@ foreach($scenario in @('exact-conditional-release','changed-static-budget','shif
  $files=[ordered]@{};$files[$manifestPath]='conditional-approved-manifest';$files[$dependency]='conditional-derived';$files[$helper[0]]=('A'*64)
  $operation=if($retained){'retained-H03-1m'}else{'C00'}
  $template=[ordered]@{operation=$operation;createdUtc='conditional-T0';expiresUtc='conditional-expiry';originalPurposeDeadlineUtc='conditional-purpose';plan=@{Files=$files;SourceComponentBytes=1000000000}}
+ $template.controllerKind = if ($scenario.StartsWith('executor-') -and $scenario -ne 'executor-v9-pair') {
+    'issue83-two-confirmation-owner-v2'
+ } else {
+    'issue83-two-confirmation-owner-v1'
+ }
  $lateBindings=@(@{role='source-manifest';path=$dependency})
  if($retained){
   $C00Path=Join-Path $directory C00-controlled-plan.json;$C00Controller=Join-Path $directory C00-controlled-controller.json
@@ -105,6 +110,7 @@ foreach($scenario in @('exact-conditional-release','changed-static-budget','shif
  $release=@{controlledFixture=$true;kind='issue83-two-confirmation-release-v1';questionItemId='controlled-nonempirical-fixture';approvedUtc=$t0.ToString('o');planSha256=$hash;invariantManifest=$manifestPath;invariantManifestSha256=$manifestHash}
  if($retained){$release.C00ControllerPath=$C00Controller;$release.C00PlanSha256=if($scenario-eq'retained-wrong-C00-plan'){'B'*64}else{$C00Hash}}
  if($scenario-in@('wrong-approval-identity','executor-wrong-release')){$release.questionItemId='changed'}
+ if ($scenario -eq 'retained-release-no-zone') { $release.approvedUtc = $t0.ToString('o').TrimEnd('Z') }
  Write-Json (Join-Path $directory approval-release.json) $release
  Write-Json (Join-Path $directory PREFLIGHT.json) @{controlledFixture=$true;kind='final-calibration-admission-v1';result='passed';planSha256=$hash;helperSha256=('A'*64)}
  if($scenario-eq'manifest-member-changed'){[IO.File]::AppendAllText($templatePath,' ')}
