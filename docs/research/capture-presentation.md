@@ -380,6 +380,34 @@ that receipt nor transfer timing evidence to a later build.
 | Seven build variants | `3d0885d5aea3b0dc35d8afc930593442693817d4f8328c6d9c179fc3cbd1815b` |
 | Ownership in the shorter directory | `ae69c2e68ff62ce52edae7c0e220dc84ddc44cb8109f8eb3e49dd4907fd1bed9` |
 
+### Interrupted replay during engine repair on 79eb240
+
+Two [host](../../tests/replay-output-demand.md#--replay-storage-host-resume)
+and [warning](../../tests/capture-status.md#contract) regressions reproduced
+on `283107a`. Repair before the first Save discarded two confirmed
+seconds of interrupted replay. A reader error with the same wording as
+an engine error also failed to replace the earlier warning.
+
+On `79eb24083075398614502380d43261a362b6bdff`, failed repair and
+a successful retry kept the session, both seconds and the gap for
+window, display and interruption cases. The retry verified the pinned
+executable in a temporary directory without launching it. Synthetic
+closed segments exercise retention and Save admission. They do not
+demonstrate export with an unavailable engine. The delayed publication
+case still exercises full session replacement after a successful Save.
+
+The offline checks passed all 35 host, 43 status and 107 ownership
+cases. Warnings use failure kind and generation even when messages
+match or their wording changes. These checks add no live timing data.
+
+| Private manifest | SHA-256 |
+| --- | --- |
+| Host before correction | `071719a5a0a3f23ed713bf2cf20d161028ae51c92f08fe839a72b9e1666f8fc1` |
+| Warning before correction | `2618526190c5b180cfd62b7c6426fd77cb710ae6df3148a00726c24e4f55d7fc` |
+| Host after correction | `ba8578902c60deabd27c1d1d6a9fb1d980e0ff8c1c6e5cc81680f332db4c9dec` |
+| Status after correction | `943bc17859ed2b5b3fcd5c92b6e669a415dbae9ac92f9dd5c6fe174a940450c9` |
+| Ownership after correction | `538a66d1ae4957ed923c23c112493a467da995957b9bcce1518d4ee32c214a35` |
+
 ### Earlier results by candidate
 
 The following sections preserve the scope and limitations observed at

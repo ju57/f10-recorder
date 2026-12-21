@@ -14,7 +14,11 @@ internal sealed class WindowReturnProbe
     const string EngineWarning = "Recording engine unavailable. Choose Repair recording engine from the tray menu.";
     const string ReaderWarning = "Could not read the selected window. Retrying. You can also minimize and restore it.";
     long? _lastStartQpc;
-    enum FailureKind { Engine, Read }
+    enum FailureKind
+    {
+        Engine,
+        Read
+    }
     (FailureKind Kind, WindowTargetSnapshot Status)? _failure;
     bool _admissionDeferred;
 
