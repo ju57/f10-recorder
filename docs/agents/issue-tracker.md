@@ -73,7 +73,7 @@ before retrying. Incomplete metadata cannot establish eligibility.
    them. Assess agent eligibility even when readiness is missing. Require clear
    objective and scope, verifiable acceptance criteria, satisfied prerequisites,
    no pending decision or hold, and understood delivery and verification
-   paths. A known recording procedure awaiting batch consent is compatible
+   paths. A known procedure awaiting [microphone consent](#recording-permission) is compatible
    with readiness. Add `ready-for-agent` to **all** qualifying issues. Remove
    it on concrete contrary evidence. Document each change in a short comment
    with sources. Investigate uncertainty before demotion and skip unknowns.
@@ -99,12 +99,22 @@ where possible. Never execute a second issue in the same session.
 
 ## Recording permission
 
-Prepare offline first. Immediately before each live batch request permission
-for the specific sources, purpose, run count, duration, disk limits, isolated
-outputs and stop conditions. Include desktop and system audio even in
-isolation. Require explicit microphone opt-in. Run approved trials serially
-within those bounds. While waiting, finish independent work on this issue,
-retain ownership and pause. Required recording remains mandatory.
+Across F10 sessions, verify the user's execution assignment under
+[scope and ownership](#scope-and-ownership) first. For every assigned
+executor this includes necessary screen and system audio recording without
+asking the user again. Read-only support and reviewers cannot record. Apply this rule
+to recording permission references in test guides, including retries.
+Never infer task assignment from this policy. Later restrictions, pauses
+and revocation prevail. Require separate explicit microphone opt-in.
+This changes no other consent, attended step, plan review or safety gate.
+
+Prefer retained evidence and equivalent background checks. Before every
+live batch record the purpose, necessary sources, run count, duration,
+disk limits, isolated outputs and stop conditions. Check current holds,
+announce disruptive effects, follow [trial preparation and interruption
+handling](../../tests/experiment-contract.md#trial-preparation) and run
+serially. Continue independent work while blocked. Required live evidence
+remains mandatory.
 
 ## Issue checkpoint
 
@@ -112,6 +122,17 @@ For multi-stage work, keep one local `artifacts/i<number>/STATUS.md` per
 issue in the working checkout. Link to it from the handoff. Keep trial
 directories separate. Update it when a criterion changes, before a handoff
 or when blocked. Skip it for a single self-contained change.
+
+Start with a current summary of at most 40 lines. Replace stale entries
+when updating the checkpoint. Link the matrix and history below it.
+
+| Question | Current answer |
+| --- | --- |
+| Objective | Agreed outcome and current criterion |
+| Candidate | Owner, worktree, branch, revision and local changes |
+| Verified | Results and links bound to this candidate |
+| Blocked or unknown | Gaps, holds and retry counts |
+| Next | One authorized action or precise unblocker |
 
 Record the issue URL, original agreed outcome, owner and run, branch,
 candidate commit and uncommitted changes. Keep one row per agreed criterion,
@@ -171,9 +192,10 @@ that requires physical verification or reviewer judgment.
    resume. If fewer than two approaches were feasible, explain the constraint.
 
 Respect holds, safety checks and the scope of each approval throughout.
-For example, after a one-run recording grant is spent, inspect logs and
-test the controller offline where possible. A retry that records again
-requires fresh permission.
+Inspect logs before repeating a failed test or CI run. Record what a
+repeat can establish. A passing repeat alone cannot explain a failure.
+Apply the [interruption rules](../../tests/experiment-contract.md#trial-interruptions)
+before retrying a trial.
 
 ## Final integration
 
