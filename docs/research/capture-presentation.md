@@ -280,6 +280,44 @@ Native plans passed. Planning opens no media source.
 | Ownership including unbound and bound primary | `482e709ae7986e52587f0410e823dc64e1b89d6cecb993f1b0e0a56e00b63f41` |
 | Catalog controls | `3bcda2100d14750326a584256c68f64eed8c42d9b24a8619ae132bc583870968` |
 
+### Recovery diagnostics on 575cabe
+
+A second review found that an error starting the motion reader could
+leave the user waiting for movement. A missing engine reproduced this
+failure in one of 40 [capture status checks](../../tests/capture-status.md#contract).
+The reader now reports the failure for the interrupted window and delays
+the next attempt. An unsupported client size takes priority over motion
+and read warnings. Returning to a supported size still requires evidence
+of recovery and a new storage check.
+
+The [reader](../../projects/F10Recorder.Windows/WindowReturnProbe.cs)
+also used to decide before its last check for process exit. Six controlled
+children were alive when the parent received a simulated still or moving
+sample. For each sample the child either exited with code 3, exited
+normally before shutdown or waited for the parent's stop request. The
+actual stop and join path refused both failed reads, warned in those
+two cases and accepted movement only in the two clean cases. The children
+exchanged text only. This isolates process ordering from acquisition.
+
+On `575cabeb1a2a55f964fbad9ec627245bdc4b1b3e`, all 42 status checks,
+31 host controls, 107 ownership checks, 146 catalog checks, 33 retirement
+checks, 12 manifest checks and six contention cases passed. The two hidden
+UI suites passed. The warm-up and startup fixtures now use the desktop
+notice handler. A saved interval retains its success mark and history
+disclosure when the starting card appears.
+
+| Check | SHA-256 of private manifest |
+| --- | --- |
+| Missing engine before correction | `bcc7237ab5f916be3fa761638c378360f5bda54ada735dc198eb8a0b864616b1` |
+| Integrated verification build | `c67fcb24bb7d0a4b9fd1f5358df32dd1f29abb355b7b2046371fe5d9749bd644` |
+| Status after correction | `e93a92f043b514139527f21a08a01fa0167e2dad903b9ff2212a4a9dd5d00102` |
+| Six process decisions on that build | `330bd5139bf847bda9aa5262d6714536ebbc9ca471c72bf1d5054f32170b77b4` |
+| Hidden notice checks | `df568e026585ebf85a3b15ae53bd53c84dca9c3d3d198fe7e57bada00ee8b8c3` |
+
+These are offline results. The [live timings](#worker-interruptions-and-visible-feedback)
+remain bound to their measured files. The new Windows and Core assemblies
+do not match the previous private receipt.
+
 ### Earlier results by candidate
 
 The following sections preserve the scope and limitations observed at
