@@ -65,6 +65,7 @@ internal static partial class ReplayCalibrationRun
         Reject("an empty manual reference", row => row["questionItemId"] = " ", "");
         Reject("an expired manual release", row => row["approvedUtc"] = now.AddMinutes(-16), "");
         Reject("a missing authority", row => row.AsObject().Remove("questionItemId"), "");
+        ValidateRecordingAuthorization(Bytes(), hash, Plan(ContextConfirmationAdmission, ["H03"]), null, now);
         grant.Remove("questionItemId");
         grant["executor"] = new JsonObject
         {
@@ -103,6 +104,8 @@ internal static partial class ReplayCalibrationRun
         Reject("different hard stop", row => row["approvedAggregateHardBytes"] = 131);
         Reject("lower reserve", row => row["minimumFreeBytes"] = 1);
 
+        plan = Plan(ContextConfirmationAdmission, ["H03"]);
+        Reject("v9 confirmation without an independent release", _ => { });
         plan = Plan(SameCaptureContextAdmission, ["H03"]);
         Reject("direct confirmation without an independent release", _ => { });
         var release = new JsonObject
@@ -128,6 +131,8 @@ internal static partial class ReplayCalibrationRun
         ValidateRecordingAuthorization(JsonSerializer.SerializeToUtf8Bytes(manual), hash, plan, null, now, ReadRelease);
         bytes = Bytes();
         ValidateRecordingAuthorization(bytes, hash, plan, Convert.ToHexString(SHA256.HashData(bytes)), now, ReadRelease);
+        ValidateRecordingAuthorization(bytes, hash, Plan(ContextConfirmationAdmission, ["H03"]),
+            Convert.ToHexString(SHA256.HashData(bytes)), now, ReadRelease);
         Reject("missing release pin", _ => { }, readRelease: () => (ReadRelease().Bytes, ""));
         Reject("another invariant approval", row => row["invariantApprovalId"] = "changed", readRelease: ReadRelease);
         Reject("another manifest", row => row["invariantManifestSha256"] = hash, readRelease: ReadRelease);
@@ -154,5 +159,11 @@ internal static partial class ReplayCalibrationRun
             Reject("a monitor instead of a window", row => Executor(row)["sources"] = "primary-monitor+system-audio");
             Reject("stale verification", row => Executor(row)["verifiedUtc"] = now.AddMinutes(-16));
         }
+        grant.Remove("executor");
+        grant["questionItemId"] = "nonempirical-window";
+        ValidateRecordingAuthorization(Bytes(), hash, plan, null, now);
+        Reject("ambiguous window release time",
+            row => row["approvedUtc"] = DateTime.SpecifyKind(now, DateTimeKind.Unspecified), "");
+        Reject("future window release", row => row["approvedUtc"] = now.AddSeconds(1), "");
     }
 }

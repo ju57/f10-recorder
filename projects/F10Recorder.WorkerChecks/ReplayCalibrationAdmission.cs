@@ -205,12 +205,15 @@ internal static partial class ReplayCalibrationRun
         var resources = plan.GetProperty("plan");
         string kind = resources.TryGetProperty("FreshCandidateAdmission", out var admission) ? admission.GetString() : null;
         DateTime granted = approval.GetProperty("approvedUtc").GetDateTime();
+        Require(granted.Kind == DateTimeKind.Utc && granted <= now,
+            "Recording release needs an explicit UTC time no later than entry.");
         if (kind == FiveMinuteStorageAdmission)
         {
-            Require(granted.Kind == DateTimeKind.Utc && now - granted <= TimeSpan.FromMinutes(15),
+            Require(now - granted <= TimeSpan.FromMinutes(15),
                 "Five-minute C00 launch grant expired.");
         }
-        if (approval.TryGetProperty("executor", out var executor))
+        bool isExecutor = approval.TryGetProperty("executor", out var executor);
+        if (isExecutor)
         {
             // The assigned operator pins the verified record outside the plan. A file alone cannot opt in.
             string sources = kind is WindowAdmission or WindowRecoveryAdmission
@@ -226,7 +229,7 @@ internal static partial class ReplayCalibrationRun
                 && !string.IsNullOrWhiteSpace(executor.GetProperty("reviewRef").GetString())
                 && executor.GetProperty("sources").GetString() == sources
                 && executor.GetProperty("holdsClear").GetBoolean()
-                && granted.Kind == DateTimeKind.Utc && verified.Kind == DateTimeKind.Utc
+                && verified.Kind == DateTimeKind.Utc
                 && granted <= verified && verified <= now && now - verified <= TimeSpan.FromMinutes(15),
                 "Current executor assignment, review, hold check and exact screen/audio scope required.");
         }
@@ -238,7 +241,6 @@ internal static partial class ReplayCalibrationRun
         }
         Require(approval.GetProperty("approvedPlanSha256").GetString() == hash
             && approval.GetProperty("approvedCaptures").GetInt32() == resources.GetProperty("Order").GetArrayLength()
-            && granted <= now
             && approval.GetProperty("originalPurposeDeadlineUtc").GetString() == plan.GetProperty("originalPurposeDeadlineUtc").GetString()
             && approval.GetProperty("aggregatePromisesBytes").GetInt64() == plan.GetProperty("aggregatePromiseBytes").GetInt64()
             && approval.GetProperty("approvedAggregateEarlyBytes").GetInt64() == plan.GetProperty("proposedAggregateEarlyBytes").GetInt64()
@@ -248,7 +250,10 @@ internal static partial class ReplayCalibrationRun
 
         // The two-operation owner checks the complete conditional template.
         // A direct helper call must still present that owner's exact independent release.
-        if (kind == SameCaptureContextAdmission)
+        // Historical standalone v9 manual plans predate the two-operation owner.
+        bool requiresV9Release = kind == ContextConfirmationAdmission
+            && (isExecutor || (plan.TryGetProperty("operation", out var operation) && operation.GetString() == "C00"));
+        if (kind == SameCaptureContextAdmission || requiresV9Release)
         {
             Require(readRelease != null, "Missing independent confirmation release.");
             var release = readRelease();

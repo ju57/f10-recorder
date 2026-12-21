@@ -12,7 +12,8 @@ function Write-Json([string]$Path,$Value){[IO.File]::WriteAllText($Path,($Value|
 foreach($scenario in @('exact-conditional-release','changed-static-budget','shifted-expiry','wrong-derived-digest','wrong-approval-identity','manifest-member-changed',
  'retained-exact-order','retained-wrong-C00-plan','retained-wrong-controller-operation',
  'executor-C00','executor-wrong-pin','executor-held','executor-mic','executor-wrong-release','retained-executor',
- 'executor-window','executor-window-wrong-source','executor-window-mixed','executor-window-no-pin')){
+ 'executor-window','executor-window-wrong-source','executor-window-mixed','executor-window-no-pin',
+ 'manual-window','manual-window-no-zone','manual-window-future')){
  $directory=Join-Path $Root $scenario;[void][IO.Directory]::CreateDirectory($directory)
  $retained=$scenario.StartsWith('retained-');$captures=if($retained){0}else{1};$entryUtc=[DateTime]::UtcNow;$t0=$entryUtc.AddSeconds(-1)
  $manifestPath=Join-Path $directory invariants.json;$templatePath=Join-Path $directory template.json;$planPath=Join-Path $directory plan.json
@@ -68,6 +69,8 @@ foreach($scenario in @('exact-conditional-release','changed-static-budget','shif
     }
  }
  $grantPath = Join-Path $directory current-authorization.json
+ if ($scenario -eq 'manual-window-no-zone') { $authorization.approvedUtc = $t0.ToString('o').TrimEnd('Z') }
+ if ($scenario -eq 'manual-window-future') { $authorization.approvedUtc = $entryUtc.AddSeconds(1).ToString('o') }
  $grantBytes = [Text.Encoding]::UTF8.GetBytes(($authorization | ConvertTo-Json -Depth 8))
  $pin = if ($executor -and $scenario -ne 'executor-window-no-pin') {
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($grantBytes))
@@ -82,7 +85,7 @@ foreach($scenario in @('exact-conditional-release','changed-static-budget','shif
  if($scenario-eq'manifest-member-changed'){[IO.File]::AppendAllText($templatePath,' ')}
  $failure = $null
  try {
-    if ($scenario.StartsWith('executor-window')) {
+    if ($scenario.Contains('-window')) {
         $null = Read-RecordingAuthorization $directory 'selected-window+system-audio' $entryUtc $pin
     } else {
         $checked = Assert-ConfirmationRelease -ExecutorPin $pin
@@ -91,7 +94,7 @@ foreach($scenario in @('exact-conditional-release','changed-static-budget','shif
         }
     }
  } catch { $failure = $_.Exception.Message }
- if(($scenario-in@('exact-conditional-release','retained-exact-order','executor-C00','executor-window'))-eq[bool]$failure){throw "Release fixture failed:$scenario $failure"}
+ if(($scenario-in@('exact-conditional-release','retained-exact-order','executor-C00','executor-window','manual-window'))-eq[bool]$failure){throw "Release fixture failed:$scenario $failure"}
  $results.Add(@{scenario=$scenario;passed=$true;rejection=$failure})
 }
 if($watch.Elapsed.TotalSeconds-ge30){throw 'JSON fixture30s bound'}

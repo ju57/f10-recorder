@@ -47,8 +47,9 @@ Preserve the record and review evidence with the attempt. Use one authority.
 
 Both routes bind the same top-level fields. Set `approvedPlanSha256` to the
 uppercase SHA-256 of the final plan bytes and `approvedCaptures` to its
-`plan.Order` length. Use `approvedUtc` for the actual release time (UTC,
-at most 15 minutes old for five-minute C00). Preserve the original
+`plan.Order` length. Use `approvedUtc` for the actual release time (UTC
+with a trailing `Z`, at most 15 minutes old for five-minute storage C00).
+Use the same UTC format for `verifiedUtc`. Preserve the original
 `originalPurposeDeadlineUtc` string. Bind `aggregatePromisesBytes`,
 `approvedAggregateEarlyBytes` and `approvedAggregateHardBytes` to the plan's
 `aggregatePromiseBytes`, `proposedAggregateEarlyBytes` and
@@ -69,10 +70,13 @@ still requires the separately approved invariant manifest and actual
 `approval-release.json`. For executor C00, bind `invariantApprovalId` to
 that release's real `questionItemId` and keep its `approvedUtc` and
 `invariantManifestSha256`. After validating the conditional template the
-v10 owner passes the exact release digest to its C00 child as
+v9 or v10 owner passes the exact release digest to its C00 child as
 `F10_TEST_CONFIRMATION_RELEASE_SHA256`. The helper checks the file, digest,
 approval identity, plan, manifest and clock before device access. Always
-use the owner for this pair. Retained-media execution still needs its own
+use the owner for this pair. This also applies to every v9 executor record.
+Historical standalone manual v9 plans retain their original admission rules.
+The separate five-minute storage owner keeps its own contract.
+Retained-media execution still needs its own
 manual release. Neither route grants microphone input, lifts a hold,
 restarts a failed operation or replaces foreground handoffs.
 

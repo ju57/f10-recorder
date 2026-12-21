@@ -12,6 +12,10 @@ function Read-RecordingAuthorization {
 
     $bytes = Read-Bounded (Join-Path $Directory current-authorization.json) 8192
     $record = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json -NoEnumerate
+    if ($record.approvedUtc -isnot [datetime] -or $record.approvedUtc.Kind -ne 'Utc' -or
+        $record.approvedUtc -gt $EntryUtc) {
+        throw 'Recording release needs an explicit UTC time no later than entry.'
+    }
     if (!$record.PSObject.Properties['executor']) {
         if ($ExecutorPin -or $record.questionItemId -isnot [string] -or
             [string]::IsNullOrWhiteSpace($record.questionItemId)) {
@@ -35,7 +39,6 @@ function Read-RecordingAuthorization {
     $verified = $scope.verifiedUtc
     if (@($scope.PSObject.Properties).Count -ne 7 -or $scope.role -cne 'executor' -or
         $scope.sources -cne $Sources -or $scope.holdsClear -isnot [bool] -or !$scope.holdsClear -or
-        $record.approvedUtc -isnot [datetime] -or $record.approvedUtc.Kind -ne 'Utc' -or
         $verified -isnot [datetime] -or $verified.Kind -ne 'Utc' -or
         $verified -lt $record.approvedUtc -or $verified -gt $EntryUtc -or $verified -lt $EntryUtc.AddMinutes(-15)) {
         throw 'Current executor assignment, review, hold check and exact screen/audio scope required.'
