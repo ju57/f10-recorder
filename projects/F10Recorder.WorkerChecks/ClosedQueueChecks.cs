@@ -231,6 +231,7 @@ internal static class ClosedQueueChecks
                 var status = Call(data, new() { AttachUi = true, AfterEvent = cursor }).Status;
                 var rows = status.ReplayRequests;
                 Check(status.Saving == (rows.Length > 0) && status.Saving == (status.Metrics.ReplaySaveState == "Accepted")
+                    && rows.All(r => r.RequestId != status.Metrics.LastSaveRequestId)
                     && rows.Length <= 3 && rows.Skip(1).All(r => r.State == "Queued")
                     && (rows.Length == 0 || rows[0].State != "Queued"),
                     "Polling split the outstanding work, metrics and FIFO rows.");

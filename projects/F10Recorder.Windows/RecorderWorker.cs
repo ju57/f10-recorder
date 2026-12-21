@@ -70,8 +70,7 @@ internal static class RecorderWorker
         {
             host.Microphone?.Refresh();
             host.SyncMicrophoneShortcut();
-            var (replay, canSave) = host.ReadReplayStatus();
-            var metrics = host.ReadMetrics(replay);
+            var (replay, canSave, metrics) = host.ReadReplayStatus();
             metrics.WorkerProcessId = Environment.ProcessId;
             double now = metricsClock.Elapsed.TotalSeconds;
             using (var process = Process.GetCurrentProcess())

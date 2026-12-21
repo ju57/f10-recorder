@@ -2366,7 +2366,7 @@ internal static class ReplayOwnershipChecks
             var second = f.Save(2);
             var third = f.NewFootage(3);
             Require(second.Queued && third.Queued, "Missing promotion candidates.");
-            var full = f.Cache.ReadSnapshot(f.Id, false);
+            var (full, fullDiagnostics) = f.Cache.ReadWorkerStatus(f.Id, false);
             static ReplayRequestStatus Row(ReplayRequestInfo request, string state) =>
                 new(request.RequestId, request.SessionId, request.RequestedQpc, request.End, state)
                 {
@@ -2381,41 +2381,47 @@ internal static class ReplayOwnershipChecks
             // Hold the second request's storage recheck after the first publishes.
             // Both callers must wait through promotion, even though the old export has finished.
             var releaseFirst = f.Source.ExportRelease;
-            var contending = Signal();
+            var promoting = Signal();
             f.Files.Published = () =>
             {
                 f.Files.Published = null;
                 f.Source.ExportRelease = Signal();
             };
             var estimate = f.Source.OutputEstimate;
-            ReplaySnapshot polled = null;
-            string rejection = "not attempted";
-            var poll = new Thread(() => polled = f.Cache.ReadSnapshot(f.Id, false));
-            var cancel = new Thread(() => rejection = f.Cache.Cancel(second.Request.RequestId));
+            Thread pollThread = null, cancelThread = null;
+            async Task<T> AtPromotionAsync<T>(Action<Thread> register, Func<T> operation)
+            {
+                await promoting.Task.WaitAsync(Deadline);
+                register(Thread.CurrentThread);
+                return operation();
+            }
+
+            var poll = AtPromotionAsync(thread => Volatile.Write(ref pollThread, thread),
+                () => f.Cache.ReadWorkerStatus(f.Id, false));
+            var cancel = AtPromotionAsync(thread => Volatile.Write(ref cancelThread, thread),
+                () => f.Cache.Cancel(second.Request.RequestId));
+            bool overlapped = false;
             f.Source.OutputEstimate = selection =>
             {
                 if (selection.End == 2 && first.Completion.IsCompleted)
                 {
                     f.Source.OutputEstimate = estimate;
-                    poll.Start();
-                    cancel.Start();
+                    promoting.SetResult();
                     static bool Waiting(Thread thread) =>
-                        (thread.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0;
-                    if (SpinWait.SpinUntil(() => Waiting(poll) && Waiting(cancel), Deadline))
-                    {
-                        contending.SetResult();
-                    }
-                    else
-                    {
-                        contending.SetException(new TimeoutException("Callers did not overlap the storage recheck."));
-                    }
+                        thread != null && (thread.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0;
+                    overlapped = SpinWait.SpinUntil(() => poll.IsCompleted || cancel.IsCompleted ||
+                        Waiting(Volatile.Read(ref pollThread)) && Waiting(Volatile.Read(ref cancelThread)), Deadline)
+                        && !poll.IsCompleted && !cancel.IsCompleted;
                 }
                 return estimate(selection);
             };
             releaseFirst.SetResult();
-            Require((await Finish(first)).Succeeded, "First request never published.");
-            await contending.Task.WaitAsync(Deadline);
-            Require(poll.Join(Deadline) && cancel.Join(Deadline) && rejection == null, "Promotion lost the cancellation.");
+            await Task.WhenAll(first.Completion, poll, cancel).WaitAsync(Deadline + Deadline);
+            Require((await first.Completion).Succeeded, "First request never published.");
+            Require(overlapped && await cancel == null, "Promotion lost the concurrent cancellation.");
+            var (polled, diagnostics) = await poll;
+            Require(diagnostics.LastSave?.Request.RequestId is { } completed &&
+                polled.Requests.All(row => row.RequestId != completed), "Completed request still outstanding.");
             Require(polled is { Saving: true, HasCapacity: true } &&
                 (polled.Requests.SequenceEqual([Row(third.Request, "Exporting")]) ||
                  polled.Requests.SequenceEqual([Row(second.Request, "Exporting"), original[2]]) ||
@@ -2429,6 +2435,7 @@ internal static class ReplayOwnershipChecks
             Require(f.Cache.ReadSnapshot(f.Id, false) is { Saving: false, HasCapacity: true, Requests.Length: 0 }
                 && full.Saving && !full.HasCapacity && full.Requests.SequenceEqual(original),
                 "Completion changed a previously returned snapshot.");
+            Require(fullDiagnostics.LastSave == null, "A later completion appeared in the earlier full queue.");
         });
         await Check("fifo-accepted-promotion-waits-for-brief-writer", async path =>
         {

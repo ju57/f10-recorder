@@ -118,6 +118,17 @@ internal sealed partial class ReplayCache
             : null;
     }
 
+    internal (ReplaySnapshot Replay, ReplayCacheStatus Status) ReadWorkerStatus(
+        ReplaySessionId? sessionId, bool onlyNewFootage)
+    {
+        // Keep the last completion next to the queue it belongs to. Timing diagnostics
+        // are separate from the immutable request rows and never grant admission.
+        lock (gate)
+        {
+            return (ReadSnapshot(sessionId, onlyNewFootage), LastKnownStatus);
+        }
+    }
+
     internal ReplaySnapshot ReadSnapshot(ReplaySessionId? sessionId, bool onlyNewFootage)
     {
         lock (gate)

@@ -45,7 +45,7 @@ internal static class ReplayActionChecks
                 var panel = new SettingsPanel(client); client.Changed += panel.UpdateState; panel.UpdateState();
                 var overlay = new OverlayPanel(client, () => { }, () => { });
                 client.Changed += overlay.UpdateState;
-                var overlaySave = overlay.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "OverlaySaveReplay");
+                var overlaySave = overlay.SaveAction;
                 var surfaces = new[] { panel.Notices, overlay.Notices };
                 Require(surfaces.All(a => !a.IsVisible), "Replay actions appeared before publication.");
                 var save = panel.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "QuickSaveReplay");
