@@ -57,8 +57,8 @@ artifact budgets and retention. Follow the [recording policy](../../../docs/agen
 before each bounded live batch.
 Never overlap recordings. Keep required live proof open while working offline.
 
-Run the full applicable checks from [CI](../../../.github/workflows/ci.yml)
-and the coding standards on the resulting candidate. Inspect the complete
+Run the applicable [builds and checks](../../../docs/coding-standards.md#run-the-c-checks)
+and full applicable [CI](../../../.github/workflows/ci.yml) on the resulting candidate. Inspect the complete
 diff against the agreed criteria. Report the candidate, checks, results,
 evidence links, gaps and next step to $f10-issue. Distinguish simulated
 coverage from product verification. Update the existing matrix for multistage

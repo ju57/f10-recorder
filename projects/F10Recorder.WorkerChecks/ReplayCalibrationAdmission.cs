@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace F10Recorder;
@@ -178,18 +179,57 @@ internal static partial class ReplayCalibrationRun
     static void RequireRecordingAuthorization(string path, string hash, JsonDocument document)
     {
         string file = Path.Combine(Path.GetDirectoryName(path), "current-authorization.json");
-        Require(File.Exists(file) && new FileInfo(file).Length is > 0 and <= 8192, "Fresh recording authorization required.");
-        using var input = JsonDocument.Parse(File.ReadAllBytes(file)); var approval = input.RootElement; var plan = document.RootElement;
-        if (plan.GetProperty("plan").TryGetProperty("FreshCandidateAdmission", out var admission)
-            && admission.ValueKind == JsonValueKind.String && admission.GetString() == FiveMinuteStorageAdmission)
+        Require(File.Exists(file), "Fresh recording authorization required.");
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        Require(stream.Length is > 0 and <= 8192, "Recording authorization exceeds 8 KiB.");
+        byte[] bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        ValidateRecordingAuthorization(bytes, hash, document.RootElement,
+            Environment.GetEnvironmentVariable("F10_TEST_EXECUTOR_AUTHORIZATION_SHA256"), DateTime.UtcNow);
+    }
+
+    static void ValidateRecordingAuthorization(byte[] bytes, string hash, JsonElement plan, string executorPin, DateTime now)
+    {
+        using var input = JsonDocument.Parse(bytes);
+        var approval = input.RootElement;
+        RequireUniqueJsonMembers(approval);
+        var resources = plan.GetProperty("plan");
+        string kind = resources.TryGetProperty("FreshCandidateAdmission", out var admission) ? admission.GetString() : null;
+        DateTime granted = approval.GetProperty("approvedUtc").GetDateTime();
+        if (kind == FiveMinuteStorageAdmission)
         {
-            DateTime granted = approval.GetProperty("approvedUtc").GetDateTime();
-            Require(granted.Kind == DateTimeKind.Utc && DateTime.UtcNow - granted <= TimeSpan.FromMinutes(15),
+            Require(granted.Kind == DateTimeKind.Utc && now - granted <= TimeSpan.FromMinutes(15),
                 "Five-minute C00 launch grant expired.");
         }
-        Require(approval.GetProperty("approvedPlanSha256").GetString() == hash && approval.GetProperty("approvedCaptures").GetInt32() == plan.GetProperty("plan").GetProperty("Order").GetArrayLength()
-            && !string.IsNullOrWhiteSpace(approval.GetProperty("questionItemId").GetString())
-            && approval.GetProperty("approvedUtc").GetDateTime() <= DateTime.UtcNow
+        if (approval.TryGetProperty("executor", out var executor))
+        {
+            // The assigned operator pins the verified record outside the plan. A file alone cannot opt in.
+            string sources = kind is WindowAdmission or WindowRecoveryAdmission
+                ? "selected-window+system-audio" : "primary-monitor+system-audio";
+            Require(!approval.TryGetProperty("questionItemId", out _)
+                && executorPin == Convert.ToHexString(SHA256.HashData(bytes)),
+                "The executor launch must pin exactly one recording authority.");
+            DateTime verified = executor.GetProperty("verifiedUtc").GetDateTime();
+            Require(executor.EnumerateObject().Count() == 7
+                && executor.GetProperty("role").GetString() == "executor"
+                && !string.IsNullOrWhiteSpace(executor.GetProperty("assignmentRef").GetString())
+                && !string.IsNullOrWhiteSpace(executor.GetProperty("runId").GetString())
+                && !string.IsNullOrWhiteSpace(executor.GetProperty("reviewRef").GetString())
+                && executor.GetProperty("sources").GetString() == sources
+                && executor.GetProperty("holdsClear").GetBoolean()
+                && granted.Kind == DateTimeKind.Utc && verified.Kind == DateTimeKind.Utc
+                && granted <= verified && verified <= now && now - verified <= TimeSpan.FromMinutes(15),
+                "Current executor assignment, review, hold check and exact screen/audio scope required.");
+        }
+        else
+        {
+            Require(string.IsNullOrEmpty(executorPin)
+                && !string.IsNullOrWhiteSpace(approval.GetProperty("questionItemId").GetString()),
+                "A manual launch requires the original approval reference.");
+        }
+        Require(approval.GetProperty("approvedPlanSha256").GetString() == hash
+            && approval.GetProperty("approvedCaptures").GetInt32() == resources.GetProperty("Order").GetArrayLength()
+            && granted <= now
             && approval.GetProperty("originalPurposeDeadlineUtc").GetString() == plan.GetProperty("originalPurposeDeadlineUtc").GetString()
             && approval.GetProperty("aggregatePromisesBytes").GetInt64() == plan.GetProperty("aggregatePromiseBytes").GetInt64()
             && approval.GetProperty("approvedAggregateEarlyBytes").GetInt64() == plan.GetProperty("proposedAggregateEarlyBytes").GetInt64()

@@ -6,8 +6,8 @@ description: Coordinate explicitly assigned F10 workstreams or sequence competin
 # F10 orchestration
 
 1. Confirm the user's assignment, current permission, pauses and existing owners.
-   For an assigned epic, use the reconciliation steps in $f10-issue and the
-   [tracker](../../../docs/agents/issue-tracker.md#scope-and-ownership).
+   For an assigned epic, verify [`$f10-issue` permissions](../f10-issue/SKILL.md#verify-permission)
+   and follow [epic reconciliation and split rules](../../../docs/agents/issue-tracker.md#readiness-and-selection).
    A coordination-only assignment ends before selection or self-assignment.
 2. Keep a short list of issue, owner, branch, dependency, shared files or devices,
    last verified head and next action. Check for duplicate assignments before
@@ -19,6 +19,7 @@ description: Coordinate explicitly assigned F10 workstreams or sequence competin
    For every new implementation session, include the [dispatch prompt](#implementation-dispatch).
 4. For competing PRs, use the [final integration procedure](../../../docs/agents/issue-tracker.md#final-integration).
    Report the active turn, waiting candidates and blockers together.
+   Release the turn on verified merge while the owner completes closeout.
    A paused coordinator stays paused until the user resumes it.
    Checkpoint on interruption. Never start a background polling loop.
 

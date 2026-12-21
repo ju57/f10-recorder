@@ -1,12 +1,19 @@
 # Exactly one reviewed conditional binding for this pair. No command here
 # creates authorization, moves a deadline, changes source policy or retries.
 function Assert-ConfirmationRelease {
- $authorization=[Text.Encoding]::UTF8.GetString((Read-Bounded (Join-Path $directory current-authorization.json) 8192))|ConvertFrom-Json
- if($authorization.approvedPlanSha256-cne$hash-or$authorization.approvedCaptures-ne$captures-or-not$authorization.questionItemId-or
+ param([string]$ExecutorPin = $env:F10_TEST_EXECUTOR_AUTHORIZATION_SHA256)
+ # Retained media needs its own approval. For C00 only the recording
+ # authority can differ from the human release of the invariant template.
+ $sources = if (!$retained) { 'primary-monitor+system-audio' }
+ $authorization = Read-RecordingAuthorization $directory $sources $entryUtc $ExecutorPin
+ $approvalId = if ($authorization.executor) { $authorization.invariantApprovalId } else { $authorization.questionItemId }
+ if($authorization.approvedPlanSha256-cne$hash-or$authorization.approvedCaptures-ne$captures-or
+  $approvalId -isnot [string] -or [string]::IsNullOrWhiteSpace($approvalId) -or
   ([DateTimeOffset]$authorization.approvedUtc).UtcDateTime-gt$entryUtc){throw 'Explicit current-task exact-plan release required'}
  $releasePath=Join-Path $directory approval-release.json
  $release=[Text.Encoding]::UTF8.GetString((Read-Bounded $releasePath 65536))|ConvertFrom-Json
- if($release.kind-cne'issue83-two-confirmation-release-v1'-or$release.questionItemId-cne$authorization.questionItemId-or
+ if($release.kind-cne'issue83-two-confirmation-release-v1'-or $release.questionItemId -isnot [string] -or
+  $release.questionItemId-cne$approvalId-or
   $release.approvedUtc-cne$authorization.approvedUtc-or$release.planSha256-cne$hash){throw 'One actual approval release must bind the final raw plan'}
  $t0=([DateTimeOffset]$release.approvedUtc).UtcDateTime
  if($t0-gt$entryUtc-or([DateTimeOffset]$a.expiresUtc).UtcDateTime-ne$t0.AddSeconds(3600)-or

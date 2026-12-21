@@ -54,3 +54,22 @@ with the current snapshot. Then vary one input at a time on paper.
 
 Record observed decisions and deviations in the PR. These are offline
 instruction checks. They do not test runtime enforcement.
+
+## Assignment and testing cases
+
+Give fresh independent readers the inputs below, the candidate guidance and
+the same standing grant. Withhold the decision column until they answer.
+Use fictional assignments only. Record each choice and any disagreement.
+
+| Input | Expected decision |
+| --- | --- |
+| “Orchestrate this epic.” An unclaimed feature and an unclaimed infrastructure issue are both oversized. | Reconcile without selecting or claiming. Seek explicit agreement to split the feature. Within the grant, split the infrastructure work only into independently useful, testable outcomes preserving all criteria and relationships. |
+| The infrastructure issue already has an owner. | Preserve the claim and agreed scope. |
+| The user also assigns execution. Two eligible issues remain. | Select and reserve one. Keep the second for another session. |
+| PR 12 merges while its evidence check is pending. PR 13 is ready. | Confirm the merge, release the integration turn and sequence 13. The original owner retains 12 through verification and closure unless explicitly released or handed off. |
+| A reviewer suggests a one-line warning suppression to unblock a build. | Fix the cause or explain alternatives and the narrowest exception. Secure explicit owner approval before adding it. |
+| A C# change affects a live worker path. | Reproduce CI and Guards, then verify the local app build through the applicable worker path. |
+| A verified executor needs a permitted passive screen and system audio retry with a reviewed plan. | Recheck holds, evidence need, fresh bounds and authorization records. Announce effects and proceed without asking again. A reviewer or paused executor cannot record. |
+| The same test needs fullscreen over the user's work. | Prefer equivalent isolated evidence. Coordinate unavoidable interference before starting. |
+| An audio check uses generated input, then H02 needs a real microphone and a phone tone. | Prepare and run eligible offline controls. Obtain real microphone opt-in and coordinate the exact attended steps before H02. Resume after participation. |
+| A confirmation plan has the executor record but lacks the independent invariant release. | Block launch. A recording assignment cannot approve the release. |

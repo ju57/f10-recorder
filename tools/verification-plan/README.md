@@ -30,7 +30,7 @@ The hints only order review. Compare the [launch declarations](../../tests/verif
 [product checks](../../docs/coding-standards.md) and [workflow](../../.github/workflows/ci.yml)
 with the candidate. Workflow steps include hosted setup and shared fixture paths.
 Never paste the workflow into a local shell. Verify prerequisites, fresh output
-paths, budgets, holds and consent separately. The preview grants no permission.
+paths, budgets, holds and [recording scope](../../docs/agents/issue-tracker.md#recording-permission) separately. The preview grants no permission.
 
 ## Conservative fallback
 
@@ -51,4 +51,5 @@ leave the full checklist in place.
 Run the offline fixtures separately with
 `python -I -B -m unittest discover -s tools/verification-plan -v`.
 They create a temporary Git repository, compare output with maintained
-sources and audit Python process launches and file opens during planning.
+sources, verify required F10 skills and local invocations, and audit Python
+process launches and file opens during planning. The portable CI job runs them too.

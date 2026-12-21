@@ -11,27 +11,22 @@ Start from the user's request. Standing permission alone starts no work.
 Questions, retrospectives and read-only investigations stay advisory.
 Independent reviewers report findings without writing.
 
-- For explicit orchestration, follow [F10 orchestration](.agents/skills/f10-orchestrator/SKILL.md).
-  Coordination alone does not claim an execution issue.
+- For explicit orchestration, use [`$f10-orchestrator`](.agents/skills/f10-orchestrator/SKILL.md).
+  Coordination alone excludes selecting, claiming and executing work.
 - For assigned issue selection, delivery or resumption, use [`$f10-issue`](.agents/skills/f10-issue/SKILL.md)
   and verify the current user grant and [scope](docs/agents/issue-tracker.md#scope-and-ownership).
-  Execute at most one issue per session. Keep a feature together through
-  verification before opening a PR. Standalone maintenance and investigation
-  issues follow their agreed deliverables.
+  Execute at most one issue per session. Use [`$f10-implement`](.agents/skills/f10-implement/SKILL.md)
+  for assigned code, tests and review fixes. Keep a feature together through
+  verification unless the user explicitly agrees to a split.
 
 ## Work on the issue
 
 - Never weaken enforcement, add suppressions, expand the diagnostic baseline or reduce test coverage without explicit owner approval in chat. Explain the reason, alternatives and narrowest exception first. Verify consent for protected changes before merging. Never post, edit or simulate owner approval. Follow the [approval procedure](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes).
-- Run the [C# source and product checks](docs/coding-standards.md#run-the-c-checks) for affected changes. Review capture-path advisories and justify new abstractions or dependencies with a present use case.
-
-- Use [`$f10-pr`](.agents/skills/f10-pr/SKILL.md) for every PR, including evidence reports. Use `Refs` only and verify [post-merge evidence](docs/agents/issue-tracker.md#after-merge) before closing.
-- Use a feature branch and follow the [PR workflow](README.md#contributing).
+- Use a feature branch and [`$f10-pr`](.agents/skills/f10-pr/SKILL.md) for every [PR](README.md#contributing), including evidence reports. Use `Refs` only. Retain ownership through [post-merge verification and closure](docs/agents/issue-tracker.md#after-merge) or explicit release or handoff.
 - Use Matt Pocock’s `$mattpocock-skills:code-review` for every local PR review and recheck, including documentation and workflow changes. Run independent read-only Standards and Spec reviewers in parallel. Every PR also requires GitHub Codex code review. Follow the [merge checks](docs/agents/issue-tracker.md#review-before-merge) on the latest commit. Never merge while either review is incomplete or findings remain unresolved.
-- Deliver the issue's agreed criteria through implementation, integration, verification and review fixes. Exercise the application path early and repair failures. Keep supporting changes with the complete, testable behavior they enable; justify separate prerequisite PRs.
-- Report milestones as progress updates and continue in the same turn. Before stopping, ask what you would do if the user said “go ahead”. If already authorized, do it, including gathering missing evidence.
-- For a [technical blocker](docs/agents/issue-tracker.md#blocker-recovery), try at least two distinct approaches when feasible. Continue while a promising authorized path remains.
-- End the turn when the requested outcome is verified, the user pauses work or every remaining path is blocked. Report what changed, what you verified, remaining gaps and any precise request.
-- Before asking for permission, complete independent preparation. Group foreseeable dependent actions with known scope, limits and conditions into one bounded request.
+- Exercise the application path early. Deliver the agreed criteria through integration, verification and review fixes. For standalone maintenance and investigation, verify the agreed deliverable.
+- Report milestones and continue authorized work in the same turn, including gathering missing evidence. For [technical blockers](docs/agents/issue-tracker.md#blocker-recovery), try at least two distinct approaches when feasible. Stop only at verified completion, a user pause or exhaustion of authorized paths. Report changes, evidence and gaps.
+- Prepare independent work first. Group foreseeable permissions into one precise request with scope, limits and conditions.
 - For multi-stage work, handoffs or resumption, use the [issue checkpoint, acceptance matrix and resumption procedure](docs/agents/issue-tracker.md#issue-checkpoint). Keep release qualification separate unless in scope.
 - Carry existing task authorization forward. Implementation or a local commit alone does not authorize pushing, merging, installing or publishing.
 - Preserve user media, settings, installed recorder/startup state and game/NVIDIA preferences. Use isolated test profiles and outputs; restore temporary changes and stop only task-owned processes. Follow the [recording policy](docs/agents/issue-tracker.md#recording-permission) for autonomous screen and system audio tests. Require explicit microphone consent.
@@ -56,9 +51,9 @@ Independent reviewers report findings without writing.
 
 - Scope and document roles: [README](README.md#documentation), current issue and [beta spec](docs/beta-spec.md). Check settings/code for implemented behavior and defaults; historical reports describe their bound candidates.
 - Issue operations and PR closeout: [issue tracker](docs/agents/issue-tracker.md). Triage changes: [label vocabulary](docs/agents/triage-labels.md).
-- Follow the [coding standards](docs/coding-standards.md) when writing or reviewing code. Update the glossary when shared product terms change.
-- Terminology/architecture: [glossary](GLOSSARY.md) and relevant [ADRs](docs/adr/). Use established terms, flag real gaps, and identify/explain any proposed ADR contradiction. UI/identity: [F10 design skill](.agents/skills/f10-design/SKILL.md).
-- Builds: use the SDK pinned in [global.json](global.json) and `./build-avalonia.ps1`. Select checks for changed paths from [CI](.github/workflows/ci.yml) and focused `tests/` scripts. Documentation changes need content/link review.
+- For code and reviews, follow [coding standards](docs/coding-standards.md). Run applicable [C# source and product checks](docs/coding-standards.md#run-the-c-checks), review capture advisories and justify new dependencies and abstractions.
+- Use the [glossary](GLOSSARY.md) for shared product terms and update it when they change. Flag gaps and explain any proposed departure from an [ADR](docs/adr/). For UI and identity use [`$f10-design`](.agents/skills/f10-design/SKILL.md).
+- Use the [pinned SDK](global.json) and [build routes](docs/coding-standards.md#run-the-c-checks). Select applicable [CI](.github/workflows/ci.yml) and focused tests. Review documentation content and links.
 - Native/UI checks: read [test effects](tests/test-effects.md) and preview supported `-Plan` routes before execution. Clock changes: [audio-clock checks](tests/audio-clock.md). Gaming/pacing measurements: [benchmark](tests/game-benchmark.md) and [frame lineage](tests/frame-lineage.md); expensive batches also require [experiment admission](tests/experiment-contract.md).
 - Replay validation/storage changes: [save-validation contract](docs/replay-save-validation.md) and [storage admission](docs/storage-admission.md), then the relevant [test route](tests/test-effects.md).
 - Release work: [release requirements](README.md#public-release-milestones) and [dependency notices](THIRD_PARTY_NOTICES). Keep credentials, recordings, vendor extracts and machine-specific evidence out of commits; local evidence belongs under ignored `artifacts/`.
