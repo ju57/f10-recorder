@@ -220,7 +220,7 @@ internal static class WindowMeasurement
                 using var cache = new ReplayCache(cacheDirectory: buffer,
                     volumeReservations: new ReplayVolumeReservations(authority, ReplayStorageSafety.MinimumBytes));
                 var source = (IReplaySessionSource)session;
-                var id = cache.RegisterSession(new WindowRetainedChecks.ClosedWindow(source, minute
+                var id = cache.RegisterSession(new WindowRetainedChecks.ClosedReplay(source, minute
                     ? WindowRetainedChecks.SampleLimits.Minute : WindowRetainedChecks.SampleLimits.ShortAudio));
                 cache.PreserveSession(id);
                 long? firstHealthySegmentQpc = null;

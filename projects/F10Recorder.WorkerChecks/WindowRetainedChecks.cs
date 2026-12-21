@@ -42,7 +42,7 @@ internal static class WindowRetainedChecks
         void Poll()
         {
             disk.PollOutput();
-            Require(clock.Elapsed.TotalSeconds < 60, "Window replay check timed out.");
+            Require(clock.Elapsed.TotalSeconds < 60, "Retained replay check timed out.");
         }
         try
         {
@@ -128,7 +128,7 @@ internal static class WindowRetainedChecks
         var segments = ReplaySelection.Read(Path.Combine(directory, "segments.csv"), directory);
         Require(segments.Count == hashes.Length - 1 + skip && segments[^1].End <= limits.Seconds &&
             segments.Select((s, i) => s.Path == Path.Combine(directory, $"chunk-{i:D9}.ts")
-                && s.Start == (i == 0 ? 0 : segments[i - 1].End)).All(v => v), "Invalid closed window fixture.");
+                && s.Start == (i == 0 ? 0 : segments[i - 1].End)).All(v => v), "Invalid closed replay fixture.");
 
         // Simulate noticing loss 250 ms after the last complete segment.
         // Never alter the timestamps or add frames to the actual retained files.
@@ -136,7 +136,7 @@ internal static class WindowRetainedChecks
         using var session = CaptureSession.OpenClosedForChecks(SampleInfo(directory, sample, frozen), frozen);
         var ledger = new ReplayVolumeReservations(Dir("authority"), ReplayStorageSafety.MinimumBytes);
         using var cache = new ReplayCache(cacheDirectory: buffer, volumeReservations: ledger);
-        var id = cache.RegisterSession(new ClosedWindow(session, limits));
+        var id = cache.RegisterSession(new ClosedReplay(session, limits));
         var lossKind = display ? ReplaySourceLoss.Display : ReplaySourceLoss.Window;
         try
         {
@@ -160,7 +160,7 @@ internal static class WindowRetainedChecks
                 "Invalid retained selection, publication identity or producer closure.");
             cache.PreserveSession(id);
             cache.RetireSessionAsync(id).GetAwaiter().GetResult();
-            Require(!cache.TrySave(id, Stopwatch.GetTimestamp(), clips).Accepted, "Retired window accepted another save.");
+            Require(!cache.TrySave(id, Stopwatch.GetTimestamp(), clips).Accepted, "Retired replay session accepted another save.");
             using var file = File.OpenRead(result.File);
             return new { source = Path.GetFileName(source), hashes, frozen, result.Interval.Start, end, savedEnd = result.Interval.End,
                 audio, result.Validation.Frames, result.Validation.CodedPictures, result.Validation.AudioPackets,
@@ -189,7 +189,7 @@ internal static class WindowRetainedChecks
         }
     }
 
-    internal sealed class ClosedWindow(IReplaySessionSource session, SampleLimits limits) : IReplaySessionSource
+    internal sealed class ClosedReplay(IReplaySessionSource session, SampleLimits limits) : IReplaySessionSource
     {
         public ReplaySessionInfo ReplayInfo => session.ReplayInfo;
         public bool Stopped => session.Stopped;
