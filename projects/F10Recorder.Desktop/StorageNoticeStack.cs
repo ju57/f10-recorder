@@ -11,6 +11,12 @@ internal sealed class StorageNoticeStack : IDisposable
     bool _showingPause;
     bool _sourceRearmed;
     long? _pendingVideoStartQpc;
+    (int Worker, int Producer, long Frames) _videoProgress;
+    readonly TimeProvider _clock;
+    string _lastVideoSampleTag;
+    long _lastVideoReportTimestamp;
+    TimeSpan _unchangedVideoTime;
+    bool _videoDelayed;
     NotificationKind _transientKind;
     // One exporting and two waiting requests can complete in one update.
     // Allocate passive windows on demand, then reuse them.
@@ -31,8 +37,9 @@ internal sealed class StorageNoticeStack : IDisposable
     Avalonia.PixelRect? _notificationBounds;
     bool observedHold, dismissedHold, screenshotPreparing;
     string holdId;
-    internal StorageNoticeStack()
+    internal StorageNoticeStack(TimeProvider clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _cards = [Problem, Target, Transient, RecordingChange];
         RecordingChange.Dismissed += () => Reposition(settings);
         Transient.Dismissed += () => Reposition(settings);
@@ -84,6 +91,8 @@ internal sealed class StorageNoticeStack : IDisposable
             if (CurrentChange(recorder, paused) && (paused || recorder.Metrics?.PendingVideoStartQpc == null))
             {
                 _pendingVideoStartQpc = null;
+                _videoDelayed = false;
+                _lastVideoSampleTag = null;
                 _showingPause = paused;
                 Show(RecordingChange, notice with
                 {
@@ -107,7 +116,8 @@ internal sealed class StorageNoticeStack : IDisposable
             _sourceRearmed = true;
             // Readiness is already in the current status. Keep a concurrent
             // result even when the user has dismissed the source warning.
-            if (Transient.HasNotice || _results.Exists(card => card.HasNotice) || !IsBuffering(recorder))
+            if (_videoDelayed || !IsBuffering(recorder) || Transient.HasNotice ||
+                _results.Exists(card => card.HasNotice))
             {
                 return;
             }
@@ -218,13 +228,68 @@ internal sealed class StorageNoticeStack : IDisposable
             window.ShowPrepared();
         }
     }
-    void ObserveStartup(IWindowsRecorder recorder, SettingsWindow currentSettings)
+    // The supervisor alone confirms an interruption. This warning reports missing progress
+    // while the same producer is still buffering, leaving time for polling and presentation.
+    bool UpdateVideoProgress(IWindowsRecorder recorder)
     {
-        // The current producer can survive Apply. A tentative update must
-        // not clear a dismissal for that same launch.
+        if (!IsBuffering(recorder) || recorder.Metrics is not
+            { WorkerProcessId: > 0, CaptureProcessId: > 0, EncodedFrames: > 0, SampledUtc.Length: > 0 } sample)
+        {
+            _lastVideoSampleTag = null;
+            return false;
+        }
+        var progress = (sample.WorkerProcessId, sample.CaptureProcessId, sample.EncodedFrames);
+        long now = _clock.GetTimestamp();
+        if (_lastVideoSampleTag == null || _videoProgress != progress)
+        {
+            _videoProgress = progress;
+            _unchangedVideoTime = TimeSpan.Zero;
+        }
+        else
+        {
+            // Repainting a status cannot start a warning. Use the tag for equality only.
+            if (_lastVideoSampleTag == sample.SampledUtc || _videoDelayed)
+            {
+                return _videoDelayed;
+            }
+            // One delayed reply can account for at most one normal client poll. A batch
+            // queued behind the UI thread therefore cannot count as a sustained stall.
+            var elapsed = _clock.GetElapsedTime(_lastVideoReportTimestamp, now);
+            var poll = TimeSpan.FromMilliseconds(250);
+            _unchangedVideoTime += elapsed < poll ? elapsed : poll;
+        }
+        _lastVideoSampleTag = sample.SampledUtc;
+        _lastVideoReportTimestamp = now;
+        return _unchangedVideoTime >= TimeSpan.FromMilliseconds(750);
+    }
+
+    void ObserveVideo(IWindowsRecorder recorder, SettingsWindow currentSettings)
+    {
+        // Apply can preserve the producer. Keep both active and dismissed warnings
+        // until confirmation identifies the current launch and frame count.
         if (recorder.Applying && !recorder.Paused && recorder.Metrics?.ReplayStorageSafetyHeld != true)
         {
             return;
+        }
+        bool wasDelayed = _videoDelayed;
+        _videoDelayed = UpdateVideoProgress(recorder);
+        if (_videoDelayed)
+        {
+            if (!wasDelayed)
+            {
+                if (recorder.ScreenshotInProgress)
+                {
+                    HideForScreenshot();
+                }
+                Show(RecordingChange, new RecorderNotice("Video updates delayed",
+                    "No new frames reported. Part of the replay may be missing.", NotificationKind.Warning, 0),
+                    currentSettings);
+            }
+            return;
+        }
+        if (wasDelayed && RecordingChange.HasNotice)
+        {
+            RecordingChange.Dismiss();
         }
         long? pending = CurrentChange(recorder, paused: false) ? recorder.Metrics?.PendingVideoStartQpc : null;
         if (pending.HasValue)
@@ -263,9 +328,9 @@ internal sealed class StorageNoticeStack : IDisposable
     internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, bool lossEvent = false)
     {
         FollowCapture(recorder, currentSettings);
-        ObserveStartup(recorder, currentSettings);
+        ObserveVideo(recorder, currentSettings);
         if (Transient.HasNotice && (IsObsoleteProgress(recorder, _transientKind) ||
-            _transientKind == NotificationKind.RecordingReady && !IsBuffering(recorder)))
+            _transientKind == NotificationKind.RecordingReady && (_videoDelayed || !IsBuffering(recorder))))
         {
             Transient.Dismiss();
         }

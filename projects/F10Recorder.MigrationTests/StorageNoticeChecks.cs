@@ -424,6 +424,7 @@ internal static class StorageNoticeChecks
         CheckRepeatedLoss(root, CapturePhase.TargetMinimized, failures);
         CheckSavedActions(root, failures);
         await CheckWaitingForVideoAsync(root, failures);
+        CheckStalledVideoFeedback(root);
         Require(failures.Count == 0, string.Join(" ", failures));
     }
 
@@ -632,6 +633,118 @@ internal static class StorageNoticeChecks
         metrics.ReplayStorageSafetyHeld = true;
         await PollAsync();
         Require(!stack.RecordingChange.HasNotice && !client.CanSave, "A hold looked like ordinary delayed video.");
+    }
+
+    sealed class VideoNoticeClock : TimeProvider
+    {
+        long _milliseconds;
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() => _milliseconds;
+        internal void Advance(int milliseconds) => _milliseconds += milliseconds;
+    }
+
+    static void CheckStalledVideoFeedback(string root)
+    {
+        const string Instance = "stalled-video";
+        const string Heading = "Video updates delayed";
+        var config = new Settings { CaptureMode = "window" };
+        var clock = new VideoNoticeClock();
+        using var stack = new StorageNoticeStack(clock);
+        using var client = CreateNoticeClient(Instance, config, root, stack);
+        var actions = new NoticeActions(client);
+        actions.Attach(stack);
+        client.Changed += () => stack.ObserveSource(client, null);
+        var clockOffset = TimeSpan.Zero;
+        int revision = 0;
+        void Poll(long frames, int pid = 7, bool applying = false, CapturePhase phase = CapturePhase.Buffering)
+        {
+            client.Update(new WorkerStatus
+            {
+                Instance = Instance,
+                Revision = ++revision,
+                Config = config,
+                Phase = phase,
+                State = phase == CapturePhase.Buffering ? "Buffering" : "Video stopped.",
+                Ready = phase == CapturePhase.Buffering,
+                CanSave = true,
+                Applying = applying,
+                ScreenshotInProgress = true,
+                Metrics = new RecorderMetrics
+                {
+                    WorkerProcessId = 3,
+                    CaptureProcessId = pid,
+                    EncodedFrames = frames,
+                    CaptureProgressSeconds = revision * .25,
+                    SampledUtc = (DateTime.UnixEpoch.AddMilliseconds(revision * 250) + clockOffset).ToString("O")
+                }
+            });
+            Require(stack.FirstVisible == null, "Progress feedback escaped screenshot preparation.");
+        }
+
+        Poll(249);
+        Poll(251);
+        clock.Advance(810);
+        stack.ObserveSource(client, null);
+        Require(!stack.RecordingChange.HasNotice, "Redisplaying one status looked like missing video.");
+        Poll(251);
+        Poll(251);
+        Poll(251);
+        Require(!stack.RecordingChange.HasNotice, "One delayed reply and a queued batch triggered feedback.");
+        clock.Advance(250);
+        Poll(251);
+        clock.Advance(249);
+        Poll(251);
+        Require(!stack.RecordingChange.HasNotice, "Feedback was early.");
+        clock.Advance(1);
+        Poll(251);
+        Require(stack.RecordingChange.HasNotice && stack.RecordingChange.Heading == Heading &&
+            !stack.Target.HasNotice && client.Ready && client.CanSave,
+            "Repeated encoder counts while buffering need a warning before the worker confirms loss.");
+        CheckPassive(stack.RecordingChange);
+        Poll(251, applying: true);
+        Require(stack.RecordingChange.HasNotice, "Pending Apply cleared feedback before confirmation.");
+        Poll(251);
+        Require(stack.RecordingChange.HasNotice, "Confirmation reset the same producer.");
+        Dismiss(actions, Heading).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Poll(251, applying: true);
+        Poll(251);
+        clock.Advance(810);
+        Poll(251);
+        Poll(251);
+        Poll(251);
+        Require(!stack.RecordingChange.HasNotice, "Apply undid dismissal for the same producer.");
+
+        Poll(252);
+        clock.Advance(810);
+        Poll(252, pid: 8);
+        Require(!stack.RecordingChange.HasNotice, "A new producer inherited the old count.");
+        Poll(252, pid: 8);
+        Poll(252, pid: 8);
+        clock.Advance(749);
+        Poll(252, pid: 8);
+        Require(!stack.RecordingChange.HasNotice, "Queued updates defeated the monotonic delay.");
+        clock.Advance(1);
+        stack.ObserveSource(client, null);
+        Require(!stack.RecordingChange.HasNotice, "Repainting the same status triggered a warning.");
+        clock.Advance(249);
+        Poll(252, pid: 8);
+        clock.Advance(250);
+        Poll(252, pid: 8);
+        Require(stack.RecordingChange.Heading == Heading && stack.RecordingChange.HasNotice,
+            "A distinct delay inherited the previous dismissal.");
+        Poll(253, pid: 8);
+        Require(!stack.RecordingChange.HasNotice && !stack.Target.HasNotice, "Progress reported a gap.");
+
+        clockOffset = TimeSpan.FromMinutes(-1);
+        for (int i = 0; i < 3; i++)
+        {
+            clock.Advance(250);
+            Poll(253, pid: 8);
+        }
+        Require(stack.RecordingChange.HasNotice, "Moving the civil clock backwards prevented the feedback.");
+        Poll(253, pid: 8, phase: CapturePhase.WaitingForTarget);
+        Require(stack.Target.HasNotice && !stack.RecordingChange.HasNotice,
+            "Provisional feedback obscured the confirmed interruption.");
     }
 
     static void CheckQueuedNotice(string root)

@@ -156,6 +156,15 @@ when promoted or finished and preserves the active request's result.
 Deliver a pending launch through the worker protocol. Verify that the
 waiting message clears on the first positive count and stays dismissed
 for the same attempt if hidden by the user, including across Apply.
+While buffering, repeat a positive encoded frame count from the same
+worker and producer as the shared clock advances. Expect a warning after
+750 ms of observed delay. Count at most 250 ms of local monotonic time
+per distinct reply. Repainting an old status, a single delayed reply
+and a batch of queued updates must leave the warning hidden. Adjust only
+the test timestamps to check a wall clock rollback. Retain the warning
+or its dismissal through a pending Apply on the same producer. Clear
+feedback on progress or producer change. The provisional warning must
+leave Save eligibility unchanged and give way to a confirmed interruption.
 Send a recovery and a second loss with the original reason in one poll.
 The second warning must appear once even if the first was dismissed.
 Check both recovery and minimization. Give two identical gap descriptions
