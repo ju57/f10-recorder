@@ -156,6 +156,43 @@ internal static class WorkerChecks
             try { return ReplayCalibrationRun.PlaybackAdmissionCommand(args); }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
+        if (args is ["--storage-revalidate-export-plan"])
+        {
+            Console.WriteLine("Offline one-minute reference pair. Requires a reviewed ExportReview plan and SHA256, preserved original TS objects and original MP4 hashes. No capture, account activation or admission. Up to 600 s, seven roles, 200 MB inputs, 500 MB output component, separate copy, scratch, history and closure reserves, at least 60 GB free. Keep all evidence. Check metadata with --storage-revalidate-export-check <plan> <sha256>. Run with --storage-revalidate-export <plan> <sha256>.");
+            return 0;
+        }
+        if (args is ["--storage-revalidate-export" or "--storage-revalidate-export-check", var exportReview, var reviewDigest])
+        {
+            try
+            {
+                return ReplayCalibrationRun.RevalidateExport(Path.GetFullPath(exportReview), reviewDigest,
+                    checkOnly: args[0] == "--storage-revalidate-export-check");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
+                or InvalidOperationException or ArgumentException or OverflowException or System.ComponentModel.Win32Exception)
+            {
+                Console.Error.WriteLine("Export comparison refused. " + error.Message);
+                return 1;
+            }
+        }
+        if (args is ["--storage-build-proof", var measuredDirectory, var measuredExporter])
+        {
+            return ReplayCalibrationCatalogChecks.BuildProof(Path.GetFullPath(measuredDirectory), measuredExporter);
+        }
+        if (args is ["--storage-rebuild-check", var action, var rebuildRoot])
+        {
+            return ReplayCalibrationCatalogChecks.Rebuild(action, Path.GetFullPath(rebuildRoot));
+        }
+        if (args is ["--storage-notice-check", var expectedHeading, var expectedPause])
+        {
+            string actual = null;
+            new RecorderNotifications((title, _, _, _) => actual = title)
+                .StateChanged(CapturePhase.Buffering, "", true, false, new Settings(), true);
+            var paused = ReplayPresentation.Describe(CapturePhase.Paused, "", true, false,
+                false, false, false, true, 0);
+            return actual == expectedHeading && paused.Heading == expectedPause
+                && WindowStyles.Passive(0, 0).Item2 == 0x080800A1 ? 0 : 1;
+        }
         if (args is ["--playback-storage", var playbackRoot])
             return ReplayCalibrationCatalogChecks.PlaybackChecks(Path.GetFullPath(playbackRoot));
         if (args is ["--playback-storage", var inventoryRoot, var stereoReport, var videoReport])

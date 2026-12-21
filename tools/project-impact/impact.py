@@ -10,11 +10,12 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict, deque
 from pathlib import Path
 
-# Reviewed 6cfb5a5 predates PacketMeasurement and Metrics. Never infer that layout
-# from a missing project alone, which could also be incomplete input.
+# Reviewed 6cfb5a5 predates PacketMeasurement, Metrics and the storage generator.
+# A missing project alone could also indicate incomplete input.
 PRE_PACKET = "07fca72a9fd736f47625f715ef84207a81a1ae976321bab9e5402273ab65fb64"
 PACKET = "tests/PacketMeasurement/PacketMeasurement.csproj"
 METRICS = "tests/Metrics/Metrics.csproj"
+STORAGE_BUILD = ("projects/Directory.Build.targets", "projects/ReplayStorageGenerator.cs")
 
 
 def snapshot_digest(files):
@@ -76,6 +77,9 @@ def reviewed_inputs():
 
 
 def build_input(path):
+    # The shared target compiles the generator directly, outside a project.
+    if path in STORAGE_BUILD:
+        return True
     name = posixpath.basename(path).lower()
     return name.endswith(("proj", ".props", ".targets", ".rsp", ".globalconfig",
                           ".ruleset", ".sln", ".slnx")) or name in {
@@ -88,6 +92,8 @@ def graph(files):
     if PACKET not in files and snapshot_digest(files) == PRE_PACKET:
         del pins[PACKET]
         del pins[METRICS]
+        for path in STORAGE_BUILD:
+            del pins[path]
     actual = {p: oid for p, oid in files.items() if build_input(p)}
     drift = sorted(p for p in pins.keys() | actual.keys() if pins.get(p) != actual.get(p))
     if drift or not pins:

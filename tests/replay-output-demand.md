@@ -1,5 +1,72 @@
 # Supplied replay output demand checks
 
+## Storage rebuild and export checks
+
+On Windows, preview `./tests/storage-rebuild-checks.ps1 -Plan` and run the
+same script without the switch. It builds seven isolated Release candidates
+using private synthetic metadata on NTFS. The consumer changes the Git
+revision, an actual notice title, the paused state heading in Core and
+the passive window flags in Windows. It exercises mixed, silent and separate
+playback, direct measurements, window admission and Resume. The remaining
+builds change a storage guard, the free-space floor, add an unknown class
+inside a presentation file, redirect a storage calculation through a C#
+extension block and introduce a direct dependency on presentation.
+The test also tries an altered producer and consumer, substituted historical
+images and digests, changed contracts, engine and policy, missing proof,
+missing package files before and after a rebuild, another host, an
+incompatible volume and allocation unit, and insufficient space. It uses
+no media or account activation. Keep the trial and scratch directories,
+the manifest with the verdict and the sibling inventory for review.
+See the [runtime contract](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder).
+
+### Comparing a retained one-minute pair
+
+`dotnet $checks --storage-revalidate-export-plan` is an inert preview.
+Run `--storage-revalidate-export-check <plan> <sha256>` to verify the plan,
+metadata, applicable host, volume, engine and space before opening the TS
+objects or starting any export. The separate
+`--storage-revalidate-export <plan> <sha256>` operation
+requires a reviewed, hash-bound [ExportReview](../projects/F10Recorder.WorkerChecks/ReplayCoverageRetained.cs)
+plan. It exercises only the original one-minute 1920×1080 mixed reference
+case, one training or held-out label at a time. Use the original label and
+both uppercase MP4 hashes. In `Pair`, bind the original v9 measurement bytes
+or the complete mixed playback envelope, including its stream inventories,
+as `FreezePath` and `FreezeSha256`, the complete ordered selection JSONL,
+native input objects, hashes and independent mapping review. Use the existing
+retained v9 resource limits with `FreshCandidateAdmission` set to
+`storage-export-review-v1`, a single matching label, fresh private root,
+explicit UTC expiry,
+history budget, at least 60 decimal GB free reserve and all workspace reserves.
+Never use a coverage confirmation as the measurement.
+
+Set `MappingReviewPath` to an independent Markdown or JSON review. Its
+SHA-256 must match `Pair.MappingReviewHash` and differ from the other
+documents. In `Pair.Resources.Files`, pin exactly eight canonical absolute
+paths and their uppercase SHA-256 digests. Include the running host, WorkerChecks,
+Windows and Core assemblies, the approved FFmpeg executable, the original
+receipt, selection and review. Keep TS paths in the input map and selected
+input list. Preflight rejects extra or substituted file pins, aliases and
+TS hashes. Use ordinary local files with one link each. The check pins the
+objects and their parents and bounds their size before hashing. The limits
+are 128 KiB for the plan, receipt and review, 2 MiB for the selection,
+16 MiB per runtime or library and 256 MiB for the engine.
+
+The diagnostic can read the original v6 policy with v2 exact re-encoding
+or the current policy with its current exact recipe. Runtime admission and
+coverage issuance continue to require their own authorized formats. The
+diagnostic always runs the current exporter. A hash mismatch on either MP4
+ends the comparison, including changes to timing tables alone.
+
+Follow [trial admission](experiment-contract.md) and [disk preflight](artifact-lifecycle.md)
+before running. Stop on any mismatch. The report binds the plan, original
+receipt, running exporter, selection, storage trace, both output hashes
+and observed allocation. Preserve all failures. Review the report and raw
+evidence independently. A passing pair verifies only that selection. It
+cannot refit a model, authorize a new consumer, replace live growth or
+shutdown evidence, or qualify another profile. No receipt is issued.
+
+## Supplied demand
+
 This is a partial implementation of issue #13 criterion 2. Ordinary capture
 sessions now read the account-private reference calibration catalog. No qualified
 empirical model is shipped: missing, stale, malformed or inapplicable evidence

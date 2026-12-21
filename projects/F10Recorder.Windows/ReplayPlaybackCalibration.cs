@@ -82,10 +82,14 @@ internal static partial class ReplayCalibrationCatalog
             try { bytes = ReadPlaybackFile(directory, key); }
             catch (FileNotFoundException) { return Missing(); }
             var envelope = ReadEvidence<ReplayPlaybackReceipt>(bytes);
-            ValidatePlayback(envelope, key, host ?? HostIdentity);
-            var model = envelope.Measurement.Model;
+            ValidatePlayback(envelope, key, host ?? HostIdentity, directory);
+            var model = Project(envelope.Measurement, envelope.Context.Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes));
             var binding = new ReplayPlaybackBinding(Path.GetFullPath(directory), key, ByteHash(bytes), envelope.Revision);
             return new(model with { Playback = binding, Revision = PlaybackRevisionHash(model.Revision, binding) }, null);
+        }
+        catch (ReplayBuildException error)
+        {
+            return new(null, error.Message) { BuildProblem = error.Problem };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception
             or JsonException or ArgumentException or OverflowException or InvalidOperationException or NotSupportedException)
@@ -98,7 +102,7 @@ internal static partial class ReplayCalibrationCatalog
             if (key.TrackLayout == AudioTrackLayout.Separate)
                 return new(null, "Separate audio tracks require a matching two-track storage measurement.");
             if (!key.Audio) return new(null, "Video-only capture requires a matching storage measurement.");
-            var legacy = LoadFrom(directory, host, key.Minutes);
+            var legacy = LoadFrom(directory, host, key.Minutes, playback: key);
             if (legacy.Model is not { } model || string.IsNullOrEmpty(key.Endpoint)) return legacy;
             // Legacy direct receipts carry only the scope digest. Match the
             // exact selected ID without enumerating devices during preflight.
@@ -111,7 +115,7 @@ internal static partial class ReplayCalibrationCatalog
         }
     }
 
-    static byte[] ReadPlaybackFile(string directory, ReplayPlaybackKey key)
+    internal static byte[] ReadPlaybackFile(string directory, ReplayPlaybackKey key)
     {
         using var owner = TrustedStorage.Acquire(directory);
         string path = Path.Combine(directory, key.FileName);
@@ -136,7 +140,7 @@ internal static partial class ReplayCalibrationCatalog
     {
         string measured = PlaybackModelRevision(model, binding.Key.Audio, host, binding.Key.TrackLayout);
         return model.ReplayMinutes == binding.Key.Minutes && model.PrivateReceipt == null && model.Coverage == null
-            && model.Revision == PlaybackRevisionHash(measured, binding)
+            && model.Revision == PlaybackRevisionHash(RuntimeRevision(measured, model.Measurement), binding)
             && ByteHash(ReadPlaybackFile(binding.Directory, binding.Key)) == binding.FileHash;
     }
 
@@ -181,7 +185,47 @@ internal static partial class ReplayCalibrationCatalog
         return receipt;
     }
 
-    static void ValidatePlayback(ReplayPlaybackReceipt receipt, ReplayPlaybackKey key, string host)
+    static void ValidatePlayback(ReplayPlaybackReceipt receipt, ReplayPlaybackKey key, string host, string directory = null)
+    {
+        ValidatePlaybackEnvelope(receipt, key);
+        Validate(receipt.Measurement, host, videoOnly: !key.Audio,
+            separate: key.TrackLayout == AudioTrackLayout.Separate, directory: directory);
+        ValidatePlaybackOutputs(receipt, key);
+    }
+
+    // A diagnostic reads the original evidence under its measured exporter.
+    // It must not project a model or confer authority on the consumer.
+    internal static ReplayCalibrationReceipt ReadExportBaseline(byte[] evidence)
+    {
+        Require(evidence is { Length: > 0 and <= MaximumBytes }, "Export baseline size is invalid.");
+        using var document = JsonDocument.Parse(evidence, new JsonDocumentOptions { MaxDepth = 32 });
+        var bytes = evidence;
+        if (document.RootElement.TryGetProperty("Measurement", out var inner))
+        {
+            var envelope = ReadEvidence<ReplayPlaybackReceipt>(evidence);
+            var key = new ReplayPlaybackKey(1, true, envelope.Context?.Endpoint);
+            ValidatePlaybackEnvelope(envelope, key);
+            bytes = System.Text.Encoding.UTF8.GetBytes(inner.GetRawText());
+            var measured = ReadOriginal(bytes);
+            ValidatePlaybackOutputs(envelope, key);
+            return measured;
+        }
+        return ReadOriginal(bytes);
+
+        static ReplayCalibrationReceipt ReadOriginal(byte[] original)
+        {
+            var raw = ReadEvidence<ReplayCalibrationReceipt>(original);
+            var exporter = ReplayExporterIdentity.ForCurrentEngine(raw.ExporterIdentity);
+            Require(raw.Revision == ReceiptRevision && raw.Model?.ReplayMinutes == 1 && exporter != null,
+                "The reference export requires one minute, the same engine and both original image hashes.");
+            var format = exporter.Policy == ExportFormat.BeforeSeparateAudio.Policy
+                ? ExportFormat.BeforeSeparateAudio : ExportFormat.Current;
+            Require(exporter.Policy == format.Policy, "Unknown export policy.");
+            return ReadMeasurement(new("original", original, ByteHash(original), OriginalModelHash(original), null), format);
+        }
+    }
+
+    static void ValidatePlaybackEnvelope(ReplayPlaybackReceipt receipt, ReplayPlaybackKey key)
     {
         bool separate = key.TrackLayout == AudioTrackLayout.Separate;
         Require(Enum.IsDefined(key.TrackLayout) && (!separate || key.Audio), "Invalid playback layout.");
@@ -199,9 +243,14 @@ internal static partial class ReplayCalibrationCatalog
             "The measured playback device or format does not match.");
         var expected = CaptureSession.ReferenceRecipe(key, receipt.DisplayOutput);
         Require(context.Arguments != null && context.Arguments.SequenceEqual(expected.Arguments)
-            && context.Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes) == measurement.Model.Scope,
+            && context.Scope(measurement.ExporterIdentity, key.Minutes) == measurement.Model.Scope,
             "Capture arguments or scope differ from this playback profile.");
-        Validate(measurement, host, videoOnly: !key.Audio, separate: separate);
+    }
+
+    static void ValidatePlaybackOutputs(ReplayPlaybackReceipt receipt, ReplayPlaybackKey key)
+    {
+        var measurement = receipt.Measurement;
+        bool separate = key.TrackLayout == AudioTrackLayout.Separate;
         if (separate) ValidateSeparateBatch(receipt.Separate, measurement);
         Require(measurement.Sources.Select(s => (s.Capture.ProcessId, s.Capture.StartedUtcTicks)).Distinct().Count() == 6,
             "Each acquisition requires an independent capture.");

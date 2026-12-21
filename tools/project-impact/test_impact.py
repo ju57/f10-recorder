@@ -24,6 +24,8 @@ class ImpactTests(unittest.TestCase):
             cls.current["tests/PacketMeasurement/Program.cs"] = "0" * 40
             cls.current[impact.METRICS] = cls.files["tests/Guards/Guards.csproj"]
             cls.current["tests/Metrics/Program.cs"] = "0" * 40
+            for path in ("projects/Directory.Build.targets", "projects/ReplayStorageGenerator.cs"):
+                cls.current[path] = impact.reviewed_inputs()[path]
 
     def test_identical_project_blobs_have_separate_source_roots(self):
         guards = "tests/Guards/Guards.csproj"
@@ -99,6 +101,16 @@ class ImpactTests(unittest.TestCase):
         result = json.loads(output.getvalue())
         self.assertEqual(result["affected"], "all projects")
         self.assertIn(expected, result["uncertainty"][0])
+
+    def test_storage_build_inputs_require_review_and_keep_every_project(self):
+        projects = {p for p in self.current if p.endswith(".csproj")}
+        for path in ("projects/Directory.Build.targets", "projects/ReplayStorageGenerator.cs"):
+            with self.subTest(path=path):
+                result = self.analyze_current([path])
+                self.assertEqual(result["uncertainty"], ["shared or project build input: " + path])
+                self.assertEqual(set(result["affected"]), projects)
+                self.assert_drift(self.current | {path: "0" * 40}, path)
+                self.assert_drift({p: oid for p, oid in self.current.items() if p != path}, path)
 
     def test_removed_reference_or_link_rejected_before_parsing(self):
         original = impact.git("cat-file", "blob", self.files[WORKER])

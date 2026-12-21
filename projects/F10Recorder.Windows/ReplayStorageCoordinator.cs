@@ -84,13 +84,28 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         var capacity = reservations.ObserveUnreserved(cache, files, excludeOwner);
         return ReplayStorageSafety.Assess(new(capacity.Volume, capacity.AllocationUnit, capacity.Bytes), headroom);
     }
+    ReplayCalibrationAvailability CheckBuild(ReplayPlaybackKey key, bool window)
+    {
+        var qualification = Qualification(key, window);
+        if (qualification.BuildProblem == ReplayBuildProblem.None)
+        {
+            return qualification;
+        }
+        Log.Write(qualification.Reason);
+        throw new IOException(qualification.BuildProblem switch
+        {
+            ReplayBuildProblem.MissingPackage => qualification.Reason,
+            ReplayBuildProblem.MissingProof => "Verify the original recorder build before reusing replay storage measurements.",
+            _ => "Revalidate replay storage for this recorder version."
+        });
+    }
     // This nonmedia preflight deliberately precedes Commit, dependency discovery,
     // audio metadata and probing. Actual scope is checked again before acquisition.
     internal void RequireAdmission(string cache, string output, Settings settings = null)
     {
         var key = settings == null ? ReplayPlaybackKey.Legacy(5) : ReplayPlaybackKey.From(settings);
         bool window = settings?.CaptureMode == "window";
-        var qualification = Qualification(key, window);
+        var qualification = CheckBuild(key, window);
         var model = qualification.Model;
         if ((!key.Audio || key.TrackLayout == AudioTrackLayout.Separate) && model == null)
             throw new IOException("Capture requires qualified capture headroom. " + qualification.Reason);
@@ -101,6 +116,11 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             throw new IOException("Capture requires a qualified model matching the current cache and output volumes.");
         var result = Observe(cache, model.CaptureHeadroom);
         if (!result.SafeToResume) throw new IOException(result.Reason);
+        if (model.Measurement is { } origin)
+        {
+            Log.Write($"Replay storage reused receipt {origin.ReceiptHash} from {origin.Exporter}. " +
+                $"Storage compatibility verified. Current exporter {ReplayReferenceModel.ExporterIdentity}.");
+        }
     }
     // Changing the selected endpoint changes the measured scope. Reject an
     // unqualified switch before tearing down the user's current replay history.
@@ -110,7 +130,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         if ((active == null && !waitingForWindow) || (key.Audio && string.IsNullOrEmpty(key.Endpoint)))
             throw new IOException("Cannot verify the playback change while capture is starting. Current settings are unchanged.");
         bool window = next.CaptureMode == "window";
-        var model = Qualification(key, window).Model;
+        var model = CheckBuild(key, window).Model;
         if (model == null || window && !WindowReplayProfile.Matches(next))
             throw new IOException("This audio setting lacks matching recording storage measurements. Current settings are unchanged.");
         return model;
@@ -133,7 +153,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         RequireResume(cache, output, ReplayPlaybackKey.Legacy(replayMinutes));
     internal void RequireResume(string cache, string output, ReplayPlaybackKey key, bool window = false)
     {
-        var model = Qualification(key, window).Model;
+        var model = CheckBuild(key, window).Model;
         if (model?.CaptureHeadroom == null)
             throw new IOException("Resume requires qualified capture headroom; this recording profile is unmeasured.");
         if (!producerAbsenceConfirmed && !CapturePending && latch.ProducerAbsenceConfirmed())

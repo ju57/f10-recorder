@@ -94,9 +94,9 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         string clockFilter, string endpoint, int sampleRate, int channels, string format) =>
         FromContext(BindContext(args, target, directory, clockFilter, endpoint, sampleRate, channels, format));
 
-    internal string Scope(int minutes) => ReplayReferenceModel.Hash(new {
+    internal string Scope(int minutes, string measuredExporter = null) => ReplayReferenceModel.Hash(new {
         source = "selected-window-v1", ArgumentsHash, EndpointHash, width = 1920, height = 1080,
-        sampleRate = 48000, channels = 2, format = "f32le", exporter = ReplayReferenceModel.ExporterIdentity, minutes });
+        sampleRate = 48000, channels = 2, format = "f32le", exporter = measuredExporter ?? ReplayReferenceModel.ExporterIdentity, minutes });
 }
 
 internal sealed record WindowReplayReceipt(WindowReplayProfile Profile, ReplayCalibrationReceipt Measurement);

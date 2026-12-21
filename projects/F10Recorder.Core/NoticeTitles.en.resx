@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Paused"><value>Replay recording paused</value></data>
+  <data name="Starting"><value>Starting replay recording</value></data>
+  <data name="Recovered"><value>Replay recording recovered</value></data>
+  <data name="Active"><value>Replay recording active</value></data>
+  <data name="Recovering"><value>Recording is recovering</value></data>
+  <data name="Minimized"><value>Selected window minimized</value></data>
+  <data name="Closed"><value>Selected window unavailable</value></data>
+  <data name="Waiting"><value>Waiting for a window</value></data>
+  <data name="Saving"><value>Saving replay…</value></data>
+  <data name="Skipped"><value>Replay skipped</value></data>
+  <data name="Canceled"><value>Replay canceled</value></data>
+  <data name="Saved"><value>Replay saved</value></data>
+  <data name="Failed"><value>Replay not saved</value></data>
+</root>
