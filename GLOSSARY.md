@@ -157,6 +157,10 @@ _Avoid_: New capture
 The decision whether a proposed operation fits alongside existing storage commitments while preserving required free space on each affected volume.
 _Avoid_: Free space on the destination alone
 
+**Replay save availability**:
+The **recorder worker**’s latest assessment of whether a new replay request can start or join the queue. An available slot can fill or **storage admission** can fail before the worker accepts the request.
+_Avoid_: Guaranteed acceptance, reserved slot
+
 **Accepted replay save**:
 A request the **recorder worker** has taken responsibility for, whether waiting or exporting. Its eventual result can be saved, failed, canceled or skipped.
 _Avoid_: Saved clip, save notification

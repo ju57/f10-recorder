@@ -216,8 +216,7 @@ public sealed class App : Application
             Recorder.Applying,
             Recorder.Saving,
             Recorder.SaveRegistered,
-            Recorder.Metrics?.BufferedSeconds ?? 0,
-            Recorder.CanQueueReplay);
+            Recorder.Metrics?.BufferedSeconds ?? 0);
         SettingsWindow.UpdateState();
         statusItem.Header = status.Heading;
         pauseItem.Header = Recorder.Paused ? "Resume recording" : "Pause recording";
@@ -249,7 +248,7 @@ public sealed class App : Application
             CaptureReady = Recorder.Ready,
             CapturePhase = Recorder.Phase.ToString(),
             RecordingEnabled = !Recorder.Paused,
-            CanSaveReplay = Recorder.CanSave && !Recorder.Applying && (!Recorder.Saving || Recorder.CanQueueReplay),
+            CanSaveReplay = Recorder.CanSave && !Recorder.Applying,
             SavingReplay = Recorder.Saving,
             SettingsVisible = SettingsWindow.IsVisible,
             SettingsWindow = SettingsWindow.TryGetPlatformHandle()?.Handle.ToInt64() ?? 0,

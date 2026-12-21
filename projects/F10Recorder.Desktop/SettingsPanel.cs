@@ -196,7 +196,7 @@ internal sealed class SettingsPanel : UserControl
             "Save replay",
             () =>
             {
-                if (CanUseCaptureActions() && recorder.CanSave && (!recorder.Saving || recorder.CanQueueReplay))
+                if (CanUseCaptureActions() && recorder.CanSave)
                 {
                     recorder.SaveReplay();
                 }
@@ -936,8 +936,7 @@ internal sealed class SettingsPanel : UserControl
             recorder.Applying,
             recorder.Saving,
             recorder.SaveRegistered,
-            recorder.Metrics?.BufferedSeconds ?? 0,
-            recorder.CanQueueReplay);
+            recorder.Metrics?.BufferedSeconds ?? 0);
         state.Text = entry.CanEdit ? status.Heading : "Recording status unavailable";
         state.Foreground = entry.CanEdit && status.Healthy && recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
         stateDetail.Text = entry.CanEdit ? status.Detail : "Recording readiness cannot be confirmed while this profile needs attention.";
@@ -956,7 +955,8 @@ internal sealed class SettingsPanel : UserControl
             replayRequests.Children.Clear();
             if (requests.Length > 0)
             {
-                replayRequests.Children.Add(Ui.Label($"{requests.Count(r => r.State == "Queued")} of 2 waiting", 13, Ui.Muted));
+                int waiting = requests.Count(r => r.State == "Queued");
+                replayRequests.Children.Add(Ui.Label($"{waiting} of {ReplayCache.WaitingCapacity} waiting", 13, Ui.Muted));
             }
             foreach (var request in requests)
             {

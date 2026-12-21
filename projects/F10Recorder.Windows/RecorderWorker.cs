@@ -70,7 +70,8 @@ internal static class RecorderWorker
         {
             host.Microphone?.Refresh();
             host.SyncMicrophoneShortcut();
-            var metrics = host.Metrics;
+            var (replay, canSave) = host.ReadReplayStatus();
+            var metrics = host.ReadMetrics(replay);
             metrics.WorkerProcessId = Environment.ProcessId;
             double now = metricsClock.Elapsed.TotalSeconds;
             using (var process = Process.GetCurrentProcess())
@@ -99,7 +100,13 @@ internal static class RecorderWorker
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             }
-            return new WorkerStatus { ReplayRequests = host.ReplayRequests, Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext, Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused, Ready = host.Ready && metrics.CaptureProcessId != 0, Phase = host.Phase, CanSave = host.CanSave, Applying = host.Applying, Saving = host.Saving, ScreenshotInProgress = host.ScreenshotInProgress,
+            return new WorkerStatus
+            {
+                ReplayRequests = replay.Requests.ToArray(), CanSave = canSave, Saving = replay.Saving,
+                Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext,
+                Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused,
+                Ready = host.Ready && metrics.CaptureProcessId != 0, Phase = host.Phase, Applying = host.Applying,
+                ScreenshotInProgress = host.ScreenshotInProgress,
                 Microphone = host.Microphone?.State, MicrophoneDevices = host.Microphone?.Devices,
                 MicrophoneError = host.Microphone?.Error,
                 MicrophoneShortcut = host.MicrophoneShortcutState,

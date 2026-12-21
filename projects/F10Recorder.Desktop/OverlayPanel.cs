@@ -129,8 +129,7 @@ internal sealed class OverlayPanel : UserControl
             recorder.Applying,
             recorder.Saving,
             recorder.SaveRegistered,
-            recorder.Metrics?.BufferedSeconds ?? 0,
-            recorder.CanQueueReplay);
+            recorder.Metrics?.BufferedSeconds ?? 0);
         state.Text = status.Heading;
         state.Foreground = status.Healthy && recorder.SaveRegistered ? Ui.Accent : Ui.Warning;
         detail.Text = status.Detail;

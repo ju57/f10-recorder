@@ -53,7 +53,8 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public bool Paused => status.Paused;
     public bool Ready => status.Ready;
     public CapturePhase Phase => status.Phase;
-    public bool CanSave => status.CanSave;
+    // A busy worker with no request rows has not demonstrated queue support.
+    public bool CanSave => status.CanSave && (!status.Saving || status.ReplayRequests is { Length: > 0 });
     public bool Saving => status.Saving;
     public ReplayRequestStatus[] ReplayRequests => status.ReplayRequests ?? [];
     public Task CancelReplayAsync(Guid id)
@@ -61,7 +62,6 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         if (disposed || stopping) throw new InvalidOperationException("The recorder is stopping.");
         return Command(new WorkerRequest { Command = "cancelReplay", ReplayRequestId = id });
     }
-    public bool CanQueueReplay => status.CanSave && status.ReplayRequests is { Length: > 0 and < 3 };
     public bool Applying => applying || status.Applying;
     public bool CaptureModeKnown => modeKnown && !Applying;
     public bool ScreenshotInProgress => status.ScreenshotInProgress;

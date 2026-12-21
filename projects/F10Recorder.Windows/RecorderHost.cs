@@ -40,12 +40,21 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool Paused { get; private set; }
     public bool Ready { get => ready && !storage.Stopped; private set => ready = value; }
     public CapturePhase Phase { get; private set; } = CapturePhase.Starting;
-    public bool CanQueueReplay => CanSave && ReplayRequests.Length is > 0 and < 3;
     public ReplayRequestStatus[] ReplayRequests => engine?.ReplayRequests ?? [];
     internal string CancelReplay(Guid id) => engine == null ? "The recorder is unavailable." : engine.CancelReplay(id);
     public Task CancelReplayAsync(Guid id) => CancelReplay(id) is string error
         ? Task.FromException(new InvalidOperationException(error)) : Task.CompletedTask;
-    public bool CanSave => !Applying && !Paused && engine?.CanSave == true;
+    public bool CanSave => ReadReplayStatus().CanSave;
+
+    internal (ReplaySnapshot Replay, bool CanSave) ReadReplayStatus()
+    {
+        if (engine == null)
+        {
+            return (new ReplaySnapshot(0, 0, false, []), false);
+        }
+        var (replay, canSave) = engine.ReadReplayStatus();
+        return (replay, canSave && !Applying && !Paused);
+    }
     public bool Applying { get; private set; }
     public bool CaptureModeKnown => !Applying && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection;
     public bool ScreenshotInProgress { get; private set; }
@@ -56,9 +65,13 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool ScreenshotRegistered => shortcuts.ScreenshotRegistered;
     public string ApplicationName => Config.CaptureMode == "window" ? Path.GetFileNameWithoutExtension(Config.WindowExecutable) : foreground.ApplicationName;
     public int CaptureProcessId => engine?.CaptureProcessId ?? 0;
-    public RecorderMetrics Metrics
+    public RecorderMetrics Metrics => ReadMetrics(null);
+
+    internal RecorderMetrics ReadMetrics(ReplaySnapshot replay)
     {
-        get { var result = engine?.Metrics ?? new RecorderMetrics(); storage.WriteMetrics(result); return result; }
+        var result = engine?.ReadMetrics(replay) ?? new RecorderMetrics();
+        storage.WriteMetrics(result);
+        return result;
     }
     public string EngineCapabilityContext { get; private set; }
     public bool Saving => engine?.IsSaving == true;

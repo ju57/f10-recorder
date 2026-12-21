@@ -154,7 +154,13 @@ Require(!reconnecting.CanSave && !reconnecting.Healthy && reconnecting.Detail.Co
 var active = ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, false, false, 12.5);
 Require(active.Healthy && active.CanSave && active.Detail.Contains("12 seconds") && active.Detail.Contains("shortcut unavailable"), "An unavailable shortcut must not hide valid button-based saving or exaggerate the buffer length.");
 Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, true, false, true, 12).Healthy, "Applying settings must not claim live readiness.");
-Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, true, true, 12).CanSave, "A save already in progress must disable a second save action.");
+Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, false, false, true, true, 12).CanSave,
+    "A busy worker without an available slot must disable a second save action.");
+Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, true, true, true, 12).CanSave,
+    "A pending settings change must override available queue capacity.");
+var availableWhileSaving = ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, true, true, 12);
+Require(availableWhileSaving.CanSave && availableWhileSaving.Detail.Contains("Saving"),
+    "An active export must not hide an available waiting slot.");
 var notices = new List<string>();
 var notifications = new RecorderNotifications((title, message, kind, duration) => notices.Add(title));
 for (int i = 0; i < 10; i++) notifications.CaptureChanged(CapturePhase.WaitingForTarget, "No matching window.", false, false, settings, true);

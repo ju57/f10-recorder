@@ -758,40 +758,49 @@ namespace F10Recorder
         }
         internal ReplayRequestStatus[] ReplayRequests => replays.GetRequests();
         internal string CancelReplay(Guid id) => replays.Cancel(id);
-        internal bool CanSave { get { lock (gate) return sessionId.HasValue && capture.AllowsReplaySave && replays.CanAcceptRequest && replays.GetStatus(sessionId.Value, settings.OnlyNewFootage).BufferedSeconds >= 1 - 1e-9; } }
-        internal RecorderMetrics Metrics
+        internal (ReplaySnapshot Replay, bool CanSave) ReadReplayStatus()
         {
-            get
+            lock (gate)
             {
-                lock (gate)
-                {
-                    var result = session == null ? new RecorderMetrics() : session.Metrics;
-                    result.SampledUtc = DateTime.UtcNow.ToString("o");
-                    var storage = replays.LastKnownStatus;
-                    var save = storage.LastSave;
-                    result.Recoveries = recoveries; result.LastSaveMilliseconds = save == null ? 0 : save.Milliseconds;
-                    result.LastSaveRequestId = save?.Request?.RequestId;
-                    result.LastSaveBytes = save == null ? 0 : save.Bytes; result.LastSaveSucceeded = save != null && save.Succeeded;
-                    result.ReplaySaveState = storage.Saving ? "Accepted" : save == null ? "None" : save.Succeeded ? "Saved" : save.State ?? "Failed";
-                    save?.WriteInterval(result);
-                    result.LastSaveValidation = save?.Validation?.Kind;
-                    result.LastSaveDecodedFrames = save?.Validation?.Frames ?? 0;
-                    result.LastSaveCodedPictures = save?.Validation?.CodedPictures ?? 0;
-                    result.LastSaveAudioPackets = save?.Validation?.AudioPackets ?? 0;
-                    result.LastSaveValidationMilliseconds = save?.Validation?.Milliseconds ?? 0;
-                    result.LastSaveTiming = save?.Timing;
-                    if (sessionId.HasValue)
-                    {
-                        var buffer = replays.GetStatus(sessionId.Value);
-                        result.BufferedSeconds = buffer.BufferedSeconds;
-                    }
-                    result.CacheBytes = storage.CacheBytes ?? -1; // Unknown inventory is not an empty cache.
-                    result.CacheBytesObservedUtc = storage.CacheBytesObservedUtc;
-                    storage.OutputDemand.WriteMetrics(result);
-                    result.ReplayStorageError = ReplayOutputDemand.Bounded(storage.StorageError, 512);
-                    this.storage.WriteMetrics(result);
-                    return result;
-                }
+                var replay = replays.ReadSnapshot(sessionId, settings.OnlyNewFootage);
+                bool canSave = sessionId.HasValue && capture.AllowsReplaySave &&
+                    replay.HasCapacity && replay.EligibleSeconds >= 1 - 1e-9;
+                return (replay, canSave);
+            }
+        }
+
+        internal RecorderMetrics Metrics => ReadMetrics(null);
+
+        internal RecorderMetrics ReadMetrics(ReplaySnapshot replay)
+        {
+            lock (gate)
+            {
+                var result = session?.Metrics ?? new RecorderMetrics();
+                result.SampledUtc = DateTime.UtcNow.ToString("o");
+                var storage = replays.LastKnownStatus;
+                var save = storage.LastSave;
+                result.Recoveries = recoveries;
+                result.LastSaveMilliseconds = save?.Milliseconds ?? 0;
+                result.LastSaveRequestId = save?.Request?.RequestId;
+                result.LastSaveBytes = save?.Bytes ?? 0;
+                result.LastSaveSucceeded = save?.Succeeded == true;
+                result.ReplaySaveState = (replay?.Saving ?? storage.Saving) ? "Accepted"
+                    : save == null ? "None" : save.Succeeded ? "Saved" : save.State ?? "Failed";
+                save?.WriteInterval(result);
+                result.LastSaveValidation = save?.Validation?.Kind;
+                result.LastSaveDecodedFrames = save?.Validation?.Frames ?? 0;
+                result.LastSaveCodedPictures = save?.Validation?.CodedPictures ?? 0;
+                result.LastSaveAudioPackets = save?.Validation?.AudioPackets ?? 0;
+                result.LastSaveValidationMilliseconds = save?.Validation?.Milliseconds ?? 0;
+                result.LastSaveTiming = save?.Timing;
+                result.BufferedSeconds = replay?.BufferedSeconds ??
+                    (sessionId.HasValue ? replays.GetStatus(sessionId.Value).BufferedSeconds : 0);
+                result.CacheBytes = storage.CacheBytes ?? -1; // Unknown inventory is not an empty cache.
+                result.CacheBytesObservedUtc = storage.CacheBytesObservedUtc;
+                storage.OutputDemand.WriteMetrics(result);
+                result.ReplayStorageError = ReplayOutputDemand.Bounded(storage.StorageError, 512);
+                this.storage.WriteMetrics(result);
+                return result;
             }
         }
         internal bool IsSaving { get { return replays.IsSaving; } }

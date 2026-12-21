@@ -40,15 +40,10 @@ namespace F10Recorder
         internal bool Healthy, CanSave;
         internal static ReplayPresentation Describe(CapturePhase phase, string reason, bool paused, bool ready,
             bool canSave, bool applying, bool saving, bool shortcutAvailable, double seconds)
-            => Describe(phase, reason, paused, ready, canSave, applying, saving, shortcutAvailable, seconds, false);
-
-        internal static ReplayPresentation Describe(CapturePhase phase, string reason, bool paused, bool ready,
-            bool canSave, bool applying, bool saving, bool shortcutAvailable, double seconds, bool canQueueReplay)
         {
             var result = new ReplayPresentation
             {
-                CanSave = canSave && !paused && !applying && (!saving ||
-                canQueueReplay)
+                CanSave = canSave
             };
             if (phase == CapturePhase.Reconnecting || phase == CapturePhase.Unknown)
             {
