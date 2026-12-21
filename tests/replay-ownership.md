@@ -202,8 +202,11 @@ after display loss with a pending topology change and Pause after window
 loss. Hold the supervisor before detaching the source and reject Save
 until the drain completes. Check the original cutoff, session identity,
 loss reason and actual publication of a controlled 2 KiB sentinel.
-Resume must wait for an accepted export. After publication check Only new
-footage, a later storage stop and a fresh, empty replacement on Resume.
+Resume must wait for an accepted export. While that export runs, check
+that a second press is rejected and the worker still reports the original
+request. After publication, expect two seconds buffered and zero eligible
+with Only new footage enabled. Switching to full replay must restore Save.
+Check a later storage stop and a fresh, empty replacement on Resume.
 Test a durable stop separately from the in-memory stop. Check that Save,
 availability, metrics and Resume consult the storage hold outside the
 engine admission lock. A transient failure at closure permits one retry.
@@ -325,6 +328,12 @@ test-only storage model. Real volume claims, protection, retirement, export and 
 Each saved clip gets a further audio decode to a null sink. Each must start at zero and contain the expected
 number of 48 kHz stereo samples without a gap.
 This does not qualify capture headroom, live source switching, continuous A/V or performance.
+
+The queue case counts segment reads between consecutive worker replies.
+Each sampled reply must read the list once, including after window loss.
+Check the same 9.75 seconds of retained history with Only new footage on
+and off. The previous Save covered the full interval, so only full replay
+can save it again. See the [integration results](../docs/research/capture-presentation.md#replay-availability-after-integration).
 
 The Only new footage case fails a save while a staged encoder is waiting for input. Its two
 successors must recover from the last publication. Only the failed snapshot may remain in

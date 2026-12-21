@@ -174,7 +174,13 @@ Require(!reconnecting.CanSave && !reconnecting.Healthy && reconnecting.Detail.Co
 var active = ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, false, false, History(12.5));
 Require(active.Healthy && active.CanSave && active.Detail.Contains("12 seconds") && active.Detail.Contains("shortcut unavailable"), "An unavailable shortcut must not hide valid button-based saving or exaggerate the buffer length.");
 Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, true, false, true, History(12)).Healthy, "Applying settings must not claim live readiness.");
-Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, true, true, History(12)).CanSave, "A save already in progress must disable a second save action.");
+Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, false, false, true, true, History(12)).CanSave,
+    "A busy worker without an available slot must disable a second save action.");
+Require(!ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, true, true, true, History(12)).CanSave,
+    "A pending settings change must override available queue capacity.");
+var availableWhileSaving = ReplayPresentation.Describe(CapturePhase.Buffering, "", false, true, true, false, true, true, History(12));
+Require(availableWhileSaving.CanSave && availableWhileSaving.Detail.Contains("Saving"),
+    "An active export must not hide an available waiting slot.");
 
 var staleReady = PausedWithHistory(ready: true, saving: true, shortcutAvailable: false);
 Require(!staleReady.Healthy && !staleReady.CanSave && staleReady.Heading == "Replay paused" &&
@@ -193,7 +199,7 @@ foreach (bool paused in new[] { false, true })
     foreach (bool saving in new[] { false, true })
     {
         var held = ReplayPresentation.Describe(paused ? CapturePhase.Paused : CapturePhase.Buffering,
-            "F10 to save", paused, true, true, false, saving, false, heldHistory, canQueueReplay: true);
+            "F10 to save", paused, true, true, false, saving, false, heldHistory);
         Require(!held.Healthy && !held.CanSave && held.Heading == "Storage safety hold" &&
             held.Detail.Contains("New replay saves are blocked") && held.Detail.Contains("accepted replay") == saving &&
             !held.Detail.Contains("F10") && !held.Detail.Contains("Recording continues"),

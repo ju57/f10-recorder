@@ -97,7 +97,7 @@ internal sealed record SaveSubmission(string Rejection, Task<ReplaySaveResult> C
 }
 internal sealed record ReplayCacheStatus(bool Saving, ReplaySaveResult LastSave, long? CacheBytes, string StorageError,
     ReplayOutputDemand OutputDemand = null, string CacheBytesObservedUtc = null);
-internal sealed record ReplaySessionStatus(double BufferedSeconds, long CacheBytes);
+internal readonly record struct ReplaySessionStatus(double BufferedSeconds, double EligibleSeconds, long CacheBytes);
 internal enum ReplayHistoryConfirmation
 {
     Insufficient,
@@ -835,39 +835,72 @@ internal sealed partial class ReplayCache : IDisposable
         return ReplaySelection.Select(available, end, seconds + context);
     }
 
-    internal ReplaySessionStatus GetStatus(ReplaySessionId id, bool onlyNewFootage = false)
+    internal ReplaySessionStatus GetStatus(ReplaySessionId id)
     {
         lock (gate)
         {
-            if (!sessions.TryGetValue(id, out var session) || session.Retiring) return new(0, 0);
-            try
+            return ReadBuffer(id, onlyNewFootage: false);
+        }
+    }
+
+    ReplaySessionStatus ReadBuffer(ReplaySessionId id, bool onlyNewFootage)
+    {
+        if (!sessions.TryGetValue(id, out var session) || session.Retiring)
+        {
+            return default;
+        }
+        try
+        {
+            var segments = ReadSegments(session);
+            if (session.BytesAt == 0 || time.GetElapsedTime(session.BytesAt).TotalSeconds >= 1)
             {
-                var segments = ReadSegments(session);
-                if (session.BytesAt == 0 || time.GetElapsedTime(session.BytesAt).TotalSeconds >= 1)
-                {
-                    session.Bytes = Directory.GetFiles(session.Info.Directory, "chunk-*" + session.Info.Extension)
-                        .Sum(p => { try { return new FileInfo(p).Length; } catch (IOException) { return 0L; } });
-                    session.BytesAt = time.GetTimestamp();
-                }
-                if (segments.Count == 0) return new(0, session.Bytes);
-                double start = segments[0].Start, end = segments[^1].End;
-                if (session.StoppedAtQpc.HasValue)
-                {
-                    if (session.FrozenSourceEnd is not double frozen)
+                session.Bytes = Directory.GetFiles(session.Info.Directory, "chunk-*" + session.Info.Extension)
+                    .Sum(path =>
                     {
-                        return new(0, session.Bytes);
-                    }
-                    if (session.VerifyRetainedBounds)
-                    {
-                        start = ReplayHybridPlan.RetainedStart(start, session.Info.FramesPerSecond);
-                    }
-                    end = Math.Min(end, frozen);
-                    if (onlyNewFootage && session.PublishedEnd is double saved) start = Math.Max(start, saved);
-                }
-                return new(Math.Clamp(end - start, 0, session.Info.ReplaySeconds), session.Bytes);
+                        try
+                        {
+                            return new FileInfo(path).Length;
+                        }
+                        catch (IOException)
+                        {
+                            // Maintenance can remove a chunk before the diagnostic size sample.
+                            return 0L;
+                        }
+                    });
+                session.BytesAt = time.GetTimestamp();
             }
-            catch (IOException) { return new(0, 0); }
-            catch (UnauthorizedAccessException) { return new(0, 0); }
+            if (segments.Count == 0)
+            {
+                return new(0, 0, session.Bytes);
+            }
+            double start = segments[0].Start, end = segments[^1].End;
+            if (session.StoppedAtQpc.HasValue)
+            {
+                if (session.FrozenSourceEnd is not double frozen)
+                {
+                    return new(0, 0, session.Bytes);
+                }
+                if (session.VerifyRetainedBounds)
+                {
+                    start = ReplayHybridPlan.RetainedStart(start, session.Info.FramesPerSecond);
+                }
+                end = Math.Min(end, frozen);
+            }
+
+            // Stopped sources have a fixed tail. Live requests still resolve
+            // against actual publication when their turn to export arrives.
+            double eligibleStart = session.StoppedAtQpc.HasValue && onlyNewFootage && session.PublishedEnd is double saved
+                ? Math.Max(start, saved) : start;
+            double Duration(double from) => Math.Clamp(end - from, 0, session.Info.ReplaySeconds);
+            return new(Duration(start), Duration(eligibleStart), session.Bytes);
+        }
+        catch (IOException)
+        {
+            return default;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return default;
         }
     }
 
@@ -994,8 +1027,10 @@ internal sealed partial class ReplayCache : IDisposable
         {
             if (closing) return new("Recorder is stopping.", null);
             if (retainedNativeRequest != null) return new("Previous replay file ownership is uncertain; restart only after its producers are stopped.", null);
-            if (waiting.Count >= 2) return new("The replay queue is full.", null);
-            if (saving && volumeReservations == null) return new("A replay is already being saved. Waiting requests require storage reservations.", null);
+            if (CapacityRejection() is { } rejection)
+            {
+                return new(rejection, null);
+            }
             if (!ReleaseAbandonedWaiters()) return new("A waiting replay still owns a storage reservation.", null);
             if (!saving && (pendingSource != null || pendingOutput != null || volumeReservationHeld || activeOutputObservation != null || pendingAuthoritySession != null))
             {

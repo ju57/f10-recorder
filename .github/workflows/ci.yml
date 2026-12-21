@@ -208,6 +208,7 @@ jobs:
         run: |
           python3 -I -B tools/ci-classifier/test_classifier.py
           python3 -I -B tools/markdown-validator/test_validator.py
+          python3 -I -B -m unittest discover -s tools/verification-plan -v
           python3 -I -B .github/scripts/test_ci_routing.py
       - name: Check new C# sources and lint regression tests
         run: |

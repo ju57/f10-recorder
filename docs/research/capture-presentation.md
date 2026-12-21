@@ -486,6 +486,38 @@ The corresponding host and status manifest hashes are
 `856b2dd491c6b2d228764c509019f9a91ade08a78b990770e098bc73854022d1`
 and `d30ac187350044322516211b5de98bc94014773ee1232caffeeb58cd204894e0`.
 
+### Replay availability after integration
+
+The [closed worker checks](../../tests/replay-ownership.md#closed-worker-checks)
+used generated H.264 and stereo AAC segments. The worker read the segment
+list once per sampled reply at zero, one and 30 buffered seconds. After
+window loss it still reported 9.75 seconds. With Only new footage enabled,
+all 9.75 seconds had already been saved. Disabling that option made the
+same interval available again.
+
+With confirmed paused history, the first Save kept its session and cutoff.
+A second press during export was refused. After publication the
+[retirement checks](../../tests/replay-ownership.md#f10recorderworkerchecks---replay-retirement)
+found two seconds buffered and zero eligible under Only new footage.
+Full replay made both seconds available. A storage stop still blocked Save.
+
+| Closed case | Accepted | Saved | Skipped | Canceled | Injected failure |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Queue and retirement | 6 | 5 | 1 | 0 | 0 |
+| Only new footage | 11 | 9 | 1 | 0 | 1 |
+| Cancellation | 15 | 9 | 1 | 5 | 0 |
+
+All 32 requests had exactly one terminal result with the original ID and
+press timestamp. All 23 MP4 files matched the corresponding earlier
+generated clips by SHA-256 and interval. The earlier picture comparisons
+cover 8,250 frames. Fresh audio decodes verified 6,600,000 samples per
+channel with consecutive timestamps. These are offline checks of replay
+and source retention. The live timing results above remain specific to
+the builds that produced them.
+
+The queue-enabled Windows assembly SHA-256 was
+`808a481ebc9d7c1d4691053deb2c5f6f9d13da6dd8089c8407946c0b5a69c995`.
+
 ### Earlier results by candidate
 
 The following sections preserve the scope and limitations observed at

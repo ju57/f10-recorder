@@ -54,6 +54,16 @@ class Validator(unittest.TestCase):
             self.assertIn(message, result.stderr + result.stdout)
         return result.stderr
 
+    def test_skill_reference_in_guidance_even_when_the_link_resolves(self):
+        skill = ".agents/skills/f10-issue/SKILL.md"
+        self.write(skill, "---\nname: f10-issue\n---\n")
+        self.write("AGENTS.md", f"Use [`$f10-issue`]({skill})\n")
+        self.commit()
+        self.check_cli(0, "0 new")
+        self.write("AGENTS.md", f"Use [`$f10-issue`]({skill}) then $f10-missing\n")
+        self.commit()
+        self.check_cli(1, "AGENTS.md(1) missing skill [f10-missing]", "1 new")
+
     def test_existing_defect_moves_down_and_worktree_is_ignored(self):
         self.write("README.md", "\n" + (self.root / "README.md").read_text())
         self.commit()

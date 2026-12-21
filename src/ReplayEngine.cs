@@ -892,7 +892,7 @@ namespace F10Recorder
             lock (gate)
             {
                 paused = capture.Paused;
-                id = paused && (!_pauseConfirmed || _pauseRequest?.Id != sessionId) ? null : sessionId;
+                id = HistorySession(paused);
             }
             // An idle poll has nothing to offer. A real request still needs
             // the reason for rejection, even before a session is available.
@@ -913,6 +913,14 @@ namespace F10Recorder
                 ? _pauseConfirmed && _pauseRequest?.Id == expectedId &&
                     capture.Paused && !capture.Closing && ProducerReleased
                 : capture.AllowsReplaySave);
+
+        // A paused producer must finish stopping before its history can be offered.
+        ReplaySessionId? HistorySession(bool paused) =>
+            paused && (!_pauseConfirmed || _pauseRequest?.Id != sessionId) ? null : sessionId;
+
+        static bool HasAvailableReplay(ReplaySnapshot replay, bool paused) =>
+            replay.HasCapacity && (!paused || !replay.Saving) && replay.EligibleSeconds >= ReplayCache.MinimumSaveSeconds;
+
         internal bool CanSave
         {
             get
@@ -924,11 +932,29 @@ namespace F10Recorder
                 }
                 lock (gate)
                 {
-                    return AllowsSave(expectedId, paused) && replays.CanAcceptRequest &&
-                        replays.GetStatus(sessionId.Value, settings.OnlyNewFootage).BufferedSeconds >= ReplayCache.MinimumSaveSeconds;
+                    return AllowsSave(expectedId, paused) &&
+                        HasAvailableReplay(replays.ReadSnapshot(sessionId, settings.OnlyNewFootage), paused);
                 }
             }
         }
+
+        internal (ReplaySnapshot Replay, bool CanSave, RecorderMetrics Metrics) ReadReplayStatus()
+        {
+            ReplaySnapshot replay;
+            RecorderMetrics metrics;
+            bool canSave;
+            lock (gate)
+            {
+                bool paused = capture.Paused;
+                var id = HistorySession(paused);
+                (replay, var status) = replays.ReadWorkerStatus(id, settings.OnlyNewFootage);
+                canSave = AllowsSave(id, paused) && HasAvailableReplay(replay, paused);
+                metrics = ReadMetrics(status, replay.BufferedSeconds);
+            }
+            CompleteMetrics(metrics);
+            return (replay, canSave && !metrics.ReplayStorageSafetyHeld, metrics);
+        }
+
         internal RecorderMetrics Metrics
         {
             get
@@ -936,37 +962,50 @@ namespace F10Recorder
                 RecorderMetrics result;
                 lock (gate)
                 {
-                    result = session == null ? new RecorderMetrics() : session.Metrics;
-                    result.SampledUtc = DateTime.UtcNow.ToString("o");
-                    var storage = replays.LastKnownStatus;
-                    var save = storage.LastSave;
-                    result.Recoveries = recoveries; result.LastSaveMilliseconds = save == null ? 0 : save.Milliseconds;
-                    result.LastSaveRequestId = save?.Request?.RequestId;
-                    result.LastSaveBytes = save == null ? 0 : save.Bytes; result.LastSaveSucceeded = save != null && save.Succeeded;
-                    result.ReplaySaveState = storage.Saving ? "Accepted" : save == null ? "None" : save.Succeeded ? "Saved" : save.State ?? "Failed";
-                    save?.WriteInterval(result);
-                    result.LastSaveValidation = save?.Validation?.Kind;
-                    result.LastSaveDecodedFrames = save?.Validation?.Frames ?? 0;
-                    result.LastSaveCodedPictures = save?.Validation?.CodedPictures ?? 0;
-                    result.LastSaveAudioPackets = save?.Validation?.AudioPackets ?? 0;
-                    result.LastSaveValidationMilliseconds = save?.Validation?.Milliseconds ?? 0;
-                    result.LastSaveTiming = save?.Timing;
-                    if (sessionId.HasValue && (!capture.Paused || _pauseConfirmed))
-                    {
-                        var buffer = replays.GetStatus(sessionId.Value);
-                        result.BufferedSeconds = buffer.BufferedSeconds;
-                    }
-                    result.CacheBytes = storage.CacheBytes ?? -1; // Unknown inventory is not an empty cache.
-                    result.CacheBytesObservedUtc = storage.CacheBytesObservedUtc;
-                    storage.OutputDemand.WriteMetrics(result);
-                    result.ReplayStorageError = ReplayOutputDemand.Bounded(storage.StorageError, 512);
+                    var id = HistorySession(capture.Paused);
+                    double buffered = id.HasValue ? replays.GetStatus(id.Value).BufferedSeconds : 0;
+                    result = ReadMetrics(replays.LastKnownStatus, buffered);
                 }
-                // The new launch can be waiting on its audio pipe before it owns the Save target.
-                result.PendingVideoStartQpc = Volatile.Read(ref storageSession)?.PendingVideoStartQpc;
-                storage.WriteMetrics(result);
+                CompleteMetrics(result);
                 return result;
             }
         }
+
+        RecorderMetrics ReadMetrics(ReplayCacheStatus storage, double bufferedSeconds)
+        {
+            var result = session?.Metrics ?? new RecorderMetrics();
+            result.SampledUtc = DateTime.UtcNow.ToString("o");
+            var save = storage.LastSave;
+            result.Recoveries = recoveries;
+            result.LastSaveMilliseconds = save?.Milliseconds ?? 0;
+            result.LastSaveRequestId = save?.Request?.RequestId;
+            result.LastSaveBytes = save?.Bytes ?? 0;
+            result.LastSaveSucceeded = save?.Succeeded == true;
+            result.ReplaySaveState = storage.Saving ? "Accepted"
+                : save == null ? "None" : save.Succeeded ? "Saved" : save.State ?? "Failed";
+            save?.WriteInterval(result);
+            result.LastSaveValidation = save?.Validation?.Kind;
+            result.LastSaveDecodedFrames = save?.Validation?.Frames ?? 0;
+            result.LastSaveCodedPictures = save?.Validation?.CodedPictures ?? 0;
+            result.LastSaveAudioPackets = save?.Validation?.AudioPackets ?? 0;
+            result.LastSaveValidationMilliseconds = save?.Validation?.Milliseconds ?? 0;
+            result.LastSaveTiming = save?.Timing;
+            result.BufferedSeconds = bufferedSeconds;
+            result.CacheBytes = storage.CacheBytes ?? -1; // Unknown inventory is not an empty cache.
+            result.CacheBytesObservedUtc = storage.CacheBytesObservedUtc;
+            storage.OutputDemand.WriteMetrics(result);
+            result.ReplayStorageError = ReplayOutputDemand.Bounded(storage.StorageError, 512);
+            return result;
+        }
+
+        // Reading a durable storage hold can block. Keep it outside replay admission.
+        void CompleteMetrics(RecorderMetrics result)
+        {
+            // The new launch can be waiting on its audio pipe before it owns the Save target.
+            result.PendingVideoStartQpc = Volatile.Read(ref storageSession)?.PendingVideoStartQpc;
+            storage.WriteMetrics(result);
+        }
+
         internal bool IsSaving { get { return replays.IsSaving; } }
         internal void ValidateReplayCacheBudget(long proposedBudgetBytes) => replays.ValidateBudget(proposedBudgetBytes);
         internal event Action CaptureStatusChanged
@@ -1956,6 +1995,10 @@ namespace F10Recorder
                         submission = new SaveSubmission(capture.Paused
                             ? ReplayRejections.PausedEmpty
                             : "The replay buffer is warming up or recovering.", null);
+                    }
+                    else if (paused && replays.IsSaving)
+                    {
+                        submission = new SaveSubmission("Wait for the accepted replay to finish before saving again.", null);
                     }
                     else
                     {

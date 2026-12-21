@@ -147,7 +147,9 @@ identity, plans, receipt hashes and logs private. Use uppercase SHA-256.
    output, and unchanged startup state in `controller.json` and the
    private profile. Keep the unspent `mic-preflight.json` and its hash.
 
-**Only with separate live recording and playback authorization**, replace
+**Obtain explicit microphone and playback permission** and verify
+[screen and system audio scope](../docs/agents/issue-tracker.md#recording-permission).
+Coordinate the external signal before starting. Replace
 the preflight verb with `--microphone-controller-take`, use a new root
 and append `<mic-preflight.json> <preflight-hash> --record-primary-hyperx-and-selected-microphone-once`.
 The original preflight is consumed before attempting capture. Changed
@@ -734,16 +736,17 @@ the producer or starting loopback. Keep the generated `preflight.json` and
 its manifest hash. A different helper, receipt, pair, host, volume, exporter,
 schedule or endpoint selection requires a new preflight. No catalog is installed.
 
-**Separate authorization required for a take.** Only after consent for the
-primary display and both named mixes, use `--playback-switch-take` with the
+**Check each take.** Verify [recording scope](../docs/agents/issue-tracker.md#recording-permission)
+for the primary display and both named mixes. Coordinate the attended playback
+and obtain any outstanding playback permission before using `--playback-switch-take` with the
 same first six inputs in a fresh directory, the pair and hash, matching
 preflight file and hash, and the explicit
 `--record-primary-and-monitor-both-named-mixes-once` acknowledgment.
 The controller marks the preflight spent before launch. No retry.
 
 For the [black frame diagnostic](#black-frames-before-cue-groups), use
-`--playback-switch-black-probe-preflight` and, only with separate take
-authorization, `--playback-switch-black-probe-take`. Each uses the arguments
+`--playback-switch-black-probe-preflight` and, after the same scope
+and playback checks, `--playback-switch-black-probe-take`. Each uses the arguments
 of its ordinary counterpart, including a fresh folder for each command and
 the same final acknowledgment for the take. The receipt binds
 `ProbeBeforeGroups` to true for this pair and false for the ordinary pair.

@@ -49,12 +49,30 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool Ready { get => ready && !storage.Stopped; private set => ready = value; }
     public CapturePhase Phase { get; private set; } = CapturePhase.Starting;
     public Guid? RecoveryWarningId { get; private set; }
-    public bool CanQueueReplay => CanSave && ReplayRequests.Length is > 0 and < 3;
     public ReplayRequestStatus[] ReplayRequests => engine?.ReplayRequests ?? [];
     internal string CancelReplay(Guid id) => engine == null ? "The recorder is unavailable." : engine.CancelReplay(id);
     public Task CancelReplayAsync(Guid id) => CancelReplay(id) is string error
         ? Task.FromException(new InvalidOperationException(error)) : Task.CompletedTask;
-    public bool CanSave => !Applying && !disposed && engine?.CanSave == true;
+    bool SaveEnabled => !Applying && !disposed;
+    public bool CanSave => SaveEnabled && engine?.CanSave == true;
+
+    internal (ReplaySnapshot Replay, bool CanSave, RecorderMetrics Metrics) ReadReplayStatus()
+    {
+        if (engine == null)
+        {
+            return (new ReplaySnapshot(0, 0, false, []), false, Metrics);
+        }
+        var (replay, canSave, metrics) = engine.ReadReplayStatus();
+        // A producer can exit between supervisor polls. Record the cutoff
+        // before reporting a lost PID, while keeping the original queue sample.
+        if (engine.ReadWorkerInterruption(metrics) is { } loss && !Applying && !Paused &&
+            Phase is CapturePhase.Buffering or CapturePhase.Starting)
+        {
+            PresentCaptureStatus(loss, metrics, engine.StorageHeld, engine.Paused);
+            canSave = false;
+        }
+        return (replay, SaveEnabled && canSave, metrics);
+    }
     public bool Applying { get; private set; }
     public bool CaptureModeKnown => !Applying && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection;
     // A cancelled preparation cannot read an image. Once reading has begun,
@@ -82,22 +100,18 @@ internal sealed class RecorderHost : IWindowsRecorder
             return _indexedDisplay.Read(Config.DisplayIndex, Environment.TickCount64);
         }
     }
-    internal RecorderMetrics ReadWorkerMetrics()
-    {
-        var metrics = Metrics;
-        // The reply can precede the next supervisor poll. Recheck the
-        // active attempt before lowering readiness. A missing PID alone
-        // is normal for startup and retained replay.
-        if (engine?.ReadWorkerInterruption(metrics) is { } loss && !Applying && !Paused &&
-            Phase is CapturePhase.Buffering or CapturePhase.Starting)
-        {
-            PresentCaptureStatus(loss, metrics, engine.StorageHeld, engine.Paused);
-        }
-        return metrics;
-    }
     public RecorderMetrics Metrics
     {
-        get { var result = engine?.Metrics ?? new RecorderMetrics(); storage.WriteMetrics(result); return result; }
+        get
+        {
+            if (engine != null)
+            {
+                return engine.Metrics;
+            }
+            var result = new RecorderMetrics();
+            storage.WriteMetrics(result);
+            return result;
+        }
     }
     public string EngineCapabilityContext { get; private set; }
     public bool Saving => engine?.IsSaving == true;

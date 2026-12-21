@@ -16,6 +16,86 @@ choose the exact applicable plan rather than combining numbers from different
 cohorts. Current completion state belongs to the owning issue.
 
 
+## Recording authorization
+
+Follow [recording permission](../docs/agents/issue-tracker.md#recording-permission)
+before each live batch. A verified execution assignment covers necessary
+screen and system audio. Check restrictions, independent plan review,
+resource authority and the user's availability for disruptive steps first.
+The [verification planner](../tools/verification-plan/README.md), preparation
+and `PREFLIGHT.json` cannot establish those facts.
+
+For final calibration, including the selected-window owner, keep a private
+`current-authorization.json` beside the reviewed plan (UTF-8, at most 8 KiB).
+Preserve the record and review evidence with the attempt. Use one authority.
+
+- **Manual.** Keep the actual nonblank `questionItemId` and approval time.
+  Leave `executor` and the process pin absent.
+- **Assigned executor.** Omit `questionItemId`. Verify the live assignment,
+  ownership and holds through [`$f10-issue`](../.agents/skills/f10-issue/SKILL.md).
+  Record the following seven fields in an `executor` object.
+
+| Field | Verified value |
+| --- | --- |
+| `role` | `executor` |
+| `assignmentRef` | Reference to the actual execution assignment in the private task record |
+| `runId` | Current owner's unique run |
+| `reviewRef` | Reference to the independent review of this exact plan |
+| `sources` | `selected-window+system-audio` for window cohorts, otherwise `primary-monitor+system-audio` |
+| `holdsClear` | Boolean true only after checking current restrictions and holds |
+| `verifiedUtc` | UTC time of this check, at or after `approvedUtc` and within 15 minutes of launch |
+
+Both routes bind the same top-level fields. Set `approvedPlanSha256` to the
+uppercase SHA-256 of the final plan bytes and `approvedCaptures` to its
+`plan.Order` length. Use `approvedUtc` for the actual release time (UTC
+with a trailing `Z`, at most 15 minutes old for five-minute storage C00).
+Use the same UTC format for `verifiedUtc`. Preserve the original
+`originalPurposeDeadlineUtc` string. Bind `aggregatePromisesBytes`,
+`approvedAggregateEarlyBytes` and `approvedAggregateHardBytes` to the plan's
+`aggregatePromiseBytes`, `proposedAggregateEarlyBytes` and
+`proposedAggregateHardBytes` respectively. Keep `minimumFreeBytes` at
+60,000,000,000 and all stricter plan limits in force.
+
+For an executor launch, compute the uppercase SHA-256 of the verified record
+bytes **before** handing them to the controller. Write those exact bytes once
+and pass that digest as `F10_TEST_EXECUTOR_AUTHORIZATION_SHA256` only in the
+launch process environment. Never derive it automatically from an existing
+file, persist it in a profile or include private grant material. The digest
+binds the controller and helper to the operator's reviewed bytes. Only the
+operator can verify the assignment and current chat restrictions. Stop on
+any change, expiry or unknown scope. Preserve the original deadlines.
+
+### Paired confirmation
+
+The [v10 two-operation owner](test-effects.md#same-c00-v10-offline-controls-and-held-plan)
+requires the separately approved invariant manifest and the actual
+`approval-release.json`. For **both** C00 routes, copy the release's
+`invariantManifestSha256` and `approvedUtc` (including the trailing `Z`)
+into the authorization record. Use its real `questionItemId` as follows.
+
+- For manual C00, keep that value in `questionItemId`.
+- For executor C00, set `invariantApprovalId` to that value and omit
+  `questionItemId`. The executor record covers only the recording.
+
+Use the owner for this pair. After validating the conditional template it
+passes the exact release digest to its C00 child as
+`F10_TEST_CONFIRMATION_RELEASE_SHA256`. The helper checks the file, digest,
+approval identity, plan, manifest and clock before device access.
+Retained media needs a separate manual release with zero captures,
+its own plan hash, approval ID, UTC time and invariant manifest hash.
+Neither route grants microphone input, lifts a hold, restarts a failed
+operation or replaces foreground handoffs.
+
+The historical v9 pair cannot run. Its v1 owner and the managed preflight
+require incompatible controllers. Do not retry it with a new approval.
+Standalone v9 keeps its original manual route. The separate five-minute
+storage owner keeps its own contract.
+
+Offline checks use `--replay-duration-admission-checks` for in-memory
+authorization controls and the [pure confirmation checks](test-effects.md#static-confirmation-tooling-and-pure-ci-regressions)
+for controller bindings. These check record validation in isolation.
+They do not establish that a complete plan can launch or exercise live sources.
+
 ## Launch effects
 
 Fresh composite qualification/rehearsal can explicitly bind a collector handle

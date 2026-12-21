@@ -2594,7 +2594,16 @@ internal static partial class ReplayCalibrationRun
             owned = PilotStorageObservation.Create(plan.Root);
             if (WindowQualification(plan)) PrivateWindowDirectory(plan.Root).Dispose();
             Log.DirectoryPath = plan.Root;
-            Write(Path.Combine(plan.Root, "admitted-plan.json"), new { plan, planHash = expectedPlanHash, effects = Effects(plan), recipe = Recipe(plan), authorization = "External task approval is required; the plan hash alone is not execution authorization." });
+            Write(Path.Combine(plan.Root, "admitted-plan.json"), new
+            {
+                plan,
+                planHash = expectedPlanHash,
+                effects = Effects(plan),
+                recipe = Recipe(plan),
+                authorization =
+                    "See the plan-bound current-authorization.json. The plan hash alone grants no recording " +
+                    "authority."
+            });
         }
         catch (Exception error)
         {

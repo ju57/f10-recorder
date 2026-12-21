@@ -5,7 +5,7 @@ description: Coordinate an assigned ju57/f10-recorder epic or deliver one named 
 
 # F10 issue delivery
 
-For explicit F10 issue work only. Questions, investigations and reviews stay within the requested role. Coordination alone does not select execution. Verify the remote and active assignment.
+For explicit F10 issue work only. Questions, investigations and reviews stay within the requested role. Verify the remote and active assignment.
 
 ## Verify permission
 
@@ -28,6 +28,8 @@ Read [AGENTS.md](../../../AGENTS.md), the [issue tracker](../../../docs/agents/i
 ## Select or resume work
 
 1. Confirm [scope and ownership](../../../docs/agents/issue-tracker.md#scope-and-ownership).
+   For coordination alone, [reconcile the epic](../../../docs/agents/issue-tracker.md#readiness-and-selection)
+   and leave sequencing to [`$f10-orchestrator`](../f10-orchestrator/SKILL.md) before selection.
    For a planning issue, keep the deliverable to planning.
 2. On resumption, [recover the checkpoint](../../../docs/agents/issue-tracker.md#resume-from-the-checkpoint)
    in the original worktree. Otherwise follow [readiness, selection and reservation](../../../docs/agents/issue-tracker.md#readiness-and-selection)
@@ -46,7 +48,7 @@ Read [AGENTS.md](../../../AGENTS.md), the [issue tracker](../../../docs/agents/i
 
 At assignment and resumption, classify the issue by its agreed outcome. Standalone CI, code quality, investigation and evidence issues keep their existing workflow.
 
-**One feature issue, one complete PR.** Keep implementation, integration, diagnostics, tests and evidence together. Do not split a feature into intermediate issues or PRs unless the user explicitly requests it. For work already split, keep the remaining scope together.
+**One feature issue, one complete PR.** Keep implementation, integration, diagnostics, tests and evidence together. Apply the [split rules](../../../docs/agents/issue-tracker.md#readiness-and-selection) before creating prerequisites. For work already split, keep the remaining scope together.
 
 Before opening even a draft, check every agreed feature criterion against the acceptance matrix. Complete the behavior and all required verification possible before publication. If anything is missing or blocked, checkpoint on the branch, report the gap and continue or request the specific unblocker. A passing diagnostic is a checkpoint. Only checks that require a PR or merge may wait for that stage. Keep review fixes in the same PR.
 

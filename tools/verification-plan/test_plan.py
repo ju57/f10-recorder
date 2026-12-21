@@ -12,6 +12,20 @@ SCRIPT = Path(plan.__file__).resolve()
 
 
 class Preview(unittest.TestCase):
+    def test_recording_scope(self):
+        manual = " ".join(plan.plan(["tests/worker.ps1"], None, None)["manual"])
+        self.assertIn("docs/agents/issue-tracker.md#recording-permission", manual)
+        self.assertNotRegex(manual.lower(), r"fresh (owner )?(consent|permission)")
+
+    def test_required_skills_and_declared_names(self):
+        root = SCRIPT.parents[2]
+        skills = {path.parent.name: path for path in root.glob(".agents/skills/f10-*/SKILL.md")}
+        required = {"f10-issue", "f10-implement", "f10-orchestrator", "f10-pr", "f10-design"}
+        self.assertFalse(required - skills.keys())
+        for name, path in skills.items():
+            header = path.read_text(encoding="utf-8").split("---", 2)[1]
+            self.assertIn(f"name: {name}", header.splitlines(), path)
+
     def test_examples_and_source_parity(self):
         for path, hint in [("README.md", "anchors"), ("src/LoopbackAudio.cs", "git grep"),
                            ("tests/window-capture.ps1", "NVENC")]:

@@ -33,4 +33,4 @@ Consult the screen's decisions before changing interactions: optional audio does
 
 Inspect the affected rendering at its intended size and on relevant backgrounds. Preserve logo aspect ratio and alpha; separate small-size export work from approval of the master artwork. Browser size samples do not establish Windows tray/DPI readability, exact font geometry or capture exclusion.
 
-Keep the approved asset and source/provenance records aligned. Report what was inspected, what remains an implementation limit, and whether the change is only a review artifact. Visual approval alone does not approve native integration, installation, signing, release or performance claims.
+Keep the approved asset and source/provenance records aligned. Report what was inspected, what remains an implementation limit, and whether the change is only a review artifact. For native checks, preview [launch effects](../../../tests/test-effects.md) and follow [recording permission](../../../docs/agents/issue-tracker.md#recording-permission). Visual approval alone does not approve native integration, installation, signing, release or performance claims.

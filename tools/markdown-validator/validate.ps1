@@ -115,9 +115,19 @@ function Get-Findings($Tree) {
         $content = $Tree.Documents[$path]
         $ids = [Collections.Generic.HashSet[string]]::new($ordinal)
         $headings.Add($path, $ids)
+        $agentGuide = $path -cin @('AGENTS.md','docs/coding-standards.md','docs/agents/issue-tracker.md') -or
+            $path -clike '.agents/skills/f10-*/SKILL.md'
         $line = 0
         foreach ($row in ($content -split '\r?\n')) {
             $line++
+            if ($agentGuide) {
+                foreach ($match in [regex]::Matches($row, '\$(f10-[\w-]+)')) {
+                    $skill = $match.Groups[1].Value
+                    if (!$Tree.Documents.ContainsKey(".agents/skills/$skill/SKILL.md")) {
+                        New-Finding $path $line 'missing skill' $skill
+                    }
+                }
+            }
             if ($row -match '[ \t]$' -and $row -notmatch '\S  $') {
                 New-Finding $path $line 'trailing whitespace' $row.TrimEnd()
             }

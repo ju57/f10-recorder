@@ -289,7 +289,18 @@ internal static class WorkerChecks
         if(args is ["--replay-same-C00-accept",var sameData,var sameDataHash,var sameConfirmation,var sameConfirmationHash,var sameManifest,var sameManifestHash,var sameReviewer,var sameAcceptance])
             return ReplayCalibrationRun.AcceptSameCapture(sameData,sameDataHash,sameConfirmation,sameConfirmationHash,sameManifest,sameManifestHash,sameReviewer,sameAcceptance);
         if (args is ["--replay-coverage-plan"])
-        { Console.WriteLine("V9 coverage controls: controlled private JSON/ACL/NTFS receipts and 302 one-byte dummy inputs; actual serialized loader and profile admission/resume/guard withdrawal, plus unmodelled C00 private-ledger staging sentinel before codec. No engine/codec/media payload/capture/audio/UI/worker/account activation. One helper, 45s work/60s outer, 512MiB/4096 handles, 8MiB private logical output, 60GB floor. Run --replay-coverage-checks <fresh-root>. Future --replay-coverage-freeze/issue are metadata only; C00 uses existing final calibration Run with separate recording authorization and exact-plan review; no future operation is authorized here."); return 0; }
+        {
+            Console.WriteLine(
+                "V9 coverage controls: controlled private JSON/ACL/NTFS receipts and 302 one-byte dummy inputs; " +
+                "actual serialized loader and profile admission/resume/guard withdrawal, plus unmodelled C00 " +
+                "private-ledger staging sentinel before codec. No engine/codec/media " +
+                "payload/capture/audio/UI/worker/account activation. One helper, 45s work/60s outer, " +
+                "512MiB/4096 handles, 8MiB private logical output, 60GB floor. Run --replay-coverage-checks " +
+                "<fresh-root>. Future --replay-coverage-freeze/issue are metadata only. Standalone v9 C00 " +
+                "retains its manual release and exact-plan review. Paired v9 is unsupported. " +
+                "This preview authorizes no operation.");
+            return 0;
+        }
         if (args is ["--replay-coverage-checks", var coverageRoot]) return ReplayCalibrationCatalogChecks.CoverageChecks(Path.GetFullPath(coverageRoot));
         if (args is ["--replay-coverage-C00-admission-checks"]) return ReplayCalibrationRun.ContextAdmissionChecks();
         if (args is ["--replay-five-minute-storage-checks"]) return ReplayCalibrationRun.FiveMinuteStorageChecks();
@@ -411,7 +422,16 @@ internal static class WorkerChecks
         if (args.Length == 2 && args[0] == "--replay-outside-metadata-checks") return ReplayCalibrationRun.OutsideBaselineMetadataChecks(Path.GetFullPath(args[1]));
         if (args.Length == 1 && args[0] == "--replay-capacity-drain-plan")
         {
-            Console.WriteLine("Separate real-capacity-expiry control; primary desktop/default system audio with15s acquisition deadline plus25s owned stop/cleanup reserve, owned235s fixture/180s handoff,300s whole,256MiB/192MiB stop/60GB floor. Actual qualified private catalog/engine/coordinator, one delayed BASE capacity query <=8s, exact FFmpeg/audio absence and retained growth claim, explicit closure-only retry, durable stop retained. Prepare exact bindings with --replay-capacity-drain-prepare <plan> <root> <engine-root> <qualified-product> <production-profile> <private-catalog>. New capture authorization and independent exact-plan review required before Run."); return 0;
+            Console.WriteLine(
+                "Separate real-capacity-expiry control; primary desktop/default system audio with15s " +
+                "acquisition deadline plus25s owned stop/cleanup reserve, owned235s fixture/180s handoff,300s " +
+                "whole,256MiB/192MiB stop/60GB floor. Actual qualified private catalog/engine/coordinator, one " +
+                "delayed BASE capacity query <=8s, exact FFmpeg/audio absence and retained growth claim, " +
+                "explicit closure-only retry, durable stop retained. Prepare exact bindings with " +
+                "--replay-capacity-drain-prepare <plan> <root> <engine-root> <qualified-product> " +
+                "<production-profile> <private-catalog>. Verify task recording scope and independent exact-plan " +
+                "review before Run.");
+            return 0;
         }
         if (args.Length == 2 && args[0] == "--replay-capacity-drain-fixture") return ReplayCapacityDrainPilot.Fixture(Path.GetFullPath(args[1]));
         if (args.Length == 1 && args[0] == "--replay-capacity-drain-claim-checks") return ReplayCapacityDrainPilot.ClaimChecks();

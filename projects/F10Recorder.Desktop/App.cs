@@ -220,7 +220,7 @@ public sealed class App : Application
             CaptureReady = Recorder.Ready,
             CapturePhase = Recorder.Phase.ToString(),
             RecordingEnabled = !Recorder.Paused,
-            CanSaveReplay = Recorder.CanSave && !Recorder.Applying && (!Recorder.Saving || Recorder.CanQueueReplay),
+            CanSaveReplay = Recorder.CanSave && !Recorder.Applying,
             SavingReplay = Recorder.Saving,
             SettingsVisible = SettingsWindow.IsVisible,
             SettingsWindow = SettingsWindow.TryGetPlatformHandle()?.Handle.ToInt64() ?? 0,

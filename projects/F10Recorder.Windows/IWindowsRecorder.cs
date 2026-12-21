@@ -12,7 +12,6 @@ internal interface IWindowsRecorder : IDisposable
     Guid? RecoveryWarningId { get; }
     bool CanSave { get; }
     bool Saving { get; }
-    bool CanQueueReplay => false;
     ReplayRequestStatus[] ReplayRequests => [];
     Task CancelReplayAsync(Guid id) => Task.FromException(new InvalidOperationException("Replay cancellation is unavailable."));
     bool Applying { get; }

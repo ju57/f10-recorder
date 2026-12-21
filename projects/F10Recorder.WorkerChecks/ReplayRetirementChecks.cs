@@ -274,6 +274,11 @@ internal static class ReplayRetirementChecks
             var save = Press();
             Require(reads > beforePress, "Paused submission skipped the durable hold.");
             Require(save.Accepted && source.ExportEntered.Wait(4000), save.Rejection ?? "Paused export did not start.");
+            var during = engine.ReadReplayStatus();
+            Require(during.Replay.Saving && !during.CanSave && !engine.CanSave && !Press().Accepted &&
+                during.Metrics.BufferedSeconds == 2 && during.Replay.Requests.Single().RequestId == save.Request.RequestId &&
+                engine.ReplayRequests.Single().RequestId == save.Request.RequestId,
+                "A paused export allowed a second request or lost the accepted replay.");
             bool blocked = false;
             try
             {
@@ -294,14 +299,18 @@ internal static class ReplayRetirementChecks
             settings.OnlyNewFootage = true;
             engine.SetSavePreferences(settings);
             Require(!engine.CanSave && !Press().Accepted, "Only new footage repeated a published paused interval.");
+            var published = engine.ReadReplayStatus();
+            Require(!published.CanSave && published.Replay is { Saving: false, BufferedSeconds: 2, EligibleSeconds: 0 },
+                "The paused snapshot confused buffered history with new footage.");
             settings.OnlyNewFootage = false;
             engine.SetSavePreferences(settings);
-            Require(engine.CanSave, "Full replay policy lost paused footage.");
+            Require(engine.CanSave && engine.ReadReplayStatus().CanSave, "Full replay policy lost paused footage.");
             if (loss == ReplaySourceLoss.Display)
             {
                 Require(!readUnderLock, "A paused save or metrics read held the engine gate over storage.");
                 storage.StopForStorageFailure("Controlled hold after pause.");
-                Require(!engine.CanSave && !Press().Accepted, "A later storage stop still admitted paused footage.");
+                Require(!engine.CanSave && !engine.ReadReplayStatus().CanSave && !Press().Accepted,
+                    "A later storage stop still admitted paused footage.");
                 CheckHeldRejection(engine);
                 return;
             }
@@ -309,7 +318,8 @@ internal static class ReplayRetirementChecks
             {
                 var durable = latch.Stop("Controlled durable hold after pause.", producerNeverLaunched: true);
                 Require(durable is { Held: true, Durable: true } && !storage.Stopped &&
-                    !engine.CanSave && !Press().Accepted, "A durable stop still admitted paused footage.");
+                    !engine.CanSave && !engine.ReadReplayStatus().CanSave && !Press().Accepted,
+                    "A durable stop still admitted paused footage.");
                 CheckHeldRejection(engine);
                 return;
             }

@@ -29,7 +29,7 @@ Pair **Before** and **After** observations on the same scenario. Show the failur
 
 ## Verification
 
-Record the checks actually run, their results and what remains untested. Identify independent reviewers, the revision checked and how findings were resolved. Distinguish local checks from hosted CI and Codex review. Refresh stale results after a push and label pending checks explicitly. Avoid repeating the evidence section.
+Record checks run, results and limits. Follow the [review procedure](../../../docs/agents/issue-tracker.md#review-before-merge) for reviewer identities, separate results, revision and finding resolution. Distinguish local checks from hosted CI and GitHub Codex review. Refresh stale results after a push and label pending checks explicitly.
 
 ## Merge Danger
 

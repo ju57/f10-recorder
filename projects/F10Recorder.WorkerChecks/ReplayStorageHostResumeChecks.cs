@@ -384,20 +384,20 @@ internal static class ReplayStorageHostResumeChecks
         const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance |
             System.Reflection.BindingFlags.NonPublic;
         var engine = (ReplayEngine)typeof(RecorderHost).GetField("engine", Fields).GetValue(host);
-        host.ReadWorkerMetrics();
+        host.ReadReplayStatus();
         Require(engine.ReadCaptureStatus().Phase == CapturePhase.Starting, "Missing PID alone triggered recovery.");
         var exit = ReplayRetirementChecks.AttachTestProcess(engine, publishReady);
         while (callbacks.TryDequeue(out var callback))
         {
             callback();
         }
-        host.ReadWorkerMetrics();
-        Require(host.Ready == publishReady && host.CanSave &&
+        var attached = host.ReadReplayStatus();
+        Require(host.Ready == publishReady && attached.CanSave && host.CanSave &&
             host.Phase == (publishReady ? CapturePhase.Buffering : CapturePhase.Starting),
             "An attached live producer lost its state or its completed history.");
         exit();
-        var sample = host.ReadWorkerMetrics();
-        Require(sample.CaptureProcessId == 0 && !host.Ready && !host.CanSave &&
+        var sample = host.ReadReplayStatus();
+        Require(sample.Metrics.CaptureProcessId == 0 && !host.Ready && !sample.CanSave && !host.CanSave &&
             host.Phase == CapturePhase.Recovering && host.RecoveryWarningId.HasValue,
             "The status poll missed the exit or exposed the live Save before the cutoff.");
         var warning = host.RecoveryWarningId;

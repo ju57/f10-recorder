@@ -133,8 +133,10 @@ def plan(paths, revisions, impact):
             "Use fresh isolated artifacts/ roots instead of CI paths. Budget disk, scratch, retention and time per "
             "tests/artifact-lifecycle.md. Review each owning procedure and supported preview before native/UI work.",
             "Check UI, focus, shortcuts, startup, NVIDIA Replay, GPU, devices and cleanup. Preserve settings and holds.",
-            "Stop on unknown effects. Require fresh owner consent immediately before each bounded live recording "
-            "including desktop or system audio. Microphone requires explicit opt-in. Review tests/experiment-contract.md.",
+            "Stop on unknown effects. Follow docs/agents/issue-tracker.md#recording-permission. Verified executors "
+            "can record necessary screen and system audio tests, including retries, without asking again. "
+            "Microphone requires explicit opt-in. Coordinate unavoidable interference and manual steps. "
+            "Review tests/experiment-contract.md before each bounded batch.",
         ],
         "local_commands": {
             MARKDOWN: [line for line in markdown.splitlines() if line.startswith("pwsh ")],
