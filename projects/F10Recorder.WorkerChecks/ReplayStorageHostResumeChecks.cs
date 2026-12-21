@@ -297,9 +297,62 @@ internal static class ReplayStorageHostResumeChecks
         Require(joined.Task.Wait(2000) && host.LastScreenshot == null && Volatile.Read(ref reads) == 1,
             "The controlled reader failed to release exclusion after closing.");
         checks.Add("source-loss-keeps-exclusion-through-reader-closure");
+        CheckScreenshotAcrossRetry(host, checks);
         CheckScreenshotAfterWarning(host, checks);
         Require(Volatile.Read(ref reads) == 1 && host.CaptureProcessId == 0,
             "An additional screenshot reached the image reader or started a producer.");
+    }
+
+    static void CheckScreenshotAcrossRetry(RecorderHost host, List<string> checks)
+    {
+        int warnings = 0, rejected = 0, requests = 0;
+        var preparation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Observe(RecorderNotice item)
+        {
+            if (item.Kind == NotificationKind.TargetWarning) warnings++;
+            if (item.Title == "Screenshot not saved") rejected++;
+        }
+        void Changed()
+        {
+            if (rejected > 0 && !host.ScreenshotInProgress) finished.TrySetResult();
+        }
+
+        // The image fixture starts paused. Model explicit Resume pending guard
+        // replacement, then healthy capture, without starting a producer.
+        var held = new RecorderMetrics { ReplayStorageSafetyHeld = true, ReplayStorageSafetyReason = "Test guard" };
+        host.PresentCaptureStatus(new(CapturePhase.Starting, false, "Explicit Resume pending"), held, true, false);
+        host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Ready"), new(), false, false);
+        var first = new CaptureStatus(CapturePhase.Recovering, false, "Lost") { RecoveryWarningId = Guid.NewGuid() };
+        var second = first with { RecoveryWarningId = Guid.NewGuid() };
+        host.Notification += Observe;
+        host.Changed += Changed;
+        host.PrepareRemoteScreenshot = () => ++requests == 1
+            ? preparation.Task : Task.FromException(new IOException("No image reader in this check."));
+        try
+        {
+            host.PresentCaptureStatus(first, new(), false, false);
+            Require(!host.Paused && warnings == 1, "Missing first warning on the running host.");
+            Thread.Sleep(2050);
+            host.TakeScreenshot();
+            host.PresentCaptureStatus(first, new(), false, false);
+            Require(requests == 1 && host.ScreenshotInProgress, "The same warning blocked a later preparation.");
+            host.PresentCaptureStatus(second, new(), false, false);
+            bool released = !host.ScreenshotInProgress;
+            preparation.SetResult();
+            Require(finished.Task.Wait(2000), "Pending screenshot never finished.");
+            host.TakeScreenshot();
+            Require(released && requests == 1 && warnings == 2 && rejected == 2 && !host.ScreenshotInProgress,
+                $"Repeated recovery. Released={released}, warnings={warnings}, preparations={requests}, rejected={rejected}.");
+            checks.Add("new-recovery-cancels-preparation-and-protects-the-next-warning");
+        }
+        finally
+        {
+            preparation.TrySetResult();
+            host.Notification -= Observe;
+            host.Changed -= Changed;
+            host.PrepareRemoteScreenshot = null;
+        }
     }
 
     static void CheckScreenshotAfterWarning(RecorderHost host, List<string> checks)

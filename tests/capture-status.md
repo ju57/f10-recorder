@@ -39,12 +39,12 @@ Restoring a supported size alone must leave the interrupted generation
 waiting for proof of return. The check never starts an encoder or reads
 pixels from a window.
 
-The worker reads queue capacity, completed history and eligible footage
-from one snapshot. It observes producer exit and storage separately before
-checking the same session for Save. A paused reply with missing or empty
-history, an active producer or a storage hold must keep Save off. A
-subsequent consistent reply can expose a stopped session without granting
-recording readiness.
+The worker observes producer exit and storage before checking the same
+session for Save. It reads queue capacity, completed history and eligible
+footage from one snapshot after those observations. A paused reply with
+missing or empty history, an active producer or a storage hold must
+keep Save off. A subsequent consistent reply can expose a stopped
+session without granting recording readiness.
 The [retirement checks](replay-ownership.md#f10recorderworkerchecks---replay-retirement)
 exercise the session and export behind that reply.
 
@@ -113,9 +113,13 @@ new attempt before the next owner read. A process exit observed by a
 status read must also block live Save while the supervisor establishes
 the cutoff. Repeat with the previous warning still visible and the new
 attempt's ready callback pending. The reply must identify the new loss
-and refuse Save without reading the queue again. When sampled metrics
-report a storage hold, the reply must not offer Save or report readiness,
-even before Pause is observed.
+and refuse Save without reading the queue again. Begin a display drain
+inside the worker's exit callback on the same session. With one list
+read the reply must show zero eligible seconds until the supervisor
+confirms the cutoff. The following reply must show the two confirmed
+seconds and allow Save. When sampled metrics report a storage hold,
+the reply must not offer Save or report readiness, even before Pause
+is observed.
 
 ## Coverage and effects
 

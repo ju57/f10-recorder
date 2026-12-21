@@ -50,9 +50,11 @@ internal static class ReplayRetirementChecks
         public void FreezeAt(long timestamp) => FrozenQpc ??= timestamp;
         internal Action DuringStop { get; init; }
         internal ReadFailure Failure { get; set; }
+        internal int SegmentReads { get; private set; }
         int _closedReads;
         public List<Segment> ReadSegments()
         {
+            SegmentReads++;
             if (Stopped)
             {
                 int n = Interlocked.Increment(ref _closedReads);
@@ -668,7 +670,8 @@ internal static class ReplayRetirementChecks
         Topology,
         VideoStall,
         AudioFailure,
-        ObservedExit
+        ObservedExit,
+        ExitDuringPoll
     }
 
     static void CheckDisplayNotice(string root, DisplayEvent change)
@@ -685,6 +688,33 @@ internal static class ReplayRetirementChecks
         const BindingFlags Methods = BindingFlags.Instance | BindingFlags.NonPublic;
         typeof(ReplayEngine).GetMethod("AttachReplay", Methods).Invoke(engine, [id, null]);
         Require(capture.TryBeginAttempt("Starting", out _) && engine.CanSave, "Missing initial display history.");
+        var begin = typeof(ReplayEngine).GetMethod("BeginDisplayLossAsync", Methods);
+        var retain = typeof(ReplayEngine).GetMethod("RetainDisplay", Methods);
+        if (change == DisplayEvent.ExitDuringPoll)
+        {
+            var exit = AttachTestProcess(engine, publishReady: true);
+            Task drain = null;
+            void BeginDrain()
+            {
+                // Cross the real cutoff during the worker's exit notification.
+                // The supervisor cannot confirm history until this read returns.
+                engine.CaptureStatusChanged -= BeginDrain;
+                drain = (Task)begin.Invoke(engine, [id, null, false]);
+            }
+            engine.CaptureStatusChanged += BeginDrain;
+            exit();
+            int before = source.SegmentReads;
+            var reply = engine.ReadReplayStatus();
+            Require(drain != null && source.FrozenQpc.HasValue && reply.Interruption?.RecoveryWarningId != null &&
+                source.SegmentReads == before + 1 && !reply.CanSave && reply.Replay.EligibleSeconds == 0 &&
+                reply.Metrics.BufferedSeconds == 0 && !engine.CanSave,
+                $"Cutoff during worker poll. Save={reply.CanSave}, eligible={reply.Replay.EligibleSeconds}, frozen={source.FrozenQpc.HasValue}.");
+            Require((bool)retain.Invoke(engine, [id, drain]), "The supervisor could not confirm the stopped display.");
+            var confirmed = engine.ReadReplayStatus();
+            Require(confirmed.CanSave && confirmed.Replay.EligibleSeconds == 2 && confirmed.Metrics.BufferedSeconds == 2,
+                "The next worker reply failed to expose the confirmed history.");
+            return;
+        }
         long earliestQpc = Stopwatch.GetTimestamp();
         long latestQpc = long.MaxValue;
         long reset = 0;
@@ -722,7 +752,6 @@ internal static class ReplayRetirementChecks
             offered = engine.CanSave;
             accepted = engine.SubmitSave(Stopwatch.GetTimestamp(), null).Accepted;
         };
-        var begin = typeof(ReplayEngine).GetMethod("BeginDisplayLossAsync", Methods);
         string reason = change switch
         {
             DisplayEvent.Topology or DisplayEvent.ObservedExit => null,
@@ -732,7 +761,6 @@ internal static class ReplayRetirementChecks
         var stopping = (Task)begin.Invoke(engine, [id, reason, change == DisplayEvent.VideoStall]);
         Require(stopping != null && observed && cutoff && !offered && !accepted,
             $"Display loss during notification. Observed={observed}, frozen={cutoff}, offered={offered}, accepted={accepted}.");
-        var retain = typeof(ReplayEngine).GetMethod("RetainDisplay", Methods);
         Require((bool)retain.Invoke(engine, [id, stopping]), "No confirmed display history.");
         if (change == DisplayEvent.Topology)
         {
@@ -870,6 +898,7 @@ internal static class ReplayRetirementChecks
             Check("previous-verified-tail", () => CheckStoppedTail(root, false));
             Check("no-verified-tail", () => CheckStoppedTail(root, true));
             Check("exit-before-repair", () => CheckDisplayNotice(root, DisplayEvent.ObservedExit));
+            Check("cutoff-during-worker-poll", () => CheckDisplayNotice(root, DisplayEvent.ExitDuringPoll));
             Check("exit-before-pause", () => CheckPausedHistory(root, ReplaySourceLoss.Interruption));
             Check("display-loss-callback", () => CheckDisplayNotice(root, DisplayEvent.VideoStall));
             Check("audio-failure-without-display-loss", () => CheckDisplayNotice(root, DisplayEvent.AudioFailure));

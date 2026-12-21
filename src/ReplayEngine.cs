@@ -940,7 +940,6 @@ namespace F10Recorder
 
         internal (ReplaySnapshot Replay, bool CanSave, RecorderMetrics Metrics, CaptureStatus Interruption) ReadReplayStatus()
         {
-            ReplaySnapshot replay;
             RecorderMetrics metrics;
             ReplaySessionId? id;
             bool paused;
@@ -948,17 +947,22 @@ namespace F10Recorder
             {
                 paused = capture.Paused;
                 id = HistorySession(paused);
-                (replay, var status) = replays.ReadWorkerStatus(id, settings.OnlyNewFootage);
-                metrics = ReadMetrics(status, replay.BufferedSeconds);
+                metrics = ReadCaptureMetrics();
             }
-            // Observing an exit can notify the host. Keep callbacks outside
-            // admission, then recheck the same session against the new cutoff.
+            // Observing exit can notify the host and start a drain on the same
+            // session. Take the single queue sample after those callbacks.
             var interruption = ReadWorkerInterruption(metrics);
             CompleteMetrics(metrics);
             lock (gate)
             {
-                bool canSave = !metrics.ReplayStorageSafetyHeld && AllowsSave(id, paused) && HasAvailableReplay(replay, paused);
-                return (replay, canSave, metrics, interruption);
+                if (paused != capture.Paused || id != HistorySession(paused))
+                {
+                    id = null;
+                }
+                bool allowed = !metrics.ReplayStorageSafetyHeld && AllowsSave(id, paused);
+                var (replay, status) = replays.ReadWorkerStatus(id, settings.OnlyNewFootage);
+                WriteReplayMetrics(metrics, status, replay.BufferedSeconds);
+                return (replay, allowed && HasAvailableReplay(replay, paused), metrics, interruption);
             }
         }
 
@@ -971,19 +975,25 @@ namespace F10Recorder
                 {
                     var id = HistorySession(capture.Paused);
                     double buffered = id.HasValue ? replays.GetStatus(id.Value).BufferedSeconds : 0;
-                    result = ReadMetrics(replays.LastKnownStatus, buffered);
+                    result = ReadCaptureMetrics();
+                    WriteReplayMetrics(result, replays.LastKnownStatus, buffered);
                 }
                 CompleteMetrics(result);
                 return result;
             }
         }
 
-        RecorderMetrics ReadMetrics(ReplayCacheStatus storage, double bufferedSeconds)
+        RecorderMetrics ReadCaptureMetrics()
         {
             var result = session?.Metrics ?? new RecorderMetrics();
             result.SampledUtc = DateTime.UtcNow.ToString("o");
-            var save = storage.LastSave;
             result.Recoveries = recoveries;
+            return result;
+        }
+
+        static void WriteReplayMetrics(RecorderMetrics result, ReplayCacheStatus storage, double bufferedSeconds)
+        {
+            var save = storage.LastSave;
             result.LastSaveMilliseconds = save?.Milliseconds ?? 0;
             result.LastSaveRequestId = save?.Request?.RequestId;
             result.LastSaveBytes = save?.Bytes ?? 0;
@@ -1002,7 +1012,6 @@ namespace F10Recorder
             result.CacheBytesObservedUtc = storage.CacheBytesObservedUtc;
             storage.OutputDemand.WriteMetrics(result);
             result.ReplayStorageError = ReplayOutputDemand.Bounded(storage.StorageError, 512);
-            return result;
         }
 
         // Reading a durable storage hold can block. Keep it outside replay admission.

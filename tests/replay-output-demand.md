@@ -1413,7 +1413,10 @@ controlled read through a loss and require screenshot exclusion until
 the reader finishes. Reverse the order and request an image immediately
 after a source warning, including one coalesced with recovery. Neither
 the local nor remote UI may be asked to hide. Repeat the status after
-two seconds and verify preparation is available. Pause explicitly after
+two seconds and verify preparation is available. Start a preparation
+and repeat the same recovery warning. Only a different warning ID in
+that phase should cancel it and protect the following two seconds from
+another request. Keep the image reader closed. Pause explicitly after
 a fresh warning and verify independent screenshot preparation. Reject
 these preparations before reading. No image or screen content is read.
 On a second paused profile, replace the simulated primary during the UI

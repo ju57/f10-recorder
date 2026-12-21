@@ -529,11 +529,31 @@ worker observes exit and storage state before rechecking the same replay
 session against its cutoff. It keeps the original queue snapshot and
 identifies the new warning even when the previous one is still visible.
 
-Both regressions passed after the fixes. In all, 263 in-memory admission
+Both regressions passed on `651fb7d`. In all, 263 in-memory admission
 controls, 38 host cases, 44 capture status cases and 35 retirement checks
 passed. The corrected WorkerChecks build used Windows SHA-256
 `8242c753aaf006e663943e9f57058e16cab8402ea5eaaf77cb268c727e3ef213`.
 These checks did not start a live recording or qualify another package.
+
+Two additional checks exercised the order of events within one reply.
+When the supervisor stopped the same session during the exit callback,
+the worker still offered two seconds before the cutoff was confirmed.
+It now samples the queue once after observing exit and storage. The
+reply showed zero eligible seconds during the drain and two seconds
+after confirmation.
+
+In the other case a second recovery warning arrived while a screenshot
+was waiting for the UI. With the same phase and a new warning ID, the
+first build admitted both preparations and issued only one warning.
+The corrected host canceled the first preparation, presented both
+warnings and refused the immediate second request. Repeating the same
+warning after two seconds still allowed a screenshot. The controlled
+test used a rejecting reader and read no screen content.
+
+The corrected WorkerChecks build passed 36 retirement, 39 host, 44
+status and 108 ownership cases, plus the 263 admission controls.
+Its Windows SHA-256 was
+`4666e6fd27a6fac95ab91cad0f335fb0d79cf078570e40b86541803b428c2433`.
 
 ### Earlier results by candidate
 

@@ -360,9 +360,11 @@ internal sealed class RecorderHost : IWindowsRecorder
         => PresentCaptureStatus(status, Metrics, engine?.StorageHeld == true, engine?.Paused ?? Paused);
     internal void PresentCaptureStatus(CaptureStatus status, RecorderMetrics metrics, bool storageHeld, bool capturePaused)
     {
-        // A window can keep its identity while delivery stops. Do not let a
-        // pending image hide the interruption for the entire screenshot timeout.
-        if (_screenshot != null && !capturePaused && !storageHeld && (status.EarlierSourceLoss ||
+        // A complete retry can occur between polls. Protect the new warning
+        // even if the previous one had exactly the same phase and message.
+        bool newRecovery = !capturePaused && !storageHeld && status.Phase == CapturePhase.Recovering &&
+            status.RecoveryWarningId.HasValue && status.RecoveryWarningId != RecoveryWarningId;
+        if (_screenshot != null && !capturePaused && !storageHeld && (newRecovery || status.EarlierSourceLoss ||
             status.Phase != Phase && RecorderNotifications.TargetHeading(status.Phase) != null))
         {
             _screenshot.Cancel();
@@ -396,7 +398,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         {
             notices.ReportInterruption();
         }
-        notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered);
+        notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered, newRecovery);
         Changed?.Invoke();
     }
     public void SampleForeground() => foreground.Sample();

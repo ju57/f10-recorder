@@ -98,8 +98,12 @@ namespace F10Recorder
             _ => null
         };
         internal void CaptureChanged(CapturePhase phase, string message, bool ready, bool paused,
-            Settings settings, bool saveShortcutAvailable)
+            Settings settings, bool saveShortcutAvailable, bool newRecovery = false)
         {
+            if (newRecovery)
+            {
+                lastRecovery = DateTime.MinValue;
+            }
             if (phase != CapturePhase.Recovering && TargetHeading(phase) is string heading)
             {
                 buffering = false;
