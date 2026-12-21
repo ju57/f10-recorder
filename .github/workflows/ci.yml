@@ -446,7 +446,12 @@ jobs:
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-storage-safety artifacts/replay-storage-safety-ci
       - name: Verify capture storage supervision with controlled producers
         if: matrix.group == 'worker-storage-audio'
-        run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-storage-runtime artifacts/replay-storage-runtime-ci
+        shell: pwsh
+        run: |
+          ./tests/storage-diagnostics-checks.ps1
+          dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-storage-runtime artifacts/replay-storage-runtime-ci
+          ./.github/scripts/storage-diagnostics.ps1 artifacts/replay-storage-runtime-ci/storage-runtime-checks.json $LASTEXITCODE
+          exit $LASTEXITCODE
       - name: Verify supervisor containment and accepted-save retirement without media
         if: matrix.group == 'worker-storage-audio'
         run: dotnet run --project projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj -c Release --no-build -- --replay-retirement artifacts/replay-retirement-ci
@@ -524,6 +529,7 @@ jobs:
           python -m unittest discover -s tests -p test_experiment_contract.py -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests/experiment-runtime-checks.ps1
+          ./tests/foreground-checks.ps1
       - name: Verify pilot preparation without media
         if: matrix.group == 'desktop-calibration'
         shell: pwsh

@@ -2,12 +2,74 @@
 
 Game benchmark collection requires a prospective JSON plan. Ordinary builds and
 core checks do not use this contract. All evidence stays in a fresh directory
-under ignored `artifacts/`. The controller still owns game/source setup, desktop
-authorization and restoration; these scripts do not launch a game or change
+under ignored `artifacts/`. The controller still owns game/source setup,
+[recording scope](../docs/agents/issue-tracker.md#recording-permission)
+and restoration. These scripts do not launch a game or change
 NVIDIA settings.
 
 Use the [artifact lifecycle](artifact-lifecycle.md) for retained fixtures,
 disposable copies and recovery after an interrupted trial.
+
+## Trial preparation
+
+Use the game benchmark as the first route for this read-only report.
+In the existing checkpoint below the summary, fill in each row with
+**result, source and remaining check**. Use verified, blocked, unknown,
+runtime-only or inapplicable with a reason. Stop on unknown prerequisites.
+Do not launch, admit a trial or change a profile to prepare this report.
+
+| Area | Source and question |
+| --- | --- |
+| Build | Compare plan identity hashes using `python tests/experiment_contract.py verify-inputs PLAN`. Check actual paths with `Assert-ExperimentInputs`. Running identities remain runtime-only. |
+| Calibration | Which [calibration](../docs/storage-admission.md) applies to this build, duration and volume? Link the catalog evidence and gaps. |
+| Evidence | Which retained result covers the claim? Apply [reuse rules](#before-new-recordings) and identify the smallest missing observation. |
+| Disk | Link the [preflight](artifact-lifecycle.md#before-a-trial) for output, scratch, retention and reserves on each volume. Recheck live budgets at admission and during the trial. |
+| Isolation | Review the plan, separate profile, output paths, sources, foreground requirement and shutdown route. Confirm worker ownership at runtime. |
+
+`game-benchmark.ps1 -ValidatePlan -ExperimentPlan PLAN` checks the schema
+only. This report never substitutes for live checks or permission.
+
+## Trial interruptions
+
+Declare whether foreground is essential before starting. Only invalidate
+a trial for focus loss if it is required. Switching applications during
+whole-display capture alone does not change the source. Before intrusive
+work check for recent activity. Defer on unknown or busy input, never
+take focus from the user. Prefer an equivalent background route.
+
+Both CS2 measurement modes require the game in front. The runner defers
+before admission until five seconds of inactivity can be established.
+During measurement the existing status polls include observation time,
+previous and current window handles and process IDs, last input age,
+controller operation and recorder state in the local samples. Keep a
+timestamped record of external controller actions with the trial.
+Polling can miss short transitions. Do not collect input content or
+monitor outside the test. Preserve the failed run and confirm shutdown.
+
+Review the timeline and record the reason, evidence and counters in the
+checkpoint across fresh directories and handoffs for the same check.
+Start at zero. Count an attempted retry before launching it.
+
+| Classification | Evidence and action |
+| --- | --- |
+| Human | Corroborated user intervention, such as a confirmed window switch. Wait for idle and retry autonomously at most twice consecutively. Then suspend this check, report and continue independent work. |
+| Technical | Evidence implicates the product, controller or environment. Investigate before repeating. |
+| Inconclusive | Default for an unexplained mismatch, including recent input alone. Allow one diagnostic retry with a named additional observation, then investigate another way. |
+
+Use the following decision before scheduling a retry. Supply the reviewed
+classification and counts already attempted. Reset consecutive human
+retries after a different outcome. Keep the diagnostic count across
+interruptions until the check is resolved.
+
+```powershell
+. ./tests/experiment-runtime.ps1
+Get-TrialDecision -Interruption $classification -HumanRetries $humanRetries -DiagnosticRetries $diagnosticRetries
+```
+
+Only `RetryWhenIdle` and `Diagnose` permit a new attempt after normal
+preparation. Respect holds and stricter limits. Use a fresh experiment
+and requalify as required. Never clear a blocked run, silently replace
+a sample, extend a fixed batch or treat a passing retry as a diagnosis.
 
 ## Before new recordings
 

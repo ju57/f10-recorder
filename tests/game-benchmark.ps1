@@ -194,6 +194,10 @@ foreach ($previous in @($csv,$sampleFile,(Join-Path $evidence ($Label+'-worker.j
 if (-not $ExperimentPlan) { throw 'Measurement collection requires -ExperimentPlan and a successful qualification before the batch.' }
 $plan = Invoke-ExperimentContract @('validate-plan',$ExperimentPlan)
 Assert-ExperimentInputs -Plan $plan -Root $root -DataDirectory $data
+$initialWindow = Get-TrialForeground
+if ((Get-TrialDecision -RequiresForeground -IdleMilliseconds $initialWindow.IdleMilliseconds) -eq 'Wait') {
+    throw 'Wait for an idle desktop before admission. Do not take focus from the user.'
+}
 $admission = @('admit',$ExperimentPlan,'--root',$evidence,'--label',$Label,'--mode',$Action,'--seconds',[string]$Seconds)
 if ($Qualification) { $admission += '--qualification' }
 $admitted = Invoke-ExperimentContract $admission
@@ -248,24 +252,26 @@ try {
     $lastProgress = -1.0
     $progressChangedAt = 0.0
     $observe = {
-        param($observedState)
-        $sample = [pscustomobject]@{ElapsedSeconds=$measurementClock.Elapsed.TotalSeconds;Status=$observedState}
+        param($observedState, $operation='Save')
         $previousSample = if ($samples.Count) { $samples[$samples.Count-1] } else { $null }
+        $previousWindow = if ($previousSample) { $previousSample.Foreground.Current } else { $initialWindow }
+        $focus = New-ForegroundObservation $previousWindow (Get-TrialForeground) $games[0].Id $observedState $operation
+        $sample = [pscustomobject]@{ElapsedSeconds=$measurementClock.Elapsed.TotalSeconds;Status=$observedState;Foreground=$focus}
         $samples.Add($sample)
         $sample | ConvertTo-Json -Depth 10 -Compress | Add-Content -LiteralPath $sampleFile
+        if ($focus.Interruption -ne 'None') { throw 'Game foreground mismatch. Cause inconclusive. Inspect the retained samples.' }
         Assert-ExperimentSample -Previous $previousSample -Sample $sample -Plan $plan -Mode $Action
         Check-GameStorage
     }
     while (-not $trace.HasExited -and $measurementClock.Elapsed.TotalSeconds -lt $Seconds+15) {
         $state = Call-Worker
-        & $observe $state
+        & $observe $state Measure
         if ($capture -and (-not $state.Ready -or $state.Paused)) { throw ('Recording interrupted: '+$state.State) }
         if ($capture) {
             if ($state.Metrics.CaptureProgressSeconds -gt $lastProgress) {
                 $lastProgress = $state.Metrics.CaptureProgressSeconds
                 $progressChangedAt = $measurementClock.Elapsed.TotalSeconds
             } elseif ($measurementClock.Elapsed.TotalSeconds - $progressChangedAt -gt 10) { throw 'Capture progress stalled for more than 10 seconds.' }
-            if ($state.ApplicationName -ne 'cs2') { throw ('Foreground changed during game recording: '+$state.ApplicationName) }
         }
         if ($capture -and $measurementClock.Elapsed.TotalSeconds -ge $nextSave) { $null = Save-Replay -Observe $observe; $nextSave += 60 }
         Start-Sleep -Milliseconds ([int]($plan.sampling_interval_seconds * 1000))
