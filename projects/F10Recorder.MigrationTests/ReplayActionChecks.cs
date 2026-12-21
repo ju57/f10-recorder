@@ -44,6 +44,8 @@ internal static class ReplayActionChecks
                 client.Saved += (_, success) => { if (success) successful++; else failed++; };
                 var panel = new SettingsPanel(client); client.Changed += panel.UpdateState; panel.UpdateState();
                 var overlay = new OverlayPanel(client, () => { }, () => { });
+                client.Changed += overlay.UpdateState;
+                var overlaySave = overlay.SaveAction;
                 var surfaces = new[] { panel.Notices, overlay.Notices };
                 Require(surfaces.All(a => !a.IsVisible), "Replay actions appeared before publication.");
                 var save = panel.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "QuickSaveReplay");
@@ -56,12 +58,18 @@ internal static class ReplayActionChecks
                 accepted.Events = [Event("notification", "Saving the available completed footage.", "Saving replay…")];
                 response = new WorkerReply { ReplayAccepted = true, Status = accepted };
                 save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(!client.CanSave && !overlaySave.IsEnabled, "Busy worker without details advertised another save.");
                 Require(commands == 1 && client.Saving && !save.IsEnabled && successful == 0 && failed == 0
                     && notices.Count == 1 && notices[0].Title == "Saving replay…" && notices.All(n => n.Kind != NotificationKind.Success),
                     "Admission was displayed as publication or left Save active.");
                 save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Require(commands == 1, "Busy action submitted a second save.");
                 Require(surfaces.All(a => !a.IsVisible), "Accepted replay offered file actions.");
+                var missing = Status(true);
+                missing.ReplayRequests = null;
+                client.Update(missing);
+                Require(client.Saving && !client.CanSave && !save.IsEnabled && !overlaySave.IsEnabled,
+                    "Null request details bypassed the busy worker fallback.");
                 checks.Add("actual-settings-action-admission-is-not-publication-and-blocks-busy-click");
 
                 string path = Path.Combine(root, "controlled-final.mp4");
@@ -115,14 +123,17 @@ internal static class ReplayActionChecks
                     { RequestedUtc = DateTimeOffset.UtcNow };
                 queue.ReplayRequests = [active, queued];
                 client.Update(queue);
-                Require(save.IsEnabled, "Queue-capable worker could not accept the third save from Settings.");
+                Require(client.CanSave && save.IsEnabled && overlaySave.IsEnabled,
+                    "Queue-capable worker could not accept the third save from Settings and overlay.");
                 var full = Status(true);
                 full.Config.OnlyNewFootage = true;
                 full.CanSave = false;
                 full.ReplayRequests = [active, queued, queued with { RequestId = Guid.NewGuid(), RequestedUtc = queued.RequestedUtc.Value.AddMilliseconds(120) }];
                 response = new WorkerReply { Status = full, ReplayAccepted = true, ReplayQueued = true };
                 save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Require(!save.IsEnabled && commands == 4, "Full queue left the Settings action enabled.");
+                Require(!save.IsEnabled && !overlaySave.IsEnabled && commands == 4, "Full queue left Save enabled.");
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(commands == 4, "A fourth Settings click bypassed the full queue.");
                 string original = $"Queued · {queued.RequestedUtc.Value.ToLocalTime():HH:mm:ss.fff}";
                 bool Shows(string text) => panel.GetLogicalDescendants().OfType<TextBlock>().Any(label => label.Text == text);
                 Require(Shows("2 of 2 waiting") && Shows(original), "Queue depth or original press time missing.");
@@ -137,6 +148,9 @@ internal static class ReplayActionChecks
                 var restored = new SettingsPanel(reconnected);
                 reconnected.Changed += restored.UpdateState;
                 restored.UpdateState();
+                Require(!reconnected.CanSave && reconnected.Saving &&
+                    !restored.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "QuickSaveReplay").IsEnabled,
+                    "Reconnecting to a full queue enabled Save.");
                 var policy = Policy(restored);
                 Require(policy.IsChecked == true, "Reattachment lost the applied replay mode.");
                 policy.IsChecked = false;
@@ -192,6 +206,22 @@ internal static class ReplayActionChecks
                 client.Update(Status(false));
                 Require(!Shows("2 of 2 waiting") && !Shows(original) && save.IsEnabled, "Drained queue stayed visible.");
                 checks.Add("queue-capable-settings-save-reconnect-and-drain");
+
+                var reconnecting = Status(false);
+                reconnecting.Phase = CapturePhase.Reconnecting;
+                client.Update(reconnecting);
+                Require(!save.IsEnabled && !overlaySave.IsEnabled, "Reconnection exposed stale availability.");
+                var blocked = Status(false);
+                blocked.ProfileStatus.ActivationRequired = true;
+                client.Update(blocked);
+                Require(!save.IsEnabled, "Settings ignored profile activation.");
+                var applying = Status(false);
+                applying.Applying = true;
+                client.Update(applying);
+                Require(!save.IsEnabled && !overlaySave.IsEnabled, "Apply exposed stale availability.");
+                client.Update(Status(false));
+                Require(save.IsEnabled && overlaySave.IsEnabled, "Save stayed blocked after local guards cleared.");
+                checks.Add("reconnect-profile-and-apply-guard-replay-actions");
                 var firstReply = new TaskCompletionSource<WorkerReply>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var submitted = new List<long>();
                 int warnings = 0;

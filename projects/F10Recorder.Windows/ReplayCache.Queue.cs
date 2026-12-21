@@ -1,8 +1,15 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 
 namespace F10Recorder;
 
 internal sealed class ReplayRequestCanceledException() : OperationCanceledException("Replay canceled.");
+
+internal sealed record ReplaySnapshot(double BufferedSeconds, double EligibleSeconds, bool HasCapacity,
+    ImmutableArray<ReplayRequestStatus> Requests)
+{
+    internal bool Saving => !Requests.IsEmpty;
+}
 
 internal sealed partial class ReplayCache
 {
@@ -97,16 +104,68 @@ internal sealed partial class ReplayCache
     readonly List<ReplayJob> waiting = [];
     readonly Dictionary<string, Session> abandonedWaiters = new();
     volatile ReplayJob activeJob;
-    internal bool CanAcceptRequest { get { lock (gate) return !saving || waiting.Count < 2 && volumeReservations != null; } }
+    internal const int WaitingCapacity = 2;
+
+    // Called under gate for both status and submission. A slot does not reserve storage.
+    string CapacityRejection()
+    {
+        if (waiting.Count >= WaitingCapacity)
+        {
+            return "The replay queue is full.";
+        }
+        return saving && volumeReservations == null
+            ? "A replay is already being saved. Waiting requests require storage reservations."
+            : null;
+    }
+
+    internal (ReplaySnapshot Replay, ReplayCacheStatus Status) ReadWorkerStatus(
+        ReplaySessionId? sessionId, bool onlyNewFootage)
+    {
+        // Keep the last completion next to the queue it belongs to. Timing diagnostics
+        // are separate from the immutable request rows and never grant admission.
+        lock (gate)
+        {
+            return (ReadSnapshot(sessionId, onlyNewFootage), LastKnownStatus);
+        }
+    }
+
+    internal ReplaySnapshot ReadSnapshot(ReplaySessionId? sessionId, bool onlyNewFootage)
+    {
+        lock (gate)
+        {
+            var buffer = sessionId is { } id ? ReadBuffer(id, onlyNewFootage) : default;
+            return new(buffer.BufferedSeconds, buffer.EligibleSeconds, CapacityRejection() == null, CopyRequests());
+        }
+    }
+
     internal ReplayRequestStatus[] GetRequests()
     {
         lock (gate)
         {
-            if (activeJob == null) return [];
-            return waiting.Prepend(activeJob).Select(job => new ReplayRequestStatus(job.Request.RequestId,
-                job.Request.SessionId, job.Request.RequestedQpc, job.Request.End, job == activeJob ? job.State : "Queued")
-                { RequestedUtc = job.Request.RequestedUtc }).ToArray();
+            return CopyRequests().ToArray();
         }
+    }
+
+    ImmutableArray<ReplayRequestStatus> CopyRequests()
+    {
+        if (activeJob == null)
+        {
+            return [];
+        }
+
+        static ReplayRequestStatus Row(ReplayRequestInfo request, string state) =>
+            new(request.RequestId, request.SessionId, request.RequestedQpc, request.End, state)
+            {
+                RequestedUtc = request.RequestedUtc
+            };
+
+        var rows = ImmutableArray.CreateBuilder<ReplayRequestStatus>(waiting.Count + 1);
+        rows.Add(Row(activeJob.Request, activeJob.State));
+        foreach (var job in waiting)
+        {
+            rows.Add(Row(job.Request, "Queued"));
+        }
+        return rows.MoveToImmutable();
     }
 
     // No export, copy or scratch writer exists for a waiting job. Its entire

@@ -1583,6 +1583,8 @@ internal static class ReplayOwnershipChecks
             var save = f.Save(); await f.Source.ExportEntered.Task.WaitAsync(Deadline);
             var replacement = new Source(Path.Combine(path, "buffer", "session-replacement"), age: 0); replacement.Segments(0, 3);
             var next = f.Cache.RegisterSession(replacement);
+            Require(f.Cache.ReadSnapshot(next, false) is { Saving: true, HasCapacity: false, EligibleSeconds: 3 },
+                "An active export without reservation support advertised a waiting slot.");
             Require(f.Cache.TrySave(next, replacement.Trigger(3), f.Destination).Rejection.Contains("already"), "Busy exclusion did not span sessions.");
             var close = f.Cache.CloseAsync();
             await f.Source.StopEntered.Task.WaitAsync(Deadline);
@@ -1744,7 +1746,8 @@ internal static class ReplayOwnershipChecks
                 $"After loss, expected the closed interval [1,3]. Actual end {save.Request?.End}. {save.Rejection}");
             var result = await Finish(save);
             Require(result.Succeeded && result.Interval.LimitedHistory, result.Error ?? "Expected a short retained save.");
-            Require(!f.NewFootage(10).Accepted && f.Cache.GetStatus(f.Id, true).BufferedSeconds == 0 &&
+            var retained = f.Cache.ReadSnapshot(f.Id, onlyNewFootage: true);
+            Require(!f.NewFootage(10).Accepted && retained is { BufferedSeconds: 2, EligibleSeconds: 0 } &&
                 f.Cache.GetStatus(f.Id).BufferedSeconds == 2, "Retained footage availability ignored the saved endpoint.");
             await f.Cache.RetireSessionAsync(f.Id);
             Require(!f.Save(11).Accepted, "A retired window still accepted saves.");
@@ -2067,6 +2070,7 @@ internal static class ReplayOwnershipChecks
             var first = f.Save(1);
             await f.Source.ExportEntered.Task.WaitAsync(Deadline);
             long activeGrowth = free - ledger.ObserveUnreserved(f.Destination, f.Files).Bytes;
+            Require(f.Cache.ReadSnapshot(f.Id, false).HasCapacity, "A waiting slot should be available before storage changes.");
             // Two one-unit copies, one concat and the eight-unit output.
             free = activeGrowth + 11 * volume.AllocationUnit - 1;
             var shortByOne = f.Save(2);
@@ -2136,6 +2140,10 @@ internal static class ReplayOwnershipChecks
             var old = f.NewFootage(3);
             Require(old.Queued, old.Rejection);
             var retired = f.Cache.RetireSessionAsync(f.Id);
+            var detached = f.Cache.ReadSnapshot(null, true);
+            Require(detached is { BufferedSeconds: 0, EligibleSeconds: 0, Saving: true, HasCapacity: true }
+                && detached.Requests.Select(r => r.RequestId).SequenceEqual([first.Request.RequestId, old.Request.RequestId]),
+                "Detached session hid its accepted requests.");
             var replacement = new Source(Path.Combine(path, "buffer", "session-next"), "h264_nvenc", false);
             replacement.OutputEstimate = f.Source.OutputEstimate;
             replacement.Segments(0, 2, labels: ["replacement-0", "replacement-1"]);
@@ -2144,6 +2152,10 @@ internal static class ReplayOwnershipChecks
             Directory.CreateDirectory(folder);
             var fresh = f.Cache.TrySave(nextId, replacement.Trigger(2), folder, true);
             Require(fresh.Queued && fresh.Request.SessionId == nextId.Value, fresh.Rejection);
+            var mixed = f.Cache.ReadSnapshot(nextId, true);
+            Require(mixed is { BufferedSeconds: 2, EligibleSeconds: 2, Saving: true, HasCapacity: false }
+                && mixed.Requests.Select(r => r.SessionId).SequenceEqual([f.Id.Value, f.Id.Value, nextId.Value]),
+                "Replacement mixed old durations with new requests.");
             f.Source.ExportRelease.SetResult();
             var results = await Task.WhenAll(first.Completion, old.Completion, fresh.Completion).WaitAsync(Deadline);
             await retired.WaitAsync(Deadline);
@@ -2246,8 +2258,21 @@ internal static class ReplayOwnershipChecks
             var canceled = await Finish(discarded);
             Require(canceled.State == "Canceled" && canceled.File == null && f.Cache.Cancel(first.Request.RequestId) == null,
                 "Failed to target the active request.");
+            var canceling = f.Cache.ReadSnapshot(f.Id, false);
+            Require(canceling is { Saving: true, HasCapacity: true, Requests.Length: 2 }
+                && canceling.Requests[0].RequestId == first.Request.RequestId && canceling.Requests[0].State == "Canceling"
+                && canceling.Requests[1].RequestId == kept.Request.RequestId && !first.Completion.IsCompleted,
+                "Cancellation acknowledgement prematurely released the active slot.");
+            ReplaySnapshot cleanup = null;
+            f.Files.DeletedDirectory = _ =>
+            {
+                cleanup = f.Cache.ReadSnapshot(f.Id, false);
+                f.Files.DeletedDirectory = null;
+            };
             f.Source.ExportRelease.SetResult();
             var stopped = await Finish(first);
+            Require(cleanup is { Saving: true, Requests.Length: 2 } && cleanup.Requests.SequenceEqual(canceling.Requests),
+                "The canceling export lost its slot before cleanup finished.");
             var saved = await Finish(kept);
             Require(stopped.State == "Canceled" && saved.Succeeded && saved.Interval.Start == 0 && File.Exists(saved.File),
                 $"Cancellation changed another replay or advanced its checkpoint: {stopped.State} / {stopped.Error} / {saved.Error}");
@@ -2330,6 +2355,87 @@ internal static class ReplayOwnershipChecks
             await f.Cache.RetireSessionAsync(f.Id).WaitAsync(Deadline);
             Require(!Directory.Exists(f.Source.ReplayInfo.Directory) && results.All(r => File.Exists(r.File)),
                 "Session retirement lost a published output or retained a source unexpectedly.");
+        });
+        await Check("fifo-poll-and-cancel-during-promotion", async path =>
+        {
+            using var f = new Fixture(path, reservations: new ReplayVolumeReservations(Path.Combine(path, "authority")));
+            f.EnableQueueDemand();
+            f.Source.ExportRelease = Signal();
+            var first = f.Save(1);
+            await f.Source.ExportEntered.Task.WaitAsync(Deadline);
+            var second = f.Save(2);
+            var third = f.NewFootage(3);
+            Require(second.Queued && third.Queued, "Missing promotion candidates.");
+            var (full, fullDiagnostics) = f.Cache.ReadWorkerStatus(f.Id, false);
+            static ReplayRequestStatus Row(ReplayRequestInfo request, string state) =>
+                new(request.RequestId, request.SessionId, request.RequestedQpc, request.End, state)
+                {
+                    RequestedUtc = request.RequestedUtc
+                };
+            ReplayRequestStatus[] original =
+                [Row(first.Request, "Exporting"), Row(second.Request, "Queued"), Row(third.Request, "Queued")];
+            Require(full is { Saving: true, HasCapacity: false } && full.Requests.SequenceEqual(original)
+                && f.Cache.GetRequests().SequenceEqual(original),
+                "Full queue snapshot disagreed with independent request inspection.");
+
+            // Hold the second request's storage recheck after the first publishes.
+            // Both callers must wait through promotion, even though the old export has finished.
+            var releaseFirst = f.Source.ExportRelease;
+            var promoting = Signal();
+            f.Files.Published = () =>
+            {
+                f.Files.Published = null;
+                f.Source.ExportRelease = Signal();
+            };
+            var estimate = f.Source.OutputEstimate;
+            Thread pollThread = null, cancelThread = null;
+            async Task<T> AtPromotionAsync<T>(Action<Thread> register, Func<T> operation)
+            {
+                await promoting.Task.WaitAsync(Deadline);
+                register(Thread.CurrentThread);
+                return operation();
+            }
+
+            var poll = AtPromotionAsync(thread => Volatile.Write(ref pollThread, thread),
+                () => f.Cache.ReadWorkerStatus(f.Id, false));
+            var cancel = AtPromotionAsync(thread => Volatile.Write(ref cancelThread, thread),
+                () => f.Cache.Cancel(second.Request.RequestId));
+            bool overlapped = false;
+            f.Source.OutputEstimate = selection =>
+            {
+                if (selection.End == 2 && first.Completion.IsCompleted)
+                {
+                    f.Source.OutputEstimate = estimate;
+                    promoting.SetResult();
+                    static bool Waiting(Thread thread) =>
+                        thread != null && (thread.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0;
+                    overlapped = SpinWait.SpinUntil(() => poll.IsCompleted || cancel.IsCompleted ||
+                        Waiting(Volatile.Read(ref pollThread)) && Waiting(Volatile.Read(ref cancelThread)), Deadline)
+                        && !poll.IsCompleted && !cancel.IsCompleted;
+                }
+                return estimate(selection);
+            };
+            releaseFirst.SetResult();
+            await Task.WhenAll(first.Completion, poll, cancel).WaitAsync(Deadline + Deadline);
+            Require((await first.Completion).Succeeded, "First request never published.");
+            Require(overlapped && await cancel == null, "Promotion lost the concurrent cancellation.");
+            var (polled, diagnostics) = await poll;
+            Require(diagnostics.LastSave?.Request.RequestId is { } completed &&
+                polled.Requests.All(row => row.RequestId != completed), "Completed request still outstanding.");
+            Require(polled is { Saving: true, HasCapacity: true } &&
+                (polled.Requests.SequenceEqual([Row(third.Request, "Exporting")]) ||
+                 polled.Requests.SequenceEqual([Row(second.Request, "Exporting"), original[2]]) ||
+                 polled.Requests.SequenceEqual([Row(second.Request, "Canceling"), original[2]])),
+                "Status exposed a partially promoted queue.");
+            f.Source.ExportRelease.TrySetResult();
+            var canceled = await Finish(second);
+            var saved = await Finish(third);
+            Require(canceled.State == "Canceled" && canceled.File == null && saved.Succeeded && saved.Interval.Start == 1,
+                "Cancellation during promotion changed the wrong publication or checkpoint.");
+            Require(f.Cache.ReadSnapshot(f.Id, false) is { Saving: false, HasCapacity: true, Requests.Length: 0 }
+                && full.Saving && !full.HasCapacity && full.Requests.SequenceEqual(original),
+                "Completion changed a previously returned snapshot.");
+            Require(fullDiagnostics.LastSave == null, "A later completion appeared in the earlier full queue.");
         });
         await Check("fifo-accepted-promotion-waits-for-brief-writer", async path =>
         {

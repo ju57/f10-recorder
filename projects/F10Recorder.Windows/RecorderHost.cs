@@ -40,12 +40,22 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool Paused { get; private set; }
     public bool Ready { get => ready && !storage.Stopped; private set => ready = value; }
     public CapturePhase Phase { get; private set; } = CapturePhase.Starting;
-    public bool CanQueueReplay => CanSave && ReplayRequests.Length is > 0 and < 3;
     public ReplayRequestStatus[] ReplayRequests => engine?.ReplayRequests ?? [];
     internal string CancelReplay(Guid id) => engine == null ? "The recorder is unavailable." : engine.CancelReplay(id);
     public Task CancelReplayAsync(Guid id) => CancelReplay(id) is string error
         ? Task.FromException(new InvalidOperationException(error)) : Task.CompletedTask;
-    public bool CanSave => !Applying && !Paused && engine?.CanSave == true;
+    bool SaveEnabled => !Applying && !Paused;
+    public bool CanSave => SaveEnabled && engine?.CanSave == true;
+
+    internal (ReplaySnapshot Replay, bool CanSave, RecorderMetrics Metrics) ReadReplayStatus()
+    {
+        if (engine == null)
+        {
+            return (new ReplaySnapshot(0, 0, false, []), false, Metrics);
+        }
+        var (replay, canSave, metrics) = engine.ReadReplayStatus();
+        return (replay, SaveEnabled && canSave, metrics);
+    }
     public bool Applying { get; private set; }
     public bool CaptureModeKnown => !Applying && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection;
     public bool ScreenshotInProgress { get; private set; }
@@ -58,7 +68,16 @@ internal sealed class RecorderHost : IWindowsRecorder
     public int CaptureProcessId => engine?.CaptureProcessId ?? 0;
     public RecorderMetrics Metrics
     {
-        get { var result = engine?.Metrics ?? new RecorderMetrics(); storage.WriteMetrics(result); return result; }
+        get
+        {
+            if (engine != null)
+            {
+                return engine.Metrics;
+            }
+            var result = new RecorderMetrics();
+            storage.WriteMetrics(result);
+            return result;
+        }
     }
     public string EngineCapabilityContext { get; private set; }
     public bool Saving => engine?.IsSaving == true;
