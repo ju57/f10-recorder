@@ -19,6 +19,10 @@ class WindowMeasurementTests(unittest.TestCase):
             root.mkdir()
             session = root / "session-test"
             session.mkdir()
+            manifest = session / "segments.csv"
+            segment = session / "chunk-000000000.ts"
+            manifest.write_bytes(b"chunk-000000000.ts,0,1\n")
+            segment.write_bytes(b"test")
             scope = dict(level="functional", mode="minimize", captures=1, closedSaves=0,
                          productionAdmission=False, issuesCalibration=False)
             result = dict(Completed=True, live=True, screenshots=False, systemAudio=False)
@@ -28,7 +32,8 @@ class WindowMeasurementTests(unittest.TestCase):
             plan = dict(verification=scope, footprint=footprint, build="controlled")
             (root / "functional-test.json").write_text(json.dumps(plan))
             inventory = scratch / "retention-inventory.json"
-            closed = dict(profile=footprint, build="controlled", completed=True)
+            rows = [dict(path=str(path), bytes=path.stat().st_size) for path in (manifest, segment)]
+            closed = dict(profile=footprint, build="controlled", completed=True, files=rows)
             inventory.write_text(json.dumps(closed))
             (root / "verification.json").write_text(json.dumps(result))
             with self.assertRaisesRegex(ValueError, "two authorized screenshots"):
@@ -37,7 +42,11 @@ class WindowMeasurementTests(unittest.TestCase):
                 window_privacy.review_minimize(root, None, None)
                 decode.assert_called_once_with([session], None, None)
                 decode.reset_mock()
-                for changed in (dict(completed=False), dict(build="replaced"), dict(profile={})):
+                for changed in (dict(completed=False), dict(build="replaced"), dict(profile={}),
+                                dict(files=None), dict(files=rows[:1]), dict(files=rows[1:]),
+                                dict(files=rows + [dict(rows[1], path=str(session / "missing.ts"))]),
+                                dict(files=[rows[0], dict(rows[1], bytes=3)]),
+                                dict(files=[rows[0], dict(rows[1], path=str(root / "elsewhere"))])):
                     inventory.write_text(json.dumps({**closed, **changed}))
                     with self.assertRaises(ValueError):
                         window_privacy.review_minimize(root, None, None)

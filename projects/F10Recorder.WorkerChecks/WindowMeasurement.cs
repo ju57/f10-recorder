@@ -131,6 +131,7 @@ internal static class WindowMeasurement
         trial.RecordScope();
         RecorderHost.Initialize(root);
         var timer = Stopwatch.StartNew();
+        using var watch = FunctionalWatchdog.Start(trial.ControllerLimit, timer);
         string Dir(string name)
         {
             string path = Path.Combine(root, name);
@@ -156,24 +157,17 @@ internal static class WindowMeasurement
             void Guard()
             {
                 disk.PollOutput();
-                trial.CheckDeadline(timer.Elapsed);
+                watch.Poll();
             }
             void Until(Func<bool> done, double seconds, string reason)
             {
-                var since = timer.Elapsed;
-                while (true)
-                {
-                    Guard();
-                    if (done()) return;
-                    Require((timer.Elapsed - since).TotalSeconds < seconds, reason);
-                    Thread.Sleep(20);
-                }
+                watch.Until(done, seconds, reason, Guard);
             }
             WindowCaptureChoice choice = null;
             Until(() => { fixture.Refresh(); choice = WindowCaptureTarget.Inspect(fixture.MainWindowHandle);
                 return choice?.ProcessId == fixture.Id; }, 5, "Owned window missing.");
             var config = new Settings { CaptureMode = "window", WindowExecutable = choice.Executable, WindowClass = choice.ClassName,
-                ReplayMinutes = 1, FramesPerSecond = 60, BitrateMbps = 20, VideoCodec = "h264_nvenc", SystemAudio = true };
+                ReplayMinutes = 1, FramesPerSecond = 60, BitrateMbps = 20, VideoCodec = "h264_nvenc", SystemAudio = trial.UsesSystemAudio };
             using var row = new WindowPickerItem(choice);
             using var target = new WindowCaptureTarget(config, row.Selection);
             bool normalExit = true;
@@ -204,6 +198,7 @@ internal static class WindowMeasurement
                     {
                         source.RetainEvidence = true;
                         Check();
+                        watch.Arm(source.StopCapture);
                         Require(source.ContinuousPlayback, "Playback endpoint unavailable at launch.");
                         Require(source.WindowProfile != null && source.WindowProfile.EndpointHash == ReplayReferenceModel.Hash(render.Endpoint)
                             && source.ReferenceScope == source.WindowProfile.Scope(1), "Source or endpoint changed.");
@@ -240,9 +235,9 @@ internal static class WindowMeasurement
                     return rows.Count >= (minute ? 63 : 7);
                 }, trial.SegmentWaitSeconds, "Insufficient closed history.");
                 long requested = Stopwatch.GetTimestamp();
-                Signal(transition);
                 CapturePhase expected = transition == "close" ? CapturePhase.TargetClosed : CapturePhase.TargetMinimized;
-                Until(() => target.Read().Phase == expected, 2, "Unexpected window state.");
+                watch.Until(() => target.Read().Phase == expected, 2, "Unexpected window state.",
+                    Guard, () => Signal(transition));
                 long lost = Stopwatch.GetTimestamp();
                 notify?.Invoke(expected, (nint)choice.Handle);
                 trace.Phase("stopping");
@@ -254,6 +249,7 @@ internal static class WindowMeasurement
                 render.Stop();
                 Require(session.CaptureProducerAbsent && session.HasExited && !target.Read().Available, "Missing producer closure.");
                 trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited);
+                watch.Arm(null);
                 trace.Phase("closed");
                 if (transition == "close") Require(fixture.WaitForExit(3000) && fixture.ExitCode == 0, "Fixture exit missing.");
                 Write(run, "closure", new { requested, lost, absent, firstHealthySegmentQpc, session.CaptureExitCode, session.CaptureProducerAbsent,

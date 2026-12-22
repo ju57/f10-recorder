@@ -61,6 +61,21 @@ def review_minimize(root, ffmpeg, ffprobe, scratch=None):
     sessions = list(root.glob("session-*"))
     check(len(sessions) == 1 and not any(root.rglob("*.png")) and not any(root.rglob("*.mp4")),
           "Expected one video session without screenshots or saved clips")
+    session = root.resolve() / sessions[0].name
+    files = inventory.get("files")
+    check(isinstance(files, list) and files, "Missing retention inventory entries")
+    recorded = {}
+    for row in files:
+        path = Path(row["path"])
+        if path.parent == session and (path.name == "segments.csv" or path.suffix == ".ts"):
+            check(path not in recorded, "Duplicate session entry")
+            recorded[path] = row["bytes"]
+    check(session.resolve() == session and (session / "segments.csv").is_file(), "Missing local manifest")
+    local = [session / "segments.csv", *session.glob("*.ts")]
+    check(len(recorded) == len(local), "Missing or unexpected manifest or segment")
+    for path in local:
+        check(path.resolve() == path and recorded.get(path) == path.stat().st_size,
+              "Manifest or segment differs from the closed inventory")
     decode_sessions(sessions, ffmpeg, ffprobe)
 
 

@@ -60,7 +60,8 @@ class Preview(unittest.TestCase):
             return source
 
         with patch.object(plan, "git", altered):
-            for replacement in (lambda row: b"", lambda row: row + b"\n" + row):
+            for replacement in (lambda row: b"", lambda row: row + b"\n" + row,
+                                lambda row: row.replace(b"--window-measure-plan", b"--window-measure-plan-v2")):
                 result = plan.plan(["src/ReplayEngine.cs"], None, None, ["window-close"])
                 self.assertEqual(result["verification"], [])
                 self.assertIn("window-close", str(result["gaps"]))

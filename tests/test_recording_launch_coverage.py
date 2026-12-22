@@ -38,6 +38,14 @@ def check_registered(files, pattern, registry):
 
 
 class RecordingBoundaryChecks(unittest.TestCase):
+    def test_controller_owns_descendants_before_launch(self):
+        for name, launch in (("WindowMeasurement.cs", "Process.Start(start)"),
+                             ("WindowPrivacyChecks.cs", "fixture = !screenshots")):
+            source = (WORKER / name).read_text()
+            self.assertLess(source.index("FunctionalWatchdog.Start("), source.index(launch))
+            self.assertIn("watch.Arm(source.StopCapture)", source)
+            self.assertLess(source.index("trial.ConfirmStopped("), source.index("watch.Arm(null)"))
+
     def test_minimize_uses_only_the_guarded_standalone_path(self):
         source = (WORKER / "WindowPrivacyChecks.cs").read_text()
         branch = source[source.index("if (minimizeOnly)"):source.index("RecordingProfile.Load(data)")]

@@ -64,6 +64,46 @@ internal static partial class ReplayCalibrationRun
         Refuse(() => RequireCollectorAdmission(other, storage, directory, settings), "The wrong training model passed H02.");
     }
 
+    static void CheckFunctionalTimeouts(Action<bool> check, Func<Action, bool> rejected, TimeSpan limit)
+    {
+        long ticks = 0;
+        TimeSpan Elapsed() => TimeSpan.FromTicks(Interlocked.Read(ref ticks));
+        void Advance(int seconds) => Interlocked.Add(ref ticks, TimeSpan.FromSeconds(seconds).Ticks);
+        using var fallback = new ManualResetEventSlim();
+        using var stopped = new ManualResetEventSlim();
+        using (var watch = new FunctionalWatchdog(limit, Elapsed, fallback.Set))
+        {
+            watch.Poll();
+            watch.Until(() => true, 2, "On time", watch.Poll);
+            check(rejected(() => watch.Until(() => true, 2, "Slow request", watch.Poll, () => Advance(2))));
+        }
+        using (var watch = new FunctionalWatchdog(limit, Elapsed, fallback.Set))
+        {
+            check(rejected(() => watch.Until(() =>
+            {
+                Advance(9);
+                return true;
+            }, 8, "Slow response", watch.Poll)));
+        }
+        Interlocked.Exchange(ref ticks, limit.Ticks - 1);
+        using (var watch = new FunctionalWatchdog(limit, Elapsed, fallback.Set))
+        {
+            watch.Poll();
+            Interlocked.Increment(ref ticks);
+            check(rejected(watch.Poll));
+        }
+        Interlocked.Exchange(ref ticks, 0);
+        using (var watch = new FunctionalWatchdog(limit, Elapsed, fallback.Set))
+        {
+            watch.Arm(stopped.Set);
+            Advance(3);
+            // No controller poll. The independent watcher must still request a stop.
+            check(stopped.Wait(3000));
+            check(rejected(watch.Poll));
+        }
+        check(!fallback.IsSet);
+    }
+
     static void CheckWindowAdmission(Action<bool> check, Func<Action, bool> rejected)
     {
         const string endpoint = "fixture-device";
@@ -167,8 +207,7 @@ internal static partial class ReplayCalibrationRun
                 && footprint.ScratchShutdown == 32L << 20 && footprint.MinimumFree == 100L << 30);
             var trial = FunctionalCapture.Measurement(root, mode);
             var deadline = TimeSpan.FromSeconds(mode == "minute" ? 120 : 90);
-            trial.CheckDeadline(deadline - TimeSpan.FromTicks(1));
-            check(rejected(() => trial.CheckDeadline(deadline)));
+            check(trial.ControllerLimit == deadline && trial.UsesSystemAudio);
             check(rejected(trial.CheckCounts));
             for (int i = 0; i < (mode == "restore" ? 2 : 1); i++)
             {
@@ -189,6 +228,8 @@ internal static partial class ReplayCalibrationRun
         check(WindowPrivacyChecks.Plan.Contains("--window-minimize", StringComparison.Ordinal));
         check(rejected(() => FunctionalCapture.Privacy(root, "--window-minimize-plan")));
         var probe = FunctionalCapture.Privacy(root, "--window-minimize-checks");
+        check(probe.IsMinimizeOnly && probe.RecordsVideo && !probe.TakesScreenshots && !probe.UsesSystemAudio);
+        CheckFunctionalTimeouts(check, rejected, probe.ControllerLimit);
         using var probePlan = JsonDocument.Parse(WindowPrivacyChecks.MinimizePreview(root));
         var previewScope = probePlan.RootElement.GetProperty("verification");
         check(!probePlan.RootElement.GetProperty("captureStarted").GetBoolean()
@@ -207,6 +248,8 @@ internal static partial class ReplayCalibrationRun
         foreach (string selector in new[] { "--window-privacy-checks", "--window-av-checks" })
         {
             var privacy = FunctionalCapture.Privacy(root, selector);
+            check(privacy.RecordsVideo && privacy.UsesSystemAudio == (selector == "--window-av-checks")
+                && privacy.TakesScreenshots == (selector == "--window-privacy-checks"));
             check(privacy.SegmentWaitSeconds == 8);
             for (int i = 0; i < 2; i++)
             {

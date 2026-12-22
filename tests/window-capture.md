@@ -414,14 +414,21 @@ volume. Combine commitments on shared volumes. Keep the scope in
 `functional-test.json`, media, reports, scratch inventory and failures.
 Stop on failed observation, lost ownership, a disk limit or deadline.
 The [guard samples usage](artifact-lifecycle.md#what-the-runners-enforce).
-The controller owns the fixture through a Windows job. The capture
-session owns the encoder separately. Check closure after interruption.
+The privacy and measurement controllers join a Windows job before launch
+so their children inherit it even during startup. An independent thread
+checks the controller and observation deadlines every 50 ms. The loss
+deadline includes sending the command. During capture, three seconds
+without progress on the checks also triggers shutdown. The watchdog asks
+the session to stop and allows five seconds for cleanup before terminating
+the test process and its job. Check closure after any interruption.
 
 After a successful run and inventory, verify the timestamps, video-only
 stream, colors and motion of the completed segments offline. Pass
 `--scratch <directory>` if the test used a custom scratch location.
 The checker requires the matching successful storage inventory even if
-the controller reported success before its final disk check.
+the controller reported success before its final disk check. It compares
+the manifest and segment paths and sizes against the inventory. Keep
+separate hashes for subsequent reuse.
 
 ```powershell
 python tests/window_privacy.py artifacts/window-minimize --minimize-only --ffmpeg (Get-Command ffmpeg.exe).Source --ffprobe (Get-Command ffprobe.exe).Source

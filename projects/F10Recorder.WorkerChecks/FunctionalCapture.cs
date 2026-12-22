@@ -31,6 +31,8 @@ internal sealed class FunctionalCapture
         captures = _captures,
         closedSaves = _closedSaves,
         controllerSeconds = _controllerSeconds,
+        captureHeartbeatSeconds = FunctionalWatchdog.HeartbeatSeconds,
+        shutdownGraceSeconds = FunctionalWatchdog.ShutdownSeconds,
         segmentWaitSeconds = SegmentWaitSeconds,
         productionAdmission = false,
         issuesCalibration = false
@@ -83,13 +85,11 @@ internal sealed class FunctionalCapture
         });
     }
 
-    internal void CheckDeadline(TimeSpan elapsed)
-    {
-        if (elapsed >= TimeSpan.FromSeconds(_controllerSeconds))
-        {
-            throw new IOException("Functional capture controller deadline reached.");
-        }
-    }
+    internal TimeSpan ControllerLimit => TimeSpan.FromSeconds(_controllerSeconds);
+    internal bool IsMinimizeOnly => _mode == "minimize";
+    internal bool UsesSystemAudio => _mode is "av" or "close" or "restore" or "minute";
+    internal bool TakesScreenshots => _mode is "screenshots" or "video";
+    internal bool RecordsVideo => _captures > 0;
 
     internal void BeginCapture()
     {

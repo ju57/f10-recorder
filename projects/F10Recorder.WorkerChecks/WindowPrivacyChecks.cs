@@ -54,10 +54,10 @@ internal static class WindowPrivacyChecks
     internal static int Run(string root, string selector)
     {
         var trial = FunctionalCapture.Privacy(root, selector);
-        bool minimizeOnly = selector == "--window-minimize-checks";
-        bool systemAudio = selector == "--window-av-checks";
-        bool screenshots = selector is "--window-screenshot-checks" or "--window-privacy-checks";
-        bool live = minimizeOnly || systemAudio || selector == "--window-privacy-checks";
+        bool minimizeOnly = trial.IsMinimizeOnly;
+        bool systemAudio = trial.UsesSystemAudio;
+        bool screenshots = trial.TakesScreenshots;
+        bool live = trial.RecordsVideo;
         string host = Environment.ProcessPath;
         Check(Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase),
             "Use dotnet and the WorkerChecks DLL so the fixture is a distinct application.");
@@ -69,6 +69,7 @@ internal static class WindowPrivacyChecks
         trial.RecordScope();
         RecorderHost.Initialize(root);
         var clock = Stopwatch.StartNew();
+        using var watch = FunctionalWatchdog.Start(trial.ControllerLimit, clock);
         var report = new List<string>();
         string data = Path.Combine(root, "profile"), command = Path.Combine(root, "fixture-command.txt");
         string fixtureExe = Path.Combine(AppContext.BaseDirectory, "F10Recorder.WorkerChecks.exe");
@@ -83,18 +84,11 @@ internal static class WindowPrivacyChecks
         void Guard()
         {
             disk.PollOutput();
-            trial.CheckDeadline(clock.Elapsed);
+            watch.Poll();
         }
         void Until(Func<bool> done, string reason, int seconds = 5)
         {
-            var start = clock.Elapsed;
-            while (true)
-            {
-                Guard();
-                if (done()) return;
-                Check((clock.Elapsed - start).TotalSeconds < seconds, reason);
-                Thread.Sleep(40);
-            }
+            watch.Until(done, seconds, reason, Guard);
         }
         Process Start(string path, params string[] args)
         {
@@ -305,6 +299,7 @@ internal static class WindowPrivacyChecks
             void VerifyBeforeLaunch(CaptureSession source)
             {
                 Guard();
+                watch.Arm(source.StopCapture);
                 if (!systemAudio) return;
                 Check(source.WindowProfile != null && source.ReferenceScope == source.WindowProfile.Scope(1),
                     "Prepared window or system mix is outside the reference recipe.");
@@ -335,8 +330,8 @@ internal static class WindowPrivacyChecks
                     }, "No completed window segments.", trial.SegmentWaitSeconds);
                 }
                 var at = clock.Elapsed;
-                Send(transition);
-                Until(() => target.Read().Phase == expected, "No loss on " + transition, 2);
+                watch.Until(() => target.Read().Phase == expected, 2, "No loss on " + transition,
+                    Guard, () => Send(transition));
                 session?.StopCapture();
                 if (live) Note($"Closed {Path.GetFileName(session.DirectoryPath)} after {transition}, encoder exit {session.CaptureExitCode}.");
                 if (live) Check(session.HasExited && session.CaptureProducerAbsent && ((IReplaySessionSource)session).ReadSegments().Count >= 2,
@@ -350,6 +345,7 @@ internal static class WindowPrivacyChecks
                 if (live)
                 {
                     trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited);
+                    watch.Arm(null);
                 }
             }
             if (!screenshots && !live &&

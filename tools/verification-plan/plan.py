@@ -51,7 +51,13 @@ def verification(claims, routes, gaps):
     results = []
     for claim in dict.fromkeys(claims):
         level, key, observation = CLAIMS[claim]
-        rows = [line for line in routes.splitlines() if line.startswith("| ") and key in line.split("|")[1]]
+        token = f"`{key}`" if key.startswith("--") else key
+        rows = []
+        for line in routes.splitlines():
+            if line.startswith("| "):
+                area = line.split("|")[1].strip()
+                if area == token or (key.startswith("--") and token in area):
+                    rows.append(line)
         if len(rows) != 1:
             gaps.append(f"Missing or ambiguous route for {claim}. Check {EFFECTS} before proceeding.")
             continue
