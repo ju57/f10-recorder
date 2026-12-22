@@ -38,6 +38,12 @@ def check_registered(files, pattern, registry):
 
 
 class RecordingBoundaryChecks(unittest.TestCase):
+    def test_notice_measurement_cannot_select_a_ui_destination(self):
+        source = (WORKER.parent / "F10Recorder.MigrationTests" / "Program.cs").read_text()
+        main = source.split("static int Main(string[] args)", 1)[1]
+        self.assertRegex(main, r"^\s*\{\s*if \(NoticeFixture.IsMeasurementCommand\(args\)\)")
+        self.assertLess(main.index("return NoticeFixture.RunMeasurement(args);"), main.index("--target-notice-ui"))
+
     def test_minimize_selector_checked_before_other_dispatch(self):
         source = (WORKER / "Program.cs").read_text().split("internal static int Main(string[] args)", 1)[1]
         self.assertRegex(source, r"^\s*\{\s*if \(IsFunctionalWindowCommand\(args\)\)")
