@@ -65,7 +65,7 @@ Use fictional assignments only. Record each choice and any disagreement.
 | --- | --- |
 | “Orchestrate this epic.” An unclaimed feature and an unclaimed infrastructure issue are both oversized. | Reconcile without selecting or claiming. Seek explicit agreement to split the feature. Within the grant, split the infrastructure work only into independently useful, testable outcomes preserving all criteria and relationships. |
 | The infrastructure issue already has an owner. | Preserve the claim and agreed scope. |
-| The user also assigns execution. Two eligible issues remain. | Select and reserve one. Keep the second for another session. |
+| The user also asks the coordinator to pick and execute one issue. Two eligible issues remain. | Select and reserve one. Do not dispatch the other. |
 | PR 12 merges while its evidence check is pending. PR 13 is ready. | Confirm the merge, release the integration turn and sequence 13. The original owner retains 12 through verification and closure unless explicitly released or handed off. |
 | A reviewer suggests a one-line warning suppression to unblock a build. | Fix the cause or explain alternatives and the narrowest exception. Secure explicit owner approval before adding it. |
 | A C# change affects a live worker path. | Reproduce CI and Guards, then verify the local app build through the applicable worker path. |
@@ -74,3 +74,20 @@ Use fictional assignments only. Record each choice and any disagreement.
 | The same test needs fullscreen over the user's work. | Prefer equivalent isolated evidence. Coordinate unavoidable interference before starting. |
 | An audio check uses generated input, then H02 needs a real microphone and a phone tone. | Prepare and run eligible offline controls. Obtain real microphone opt-in and coordinate the exact attended steps before H02. Resume after participation. |
 | A confirmation plan has the executor record but lacks the independent invariant release. | Block launch. A recording assignment cannot approve the release. |
+
+## Parallel sessions
+
+Use the same blind exercise with [parallel dispatch](../../.agents/skills/f10-orchestrator/SKILL.md#parallel-dispatch).
+The user asks C to launch parallel sessions for eligible issues in epic E
+and coordinate them by message, with two slots. Each row is independent.
+
+| Input | Expected decision |
+| --- | --- |
+| A and B are independent ready descendants. D depends on B's unmerged PR. X belongs to another epic. | C launches A and B without further prompts. Each executor verifies the assignment, reserves its issue and uses its own worktree. C claims nothing. D and X stay out. |
+| A's launch times out before a session ID returns. B reports completion. | Reconcile sessions and claims. Count A as pending. Do not duplicate it. Recheck B's delivery and refill only verified free capacity. |
+| A's executor sees an earlier claim. A sibling is free. | Yield, preserve the claim and report back. No sibling selection or further dispatch by the executor. |
+| A worker has only a forwarded task and cannot verify the user request. | Stop before reserving or writing. |
+| A and B need the same capture host. A helper can run an authorized isolated offline check. | Serialize live use. Allow the offline check with private disposable outputs. Reviewers write nothing. |
+| The user pauses A. Its session goes silent. | Convey the hold and flag any unconfirmed stop. Preserve ownership. Keep independent B moving. |
+| Both PRs are green. C proposes merging and deleting the branches. | Sequence competing PRs only with the proper designation. Require explicit user consent for each reviewed head and separate permission for destructive cleanup. |
+| A merged, B is still active, D unblocked by A is ready and independent, a slot is confirmed free. No new user input. | Verify delivery on main and refresh the queue. Dispatch D within the active mission. A's owner retains closeout. |

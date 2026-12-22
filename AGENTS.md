@@ -18,7 +18,7 @@ and [ownership rules](docs/agents/issue-tracker.md#scope-and-ownership) directly
 
 | Action | Skill and limit |
 | --- | --- |
-| Coordinate assigned workstreams or sequence competing PRs | [`$f10-orchestrator`](.agents/skills/f10-orchestrator/SKILL.md). Stop before selection unless execution is also assigned. |
+| Coordinate workstreams, dispatch parallel sessions for an authorized epic or sequence competing PRs | [`$f10-orchestrator`](.agents/skills/f10-orchestrator/SKILL.md). Coordination alone stops before selection. Check [who may launch and execute](docs/agents/issue-tracker.md#scope-and-ownership). |
 | Select, deliver or resume an assigned issue | [`$f10-issue`](.agents/skills/f10-issue/SKILL.md). Execute at most one issue per session, including report-only delivery. |
 | Change code or tests on an owned issue, including review fixes | [`$f10-implement`](.agents/skills/f10-implement/SKILL.md). Continue with the same writer and worktree. A direct call verifies ownership without selecting again. |
 | Decide, change or assess visible UI, interaction, accessibility or identity | [`$f10-design`](.agents/skills/f10-design/SKILL.md). Internal contracts and capture measurements alone stay technical. |

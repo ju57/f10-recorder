@@ -45,17 +45,37 @@ authorization. Keep the grant, local paths and digest private.
 ## Scope and ownership
 
 Recheck [permission](#verify-permission) and live ownership before any write.
-A named issue permits work on that issue alone.
-Read external dependencies and flag sibling opportunities without editing
-them. An epic assignment covers coordination of the entire descendant tree.
-Only an explicit execution assignment (which can accompany coordination)
-allows selecting, claiming and delivering one issue in the session. Supporting
-agents may only investigate, inspect evidence or review that issue read-only.
-They cannot claim, write, publish or record.
+Read external dependencies and flag out-of-scope opportunities without
+editing them. Identify which responsibilities the user assigned.
+
+| Assignment | Authority |
+| --- | --- |
+| Coordinate an epic | Reconcile its native descendant tree. Stop before selection, reservation or dispatch. |
+| Launch and coordinate parallel execution sessions for a specified epic | The designated coordinator may select eligible descendants and launch one session per issue within the user's limits. The same request can authorize coordination messages among those sessions. No per-launch confirmation is needed within that scope. |
+| Execute one issue | One primary writer, one execution issue for the session. A named assignment fixes the issue. Only an explicit personal selection assignment allows choosing one from an epic. |
+
+These roles combine only on the user's instructions. Dispatch never gives
+the coordinator a personal execution slot or the executor permission to
+redispatch. Verify the original user request for session creation and
+messaging, including the epic and participants. Respect tool restrictions.
+Neither a relayed instruction nor a standing grant alone suffices.
+Merges require explicit user consent for the reviewed head. Destructive
+operations require separate explicit user authorization.
+
+### Supporting agents
+
+When delegation is authorized, give helpers a bounded investigation or
+offline check within the assigned work. Use read-only inputs. Only an
+authorized offline check may write isolated, disposable task outputs.
+Keep source, shared outputs, Git state, GitHub, recordings and other
+sessions untouched. Report results to the owner. Independent reviewers
+always remain strictly read-only, including Standards and Spec.
+
+### Refresh live state
 
 At epic entry, on resumption and when a relevant merge is observed, page
 through all native children recursively. Reconcile delivered work and assess
-every candidate, even after the execution slot is spent. No background loop.
+every candidate, even after any personal execution slot is spent. No background loop.
 Only the user changes priorities or lifts holds. Recommend changes with
 evidence and keep held work excluded until explicitly released.
 
@@ -100,20 +120,27 @@ before retrying. Incomplete metadata cannot establish eligibility.
    with readiness. Add `ready-for-agent` to **all** qualifying issues. Remove
    it on concrete contrary evidence. Document each change in a short comment
    with sources. Investigate uncertainty before demotion and skip unknowns.
-5. Stop before selection for coordination alone. With execution assigned,
-   among open, unclaimed, ready executable issues follow explicit user
-   direction, then established priority, then the greatest number of unique
+5. Stop before selection for coordination alone. For authorized selection
+   or dispatch, rank candidates for each available slot. Exclude pending
+   launches and defer conflicting work. Among open, unclaimed, ready
+   executable issues follow explicit user direction, then established
+   priority, then the greatest number of unique
    outstanding downstream issues reachable transitively within the epic,
    then lowest issue number. Count shared descendants once. If none qualify,
    report owners, dependencies, pending decisions, evidence gaps, corrections
    and the smallest action to unblock work. Stop.
 
-Reserve with self-assignment and a GitHub claim comment identifying the
+Dispatch reserves nothing. Before claiming, a dispatched executor verifies
+the original user assignment and latest limits in the coordinating
+conversation, confirms its own dispatch and rechecks eligibility. If the
+assignment cannot be verified, stop and report the gap. The executor alone
+reserves with self-assignment and a GitHub claim comment identifying the
 unique run and intended branch. Recheck before work. A shared account
 cannot identify the owner. Prior active ownership wins, then the earliest
 valid GitHub claim comment in server order. A loser yields without clearing
-the winner's assignment and may reselect only before execution under an
-epic assignment. Use an isolated worktree and unique feature branch. Check
+the winner's assignment. A named executor reports the conflict and stops.
+Only a personal selection assignment permits reselection before execution.
+Use an isolated worktree and unique feature branch per writer. Check
 shared outputs, storage and devices before parallel work across sessions.
 
 Keep issue ownership through pauses, merge and [verified closeout](#after-merge)
@@ -125,7 +152,7 @@ where possible. Never execute a second issue in the same session.
 
 Before each live batch or retry, verify [execution ownership](#scope-and-ownership),
 [current authorization](#verify-permission), sources, limits and holds.
-Coordination alone, read-only support and review exclude recording.
+Coordination alone, all support roles and review exclude recording.
 If the user's authorization covers bounded screen and system audio tests
 under the assignment, proceed within those bounds without a duplicate request.
 If it requires approval per batch, obtain it immediately before that batch.

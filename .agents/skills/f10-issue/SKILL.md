@@ -10,8 +10,10 @@ description: Select, deliver or resume one explicitly assigned F10 execution iss
 1. Verify [permission](../../../docs/agents/issue-tracker.md#verify-permission)
    and [scope and ownership](../../../docs/agents/issue-tracker.md#scope-and-ownership).
    Reconcile the live issue, comments, applicable specs, PRs and local state.
-   If a coordinator also has an execution assignment, reuse the reconciled
-   epic and refresh candidate eligibility before claiming one child.
+   For a dispatched session, verify the original user mandate and the
+   assigned child before reservation. Never substitute a sibling or
+   dispatch another session. A coordinator personally assigned execution
+   can reuse the epic assessment and refresh eligibility for one issue.
 2. On resumption, [recover the checkpoint](../../../docs/agents/issue-tracker.md#resume-from-the-checkpoint)
    in the original worktree. For new work follow [readiness, selection and reservation](../../../docs/agents/issue-tracker.md#readiness-and-selection).
    Maintain the [acceptance matrix and checkpoint](../../../docs/agents/issue-tracker.md#issue-checkpoint)

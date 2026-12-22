@@ -25,7 +25,8 @@ For a hard bug, reproduce the exact symptom with the smallest authorized
 fixture or retained trace. Compare a working control, rank plausible causes
 by what would distinguish them and vary one condition at a time. Recheck
 the original scenario after the fix. For timing claims use the required
-measurements. Keep any delegated investigation read-only.
+measurements. Follow the [support limits](../../../docs/agents/issue-tracker.md#supporting-agents)
+for delegated investigation or offline checks.
 
 ## Test one behavior at a time
 
