@@ -150,10 +150,72 @@ internal static partial class ReplayCalibrationRun
         foreach (string mode in new[] { "close", "restore", "minute" })
         {
             using var preview = JsonDocument.Parse(WindowMeasurement.Preview(root, mode));
+            check(!preview.RootElement.GetProperty("captureStarted").GetBoolean());
+            check(preview.RootElement.TryGetProperty("verification", out var scope));
+            check(scope.GetProperty("level").GetString() == "functional"
+                && !scope.GetProperty("productionAdmission").GetBoolean()
+                && !scope.GetProperty("issuesCalibration").GetBoolean());
+            check(scope.GetProperty("captures").GetInt32() == (mode == "restore" ? 2 : 1)
+                && scope.GetProperty("closedSaves").GetInt32() == (mode == "restore" ? 2 : 1)
+                && scope.GetProperty("controllerSeconds").GetInt32() == (mode == "minute" ? 120 : 90)
+                && scope.GetProperty("segmentWaitSeconds").GetInt32() == (mode == "minute" ? 72 : 12));
             var footprint = preview.RootElement.GetProperty("footprint").Deserialize<RecordingFootprint>();
-            check(footprint == WindowMeasurement.Footprint(root, mode) && footprint.Output == root);
+            check(footprint == FunctionalCapture.Measurement(root, mode).Footprint && footprint.Output == root);
             check(footprint.OutputBudget == (mode == "minute" ? 1536L : 512L) << 20
                 && preview.RootElement.GetProperty("sharedVolumeCommitment").GetInt64() == footprint.OutputBudget + (64L << 20));
+            check(footprint.OutputShutdown == (mode == "minute" ? 384L : 128L) << 20
+                && footprint.ScratchShutdown == 32L << 20 && footprint.MinimumFree == 100L << 30);
+            var trial = FunctionalCapture.Measurement(root, mode);
+            var deadline = TimeSpan.FromSeconds(mode == "minute" ? 120 : 90);
+            trial.CheckDeadline(deadline - TimeSpan.FromTicks(1));
+            check(rejected(() => trial.CheckDeadline(deadline)));
+            check(rejected(trial.CheckCounts));
+            for (int i = 0; i < (mode == "restore" ? 2 : 1); i++)
+            {
+                trial.BeginCapture();
+                check(rejected(trial.BeginCapture));
+                check(rejected(() => trial.ConfirmStopped(false)));
+                check(rejected(trial.BeginClosedSave));
+                trial.ConfirmStopped(true);
+                check(rejected(trial.BeginCapture));
+                check(rejected(trial.CheckCounts));
+                trial.BeginClosedSave();
+                check(rejected(trial.BeginClosedSave));
+            }
+            trial.CheckCounts();
+            check(rejected(trial.BeginCapture));
+        }
+        check(rejected(() => WindowMeasurement.Preview(root, "worker")));
+        check(WindowPrivacyChecks.Plan.Contains("--window-minimize", StringComparison.Ordinal));
+        check(rejected(() => FunctionalCapture.Privacy(root, "--window-minimize-plan")));
+        var probe = FunctionalCapture.Privacy(root, "--window-minimize-checks");
+        using var probePlan = JsonDocument.Parse(WindowPrivacyChecks.MinimizePreview(root));
+        var previewScope = probePlan.RootElement.GetProperty("verification");
+        check(!probePlan.RootElement.GetProperty("captureStarted").GetBoolean()
+            && previewScope.GetProperty("captures").GetInt32() == 1
+            && previewScope.GetProperty("closedSaves").GetInt32() == 0
+            && previewScope.GetProperty("controllerSeconds").GetInt32() == 30
+            && previewScope.GetProperty("segmentWaitSeconds").GetInt32() == 8);
+        probe.BeginCapture();
+        probe.ConfirmStopped(true);
+        check(rejected(probe.BeginCapture));
+        check(rejected(probe.BeginClosedSave));
+        probe.CheckCounts();
+        var paused = FunctionalCapture.Privacy(root, "--window-identity-checks");
+        check(rejected(paused.BeginCapture));
+        paused.CheckCounts();
+        foreach (string selector in new[] { "--window-privacy-checks", "--window-av-checks" })
+        {
+            var privacy = FunctionalCapture.Privacy(root, selector);
+            check(privacy.SegmentWaitSeconds == 8);
+            for (int i = 0; i < 2; i++)
+            {
+                privacy.BeginCapture();
+                privacy.ConfirmStopped(true);
+                check(rejected(privacy.BeginClosedSave));
+            }
+            privacy.CheckCounts();
+            check(rejected(privacy.BeginCapture));
         }
         var settings = new Settings { SystemAudio = true, ReplayMinutes = 5 };
         check(rejected(() => BindWindowPlayback(settings, "", binding)));

@@ -12,6 +12,8 @@ internal static class WindowPrivacyChecks
     static extern IntPtr RemoveProp(IntPtr hwnd, string name);
 
     internal const string Plan = """
+        Private functional checks only. Standalone samples do not qualify worker recording or Save.
+        For just one silent sample on minimize, preview --window-minimize-plan <fresh-root> separately.
         Run via dotnet F10Recorder.WorkerChecks.dll with a fresh artifacts child.
         --window-identity-checks: owned visible moving window and same-title duplicate,
         focus, minimize, restore, close, temporary private window properties, paused
@@ -35,22 +37,43 @@ internal static class WindowPrivacyChecks
         if (!ok) throw new IOException(error);
     }
 
-    internal static int Run(string root, bool live, bool screenshots, bool systemAudio = false)
+    internal static string MinimizePreview(string root)
     {
+        var trial = FunctionalCapture.Privacy(root, "--window-minimize-checks");
+        var footprint = trial.Footprint;
+        return JsonSerializer.Serialize(new
+        {
+            verification = trial.Verification, footprint, captureStarted = false,
+            sharedVolumeCommitment = footprint.OutputBudget + footprint.ScratchBudget,
+            effects = "One visible owned window may take focus. NVENC H.264 video only at 30 FPS, 5 Mbps. " +
+                "Wait for two closed segments, minimize and stop. No audio, screenshots, worker, Save or catalog activation. " +
+                "Keep all outputs. Check each volume and allow for shutdown. No automatic retry."
+        });
+    }
+
+    internal static int Run(string root, string selector)
+    {
+        var trial = FunctionalCapture.Privacy(root, selector);
+        bool minimizeOnly = selector == "--window-minimize-checks";
+        bool systemAudio = selector == "--window-av-checks";
+        bool screenshots = selector is "--window-screenshot-checks" or "--window-privacy-checks";
+        bool live = minimizeOnly || systemAudio || selector == "--window-privacy-checks";
         string host = Environment.ProcessPath;
         Check(Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase),
             "Use dotnet and the WorkerChecks DLL so the fixture is a distinct application.");
         Check(!Path.Exists(root), "Use a fresh trial directory.");
-        const long budget = 512L << 20, stop = 384L << 20, floor = 100L << 30;
-        var footprint = RecordingFootprint.Declare(root, budget, stop, floor);
+        var footprint = trial.Footprint;
+        long budget = footprint.OutputBudget, stop = budget - footprint.OutputShutdown, floor = footprint.MinimumFree;
         using var disk = footprint.Begin(root, budget, stop, floor, budget);
         TrustedStorage.CreatePrivateDirectory(root);
+        trial.RecordScope();
         RecorderHost.Initialize(root);
         var clock = Stopwatch.StartNew();
         var report = new List<string>();
         string data = Path.Combine(root, "profile"), command = Path.Combine(root, "fixture-command.txt");
         string fixtureExe = Path.Combine(AppContext.BaseDirectory, "F10Recorder.WorkerChecks.exe");
         Process fixture = null, worker = null;
+        using var children = new Native.ProcessJob();
         WindowSelection proof = null;
         void Note(string message)
         {
@@ -60,7 +83,7 @@ internal static class WindowPrivacyChecks
         void Guard()
         {
             disk.PollOutput();
-            Check(clock.Elapsed.TotalSeconds < 90, "Controller timed out.");
+            trial.CheckDeadline(clock.Elapsed);
         }
         void Until(Func<bool> done, string reason, int seconds = 5)
         {
@@ -117,6 +140,7 @@ internal static class WindowPrivacyChecks
             Guard();
             fixture = !screenshots ? Start(fixtureExe, "--window-fixture", root, "--borderless")
                 : Start(fixtureExe, "--window-fixture", root);
+            children.Add(fixture);
             WindowCaptureChoice first = null;
             Until(() =>
             {
@@ -128,9 +152,23 @@ internal static class WindowPrivacyChecks
                 SystemAudio = false, FramesPerSecond = 30, BitrateMbps = 5, ReplayMinutes = 1,
                 OutputDirectory = Path.Combine(root, "clips"), ScreenshotDirectory = Path.Combine(root, "pictures"),
                 SaveKey = 115, SaveModifiers = 7, OverlayKey = 116, OverlayModifiers = 7, ScreenshotKey = 117, ScreenshotModifiers = 7 };
+            string firstScope = null;
+            if (minimizeOnly)
+            {
+                using var picker = new WindowPickerItem(first);
+                using var owned = new WindowCaptureTarget(config, picker.Selection);
+                Observe(owned, "minimize", CapturePhase.TargetMinimized);
+                Send("close");
+                Check(fixture.WaitForExit(5000) && fixture.ExitCode == 0, "Fixture failed to exit.");
+                Guard();
+                trial.CheckCounts();
+                disk.Completed = true;
+                return 0;
+            }
             RecordingProfile.Load(data).Commit(config, true, false, false);
             worker = Start(host, typeof(WindowPrivacyChecks).Assembly.Location, "--profile-correction-worker", data,
                 "--engine-root", MediaDependency.RootDirectory, "--ownership-root", Path.Combine(root, "authority"));
+            children.Add(worker);
             var connected = Call(new());
             Check(connected.Error == null, "Cannot connect to paused worker.");
             Check(connected.Status.NotificationDisplayName == null, "Unbound profile supplied a window display.");
@@ -256,7 +294,6 @@ internal static class WindowPrivacyChecks
             config.FramesPerSecond = 30; // Keep standalone video at its declared rate.
             Note("Rejected a different window after commit and applied an unrelated setting.");
             Shot(true);
-            string firstScope = null;
             if (systemAudio)
             {
                 Send("reference");
@@ -275,10 +312,15 @@ internal static class WindowPrivacyChecks
                 Check(firstScope == source.ReferenceScope, "Window recipe changed after restore.");
                 Note("Prepared selected-window and stereo 48 kHz reference arguments verified.");
             }
-            void Observe(string transition, CapturePhase expected)
+            void Observe(WindowCaptureTarget target, string transition, CapturePhase expected)
             {
                 var current = target.Read();
                 Check(current.Available && current.ProcessId == fixture.Id, "Not the owned window.");
+                if (live)
+                {
+                    Guard();
+                    trial.BeginCapture();
+                }
                 using var session = live ? new CaptureSession(config, root, false, () => { Guard(); return false; }, current,
                     () => ScreenshotCapture.SameTarget(current, target.Read()), beforeLaunch: VerifyBeforeLaunch) : null;
                 if (live)
@@ -290,7 +332,7 @@ internal static class WindowPrivacyChecks
                         var segments = ((IReplaySessionSource)session).ReadSegments();
                         session.CheckCaptureHealth(segments.Count == 0 ? 0 : segments[^1].End);
                         return segments.Count >= 2;
-                    }, "No completed window segments.", 8);
+                    }, "No completed window segments.", trial.SegmentWaitSeconds);
                 }
                 var at = clock.Elapsed;
                 Send(transition);
@@ -305,6 +347,10 @@ internal static class WindowPrivacyChecks
                 // segments. Check the exit before restoring the window.
                 if (live) Check(session.CaptureExitCode == 0,
                     $"Encoder did not shut down cleanly after {transition} (exit {session.CaptureExitCode}).");
+                if (live)
+                {
+                    trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited);
+                }
             }
             if (!screenshots && !live &&
                 System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => !screen.Primary) is { } second)
@@ -315,14 +361,14 @@ internal static class WindowPrivacyChecks
                 Note("Paused worker followed the selected window to the second screen.");
             }
             display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
-            Observe("minimize", CapturePhase.TargetMinimized);
+            Observe(target, "minimize", CapturePhase.TargetMinimized);
             Check(SameDisplay(Call(new()), display), "Minimization moved the notification to another display.");
             Shot(false);
             Send("restore");
             Until(() => target.Read().Available, "Original failed to restore.");
             Check(target.Read().Generation != initial.Generation, "Restore reused stale generation.");
             Note("Original restored with a fresh generation.");
-            Observe("duplicate", CapturePhase.WaitingForTarget);
+            Observe(target, "duplicate", CapturePhase.WaitingForTarget);
             Send("removeDuplicate");
             Until(() => target.Read().Available, "Closing extra window lost original.");
             Send("duplicate");
@@ -351,6 +397,7 @@ internal static class WindowPrivacyChecks
             Check(fixture.WaitForExit(5000) && fixture.ExitCode == 0, "Fixture failed to exit.");
             Guard();
             Note("Owned worker and fixture closed.");
+            trial.CheckCounts();
             disk.Completed = true;
             return 0;
         }

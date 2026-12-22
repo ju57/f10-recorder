@@ -13,6 +13,52 @@ MARKDOWN = "tools/markdown-validator/README.md"
 INVENTORIES = ("docs/research/profile-migration-coverage.md",
                "docs/research/ci-inventory/commands.md")
 
+# A path can affect several claims. Only the reviewer knows which observation is missing.
+CLAIMS = {
+    "notice": ("offline", "--notice-fixture",
+               "Use --plan then --check for policy and timing logic. Visibility remains open."),
+    "retained-save": ("offline", "--window-retained-plan",
+                      "Use verified closed window or display segments. Loss is simulated."),
+    "capture-status": ("offline", "`capture-status.ps1`",
+                       "Check freshness and status with controlled observations before recording."),
+    "storage": ("offline", "Capacity, catalog, storage observation and admission",
+                "Start with controlled catalog and capacity checks. Live storage qualification remains open."),
+    "notice-exclusion": ("functional", "--notice-measure-plan",
+                         "One attended close. Check saved pictures during the first card. Worker latency remains open."),
+    "window-minimize": ("functional", "--window-minimize-plan",
+                        "One silent sample to observe the controller stopping. Restore and worker recovery remain open."),
+    "window-close": ("functional", "--window-measure-plan",
+                     "Use close for one controlled loss and closed Save. No live worker Save."),
+    "window-restore": ("functional", "--window-measure-plan",
+                       "Use restore for two sessions on the same window. Worker recovery remains open."),
+    "worker": ("qualification", "`worker.ps1`",
+               "Check the actual worker and target profile. Verify the launch path for the requested source."),
+    "window-worker": ("qualification", "`window-capture.ps1`",
+                      "Check the live Window mode. Monitor measurements cannot cover a window."),
+    "benchmark": ("qualification", "Game benchmark / lineage",
+                  "Review the prospective plan. Storage reuse cannot transfer performance results."),
+}
+CALIBRATION = {
+    "offline": "No new acquisition or calibration for this check.",
+    "functional": "Only the named private diagnostic can use its test budget here. No qualification credit.",
+    "qualification": "Review docs/storage-admission.md#reuse-after-rebuilding-the-recorder for applicable exact "
+                     "or compatible measurements. Keep normal runtime admission. A rebuild alone never justifies "
+                     "recalibration. Diagnose missing proof and free-space failures separately.",
+}
+
+
+def verification(claims, routes, gaps):
+    results = []
+    for claim in dict.fromkeys(claims):
+        level, key, observation = CLAIMS[claim]
+        rows = [line for line in routes.splitlines() if line.startswith("| ") and key in line.split("|")[1]]
+        if len(rows) != 1:
+            gaps.append(f"Missing or ambiguous route for {claim}. Check {EFFECTS} before proceeding.")
+            continue
+        results.append(dict(claim=claim, level=level, route=rows[0], observation=observation,
+                            calibration=CALIBRATION[level]))
+    return results
+
 
 def git(*args):
     return subprocess.check_output(
@@ -58,7 +104,7 @@ def impact_projects(report):
     return projects
 
 
-def plan(paths, revisions, impact):
+def plan(paths, revisions, impact, claims=()):
     gaps = []
     compare = 'BASE and TIP'
     head = None
@@ -94,7 +140,8 @@ def plan(paths, revisions, impact):
     if (not routes or "-Plan" not in preview or not launch_effects(launch)
             or "run:" not in ci or "dotnet run" not in standards or "pwsh " not in markdown):
         gaps.append("Check source layout and restore missing route, launch or workflow details.")
-    hints = []
+    hints = ["Start with retained evidence and offline checks. Choose --claim by the missing observation. "
+             "Review tests/experiment-contract.md#before-new-recordings before proposing capture or calibration."]
     for path in paths:
         if path.lower().endswith(".md"):
             hints.append("Review content, anchors and links. Use PowerShell 7.4+ and Markdig for " + MARKDOWN +
@@ -105,9 +152,11 @@ def plan(paths, revisions, impact):
                 hints.append(f'git grep -n -F "../../{path}" HEAD -- "*.csproj"')
         else:
             hints.append("Unclassified path. Trace callers, tooling and fixtures manually.")
+        if re.search("notice|notification", path, re.I):
+            hints.append("Review --claim notice first. Use --claim notice-exclusion only for missing footage evidence.")
         if re.search("capture|worker|window|audio|loopback|replay", path, re.I):
-            hints.append("Review capture and audio boundaries first. Preview worker.ps1 "
-                         "and window-capture.ps1 below. Check Windows/NVENC, bin/ and artifacts/ outputs.")
+            hints.append("Review --claim capture-status or retained-save before live checks. For worker evidence "
+                         "preview worker.ps1 and window-capture.ps1. Check Windows/NVENC, bin/ and artifacts/ outputs.")
     references = {path: read(path).splitlines() for path in INVENTORIES}
     if impact:
         try:
@@ -122,6 +171,7 @@ def plan(paths, revisions, impact):
         "scope": "PLAN ONLY. No permission granted. No CI exclusions. Guidance from committed HEAD only.",
         "head": head, "range": revisions, "paths": paths,
         "first_review": list(dict.fromkeys(hints)),
+        "verification": verification(claims, routes, gaps),
         "fallback": ("FULL applicable checklist. Effects unknown until checked. Optional evidence cannot "
                      "prove freshness or complete coverage. Treat mixed, stale and ambiguous inputs as unknown."),
         "gaps": gaps,
@@ -155,8 +205,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--range", nargs=2, metavar=("BASE", "TIP"))
     parser.add_argument("--impact", help="Impact JSON from stdin (-) or a committed path at HEAD")
+    parser.add_argument("--claim", action="append", choices=CLAIMS, default=[],
+                        help="Review a specific observation. Repeat for independent criteria.")
     parser.add_argument("paths", nargs="*")
     args = parser.parse_args()
     if args.range and args.paths:
         parser.error("Choose either --range or explicit paths")
-    print(json.dumps(plan(args.paths, args.range, args.impact), indent=2))
+    print(json.dumps(plan(args.paths, args.range, args.impact, args.claim), indent=2))

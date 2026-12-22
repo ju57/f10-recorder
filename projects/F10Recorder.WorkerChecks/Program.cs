@@ -220,15 +220,35 @@ internal static class WorkerChecks
             return WindowRetainedChecks.Run(Path.GetFullPath(retainedRoot), Path.GetFullPath(retainedWindow),
                 windowHashes, sample);
         }
-        if (args is ["--window-av-checks", var avRoot])
-            return WindowPrivacyChecks.Run(Path.GetFullPath(avRoot), live: true, screenshots: false, systemAudio: true);
+        if (args.Length > 0 && args[0].StartsWith("--window-minimize", StringComparison.Ordinal))
+        {
+            if (args is not ["--window-minimize-plan" or "--window-minimize-checks", var destination]
+                || string.IsNullOrWhiteSpace(destination) || destination.StartsWith("--", StringComparison.Ordinal))
+            {
+                return 2;
+            }
+            string path = Path.GetFullPath(destination);
+            if (!path.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                return 2;
+            }
+            if (args[0] == "--window-minimize-plan")
+            {
+                Console.WriteLine(WindowPrivacyChecks.MinimizePreview(path));
+                return 0;
+            }
+            return WindowPrivacyChecks.Run(path, args[0]);
+        }
         if (args is ["--window-privacy-plan"])
         {
             Console.WriteLine(WindowPrivacyChecks.Plan);
             return 0;
         }
-        if (args is ["--window-privacy-checks" or "--window-identity-checks" or "--window-screenshot-checks", var privacyRoot])
-            return WindowPrivacyChecks.Run(Path.GetFullPath(privacyRoot), args[0] == "--window-privacy-checks", args[0] != "--window-identity-checks");
+        if (args is ["--window-privacy-checks" or "--window-identity-checks" or "--window-screenshot-checks"
+                or "--window-av-checks", var privacyRoot])
+        {
+            return WindowPrivacyChecks.Run(Path.GetFullPath(privacyRoot), args[0]);
+        }
         if (args is ["--closed-cancellation-plan"])
         {
             Console.WriteLine("Private closed worker, two generated sessions, real encoder, queued and active cancellation during staged input, 9 MP4 exports and decodes. No live acquisition or settings changes outside the test profile. Use --closed-cancellation-checks <fresh-root> <fixture>.");

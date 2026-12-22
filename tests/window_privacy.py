@@ -1,4 +1,4 @@
-"""Decode the two closed window samples and check the owned fixture's colors and motion."""
+"""Check owned window colors and motion in the full privacy test or the separate minimize diagnostic."""
 import argparse
 import csv
 import json
@@ -36,6 +36,36 @@ def review(root, ffmpeg, ffprobe):
         check(not sessions, "Unexpected recording during screenshots")
         return
     check(len(sessions) == 2, "Expected two private window sessions")
+    decode_sessions(sessions, ffmpeg, ffprobe)
+
+
+def review_minimize(root, ffmpeg, ffprobe, scratch=None):
+    plan = json.loads((root / "functional-test.json").read_bytes())
+    scope = plan["verification"]
+    check(scope["level"] == "functional" and scope["mode"] == "minimize"
+          and scope["captures"] == 1 and scope["closedSaves"] == 0
+          and scope["productionAdmission"] is False and scope["issuesCalibration"] is False,
+          "Expected a private minimize diagnostic")
+    # The controller writes verification.json before the final disk check.
+    # Only open paths selected by the reviewer, never locations from a report.
+    scratch = scratch or Path(str(root) + ".scratch")
+    footprint = plan["footprint"]
+    check(Path(footprint["Output"]) == root.resolve() and Path(footprint["Scratch"]) == scratch.resolve(),
+          "Unexpected output or scratch location")
+    inventory = json.loads((scratch / "retention-inventory.json").read_bytes())
+    check(inventory["completed"] is True and inventory["build"] == plan["build"]
+          and inventory["profile"] == footprint, "Missing matching successful storage closure")
+    report = json.loads((root / "verification.json").read_bytes())
+    check(report["Completed"] is True and report["live"] is True and report["screenshots"] is False
+          and report["systemAudio"] is False, "Incomplete or unexpected minimize trial")
+    sessions = list(root.glob("session-*"))
+    check(len(sessions) == 1 and not any(root.rglob("*.png")) and not any(root.rglob("*.mp4")),
+          "Expected one video session without screenshots or saved clips")
+    decode_sessions(sessions, ffmpeg, ffprobe)
+
+
+def decode_sessions(sessions, ffmpeg, ffprobe):
+    frame_size = 256 * 160 * 3
     for session in sessions:
         previous = None
         positions = []
@@ -71,9 +101,16 @@ def review(root, ffmpeg, ffprobe):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--minimize-only", action="store_true", help="Review only the single minimize diagnostic")
+    parser.add_argument("--scratch", type=Path, help="Override the minimize diagnostic's sibling scratch path")
     parser.add_argument("--ffmpeg", required=True, type=Path)
     parser.add_argument("--ffprobe", required=True, type=Path)
     args = parser.parse_args()
-    review(args.root, args.ffmpeg, args.ffprobe)
+    if args.minimize_only:
+        review_minimize(args.root, args.ffmpeg, args.ffprobe, args.scratch)
+    elif args.scratch:
+        parser.error("--scratch requires --minimize-only")
+    else:
+        review(args.root, args.ffmpeg, args.ffprobe)

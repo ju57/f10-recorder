@@ -38,6 +38,18 @@ def check_registered(files, pattern, registry):
 
 
 class RecordingBoundaryChecks(unittest.TestCase):
+    def test_minimize_uses_only_the_guarded_standalone_path(self):
+        source = (WORKER / "WindowPrivacyChecks.cs").read_text()
+        branch = source[source.index("if (minimizeOnly)"):source.index("RecordingProfile.Load(data)")]
+        self.assertIn('Observe(owned, "minimize", CapturePhase.TargetMinimized)', branch)
+        self.assertIn("return 0;", branch)
+        self.assertLess(source.index("footprint.Begin("), source.index("fixture = !screenshots"))
+        self.assertLess(source.index("children.Add(fixture)"), source.index("if (minimizeOnly)"))
+        self.assertLess(source.index("if (minimizeOnly)"), source.index("worker = Start("))
+        ordered = ["trial.BeginCapture()", "new CaptureSession(", "session?.StopCapture()",
+                   "session.CaptureExitCode == 0", "trial.ConfirmStopped("]
+        self.assertEqual(sorted(map(source.index, ordered)), list(map(source.index, ordered)))
+
     def test_selected_window_lifetime_and_limits(self):
         source = (WORKER / "WindowMeasurement.cs").read_text()
         for launch in ("Process.Start(start)", "new WindowTones(", "new CaptureSession("):

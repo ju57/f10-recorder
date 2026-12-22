@@ -50,6 +50,11 @@ Never weaken checks or bypass [protected change approval](../../../docs/agents/i
 
 ## Verify the candidate
 
+For each correction, [choose the cheapest check that can expose the failure](../../../tests/experiment-contract.md#before-new-recordings).
+Use the [planner](../../../tools/verification-plan/README.md#choose-an-observation)
+to compare routes. Keep evidence for unaffected claims. Record what the
+private diagnostic proved and which product observations remain open.
+
 Before native or UI checks, inspect [test effects](../../../tests/test-effects.md)
 and preview supported plans. Respect evidence reuse, experiment admission,
 artifact budgets and retention. Follow the [recording policy](../../../docs/agents/issue-tracker.md#recording-permission)

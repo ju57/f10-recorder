@@ -9,6 +9,7 @@ namespace F10Recorder;
 internal static class WindowMeasurement
 {
     internal const string Plan = """
+        Private functional check only. No ordinary worker admission or calibration is issued.
         Preview with --window-measure-plan <fresh-root> close|restore|minute before --window-measure.
         Keep pointer outside the top-right 768x384 throughout capture.
         Owned visible borderless 1920x1080 fixture and default loopback. May take focus.
@@ -23,19 +24,13 @@ internal static class WindowMeasurement
         Minute output budget 1536 MiB stop at 1152 MiB. Same scratch budget and free floor.
         No games, desktop capture, vendor settings, startup, installation or activation.
         """;
-    internal static RecordingFootprint Footprint(string root, string mode)
-    {
-        bool minute = mode == "minute";
-        return RecordingFootprint.Declare(root, (minute ? 1536L : 512L) << 20,
-            (minute ? 1152L : 384L) << 20, 100L << 30);
-    }
-
     internal static string Preview(string root, string mode)
     {
-        var footprint = Footprint(root, mode);
+        var trial = FunctionalCapture.Measurement(root, mode);
+        var footprint = trial.Footprint;
         return JsonSerializer.Serialize(new
         {
-            mode, effects = Plan, footprint, captureStarted = false,
+            mode, effects = Plan, footprint, captureStarted = false, verification = trial.Verification,
             sharedVolumeCommitment = footprint.OutputBudget + footprint.ScratchBudget,
             policy = "Combine commitments on a shared volume. Keep the free floor on each affected volume."
         });
@@ -128,10 +123,12 @@ internal static class WindowMeasurement
         Require(Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
             && !Path.Exists(root), "Use dotnet and a fresh private root.");
         bool minute = mode == "minute";
-        var footprint = Footprint(root, mode);
+        var trial = FunctionalCapture.Measurement(root, mode);
+        var footprint = trial.Footprint;
         long budget = footprint.OutputBudget, stop = budget - footprint.OutputShutdown, floor = footprint.MinimumFree;
         using var disk = footprint.Begin(root, budget, stop, floor, budget);
         TrustedStorage.CreatePrivateDirectory(root);
+        trial.RecordScope();
         RecorderHost.Initialize(root);
         var timer = Stopwatch.StartNew();
         string Dir(string name)
@@ -142,6 +139,7 @@ internal static class WindowMeasurement
         }
         void Signal(string name) => File.WriteAllText(Path.Combine(root, name), "1");
         Process fixture = null;
+        using var fixtureJob = new Native.ProcessJob();
         try
         {
             MediaDependency.RootDirectory = Dir("media");
@@ -154,10 +152,11 @@ internal static class WindowMeasurement
             var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "F10Recorder.WorkerChecks.exe"))
                 { UseShellExecute = false, CreateNoWindow = true, ArgumentList = { "--window-signal-fixture", root } };
             fixture = Process.Start(start);
+            fixtureJob.Add(fixture);
             void Guard()
             {
                 disk.PollOutput();
-                Require(timer.Elapsed.TotalSeconds < (minute ? 120 : 90), "Controller deadline.");
+                trial.CheckDeadline(timer.Elapsed);
             }
             void Until(Func<bool> done, double seconds, string reason)
             {
@@ -197,6 +196,8 @@ internal static class WindowMeasurement
                 {
                     Guard(); trace.Check(); render.Check();
                 }
+                Check();
+                trial.BeginCapture();
                 trace.Phase("capture");
                 using var session = new CaptureSession(config, buffer, false, () => { Check(); return false; }, original, Valid,
                     beforeLaunch: source =>
@@ -237,7 +238,7 @@ internal static class WindowMeasurement
                         notify?.Invoke(CapturePhase.Buffering, (nint)choice.Handle);
                     }
                     return rows.Count >= (minute ? 63 : 7);
-                }, minute ? 72 : 12, "Insufficient closed history.");
+                }, trial.SegmentWaitSeconds, "Insufficient closed history.");
                 long requested = Stopwatch.GetTimestamp();
                 Signal(transition);
                 CapturePhase expected = transition == "close" ? CapturePhase.TargetClosed : CapturePhase.TargetMinimized;
@@ -252,6 +253,7 @@ internal static class WindowMeasurement
                 long absent = Stopwatch.GetTimestamp();
                 render.Stop();
                 Require(session.CaptureProducerAbsent && session.HasExited && !target.Read().Available, "Missing producer closure.");
+                trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited);
                 trace.Phase("closed");
                 if (transition == "close") Require(fixture.WaitForExit(3000) && fixture.ExitCode == 0, "Fixture exit missing.");
                 Write(run, "closure", new { requested, lost, absent, firstHealthySegmentQpc, session.CaptureExitCode, session.CaptureProducerAbsent,
@@ -263,6 +265,7 @@ internal static class WindowMeasurement
                 Require(!Directory.EnumerateFiles(clips, "*.mp4").Any(), "Unexpected automatic save.");
                 Check();
                 trace.Phase("export");
+                trial.BeginClosedSave();
                 var save = cache.TrySave(id, Stopwatch.GetTimestamp(), clips);
                 Require(save.Accepted, save.Rejection);
                 try { while (!save.Completion.Wait(30)) Check(); }
@@ -287,6 +290,7 @@ internal static class WindowMeasurement
             Measure("close");
             Guard();
             Require(normalExit, "Nonzero or unknown capture exit. Retained media requires separate review.");
+            trial.CheckCounts();
             disk.Completed = true;
             return 0;
         }

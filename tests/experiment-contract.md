@@ -21,7 +21,7 @@ Do not launch, admit a trial or change a profile to prepare this report.
 | Area | Source and question |
 | --- | --- |
 | Build | Compare plan identity hashes using `python tests/experiment_contract.py verify-inputs PLAN`. Check actual paths with `Assert-ExperimentInputs`. Running identities remain runtime-only. |
-| Calibration | Which [calibration](../docs/storage-admission.md) applies to this build, duration and volume? Link the catalog evidence and gaps. |
+| Calibration | For a private check, cite its [test limits](#before-new-recordings). For ordinary recording, identify the [applicable measurement](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder), profile, duration, volume and any gaps. |
 | Evidence | Which retained result covers the claim? Apply [reuse rules](#before-new-recordings) and identify the smallest missing observation. |
 | Disk | Link the [preflight](artifact-lifecycle.md#before-a-trial) for output, scratch, retention and reserves on each volume. Recheck live budgets at admission and during the trial. |
 | Isolation | Review the plan, separate profile, output paths, sources, foreground requirement and shutdown route. Confirm worker ownership at runtime. |
@@ -75,6 +75,37 @@ and requalify as required. Never clear a blocked run, silently replace
 a sample, extend a fixed batch or treat a passing retry as a diagnosis.
 
 ## Before new recordings
+
+Choose the least costly route that answers each open criterion. Consult the
+[verification planner](../tools/verification-plan/README.md#choose-an-observation)
+for supported cases. Skip any step whose evidence is already sufficient.
+
+| Level | Use when | Evidence boundary |
+| --- | --- | --- |
+| Offline | A simulation, generated input or [verified closed segments](window-capture.md#retained-replay-from-closed-samples) can reproduce the failure. | No new recording. A closed Save cannot prove live acquisition or timing. |
+| Functional | The question needs a controlled real source. For example, observe [one minimize](window-capture.md#stop-on-minimize) or [a private Save after loss](window-capture.md#selected-window-measurements). | Only a documented isolated test route with its own limits can run without production calibration. Report the exact observation. Keep worker, storage, performance and release evidence separate. |
+| Qualification | The criterion needs the actual worker, storage admission, a benchmark or release evidence. | Use the required product path and its full checks. Check compatible measurements first. A private profile alone changes no admission rules. |
+
+Before any recording, put four answers in the existing plan or checkpoint.
+
+1. What behavior and decision require this observation?
+2. Which evidence still applies, and why is it insufficient?
+3. What is the shortest supported trial, including sources, count and stop rule?
+4. Which calibration applies, or which private test limits cover this check?
+
+After a correction repeat only the affected observations during development.
+Retain mandatory regression and final checks. If no bounded route fits,
+leave that claim open, explain the missing product evidence and continue
+independent checks. Never substitute a private budget for worker admission.
+
+**A new build alone never justifies six recordings.** Before proposing a
+training and held-out batch, identify the exact failed or missing check in
+the [catalog and rebuild evidence](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder).
+Distinguish a changed profile or incompatible build from missing package
+files, historical proof and insufficient free space. Recover available
+proof first. New measurements cannot fix a disk shortfall. If a new model
+is necessary, justify the affected profile and duration and keep all three
+training and three held-out acquisitions for each required direct measurement.
 
 Before investing in a new harness, identify the production entry point and
 the decision the result will change. Trace the proposed route against that

@@ -387,6 +387,50 @@ and stops acquisition. Check the exit diagnostics, manifest and unlisted
 files separately. Producer absence alone cannot establish graceful exit.
 This trial neither activates storage evidence nor exercises a live worker Save.
 
+## Stop on minimize
+
+Use this private diagnostic only to observe standalone video stopping
+when the owned window minimizes. Follow [trial preparation](experiment-contract.md#before-new-recordings),
+[recording scope](../docs/agents/issue-tracker.md#recording-permission)
+and [disk preflight](artifact-lifecycle.md#before-a-trial).
+Use the same pinned engine and WorkerChecks DLL as the
+[identity checks](#isolated-window-identity-checks). Preview without launching.
+
+```powershell
+dotnet $checks --window-minimize-plan artifacts/window-minimize
+```
+
+For an authorized trial use `--window-minimize-checks` with that fresh
+root. The visible fixture can take focus. The controller records one
+H.264 NVENC sample at 30 fps and 5 Mbps without audio. It waits up to
+eight seconds for two closed segments, requests minimize, checks loss
+within two seconds and stops capture. Require producer absence, clean exit
+and fixture closure. Allow 30 seconds for the controller plus cleanup.
+There is no worker, screenshot, Save, installation or automatic retry.
+
+The short window checks reserve 512 MiB of output with a 384 MiB stop,
+64 MiB of scratch with 32 MiB for shutdown and 100 GiB free per affected
+volume. Combine commitments on shared volumes. Keep the scope in
+`functional-test.json`, media, reports, scratch inventory and failures.
+Stop on failed observation, lost ownership, a disk limit or deadline.
+The [guard samples usage](artifact-lifecycle.md#what-the-runners-enforce).
+The controller owns the fixture through a Windows job. The capture
+session owns the encoder separately. Check closure after interruption.
+
+After a successful run and inventory, verify the timestamps, video-only
+stream, colors and motion of the completed segments offline. Pass
+`--scratch <directory>` if the test used a custom scratch location.
+The checker requires the matching successful storage inventory even if
+the controller reported success before its final disk check.
+
+```powershell
+python tests/window_privacy.py artifacts/window-minimize --minimize-only --ffmpeg (Get-Command ffmpeg.exe).Source --ffprobe (Get-Command ffprobe.exe).Source
+```
+
+This test cannot establish worker response time, restored capture, behavior
+with duplicate windows or storage qualification. The full privacy check
+still requires both sessions and both screenshots.
+
 ## Retained replay from closed samples
 
 Reuse a previously decoded standalone video session with a trusted SHA-256
@@ -415,6 +459,11 @@ reports, published clips and failed attempts. This route cannot establish live
 loss timing, A/V sync, worker eligibility or measured storage headroom.
 
 ## Selected-window measurements
+
+The preview and `functional-test.json` identify the private functional
+scope, capture and closed Save counts, deadlines and disk commitments.
+These tests never issue calibration. Ordinary worker checks still require
+[applicable storage evidence](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder).
 
 Preview before live execution. Use an isolated private root, a free recording
 host and verified window and system audio scope. The owned

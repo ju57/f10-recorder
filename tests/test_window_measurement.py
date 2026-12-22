@@ -5,12 +5,53 @@ from math import pi, sin
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import window_privacy
 from window_measurement import NOTICE_BYTES, check_notice_region, check_restore, loss_bounds, notice_overlap
 from window_measurement import allocation, check_audio_tail, check_freshness, check_picture_clock, check_playback, marker
 
 
 class WindowMeasurementTests(unittest.TestCase):
+    def test_minimize_sample_is_distinct_from_full_privacy_verification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "minimize"
+            root.mkdir()
+            session = root / "session-test"
+            session.mkdir()
+            scope = dict(level="functional", mode="minimize", captures=1, closedSaves=0,
+                         productionAdmission=False, issuesCalibration=False)
+            result = dict(Completed=True, live=True, screenshots=False, systemAudio=False)
+            scratch = root.with_suffix(".scratch")
+            scratch.mkdir()
+            footprint = dict(Output=str(root), Scratch=str(scratch))
+            plan = dict(verification=scope, footprint=footprint, build="controlled")
+            (root / "functional-test.json").write_text(json.dumps(plan))
+            inventory = scratch / "retention-inventory.json"
+            closed = dict(profile=footprint, build="controlled", completed=True)
+            inventory.write_text(json.dumps(closed))
+            (root / "verification.json").write_text(json.dumps(result))
+            with self.assertRaisesRegex(ValueError, "two authorized screenshots"):
+                window_privacy.review(root, None, None)
+            with patch.object(window_privacy, "decode_sessions") as decode:
+                window_privacy.review_minimize(root, None, None)
+                decode.assert_called_once_with([session], None, None)
+                decode.reset_mock()
+                for changed in (dict(completed=False), dict(build="replaced"), dict(profile={})):
+                    inventory.write_text(json.dumps({**closed, **changed}))
+                    with self.assertRaises(ValueError):
+                        window_privacy.review_minimize(root, None, None)
+                inventory.write_text(json.dumps(closed))
+                for changed in (dict(Completed=False), dict(systemAudio=True), dict(screenshots=True)):
+                    (root / "verification.json").write_text(json.dumps({**result, **changed}))
+                    with self.assertRaises(ValueError):
+                        window_privacy.review_minimize(root, None, None)
+                (root / "verification.json").write_text(json.dumps(result))
+                (root / "session-extra").mkdir()
+                with self.assertRaises(ValueError):
+                    window_privacy.review_minimize(root, None, None)
+                decode.assert_not_called()
+
     def test_restore_requires_same_fixture_new_session_and_fresh_picture(self):
         before = dict(Id=4, StartTime="birth", Generation=1, QpcFrequency=1000, QpcEpoch=100,
                       DirectoryPath="session-a", ReferenceScope="scope", mode="restore",
