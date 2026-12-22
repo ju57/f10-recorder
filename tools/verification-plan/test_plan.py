@@ -12,6 +12,60 @@ SCRIPT = Path(plan.__file__).resolve()
 
 
 class Preview(unittest.TestCase):
+    def test_every_registered_claim_has_a_route(self):
+        result = plan.plan(["src/ReplayEngine.cs"], None, None, [*plan.CLAIMS, "worker"])
+        self.assertEqual(list(plan.CLAIMS), [entry["claim"] for entry in result["verification"]])
+        for entry in result["verification"]:
+            self.assertIn(entry["route"], result["route_checklist"][plan.EFFECTS])
+            if entry["level"] == "qualification":
+                self.assertIn("rebuild alone", entry["calibration"])
+
+    def test_minimize_only_is_a_single_silent_capture(self):
+        result = plan.plan(["src/WindowCaptureTarget.cs"], None, None, ["window-minimize"])
+        probe, = result["verification"]
+        self.assertEqual(probe["level"], "functional")
+        self.assertIn("--window-minimize-plan", probe["route"])
+        self.assertIn("one", probe["route"])
+        self.assertIn("no audio", probe["route"])
+        self.assertIn("Restore", probe["observation"])
+
+    def test_claim_selects_evidence_without_filtering_checks(self):
+        paths = ["src/RecorderNotifications.cs"]
+        default = plan.plan(paths, None, None)
+        self.assertIn("offline", " ".join(default["first_review"]))
+        self.assertEqual(default["verification"], [])
+        raw = subprocess.check_output([
+            sys.executable, "-I", "-B", SCRIPT, "--claim", "notice", "--claim", "notice-exclusion",
+            "--claim", "worker", *paths])
+        report = json.loads(raw)
+        notice, exclusion, worker = report["verification"]
+        self.assertEqual([entry["level"] for entry in report["verification"]],
+                         ["offline", "functional", "qualification"])
+        self.assertIn("--notice-fixture", notice["route"])
+        self.assertIn("--notice-measure-plan", exclusion["route"])
+        self.assertIn("attended", exclusion["route"])
+        self.assertIn("private", exclusion["calibration"])
+        self.assertIn("compatible", worker["calibration"])
+        self.assertIn("worker.ps1", worker["route"])
+        for key in ("manual", "fallback", "route_checklist", "workflow_reference_only", "gaps"):
+            self.assertEqual(default[key], report[key])
+
+    def test_no_guess_when_route_is_missing_or_ambiguous(self):
+        original = plan.git
+        def altered(*args):
+            source = original(*args)
+            if args[-1].endswith(":" + plan.EFFECTS):
+                row = next(line for line in source.splitlines() if b"--window-measure-plan" in line)
+                return source.replace(row, replacement(row))
+            return source
+
+        with patch.object(plan, "git", altered):
+            for replacement in (lambda row: b"", lambda row: row + b"\n" + row,
+                                lambda row: row.replace(b"--window-measure-plan", b"--window-measure-plan-v2")):
+                result = plan.plan(["src/ReplayEngine.cs"], None, None, ["window-close"])
+                self.assertEqual(result["verification"], [])
+                self.assertIn("window-close", str(result["gaps"]))
+
     def test_recording_scope(self):
         manual = " ".join(plan.plan(["tests/worker.ps1"], None, None)["manual"])
         self.assertIn("docs/agents/issue-tracker.md#recording-permission", manual)

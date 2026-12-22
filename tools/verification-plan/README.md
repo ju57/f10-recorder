@@ -9,6 +9,7 @@ For example, in PowerShell 7 run
 ```powershell
 $plan = python -I -B tools/verification-plan/plan.py --range HEAD~1 HEAD | ConvertFrom-Json
 $plan.first_review
+$plan.verification
 $plan.gaps
 $plan.manual
 $plan.local_commands.'tests/test-effects.md'
@@ -24,6 +25,29 @@ The guidance always comes from HEAD, even for historical comparisons.
 | `README.md` | Check content and links. Substitute the actual commit pair in the Markdown example. |
 | `src/LoopbackAudio.cs` | Inspect linked Windows and LoopbackChecks projects and their consumers before choosing checks. |
 | `tests/window-capture.ps1` | Compare synthetic GPU work with visible window and audio acquisition. Read the launch effects before previewing. |
+
+## Choose an observation
+
+Use `--claim` once per open question. The same file can require different
+checks. For example, a notice policy change and a question about the saved
+picture have different [evidence requirements](../../tests/experiment-contract.md#before-new-recordings).
+
+```powershell
+$plan = python -I -B tools/verification-plan/plan.py --claim notice --claim notice-exclusion src/RecorderNotifications.cs | ConvertFrom-Json
+$plan.verification
+```
+
+| Question | Claim |
+| --- | --- |
+| Can controlled data, the policy or a closed Save reproduce the failure? | `notice`, `capture-status`, `storage`, `retained-save` |
+| Does standalone capture stop on minimize, save after close or resume on restore? | `window-minimize`, `window-close`, `window-restore` |
+| Does the visible card appear in saved footage? | `notice-exclusion` |
+| Does the ordinary worker or game benchmark meet its criterion? | `worker`, `window-worker`, `benchmark` |
+
+Each match shows its level, observation, calibration boundary and original
+route from the effects index. Without a claim, `verification` stays empty.
+A missing or ambiguous route adds a gap. Review it manually. The planner
+does not inspect the private catalog, establish readiness or schedule tests.
 
 Read the full [effects index](../../tests/test-effects.md) and owning procedures.
 The hints only order review. Compare the [launch declarations](../../tests/verification-launch.ps1),

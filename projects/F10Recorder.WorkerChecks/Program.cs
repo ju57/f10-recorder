@@ -29,9 +29,56 @@ internal static class WorkerChecks
     static readonly List<string> clips = [];
     static readonly List<RecorderMetrics> samples = [];
     static readonly List<object> saves = [];
+    // A selector in the output position must never dispatch a different live test.
+    internal static bool IsFunctionalWindowCommand(string[] args) => args.Any(arg =>
+    {
+        string selector = arg.TrimStart().ToLowerInvariant();
+        return FunctionalCapture.IsPrivacyCheck(selector)
+            || selector is "--window-minimize-plan" or "--window-privacy-plan" or "--window-measure" or "--window-measure-plan";
+    });
+
+    internal static bool TryFunctionalRoot(string[] args, out string path)
+    {
+        path = null;
+        bool privacy = args is [var selector, _]
+            && (selector == "--window-minimize-plan" || FunctionalCapture.IsPrivacyCheck(selector));
+        if (!privacy && args is not ["--window-measure-plan" or "--window-measure", _, "close" or "restore" or "minute"])
+        {
+            return false;
+        }
+        return FunctionalCapture.TryOutput(args[1], out path);
+    }
+
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (IsFunctionalWindowCommand(args))
+        {
+            if (args is ["--window-measure-plan" or "--window-privacy-plan"])
+            {
+                Console.WriteLine(args[0] == "--window-measure-plan" ? WindowMeasurement.Plan : WindowPrivacyChecks.Plan);
+                return 0;
+            }
+            if (!TryFunctionalRoot(args, out string path))
+            {
+                return 2;
+            }
+            if (args[0] == "--window-measure-plan")
+            {
+                Console.WriteLine(WindowMeasurement.Preview(path, args[2]));
+                return 0;
+            }
+            if (args[0] == "--window-measure")
+            {
+                return WindowMeasurement.Run(path, args[2]);
+            }
+            if (args[0] == "--window-minimize-plan")
+            {
+                Console.WriteLine(WindowPrivacyChecks.MinimizePreview(path));
+                return 0;
+            }
+            return WindowPrivacyChecks.Run(path, args[0]);
+        }
         if (args.Any(a => a.StartsWith("--notice-", StringComparison.OrdinalIgnoreCase)))
         {
             bool manual = args is ["--notice-loss-source", _, _, _];
@@ -46,20 +93,12 @@ internal static class WorkerChecks
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
         if (args is ["--engine-download-checks", var downloadRoot]) return EngineDownloadChecks.Run(Path.GetFullPath(downloadRoot));
-        if (args is ["--window-measure-plan"]) { Console.WriteLine(WindowMeasurement.Plan); return 0; }
-        if (args is ["--window-measure-plan", var plannedRoot, "close" or "restore" or "minute"])
-        {
-            Console.WriteLine(WindowMeasurement.Preview(Path.GetFullPath(plannedRoot), args[2]));
-            return 0;
-        }
         if (args is ["--window-storage-plan"]) return ReplayCalibrationRun.WindowStoragePlan();
         if (args is ["--window-native-storage-plan"])
         {
             return ReplayCalibrationRun.WindowStoragePlan(WindowCanvas.Native900);
         }
         if (args is ["--window-signal-fixture", var visualRoot]) return WindowMeasurement.Fixture(Path.GetFullPath(visualRoot));
-        if (args is ["--window-measure", var measureRoot, "close" or "restore" or "minute"])
-            return WindowMeasurement.Run(Path.GetFullPath(measureRoot), args[2]);
         if (args.Length > 0 && args[0].StartsWith("--microphone-shortcut-", StringComparison.Ordinal))
         {
             try { return ReplayCalibrationRun.MicrophoneShortcutCommand(args); }
@@ -220,15 +259,6 @@ internal static class WorkerChecks
             return WindowRetainedChecks.Run(Path.GetFullPath(retainedRoot), Path.GetFullPath(retainedWindow),
                 windowHashes, sample);
         }
-        if (args is ["--window-av-checks", var avRoot])
-            return WindowPrivacyChecks.Run(Path.GetFullPath(avRoot), live: true, screenshots: false, systemAudio: true);
-        if (args is ["--window-privacy-plan"])
-        {
-            Console.WriteLine(WindowPrivacyChecks.Plan);
-            return 0;
-        }
-        if (args is ["--window-privacy-checks" or "--window-identity-checks" or "--window-screenshot-checks", var privacyRoot])
-            return WindowPrivacyChecks.Run(Path.GetFullPath(privacyRoot), args[0] == "--window-privacy-checks", args[0] != "--window-identity-checks");
         if (args is ["--closed-cancellation-plan"])
         {
             Console.WriteLine("Private closed worker, two generated sessions, real encoder, queued and active cancellation during staged input, 9 MP4 exports and decodes. No live acquisition or settings changes outside the test profile. Use --closed-cancellation-checks <fresh-root> <fixture>.");

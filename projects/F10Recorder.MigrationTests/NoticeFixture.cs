@@ -66,11 +66,23 @@ internal static class NoticeFixture
         }).PauseChanged(false);
     }
 
+    // Reserve measurement selectors before any UI route can interpret one as its data directory.
+    internal static bool IsMeasurementCommand(string[] args) =>
+        args.Any(arg => arg.TrimStart().StartsWith("--notice-measure", StringComparison.OrdinalIgnoreCase));
+
+    static bool TryMeasurementRoot(string[] args, out string directory)
+    {
+        directory = string.Empty;
+        return args is ["--notice-measure-plan" or "--notice-measure-close", var output]
+            && FunctionalCapture.TryOutput(output, out directory);
+    }
+
+    internal static int RunMeasurement(string[] args) => TryMeasurementRoot(args, out string root)
+        ? NoticeMeasurement.Run(root, args[0] == "--notice-measure-plan")
+        : 2;
+
     internal static int Run(string[] args)
     {
-        if (args is ["--notice-measure-plan" or "--notice-measure-close", var output] &&
-            !string.IsNullOrWhiteSpace(output) && !output.StartsWith("--", StringComparison.Ordinal))
-            return NoticeMeasurement.Run(Path.GetFullPath(output), args[0] == "--notice-measure-plan");
         if (args is ["--notice-fixture", "--plan"])
         {
             Console.WriteLine(Plan);
@@ -331,6 +343,20 @@ internal static class NoticeFixture
 
     static int CheckPolicy()
     {
+        foreach (string selector in new[] { "--notice-measure-plan", "--notice-measure-close" })
+        {
+            if (!IsMeasurementCommand([selector, "--target-notice-ui"])
+                || !IsMeasurementCommand(["--target-notice-ui", selector])
+                || TryMeasurementRoot([selector, "--target-notice-ui"], out _)
+                || TryMeasurementRoot(["--target-notice-ui", selector], out _)
+                || !TryMeasurementRoot([selector, "artifacts/notice"], out string output)
+                || output != Path.GetFullPath("artifacts/notice")
+                || TryMeasurementRoot([selector, "../outside"], out _)
+                || TryMeasurementRoot([selector, " --window-minimize-plan"], out _))
+            {
+                throw new IOException("Unexpected notice measurement destination policy.");
+            }
+        }
         NoticeMeasurement.CheckFailure().GetAwaiter().GetResult();
         NoticeWitness.CheckPolicy();
 

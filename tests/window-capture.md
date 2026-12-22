@@ -336,7 +336,11 @@ after close. Decode both clips even when the shutdown check fails.
 Use a Release WorkerChecks build with the pinned queue engine staged in its
 output. Preview the effects first. Use a fresh directory per command, the
 [recording policy](../docs/agents/issue-tracker.md#recording-permission) and the [disk and evidence plan](../AGENTS.md#test-disk-budget-and-artifact-retention).
-Run each command only when its specific evidence is needed.
+Run each command only when its specific evidence is needed. The functional
+WorkerChecks privacy, minimize and measurement commands require a fresh
+child of `artifacts/` under the current working directory. To use another
+volume, run from a private test directory there with an `artifacts/` child
+and pass the absolute path of the WorkerChecks DLL.
 
 ```powershell
 $checks = 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10Recorder.WorkerChecks.dll'
@@ -387,6 +391,59 @@ and stops acquisition. Check the exit diagnostics, manifest and unlisted
 files separately. Producer absence alone cannot establish graceful exit.
 This trial neither activates storage evidence nor exercises a live worker Save.
 
+## Stop on minimize
+
+Use this private diagnostic only to observe standalone video stopping
+when the owned window minimizes. Follow [trial preparation](experiment-contract.md#before-new-recordings),
+[recording scope](../docs/agents/issue-tracker.md#recording-permission)
+and [disk preflight](artifact-lifecycle.md#before-a-trial).
+Follow the [window shutdown build](#window-shutdown-build) instructions
+for both Avalonia and WorkerChecks. Use the resulting WorkerChecks DLL.
+Preview without launching.
+
+```powershell
+dotnet $checks --window-minimize-plan artifacts/window-minimize
+```
+
+For an authorized trial use `--window-minimize-checks` with that fresh
+root. The visible fixture can take focus. The controller records one
+H.264 NVENC sample at 30 fps and 5 Mbps without audio. It waits up to
+eight seconds for two closed segments, requests minimize, checks loss
+within two seconds and stops capture. Require producer absence and clean
+exit, then recheck that the same target is still minimized before closing
+the fixture. Allow 30 seconds for the controller plus cleanup.
+There is no worker, screenshot, Save, installation or automatic retry.
+
+The short window checks reserve 512 MiB of output with a 384 MiB stop,
+64 MiB of scratch with 32 MiB for shutdown and 100 GiB free per affected
+volume. Combine commitments on shared volumes. Keep the scope in
+`functional-test.json`, media, reports, scratch inventory and failures.
+Stop on failed observation, lost ownership, a disk limit or deadline.
+The [guard samples usage](artifact-lifecycle.md#what-the-runners-enforce).
+The privacy and measurement controllers join a Windows job before launch
+so their children inherit it even during startup. An independent thread
+checks the controller and observation deadlines every 50 ms. The loss
+deadline includes sending the command. During capture, three seconds
+without progress on the checks also triggers shutdown. The watchdog asks
+the session to stop and allows five seconds for cleanup before terminating
+the test process and its job. Check closure after any interruption.
+
+After a successful run and inventory, verify the timestamps, video-only
+stream, colors and motion of the completed segments offline. Pass
+`--scratch <directory>` if the test used a custom scratch location.
+The checker requires the matching successful storage inventory even if
+the controller reported success before its final disk check. It compares
+all output paths and sizes against the inventory. Keep analysis reports
+and separate hashes for subsequent reuse outside the trial directories.
+
+```powershell
+python tests/window_privacy.py artifacts/window-minimize --minimize-only --ffmpeg (Get-Command ffmpeg.exe).Source --ffprobe (Get-Command ffprobe.exe).Source
+```
+
+This test cannot establish worker response time, restored capture, behavior
+with duplicate windows or storage qualification. The full privacy check
+still requires both sessions and both screenshots.
+
 ## Retained replay from closed samples
 
 Reuse a previously decoded standalone video session with a trusted SHA-256
@@ -415,6 +472,11 @@ reports, published clips and failed attempts. This route cannot establish live
 loss timing, A/V sync, worker eligibility or measured storage headroom.
 
 ## Selected-window measurements
+
+The preview and `functional-test.json` identify the private functional
+scope, capture and closed Save counts, deadlines and disk commitments.
+These tests never issue calibration. Ordinary worker checks still require
+[applicable storage evidence](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder).
 
 Preview before live execution. Use an isolated private root, a free recording
 host and verified window and system audio scope. The owned
@@ -483,7 +545,8 @@ that the readable card was inside this area during the interval saved.
 For a separate attended close run, build MigrationTests in Release with
 the same pinned window engine property as WorkerChecks. Preview with
 `dotnet $migration --notice-measure-plan artifacts/notice-close`, where
-`$migration` points to F10Recorder.MigrationTests.dll. After checking
+`$migration` points to F10Recorder.MigrationTests.dll. Both notice measurement
+commands require a child of the current directory's `artifacts/` folder. After checking
 recording scope and coordinating the attended steps, use `--notice-measure-close` with that fresh path.
 The close budgets and effects above apply. Keep the primary monitor at
 1920x1080. Read both three-digit codes without clicking, report them in

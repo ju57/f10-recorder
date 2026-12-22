@@ -38,6 +38,41 @@ def check_registered(files, pattern, registry):
 
 
 class RecordingBoundaryChecks(unittest.TestCase):
+    def test_notice_measurement_cannot_select_a_ui_destination(self):
+        source = (WORKER.parent / "F10Recorder.MigrationTests" / "Program.cs").read_text()
+        main = source.split("static int Main(string[] args)", 1)[1]
+        self.assertRegex(main, r"^\s*\{\s*if \(NoticeFixture.IsMeasurementCommand\(args\)\)")
+        self.assertLess(main.index("return NoticeFixture.RunMeasurement(args);"), main.index("--target-notice-ui"))
+
+    def test_minimize_selector_checked_before_other_dispatch(self):
+        source = (WORKER / "Program.cs").read_text().split("internal static int Main(string[] args)", 1)[1]
+        self.assertRegex(source, r"^\s*\{\s*if \(IsFunctionalWindowCommand\(args\)\)")
+        self.assertLess(source.index("if (!TryFunctionalRoot(args,"), source.index("return 2;"))
+        self.assertLess(source.index("return 2;"), source.index("WindowPrivacyChecks.Run("))
+        self.assertLess(source.index("return 2;"), source.index("WindowMeasurement.Run("))
+
+    def test_controller_owns_descendants_before_launch(self):
+        for name, launch in (("WindowMeasurement.cs", "Process.Start(start)"),
+                             ("WindowPrivacyChecks.cs", "fixture = !screenshots")):
+            source = (WORKER / name).read_text()
+            self.assertLess(source.index("FunctionalWatchdog.Start("), source.index(launch))
+            self.assertIn("watch.Arm(source.StopCapture)", source)
+            self.assertIn("trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited, expected, "
+                          "target.Read().Phase)", " ".join(source.split()))
+            self.assertLess(source.index("trial.ConfirmStopped("), source.index("watch.Arm(null)"))
+
+    def test_minimize_uses_only_the_guarded_standalone_path(self):
+        source = (WORKER / "WindowPrivacyChecks.cs").read_text()
+        branch = source[source.index("if (minimizeOnly)"):source.index("RecordingProfile.Load(data)")]
+        self.assertIn('Observe(owned, "minimize", CapturePhase.TargetMinimized)', branch)
+        self.assertIn("return 0;", branch)
+        self.assertLess(source.index("footprint.Begin("), source.index("fixture = !screenshots"))
+        self.assertLess(source.index("children.Add(fixture)"), source.index("if (minimizeOnly)"))
+        self.assertLess(source.index("if (minimizeOnly)"), source.index("worker = Start("))
+        ordered = ["trial.BeginCapture()", "new CaptureSession(", "session?.StopCapture()",
+                   "session.CaptureExitCode == 0", "trial.ConfirmStopped("]
+        self.assertEqual(sorted(map(source.index, ordered)), list(map(source.index, ordered)))
+
     def test_selected_window_lifetime_and_limits(self):
         source = (WORKER / "WindowMeasurement.cs").read_text()
         for launch in ("Process.Start(start)", "new WindowTones(", "new CaptureSession("):

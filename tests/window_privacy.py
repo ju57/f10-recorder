@@ -1,9 +1,10 @@
-"""Decode the two closed window samples and check the owned fixture's colors and motion."""
+"""Check owned window colors and motion in the full privacy test or the separate minimize diagnostic."""
 import argparse
 import csv
 import json
 from pathlib import Path
 import subprocess
+from uuid import UUID
 
 
 def run(*args):
@@ -36,6 +37,77 @@ def review(root, ffmpeg, ffprobe):
         check(not sessions, "Unexpected recording during screenshots")
         return
     check(len(sessions) == 2, "Expected two private window sessions")
+    decode_sessions(sessions, ffmpeg, ffprobe)
+
+
+def check_minimize_plan(plan):
+    build = plan.get("build")
+    check(isinstance(build, str) and UUID(build).int != 0, "Missing controller build identity")
+    scope = plan["verification"]
+    timing = dict(controllerSeconds=30, segmentWaitSeconds=8, captureHeartbeatSeconds=3, shutdownGraceSeconds=5,
+                  captures=1, closedSaves=0)
+    check(scope["level"] == "functional" and scope["mode"] == "minimize"
+          and all(type(scope.get(key)) is int and scope[key] == value for key, value in timing.items())
+          and scope["productionAdmission"] is False and scope["issuesCalibration"] is False,
+          "Expected a private minimize diagnostic")
+    footprint = plan["footprint"]
+    limits = dict(OutputBudget=512 << 20, ScratchBudget=64 << 20, MinimumFree=100 << 30,
+                  OutputShutdown=128 << 20, ScratchShutdown=32 << 20)
+    check(all(type(footprint.get(key)) is int and footprint[key] == value for key, value in limits.items()),
+          "Unexpected minimize storage limits")
+    check(all(isinstance(footprint.get(key), str) and footprint[key].strip()
+              for key in ("OutputRetention", "ScratchRetention")), "Missing retention policy")
+
+
+def review_minimize(root, ffmpeg, ffprobe, scratch=None):
+    plan = json.loads((root / "functional-test.json").read_bytes())
+    check_minimize_plan(plan)
+    # The controller writes verification.json before the final disk check.
+    # Only open paths selected by the reviewer, never locations from a report.
+    scratch = scratch or Path(str(root) + ".scratch")
+    footprint = plan["footprint"]
+    check(Path(footprint["Output"]) == root.resolve() and Path(footprint["Scratch"]) == scratch.resolve(),
+          "Unexpected output or scratch location")
+    inventory = json.loads((scratch / "retention-inventory.json").read_bytes())
+    check(inventory["completed"] is True and inventory["build"] == plan["build"]
+          and inventory["profile"] == footprint, "Missing matching successful storage closure")
+    report = json.loads((root / "verification.json").read_bytes())
+    check(report["Completed"] is True and report["live"] is True and report["screenshots"] is False
+          and report["systemAudio"] is False, "Incomplete or unexpected minimize trial")
+    sessions = list(root.glob("session-*"))
+    check(len(sessions) == 1 and not any(root.rglob("*.png")) and not any(root.rglob("*.mp4")),
+          "Expected one video session without screenshots or saved clips")
+    output = root.resolve()
+    session = output / sessions[0].name
+    files = inventory.get("files")
+    check(isinstance(files, list) and files, "Missing retention inventory entries")
+    recorded = {}
+    for row in files:
+        check(type(row.get("bytes")) is int and row["bytes"] >= 0 and row.get("retention") == "protected"
+              and isinstance(row.get("reason"), str) and row["reason"].strip(), "Incomplete retention entry")
+        path = Path(row["path"])
+        if path.is_relative_to(output):
+            check(path not in recorded, "Duplicate output entry")
+            recorded[path] = row["bytes"]
+        else:
+            check(path.is_relative_to(scratch.resolve()) and path.suffix.lower() not in {".ts", ".png", ".mp4"},
+                  "Unexpected inventory location or scratch media")
+    check(session.resolve() == session and (session / "segments.csv").is_file(), "Missing local manifest")
+    local = {}
+    for path in output.rglob("*"):
+        check(path.resolve() == path, "Linked trial output")
+        if path.is_file():
+            if path.name == "segments.csv" or path.suffix.lower() == ".ts":
+                check(path.parent == session, "Media outside the single session")
+            local[path] = path.stat().st_size
+    check(recorded == local and inventory.get("outputBytes") == sum(local.values())
+          and sum(local.values()) < footprint["OutputBudget"] - footprint["OutputShutdown"]
+          and inventory.get("error", "missing") is None, "Trial outputs differ from the closed inventory")
+    decode_sessions(sessions, ffmpeg, ffprobe)
+
+
+def decode_sessions(sessions, ffmpeg, ffprobe):
+    frame_size = 256 * 160 * 3
     for session in sessions:
         previous = None
         positions = []
@@ -71,9 +143,16 @@ def review(root, ffmpeg, ffprobe):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--minimize-only", action="store_true", help="Review only the single minimize diagnostic")
+    parser.add_argument("--scratch", type=Path, help="Override the minimize diagnostic's sibling scratch path")
     parser.add_argument("--ffmpeg", required=True, type=Path)
     parser.add_argument("--ffprobe", required=True, type=Path)
     args = parser.parse_args()
-    review(args.root, args.ffmpeg, args.ffprobe)
+    if args.minimize_only:
+        review_minimize(args.root, args.ffmpeg, args.ffprobe, args.scratch)
+    elif args.scratch:
+        parser.error("--scratch requires --minimize-only")
+    else:
+        review(args.root, args.ffmpeg, args.ffprobe)

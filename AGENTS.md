@@ -49,7 +49,7 @@ Report proposed changes. Apply them only under a maintenance or delivery assignm
 ## Replay verification
 
 - Support 1–30-minute replay. Use five minutes for primary optimization and repeated [reference benchmarks](docs/beta-spec.md#accepted-numerical-gates); check one- and thirty-minute accuracy, A/V alignment, continuity and resource/storage scaling. Five-minute timings give no other-duration latency guarantee.
-- Before building a diagnostic harness or proposing new recording, reuse applicable evidence and justify the smallest missing check with finite bounds. Follow [evidence reuse and calibration review](tests/experiment-contract.md#before-new-recordings); acceptance and runtime storage/catalog requirements remain in force.
+- Before building a harness, recording or recalibrating, [choose the smallest check for each claim](tests/experiment-contract.md#before-new-recordings). Start offline, use bounded private diagnostics for missing observations and keep required product checks open. A rebuild alone never justifies calibration. Preserve acceptance and runtime storage/catalog requirements.
 - Keep an active task or recording hold in force until the user explicitly lifts it. Guidance edits and evidence reviews do not resume held execution or authorize capture.
 
 ## Test disk budget and artifact retention
