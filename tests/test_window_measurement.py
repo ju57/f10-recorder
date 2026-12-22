@@ -24,26 +24,46 @@ class WindowMeasurementTests(unittest.TestCase):
             manifest.write_bytes(b"chunk-000000000.ts,0,1\n")
             segment.write_bytes(b"test")
             scope = dict(level="functional", mode="minimize", captures=1, closedSaves=0,
+                         controllerSeconds=30, segmentWaitSeconds=8, captureHeartbeatSeconds=3, shutdownGraceSeconds=5,
                          productionAdmission=False, issuesCalibration=False)
             result = dict(Completed=True, live=True, screenshots=False, systemAudio=False)
             scratch = root.with_suffix(".scratch")
             scratch.mkdir()
-            footprint = dict(Output=str(root), Scratch=str(scratch))
-            plan = dict(verification=scope, footprint=footprint, build="controlled")
-            (root / "functional-test.json").write_text(json.dumps(plan))
+            footprint = dict(Output=str(root), Scratch=str(scratch), OutputBudget=512 << 20, ScratchBudget=64 << 20,
+                             MinimumFree=100 << 30, OutputShutdown=128 << 20, ScratchShutdown=32 << 20,
+                             OutputRetention="protected", ScratchRetention="protected")
             (root / "verification.json").write_text(json.dumps(result))
             inventory = scratch / "retention-inventory.json"
-            rows = [dict(path=str(path), bytes=path.stat().st_size)
-                    for path in (manifest, segment, root / "functional-test.json", root / "verification.json")]
-            closed = dict(profile=footprint, build="controlled", completed=True, files=rows, error=None,
-                          outputBytes=sum(row["bytes"] for row in rows))
-            inventory.write_text(json.dumps(closed))
+
+            def write_pair(build="deeb1e91-12d3-4f62-b11a-12760e1d6716", profile=footprint, verification=scope):
+                plan = dict(verification=verification, footprint=profile, build=build)
+                (root / "functional-test.json").write_text(json.dumps(plan))
+                files = [dict(path=str(path), bytes=path.stat().st_size, retention="protected", reason="fixture")
+                         for path in (manifest, segment, root / "functional-test.json", root / "verification.json")]
+                receipt = dict(profile=profile, build=build, completed=True, files=files, error=None,
+                               outputBytes=sum(row["bytes"] for row in files))
+                inventory.write_text(json.dumps(receipt))
+                return receipt
+
+            closed = write_pair()
+            rows = closed["files"]
             with self.assertRaisesRegex(ValueError, "two authorized screenshots"):
                 window_privacy.review(root, None, None)
             with patch.object(window_privacy, "decode_sessions") as decode:
                 window_privacy.review_minimize(root, None, None)
                 decode.assert_called_once_with([session], None, None)
                 decode.reset_mock()
+                for changed in (dict(build=None), dict(build="controlled"), dict(build="0" * 32),
+                                dict(profile=dict(Output=str(root), Scratch=str(scratch))),
+                                dict(profile=dict(footprint, MinimumFree=1)),
+                                dict(verification=dict(scope, controllerSeconds=120)),
+                                dict(verification=dict(scope, segmentWaitSeconds=9)),
+                                dict(verification={k: v for k, v in scope.items() if k != "captureHeartbeatSeconds"})):
+                    with self.subTest(changed=changed), self.assertRaises(ValueError):
+                        write_pair(**changed)
+                        window_privacy.review_minimize(root, None, None)
+                write_pair()
+                decode.assert_not_called()
                 for changed in (dict(completed=False), dict(build="replaced"), dict(profile={}),
                                 dict(error="Interrupted"), dict(outputBytes=1),
                                 dict(files=None), dict(files=rows[:1] + rows[2:]), dict(files=rows[1:]),

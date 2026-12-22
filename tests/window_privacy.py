@@ -4,6 +4,7 @@ import csv
 import json
 from pathlib import Path
 import subprocess
+from uuid import UUID
 
 
 def run(*args):
@@ -39,13 +40,28 @@ def review(root, ffmpeg, ffprobe):
     decode_sessions(sessions, ffmpeg, ffprobe)
 
 
-def review_minimize(root, ffmpeg, ffprobe, scratch=None):
-    plan = json.loads((root / "functional-test.json").read_bytes())
+def check_minimize_plan(plan):
+    build = plan.get("build")
+    check(isinstance(build, str) and UUID(build).int != 0, "Missing controller build identity")
     scope = plan["verification"]
+    timing = dict(controllerSeconds=30, segmentWaitSeconds=8, captureHeartbeatSeconds=3, shutdownGraceSeconds=5,
+                  captures=1, closedSaves=0)
     check(scope["level"] == "functional" and scope["mode"] == "minimize"
-          and scope["captures"] == 1 and scope["closedSaves"] == 0
+          and all(type(scope.get(key)) is int and scope[key] == value for key, value in timing.items())
           and scope["productionAdmission"] is False and scope["issuesCalibration"] is False,
           "Expected a private minimize diagnostic")
+    footprint = plan["footprint"]
+    limits = dict(OutputBudget=512 << 20, ScratchBudget=64 << 20, MinimumFree=100 << 30,
+                  OutputShutdown=128 << 20, ScratchShutdown=32 << 20)
+    check(all(type(footprint.get(key)) is int and footprint[key] == value for key, value in limits.items()),
+          "Unexpected minimize storage limits")
+    check(all(isinstance(footprint.get(key), str) and footprint[key].strip()
+              for key in ("OutputRetention", "ScratchRetention")), "Missing retention policy")
+
+
+def review_minimize(root, ffmpeg, ffprobe, scratch=None):
+    plan = json.loads((root / "functional-test.json").read_bytes())
+    check_minimize_plan(plan)
     # The controller writes verification.json before the final disk check.
     # Only open paths selected by the reviewer, never locations from a report.
     scratch = scratch or Path(str(root) + ".scratch")
@@ -67,6 +83,8 @@ def review_minimize(root, ffmpeg, ffprobe, scratch=None):
     check(isinstance(files, list) and files, "Missing retention inventory entries")
     recorded = {}
     for row in files:
+        check(type(row.get("bytes")) is int and row["bytes"] >= 0 and row.get("retention") == "protected"
+              and isinstance(row.get("reason"), str) and row["reason"].strip(), "Incomplete retention entry")
         path = Path(row["path"])
         if path.is_relative_to(output):
             check(path not in recorded, "Duplicate output entry")
@@ -83,6 +101,7 @@ def review_minimize(root, ffmpeg, ffprobe, scratch=None):
                 check(path.parent == session, "Media outside the single session")
             local[path] = path.stat().st_size
     check(recorded == local and inventory.get("outputBytes") == sum(local.values())
+          and sum(local.values()) < footprint["OutputBudget"] - footprint["OutputShutdown"]
           and inventory.get("error", "missing") is None, "Trial outputs differ from the closed inventory")
     decode_sessions(sessions, ffmpeg, ffprobe)
 
