@@ -38,6 +38,12 @@ def check_registered(files, pattern, registry):
 
 
 class RecordingBoundaryChecks(unittest.TestCase):
+    def test_minimize_selector_checked_before_other_dispatch(self):
+        source = (WORKER / "Program.cs").read_text().split("internal static int Main(string[] args)", 1)[1]
+        self.assertRegex(source, r"^\s*\{\s*if \(IsMinimizeCommand\(args\)\)")
+        self.assertLess(source.index("if (!TryMinimizeRoot(args,"), source.index("return 2;"))
+        self.assertLess(source.index("return 2;"), source.index("WindowPrivacyChecks.Run("))
+
     def test_controller_owns_descendants_before_launch(self):
         for name, launch in (("WindowMeasurement.cs", "Process.Start(start)"),
                              ("WindowPrivacyChecks.cs", "fixture = !screenshots")):

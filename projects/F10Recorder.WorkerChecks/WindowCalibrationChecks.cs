@@ -102,6 +102,13 @@ internal static partial class ReplayCalibrationRun
             check(rejected(watch.Poll));
         }
         check(!fallback.IsSet);
+        // Even a controller with no active encoder can stall in fixture cleanup.
+        using (var watch = new FunctionalWatchdog(limit, Elapsed, fallback.Set, TimeSpan.FromMilliseconds(50)))
+        {
+            Interlocked.Exchange(ref ticks, limit.Ticks);
+            check(fallback.Wait(3000));
+            check(rejected(watch.Poll));
+        }
     }
 
     static void CheckWindowAdmission(Action<bool> check, Func<Action, bool> rejected)
@@ -226,6 +233,22 @@ internal static partial class ReplayCalibrationRun
         }
         check(rejected(() => WindowMeasurement.Preview(root, "worker")));
         check(WindowPrivacyChecks.Plan.Contains("--window-minimize", StringComparison.Ordinal));
+        foreach (string[] invalid in new string[][]
+        {
+            ["--window-av-checks", "--window-minimize-plan"],
+            ["--window-minimize-plan", "--window-av-checks"],
+            ["--window-measure", "--window-minimize-plan", "close"],
+            ["--window-privacy-checks", "--WINDOW-MINIMIZE-CHECKS"],
+            ["--window-minimize-checks", "artifacts/../outside"],
+            ["--window-minimize-checks", "--window-minimize-plan"],
+            ["--window-minimize-plan", "artifacts/probe", "extra"]
+        })
+        {
+            check(WorkerChecks.IsMinimizeCommand(invalid) && !WorkerChecks.TryMinimizeRoot(invalid, out _));
+        }
+        check(WorkerChecks.TryMinimizeRoot(["--window-minimize-plan", "artifacts/probe"], out string previewRoot)
+            && previewRoot == Path.GetFullPath("artifacts/probe"));
+        check(!WorkerChecks.IsMinimizeCommand(["--window-measure-plan", root, "close"]));
         check(rejected(() => FunctionalCapture.Privacy(root, "--window-minimize-plan")));
         var probe = FunctionalCapture.Privacy(root, "--window-minimize-checks");
         check(probe.IsMinimizeOnly && probe.RecordsVideo && !probe.TakesScreenshots && !probe.UsesSystemAudio);

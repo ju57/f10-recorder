@@ -393,8 +393,9 @@ Use this private diagnostic only to observe standalone video stopping
 when the owned window minimizes. Follow [trial preparation](experiment-contract.md#before-new-recordings),
 [recording scope](../docs/agents/issue-tracker.md#recording-permission)
 and [disk preflight](artifact-lifecycle.md#before-a-trial).
-Use the same pinned engine and WorkerChecks DLL as the
-[identity checks](#isolated-window-identity-checks). Preview without launching.
+Follow the [window shutdown build](#window-shutdown-build) instructions
+for both Avalonia and WorkerChecks. Use the resulting WorkerChecks DLL.
+Preview without launching.
 
 ```powershell
 dotnet $checks --window-minimize-plan artifacts/window-minimize
@@ -427,8 +428,8 @@ stream, colors and motion of the completed segments offline. Pass
 `--scratch <directory>` if the test used a custom scratch location.
 The checker requires the matching successful storage inventory even if
 the controller reported success before its final disk check. It compares
-the manifest and segment paths and sizes against the inventory. Keep
-separate hashes for subsequent reuse.
+all output paths and sizes against the inventory. Keep analysis reports
+and separate hashes for subsequent reuse outside the trial directories.
 
 ```powershell
 python tests/window_privacy.py artifacts/window-minimize --minimize-only --ffmpeg (Get-Command ffmpeg.exe).Source --ffprobe (Get-Command ffprobe.exe).Source

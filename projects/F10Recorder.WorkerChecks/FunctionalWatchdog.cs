@@ -44,14 +44,16 @@ internal sealed class FunctionalWatchdog : IDisposable
     readonly Func<TimeSpan> _elapsed;
     readonly Action _terminate;
     readonly TimeSpan _limit;
+    readonly TimeSpan _shutdown;
     TimeSpan _observation;
     TimeSpan _heartbeat;
     Action? _stop;
     bool _expired;
 
-    internal FunctionalWatchdog(TimeSpan limit, Func<TimeSpan> elapsed, Action terminate)
+    internal FunctionalWatchdog(TimeSpan limit, Func<TimeSpan> elapsed, Action terminate, TimeSpan? shutdown = null)
     {
         _limit = _observation = limit;
+        _shutdown = shutdown ?? TimeSpan.FromSeconds(ShutdownSeconds);
         _elapsed = elapsed;
         _terminate = terminate;
         _watch = Task.Factory.StartNew(Watch, CancellationToken.None, TaskCreationOptions.LongRunning,
@@ -77,10 +79,9 @@ internal sealed class FunctionalWatchdog : IDisposable
             }
             // StopCapture itself can block. Bound both shutdown and controller cleanup.
             var grace = Stopwatch.StartNew();
-            TimeSpan allowance = TimeSpan.FromSeconds(ShutdownSeconds);
             try
             {
-                if (stop != null && !Task.Run(stop).Wait(allowance))
+                if (stop != null && !Task.Run(stop).Wait(_shutdown))
                 {
                     _terminate();
                     return;
@@ -96,7 +97,7 @@ internal sealed class FunctionalWatchdog : IDisposable
 
             void AwaitCleanup()
             {
-                var remaining = allowance - grace.Elapsed;
+                var remaining = _shutdown - grace.Elapsed;
                 if (!_finished.IsSet && (remaining <= TimeSpan.Zero || !_finished.Wait(remaining)))
                 {
                     _terminate();

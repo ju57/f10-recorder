@@ -61,21 +61,28 @@ def review_minimize(root, ffmpeg, ffprobe, scratch=None):
     sessions = list(root.glob("session-*"))
     check(len(sessions) == 1 and not any(root.rglob("*.png")) and not any(root.rglob("*.mp4")),
           "Expected one video session without screenshots or saved clips")
-    session = root.resolve() / sessions[0].name
+    output = root.resolve()
+    session = output / sessions[0].name
     files = inventory.get("files")
     check(isinstance(files, list) and files, "Missing retention inventory entries")
     recorded = {}
     for row in files:
         path = Path(row["path"])
-        if path.parent == session and (path.name == "segments.csv" or path.suffix == ".ts"):
-            check(path not in recorded, "Duplicate session entry")
+        if path.is_relative_to(output):
+            check(path not in recorded, "Duplicate output entry")
             recorded[path] = row["bytes"]
+        else:
+            check(path.is_relative_to(scratch.resolve()) and path.suffix.lower() not in {".ts", ".png", ".mp4"},
+                  "Unexpected inventory location or scratch media")
     check(session.resolve() == session and (session / "segments.csv").is_file(), "Missing local manifest")
-    local = [session / "segments.csv", *session.glob("*.ts")]
-    check(len(recorded) == len(local), "Missing or unexpected manifest or segment")
-    for path in local:
-        check(path.resolve() == path and recorded.get(path) == path.stat().st_size,
-              "Manifest or segment differs from the closed inventory")
+    local = {}
+    for path in output.rglob("*"):
+        check(path.resolve() == path, "Linked trial output")
+        if path.is_file():
+            if path.name == "segments.csv" or path.suffix.lower() == ".ts":
+                check(path.parent == session, "Media outside the single session")
+            local[path] = path.stat().st_size
+    check(recorded == local, "Trial outputs differ from the closed inventory")
     decode_sessions(sessions, ffmpeg, ffprobe)
 
 

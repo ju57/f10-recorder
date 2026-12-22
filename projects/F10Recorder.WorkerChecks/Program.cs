@@ -29,9 +29,46 @@ internal static class WorkerChecks
     static readonly List<string> clips = [];
     static readonly List<RecorderMetrics> samples = [];
     static readonly List<object> saves = [];
+    // A selector in the output position must never dispatch a different live test.
+    internal static bool IsMinimizeCommand(string[] args) =>
+        args.Any(arg => arg.TrimStart().StartsWith("--window-minimize", StringComparison.OrdinalIgnoreCase));
+
+    internal static bool TryMinimizeRoot(string[] args, out string path)
+    {
+        path = null;
+        if (args is not ["--window-minimize-plan" or "--window-minimize-checks", var destination]
+            || string.IsNullOrWhiteSpace(destination) || destination.TrimStart().StartsWith("--", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        try
+        {
+            path = Path.GetFullPath(destination);
+            return path.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (IsMinimizeCommand(args))
+        {
+            if (!TryMinimizeRoot(args, out string path))
+            {
+                return 2;
+            }
+            if (args[0] == "--window-minimize-plan")
+            {
+                Console.WriteLine(WindowPrivacyChecks.MinimizePreview(path));
+                return 0;
+            }
+            return WindowPrivacyChecks.Run(path, args[0]);
+        }
         if (args.Any(a => a.StartsWith("--notice-", StringComparison.OrdinalIgnoreCase)))
         {
             bool manual = args is ["--notice-loss-source", _, _, _];
@@ -219,25 +256,6 @@ internal static class WorkerChecks
             };
             return WindowRetainedChecks.Run(Path.GetFullPath(retainedRoot), Path.GetFullPath(retainedWindow),
                 windowHashes, sample);
-        }
-        if (args.Length > 0 && args[0].StartsWith("--window-minimize", StringComparison.Ordinal))
-        {
-            if (args is not ["--window-minimize-plan" or "--window-minimize-checks", var destination]
-                || string.IsNullOrWhiteSpace(destination) || destination.StartsWith("--", StringComparison.Ordinal))
-            {
-                return 2;
-            }
-            string path = Path.GetFullPath(destination);
-            if (!path.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            {
-                return 2;
-            }
-            if (args[0] == "--window-minimize-plan")
-            {
-                Console.WriteLine(WindowPrivacyChecks.MinimizePreview(path));
-                return 0;
-            }
-            return WindowPrivacyChecks.Run(path, args[0]);
         }
         if (args is ["--window-privacy-plan"])
         {

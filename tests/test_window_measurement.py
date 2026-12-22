@@ -31,11 +31,12 @@ class WindowMeasurementTests(unittest.TestCase):
             footprint = dict(Output=str(root), Scratch=str(scratch))
             plan = dict(verification=scope, footprint=footprint, build="controlled")
             (root / "functional-test.json").write_text(json.dumps(plan))
+            (root / "verification.json").write_text(json.dumps(result))
             inventory = scratch / "retention-inventory.json"
-            rows = [dict(path=str(path), bytes=path.stat().st_size) for path in (manifest, segment)]
+            rows = [dict(path=str(path), bytes=path.stat().st_size)
+                    for path in (manifest, segment, root / "functional-test.json", root / "verification.json")]
             closed = dict(profile=footprint, build="controlled", completed=True, files=rows)
             inventory.write_text(json.dumps(closed))
-            (root / "verification.json").write_text(json.dumps(result))
             with self.assertRaisesRegex(ValueError, "two authorized screenshots"):
                 window_privacy.review(root, None, None)
             with patch.object(window_privacy, "decode_sessions") as decode:
@@ -43,10 +44,13 @@ class WindowMeasurementTests(unittest.TestCase):
                 decode.assert_called_once_with([session], None, None)
                 decode.reset_mock()
                 for changed in (dict(completed=False), dict(build="replaced"), dict(profile={}),
-                                dict(files=None), dict(files=rows[:1]), dict(files=rows[1:]),
+                                dict(files=None), dict(files=rows[:1] + rows[2:]), dict(files=rows[1:]),
                                 dict(files=rows + [dict(rows[1], path=str(session / "missing.ts"))]),
-                                dict(files=[rows[0], dict(rows[1], bytes=3)]),
-                                dict(files=[rows[0], dict(rows[1], path=str(root / "elsewhere"))])):
+                                dict(files=rows + [dict(rows[0], path=str(root / "session-extra" / "segments.csv"))]),
+                                dict(files=rows + [dict(rows[1], path=str(root / "removed.png"))]),
+                                dict(files=rows + [dict(rows[1], path=str(root / "removed.mp4"))]),
+                                dict(files=[rows[0], dict(rows[1], bytes=3), *rows[2:]]),
+                                dict(files=[rows[0], dict(rows[1], path=str(root / "elsewhere")), *rows[2:]])):
                     inventory.write_text(json.dumps({**closed, **changed}))
                     with self.assertRaises(ValueError):
                         window_privacy.review_minimize(root, None, None)
