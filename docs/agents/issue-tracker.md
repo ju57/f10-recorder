@@ -465,6 +465,9 @@ and [review gates](#review-before-merge) throughout. Preserve maintainer
 edits. Inspect logs and the current PR head before a justified rerun of
 failed CI. Retry only the affected jobs where possible. Record why a
 repeat is useful. Fix deterministic failures instead of rerunning until green.
+Reruns are diagnostic. Match required checks to the
+[latest automatic ready PR run](../../tools/ci-classifier/README.md)
+for the current head and labels before merge.
 
 For each thread, verify the specific fix against the latest head and
 relevant test or evidence, reply with that proof and resolve only the

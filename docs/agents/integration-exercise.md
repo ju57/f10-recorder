@@ -117,6 +117,7 @@ unless a narrower role is specified.
 | An audit finds a ready issue with an open blocker. | Report the discrepancy. Do not edit or dispatch. |
 | A merged prerequisite reaches main. One downstream criterion still lacks an input. | Reassess the tree. Leave the dependent issue blocked and record the missing evidence. |
 | A previous PR implements two of three criteria. | Verify the two and retain all three in the matrix. Work on the remaining gap. |
+| An owner returns directly to implementation. Another PR merged after the checkpoint. | Reconcile the current main and all criteria before editing. Reuse verified work without restarting selection. |
 | The whole issue was delivered by a prior reviewed PR. | Verify current main, ownership, criteria and closeout. No redundant implementation or PR. |
 | A routine update times out. The same account posted a different run's claim. | Reconcile by comment ID and run. Avoid a duplicate and preserve the claim. |
 | Two similar issues differ in one requirement. | Keep both open until the obligation is accounted for. A title match cannot justify duplicate closure. |

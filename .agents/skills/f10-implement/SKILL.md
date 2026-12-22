@@ -6,8 +6,9 @@ description: Change code or regression tests for one owned F10 issue, including 
 # Implement one F10 issue
 
 Keep the same primary writer, assigned branch, worktree and criteria.
-On direct entry, resumption or changed context, verify [permission](../../../docs/agents/issue-tracker.md#verify-permission)
-and [ownership](../../../docs/agents/issue-tracker.md#scope-and-ownership).
+On direct entry, resumption or changed context, verify [permission](../../../docs/agents/issue-tracker.md#verify-permission),
+[ownership](../../../docs/agents/issue-tracker.md#scope-and-ownership)
+and [prior delivery on main](../../../docs/agents/issue-tracker.md#prior-delivery).
 Reuse checks already completed for this entry. Recheck live authority and
 ownership before writes. Without an authorized owner, stop before editing.
 Check the current issue and actual diff against the candidate and any
