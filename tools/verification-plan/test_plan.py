@@ -16,6 +16,9 @@ class Preview(unittest.TestCase):
         manual = " ".join(plan.plan(["tests/worker.ps1"], None, None)["manual"])
         self.assertIn("docs/agents/issue-tracker.md#recording-permission", manual)
         self.assertNotRegex(manual.lower(), r"fresh (owner )?(consent|permission)")
+        self.assertNotIn("without asking again", manual.lower())
+        self.assertIn("current authorization", manual.lower())
+        self.assertIn("retries", manual.lower())
 
     def test_required_skills_and_declared_names(self):
         root = SCRIPT.parents[2]

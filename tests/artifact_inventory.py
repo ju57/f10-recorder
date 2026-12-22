@@ -42,7 +42,18 @@ def stable_hash(path, info, *, offset=0, length=None):
     return digest.hexdigest()
 
 
-def inventory(roots, *, hash_files=False):
+def duplicate_candidates(files):
+    groups = {}
+    for row in files:
+        identity = row["volume"], row["fileId"]
+        copies = groups.setdefault((row["bytes"], row["sha256"]), {})
+        copies.setdefault(identity, row["path"])
+    return [dict(bytes=size, sha256=digest, paths=list(copies.values()))
+            for (size, digest), copies in groups.items() if len(copies) > 1]
+
+
+def inventory(roots, *, hash_files=False, duplicates=False):
+    hash_files = hash_files or duplicates
     seen = set()
     evidence = []
     groups = Counter()
@@ -92,15 +103,19 @@ def inventory(roots, *, hash_files=False):
         if skipped:
             raise ValueError(f"Linked evidence cannot be sealed: {skipped[0]}")
         result["files"] = sorted(evidence, key=lambda row: row["path"])
+        if duplicates:
+            result["duplicateCandidates"] = duplicate_candidates(result["files"])
     return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hash-files", action="store_true", help="Include stable SHA-256 per path after shutdown")
+    parser.add_argument("--duplicates", action="store_true",
+                        help="Hash closed files and group identical content across distinct file identities")
     parser.add_argument("roots", nargs="+", type=Path)
     try:
         args = parser.parse_args()
-        print(json.dumps(inventory(args.roots, hash_files=args.hash_files), indent=2))
+        print(json.dumps(inventory(args.roots, hash_files=args.hash_files, duplicates=args.duplicates), indent=2))
     except (OSError, ValueError) as error:
         parser.exit(2, f"Incomplete inventory: {error}\n")

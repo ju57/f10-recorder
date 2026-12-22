@@ -1,33 +1,35 @@
 ---
 name: f10-design
-description: Design, implement or review F10 interfaces and visual assets using the approved brand, logo and interaction decisions. Use for F10 screens, controls, notifications, overlay, identity and UI copy.
+description: Design, implement or assess F10’s visible interface and identity, including copy, notifications, overlay presentation, focus, shortcuts and accessibility. Excludes internal APIs and capture-only tests.
 ---
 
 # F10 design
 
-Use the F10 checkout attached to the task. Read `docs/brand-guidelines.md` before designing or changing the interface. It is the canonical visual specification; this skill routes to it rather than duplicating its tokens.
+Use the F10 checkout attached to the task. Read the [brand guide](../../../docs/brand-guidelines.md)
+and the affected screen's decisions. During a PR review, supply the relevant
+decisions to the existing reviewers in the same pass.
 
 ## Resolve the relevant source
 
-- Identity, type, palette, spacing and controls: `docs/brand-guidelines.md`.
-- Approved logo and asset provenance: `docs/m0-review/assets/ASSETS.md` and `docs/m0-review/assets/f10-logo-approved.json`.
-- Accepted layouts: the relevant screen section in `docs/m0-review/README.md`. Product behavior: the relevant `docs/beta-spec.md` section and its linked approved amendments; the current issue owns scoped acceptance. Use `docs/release-plan.md` for dated decision rationale. A newer proposal alone does not supersede an accepted decision.
-- HTML examples: `docs/m0-review/wireframes.html` and `docs/m0-review/f10-theme.css`. These illustrate intent; they do not establish native behavior.
+- For the approved logo and provenance, check the [asset record](../../../docs/m0-review/assets/ASSETS.md) and [approval](../../../docs/m0-review/assets/f10-logo-approved.json).
+- Use [accepted layouts](../../../docs/m0-review/README.md), the [beta spec](../../../docs/beta-spec.md), its approved amendments and the issue criteria. Consult the [release plan](../../../docs/release-plan.md) for dated rationale. A later proposal alone cannot supersede an accepted decision.
+- The [HTML examples](../../../docs/m0-review/wireframes.html) and [theme](../../../docs/m0-review/f10-theme.css) illustrate visual intent only.
 
-## Preserve the settled identity
+## Apply the approved decisions
 
-- The visible product name is **F10**. Explain its recording purpose through user-facing copy. Do not rename code namespaces, executables, existing folders or user media merely to change the visible brand.
-- The approved logo is `docs/m0-review/assets/f10-logo.png`: the exact realistic dark keycap selected by the user on 24 October 2026. Preserve its shape, green F10 legend, perspective, highlights and transparency. The illustrated, softened-edge, abstract-monogram and reviewer-preferred hybrid candidates are alternatives, not approved replacements. Do not regenerate or redesign the logo unless the user asks.
-- The selected keycap's material shading is an explicit identity-asset exception to the restrained flat UI. It does not authorize gradients, glow or photographic material on ordinary controls and panels.
-- Hanken Grotesk remains the accepted rebuilt-interface typeface, with Segoe UI fallback. Current native source uses Segoe UI with Noto Sans fallback. Keep that implementation difference explicit. Do not claim the generated logo's lettering is an exact font match or recolour its pixels to an exact token without verification and an authorized asset change.
-
-## Apply the interface decisions
-
-Use the guide's neutral dark surfaces, green primary action, rounded controls and concise copy. Keep Phosphor solid UI icons and the accepted Lucide Animated hourglass exception for processing states. Provide names/tooltips for icon-only controls; retain independent replay and manual-recording meanings.
-
-The accepted desktop shell keeps its normal window size and scrolls content. Reuse the shared rounded notification family, individual dismissal and state-specific behavior. Do not reintroduce the old rectangular green toast, redundant microphone status labels, or a logo in the deliberately unbranded passive recording indicator.
-
-Consult the screen's decisions before changing interactions: optional audio does not block setup; accepted saves and manual finalization survive UI navigation and exit cancellation; dismissing an issue never clears the underlying condition. Do not reopen settled layouts or logo selection merely because another design style is available.
+- Keep **F10** visible without renaming code, executables, folders or user media.
+  Preserve the [approved keycap](../../../docs/m0-review/assets/f10-logo.png)
+  and its alpha, geometry, shading and lettering. Its material treatment is
+  unique to the logo. Redesign or recolor only by explicit request.
+- Follow the guide for typography, surfaces, icons and controls. Compare the
+  approved Hanken Grotesk with [native styles](../../../projects/F10Recorder.Desktop/Ui.cs)
+  before claiming a match. Keep the desktop window size and scrolling behavior.
+- Check keyboard focus, shortcuts and accessible names for icon controls.
+  Keep replay and manual recording distinct. Use the shared dismissible notices
+  and keep the passive recording indicator unbranded. Dismissing an issue
+  leaves the underlying condition intact.
+- Preserve optional audio during setup and ongoing saves or finalization
+  through navigation and exit cancellation.
 
 ## Verify the actual change
 

@@ -21,6 +21,11 @@ large output in the plan.
 | Shared fixture | Every dependent run releases it and a reviewed recovery path exists | A pinned generated audio or video source |
 | Disposable copy | Successful producer exit, reader closure and verified reproduction from retained bytes | An explicitly registered PCM lane input |
 
+These are retention conditions. When they are satisfied, apply the
+[cleanup procedure](../docs/agents/operations.md#scoped-cleanup) to generated
+artifacts, including previously protected test recordings. Preserve the
+audit record even after retiring the underlying media.
+
 Consume immutable input at its existing path with a pinned digest and a
 read lease for each consumer. Budget any private copies separately. Avoid
 copying every fixture into every rehearsal. A move between drives still
@@ -89,6 +94,56 @@ files. Count hard links once in storage totals. Keep the full set of path
 records for recovery. A missing receipt, failed hash pass or moving file
 requires preserving the entire run for reconciliation. Never treat a partial
 inventory as permission to remove anything.
+
+## Shared disk reservations
+
+For agent recordings and large outputs across worktrees of one checkout,
+reserve the plan before starting. Use the same plan format and directory
+as the [preflight](#before-a-trial). Include commitments outside the ledger
+once. Do not repeat registered budgets. Keep the primary checkout's ignored
+`artifacts/` directory available. Choose a fresh run ID for each attempt.
+For reserve and release, use the session UUID supplied by Codex in
+`CODEX_THREAD_ID`. If missing or invalid, resume the assigned session.
+Do not set the variable manually.
+
+On first use only, after confirming with all owners that there are no
+outstanding commitments, initialize once with
+`python -B tests/artifact_reservations.py init`. This refuses an existing
+file. Never initialize to recover missing or damaged state. Reconcile the
+ledger with existing receipts and owners before proceeding.
+
+```powershell
+python -B tests/artifact_reservations.py status
+python -B tests/artifact_reservations.py reserve $run $plan
+```
+
+The helper serializes admission in the primary checkout's local
+`artifacts/f10-reservations.sqlite3`. It counts full outstanding budgets
+on each requested volume and uses the largest free-space floor. This is
+conservative while a trial is writing. Exit 0 with `reserved: true` admits
+all volumes together. Exit 1 means insufficient budget or capacity. Exit 2
+means invalid input or an unconfirmed state. In either case defer the run.
+Save the receipt with the plan. Check active rows after interruption.
+Never retire the ledger or its sidecars as test output.
+
+The reservation coordinates participating sessions only. It cannot reserve
+physical blocks, control other clones or replace live checks, source consent
+or the [shared host turn](../docs/agents/issue-tracker.md#shared-host-turn).
+Recheck actual space at start and during execution. Stop only the owner's
+trial through supported shutdown before exceeding a limit.
+
+After confirming cancellation before launch or shutdown of all writers,
+record the outcome and remaining files, then release the reservation.
+
+```powershell
+python -B tests/artifact_reservations.py release $run --stopped
+```
+
+Verify release with `status`. Only the originating session may release
+its run. A timeout never frees capacity. Resume the original session
+for release if possible. If it cannot return, keep the commitment and
+report the run, owner, volumes and evidence of shutdown for an explicit
+recovery decision. Never impersonate the owner or reset the ledger.
 
 ## What the runners enforce
 

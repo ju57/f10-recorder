@@ -1,8 +1,8 @@
 # Verification launch effects
 
 Apply [recording permission](../docs/agents/issue-tracker.md#recording-permission)
-to every route. Verified executors can run necessary screen and system
-audio tests without another permission request. Confirm any outstanding
+to every route. Verify that current authority covers this batch or retry
+before recording screen or system audio. Confirm any outstanding
 manual actions, disruptive effects and real microphone opt-in separately.
 
 ## Generated audio track replays

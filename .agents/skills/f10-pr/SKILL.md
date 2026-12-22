@@ -1,6 +1,6 @@
 ---
 name: f10-pr
-description: Draft or refresh a ju57/f10-recorder pull request body from the issue, diff, evidence and review results. Use for all F10 PRs including investigations, documentation and epic consolidation.
+description: Draft or update the body of any F10 pull request, including documentation, investigation and consolidation reports. Excludes status checks, code review and merge operations.
 ---
 
 # F10 pull requests
@@ -8,8 +8,6 @@ description: Draft or refresh a ju57/f10-recorder pull request body from the iss
 Adapted from Matt Pocock's PR skill, which credits Dex Horthy's [Show Me](https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md). Use this F10 format directly. Writing a body grants no publication, recording or merge authority.
 
 Read the owning issue and comments when applicable, the current base-to-head diff, available reports and actual review and check results. Follow the repository's `docs/agents/issue-tracker.md` and `GLOSSARY.md`. Write for a maintainer skimming GitHub. Use short paragraphs, linked artifacts and concrete bullets. Keep implementation details only where they explain the outcome or risk.
-
-When other PRs compete for main, follow [final integration](../../../docs/agents/issue-tracker.md#final-integration) before the last base refresh and merge request.
 
 Start with **Refs #N** as a plain line for the owning issue. Use one line per verified owning issue. Omit the line for genuinely untracked work. Never infer ownership from examples, dependencies or PR numbers. Avoid automatic closure keywords.
 

@@ -50,11 +50,12 @@ monitor outside the test. Preserve the failed run and confirm shutdown.
 
 Review the timeline and record the reason, evidence and counters in the
 checkpoint across fresh directories and handoffs for the same check.
-Start at zero. Count an attempted retry before launching it.
+Start at zero. Count an attempted retry before launching it. These limits
+apply only to [authorized retries](../docs/agents/issue-tracker.md#recording-permission).
 
 | Classification | Evidence and action |
 | --- | --- |
-| Human | Corroborated user intervention, such as a confirmed window switch. Wait for idle and retry autonomously at most twice consecutively. Then suspend this check, report and continue independent work. |
+| Human | Corroborated user intervention, such as a confirmed window switch. Wait for idle and retry at most twice consecutively. Then suspend this check, report and continue independent work. |
 | Technical | Evidence implicates the product, controller or environment. Investigate before repeating. |
 | Inconclusive | Default for an unexplained mismatch, including recent input alone. Allow one diagnostic retry with a named additional observation, then investigate another way. |
 
