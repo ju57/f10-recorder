@@ -101,8 +101,10 @@ For agent recordings and large outputs across worktrees of one checkout,
 reserve the plan before starting. Use the same plan format and directory
 as the [preflight](#before-a-trial). Include commitments outside the ledger
 once. Do not repeat registered budgets. Keep the primary checkout's ignored
-`artifacts/` directory available. Use a fresh run ID and the executor's own
-Codex session for both writes.
+`artifacts/` directory available. Choose a fresh run ID for each attempt.
+For reserve and release, use the session UUID supplied by Codex in
+`CODEX_THREAD_ID`. If missing or invalid, resume the assigned session.
+Do not set the variable manually.
 
 On first use only, after confirming with all owners that there are no
 outstanding commitments, initialize once with

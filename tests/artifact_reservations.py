@@ -114,7 +114,11 @@ def main():
             initialize(path)
             print(json.dumps(dict(initialized=True)))
             return 0
-        owner = str(uuid.UUID(os.environ.get("CODEX_THREAD_ID", "")))
+        try:
+            owner = str(uuid.UUID(os.environ.get("CODEX_THREAD_ID", "")))
+        except ValueError as error:
+            raise ValueError("Missing or invalid CODEX_THREAD_ID. Run from the assigned Codex session "
+                             "and resume the original session for release") from error
         if not args.run.strip():
             raise ValueError("Missing run ID")
         if args.action == "reserve":
