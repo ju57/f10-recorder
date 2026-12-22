@@ -3,13 +3,15 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import uuid
 
-from artifact_reservations import active, release, reserve
+from artifact_reservations import active, initialize, release, reserve
 
 
 def plan(*paths):
@@ -22,6 +24,36 @@ class Reservations(unittest.TestCase):
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         self.db = Path(root.name) / "reservations.sqlite3"
+        initialize(self.db)
+
+    def test_missing_or_damaged_ledger_cannot_silently_admit(self):
+        for state in ("missing", "truncated", "unrelated"):
+            path = self.db.with_name(state)
+            initialize(path)
+            reserve(path, "old", "owner", plan("x"), lambda p: ("shared", 100))
+            path.unlink()
+            if state == "truncated":
+                path.touch()
+            elif state == "unrelated":
+                db = sqlite3.connect(path)
+                db.execute("CREATE TABLE unrelated (id INTEGER)")
+                db.close()
+            with self.subTest(state=state), self.assertRaises((ValueError, sqlite3.Error)):
+                reserve(path, "new", "a", plan("x"), lambda p: ("shared", 100))
+
+    def test_comparable_directory_inventory_does_not_hold_the_writer_lock(self):
+        def probe(name):
+            return ("shared", 100)
+
+        def scan(roots):
+            release(self.db, "first", "a")
+            return dict(uniqueBytes=35, skippedLinks=[], volumes={})
+
+        reserve(self.db, "first", "a", plan("x"), probe)
+        second = plan("y")
+        second[0]["outputs"] = {"copy": {"directory": "prior"}}
+        with patch("artifact_preflight.inventory", side_effect=scan):
+            self.assertTrue(reserve(self.db, "second", "b", second, probe)["reserved"])
 
     def test_simultaneous_requests_admit_one_then_require_owner_release(self):
         def claim(run):
@@ -96,7 +128,9 @@ class Reservations(unittest.TestCase):
         git("init", "-q")
         git("commit", "-qm", "fixture", "--allow-empty")
         git("worktree", "add", "-q", "--detach", str(linked))
-        self.assertFalse(run(linked, "status")["initialized"])
+        run(linked, "status", expected=2)
+        self.assertTrue(run(primary, "init")["initialized"])
+        run(linked, "init", expected=2)
         request = primary / "plan.json"
         request.write_text(json.dumps(plan(str(primary))), encoding="utf-8")
         self.assertTrue(run(linked, "reserve", "first", request)["reserved"])

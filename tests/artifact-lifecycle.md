@@ -104,9 +104,15 @@ once. Do not repeat registered budgets. Keep the primary checkout's ignored
 `artifacts/` directory available. Use a fresh run ID and the executor's own
 Codex session for both writes.
 
+On first use only, after confirming with all owners that there are no
+outstanding commitments, initialize once with
+`python -B tests/artifact_reservations.py init`. This refuses an existing
+file. Never initialize to recover missing or damaged state. Reconcile the
+ledger with existing receipts and owners before proceeding.
+
 ```powershell
-python -B tests/artifact_reservations.py reserve $run $plan
 python -B tests/artifact_reservations.py status
+python -B tests/artifact_reservations.py reserve $run $plan
 ```
 
 The helper serializes admission in the primary checkout's local
@@ -116,8 +122,6 @@ conservative while a trial is writing. Exit 0 with `reserved: true` admits
 all volumes together. Exit 1 means insufficient budget or capacity. Exit 2
 means invalid input or an unconfirmed state. In either case defer the run.
 Save the receipt with the plan. Check active rows after interruption.
-An uninitialized ledger is expected only before first use.
-Reconcile missing or unexpected state with owners before any new admission.
 Never retire the ledger or its sidecars as test output.
 
 The reservation coordinates participating sessions only. It cannot reserve

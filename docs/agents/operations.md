@@ -32,6 +32,12 @@ files, do not predict reclaimed space. Inventory is read-only. Report
 candidate paths, exact owners, unique bytes, active consumers, recovery
 options and exclusions in one local plan. Reuse verified inputs in place.
 
+On closed roots, run `python -B tests/artifact_inventory.py --duplicates <root1> <root2>`.
+The report includes the full hashed inventory. Each `duplicateCandidates`
+group matches byte count and SHA-256 and lists one path per distinct volume
+and file ID. Inspect the full path records for hard links and consumers.
+An identical copy is a reuse candidate, never proof that it can be deleted.
+
 ## Scoped cleanup
 
 Check the [current assignment and grant](issue-tracker.md#verify-permission)

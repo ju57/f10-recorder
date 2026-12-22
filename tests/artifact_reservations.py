@@ -1,6 +1,6 @@
 """Coordinate development disk budgets across F10 worktrees. Never starts or deletes a trial."""
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
@@ -11,7 +11,10 @@ import sys
 import uuid
 
 from artifact_inventory import redirected
-from artifact_preflight import capacity, estimate, unique_fields
+from artifact_preflight import capacity, check_capacity, measure, unique_fields
+
+
+APPLICATION_ID = 0x46313041  # F10A
 
 
 def ledger():
@@ -34,20 +37,37 @@ def ledger():
     return path
 
 
+def initialize(path):
+    path.touch(exist_ok=False)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(f"PRAGMA application_id = {APPLICATION_ID}")
+        db.execute("""CREATE TABLE allocations (
+            run TEXT, owner TEXT, volume TEXT, budget INTEGER, reserve INTEGER,
+            released TEXT, PRIMARY KEY (run, volume))""")
+
+
+@contextmanager
+def transaction(path, *, write=False):
+    mode = "rw" if write else "ro"
+    with closing(sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True)) as db, db:
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        if db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID:
+            raise ValueError("Invalid reservation ledger. Reconcile existing commitments before recovery")
+        yield db
+
+
 def active(path):
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+    with transaction(path) as db:
         db.row_factory = sqlite3.Row
         return [dict(row) for row in db.execute(
             "SELECT run, owner, volume, budget, reserve FROM allocations WHERE released IS NULL ORDER BY run, volume")]
 
 
 def reserve(path, run, owner, plan, probe=capacity):
-    with closing(sqlite3.connect(path)) as db, db:
-        # Serialize the capacity check and admission, including the first reservation.
-        db.execute("BEGIN IMMEDIATE")
-        db.execute("""CREATE TABLE IF NOT EXISTS allocations (
-            run TEXT, owner TEXT, volume TEXT, budget INTEGER, reserve INTEGER,
-            released TEXT, PRIMARY KEY (run, volume))""")
+    # Finish any directory walks before serializing the capacity probe and admission.
+    measurements = measure(plan)
+    with transaction(path, write=True) as db:
         if db.execute("SELECT 1 FROM allocations WHERE run = ?", (run,)).fetchone():
             raise ValueError("Run ID already used. Reconcile status before a new attempt")
         outstanding = {
@@ -55,7 +75,7 @@ def reserve(path, run, owner, plan, probe=capacity):
             for volume, budget, floor in db.execute(
                 "SELECT volume, SUM(budget), MAX(reserve) FROM allocations WHERE released IS NULL GROUP BY volume")
         }
-        report = estimate(plan, probe, outstanding=outstanding)
+        report = check_capacity(measurements, probe, outstanding)
         if report["estimateFits"]:
             for device, totals in report["volumes"].items():
                 db.execute("INSERT INTO allocations (run, owner, volume, budget, reserve) VALUES (?, ?, ?, ?, ?)",
@@ -64,7 +84,7 @@ def reserve(path, run, owner, plan, probe=capacity):
 
 
 def release(path, run, owner):
-    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db, db:
+    with transaction(path, write=True) as db:
         result = db.execute("""UPDATE allocations SET released = CURRENT_TIMESTAMP
                                WHERE run = ? AND owner = ? AND released IS NULL""", (run, owner))
         if not result.rowcount:
@@ -75,6 +95,7 @@ def release(path, run, owner):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("init", help="First use only, after verifying no outstanding commitments")
     commands.add_parser("status")
     add = commands.add_parser("reserve")
     add.add_argument("run")
@@ -87,8 +108,11 @@ def main():
     try:
         path = ledger()
         if args.action == "status":
-            initialized = path.is_file()
-            print(json.dumps(dict(initialized=initialized, active=active(path) if initialized else []), indent=2))
+            print(json.dumps(dict(active=active(path)), indent=2))
+            return 0
+        if args.action == "init":
+            initialize(path)
+            print(json.dumps(dict(initialized=True)))
             return 0
         owner = str(uuid.UUID(os.environ.get("CODEX_THREAD_ID", "")))
         if not args.run.strip():

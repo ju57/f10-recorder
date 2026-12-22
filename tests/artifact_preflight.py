@@ -44,10 +44,9 @@ def capacity(parent):
     return str(device), shutil.disk_usage(path).free
 
 
-def estimate(plan, probe=capacity, *, outstanding=None):
+def measure(plan):
     if not isinstance(plan, list) or not plan:
         raise ValueError("Expected a nonempty array of destinations")
-    volumes = {}
     rows = []
     for entry in plan:
         if not isinstance(entry, dict) or set(entry) != {"parent", "budget", "reserve", "shutdown", "outputs"}:
@@ -55,16 +54,25 @@ def estimate(plan, probe=capacity, *, outstanding=None):
         outputs = entry["outputs"]
         if not isinstance(outputs, dict) or not outputs:
             raise ValueError("Missing output estimates")
-        device, free = probe(entry["parent"])
-        totals = volumes.setdefault(device, dict(free=free, reserve=0, committed=0))
-        totals["free"] = min(totals["free"], free)
-        totals["reserve"] = max(totals["reserve"], positive(entry["reserve"]))
         sizes = {name: demand(item) for name, item in outputs.items()}
         required = sum(sizes.values()) + positive(entry["shutdown"])
         budget = positive(entry["budget"])
-        totals["committed"] += budget
-        rows.append(dict(parent=entry["parent"], volume=device, outputs=sizes,
+        rows.append(dict(parent=entry["parent"], reserve=positive(entry["reserve"]), outputs=sizes,
                          required=required, budget=budget, margin=budget-required))
+    return rows
+
+
+def check_capacity(measurements, probe, outstanding):
+    volumes = {}
+    rows = []
+    for measurement in measurements:
+        device, free = probe(measurement["parent"])
+        totals = volumes.setdefault(device, dict(free=free, reserve=0, committed=0))
+        totals["free"] = min(totals["free"], free)
+        row = dict(measurement, volume=device)
+        totals["reserve"] = max(totals["reserve"], row.pop("reserve"))
+        totals["committed"] += row["budget"]
+        rows.append(row)
     for device, totals in volumes.items():
         headroom = totals["free"] - totals["committed"]
         floor = totals["reserve"]
@@ -76,6 +84,10 @@ def estimate(plan, probe=capacity, *, outstanding=None):
         totals["headroom"] = headroom - floor
     fits = all(row["margin"] >= 0 for row in rows) and all(v["headroom"] >= 0 for v in volumes.values())
     return dict(estimateFits=fits, destinations=rows, volumes=volumes)
+
+
+def estimate(plan, probe=capacity, *, outstanding=None):
+    return check_capacity(measure(plan), probe, outstanding)
 
 
 def unique_fields(pairs):
