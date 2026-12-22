@@ -248,7 +248,8 @@ internal static class WindowMeasurement
                 long absent = Stopwatch.GetTimestamp();
                 render.Stop();
                 Require(session.CaptureProducerAbsent && session.HasExited && !target.Read().Available, "Missing producer closure.");
-                trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited);
+                trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited, expected,
+                    target.Read().Phase);
                 watch.Arm(null);
                 trace.Phase("closed");
                 if (transition == "close") Require(fixture.WaitForExit(3000) && fixture.ExitCode == 0, "Fixture exit missing.");

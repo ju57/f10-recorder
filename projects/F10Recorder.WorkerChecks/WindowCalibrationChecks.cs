@@ -239,10 +239,12 @@ internal static partial class ReplayCalibrationRun
             for (int i = 0; i < (mode == "restore" ? 2 : 1); i++)
             {
                 trial.BeginCapture();
+                var phase = mode == "restore" && i == 0 ? CapturePhase.TargetMinimized : CapturePhase.TargetClosed;
                 check(rejected(trial.BeginCapture));
-                check(rejected(() => trial.ConfirmStopped(false)));
+                check(rejected(() => trial.ConfirmStopped(false, phase, phase)));
+                check(rejected(() => trial.ConfirmStopped(true, phase, CapturePhase.Buffering)));
                 check(rejected(trial.BeginClosedSave));
-                trial.ConfirmStopped(true);
+                trial.ConfirmStopped(true, phase, phase);
                 check(rejected(trial.BeginCapture));
                 check(rejected(trial.CheckCounts));
                 trial.BeginClosedSave();
@@ -287,7 +289,12 @@ internal static partial class ReplayCalibrationRun
             && previewScope.GetProperty("controllerSeconds").GetInt32() == 30
             && previewScope.GetProperty("segmentWaitSeconds").GetInt32() == 8);
         probe.BeginCapture();
-        probe.ConfirmStopped(true);
+        foreach (var interrupted in new[] { CapturePhase.Starting, CapturePhase.TargetClosed, CapturePhase.WaitingForTarget })
+        {
+            check(rejected(() => probe.ConfirmStopped(true, CapturePhase.TargetMinimized, interrupted)));
+            check(rejected(probe.CheckCounts));
+        }
+        probe.ConfirmStopped(true, CapturePhase.TargetMinimized, CapturePhase.TargetMinimized);
         check(rejected(probe.BeginCapture));
         check(rejected(probe.BeginClosedSave));
         probe.CheckCounts();
@@ -303,7 +310,8 @@ internal static partial class ReplayCalibrationRun
             for (int i = 0; i < 2; i++)
             {
                 privacy.BeginCapture();
-                privacy.ConfirmStopped(true);
+                var phase = i == 0 ? CapturePhase.TargetMinimized : CapturePhase.WaitingForTarget;
+                privacy.ConfirmStopped(true, phase, phase);
                 check(rejected(privacy.BeginClosedSave));
             }
             privacy.CheckCounts();

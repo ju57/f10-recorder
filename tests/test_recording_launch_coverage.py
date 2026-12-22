@@ -57,6 +57,8 @@ class RecordingBoundaryChecks(unittest.TestCase):
             source = (WORKER / name).read_text()
             self.assertLess(source.index("FunctionalWatchdog.Start("), source.index(launch))
             self.assertIn("watch.Arm(source.StopCapture)", source)
+            self.assertIn("trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited, expected, "
+                          "target.Read().Phase)", " ".join(source.split()))
             self.assertLess(source.index("trial.ConfirmStopped("), source.index("watch.Arm(null)"))
 
     def test_minimize_uses_only_the_guarded_standalone_path(self):

@@ -409,8 +409,9 @@ For an authorized trial use `--window-minimize-checks` with that fresh
 root. The visible fixture can take focus. The controller records one
 H.264 NVENC sample at 30 fps and 5 Mbps without audio. It waits up to
 eight seconds for two closed segments, requests minimize, checks loss
-within two seconds and stops capture. Require producer absence, clean exit
-and fixture closure. Allow 30 seconds for the controller plus cleanup.
+within two seconds and stops capture. Require producer absence and clean
+exit, then recheck that the same target is still minimized before closing
+the fixture. Allow 30 seconds for the controller plus cleanup.
 There is no worker, screenshot, Save, installation or automatic retry.
 
 The short window checks reserve 512 MiB of output with a 384 MiB stop,

@@ -132,11 +132,15 @@ internal sealed class FunctionalCapture
         _started++;
     }
 
-    internal void ConfirmStopped(bool producerAbsent)
+    internal void ConfirmStopped(bool producerAbsent, CapturePhase expected, CapturePhase observed)
     {
         if (!producerAbsent || _stopped == _started)
         {
             throw new IOException("Capture closure is unconfirmed.");
+        }
+        if (observed != expected)
+        {
+            throw new IOException($"Expected {expected} at producer closure, observed {observed}.");
         }
         _stopped++;
     }

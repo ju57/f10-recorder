@@ -344,7 +344,8 @@ internal static class WindowPrivacyChecks
                     $"Encoder did not shut down cleanly after {transition} (exit {session.CaptureExitCode}).");
                 if (live)
                 {
-                    trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited);
+                    trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited, expected,
+                        target.Read().Phase);
                     watch.Arm(null);
                 }
             }
