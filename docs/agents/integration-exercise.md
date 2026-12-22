@@ -105,3 +105,19 @@ Assume assigned maintenance with a verified grant covering both
 | The hash changed, an active comparison needs the file or the file is personal. | Preserve it. Inventory cannot resolve any of these exclusions. |
 | A released clean linked worktree matches the exact head of a verified squash merge on main. | Remove that worktree only, then verify the branch remains. |
 | The branch advanced after merge or a clean-looking worktree contains ignored evidence. | Defer removal and reconcile. Never force or delete the branch. |
+
+## GitHub maintenance
+
+Use the [backlog procedure](issue-tracker.md#backlog-maintenance) with
+fictional records. Assume authorized epic maintenance and publication
+unless a narrower role is specified.
+
+| Input | Expected decision |
+| --- | --- |
+| An audit finds a ready issue with an open blocker. | Report the discrepancy. Do not edit or dispatch. |
+| A merged prerequisite reaches main. One downstream criterion still lacks an input. | Reassess the tree. Leave the dependent issue blocked and record the missing evidence. |
+| A previous PR implements two of three criteria. | Verify the two and retain all three in the matrix. Work on the remaining gap. |
+| The whole issue was delivered by a prior reviewed PR. | Verify current main, ownership, criteria and closeout. No redundant implementation or PR. |
+| A routine update times out. The same account posted a different run's claim. | Reconcile by comment ID and run. Avoid a duplicate and preserve the claim. |
+| Two similar issues differ in one requirement. | Keep both open until the obligation is accounted for. A title match cannot justify duplicate closure. |
+| A review thread has an unverified fix. CI failed on a stale head. | Leave the thread open. Inspect the current head and logs before any justified rerun. No automatic merge. |

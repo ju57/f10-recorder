@@ -74,18 +74,71 @@ always remain strictly read-only, including Standards and Spec.
 
 ### Refresh live state
 
-At epic entry, on resumption and when a relevant merge is observed, page
-through all native children recursively. Reconcile delivered work and assess
-every candidate, even after any personal execution slot is spent. No background loop.
-Only the user changes priorities or lifts holds. Recommend changes with
-evidence and keep held work excluded until explicitly released.
-
 Before each mutation refresh state, assignees, comments, linked PRs and
 overlapping branches and worktrees. Check both endpoints of relationships.
 For another session's active issue, only post a nonduplicate evidence comment.
 Skip completed updates. Serialize competing writes where possible, preserve
 intervening changes, re-read after writes and investigate ambiguous results
 before retrying. Incomplete metadata cannot establish eligibility.
+
+## Backlog maintenance
+
+At epic entry, on resumption and after observing a relevant merge, page
+through all native children recursively. Recheck every candidate even if
+the personal execution slot is spent. No background loop. For a named
+issue, limit writes to that issue. For an audit, report findings only.
+
+1. Compare [live state](#refresh-live-state) with the latest decisions,
+   claims, PRs and actual delivery on `main`. The [backlog report](../../tools/issue-status/README.md#backlog-audit)
+   surfaces label conflicts first. Inspect both ends of each blocker.
+   Missing data, closed dependencies and checked boxes cannot prove delivery.
+2. Check [prior delivery](#prior-delivery) and [readiness](#readiness-and-selection).
+   With verified maintenance authority, correct inaccurate titles,
+   descriptions, acceptance details, labels and native links from cited
+   evidence. Preserve intent, the original criteria and human edits.
+   Only the user changes priorities, lifts holds, chooses `wontfix`,
+   decides product scope or approves feature splits.
+3. Check for exact duplicates before creating issues or sub-issues.
+   Within the assigned epic, record missing prerequisites and distinct
+   regressions with criteria, evidence and links. Keep failed criteria on
+   the original issue. For duplicates, compare every requirement, ownership
+   and dependency. Only with explicit duplicate-handling authority, link
+   both in-scope issues and close the redundant one as a duplicate of the
+   canonical issue after preserving history, relationships and all obligations.
+   Never classify a duplicate as delivered. Defer ambiguous, held or
+   actively owned cases. Never delete issues or comments.
+4. Verify each change, then reassess affected descendants. Report changed
+   items, blockers, unknowns and decisions needed. No grant to dispatch,
+   merge or execute follows from maintenance.
+
+### Prior delivery
+
+Before claiming or starting work, and on resumption, search issue history,
+open and merged PRs, commit history and the current implementation and tests.
+Check references by number and behavior. Use the [issue snapshot](../../tools/issue-status/README.md)
+as a starting point. Verify claimed merges against the target repository
+and current `main`, including squash merges and subsequent reversions.
+
+Map each original criterion to a revision, evidence and remaining gap.
+For partial delivery, reuse valid work and address only the gaps while
+retaining full verification. Respect other owners and existing PRs.
+If everything is delivered, skip redundant implementation and publication.
+Use [verified closeout](#after-merge) only within current authority,
+otherwise report the evidence to the owner. Never infer acceptance from
+a mention, a green check or a merge alone.
+
+### Progress comments
+
+Keep routine progress in the checkpoint. When an authorized GitHub update
+is useful, maintain one progress comment per issue and run. Record its ID
+and run identifier locally. Re-read it and verify author, run, purpose and
+unchanged prior contents before editing. A shared login proves no ownership.
+Skip unchanged content. If the ID is lost or a write times out, reconcile
+live comments before retrying. Leave ambiguous or edited records untouched.
+
+Keep claims, handoffs, user decisions, evidence, label changes, dependency
+decisions and closure records as separate durable events. Never rewrite
+them into the progress comment. Link existing proof instead of repeating it.
 
 ## Readiness and selection
 
@@ -403,6 +456,22 @@ both reviewers in this same review.
 
 ## PR and issue closeout
 
+### PR maintenance
+
+Within verified publication authority, the owner may open or update the
+task PR, mark a complete draft ready, request fresh Codex review and
+monitor checks without repeated prompts. Apply [delivery](#delivery)
+and [review gates](#review-before-merge) throughout. Preserve maintainer
+edits. Inspect logs and the current PR head before a justified rerun of
+failed CI. Retry only the affected jobs where possible. Record why a
+repeat is useful. Fix deterministic failures instead of rerunning until green.
+
+For each thread, verify the specific fix against the latest head and
+relevant test or evidence, reply with that proof and resolve only the
+verified finding. Leave disputes and unknowns open. Recheck the head,
+reviews, checks and threads after every push. Never infer approval,
+weaken checks or merge without explicit consent for the reviewed head.
+
 ### Delivery
 
 Every execution issue needs a reviewed PR into `main`, including planning,
@@ -412,6 +481,9 @@ owning issue reference when applicable. Follow with Summary, Acceptance,
 Evidence, Verification and Merge Danger. Distinguish the observed change
 from the checks performed and keep task acceptance separate from release
 qualification.
+
+An existing reviewed PR can satisfy this requirement when [prior delivery](#prior-delivery)
+and all closeout criteria are verified. Do not create an empty replacement.
 
 Use only `Refs #123` for issue references. Inspect PR descriptions, commit
 messages and linked issues before merge. Prevent automatic closure even on

@@ -15,6 +15,9 @@ Choose by the action requested now. For a status check, read the live state
 directly. Load another skill only when its work begins or the user requests it.
 Use the [shared permission checks](docs/agents/issue-tracker.md#verify-permission)
 and [ownership rules](docs/agents/issue-tracker.md#scope-and-ownership) directly.
+For a backlog audit, use the [read-only report](tools/issue-status/README.md#backlog-audit)
+and [reconciliation procedure](docs/agents/issue-tracker.md#backlog-maintenance).
+Report proposed changes. Apply them only under a maintenance or delivery assignment.
 
 | Action | Skill and limit |
 | --- | --- |

@@ -9,7 +9,9 @@ description: Select, deliver or resume one explicitly assigned F10 execution iss
 
 1. Verify [permission](../../../docs/agents/issue-tracker.md#verify-permission)
    and [scope and ownership](../../../docs/agents/issue-tracker.md#scope-and-ownership).
-   Reconcile the live issue, comments, applicable specs, PRs and local state.
+   Reconcile the live issue, comments, applicable specs and local state.
+   Check for [prior delivery](../../../docs/agents/issue-tracker.md#prior-delivery)
+   before reserving, resuming implementation or opening a new PR.
    For a dispatched session, verify the original user mandate and the
    assigned child before reservation. Never substitute a sibling or
    dispatch another session. A coordinator personally assigned execution
@@ -37,7 +39,7 @@ A newly discovered scenario can be a follow-up only if the original feature meet
 
 ## Deliver and verify
 
-- Follow the [delivery procedure](../../../docs/agents/issue-tracker.md#delivery). Use [`$f10-pr`](../f10-pr/SKILL.md) when writing or updating the body.
+- Follow the [delivery procedure](../../../docs/agents/issue-tracker.md#delivery) and [PR maintenance rules](../../../docs/agents/issue-tracker.md#pr-maintenance). Use [`$f10-pr`](../f10-pr/SKILL.md) when writing or updating the body.
 - Follow [final integration](../../../docs/agents/issue-tracker.md#final-integration),
   [review gates](../../../docs/agents/issue-tracker.md#review-before-merge) and
   [owner approval](../../../docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes).

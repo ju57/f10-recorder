@@ -7,7 +7,8 @@ description: Coordinate an F10 epic or workstreams, launch parallel sessions whe
 
 1. Verify [permission](../../../docs/agents/issue-tracker.md#verify-permission),
    [scope and owners](../../../docs/agents/issue-tracker.md#scope-and-ownership).
-   For an assigned epic, follow [reconciliation and split rules](../../../docs/agents/issue-tracker.md#readiness-and-selection).
+   For an assigned epic, run [backlog maintenance](../../../docs/agents/issue-tracker.md#backlog-maintenance)
+   at entry, on resumption and after an observed merge.
    Coordination alone stops before selection. Check separately for personal
    execution of one issue and [parallel dispatch](#parallel-dispatch).
 2. Keep independent work moving. Use [supporting agents](../../../docs/agents/issue-tracker.md#supporting-agents)
@@ -25,8 +26,8 @@ sessions for eligible issues under epic X and coordinate them by message.”
 Stay within that epic, the permitted recipients and the user's limits.
 For a single named launch, follow the same checks without filling more slots.
 
-1. **Check the queue.** At entry, on resumption, after a session reports
-   back or a merge is observed, reconcile the local checkpoint with live
+1. **Check the queue.** Reuse the current assessment. When a session reports
+   back or the queue changes, reconcile the local checkpoint with live
    sessions, claims, PRs and dependencies on `main`. Track each issue,
    launch attempt, session, owner, branch, worktree, head, blockers, shared
    resources and next action. Include pending launches when counting slots.
