@@ -82,7 +82,8 @@ def review_minimize(root, ffmpeg, ffprobe, scratch=None):
             if path.name == "segments.csv" or path.suffix.lower() == ".ts":
                 check(path.parent == session, "Media outside the single session")
             local[path] = path.stat().st_size
-    check(recorded == local, "Trial outputs differ from the closed inventory")
+    check(recorded == local and inventory.get("outputBytes") == sum(local.values())
+          and inventory.get("error", "missing") is None, "Trial outputs differ from the closed inventory")
     decode_sessions(sessions, ffmpeg, ffprobe)
 
 

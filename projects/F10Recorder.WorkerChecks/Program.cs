@@ -30,20 +30,28 @@ internal static class WorkerChecks
     static readonly List<RecorderMetrics> samples = [];
     static readonly List<object> saves = [];
     // A selector in the output position must never dispatch a different live test.
-    internal static bool IsMinimizeCommand(string[] args) =>
-        args.Any(arg => arg.TrimStart().StartsWith("--window-minimize", StringComparison.OrdinalIgnoreCase));
+    internal static bool IsFunctionalWindowCommand(string[] args) =>
+        args.Any(arg => arg.TrimStart().ToLowerInvariant() is "--window-minimize-plan" or "--window-minimize-checks"
+            or "--window-privacy-plan" or "--window-privacy-checks" or "--window-identity-checks"
+            or "--window-screenshot-checks" or "--window-av-checks" or "--window-measure" or "--window-measure-plan");
 
-    internal static bool TryMinimizeRoot(string[] args, out string path)
+    internal static bool TryFunctionalRoot(string[] args, out string path)
     {
         path = null;
-        if (args is not ["--window-minimize-plan" or "--window-minimize-checks", var destination]
-            || string.IsNullOrWhiteSpace(destination) || destination.TrimStart().StartsWith("--", StringComparison.Ordinal))
+        if (args is not ["--window-minimize-plan" or "--window-minimize-checks" or "--window-privacy-checks"
+                or "--window-identity-checks" or "--window-screenshot-checks" or "--window-av-checks", _]
+            and not ["--window-measure-plan" or "--window-measure", _, "close" or "restore" or "minute"])
+        {
+            return false;
+        }
+        string destination = args[1];
+        if (string.IsNullOrWhiteSpace(destination) || destination.TrimStart().StartsWith("--", StringComparison.Ordinal))
         {
             return false;
         }
         try
         {
-            path = Path.GetFullPath(destination);
+            path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
             return path.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar,
                 StringComparison.OrdinalIgnoreCase);
         }
@@ -56,11 +64,25 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
-        if (IsMinimizeCommand(args))
+        if (IsFunctionalWindowCommand(args))
         {
-            if (!TryMinimizeRoot(args, out string path))
+            if (args is ["--window-measure-plan" or "--window-privacy-plan"])
+            {
+                Console.WriteLine(args[0] == "--window-measure-plan" ? WindowMeasurement.Plan : WindowPrivacyChecks.Plan);
+                return 0;
+            }
+            if (!TryFunctionalRoot(args, out string path))
             {
                 return 2;
+            }
+            if (args[0] == "--window-measure-plan")
+            {
+                Console.WriteLine(WindowMeasurement.Preview(path, args[2]));
+                return 0;
+            }
+            if (args[0] == "--window-measure")
+            {
+                return WindowMeasurement.Run(path, args[2]);
             }
             if (args[0] == "--window-minimize-plan")
             {
@@ -83,20 +105,12 @@ internal static class WorkerChecks
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
         if (args is ["--engine-download-checks", var downloadRoot]) return EngineDownloadChecks.Run(Path.GetFullPath(downloadRoot));
-        if (args is ["--window-measure-plan"]) { Console.WriteLine(WindowMeasurement.Plan); return 0; }
-        if (args is ["--window-measure-plan", var plannedRoot, "close" or "restore" or "minute"])
-        {
-            Console.WriteLine(WindowMeasurement.Preview(Path.GetFullPath(plannedRoot), args[2]));
-            return 0;
-        }
         if (args is ["--window-storage-plan"]) return ReplayCalibrationRun.WindowStoragePlan();
         if (args is ["--window-native-storage-plan"])
         {
             return ReplayCalibrationRun.WindowStoragePlan(WindowCanvas.Native900);
         }
         if (args is ["--window-signal-fixture", var visualRoot]) return WindowMeasurement.Fixture(Path.GetFullPath(visualRoot));
-        if (args is ["--window-measure", var measureRoot, "close" or "restore" or "minute"])
-            return WindowMeasurement.Run(Path.GetFullPath(measureRoot), args[2]);
         if (args.Length > 0 && args[0].StartsWith("--microphone-shortcut-", StringComparison.Ordinal))
         {
             try { return ReplayCalibrationRun.MicrophoneShortcutCommand(args); }
@@ -256,16 +270,6 @@ internal static class WorkerChecks
             };
             return WindowRetainedChecks.Run(Path.GetFullPath(retainedRoot), Path.GetFullPath(retainedWindow),
                 windowHashes, sample);
-        }
-        if (args is ["--window-privacy-plan"])
-        {
-            Console.WriteLine(WindowPrivacyChecks.Plan);
-            return 0;
-        }
-        if (args is ["--window-privacy-checks" or "--window-identity-checks" or "--window-screenshot-checks"
-                or "--window-av-checks", var privacyRoot])
-        {
-            return WindowPrivacyChecks.Run(Path.GetFullPath(privacyRoot), args[0]);
         }
         if (args is ["--closed-cancellation-plan"])
         {

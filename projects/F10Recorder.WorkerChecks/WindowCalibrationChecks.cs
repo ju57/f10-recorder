@@ -109,6 +109,26 @@ internal static partial class ReplayCalibrationRun
             check(fallback.Wait(3000));
             check(rejected(watch.Poll));
         }
+        fallback.Reset();
+        Interlocked.Exchange(ref ticks, 0);
+        using var release = new ManualResetEventSlim();
+        using var returned = new ManualResetEventSlim();
+        using var blocked = new FunctionalWatchdog(limit, Elapsed, fallback.Set, TimeSpan.FromMilliseconds(100));
+        blocked.Arm(() =>
+        {
+            release.Wait(5000);
+            returned.Set();
+        });
+        try
+        {
+            Advance(3);
+            check(fallback.Wait(3000) && !returned.IsSet);
+        }
+        finally
+        {
+            release.Set();
+            check(returned.Wait(3000));
+        }
     }
 
     static void CheckWindowAdmission(Action<bool> check, Func<Action, bool> rejected)
@@ -236,6 +256,10 @@ internal static partial class ReplayCalibrationRun
         foreach (string[] invalid in new string[][]
         {
             ["--window-av-checks", "--window-minimize-plan"],
+            ["--window-av-checks", "--window-privacy-plan"],
+            ["--window-measure", "--window-measure-plan", "close"],
+            ["--window-measure-plan", "artifacts/", "close"],
+            ["--window-identity-checks", "outside"],
             ["--window-minimize-plan", "--window-av-checks"],
             ["--window-measure", "--window-minimize-plan", "close"],
             ["--window-privacy-checks", "--WINDOW-MINIMIZE-CHECKS"],
@@ -244,11 +268,13 @@ internal static partial class ReplayCalibrationRun
             ["--window-minimize-plan", "artifacts/probe", "extra"]
         })
         {
-            check(WorkerChecks.IsMinimizeCommand(invalid) && !WorkerChecks.TryMinimizeRoot(invalid, out _));
+            check(WorkerChecks.IsFunctionalWindowCommand(invalid) && !WorkerChecks.TryFunctionalRoot(invalid, out _));
         }
-        check(WorkerChecks.TryMinimizeRoot(["--window-minimize-plan", "artifacts/probe"], out string previewRoot)
+        check(WorkerChecks.TryFunctionalRoot(["--window-minimize-plan", "artifacts/probe"], out string previewRoot)
             && previewRoot == Path.GetFullPath("artifacts/probe"));
-        check(!WorkerChecks.IsMinimizeCommand(["--window-measure-plan", root, "close"]));
+        check(WorkerChecks.TryFunctionalRoot(["--window-measure", "artifacts/measure", "close"], out _));
+        check(WorkerChecks.TryFunctionalRoot(["--window-av-checks", "artifacts/av"], out _));
+        check(!WorkerChecks.IsFunctionalWindowCommand(["--window-storage-plan"]));
         check(rejected(() => FunctionalCapture.Privacy(root, "--window-minimize-plan")));
         var probe = FunctionalCapture.Privacy(root, "--window-minimize-checks");
         check(probe.IsMinimizeOnly && probe.RecordsVideo && !probe.TakesScreenshots && !probe.UsesSystemAudio);

@@ -336,7 +336,11 @@ after close. Decode both clips even when the shutdown check fails.
 Use a Release WorkerChecks build with the pinned queue engine staged in its
 output. Preview the effects first. Use a fresh directory per command, the
 [recording policy](../docs/agents/issue-tracker.md#recording-permission) and the [disk and evidence plan](../AGENTS.md#test-disk-budget-and-artifact-retention).
-Run each command only when its specific evidence is needed.
+Run each command only when its specific evidence is needed. The functional
+WorkerChecks privacy, minimize and measurement commands require a fresh
+child of `artifacts/` under the current working directory. To use another
+volume, run from a private test directory there with an `artifacts/` child
+and pass the absolute path of the WorkerChecks DLL.
 
 ```powershell
 $checks = 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10Recorder.WorkerChecks.dll'
