@@ -30,35 +30,23 @@ internal static class WorkerChecks
     static readonly List<RecorderMetrics> samples = [];
     static readonly List<object> saves = [];
     // A selector in the output position must never dispatch a different live test.
-    internal static bool IsFunctionalWindowCommand(string[] args) =>
-        args.Any(arg => arg.TrimStart().ToLowerInvariant() is "--window-minimize-plan" or "--window-minimize-checks"
-            or "--window-privacy-plan" or "--window-privacy-checks" or "--window-identity-checks"
-            or "--window-screenshot-checks" or "--window-av-checks" or "--window-measure" or "--window-measure-plan");
+    internal static bool IsFunctionalWindowCommand(string[] args) => args.Any(arg =>
+    {
+        string selector = arg.TrimStart().ToLowerInvariant();
+        return FunctionalCapture.IsPrivacyCheck(selector)
+            || selector is "--window-minimize-plan" or "--window-privacy-plan" or "--window-measure" or "--window-measure-plan";
+    });
 
     internal static bool TryFunctionalRoot(string[] args, out string path)
     {
         path = null;
-        if (args is not ["--window-minimize-plan" or "--window-minimize-checks" or "--window-privacy-checks"
-                or "--window-identity-checks" or "--window-screenshot-checks" or "--window-av-checks", _]
-            and not ["--window-measure-plan" or "--window-measure", _, "close" or "restore" or "minute"])
+        bool privacy = args is [var selector, _]
+            && (selector == "--window-minimize-plan" || FunctionalCapture.IsPrivacyCheck(selector));
+        if (!privacy && args is not ["--window-measure-plan" or "--window-measure", _, "close" or "restore" or "minute"])
         {
             return false;
         }
-        string destination = args[1];
-        if (string.IsNullOrWhiteSpace(destination) || destination.TrimStart().StartsWith("--", StringComparison.Ordinal))
-        {
-            return false;
-        }
-        try
-        {
-            path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
-            return path.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar,
-                StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return false;
-        }
+        return FunctionalCapture.TryOutput(args[1], out path);
     }
 
     [STAThread]

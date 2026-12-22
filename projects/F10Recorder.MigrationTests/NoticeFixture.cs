@@ -66,11 +66,19 @@ internal static class NoticeFixture
         }).PauseChanged(false);
     }
 
+    static bool TryMeasurementRoot(string[] args, out string directory)
+    {
+        directory = string.Empty;
+        return args is ["--notice-measure-plan" or "--notice-measure-close", var output]
+            && FunctionalCapture.TryOutput(output, out directory);
+    }
+
     internal static int Run(string[] args)
     {
-        if (args is ["--notice-measure-plan" or "--notice-measure-close", var output] &&
-            !string.IsNullOrWhiteSpace(output) && !output.StartsWith("--", StringComparison.Ordinal))
-            return NoticeMeasurement.Run(Path.GetFullPath(output), args[0] == "--notice-measure-plan");
+        if (TryMeasurementRoot(args, out string measurementRoot))
+        {
+            return NoticeMeasurement.Run(measurementRoot, args[0] == "--notice-measure-plan");
+        }
         if (args is ["--notice-fixture", "--plan"])
         {
             Console.WriteLine(Plan);
@@ -331,6 +339,16 @@ internal static class NoticeFixture
 
     static int CheckPolicy()
     {
+        foreach (string selector in new[] { "--notice-measure-plan", "--notice-measure-close" })
+        {
+            if (!TryMeasurementRoot([selector, "artifacts/notice"], out string output)
+                || output != Path.GetFullPath("artifacts/notice")
+                || TryMeasurementRoot([selector, "../outside"], out _)
+                || TryMeasurementRoot([selector, " --window-minimize-plan"], out _))
+            {
+                throw new IOException("Unexpected notice measurement destination policy.");
+            }
+        }
         NoticeMeasurement.CheckFailure().GetAwaiter().GetResult();
         NoticeWitness.CheckPolicy();
 

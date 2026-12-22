@@ -55,6 +55,30 @@ internal sealed class FunctionalCapture
             (minute ? 1152L : 384L) << 20, 100L << 30);
     }
 
+    internal static bool TryOutput(string destination, out string path)
+    {
+        path = string.Empty;
+        if (string.IsNullOrWhiteSpace(destination) || destination.TrimStart().StartsWith("--", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        try
+        {
+            string candidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
+            if (!candidate.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            path = candidate;
+            return true;
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
     internal static FunctionalCapture Measurement(string root, string mode) => mode switch
     {
         "close" => new(root, mode, 1, 1, 12),
@@ -63,16 +87,24 @@ internal sealed class FunctionalCapture
         _ => throw new IOException("Unknown private window measurement.")
     };
 
-    internal static FunctionalCapture Privacy(string root, string selector) =>
+    static (string Mode, int Captures)? PrivacyProfile(string selector) =>
         selector switch
         {
-            "--window-identity-checks" => new(root, "identity", 0, 0, 0),
-            "--window-screenshot-checks" => new(root, "screenshots", 0, 0, 0),
-            "--window-minimize-checks" => new(root, "minimize", 1, 0, 8),
-            "--window-privacy-checks" => new(root, "video", 2, 0, 8),
-            "--window-av-checks" => new(root, "av", 2, 0, 8),
-            _ => throw new IOException("Unknown private window check.")
+            "--window-identity-checks" => ("identity", 0),
+            "--window-screenshot-checks" => ("screenshots", 0),
+            "--window-minimize-checks" => ("minimize", 1),
+            "--window-privacy-checks" => ("video", 2),
+            "--window-av-checks" => ("av", 2),
+            _ => null
         };
+
+    internal static bool IsPrivacyCheck(string selector) => PrivacyProfile(selector).HasValue;
+
+    internal static FunctionalCapture Privacy(string root, string selector)
+    {
+        var profile = PrivacyProfile(selector) ?? throw new IOException("Unknown private window check.");
+        return new(root, profile.Mode, profile.Captures, 0, profile.Captures == 0 ? 0 : 8);
+    }
 
     internal void RecordScope()
     {

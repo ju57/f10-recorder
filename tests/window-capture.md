@@ -544,7 +544,8 @@ that the readable card was inside this area during the interval saved.
 For a separate attended close run, build MigrationTests in Release with
 the same pinned window engine property as WorkerChecks. Preview with
 `dotnet $migration --notice-measure-plan artifacts/notice-close`, where
-`$migration` points to F10Recorder.MigrationTests.dll. After checking
+`$migration` points to F10Recorder.MigrationTests.dll. Both notice measurement
+commands require a child of the current directory's `artifacts/` folder. After checking
 recording scope and coordinating the attended steps, use `--notice-measure-close` with that fresh path.
 The close budgets and effects above apply. Keep the primary monitor at
 1920x1080. Read both three-digit codes without clicking, report them in
