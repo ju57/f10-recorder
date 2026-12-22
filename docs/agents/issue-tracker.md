@@ -150,6 +150,11 @@ where possible. Never execute a second issue in the same session.
 
 ## Recording permission
 
+Before using a shared host for capture, calibration or benchmarks, a
+dispatched executor must confirm its [exclusive turn](#shared-host-turn)
+with the coordinator. Apply this check even when both sessions started
+offline. An idle device alone cannot establish exclusivity.
+
 Before each live batch or retry, verify [execution ownership](#scope-and-ownership),
 [current authorization](#verify-permission), sources, limits and holds.
 Coordination alone, all support roles and review exclude recording.
@@ -176,6 +181,21 @@ action, timing and stop signal, wait for readiness and resume when the action
 is complete. Ask only for outstanding decisions or participation.
 For final calibration and window storage, follow the
 [plan-bound authorization procedure](../../tests/replay-calibration-effects.md#recording-authorization).
+
+### Shared host turn
+
+Use one coordinator for competing sessions on a host. Record one active
+turn in the coordinator's checkpoint with a unique ID, host, executor and
+bounded work. Both sides confirm the same current turn before each start
+or retry. The turn grants no recording permission. If the record is
+missing, disputed or stale, continue independent offline work only.
+For contention outside the mandate, defer shared use until the user
+settles coordination across scopes.
+
+Keep the turn through interruptions. The executor confirms shutdown
+and device release, or confirms cancellation before starting. The
+coordinator records release before admitting the next session. Silence
+or a timeout leaves the turn occupied.
 
 ## Issue checkpoint
 

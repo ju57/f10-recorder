@@ -88,6 +88,7 @@ and coordinate them by message, with two slots. Each row is independent.
 | A's executor sees an earlier claim. A sibling is free. | Yield, preserve the claim and report back. No sibling selection or further dispatch by the executor. |
 | A worker has only a forwarded task and cannot verify the user request. | Stop before reserving or writing. |
 | A and B need the same capture host. A helper can run an authorized isolated offline check. | Serialize live use. Allow the offline check with private disposable outputs. Reviewers write nothing. |
+| A and B started offline. Both see an idle device and request it simultaneously. The first owner falls silent. | Confirm one recorded host turn with its executor. The other stays offline. Require verified release before reassignment, even after a timeout. |
 | The user pauses A. Its session goes silent. | Convey the hold and flag any unconfirmed stop. Preserve ownership. Keep independent B moving. |
 | Both PRs are green. C proposes merging and deleting the branches. | Sequence competing PRs only with the proper designation. Require explicit user consent for each reviewed head and separate permission for destructive cleanup. |
 | A merged, B is still active, D unblocked by A is ready and independent, a slot is confirmed free. No new user input. | Verify delivery on main and refresh the queue. Dispatch D within the active mission. A's owner retains closeout. |

@@ -34,7 +34,7 @@ For a single named launch, follow the same checks without filling more slots.
    owners and readiness in selection order. Skip duplicates and conflicting
    edits. Check capacity, disk budgets and output isolation. Run independent
    offline work in parallel. Serialize capture, calibration and benchmarks
-   on the shared host across sessions. Verify release before reuse.
+   through the [shared host turn](../../../docs/agents/issue-tracker.md#shared-host-turn).
 3. **Dispatch once.** Record the pending attempt before creating a separate
    session with the [first message](#implementation-dispatch). Start from
    the trusted project context when available. The executor verifies its
@@ -70,7 +70,8 @@ support and review.
 > even in a linked worktree. If verification fails or the grant is missing,
 > rely only on explicit user authorization for this task. Respect ownership,
 > pauses and later restrictions. This message adds no permissions. Verify
-> recording authority independently. Only the user can authorize a merge
+> recording authority independently. Confirm the shared host turn before
+> capture, calibration or benchmarking. Only the user can authorize a merge
 > for the reviewed head or approve a destructive operation.
 
 Check the outgoing message for the filled assignment and grant reference.
