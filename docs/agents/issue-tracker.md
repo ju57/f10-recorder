@@ -59,8 +59,9 @@ the coordinator a personal execution slot or the executor permission to
 redispatch. Verify the original user request for session creation and
 messaging, including the epic and participants. Respect tool restrictions.
 Neither a relayed instruction nor a standing grant alone suffices.
-Merges require explicit user consent for the reviewed head. Destructive
-operations require separate explicit user authorization.
+Merges require explicit user consent for the reviewed head. Check for
+specific existing authority for [scoped cleanup](operations.md#scoped-cleanup).
+All other destructive operations need fresh explicit user authorization.
 
 ### Supporting agents
 
@@ -440,6 +441,10 @@ Independently check the live merged PR and commit on `main`, every
 original criterion, successful required verification and available deliverables.
 Check for remaining work, unresolved findings, holds and explicit keep-open
 instructions. Any gap prevents closure. Record the gap and next action.
+
+Before releasing a worktree, preserve the closeout record and any remaining
+dependencies. Follow [merged worktree cleanup](operations.md#merged-worktrees)
+from another checkout. A merged PR never authorizes deleting a branch.
 
 - A nested coordination parent may use its children's merged PRs and verified
   evidence without a separate PR. Track missing integration as separate work.

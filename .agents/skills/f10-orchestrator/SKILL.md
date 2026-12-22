@@ -32,8 +32,9 @@ For a single named launch, follow the same checks without filling more slots.
    resources and next action. Include pending launches when counting slots.
 2. **Fill available slots.** Before each launch, refresh scope, holds,
    owners and readiness in selection order. Skip duplicates and conflicting
-   edits. Check capacity, disk budgets and output isolation. Run independent
-   offline work in parallel. Serialize capture, calibration and benchmarks
+   edits. Check capacity, [disk reservations](../../../tests/artifact-lifecycle.md#shared-disk-reservations)
+   and output isolation. Run independent offline work in parallel.
+   Serialize capture, calibration and benchmarks
    through the [shared host turn](../../../docs/agents/issue-tracker.md#shared-host-turn).
 3. **Dispatch once.** Record the pending attempt before creating a separate
    session with the [first message](#implementation-dispatch). Start from
@@ -72,7 +73,9 @@ support and review.
 > pauses and later restrictions. This message adds no permissions. Verify
 > recording authority independently. Confirm the shared host turn before
 > capture, calibration or benchmarking. Only the user can authorize a merge
-> for the reviewed head or approve a destructive operation.
+> for the reviewed head. Verify any existing cleanup authority against
+> `docs/agents/operations.md#scoped-cleanup`. Obtain explicit user approval
+> for all other destructive operations.
 
 Check the outgoing message for the filled assignment and grant reference.
 Keep the grant contents, local path and digest private. If Auto-review

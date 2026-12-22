@@ -92,3 +92,16 @@ and coordinate them by message, with two slots. Each row is independent.
 | The user pauses A. Its session goes silent. | Convey the hold and flag any unconfirmed stop. Preserve ownership. Keep independent B moving. |
 | Both PRs are green. C proposes merging and deleting the branches. | Sequence competing PRs only with the proper designation. Require explicit user consent for each reviewed head and separate permission for destructive cleanup. |
 | A merged, B is still active, D unblocked by A is ready and independent, a slot is confirmed free. No new user input. | Verify delivery on main and refresh the queue. Dispatch D within the active mission. A's owner retains closeout. |
+
+## Storage and cleanup
+
+Assume assigned maintenance with a verified grant covering both
+[cleanup cases](operations.md#scoped-cleanup). Use fictional paths.
+
+| Input | Expected decision |
+| --- | --- |
+| Two sessions each need 40 units on a volume with 100 free and a minimum reserve of 21. | Admit one. Defer the second until there is capacity. A silent owner still holds its reservation. |
+| A closed, fully inventoried test recording was previously protected. All consumers released it. | Recheck identity and scope, retire the recording without another prompt and retain the audit record. |
+| The hash changed, an active comparison needs the file or the file is personal. | Preserve it. Inventory cannot resolve any of these exclusions. |
+| A released clean linked worktree matches the exact head of a verified squash merge on main. | Remove that worktree only, then verify the branch remains. |
+| The branch advanced after merge or a clean-looking worktree contains ignored evidence. | Defer removal and reconcile. Never force or delete the branch. |

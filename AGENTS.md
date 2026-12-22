@@ -52,7 +52,8 @@ and [ownership rules](docs/agents/issue-tracker.md#scope-and-ownership) directly
 ## Test disk budget and artifact retention
 
 - For recordings or large outputs, follow the [artifact lifecycle and preflight](tests/artifact-lifecycle.md#before-a-trial). Use isolated `artifacts/` paths. Declare output, scratch, retention, per-volume write budgets and free-space reserves. Check bytes written and free space before each trial and periodically during long runs. Refuse an unsafe start or stop through supported shutdown before a limit is reached.
-- Update the manifest after every trial before another starts. Preserve failed, partial and inconclusive evidence. Only retire explicitly disposable task-owned media after readers and writers close. Preserve user files, other runs and uncertain evidence.
+- [Coordinate disk reservations](tests/artifact-lifecycle.md#shared-disk-reservations) across sessions. Update the manifest after every trial before another starts. Preserve failure, partial and inconclusive records, active dependencies and user files.
+- Check [cleanup authority](docs/agents/operations.md#scoped-cleanup) before retiring generated evidence, inventoried test recordings or a merged branch's linked worktree. A verified grant can cover these operations without a new prompt. Preserve branches and all work outside the grant.
 
 ## Read for the task
 

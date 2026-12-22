@@ -44,7 +44,7 @@ def capacity(parent):
     return str(device), shutil.disk_usage(path).free
 
 
-def estimate(plan, probe=capacity):
+def estimate(plan, probe=capacity, *, outstanding=None):
     if not isinstance(plan, list) or not plan:
         raise ValueError("Expected a nonempty array of destinations")
     volumes = {}
@@ -65,8 +65,15 @@ def estimate(plan, probe=capacity):
         totals["committed"] += budget
         rows.append(dict(parent=entry["parent"], volume=device, outputs=sizes,
                          required=required, budget=budget, margin=budget-required))
-    for totals in volumes.values():
-        totals["headroom"] = totals["free"] - totals["reserve"] - totals["committed"]
+    for device, totals in volumes.items():
+        headroom = totals["free"] - totals["committed"]
+        floor = totals["reserve"]
+        if outstanding and device in outstanding:
+            prior = outstanding[device]
+            headroom -= positive(prior["committed"])
+            floor = max(floor, positive(prior["reserve"]))
+            totals["outstanding"] = prior
+        totals["headroom"] = headroom - floor
     fits = all(row["margin"] >= 0 for row in rows) and all(v["headroom"] >= 0 for v in volumes.values())
     return dict(estimateFits=fits, destinations=rows, volumes=volumes)
 
