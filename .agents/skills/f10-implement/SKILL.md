@@ -1,36 +1,39 @@
 ---
 name: f10-implement
-description: Implement, resume or fix code for one F10 Recorder issue already owned through $f10-issue. Use for code and regression tests within that assignment. Excludes selection, planning, read-only work and evidence-only runs.
+description: Change code or regression tests for one owned F10 issue, including fixes after review. Excludes issue selection, independent review, planning and evidence-only runs.
 ---
 
 # Implement one F10 issue
 
-Use the primary writer's existing branch and worktree. On direct invocation or
-resumption, verify the assignment, authorization, ownership and holds through
-[$f10-issue](../f10-issue/SKILL.md) before editing. Without an authorized
-implementation assignment, stay within the requested role. This skill grants
-no permission. Follow [AGENTS.md](../../../AGENTS.md) throughout.
+Keep the same primary writer, assigned branch, worktree and criteria.
+On direct entry, resumption or changed context, verify [permission](../../../docs/agents/issue-tracker.md#verify-permission)
+and [ownership](../../../docs/agents/issue-tracker.md#scope-and-ownership).
+Reuse checks already completed for this entry. Recheck live authority and
+ownership before writes. Without an authorized owner, stop before editing.
+Check the current issue and actual diff against the candidate and any
+[existing checkpoint](../../../docs/agents/issue-tracker.md#resume-from-the-checkpoint).
+Never restart issue selection here.
 
 ## Choose the next behavior
 
-Read the current issue and reconcile the [checkpoint](../../../docs/agents/issue-tracker.md#issue-checkpoint)
-with the actual diff and candidate. Pick the smallest unresolved behavior
-that exercises the riskiest integration first. State what a caller should
-observe, where to test it and what that check cannot prove. Resolve genuine
-product ambiguity before coding. Reuse agreed boundaries and existing suites
-from the [coding standards](../../../docs/coding-standards.md).
+Pick the smallest unresolved behavior that exercises the riskiest integration.
+State what callers observe and what the check misses. Test at an existing
+public boundary. Keep ordering, failure and ownership rules behind the
+smallest interface callers need. Resolve genuine product ambiguity first.
 
-Keep one writer. When useful and permitted, give fresh read-only investigators
-independent questions with pointers to the issue, revision, relevant files
-and evidence. Request findings with locations. Keep edits, commands with
-side effects and recording decisions with the owner.
+For a hard bug, reproduce the exact symptom with the smallest authorized
+fixture or retained trace. Compare a working control, rank plausible causes
+by what would distinguish them and vary one condition at a time. Recheck
+the original scenario after the fix. For timing claims use the required
+measurements. Keep any delegated investigation read-only.
 
 ## Test one behavior at a time
 
 1. **Red.** Add or reuse a focused regression case through the observable
    interface. Derive the expected result independently from the contract or
-   a known example. Run it against the current behavior and confirm the
-   intended failure. A broken fixture or missing dependency proves nothing.
+   a known example. Check fakes against the real contract or a verified trace.
+   Confirm the intended failure on the current behavior. A broken fixture or
+   missing dependency proves nothing.
 2. **Green.** Make the smallest integrated change that satisfies the case.
    Run the focused check again and verify the neighboring success or failure
    path. Build affected projects early and after changes to shared contracts.
@@ -38,18 +41,12 @@ side effects and recording decisions with the owner.
    Exercise the authorized application path early. Use what it reveals to
    choose the next case. Keep all slices in the same issue and feature PR.
 
-For example, start with a published checkpoint still in the buffer. While
-save A exports, queue new-footage save B in the same capture session with
-at least one second of footage after A's requested endpoint. If A fails
-before publication, verify B starts at the prior checkpoint. Change only
-A's outcome to successful publication and verify B starts at A's endpoint.
-
 If the case already passes, check whether the criterion is satisfied or the
 test misses the failure. If a deterministic failing test is infeasible, explain
 why, reuse the strongest available evidence and record the missing proof.
 Never weaken checks or bypass [protected change approval](../../../docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes).
 
-## Verify and return to issue delivery
+## Verify the candidate
 
 Before native or UI checks, inspect [test effects](../../../tests/test-effects.md)
 and preview supported plans. Respect evidence reuse, experiment admission,
@@ -60,8 +57,8 @@ Never overlap recordings. Keep required live proof open while working offline.
 Run the applicable [builds and checks](../../../docs/coding-standards.md#run-the-c-checks)
 and full applicable [CI](../../../.github/workflows/ci.yml) on the resulting candidate. Inspect the complete
 diff against the agreed criteria. Report the candidate, checks, results,
-evidence links, gaps and next step to $f10-issue. Distinguish simulated
+evidence links, gaps and next step. Distinguish simulated
 coverage from product verification. Update the existing matrix for multistage
 work. Follow [blocker recovery](../../../docs/agents/issue-tracker.md#blocker-recovery)
-when needed. Repeat this loop for review fixes. Leave publication, independent
-reviews, merge and closure to the existing issue and PR workflows.
+when needed. Repeat for confirmed code fixes. Stop this step at verification.
+Publication, independent review, merge and closure remain separate actions.

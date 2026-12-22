@@ -101,7 +101,7 @@ Start with the simplest change that meets the current behaviour and failure case
 Use the [session ownership decision](adr/0005-replay-save-and-session-ownership.md), [save validation contract](replay-save-validation.md) and [storage admission rules](storage-admission.md) together.
 
 1. Freeze the original request identity, time, source, session, policy and destination. Use the shared acquisition clock for audio and video. Protect independently decodable completed segments before pruning or export. Never use `-segment_wrap`.
-2. Exercise two queued saves. If A fails, B's new-footage start still uses the last published checkpoint. If A succeeds, B uses A's endpoint in the same session. Protect enough history for either outcome.
+2. Keep a published checkpoint in the buffer. While A exports, queue new-footage save B in the same capture session with at least one second of footage after A's requested endpoint. If A fails before publication, B starts at the prior checkpoint. Change only A's outcome to successful publication and verify B starts at A's endpoint. Protect enough history for either outcome.
 3. Test cancellation on both sides of publication. A canceled job leaves the checkpoint unchanged. Once the final file is published, preserve Saved even if cancellation arrives or the notice fails. Check the file, the result and the owning session's checkpoint together. See [queue implementation](../projects/F10Recorder.Windows/ReplayCache.Queue.cs) and [ownership checks](../tests/replay-ownership.md).
 
 ## Make verification reproducible

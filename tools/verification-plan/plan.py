@@ -133,8 +133,9 @@ def plan(paths, revisions, impact):
             "Use fresh isolated artifacts/ roots instead of CI paths. Budget disk, scratch, retention and time per "
             "tests/artifact-lifecycle.md. Review each owning procedure and supported preview before native/UI work.",
             "Check UI, focus, shortcuts, startup, NVIDIA Replay, GPU, devices and cleanup. Preserve settings and holds.",
-            "Stop on unknown effects. Follow docs/agents/issue-tracker.md#recording-permission. Verified executors "
-            "can record necessary screen and system audio tests, including retries, without asking again. "
+            "Stop on unknown effects. Follow docs/agents/issue-tracker.md#recording-permission. "
+            "Verify the execution assignment, holds and current authorization for each screen and system audio "
+            "batch, including retries. Obtain any required approval before launch. "
             "Microphone requires explicit opt-in. Coordinate unavoidable interference and manual steps. "
             "Review tests/experiment-contract.md before each bounded batch.",
         ],

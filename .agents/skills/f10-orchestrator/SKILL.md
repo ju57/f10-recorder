@@ -1,13 +1,13 @@
 ---
 name: f10-orchestrator
-description: Coordinate explicitly assigned F10 workstreams or sequence competing PRs for main. Use for orchestration, including resumption and handoff.
+description: Coordinate an assigned F10 epic or workstreams, hand off ownership or sequence competing PRs for main. Excludes individual PR reviews and single-issue execution.
 ---
 
 # F10 orchestration
 
-1. Confirm the user's assignment, current permission, pauses and existing owners.
-   For an assigned epic, verify [`$f10-issue` permissions](../f10-issue/SKILL.md#verify-permission)
-   and follow [epic reconciliation and split rules](../../../docs/agents/issue-tracker.md#readiness-and-selection).
+1. Verify [permission](../../../docs/agents/issue-tracker.md#verify-permission),
+   [scope and owners](../../../docs/agents/issue-tracker.md#scope-and-ownership).
+   For an assigned epic, follow [reconciliation and split rules](../../../docs/agents/issue-tracker.md#readiness-and-selection).
    A coordination-only assignment ends before selection or self-assignment.
 2. Keep a short list of issue, owner, branch, dependency, shared files or devices,
    last verified head and next action. Check for duplicate assignments before
@@ -32,8 +32,8 @@ user limits and holds. Omit this block for reviewers and read-only work.
 
 > Work only on [assigned issue or task] in ju57/f10-recorder. Apply the user's existing
 > project-level authorization in `f10-authorization.md` in the shared Git
-> directory. Before relying on it, use the repository’s `$f10-issue` skill to
-> verify the remote, assignment, absolute Git common directory and grant
+> directory. Before relying on it, follow `docs/agents/issue-tracker.md#verify-permission`
+> to verify the remote, assignment, absolute Git common directory and grant
 > hash. Locate the directory with `git rev-parse --path-format=absolute --git-common-dir`
 > even in a linked worktree. If verification fails or the grant is missing,
 > rely only on explicit user authorization for this task. Respect ownership,
