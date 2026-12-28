@@ -65,6 +65,8 @@ public sealed partial class LoopbackAudio
 
         internal Action<byte[], int, int, long> Mixer => calibration ?? (owner == null ? null : Mix);
         internal bool NeedsDelivery => capture?.NeedsDelivery == true;
+        internal long? BufferedEndSample => owner != null && control.TryGetOpenLease(out var revision, out _, out _)
+            ? capture?.BufferedEndSample(revision) ?? 0 : null;
 
         internal void Mix(byte[] data, int offset, int count, long start)
         {

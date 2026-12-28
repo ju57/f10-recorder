@@ -298,6 +298,12 @@ never changes the recording schema or session epoch.
 | 8–9 | Continues | Denied, permission restored, still disabled across loss and return |
 | 9–11 | Continues | Explicit Enable, both clients reset counters at 9.5 s with trustworthy acquisition times |
 
+Repeat both layouts with unequal packet periods. At cold start and during
+the 6 s microphone return, supply 100 ms of microphone audio one poll
+after playback first comes due. From 9 s, deliver 1 ms microphone packets
+against 100 ms playback packets. The check compares all samples and
+timestamps and requires the same SHA-256 as the encoder input below.
+
 Use the [launch effects and limits](test-effects.md#generated-recovery-markers).
 Run Release `F10Recorder.LoopbackChecks <loopback>` once. For **each** of
 `mixed` and `separate`, choose new folders under `artifacts/` and run the
@@ -338,14 +344,20 @@ require separate evidence.
 
 #### Recorded recovery results
 
-The Release check on 2026-12-28 used LoopbackChecks `AB19EC14B28F`,
-WorkerChecks `9240DE3294B9`, the scorer `F9BC3FAC243F` and FFmpeg
+The Release check on 2026-12-28 used LoopbackChecks `AD7F100BC289`,
+WorkerChecks `CE0F89A12B4A`, the scorer `F9BC3FAC243F` and FFmpeg
 `6E733E77A963` (SHA-256 prefixes). The original recovery path rejected
 the 44.1 kHz return. The revised path preserved every expected PCM sample
 through both losses, returns and counter resets. In both layouts the cold
 MP4 decoded to 660 consecutive pictures and 528,000 stereo frames per track.
 Each worker Save matched the scored file byte for byte and decoded to 600
 pictures and 480,000 stereo frames per track.
+
+With unequal device periods the first attempt lost microphone samples
+64 ms into a 100 ms playback packet. In the reverse order, playback
+consumed the first microphone samples before the packet arrived. After
+the delivery change both schedules matched the complete encoder inputs
+with one, two and four logical processors available to .NET.
 
 | Output | Markers per source and channel | Largest absolute offset | MP4 SHA-256 prefix |
 | --- | ---: | ---: | --- |
@@ -1151,6 +1163,15 @@ both cadences must still trip the 64-packet guard. Check disconnection and
 access denial with all 64 slots occupied. The 600 ms blocked Stop
 check also verifies progress and the warning before Stop returns, then
 compares every sample through the next two reconnects.
+
+An active microphone queue needs time to refill between playback writes.
+Deliver long playback packets in slices of up to 10 ms, preserving each
+sample and its acquisition time. If the microphone has yet to supply the
+slice, allow up to 20 ms beyond its end on the delayed output clock.
+Continue polling both devices. A stalled microphone cannot hold up the
+writer beyond that deadline. Without a pending microphone queue, including
+the synchronous calibration mixer, keep the full native packet.
+
 The worker joins the writer before processing packets or retrying. Successful
 retries log the retry begin, client start and start return QPC readings.
 Generated tests cannot establish the Windows device or desktop timing.

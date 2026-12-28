@@ -26,6 +26,7 @@ internal static class AudioPacketChecks
         CheckShortPacketDrift();
         CheckCorrectionReset();
         CheckSlowStart();
+        CheckMixerDeadline();
         var uncertain = new AudioPacketClock(rate);
         uncertain.Map(1000, frames, 2000, true, true);
         for (int i = 1; i <= 100; i++) Require(uncertain.Map(ulong.MaxValue, frames, long.MaxValue, false, false).Start == 2000 + i * frames, "Untrusted timestamp fields must not drive the packet clock.");
@@ -199,6 +200,59 @@ internal static class AudioPacketChecks
                 !reset.Boundary || reset.Start != 2 * rate || next.Boundary || next.Start != reset.Start + frames)
             {
                 throw new Exception("A clock correction crossed an invalid observation or a new acquisition anchor.");
+            }
+        }
+    }
+
+    static void CheckMixerDeadline()
+    {
+        const int frames = 480, bytes = frames * 8;
+        using var output = new MemoryStream();
+        using var expected = new MemoryStream();
+        var buffer = new AudioPacketBuffer(output, 48000, 2, "f32le", 0, (_, _, _, _) => { });
+        var writer = new TimestampedAudio(expected, 48000, 2, "f32le");
+        var block = Enumerable.Range(0, 10 * bytes).Select(i => (byte)(1 + i % 251)).ToArray();
+        buffer.Add(block, 0, 0, 0, true);
+        for (int i = 0; i < 10; i++)
+        {
+            // The microphone never supplies a packet. Keep the 20 ms
+            // grace after each slice ends, then deliver playback alone.
+            long due = (i + 3) * frames;
+            buffer.Advance(due - 1, microphoneEndSample: 0);
+            Check();
+            buffer.Advance(due, microphoneEndSample: 0);
+            writer.WriteAcquired(block, i * bytes, bytes, i * frames);
+            Check();
+        }
+        buffer.Advance(13 * frames, microphoneEndSample: 0);
+        writer.WriteAcquired(new byte[bytes], 0, bytes, 10 * frames);
+        Check();
+
+        // A synchronous calibration source does not have a queue. Its
+        // callback still receives each complete native packet.
+        using var calibration = new MemoryStream();
+        int calls = 0;
+        var direct = new AudioPacketBuffer(calibration, 48000, 2, "f32le", 0,
+            (_, _, count, _) =>
+            {
+                if (count != 2 * bytes)
+                {
+                    throw new Exception("Synchronous mixer lost the native packet boundary.");
+                }
+                calls++;
+            }, AudioTrackLayout.Separate);
+        direct.Add(block[..(2 * bytes)], 0, 0, 0, true);
+        direct.Advance(0);
+        if (calls != 1)
+        {
+            throw new Exception("A synchronous mixer waited for a nonexistent input queue.");
+        }
+
+        void Check()
+        {
+            if (!output.ToArray().AsSpan().SequenceEqual(expected.ToArray()))
+            {
+                throw new Exception("Stalled microphone changed playback data, delivery deadline or acquisition time.");
             }
         }
     }

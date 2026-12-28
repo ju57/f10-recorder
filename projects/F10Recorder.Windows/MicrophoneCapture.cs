@@ -72,8 +72,17 @@ public sealed partial class LoopbackAudio
         IAudioClient client;
         IAudioCaptureClient reader;
         long earliest, consumed, next, permissionCheck;
+        long _bufferedEndSample;
         bool started, disposed;
         internal InputFault Fault { get; private set; }
+
+        internal long BufferedEndSample(MicrophoneRevision expected)
+        {
+            lock (samples)
+            {
+                return lease == expected ? _bufferedEndSample : 0;
+            }
+        }
 
         // A short device period can fill the packet queue before the time
         // limit. Allow a full drain while the recovery writer wakes up.
@@ -319,6 +328,7 @@ public sealed partial class LoopbackAudio
                     recovering = false;
                 }
                 queue.Enqueue((first + skip, dataCopy));
+                _bufferedEndSample = next;
             }
             return true;
         }
@@ -377,6 +387,7 @@ public sealed partial class LoopbackAudio
             {
                 lease = default;
                 queue.Clear();
+                _bufferedEndSample = 0;
             }
             try { if (started) client.Stop(); }
             finally

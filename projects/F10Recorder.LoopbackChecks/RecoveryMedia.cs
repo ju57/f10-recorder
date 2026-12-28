@@ -71,6 +71,7 @@ public sealed partial class LoopbackAudio
         };
         MicrophoneDevice[] devices = [selected];
         var control = new WorkerMicrophone(() => devices);
+        bool crossed = scenario == Scenario.CrossedPeriods;
         control.Start(RecordingProfile.Load(Path.Combine(path, "fresh")), _ => { });
         endpoint = new Endpoint(scenario, Invalidated)
         {
@@ -87,7 +88,7 @@ public sealed partial class LoopbackAudio
             _ => 10
         };
         bool shortPackets = periodMs < 10;
-        if (!shortPackets)
+        if (!shortPackets && !crossed)
         {
             mic.Packets.Enqueue((0, 0, 480, 0, 0));
         }
@@ -95,7 +96,8 @@ public sealed partial class LoopbackAudio
         bool deliveredDuringStop = false;
         using var steps = pipeline = new Pipeline(control) { RecoveryStep = Step };
         string file = Path.Combine(path, name + ".mka");
-        using Stream stream = blockedStartMs.HasValue || blockedStop ? new ObservedOutput() : File.Create(file);
+        using Stream stream = blockedStartMs.HasValue || blockedStop || crossed
+            ? new ObservedOutput() : File.Create(file);
         if (stream is ObservedOutput closing && blockedStop)
         {
             endpoint.OnStop = () =>
@@ -161,9 +163,21 @@ public sealed partial class LoopbackAudio
             "Recovery selected a replacement, lost user intent or leaked a client.");
         if (stream is ObservedOutput output)
         {
-            CheckRecoveryPcm(output.ToArray(), layout, blockedStartMs, 600 - backlogMs);
-            string operation = blockedStop ? "Stop at 2000" : $"Start at {blockedStartMs}";
-            Console.WriteLine($"Passed {scenario} with 600 ms playback {operation} ms and continuous microphone PCM.");
+            byte[] transport = output.ToArray();
+            CheckRecoveryPcm(transport, layout, blockedStartMs, 600 - backlogMs);
+            if (crossed)
+            {
+                // The encoder and scorer consume the ordinary fixture.
+                // Bind both schedules to exactly the same transport bytes.
+                using var ordinary = File.OpenRead(file);
+                byte[] digest = SHA256.HashData(transport);
+                Require(digest.AsSpan().SequenceEqual(SHA256.HashData(ordinary)),
+                    "Crossed device periods changed the recorded calibration input.");
+                Console.WriteLine($"{name}.mka with crossed periods {Convert.ToHexString(digest)}");
+            }
+            string operation = blockedStop ? " with 600 ms playback Stop at 2000 ms" :
+                blockedStartMs.HasValue ? $" with 600 ms playback Start at {blockedStartMs} ms" : "";
+            Console.WriteLine($"Passed {scenario} {layout}{operation} and continuous microphone PCM.");
         }
         else
         {
@@ -252,6 +266,10 @@ public sealed partial class LoopbackAudio
             var state = control.State;
             string expected = ms is >= 7200 and < 8000 ? "muted" : ms is >= 8000 and < 9000 ? "disabled" : "enabled";
             Require(state.Choice.Id == selected.Id && state.Choice.Mode == expected, "Wrong microphone or intent.");
+            if (crossed && SupplyCrossedPackets(ms))
+            {
+                return;
+            }
             // Return at 96 kHz while playback is absent. Keep the 1 ms
             // period into normal mixing when playback returns at 7 s.
             if (periodMs == 1 && ms is >= 6000 and <= 7050)
@@ -274,6 +292,43 @@ public sealed partial class LoopbackAudio
                 mic.Packets.Enqueue((ms, position, 480, 0, ms == 9500 ? 1u : 0));
             }
         }
+    }
+
+    static bool SupplyCrossedPackets(int ms)
+    {
+        void Supply(int time, int origin, int frames)
+        {
+            ulong position = (ulong)(time - origin) * (uint)mic.DeviceRate / 1000;
+            mic.Packets.Enqueue((time, position, frames, 0, time == 9500 ? 1u : 0));
+        }
+
+        // A 100 ms input becomes readable one poll after playback is due.
+        // Cover cold start and an ordinary return during playback loss.
+        if (ms is <= 1010 or >= 6000 and <= 7110)
+        {
+            int origin = ms < 6000 ? 0 : 6000;
+            if (ms - origin >= 110 && ms % 100 == 10)
+            {
+                Supply(ms - 110, origin, 4800);
+            }
+            if (ms is not (1010 or 7110))
+            {
+                return true;
+            }
+            // Catch up to the regular 10 ms schedule after the long packet.
+            Supply(ms - 10, origin, 480);
+        }
+        // After explicit Enable, deliver 1 ms inputs throughout each
+        // 100 ms render period, including the simultaneous counter reset.
+        if (ms < 9000)
+        {
+            return false;
+        }
+        for (int time = Math.Max(9000, ms - 10); time < ms; time++)
+        {
+            Supply(time, time >= 9500 ? 9500 : 9000, 48);
+        }
+        return true;
     }
 
     static void CheckRecoveryPcm(byte[] actual, AudioTrackLayout layout, int? blockedStartMs, int coveredMs = 0)

@@ -110,11 +110,22 @@ public sealed partial class LoopbackAudio
             if ((flags & Silent) == 0 && Fail != "null")
             {
                 data = memory = Marshal.AllocCoTaskMem(p.Frames * 4);
-                int offsetMs = pipeline?.RecoveryStep != null ? p.TimeMs % 10 : 0;
-                var samples = pipeline?.RecoveryStep != null ? Markers(p.TimeMs - offsetMs, true, DeviceRate) :
-                    pipeline != null ? Pipeline.Tones(p.TimeMs, 997) :
-                    Enumerable.Repeat(p.Value, p.Frames).ToArray();
-                Marshal.Copy(samples, offsetMs * 48, data, p.Frames);
+                if (pipeline?.RecoveryStep != null)
+                {
+                    for (int i = 0; i < p.Frames; i += 480)
+                    {
+                        int time = p.TimeMs + i / 48;
+                        int offset = time % 10;
+                        var block = Markers(time - offset, true, DeviceRate);
+                        Marshal.Copy(block, offset * 48, data + i * 4, Math.Min(480, p.Frames - i));
+                    }
+                }
+                else
+                {
+                    var samples = pipeline != null ? Pipeline.Tones(p.TimeMs, 997) :
+                        Enumerable.Repeat(p.Value, p.Frames).ToArray();
+                    Marshal.Copy(samples, 0, data, p.Frames);
+                }
             }
             return 0;
         }

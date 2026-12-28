@@ -92,19 +92,24 @@ namespace F10Recorder
             }
         }
 
-        internal void Advance(long target)
+        internal void Advance(long target, long? microphoneEndSample = null)
         {
             if (target - Math.Max(written, initial) > rate * 2L)
             {
                 throw new IOException("Audio capture fell behind the system clock; capture must restart.");
             }
-            while (packets.Count > 0 && packets.Peek().Start <= target)
+            // A 100 ms microphone period can become readable just after
+            // playback is due. Give the input owner 20 ms after the end
+            // of each slice to poll. Never wait on the driver here.
+            long readyEndSample = Math.Max(microphoneEndSample ?? long.MaxValue, target - rate / 50);
+            while (packets.TryPeek(out var packet) && packet.Start + packet.Skip <= target)
             {
-                Packet packet = packets.Dequeue();
                 int frames = packet.Data.Length / align;
-                int offset = packet.Start < 0 ? (int)Math.Min(frames, -packet.Start) : packet.Skip;
+                int offset = packet.Start < 0
+                    ? Math.Max(packet.Skip, (int)Math.Min(frames, -packet.Start)) : packet.Skip;
                 if (offset == frames)
                 {
+                    packets.Dequeue();
                     continue;
                 }
                 long start = packet.Start + offset;
@@ -112,15 +117,36 @@ namespace F10Recorder
                 {
                     throw new IOException("Native audio arrived after its idle range was emitted; capture must restart.");
                 }
+                // A long render packet can span more microphone packets than
+                // the input queue holds. Deliver it at the same cadence as
+                // idle PCM so the input can refill between mixer calls. Split
+                // the last two slices evenly to avoid a tiny final PTS step.
+                int count = frames - offset;
+                int period = silence.Length / align;
+                if (microphoneEndSample.HasValue && count > period)
+                {
+                    count = Math.Min(period, count / 2);
+                }
+                if (start + count > readyEndSample)
+                {
+                    break;
+                }
                 if (packet.Boundary)
                 {
                     WriteSilence(start);
                 }
-                WritePacket(packet.Data, offset * align, (frames - offset) * align, start);
-                written = start + frames - offset;
+                WritePacket(packet.Data, offset * align, count * align, start);
+                written = start + count;
+                packet.Skip = offset + count;
+                packet.Boundary = false;
+                if (packet.Skip == frames)
+                {
+                    packets.Dequeue();
+                }
             }
             long silenceTarget = packets.Count == 0 ? target : packets.Peek().Boundary ? Math.Min(target,
                 packets.Peek().Start) : written;
+            silenceTarget = Math.Min(silenceTarget, readyEndSample);
             if (silenceTarget > written)
             {
                 WriteSilence(silenceTarget);

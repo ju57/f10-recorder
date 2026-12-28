@@ -199,7 +199,7 @@ namespace F10Recorder
                     // Keep the original mux stream and common epoch through a known absence.
                     while (!stopping && Position() < retryAtSample.Value)
                     {
-                        buffer.Advance(Math.Max(0, Position() - SampleRate / 10));
+                        buffer.Advance(Math.Max(0, Position() - SampleRate / 10), track?.BufferedEndSample);
                         WaitForAudio(10);
                     }
                 }
@@ -245,7 +245,7 @@ namespace F10Recorder
                                 owner.playbackInterrupted = owner.unavailable = true;
                             }
                             long limit = Math.Max(Volatile.Read(ref _startSample), now - maxDelay);
-                            buffer.Advance(Math.Min(target, limit));
+                            buffer.Advance(Math.Min(target, limit), track?.BufferedEndSample);
                             if (finished.Wait(10))
                             {
                                 break;
@@ -360,7 +360,7 @@ namespace F10Recorder
                     return null;
                 }
                 incompatible = false;
-                CaptureEndpoint(capture, buffer, deviceRate, retryStartSample);
+                CaptureEndpoint(capture, buffer, track, deviceRate, retryStartSample);
                 return null;
             }
             catch (COMException ex) when (DeviceUnavailable(ex.ErrorCode))
@@ -389,7 +389,7 @@ namespace F10Recorder
             }
         }
 
-        private void CaptureEndpoint(IAudioCaptureClient capture, AudioPacketBuffer buffer,
+        private void CaptureEndpoint(IAudioCaptureClient capture, AudioPacketBuffer buffer, MicrophoneTrack track,
             int deviceRate, long? retryStartSample)
         {
             var packets = new PlaybackPackets(buffer, mediaClock, SampleRate, deviceRate);
@@ -442,7 +442,7 @@ namespace F10Recorder
                 }
 
                 retryStartSample = null;
-                buffer.Advance(Math.Max(0, Position() - cushion));
+                buffer.Advance(Math.Max(0, Position() - cushion), track?.BufferedEndSample);
                 if (unavailable)
                 {
                     // The first drain must succeed before clearing the warning.

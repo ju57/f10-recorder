@@ -170,6 +170,14 @@ public sealed partial class LoopbackAudio
                 {
                     return loss;
                 }
+                if (scenario == Scenario.CrossedPeriods && ms >= 9000)
+                {
+                    if (ms is > 9000 and <= 11000 && ms % 100 == 0 && last != ms - 100)
+                    {
+                        frames = 4800;
+                    }
+                    return 0;
+                }
                 if (ms != last && ms < 11000 && (recovery || ms is not (>= 8000 and < 10000)))
                 {
                     frames = 480;
@@ -196,6 +204,11 @@ public sealed partial class LoopbackAudio
                 last = ms;
             }
             frames = 480;
+            if (scenario == Scenario.CrossedPeriods && last > 9000)
+            {
+                last -= 100;
+                frames = 4800;
+            }
             // WASAPI can count native mix frames even when the client
             // receives converted PCM. Include sub-millisecond QPC jitter.
             position = (ulong)(last - activated) * (uint)_deviceRate / 1000;
@@ -209,7 +222,7 @@ public sealed partial class LoopbackAudio
             {
                 qpc -= 1000;
             }
-            data = ptr = Marshal.AllocCoTaskMem(3840);
+            data = ptr = Marshal.AllocCoTaskMem((int)frames * 8);
             if (pipeline != null)
             {
                 qpc = (ulong)(30_000_000 + last * 10000L);
@@ -219,8 +232,12 @@ public sealed partial class LoopbackAudio
                     position = (ulong)(last - 9500) * 48;
                     flags = last == 9500 ? 1u : 0;
                 }
-                var samples = recovery ? Markers(last, false, _deviceRate) : Pipeline.Tones(last, 440, 660);
-                Marshal.Copy(samples, 0, ptr, 960);
+                for (int i = 0; i < frames; i += 480)
+                {
+                    var samples = recovery
+                        ? Markers(last + i / 48, false, _deviceRate) : Pipeline.Tones(last, 440, 660);
+                    Marshal.Copy(samples, 0, ptr + i * 8, 960);
+                }
             }
             else Marshal.Copy(Enumerable.Repeat(ms < 1000 ? .25f : -.5f, 960).ToArray(), 0, ptr, 960);
             return 0;
