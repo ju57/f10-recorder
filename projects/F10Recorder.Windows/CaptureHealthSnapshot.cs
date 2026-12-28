@@ -37,7 +37,9 @@ internal sealed class CaptureVideoProgress
         advancedAt = elapsed;
     }
 
-    internal bool WindowInputLost { get; private set; }
+    // The launch predicate also reads this while the audio pipe is connecting.
+    volatile bool _windowInputLost;
+    internal bool WindowInputLost => _windowInputLost;
 
     internal bool ObserveWindowInput(string message)
     {
@@ -57,7 +59,7 @@ internal sealed class CaptureVideoProgress
             }
         }
         // Keep the worker's loss decision even if buffered output arrives later.
-        WindowInputLost = true;
+        _windowInputLost = true;
         return true;
     }
 

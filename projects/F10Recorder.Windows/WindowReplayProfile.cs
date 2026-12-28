@@ -9,6 +9,13 @@ internal sealed class WindowReplayBinding
 {
     (long Handle, int Process, long Birth)? original;
 
+    long? _interruptedGeneration;
+    internal long? InterruptedGeneration => _interruptedGeneration;
+    internal void ResetDelivery() => _interruptedGeneration = null;
+
+    internal WindowTargetSnapshot CheckDelivery(WindowTargetSnapshot target, bool interrupted, WindowMotion motion = null) =>
+        WindowReplayProfile.CheckDelivery(target, ref _interruptedGeneration, interrupted, motion);
+
     long _retryAtMilliseconds;
 
     internal void DelayEncoderRetry(long nowMilliseconds, int failures)
@@ -29,12 +36,18 @@ internal sealed class WindowReplayBinding
     }
 
     internal bool CheckLaunch(WindowTargetSnapshot expected, WindowTargetSnapshot actual,
-        CaptureLifecycle capture, CaptureAttempt attempt)
+        CaptureLifecycle capture, CaptureAttempt attempt, bool inputLost = false)
     {
         var observed = Verify(actual);
         if (!ScreenshotCapture.SameTarget(expected, observed))
         {
             throw new WindowLaunchInterruptedException(capture, attempt, observed);
+        }
+        if (inputLost)
+        {
+            // The producer can block on video before connecting the audio pipe.
+            // Keep the loss latched beyond startup cleanup on this generation.
+            throw new WindowLaunchInterruptedException(capture, attempt, CheckDelivery(observed, true));
         }
         return true;
     }

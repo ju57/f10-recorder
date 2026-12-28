@@ -98,7 +98,10 @@ before acquisition draining, while completed footage can remain available for
 saving. Rebinding starts a fresh attempt and independent replay timeline.
 
 During selected-window startup, the prelaunch and audio connection checks
-can detect a changed source before the worker attaches a process. The worker
+can detect a changed source before the worker attaches a process.
+While accepting the audio pipe, the same predicate checks the native
+window timeout at each connection poll. Only the same verified generation
+can latch a stall. It must still pass the motion check after cleanup. The worker
 reports that observation after releasing the producer lock and before waiting
 for cleanup. It checks the source again without the generic encoder retry delay.
 The controlled checks cover minimization, ambiguity, same-title replacement,

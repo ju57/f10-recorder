@@ -51,6 +51,7 @@ namespace F10Recorder
         double lastSegmentEnd, lastSegmentAt;
         long encodedFrames, reportedDrops, reportedDuplicates;
         readonly CaptureVideoProgress _videoProgress = new CaptureVideoProgress();
+        internal bool WindowInputLost => _videoProgress.WindowInputLost;
         internal long? PendingVideoStartQpc => stopped || disposed
             ? null : _videoProgress.PendingStartQpc(Stopwatch.GetTimestamp());
         double encodingSpeed, metricsAt, cpuSeconds, cpuPercent;
@@ -1730,7 +1731,6 @@ namespace F10Recorder
             var binding = new WindowReplayBinding();
             var recovery = new WindowReturnProbe();
             long generation = -1;
-            long? interruptedGeneration = null;
             bool capturing = false, awaitingLoss = false;
             int failures = 0;
             WindowTargetSnapshot CheckReturn(WindowTargetSnapshot expected, WindowTargetSnapshot waiting)
@@ -1778,7 +1778,7 @@ namespace F10Recorder
                     {
                         return recovery.Waiting(waiting, canvas);
                     }
-                    return WindowReplayProfile.CheckDelivery(expected, ref interruptedGeneration, false, pictures);
+                    return binding.CheckDelivery(expected, false, pictures);
                 }
                 finally
                 {
@@ -1815,8 +1815,8 @@ namespace F10Recorder
                             var observed = target;
                             bool stalled = capturing && target.Available && target.Generation == generation &&
                                 current.ReadHealth().WindowVideoInterrupted;
-                            target = WindowReplayProfile.CheckDelivery(observed, ref interruptedGeneration, stalled);
-                            if (!capturing && observed.Available && !target.Available && observed.Generation == interruptedGeneration)
+                            target = binding.CheckDelivery(observed, stalled);
+                            if (!capturing && observed.Available && !target.Available && observed.Generation == binding.InterruptedGeneration)
                             {
                                 target = CheckReturn(observed, target);
                             }
@@ -1865,7 +1865,7 @@ namespace F10Recorder
                                 {
                                     continue;
                                 }
-                                interruptedGeneration = null;
+                                binding.ResetDelivery();
                                 capturing = false;
                                 if (currentReplay.HasValue)
                                 {
@@ -1916,7 +1916,8 @@ namespace F10Recorder
                             var expected = target;
                             var starting = attempt;
                             current = new CaptureSession(settings, cache, false, () => !capture.IsCurrent(starting), target,
-                                () => binding.CheckLaunch(expected, windowTarget(), capture, starting),
+                                () => binding.CheckLaunch(expected, windowTarget(), capture, starting,
+                                    Volatile.Read(ref storageSession)?.WindowInputLost == true),
                                 BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone,
                                 qualificationBinding: storage.SourceQualification);
                             currentReplay = replays.RegisterSession(current);
@@ -1938,7 +1939,7 @@ namespace F10Recorder
                             }
                             generation = target.Generation;
                             recovery.ProducerAttached();
-                            interruptedGeneration = null;
+                            binding.ResetDelivery();
                             capturing = true;
                             awaitingLoss = true;
                             AttachReplay(currentReplay.Value, current);
@@ -1947,8 +1948,7 @@ namespace F10Recorder
                         // Remember a stall or exit detected during maintenance, even
                         // if a late frame arrives before the next target poll.
                         var health = current.ReadHealth();
-                        if (!WindowReplayProfile.CheckDelivery(target, ref interruptedGeneration,
-                            health.WindowVideoInterrupted).Available) continue;
+                        if (!binding.CheckDelivery(target, health.WindowVideoInterrupted).Available) continue;
                         if (!health.Healthy)
                         {
                             throw new IOException("Window capture stopped advancing.");

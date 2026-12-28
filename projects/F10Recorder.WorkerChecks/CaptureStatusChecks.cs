@@ -473,6 +473,37 @@ internal static class CaptureStatusChecks
             Require(running.ObserveWindowInput(Report) && running.Stalled(1.2),
                 "A buffered frame overrode the native interruption.");
         });
+        Check("window-input-loss-during-audio-connection", () =>
+        {
+            var target = new WindowTargetSnapshot
+            {
+                Phase = CapturePhase.Starting, Handle = 123, ProcessId = 24, ProcessStartedUtcTicks = 123, Generation = 7
+            };
+            var binding = new WindowReplayBinding();
+            var progress = new CaptureVideoProgress();
+            var capture = new CaptureLifecycle(false, _ => { });
+            Require(capture.TryBeginAttempt("Starting", out var attempt), "Could not start the original window.");
+            bool SourceValid() => binding.CheckLaunch(target, target, capture, attempt, progress.WindowInputLost);
+            Require(SourceValid(), "Slow audio connection alone stopped an available source.");
+            const string Report = "[Parsed_gfxcapture_0 @ 00000130fb8aea40] F10 window acquisition interrupted";
+            Require(progress.ObserveWindowInput(Report), "Native signal missed.");
+            try
+            {
+                SourceValid();
+                throw new InvalidOperationException("The audio connection kept waiting after window acquisition stopped.");
+            }
+            catch (WindowLaunchInterruptedException loss)
+            {
+                loss.ReportLoss();
+            }
+            var status = capture.ReadCaptureStatus();
+            Require(status.Phase == CapturePhase.WaitingForTarget && !status.Ready && !capture.IsCurrent(attempt),
+                "Startup loss was not published before producer cleanup.");
+            Require(binding.InterruptedGeneration == target.Generation && !binding.CheckDelivery(target, false).Available,
+                "The next launch bypassed motion proof after a startup stall.");
+            binding.ResetDelivery();
+            Require(binding.CheckDelivery(target, false).Available, "An explicit restart could not clear the stall.");
+        });
         Check("unconfirmed-video-launch-is-feedback-only", () =>
         {
             var progress = new CaptureVideoProgress();
