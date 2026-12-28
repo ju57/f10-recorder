@@ -121,6 +121,12 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     // has not exited, withhold acknowledgement and let the screenshot fail.
     async Task PrepareScreenshotAsync(WorkerEvent item)
     {
+        // The worker can cancel on source loss before the UI polls the
+        // request. Leave the replacement warning and its presenter alone.
+        if (!ScreenshotInProgress)
+        {
+            return;
+        }
         _preparingSequence = item.Sequence;
         string instance = status.Instance;
         try

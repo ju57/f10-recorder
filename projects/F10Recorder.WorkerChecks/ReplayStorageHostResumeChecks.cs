@@ -170,7 +170,7 @@ internal static class ReplayStorageHostResumeChecks
         {
             primary = original;
             finished.Reset();
-            host.PrepareRemoteScreenshot = () =>
+            host.PrepareRemoteScreenshot = _ =>
             {
                 primary = afterPreparation;
                 return Task.CompletedTask;
@@ -245,7 +245,7 @@ internal static class ReplayStorageHostResumeChecks
 
             host.Notification += Observe;
             host.Changed += Changed;
-            host.PrepareRemoteScreenshot = () => preparation.Task;
+            host.PrepareRemoteScreenshot = _ => preparation.Task;
             try
             {
                 host.TakeScreenshot();
@@ -270,6 +270,47 @@ internal static class ReplayStorageHostResumeChecks
                 host.Notification -= Observe;
                 host.Changed -= Changed;
             }
+        }
+
+        // Source loss can precede the first poll. No client will hide the
+        // warning or acknowledge a preparation that is already cancelled.
+        host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Ready"), new(), false, false);
+        var acknowledgement = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelledBeforePoll = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool interrupted = false;
+        void ObserveCancellation(RecorderNotice item)
+        {
+            if (item.Title == "Screenshot not saved")
+            {
+                interrupted = item.Message.Contains("interrupted", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        void Finished()
+        {
+            if (interrupted && !host.ScreenshotInProgress)
+            {
+                cancelledBeforePoll.TrySetResult();
+            }
+        }
+        host.Notification += ObserveCancellation;
+        host.Changed += Finished;
+        host.PrepareRemoteScreenshot = token => RecorderWorker.WaitForScreenshotAsync(acknowledgement.Task, "current", token);
+        try
+        {
+            host.TakeScreenshot();
+            Require(host.ScreenshotInProgress, "Missing pending preparation.");
+            host.PresentCaptureStatus(new(CapturePhase.WaitingForTarget, false, "Lost"), new(), false, false);
+            Require(cancelledBeforePoll.Task.Wait(2000) && !acknowledgement.Task.IsCompleted &&
+                Volatile.Read(ref reads) == 0 && host.LastScreenshot == null,
+                "Pre-poll loss reported a host failure, waited for the UI or allowed a read.");
+            checks.Add("pre-poll-loss-retires-tagged-screenshot-without-reading");
+        }
+        finally
+        {
+            acknowledgement.TrySetResult();
+            host.PrepareRemoteScreenshot = null;
+            host.Notification -= ObserveCancellation;
+            host.Changed -= Finished;
         }
 
         // Cancellation cannot expose a notice to an outstanding image read.
@@ -336,7 +377,7 @@ internal static class ReplayStorageHostResumeChecks
         var second = first with { RecoveryWarningId = Guid.NewGuid() };
         host.Notification += Observe;
         host.Changed += Changed;
-        host.PrepareRemoteScreenshot = () => ++requests == 1
+        host.PrepareRemoteScreenshot = _ => ++requests == 1
             ? preparation.Task : Task.FromException(new IOException("No image reader in this check."));
         try
         {
@@ -388,7 +429,7 @@ internal static class ReplayStorageHostResumeChecks
             }
         };
         host.PreparingScreenshot += () => preparations++;
-        host.PrepareRemoteScreenshot = () =>
+        host.PrepareRemoteScreenshot = _ =>
         {
             remote++;
             return Task.FromException(new IOException("No image reader in this check."));
@@ -434,7 +475,7 @@ internal static class ReplayStorageHostResumeChecks
                 guidance++;
             }
         };
-        host.PrepareRemoteScreenshot = () => RecorderWorker.WaitForScreenshotAsync(Task.FromException(new TimeoutException()));
+        host.PrepareRemoteScreenshot = _ => RecorderWorker.WaitForScreenshotAsync(Task.FromException(new TimeoutException()));
         host.TakeScreenshot();
         host.TakeScreenshot();
         Require(!host.Paused && !host.ScreenshotInProgress && preparations == 4 && guidance == 2,

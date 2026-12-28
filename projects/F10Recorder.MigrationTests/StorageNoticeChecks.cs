@@ -786,6 +786,26 @@ internal static class StorageNoticeChecks
         // A command reply can show the phase before the event poll.
         Poll();
         Require(stack.Target.HasNotice, "Missing status-only target warning.");
+        // A transport timeout on this same instance does not change the
+        // source, replace its outage or alter a user dismissal.
+        var activePhase = phase;
+        phase = CapturePhase.Reconnecting;
+        Poll();
+        phase = activePhase;
+        Poll();
+        Require(stack.Target.HasNotice, "Reconnect lost an active warning.");
+        stack.Target.Dismiss();
+        phase = CapturePhase.Reconnecting;
+        Poll();
+        phase = activePhase;
+        Poll();
+        if (stack.Target.HasNotice)
+        {
+            failures.Add("Reconnecting revived a dismissed " + phase + " warning.");
+        }
+        id = Guid.NewGuid();
+        Poll();
+        Require(stack.Target.HasNotice, "Reconnect suppressed a new outage.");
         if (phase == CapturePhase.Recovering)
         {
             Event(Guid.NewGuid());

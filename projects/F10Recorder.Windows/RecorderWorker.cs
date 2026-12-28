@@ -15,14 +15,19 @@ internal static class RecorderWorker
     internal static bool MatchesScreenshot(string pending, WorkerRequest reply) =>
         reply.Command == "screenshotPrepared" && pending == reply.OperationId;
 
-    internal static async Task WaitForScreenshotAsync(Task prepared)
+    internal static async Task WaitForScreenshotAsync(Task prepared, string operationId = null,
+        CancellationToken interruption = default)
     {
         try
         {
-            await prepared.WaitAsync(TimeSpan.FromSeconds(3));
+            // Only tagged acknowledgements can be retired early. A late
+            // legacy reply must not release a subsequent screenshot.
+            var cancel = operationId != null ? interruption : CancellationToken.None;
+            await prepared.WaitAsync(TimeSpan.FromSeconds(3), cancel);
         }
         catch (TimeoutException error)
         {
+            interruption.ThrowIfCancellationRequested();
             // A stalled UI and an unconfirmed notice-host exit both withhold
             // preparation. Neither permits the image reader to start.
             throw new IOException("F10 could not confirm that all notices closed. Reopen F10 and try again.", error);
@@ -167,7 +172,7 @@ internal static class RecorderWorker
         host.QuitRequested += () => { if (UiAlive()) Event("quit"); else Stop(); };
         host.ReplayOutcome += (message, success, request, state) => Enqueue(WorkerEvent.Saved(message, success, request, state));
         host.Notification += notice => Enqueue(WorkerEvent.Notice(notice));
-        host.PrepareRemoteScreenshot = async () =>
+        host.PrepareRemoteScreenshot = async interruption =>
         {
             if (!UiAlive()) return;
             screenshotPrepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -175,7 +180,7 @@ internal static class RecorderWorker
             Event("prepareScreenshot", screenshotId);
             try
             {
-                await WaitForScreenshotAsync(screenshotPrepared.Task);
+                await WaitForScreenshotAsync(screenshotPrepared.Task, screenshotId, interruption);
             }
             finally
             {

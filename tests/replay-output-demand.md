@@ -1408,7 +1408,9 @@ dummy playback ID. Missing, invalid and withdrawn receipts must all refuse
 Resume without starting a producer or saving a running preference.
 An additional isolated host uses a closed source and a rejecting image
 reader. Delay the UI acknowledgement, then deliver a new loss or a
-coalesced interruption. Neither late reply can start a read. Hold a
+coalesced interruption. Neither late reply can start a read. Interrupt
+a tagged preparation before the first UI poll. Require an interruption
+notice without a reply, timeout guidance or reader access. Hold a
 controlled read through a loss and require screenshot exclusion until
 the reader finishes. Reverse the order and request an image immediately
 after a source warning, including one coalesced with recovery. Neither

@@ -1085,6 +1085,31 @@ internal static class CaptureStatusChecks
             notices.ProtectWarning(null, 5 * second);
             Require(notices.ProtectsWarning(5 * second), "The current source lost the screenshot guard.");
         });
+        Check("screenshot-cancellation-preserves-untagged-reply-isolation", () =>
+        {
+            using var interrupted = new CancellationTokenSource();
+            var ack = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var tagged = RecorderWorker.WaitForScreenshotAsync(ack.Task, "cancelled", interrupted.Token);
+            var legacy = RecorderWorker.WaitForScreenshotAsync(ack.Task, null, interrupted.Token);
+            interrupted.Cancel();
+            Require(!legacy.IsCompleted, "An untagged acknowledgement could release a newer request.");
+            ack.SetResult();
+            legacy.GetAwaiter().GetResult();
+            var timedOut = RecorderWorker.WaitForScreenshotAsync(Task.FromException(new TimeoutException()), null,
+                interrupted.Token);
+            foreach (var request in new[] { tagged, timedOut })
+            {
+                try
+                {
+                    request.GetAwaiter().GetResult();
+                    throw new IOException("Cancelled preparation succeeded.");
+                }
+                catch (OperationCanceledException error) when (error.CancellationToken == interrupted.Token)
+                {
+                    // The host can report interruption without suggesting a restart.
+                }
+            }
+        });
         Check("notice-exit-timeout-keeps-screenshot-blocked-with-recovery", () =>
         {
             int reads = 0, rejected = 0;

@@ -511,6 +511,27 @@ internal static class NoticeFixture
         }
         hidden.SetResult(true);
         await acknowledged.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        int hides = 0, drains = 0;
+        recorder.PreparingScreenshot += () => hides++;
+        recorder.WaitForNoticeExit = () =>
+        {
+            drains++;
+            return Task.FromResult(true);
+        };
+        // A source loss cancelled preparation before the first event poll.
+        // Its stale request must not hide the warning that replaced it.
+        recorder.Update(new WorkerStatus
+        {
+            Instance = "test",
+            ScreenshotInProgress = false,
+            CorrelatedScreenshots = true,
+            Events = [new WorkerEvent { Kind = "prepareScreenshot", Message = "cancelled", Sequence = 2,
+                CreatedQpc = Stopwatch.GetTimestamp() }]
+        });
+        if (hides != 0 || drains != 0)
+        {
+            throw new IOException("Cancelled screenshot preparation hid the source warning.");
+        }
         var legacyAck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var legacy = new WorkerRecorder(new WorkerStatus { Instance = "legacy" }, request =>
         {

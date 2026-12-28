@@ -115,7 +115,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     }
     public string EngineCapabilityContext { get; private set; }
     public bool Saving => engine?.IsSaving == true;
-    internal Func<Task> PrepareRemoteScreenshot;
+    internal Func<CancellationToken, Task> PrepareRemoteScreenshot;
     internal void ExcludeUiProcess(int id) => foreground.ExcludeProcess(id);
     public event Action Changed;
     public event Action OpenSettingsRequested;
@@ -824,9 +824,9 @@ internal sealed class RecorderHost : IWindowsRecorder
             }
             if (PrepareRemoteScreenshot != null)
             {
-                // Let the pending preparation settle or time out before
-                // accepting a new request, even when the image was cancelled.
-                await PrepareRemoteScreenshot();
+                // Only the worker can tell whether a late acknowledgement
+                // is distinguishable from the next operation.
+                await PrepareRemoteScreenshot(token);
             }
             await Task.Delay(150, token);
             token.ThrowIfCancellationRequested();

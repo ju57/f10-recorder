@@ -459,6 +459,12 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             HideForScreenshot();
         }
+        // A transport timeout reuses the last worker snapshot. It does
+        // not end the outage, dismiss its card or undo a user dismissal.
+        if (phase == CapturePhase.Reconnecting && !paused)
+        {
+            return;
+        }
         bool rearmed = _sourceRearmed;
         _sourceRearmed = false;
         var heading = paused ? null : RecorderNotifications.TargetHeading(phase);

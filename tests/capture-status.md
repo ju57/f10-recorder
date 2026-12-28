@@ -137,14 +137,18 @@ and warning route. It cannot turn a generic recovery into window loss. The UI
 waits directly on the shared fullscreen host shutdown task before acknowledging
 a screenshot. A timeout or unconfirmed exit withholds that acknowledgement.
 Check that the worker blocks the read and tells the user to reopen F10 on
-the first and subsequent failures. Ordinary recovery preserves the two-second
+the first and subsequent failures. A loss before the first poll cancels
+a tagged preparation without hiding the new warning or waiting for the UI.
+An untagged request must still settle or time out before another can start.
+In either case, report interruption and refuse the read. Ordinary recovery preserves the two-second
 screenshot guard. Retiring the warning scope clears that guard.
 
 Each distinct window outage gets a warning ID independent of the selected
 window ID. An immediate command reply and a later queued event for the
 same outage share that ID. Verify that dismissing the first survives the
 second, even across intervening command replies and a different recovery
-warning. An unrelated failure cannot inherit a dismissed window's cause.
+warning. Reconnecting to the same worker must preserve an active warning
+and respect a dismissal. An unrelated failure cannot inherit a dismissed window's cause.
 A retry can fail again before Buffering is sampled. Verify that the
 next failure shows exactly once even with identical text and phase.
 If a return probe fails before the original interruption reaches the UI,
