@@ -397,6 +397,10 @@ namespace F10Recorder
             long cushion = SampleRate / 10;
             while (!stopping)
             {
+                // An empty poll cannot establish silence for time that
+                // elapsed during the call. A full-period packet may have
+                // become readable before the capture thread resumed.
+                long deliverySample = Math.Max(0, Position() - cushion);
                 uint frames;
                 Check(capture.GetNextPacketSize(out frames));
                 while (frames > 0 && !stopping)
@@ -442,7 +446,7 @@ namespace F10Recorder
                 }
 
                 retryStartSample = null;
-                buffer.Advance(Math.Max(0, Position() - cushion), track?.BufferedEndSample);
+                buffer.Advance(deliverySample, track?.BufferedEndSample);
                 if (unavailable)
                 {
                     // The first drain must succeed before clearing the warning.

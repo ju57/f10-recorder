@@ -90,7 +90,7 @@ public sealed partial class LoopbackAudio
         bool shortPackets = periodMs < 10;
         if (!shortPackets && !crossed)
         {
-            mic.Packets.Enqueue((0, 0, 480, 0, 0));
+            SupplyMicrophone(0, 480);
         }
         int backlogMs = shortPackets ? 100 : 300;
         bool deliveredDuringStop = false;
@@ -203,12 +203,11 @@ public sealed partial class LoopbackAudio
         void Change(MicrophoneAction action) =>
             control.Change(new(control.State.Revision, action), Stopwatch.GetTimestamp(), default);
 
-        void ShortPackets(int ms, int origin)
+        void ShortPackets(int ms)
         {
             for (int timeMs = ms - 10; timeMs < ms; timeMs += periodMs)
             {
-                ulong position = (ulong)(timeMs - origin) * (uint)mic.DeviceRate / 1000;
-                mic.Packets.Enqueue((timeMs, position, periodMs * 48, 0, 0));
+                SupplyMicrophone(timeMs, periodMs * 48);
             }
         }
 
@@ -216,7 +215,7 @@ public sealed partial class LoopbackAudio
         {
             if (shortPackets && ms <= 600)
             {
-                ShortPackets(ms, 0);
+                ShortPackets(ms);
                 if (ms < 600)
                 {
                     return;
@@ -276,7 +275,7 @@ public sealed partial class LoopbackAudio
             {
                 if (ms > 6000)
                 {
-                    ShortPackets(ms, 6000);
+                    ShortPackets(ms);
                 }
                 if (ms < 7050)
                 {
@@ -287,21 +286,26 @@ public sealed partial class LoopbackAudio
             // recorder has confirmed it and reopened the microphone gate.
             if (ms is < 5100 or >= 6000 and < 7200 or >= 9000)
             {
-                int origin = ms >= 9500 ? 9500 : ms >= 9000 ? 9000 : ms >= 6000 ? 6000 : 0;
-                ulong position = (ulong)(ms - origin) * (uint)mic.DeviceRate / 1000;
-                mic.Packets.Enqueue((ms, position, 480, 0, ms == 9500 ? 1u : 0));
+                SupplyMicrophone(ms, 480);
             }
         }
     }
 
+    static void SupplyMicrophone(int timeMs, int frames)
+    {
+        int originMs = timeMs switch
+        {
+            >= 9500 => 9500,
+            >= 9000 => 9000,
+            >= 6000 => 6000,
+            _ => 0
+        };
+        ulong position = (ulong)(timeMs - originMs) * (uint)mic.DeviceRate / 1000;
+        mic.Packets.Enqueue((timeMs, position, frames, 0, timeMs == 9500 ? 1u : 0));
+    }
+
     static bool SupplyCrossedPackets(int ms)
     {
-        void Supply(int time, int origin, int frames)
-        {
-            ulong position = (ulong)(time - origin) * (uint)mic.DeviceRate / 1000;
-            mic.Packets.Enqueue((time, position, frames, 0, time == 9500 ? 1u : 0));
-        }
-
         // A 100 ms input becomes readable one poll after playback is due.
         // Cover cold start and an ordinary return during playback loss.
         if (ms is <= 1010 or >= 6000 and <= 7110)
@@ -309,14 +313,14 @@ public sealed partial class LoopbackAudio
             int origin = ms < 6000 ? 0 : 6000;
             if (ms - origin >= 110 && ms % 100 == 10)
             {
-                Supply(ms - 110, origin, 4800);
+                SupplyMicrophone(ms - 110, 4800);
             }
             if (ms is not (1010 or 7110))
             {
                 return true;
             }
             // Catch up to the regular 10 ms schedule after the long packet.
-            Supply(ms - 10, origin, 480);
+            SupplyMicrophone(ms - 10, 480);
         }
         // After explicit Enable, deliver 1 ms inputs throughout each
         // 100 ms render period, including the simultaneous counter reset.
@@ -326,7 +330,7 @@ public sealed partial class LoopbackAudio
         }
         for (int time = Math.Max(9000, ms - 10); time < ms; time++)
         {
-            Supply(time, time >= 9500 ? 9500 : 9000, 48);
+            SupplyMicrophone(time, 48);
         }
         return true;
     }

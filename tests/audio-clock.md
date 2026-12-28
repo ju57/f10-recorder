@@ -303,6 +303,9 @@ the 6 s microphone return, supply 100 ms of microphone audio one poll
 after playback first comes due. From 9 s, deliver 1 ms microphone packets
 against 100 ms playback packets. The check compares all samples and
 timestamps and requires the same SHA-256 as the encoder input below.
+Let the final empty playback poll cross the first 100 ms boundary by
+one sample. Only time observed before that poll can establish inactivity.
+Verify that an actually late packet still fails the separate late test.
 
 Use the [launch effects and limits](test-effects.md#generated-recovery-markers).
 Run Release `F10Recorder.LoopbackChecks <loopback>` once. For **each** of
@@ -358,6 +361,13 @@ With unequal device periods the first attempt lost microphone samples
 consumed the first microphone samples before the packet arrived. After
 the delivery change both schedules matched the complete encoder inputs
 with one, two and four logical processors available to .NET.
+
+The empty-poll test originally emitted one sample of silence over valid
+audio and interrupted recording. After sampling the delivery clock before
+polling, LoopbackChecks `58165FBA6030` reproduced both encoder inputs
+byte for byte. WorkerChecks `63F45626B8F2` saved both layouts again
+from the 22 verified segments. Each result had the same complete digest
+as the calibrated replay below.
 
 | Output | Markers per source and channel | Largest absolute offset | MP4 SHA-256 prefix |
 | --- | ---: | ---: | --- |

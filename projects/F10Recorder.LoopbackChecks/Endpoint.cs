@@ -156,6 +156,8 @@ public sealed partial class LoopbackAudio
         internal Func<int> OnStop;
         public int Stop() { Stops++; return OnStop?.Invoke() ?? 0; }
 
+        int LongPacketStartMs => (ms / 100 - 1) * 100;
+
         public int GetNextPacketSize(out uint frames)
         {
             frames = 0;
@@ -172,7 +174,16 @@ public sealed partial class LoopbackAudio
                 }
                 if (scenario == Scenario.CrossedPeriods && ms >= 9000)
                 {
-                    if (ms is > 9000 and <= 11000 && ms % 100 == 0 && last != ms - 100)
+                    if (ms == 9090)
+                    {
+                        // The poll found no packet. Let the input owner run
+                        // before returning, crossing the 100 ms boundary by
+                        // one sample on the 3 MHz acquisition clock.
+                        Advance(10);
+                        mic.Now += (Frequency + 47999) / 48000;
+                        return 0;
+                    }
+                    if (ms is >= 9100 and < 11100 && last != LongPacketStartMs)
                     {
                         frames = 4800;
                     }
@@ -206,7 +217,7 @@ public sealed partial class LoopbackAudio
             frames = 480;
             if (scenario == Scenario.CrossedPeriods && last > 9000)
             {
-                last -= 100;
+                last = LongPacketStartMs;
                 frames = 4800;
             }
             // WASAPI can count native mix frames even when the client
