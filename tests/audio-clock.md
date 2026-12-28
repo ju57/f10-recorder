@@ -196,7 +196,8 @@ Read `microphone.json` for the scenarios completed before exit.
   Keep an empty client open while waiting. When a device returns during
   pause, keep its controls available and require confirmation on resume.
   Exercise native invalidation and unsupported format even if the device
-  list never showed an absence. Check denial during the second access
+  list never showed an absence. Mix the first returned packet while the
+  second packet is still being released. Check denial during the second access
   check of both Enable and Unmute.
   Interrupt that input if reads span 100 ms of counter time with every
   packet wholly before opening or behind delivered audio. Check the
@@ -314,7 +315,9 @@ checks the response and matching Saved event in memory. Inspect the request
 ID and range, published path, digest, pipeline and shutdown trace in
 `<worker>/worker.json`. This is a private worker with a closed source.
 The [scorer](audio_recovery.py) inspects the actual cold MP4 and the
-published replay. It requires contiguous timestamps and numbered pictures
+published replay. It checks for a single 192 × 64 video stream before
+probing frames and bounds the raw decode. It requires contiguous timestamps
+and numbered pictures
 with parity, complementary cells and a flash every 0.5 s. A matched filter
 locates the coded chirp for each flash independently on both channels,
 including each source in the mix. Pilots verify the surviving input and
@@ -333,8 +336,8 @@ require separate evidence.
 
 #### Recorded recovery results
 
-The Release check on 2026-12-28 used LoopbackChecks `4BF2F47649CC`,
-WorkerChecks `2FCF897EF1E8`, the scorer `438F17E99A7B` and FFmpeg
+The Release check on 2026-12-28 used LoopbackChecks `F2BE72695A67`,
+WorkerChecks `C80BE8DF4A74`, the scorer `F9BC3FAC243F` and FFmpeg
 `6E733E77A963` (SHA-256 prefixes). The original recovery path rejected
 the 44.1 kHz return. The revised path preserved every expected PCM sample
 through both losses, returns and counter resets. In both layouts the cold
@@ -1102,7 +1105,9 @@ PCM pipe preserves those positions at microsecond resolution while retaining the
 epoch, then retains ddagrab's timestamp intervals. Separate bounded input queues
 still share FFmpeg's scheduler; delayed audio can throttle video acquisition.
 During a retry the WASAPI thread lends exclusive ownership of the audio
-buffer to a temporary writer while it opens the selected endpoint. This
+buffer to a temporary writer while it releases the lost client and while
+it opens the selected endpoint. The one-second retry interval starts at
+the failed attempt, so a slow Stop consumes part of that interval. This
 also covers the first activation when the probe reported an absence or
 the microphone controller is present. The writer
 drains queued packets and advances silence to the usual 100 ms cushion.
@@ -1116,7 +1121,9 @@ has already covered. Preserve the exact undelivered tail, including part of
 a packet. Older, unlocatable or subsequently late packets still fail capture.
 The 600 ms blocked Start checks compare all microphone samples, silence,
 playback return and timestamps in memory on a normal cold start, a return
-between discovery and activation, and a later reconnection.
+between discovery and activation, and a later reconnection. The 600 ms
+blocked Stop check also verifies progress and the warning before Stop
+returns, then compares every sample through the next two reconnects.
 The worker joins the writer before processing packets or retrying. Successful
 retries log the retry begin, client start and start return QPC readings.
 Generated tests cannot establish the Windows device or desktop timing.

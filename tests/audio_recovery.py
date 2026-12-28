@@ -158,9 +158,17 @@ def delay(source, identity):
 
 
 def score(path, digest, layout, first, seconds, bench=False):
+    # A small H.264 file can expand to gigabytes. Check the coded fixture
+    # before probing frames, then bound pixels and raw output independently.
+    size = media.run("ffprobe", "-select_streams", "v", "-show_entries", "stream=width,height",
+                     "-of", "csv=p=0", path)
+    require(size.strip() == f"{video.WIDTH},{video.HEIGHT}".encode("ascii"), "wrong marker picture size")
     media.check_streams(path, roles[layout], seconds, replay=True)
-    raw = media.run("ffmpeg", "-nostdin", "-xerror", "-i", path, "-map", "0:v",
-                    "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-")
+    pixels = video.WIDTH * video.HEIGHT
+    frames = seconds * fps
+    raw = media.run("ffmpeg", "-nostdin", "-xerror", "-max_pixels", str(pixels), "-noautorotate", "-i", path,
+                    "-map", "0:v", "-fps_mode", "passthrough", "-frames:v", str(frames + 1),
+                    "-fs", str(frames * pixels + 1), "-f", "rawvideo", "-pix_fmt", "gray", "-")
     markers = flashes(raw, first, seconds)
     report = {}
     for index, role in enumerate(roles[layout]):

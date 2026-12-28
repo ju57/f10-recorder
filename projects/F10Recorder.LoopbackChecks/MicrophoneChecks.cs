@@ -243,7 +243,7 @@ public sealed partial class LoopbackAudio
             Require(mic.Activations == 3 && capture.Fault == InputFault.None, "retry did not recover");
         });
 
-        foreach (string failure in new[] { "busy", "unplug" })
+        foreach (string failure in new[] { VirtualInput.Busy, VirtualInput.Unplug })
         {
             Run(failure + " while opening", capture =>
             {
@@ -333,7 +333,7 @@ public sealed partial class LoopbackAudio
                 }
                 Require(control.State.Access == MicrophoneAccess.Missing, "Missing input appeared ready.");
                 mic.Active = 1;
-                mic.Fail = "busy";
+                mic.Fail = VirtualInput.Busy;
                 control.Refresh();
                 Require(!control.State.Audible && !control.TryAcquire(out _, out _) &&
                     control.Devices is [{ Access: MicrophoneAccess.Missing }],
@@ -427,7 +427,7 @@ public sealed partial class LoopbackAudio
 
         Run("invalidation while releasing an untrusted timestamp", capture =>
         {
-            mic.Fail = "unplug-at-release";
+            mic.Fail = VirtualInput.UnplugAtRelease;
             mic.Packets.Enqueue((0, 0, 480, .25f, TimestampError));
             capture.Poll();
             Require(capture.Fault == InputFault.InvalidPacket && mic.Releases == 1 && control.Error != null,
@@ -444,6 +444,31 @@ public sealed partial class LoopbackAudio
             Require(capture.Fault == InputFault.Denied && saved?.Mode == "disabled" && mic.Releases == 1,
                 "A timing error masked permission revocation.");
             Block(capture, 0, 0);
+        });
+
+        Run("mixing the first return packet during the next read", capture =>
+        {
+            mic.Fail = "lost";
+            capture.Poll();
+            mic.Fail = null;
+            mic.Now += Frequency;
+            mic.DuringStart = () => mic.Now += 110 * Frequency / 1000;
+            mic.Packets.Enqueue((1000, 0, 480, .5f, 0));
+            mic.Packets.Enqueue((1010, 480, 480, .25f, 0));
+            mic.DuringRelease = () =>
+            {
+                if (mic.Releases == 1)
+                {
+                    Require(!control.State.Audible, "Unreleased packet confirmed recovery.");
+                }
+                else
+                {
+                    Block(capture, 48000, .5f);
+                }
+            };
+            capture.Poll();
+            Require(mic.Releases == 2 && control.State.Audible, "First microphone block never reached the mixer.");
+            Block(capture, 48480, .25f);
         });
 
         foreach (int delay in new[] { 250, 450 })

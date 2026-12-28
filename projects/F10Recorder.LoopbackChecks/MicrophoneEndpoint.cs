@@ -12,6 +12,9 @@ public sealed partial class LoopbackAudio
     sealed class VirtualInput : IMMDeviceEnumerator, IMMDeviceCollection, IMMDevice, IMMEndpoint,
         IPropertyStore, IAudioClient, IAudioCaptureClient
     {
+        internal const string Busy = "busy";
+        internal const string Unplug = "unplug";
+        internal const string UnplugAtRelease = "unplug-at-release";
         internal long Now = Origin;
         internal bool Allowed = true, Default = true;
         internal string Id = "capture-A", Fail;
@@ -61,8 +64,8 @@ public sealed partial class LoopbackAudio
             return Fail switch
             {
                 "activate" => AccessDenied,
-                "busy" => unchecked((int)0x8889000A),
-                "unplug" => unchecked((int)0x8889000F),
+                Busy => unchecked((int)0x8889000A),
+                Unplug => unchecked((int)0x8889000F),
                 _ => 0
             };
         }
@@ -120,7 +123,7 @@ public sealed partial class LoopbackAudio
             Marshal.FreeCoTaskMem(memory);
             memory = default;
             DuringRelease?.Invoke();
-            return Fail == "release" ? AccessDenied : Fail == "unplug-at-release" ? Invalidated : 0;
+            return Fail == "release" ? AccessDenied : Fail == UnplugAtRelease ? Invalidated : 0;
         }
 
         public int GetAt(uint index, out PropertyKey key) => throw new NotSupportedException();

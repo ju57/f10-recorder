@@ -60,7 +60,7 @@ public sealed partial class LoopbackAudio
     }
 
     static void CheckRecoveryMedia(string path, AudioTrackLayout layout, int? blockedStartMs = null,
-        Scenario scenario = Scenario.Loss)
+        Scenario scenario = Scenario.Loss, bool blockedStop = false)
     {
         bool separate = layout == AudioTrackLayout.Separate;
         string name = separate ? "recovery-separate" : "recovery-mixed";
@@ -81,9 +81,32 @@ public sealed partial class LoopbackAudio
         endpoint.Owner = audio;
         mic = new();
         mic.Packets.Enqueue((0, 0, 480, 0, 0));
+        bool deliveredDuringStop = false;
         using var steps = pipeline = new Pipeline(control) { RecoveryStep = Step };
         string file = Path.Combine(path, name + ".mka");
-        using Stream stream = blockedStartMs.HasValue ? new ObservedOutput() : File.Create(file);
+        using Stream stream = blockedStartMs.HasValue || blockedStop ? new ObservedOutput() : File.Create(file);
+        if (stream is ObservedOutput closing && blockedStop)
+        {
+            endpoint.OnStop = () =>
+            {
+                if (endpoint.Stops == 1)
+                {
+                    bool delivered = true;
+                    for (int elapsed = 10; elapsed <= 600; elapsed += 10)
+                    {
+                        endpoint.Advance(10);
+                        if (elapsed % 100 == 0)
+                        {
+                            int expected = 2000 + elapsed - 100;
+                            delivered = delivered && audio.Unavailable &&
+                                SpinWait.SpinUntil(() => closing.DeliveredMs == expected, 1000);
+                        }
+                    }
+                    deliveredDuringStop = delivered;
+                }
+                return 0;
+            };
+        }
         if (stream is ObservedOutput delayed && blockedStartMs is int start)
         {
             bool missingAtProbe = scenario == Scenario.ReturnBeforeStart;
@@ -128,8 +151,8 @@ public sealed partial class LoopbackAudio
         if (stream is ObservedOutput output)
         {
             CheckRecoveryPcm(output.ToArray(), layout, blockedStartMs);
-            Console.WriteLine($"Passed {scenario} with 600 ms playback Start at {blockedStartMs} ms " +
-                "and continuous microphone PCM.");
+            string operation = blockedStop ? "Stop at 2000" : $"Start at {blockedStartMs}";
+            Console.WriteLine($"Passed {scenario} with 600 ms playback {operation} ms and continuous microphone PCM.");
         }
         else
         {
@@ -157,6 +180,13 @@ public sealed partial class LoopbackAudio
 
         void Step(int ms)
         {
+            // Stop exceptions are cleanup diagnostics. Check the observed
+            // progress outside that native call, before the next retry.
+            if (blockedStop && ms == 2610)
+            {
+                Require(control.State.Audible && mic.Stops == 0, "Slow playback Stop interrupted the microphone.");
+                Require(deliveredDuringStop, "Slow playback Stop stalled recording or hid the warning.");
+            }
             switch (ms)
             {
                 // Revocation drops the 100 ms of undelivered samples as well.

@@ -189,19 +189,14 @@ namespace F10Recorder
                 bool retrying = false;
                 while (!stopping)
                 {
-                    try { CaptureEndpoint(buffer, retrying); }
-                    catch (COMException ex) when (DeviceUnavailable(ex.ErrorCode))
+                    long? retryAtSample = RunPlaybackClient(buffer, retrying);
+                    if (stopping || failure != null || !retryAtSample.HasValue)
                     {
-                        // A retry can lose the endpoint before reading its new mix.
-                        // The previous format mismatch no longer describes this failure.
-                        incompatible = false;
+                        break;
                     }
-                    if (stopping || failure != null) break;
                     retrying = true;
                     // Keep the original mux stream and common epoch through a known absence.
-                    playbackInterrupted = unavailable = true;
-                    long retry = Position() + SampleRate;
-                    while (!stopping && Position() < retry)
+                    while (!stopping && Position() < retryAtSample.Value)
                     {
                         buffer.Advance(Math.Max(0, Position() - SampleRate / 10));
                         WaitForAudio(10);
@@ -211,7 +206,7 @@ namespace F10Recorder
             catch (Exception error) { if (!stopping) failure ??= error; }
         }
 
-        // The WASAPI thread can block in setup even on the first attempt.
+        // The WASAPI thread can block during setup or teardown.
         // During a return or with a microphone already producing data, FFmpeg
         // still needs PCM to keep polling video. This thread exclusively owns
         // the buffer until the worker joins it, including on failed opens.
@@ -242,7 +237,10 @@ namespace F10Recorder
                             }
                             long limit = Math.Max(Volatile.Read(ref _startSample), now - maxDelay);
                             buffer.Advance(Math.Min(target, limit));
-                            if (finished.Wait(10)) break;
+                            if (finished.Wait(10))
+                            {
+                                break;
+                            }
                         }
                     }
                     catch (Exception error) { if (!owner.stopping) owner.failure = error; }
@@ -262,7 +260,8 @@ namespace F10Recorder
             }
         }
 
-        private void CaptureEndpoint(AudioPacketBuffer buffer, bool retrying)
+        // Return the retry deadline on the recording clock, or null on shutdown.
+        private long? RunPlaybackClient(AudioPacketBuffer buffer, bool retrying)
         {
             IMMDeviceEnumerator enumerator = null;
             IMMDevice device = null;
@@ -270,109 +269,99 @@ namespace F10Recorder
             IAudioCaptureClient capture = null;
             IntPtr format = IntPtr.Zero;
             bool started = false;
-            int deviceRate;
+            ReopenDelivery delivery = null;
+
+            long? ScheduleRetry(bool formatMismatch)
+            {
+                if (stopping || failure != null)
+                {
+                    return null;
+                }
+                playbackInterrupted = unavailable = true;
+                incompatible = formatMismatch;
+                long retry = Position() + SampleRate;
+                // A failed client can block in Stop or COM release. Keep
+                // delivery running through teardown, including a failed open.
+                delivery ??= new ReopenDelivery(this, buffer);
+                return retry;
+            }
+
             try
             {
                 long opening = retrying ? Counter() : 0;
-                long? retryStart = null;
+                long? retryStartSample = null;
                 // A missing device can return between the format probe and
                 // this first activation. A slow cold open also owes the
                 // already running microphone an active mixer.
-                bool maintainOutput = retrying || unavailable || microphone != null;
-                using (var delivery = maintainOutput ? new ReopenDelivery(this, buffer) : null)
+                if (retrying || unavailable || microphone != null)
                 {
-                    enumerator = CreateEnumerator();
-                    device = OpenRenderDevice(enumerator, EndpointId);
-                    if (device == null) { incompatible = false; return; }
-                    client = Activate(device);
-                    Check(client.GetMixFormat(out format));
-                    MixFormat mix;
-                    try { mix = ReadFormat(format); }
-                    catch (NotSupportedException) { incompatible = true; return; }
-                    deviceRate = mix.Rate;
-                    if (!InitializePlayback(client, mix, format))
-                    {
-                        incompatible = true;
-                        return;
-                    }
-                    if (stopping || failure != null) return;
-                    Guid captureId = typeof(IAudioCaptureClient).GUID;
-                    object service;
-                    Check(client.GetService(ref captureId, out service));
-                    capture = (IAudioCaptureClient)service;
-
-                    if (stopping || failure != null) return;
-                    long start = Counter();
-                    long sample = mediaClock.SamplesAtQpc(start, SampleRate);
-                    if (delivery != null)
-                    {
-                        retryStart = sample;
-                        delivery.BeforeStart(sample);
-                    }
-                    Check(client.Start());
-                    started = true;
-                    string timing = retrying ? "; retry begin QPC=" + opening + "; start returned QPC=" + Counter() : "";
-                    Log.Write("Audio clock: session QPC=" + mediaClock.QpcEpoch + "; client start QPC=" + start
-                        + "; sample offset=" + sample + "; delivery cushion=100ms" + timing);
+                    delivery = new ReopenDelivery(this, buffer);
                 }
-                if (stopping || failure != null) return;
+                enumerator = CreateEnumerator();
+                device = OpenRenderDevice(enumerator, EndpointId);
+                if (device == null)
+                {
+                    return ScheduleRetry(formatMismatch: false);
+                }
+                client = Activate(device);
+                Check(client.GetMixFormat(out format));
+                MixFormat mix;
+                try
+                {
+                    mix = ReadFormat(format);
+                }
+                catch (NotSupportedException)
+                {
+                    return ScheduleRetry(formatMismatch: true);
+                }
+                int deviceRate = mix.Rate;
+                if (!InitializePlayback(client, mix, format))
+                {
+                    return ScheduleRetry(formatMismatch: true);
+                }
+                if (stopping || failure != null)
+                {
+                    return null;
+                }
+                Guid captureId = typeof(IAudioCaptureClient).GUID;
+                object service;
+                Check(client.GetService(ref captureId, out service));
+                capture = (IAudioCaptureClient)service;
+
+                if (stopping || failure != null)
+                {
+                    return null;
+                }
+                long start = Counter();
+                long sample = mediaClock.SamplesAtQpc(start, SampleRate);
+                if (delivery != null)
+                {
+                    retryStartSample = sample;
+                    delivery.BeforeStart(sample);
+                }
+                Check(client.Start());
+                started = true;
+                string timing = retrying ? "; retry begin QPC=" + opening + "; start returned QPC=" + Counter() : "";
+                Log.Write("Audio clock: session QPC=" + mediaClock.QpcEpoch + "; client start QPC=" + start
+                    + "; sample offset=" + sample + "; delivery cushion=100ms" + timing);
+                delivery?.Dispose();
+                delivery = null;
+                if (stopping || failure != null)
+                {
+                    return null;
+                }
                 incompatible = false;
-                var packets = new PlaybackPackets(buffer, mediaClock, SampleRate, deviceRate);
-                // Hold output 100 ms behind capture so packet jitter does not erase real sound.
-                long cushion = SampleRate / 10;
-                while (!stopping)
-                {
-                    uint frames;
-                    Check(capture.GetNextPacketSize(out frames));
-                    while (frames > 0 && !stopping)
-                    {
-                        IntPtr data;
-                        uint flags;
-                        ulong devicePosition, qpc;
-                        Check(capture.GetBuffer(out data, out frames, out flags, out devicePosition, out qpc));
-                        int released;
-                        try
-                        {
-                            if (frames > SampleRate * 2)
-                                throw new IOException("Unexpectedly large audio packet.");
-                            if (frames > 0 && (flags & TimestampError) == 0)
-                            {
-                                CheckAcquisitionTime(mediaClock, qpc);
-                            }
-                            int bytes = checked((int)frames * blockAlign);
-                            byte[] copy = new byte[bytes];
-                            if ((flags & Silent) == 0 && bytes > 0)
-                            {
-                                if (data == IntPtr.Zero) throw new IOException("Audio packet has no sample data.");
-                                Marshal.Copy(data, copy, 0, bytes);
-                            }
-                            if (frames > 0)
-                            {
-                                packets.Add(copy, devicePosition, qpc, flags, retryStart);
-                            }
-                        }
-                        // Do not turn a clock failure into an ordinary unplug
-                        // if releasing the same packet reports invalidation.
-                        finally
-                        {
-                            released = capture.ReleaseBuffer(frames);
-                        }
-                        Check(released);
-                        Check(capture.GetNextPacketSize(out frames));
-                    }
-
-                    retryStart = null;
-                    buffer.Advance(Math.Max(0, Position() - cushion));
-                    if (unavailable)
-                    {
-                        // The first drain must succeed before clearing the warning.
-                        unavailable = false;
-                    }
-                    WaitForAudio(5);
-                }
+                CaptureEndpoint(capture, buffer, deviceRate, retryStartSample);
+                return null;
+            }
+            catch (COMException ex) when (DeviceUnavailable(ex.ErrorCode))
+            {
+                // A loss during activation supersedes a prior format warning.
+                return ScheduleRetry(formatMismatch: false);
             }
             finally
             {
+                using var duringCleanup = delivery;
                 if (started && client != null)
                 {
                     int result;
@@ -388,6 +377,69 @@ namespace F10Recorder
                 Release(client);
                 Release(device);
                 Release(enumerator);
+            }
+        }
+
+        private void CaptureEndpoint(IAudioCaptureClient capture, AudioPacketBuffer buffer,
+            int deviceRate, long? retryStartSample)
+        {
+            var packets = new PlaybackPackets(buffer, mediaClock, SampleRate, deviceRate);
+            // Hold output 100 ms behind capture so packet jitter does not erase real sound.
+            long cushion = SampleRate / 10;
+            while (!stopping)
+            {
+                uint frames;
+                Check(capture.GetNextPacketSize(out frames));
+                while (frames > 0 && !stopping)
+                {
+                    IntPtr data;
+                    uint flags;
+                    ulong devicePosition, qpc;
+                    Check(capture.GetBuffer(out data, out frames, out flags, out devicePosition, out qpc));
+                    int released;
+                    try
+                    {
+                        if (frames > SampleRate * 2)
+                        {
+                            throw new IOException("Unexpectedly large audio packet.");
+                        }
+                        if (frames > 0 && (flags & TimestampError) == 0)
+                        {
+                            CheckAcquisitionTime(mediaClock, qpc);
+                        }
+                        int bytes = checked((int)frames * blockAlign);
+                        byte[] copy = new byte[bytes];
+                        if ((flags & Silent) == 0 && bytes > 0)
+                        {
+                            if (data == IntPtr.Zero)
+                            {
+                                throw new IOException("Audio packet has no sample data.");
+                            }
+                            Marshal.Copy(data, copy, 0, bytes);
+                        }
+                        if (frames > 0)
+                        {
+                            packets.Add(copy, devicePosition, qpc, flags, retryStartSample);
+                        }
+                    }
+                    // Do not turn a clock failure into an ordinary unplug
+                    // if releasing the same packet reports invalidation.
+                    finally
+                    {
+                        released = capture.ReleaseBuffer(frames);
+                    }
+                    Check(released);
+                    Check(capture.GetNextPacketSize(out frames));
+                }
+
+                retryStartSample = null;
+                buffer.Advance(Math.Max(0, Position() - cushion));
+                if (unavailable)
+                {
+                    // The first drain must succeed before clearing the warning.
+                    unavailable = false;
+                }
+                WaitForAudio(5);
             }
         }
 
@@ -457,11 +509,11 @@ namespace F10Recorder
         {
             bool first = true;
 
-            internal void Add(byte[] data, ulong devicePosition, ulong qpc, uint flags, long? retryStart = null)
+            internal void Add(byte[] data, ulong devicePosition, ulong qpc, uint flags, long? retryStartSample = null)
             {
                 bool valid = (flags & TimestampError) == 0 && qpc is > 0 and <= long.MaxValue;
                 buffer.Add(data, devicePosition, valid ? clock.SamplesAtReferenceTime(qpc, rate) : 0,
-                    first ? flags | 1U : flags, valid, deviceRate, retryStart);
+                    first ? flags | 1U : flags, valid, deviceRate, retryStartSample);
                 first = false;
             }
         }

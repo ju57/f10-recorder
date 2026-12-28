@@ -51,7 +51,7 @@ namespace F10Recorder
         }
 
         internal void Add(byte[] data, ulong devicePosition, long qpcSample, uint flags, bool timestampValid,
-            int deviceRate = 0, long? retryStart = null)
+            int deviceRate = 0, long? retryStartSample = null)
         {
             if (data == null || data.Length == 0 || data.Length % align != 0)
             {
@@ -67,7 +67,7 @@ namespace F10Recorder
             // recovery writer's silence. Validate even the discarded prefix
             // on the acquisition clock. Preserve any still-undelivered tail.
             int skip = 0;
-            if (retryStart.HasValue && timestampValid && time.Start >= retryStart.Value && time.Start < idleEnd)
+            if (retryStartSample.HasValue && timestampValid && time.Start >= retryStartSample.Value && time.Start < idleEnd)
             {
                 if (idleEnd - time.Start >= data.Length / align)
                 {

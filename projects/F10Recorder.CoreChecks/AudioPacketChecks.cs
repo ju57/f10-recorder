@@ -151,9 +151,9 @@ internal static class AudioPacketChecks
         using var actual = new MemoryStream();
         var buffer = new AudioPacketBuffer(actual, 48000, 1, "s16le", 0);
         buffer.Advance(720);
-        buffer.Add(new byte[960], 0, 0, 1, true, retryStart: 0);
+        buffer.Add(new byte[960], 0, 0, 1, true, retryStartSample: 0);
         byte[] packet = Enumerable.Range(0, 960).Select(i => (byte)(1 + i % 251)).ToArray();
-        buffer.Add(packet, 480, 480, 0, true, retryStart: 0);
+        buffer.Add(packet, 480, 480, 0, true, retryStartSample: 0);
         buffer.Advance(960);
         using var expected = new MemoryStream();
         var writer = new TimestampedAudio(expected, 48000, 1, "s16le");
@@ -172,10 +172,11 @@ internal static class AudioPacketChecks
             client.Advance(4800);
             try
             {
-                client.Add(packet, 0, 0, 1, failure != "invalid anchor", retryStart: failure == "before Start" ? 1 : 0);
+                client.Add(packet, 0, 0, 1, failure != "invalid anchor",
+                    retryStartSample: failure == "before Start" ? 1 : 0);
                 if (failure == "jump within backlog")
                 {
-                    client.Add(packet, 480, 3000, 0, true, retryStart: 0);
+                    client.Add(packet, 480, 3000, 0, true, retryStartSample: 0);
                 }
                 client.Advance(4800);
             }

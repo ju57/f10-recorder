@@ -107,25 +107,26 @@ public sealed partial class LoopbackAudio
                     if (!MicrophoneAllowed()) throw new UnauthorizedAccessException();
                     permissionCheck = checked(counter + clock.QpcFrequency / 4);
                 }
+                bool recovering = retryAtQpc.HasValue;
                 // Yield even if a driver reports an endless stream of packets.
                 for (int i = 0; i < 16 && Current(); i++)
                 {
                     Check(reader.GetNextPacketSize(out uint frames));
-                    if (frames == 0 || !Current() || !Read()) break;
+                    if (frames == 0 || !Current() || !Read(ref recovering))
+                    {
+                        break;
+                    }
                 }
                 if (!Current())
                 {
                     Close();
                     return;
                 }
-                // Start and empty polls can succeed on a stalled endpoint.
-                // Keep this client open, but do not announce recovery until
-                // a packet (including digital silence) can reach the mixer.
-                if (retryAtQpc.HasValue && !ConfirmRecovery())
+                // Empty polls can succeed even on a stalled endpoint.
+                if (!recovering)
                 {
-                    return;
+                    Fault = InputFault.None;
                 }
-                Fault = InputFault.None;
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or COMException or IOException or
                 InvalidCastException or OverflowException or ArgumentException or NotSupportedException)
@@ -149,14 +150,6 @@ public sealed partial class LoopbackAudio
                 control.Lost(lease, id, Fault == InputFault.Denied ? MicrophoneAccess.Denied : MicrophoneAccess.Missing,
                     error, retryable ? counter + clock.QpcFrequency : null);
                 Close();
-            }
-        }
-
-        bool ConfirmRecovery()
-        {
-            lock (samples)
-            {
-                return queue.Count > 0 && control.ConfirmRecovery(ref lease);
             }
         }
 
@@ -207,7 +200,7 @@ public sealed partial class LoopbackAudio
             }
         }
 
-        bool Read()
+        bool Read(ref bool recovering)
         {
             int hr = reader.GetBuffer(out IntPtr data, out uint size, out uint flags, out ulong position, out ulong reference);
             if (hr == Empty) return false;
@@ -281,6 +274,16 @@ public sealed partial class LoopbackAudio
                 _lateSinceQpc = null;
                 if (queue.Count >= 64 || (queue.TryPeek(out var head) && next - head.Start > Rate / 2))
                     throw new IOException("Microphone queue exceeded its time or packet limit.");
+                // The mixer can run during the very next native read. Publish
+                // the recovered lease and first usable block together.
+                if (recovering)
+                {
+                    if (!control.ConfirmRecovery(ref lease))
+                    {
+                        return false;
+                    }
+                    recovering = false;
+                }
                 queue.Enqueue((first + skip, dataCopy));
             }
             return true;
