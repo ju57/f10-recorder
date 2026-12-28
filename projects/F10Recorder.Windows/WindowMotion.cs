@@ -19,7 +19,7 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected, long? startedQ
     const int BroadChange = Width * Height / 50;
     static readonly TimeSpan s_spacing = TimeSpan.FromMilliseconds(60);
     readonly byte[] _samples = new byte[(SmallFrames - 1) * FrameBytes];
-    int _count;
+    int _count, _lastPicture;
     long _firstQpc, _lastQpc;
     TimeSpan? _nativeOrigin;
     TimeSpan? _previousInput;
@@ -75,15 +75,17 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected, long? startedQ
             return false;
         }
         bool small = false;
+        int repeat = -1;
         for (int i = 0; i < _count; i++)
         {
             var change = Compare(bgra, _samples.AsSpan(i * FrameBytes, FrameBytes));
-            // Require visible movement since the last accepted sample. A
-            // fresh alternating pattern can resemble an older picture, but
-            // an exact RGB repeat anywhere in the sequence cannot count.
-            if (change == Change.Same || change == Change.Subtle && i == _count - 1)
+            if (i == _lastPicture && change is Change.Same or Change.Subtle)
             {
                 return false;
+            }
+            if (change == Change.Same)
+            {
+                repeat = i;
             }
             small |= change != Change.Broad;
         }
@@ -93,9 +95,17 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected, long? startedQ
         {
             return false;
         }
-        _small |= small;
         _lastAccepted = acquired;
         _lastQpc = frameQpc;
+        // A blinking indicator can return to the same background between
+        // new readings. It establishes movement, never another distinct ID.
+        if (repeat >= 0)
+        {
+            _lastPicture = repeat;
+            return false;
+        }
+        _lastPicture = _count;
+        _small |= small;
         if (++_count == (_small ? SmallFrames : BroadFrames))
         {
             _confirmed = true;

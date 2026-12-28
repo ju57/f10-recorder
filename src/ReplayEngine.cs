@@ -369,7 +369,7 @@ namespace F10Recorder
                 process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
                 {
                     if (e.Data == null) { diagnosticsCompleted.TrySetResult(); return; }
-                    if (target != null && !synthetic && e.Data.EndsWith("F10 window acquisition interrupted",
+                    if (target != null && !synthetic && e.Data.EndsWith(CaptureVideoProgress.WindowTimeoutSuffix,
                         StringComparison.Ordinal))
                     {
                         lock (gate)

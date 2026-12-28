@@ -85,8 +85,8 @@ internal sealed class WorkerEvent
     public long Sequence;
     public long CreatedQpc;
     // Server-only queue tag. Never expose the window handle or its lifetime marker.
-    internal Guid? TargetSelection { get; set; }
-    internal bool AppliesTo(Guid selection) => !TargetSelection.HasValue || TargetSelection == selection;
+    internal Guid? WarningScope { get; set; }
+    internal bool AppliesTo(Guid scope) => !WarningScope.HasValue || WarningScope == scope;
     public string Kind, Title, Message;
     public Guid? ReplayRequestId;
     public long? ReplayRequestedQpc;

@@ -77,9 +77,10 @@ Within one second, check for four distinct pictures spaced at least 60 ms
 apart on both clocks. For this fast path, at least 288 pixels must change by
 24 or more on a colour channel against each earlier sample. If a smaller
 area changes, require a verified native clock and six distinct RGB pictures.
-Each new picture must differ by at least 24 on one colour channel from
-the last accepted picture. It may resemble an older sample, but it must
-not repeat any accepted picture. The previous engines report time
+Each movement must change at least one colour channel by 24 or more
+since the last sampled movement. A blinking indicator can return to
+the same background between readings. That counts as movement, but
+only distinct RGB pictures count toward six. The previous engines report time
 relative to the first acquisition. They require a zero origin and can
 establish only the original broad-motion condition. Repeated pictures and
 alpha-only changes cannot count as updates. Neither clock establishes

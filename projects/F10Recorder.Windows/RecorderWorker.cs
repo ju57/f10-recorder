@@ -7,8 +7,8 @@ namespace F10Recorder;
 
 internal static class RecorderWorker
 {
-    internal static WorkerEvent[] ReadEvents(IEnumerable<WorkerEvent> events, long after, Guid selection) =>
-        after < 0 ? [] : events.Where(e => e.Sequence > after && e.AppliesTo(selection)).Take(16).ToArray();
+    internal static WorkerEvent[] ReadEvents(IEnumerable<WorkerEvent> events, long after, Guid warningScope) =>
+        after < 0 ? [] : events.Where(e => e.Sequence > after && e.AppliesTo(warningScope)).Take(16).ToArray();
 
     // Older v10 clients send an untagged acknowledgement. New clients echo
     // a per-request ID so a late reply cannot release a subsequent capture.
@@ -54,7 +54,7 @@ internal static class RecorderWorker
         {
             if (item.Kind == "notification" && item.NotificationKind == (int)NotificationKind.TargetWarning)
             {
-                item.TargetSelection = host.TargetSelection;
+                item.WarningScope = host.WarningScope;
             }
             item.Sequence = ++sequence;
             item.CreatedQpc = Stopwatch.GetTimestamp();
@@ -136,7 +136,7 @@ internal static class RecorderWorker
                 TargetSelection = host.TargetSelection,
                 State = host.State, LastScreenshot = host.LastScreenshot, ApplicationName = host.ApplicationName, WorkerProcessId = Environment.ProcessId,
                 Sequence = sequence, Metrics = metrics, Stopping = stopping,
-                Events = ReadEvents(events, after, host.TargetSelection) }.ForClient();
+                Events = ReadEvents(events, after, host.WarningScope) }.ForClient();
         }
         void Stop()
         {

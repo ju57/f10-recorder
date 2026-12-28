@@ -39,7 +39,18 @@ namespace F10Recorder
         {
             _show = present;
         }
+
+        // Queue identity only. Manual commands can retire warnings without
+        // authorizing a different capture target or invalidating saved results.
+        internal Guid WarningScope { get; private set; } = Guid.NewGuid();
+
         internal void ResetConfirmation()
+        {
+            WarningScope = Guid.NewGuid();
+            ClearConfirmation();
+        }
+
+        void ClearConfirmation()
         {
             buffering = false;
             recovering = false;
@@ -48,7 +59,15 @@ namespace F10Recorder
 
         internal void PauseChanged(bool paused)
         {
-            ResetConfirmation();
+            if (paused)
+            {
+                ResetConfirmation();
+            }
+            else
+            {
+                // Starting the engine can already have queued a new warning.
+                ClearConfirmation();
+            }
             _show(new(paused ? Title("Paused", "Replay recording paused")
                 : Title("Starting", "Starting replay recording"),
                 paused ? "Replay buffering is off until you resume." : "Preparing your replay buffer…",
@@ -96,6 +115,7 @@ namespace F10Recorder
                 }
             }
         }
+        internal const string WindowInterruptionTitle = "Selected window was unavailable";
         internal const string InterruptionDetail = "Capture was interrupted. Check recording status for current availability.";
         internal void ReportInterruption(Guid? windowWarningId = null) =>
             _show(new("Recording was interrupted", InterruptionDetail, NotificationKind.TargetWarning, 4000,

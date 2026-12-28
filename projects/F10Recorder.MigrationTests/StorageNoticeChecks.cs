@@ -209,6 +209,17 @@ internal static class StorageNoticeChecks
             stack.Target.Heading == "Selected window was unavailable" &&
             stack.Transient.IsVisible && stack.Transient.Heading == "Replay saved",
             "Fast restore hid a warning, left stale instructions or displaced the Save result.");
+        stack.Target.Dismiss();
+        var id = Guid.NewGuid();
+        stack.ObserveTarget(CapturePhase.WaitingForTarget, "Test only · Video stopped.", false, true, null,
+            recoveryWarningId: id);
+        stack.ObserveTarget(CapturePhase.Starting, "Restarting.", false, true, null,
+            s_untaggedWarning with { WindowLoss = true, WarningId = id });
+        Require(!stack.Target.IsVisible, "A waiting warning escaped screenshot preparation.");
+        stack.Observe(false, false, null);
+        Require(stack.Target.IsVisible && stack.IsWindowWarning && !stack.Target.KeepInActions &&
+            stack.Target.Heading == "Selected window was unavailable" && Native.GetForegroundWindow() == foreground,
+            "The confirmed window warning was lost during screenshot restoration.");
     }
 
     static void CheckIndexedDisplay()
@@ -450,6 +461,8 @@ internal static class StorageNoticeChecks
         CheckPersistentFailures(root);
         CheckQueuedNotice(root);
         var failures = new List<string>();
+        CheckWrappedCards(root, failures);
+        CheckDeferredWindowLoss(root, failures);
         CheckLossOrder(root, CapturePhase.Starting, failures);
         CheckLossOrder(root, CapturePhase.Buffering, failures);
         CheckLossOrder(root, CapturePhase.TargetMinimized, failures);
@@ -532,6 +545,70 @@ internal static class StorageNoticeChecks
 
     static readonly RecorderNotice s_untaggedWarning =
         new("Recording was interrupted", "Interrupted", NotificationKind.TargetWarning, 4000);
+
+    static void CheckWrappedCards(string root, List<string> failures)
+    {
+        using var stack = new StorageNoticeStack();
+        stack.HideForScreenshot();
+        stack.ObserveTarget(CapturePhase.WaitingForTarget, "Lost", false, true, null);
+        stack.Present("Information", "Info", NotificationKind.Info, 3000, null);
+        using var client = CreateNoticeClient("wrap", new Settings(), root, stack);
+        for (int i = 0; i < 3; i++)
+        {
+            stack.PresentFromRecorder(client, new("Replay saved", "Saved.", NotificationKind.ReplaySaved, 5000,
+                new SavedReplay(Path.Combine(root, $"saved-{i}.mp4"), Guid.NewGuid())), null);
+        }
+        Require(stack.Results.Count == 3 && stack.Transient.HasNotice && stack.Target.HasNotice,
+            "The wrapped notice fixture lost an outcome.");
+        var area = new Avalonia.PixelRect(0, 0, 1600, 900);
+        stack.PlaceCards(area, 1, null, restoring: true);
+        Require(stack.HasRoomForFullscreenNotice && stack.Results[^1].Position.X == stack.Target.Position.X,
+            "The ordinary column lost space for the passive notice.");
+        stack.PlaceCards(area, 2, null, restoring: true);
+        if (stack.HasRoomForFullscreenNotice || stack.Results[^1].Position.X >= stack.Target.Position.X)
+        {
+            failures.Add("The fullscreen copy could cover a wrapped Save result.");
+        }
+        stack.PlaceCards(area, 1, null, restoring: true);
+        Require(stack.HasRoomForFullscreenNotice && stack.FirstVisible == null, "Reflow changed visibility.");
+    }
+
+    static void CheckDeferredWindowLoss(string root, List<string> failures)
+    {
+        const string Instance = "deferred-window-loss";
+        var config = new Settings { CaptureMode = "window" };
+        using var stack = new StorageNoticeStack();
+        using var client = CreateNoticeClient(Instance, config, root, stack);
+        client.Changed += () => stack.ObserveSource(client, null);
+        var selection = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        var loss = WorkerEvent.Notice(new("Lost", "Video stopped.", NotificationKind.TargetWarning, 4000,
+            WindowLoss: true, WarningId: id));
+        loss.Sequence = 1;
+        void Poll(int revision, CapturePhase phase, Guid? recoveryId, params WorkerEvent[] events) =>
+            client.Update(new WorkerStatus
+            {
+                Instance = Instance, Revision = revision, Config = config, Phase = phase,
+                State = "Unavailable.", ScreenshotInProgress = true, TargetSelection = selection,
+                RecoveryWarningId = recoveryId, Events = events
+            }.ForClient());
+
+        Poll(1, CapturePhase.WaitingForTarget, id);
+        Poll(2, CapturePhase.Starting, null, loss);
+        if (!stack.IsWindowWarning || stack.Target.Heading != "Selected window was unavailable")
+        {
+            failures.Add("The delayed duplicate turned the hidden window warning into generic advice.");
+        }
+        selection = Guid.NewGuid();
+        loss.Sequence = 2;
+        Poll(3, CapturePhase.Recovering, Guid.NewGuid(), loss);
+        Poll(4, CapturePhase.Buffering, null);
+        if (!stack.IsWindowWarning || stack.Target.Heading != "Selected window was unavailable" ||
+            stack.Target.KeepInActions || stack.FirstVisible != null)
+        {
+            failures.Add("Returning from an unsuccessful probe lost the deferred window warning.");
+        }
+    }
 
     static void CheckLossOrder(string root, CapturePhase phase, List<string> failures)
     {

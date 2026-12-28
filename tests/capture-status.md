@@ -26,7 +26,8 @@ process results.
 Use the [motion checks](window-capture.md#loss-and-recovery) with the same
 287 cells across the entire sample. Six distinct fresh acquisitions must
 allow recovery even if bright and dark updates alternate and each bright
-frame differs only slightly from earlier bright frames. Changing alpha
+frame differs only slightly from earlier bright frames. Repeat with
+the same dark background between successive readings. Changing alpha
 alone must never make an old picture count again. A short loop, a paced
 replay from before launch, duplicate
 or decreasing stamps, a truncated or oversized record and a relative
@@ -116,8 +117,10 @@ original window while delaying the next encoder launch. Loss, pause or restart
 ends that delay. A healthy window retains the shared two-second then four-second retry schedule.
 The offline check exercises those deadlines with a controlled clock.
 
-The worker tags queued target warnings with the current selection. Explicit
-replacement invalidates that tag, even for the same title or process. Other
+The worker tags queued target warnings independently of the window marker.
+Verify that Pause, explicit restart, engine replacement and window reselection
+invalidate that tag, even for the same title or process. A display change
+alone must preserve it. Check the first warning on the new attempt. Other
 events, including accepted Save results, remain deliverable. A quick restore
 updates an open minimize card in place without restarting its expiry.
 An interruption that ends before delivery retains its window identity
@@ -135,6 +138,10 @@ preserve the earlier window warning alongside the latest recovery advice.
 When both events arrive together after recovery, the window interruption
 must remain visible even if the latest phase is Starting or Buffering.
 With no prior window loss, an engine failure alone stays generic.
+Test a confirmed stall followed by return during a screenshot. Restoring
+the deferred card must retain the window attribution and clear stale advice.
+When several results wrap into a second column, the optional passive copy
+must stay off or retire. The ordinary cards must keep their separate slots.
 
 The status module keeps transition/freshness rules together. The host owns queue
 dispatch and presentation, without inspecting PID, pause or restart details to

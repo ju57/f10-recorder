@@ -41,13 +41,14 @@ internal sealed class CaptureVideoProgress
     volatile bool _windowInputLost;
     internal bool WindowInputLost => _windowInputLost;
 
+    internal const string WindowTimeoutSuffix = "] F10 window acquisition interrupted";
+
     internal bool ObserveWindowInput(string message)
     {
         const string Prefix = "[Parsed_gfxcapture_0 @ ";
-        const string Suffix = "] F10 window acquisition interrupted";
         const int PointerDigits = 16;
-        if (message.Length != Prefix.Length + PointerDigits + Suffix.Length ||
-            !message.StartsWith(Prefix, StringComparison.Ordinal) || !message.EndsWith(Suffix, StringComparison.Ordinal))
+        if (message.Length != Prefix.Length + PointerDigits + WindowTimeoutSuffix.Length ||
+            !message.StartsWith(Prefix, StringComparison.Ordinal) || !message.EndsWith(WindowTimeoutSuffix, StringComparison.Ordinal))
         {
             return false;
         }

@@ -84,6 +84,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool ScreenshotRegistered => shortcuts.ScreenshotRegistered;
     public string ApplicationName => Config.CaptureMode == "window" ? Path.GetFileNameWithoutExtension(Config.WindowExecutable) : foreground.ApplicationName;
     public int CaptureProcessId => engine?.CaptureProcessId ?? 0;
+    internal Guid WarningScope => notices.WarningScope;
     public Guid TargetSelection { get; private set; } = Guid.NewGuid();
     public string NotificationDisplayName
     {
@@ -273,6 +274,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         await Task.Run(engine.Dispose);
         // A replacement may fail storage admission. Never route Save or Resume back to a closed engine.
         engine = null;
+        notices.ResetConfirmation();
     }
 
     WindowCanvas CheckAdmission(Settings next, WindowCaptureTarget pending = null, bool keepSession = false)

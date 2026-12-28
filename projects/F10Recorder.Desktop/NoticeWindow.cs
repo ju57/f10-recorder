@@ -104,7 +104,7 @@ internal sealed class NoticeWindow : Window
     internal void MarkInterrupted()
     {
         KeepInActions = false;
-        SetContent("Selected window was unavailable", RecorderNotifications.InterruptionDetail, NotificationKind.Warning);
+        SetContent(RecorderNotifications.WindowInterruptionTitle, RecorderNotifications.InterruptionDetail, NotificationKind.Warning);
     }
 
     void SetContent(string heading, string message, NotificationKind kind)

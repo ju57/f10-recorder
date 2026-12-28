@@ -25,7 +25,7 @@ internal sealed class StorageNoticeStack : IDisposable
     {
         Target.ShowPrepared();
         if (_noticeWorker?.CorrelatedScreenshots == true && _noticeWorker.Config?.CaptureMode == "window" &&
-            IsWindowWarning)
+            IsWindowWarning && HasRoomForFullscreenNotice)
         {
             _fullscreen.Present(_noticeWorker.NotificationDisplayName);
         }
@@ -55,6 +55,7 @@ internal sealed class StorageNoticeStack : IDisposable
     bool deferredTarget;
     RecorderNotice _pendingWarning;
     Guid? _lastWindowWarningId;
+    internal bool HasRoomForFullscreenNotice { get; private set; }
     internal bool IsWindowWarning { get; private set; }
     int TargetDuration => targetPhase == CapturePhase.Recovering ? 6000 : 4000;
     readonly List<NoticeWindow> _cards;
@@ -425,8 +426,10 @@ internal sealed class StorageNoticeStack : IDisposable
             // the interruption without telling the user to restore a healthy window.
             bool returning = !lossEvent && !monitor && targetPhase == CapturePhase.TargetMinimized && Target.IsVisible;
             bool recent = lossEvent || targetPhase != CapturePhase.Unknown && (Target.IsVisible || deferredTarget);
-            bool windowUnavailable = !monitor &&
-                (windowLoss || WindowTargetSnapshot.LossCause(targetPhase) == ReplaySourceLoss.Window);
+            // The notice describes the observed source. The separate Save
+            // policy can report an interruption without attributing its cause.
+            bool windowUnavailable = !monitor && (windowLoss || IsWindowWarning ||
+                WindowTargetSnapshot.IsWindowLoss(targetPhase));
             targetPhase = CapturePhase.Unknown;
             if (!paused && phase is CapturePhase.Starting or CapturePhase.Buffering)
             {
@@ -454,8 +457,8 @@ internal sealed class StorageNoticeStack : IDisposable
                     }
                     return;
                 }
-                windowLoss |= deferredTarget && IsWindowWarning;
-                heading = windowUnavailable ? "Selected window was unavailable" : "Recording was interrupted";
+                windowLoss = windowUnavailable;
+                heading = windowUnavailable ? RecorderNotifications.WindowInterruptionTitle : "Recording was interrupted";
                 reason = RecorderNotifications.InterruptionDetail;
             }
             else
@@ -487,7 +490,7 @@ internal sealed class StorageNoticeStack : IDisposable
             }
             if (earlierWindow)
             {
-                heading = "Selected window was unavailable";
+                heading = RecorderNotifications.WindowInterruptionTitle;
             }
             targetPhase = phase;
             _recoveryWarningId = recoveryWarningId;
@@ -580,6 +583,13 @@ internal sealed class StorageNoticeStack : IDisposable
     internal void Reposition(SettingsWindow currentSettings, NoticeWindow opening = null, bool restoring = false)
     {
         settings = currentSettings;
+        var area = _notificationBounds ?? Problem.NotificationBounds(currentSettings?.NotificationDisplayName);
+        double scale = Problem.DisplayScale(area.X, area.Y);
+        PlaceCards(area, scale, opening, restoring);
+    }
+
+    internal void PlaceCards(Avalonia.PixelRect area, double scale, NoticeWindow opening, bool restoring)
+    {
         bool Include(NoticeWindow card) => card.IsVisible || card == opening ||
             restoring && card.HasNotice && (card != Target || deferredTarget);
         int count = 0;
@@ -598,12 +608,17 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             return;
         }
-        var area = _notificationBounds ?? Problem.NotificationBounds(currentSettings?.NotificationDisplayName);
-        double scale = Problem.DisplayScale(area.X, area.Y);
         double available = area.Height / scale;
         // On very short displays, continue to the left instead of hiding a result below the screen.
         int rows = total <= available ? count : Math.Max(1, (int)((available + 12) / (tallest + 12)));
         int columns = (count + rows - 1) / rows;
+        // The passive copy leaves room for one ordinary column. A later
+        // Save result can wrap the stack while that copy is already visible.
+        HasRoomForFullscreenNotice = columns == 1;
+        if (!HasRoomForFullscreenNotice)
+        {
+            _fullscreen?.Dismiss();
+        }
         double width = Math.Min(360, (area.Width / scale - (columns - 1) * 12) / columns);
         double offset = 0;
         int index = 0;
