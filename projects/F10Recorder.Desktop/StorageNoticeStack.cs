@@ -32,7 +32,7 @@ internal sealed class StorageNoticeStack : IDisposable
     void PresentFullscreen()
     {
         if (_noticeWorker?.CorrelatedScreenshots == true && _noticeWorker.Config?.CaptureMode == "window" &&
-            !_noticeWorker.Applying && !_noticeWorker.Paused && !_noticeWorker.ScreenshotInProgress &&
+            _noticeWorker.CaptureModeKnown && !_noticeWorker.Paused && !_noticeWorker.ScreenshotInProgress &&
             !screenshotPreparing && Target.IsVisible && IsWindowWarning && HasRoomForFullscreenNotice &&
             FullscreenDisplay is uint display)
         {
@@ -420,7 +420,8 @@ internal sealed class StorageNoticeStack : IDisposable
         // A transport timeout reuses the last worker snapshot. Keep the
         // existing card, any dismissal and any event deferred by Apply
         // until a reply confirms which warning scope is still current.
-        if (!recorder.Paused && (recorder.Applying || recorder.Phase == CapturePhase.Reconnecting))
+        if (!recorder.Paused && (recorder.Applying || recorder.Phase == CapturePhase.Reconnecting ||
+            recorder is WorkerRecorder { SourceStatusPending: true }))
         {
             return;
         }

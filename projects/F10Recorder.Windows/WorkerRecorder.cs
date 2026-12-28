@@ -13,6 +13,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     long capabilityRevision;
     bool disposed, stopping, applying;
     bool modeKnown = true;
+    volatile string awaitingSourcePoll;
     string pendingApply, applyInstance;
     public WorkerRecorder(string data, Action<Action> dispatch, bool paused, string controlTitle)
     {
@@ -65,6 +66,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         return Command(new WorkerRequest { Command = "cancelReplay", ReplayRequestId = id });
     }
     public bool Applying => applying || status.Applying;
+    internal bool SourceStatusPending => awaitingSourcePoll != null;
     public bool CaptureModeKnown => modeKnown && !Applying;
     public bool ScreenshotInProgress => status.ScreenshotInProgress;
     public string LastScreenshot => status.LastScreenshot;
@@ -81,10 +83,11 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public event Action Changed, OpenSettingsRequested, OverlayRequested, QuitRequested, PreparingScreenshot;
     public event Action<RecorderNotice> Notification;
     public event Action<string, bool> Saved;
-    internal void Update(WorkerStatus next)
+    internal void Update(WorkerStatus next, string polledAfterApply = null)
     {
         if (disposed || next == null) return;
         if (retiredInstances.Contains(next.Instance)) return;
+        bool newer = next.Instance != status.Instance || next.Revision > status.Revision;
         string previousContext = EngineCapabilityContext;
         if (next.Instance != status.Instance) { retiredInstances.Add(status.Instance); status = next; sequence = next.Sequence; }
         else if (next.Revision >= status.Revision) status = next;
@@ -93,6 +96,13 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         if (!status.Applying && pendingApply != null && (status.CompletedApply == pendingApply || status.Instance != applyInstance))
         { modeKnown = true; pendingApply = null; }
         if (pendingApply == null) modeKnown = !status.Applying;
+        // A poll started after an unconfirmed command can identify the
+        // current source even if the command never reached this worker.
+        // Only a matching completion or a new worker releases exclusion.
+        if (pendingApply == null || newer && polledAfterApply == pendingApply)
+        {
+            awaitingSourcePoll = null;
+        }
         foreach (var item in next.Events)
         {
             if (item.Sequence <= sequence) continue;
@@ -167,8 +177,9 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         {
             try
             {
+                string afterApply = awaitingSourcePoll;
                 var reply = await WorkerProtocol.CallAsync(DataDirectory, new WorkerRequest { AttachUi = true, AfterEvent = sequence }, lifetime.Token).ConfigureAwait(false);
-                post(() => Update(reply.Status));
+                post(() => Update(reply.Status, afterApply));
             }
             catch (Exception ex) when (ex is IOException or OperationCanceledException)
             {
@@ -316,7 +327,12 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 request.Settings != null && status.Config?.AudioTracks != request.Settings.AudioTracks)
                 throw new IOException("The recorder did not confirm this settings change. Your edits are retained; reconnect and check the applied settings before retrying.");
         }
-        finally { applying = false; Changed?.Invoke(); }
+        finally
+        {
+            awaitingSourcePoll = pendingApply;
+            applying = false;
+            Changed?.Invoke();
+        }
     }
     void RequireConfirmedSaves()
     {

@@ -492,8 +492,11 @@ internal static class StorageNoticeChecks
         CheckWrappedCards(root, failures);
         await CheckWindowApplyAsync(root, failures, replaceEngine: true);
         await CheckWindowApplyAsync(root, failures, replaceEngine: false);
-        await CheckReconnectDuringApplyAsync(root, failures, replaceEngine: false);
-        await CheckReconnectDuringApplyAsync(root, failures, replaceEngine: true);
+        foreach (bool pollFailedFirst in new[] { true, false })
+        {
+            await CheckReconnectDuringApplyAsync(root, failures, replaceEngine: false, pollFailedFirst);
+            await CheckReconnectDuringApplyAsync(root, failures, replaceEngine: true, pollFailedFirst);
+        }
         CheckDeferredWindowLoss(root, failures);
         CheckLossOrder(root, CapturePhase.Starting, failures);
         CheckLossOrder(root, CapturePhase.Buffering, failures);
@@ -679,9 +682,10 @@ internal static class StorageNoticeChecks
         }
     }
 
-    static async Task CheckReconnectDuringApplyAsync(string root, List<string> failures, bool replaceEngine)
+    static async Task CheckReconnectDuringApplyAsync(string root, List<string> failures, bool replaceEngine, bool pollFailedFirst)
     {
         const string Instance = "reconnect-during-apply";
+        string operation = null;
         const string Disconnected = "Connection lost during Apply.";
         var selection = Guid.NewGuid();
         var scope = Guid.NewGuid();
@@ -700,8 +704,12 @@ internal static class StorageNoticeChecks
             RecordNotices(events).ReportInterruption(new SourceInterruption(Guid.NewGuid(), WindowLoss: true));
             pending.Events = events.ToArray();
             receiver.Update(pending);
+            operation = request.OperationId;
             Require(receiver.Applying && !stack.Target.HasNotice, "A notice escaped an unconfirmed Apply.");
-            receiver.Update(State(3, CapturePhase.Reconnecting));
+            if (pollFailedFirst)
+            {
+                receiver.Update(State(3, CapturePhase.Reconnecting));
+            }
             throw new IOException(Disconnected);
         }, root);
         receiver = client;
@@ -716,11 +724,16 @@ internal static class StorageNoticeChecks
         {
             Require(!stack.Target.HasNotice, "A disconnected reply presented unverified advice.");
         }
+        // An older poll or command reply can be queued behind the failure.
+        client.Update(State(4, CapturePhase.Buffering));
+        client.Update(State(4, CapturePhase.Buffering), operation);
+        Require(!stack.Target.HasNotice, "An old worker status released an unverified warning.");
         if (replaceEngine)
         {
             scope = Guid.NewGuid();
         }
-        client.Update(State(4, CapturePhase.Buffering));
+        client.Update(State(5, CapturePhase.Buffering), operation);
+        Require(!client.CaptureModeKnown, "A poll acknowledged a missing Apply completion.");
         if (replaceEngine ? stack.Target.HasNotice : !stack.Target.HasNotice || !stack.IsWindowWarning)
         {
             failures.Add("Apply and reconnection lost a warning or showed it for a different source.");
