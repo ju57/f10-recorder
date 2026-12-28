@@ -16,6 +16,7 @@ public sealed partial class LoopbackAudio
         internal bool Allowed = true, Default = true;
         internal string Id = "capture-A", Fail;
         internal int Flow = 1, Activations, Starts, Stops, Reads, Releases;
+        internal int DeviceRate = 48000;
         internal uint Active = 1;
         internal Action DuringStart, DuringRelease;
         internal readonly Queue<(int TimeMs, ulong Position, int Frames, float Value, uint Flags)> Packets = new();
@@ -57,7 +58,13 @@ public sealed partial class LoopbackAudio
             Require(iid == typeof(IAudioClient).GUID && Thread.CurrentThread == owner, "wrong activation");
             Activations++;
             result = this;
-            return Fail == "activate" ? AccessDenied : 0;
+            return Fail switch
+            {
+                "activate" => AccessDenied,
+                "busy" => unchecked((int)0x8889000A),
+                "unplug" => unchecked((int)0x8889000F),
+                _ => 0
+            };
         }
         public int Initialize(int mode, uint flags, long duration, long period, IntPtr f, ref Guid session)
         {
@@ -100,7 +107,8 @@ public sealed partial class LoopbackAudio
             if ((flags & Silent) == 0 && Fail != "null")
             {
                 data = memory = Marshal.AllocCoTaskMem(p.Frames * 4);
-                var samples = pipeline != null ? Pipeline.Tones(p.TimeMs, 997) :
+                var samples = pipeline?.RecoveryStep != null ? Markers(p.TimeMs, true, DeviceRate) :
+                    pipeline != null ? Pipeline.Tones(p.TimeMs, 997) :
                     Enumerable.Repeat(p.Value, p.Frames).ToArray();
                 Marshal.Copy(samples, 0, data, p.Frames);
             }
@@ -112,7 +120,7 @@ public sealed partial class LoopbackAudio
             Marshal.FreeCoTaskMem(memory);
             memory = default;
             DuringRelease?.Invoke();
-            return Fail == "release" ? AccessDenied : 0;
+            return Fail == "release" ? AccessDenied : Fail == "unplug-at-release" ? Invalidated : 0;
         }
 
         public int GetAt(uint index, out PropertyKey key) => throw new NotSupportedException();
@@ -122,7 +130,18 @@ public sealed partial class LoopbackAudio
         public int GetStreamLatency(out long l) => throw new NotSupportedException();
         public int GetCurrentPadding(out uint f) => throw new NotSupportedException();
         public int IsFormatSupported(int m, IntPtr f, out IntPtr c) => throw new NotSupportedException();
-        public int GetMixFormat(out IntPtr f) => throw new NotSupportedException();
+        public int GetMixFormat(out IntPtr f)
+        {
+            f = Marshal.AllocCoTaskMem(18);
+            Marshal.WriteInt16(f, 0, 3);
+            Marshal.WriteInt16(f, 2, 1);
+            Marshal.WriteInt32(f, 4, DeviceRate);
+            Marshal.WriteInt32(f, 8, DeviceRate * 4);
+            Marshal.WriteInt16(f, 12, 4);
+            Marshal.WriteInt16(f, 14, 32);
+            Marshal.WriteInt16(f, 16, 0);
+            return 0;
+        }
         public int GetDevicePeriod(out long d, out long m) => throw new NotSupportedException();
         public int Reset() => throw new NotSupportedException();
         public int SetEventHandle(IntPtr h) => throw new NotSupportedException();

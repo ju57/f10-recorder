@@ -26,7 +26,7 @@ public sealed partial class LoopbackAudio
     static void WaitForAudio(int milliseconds) => endpoint.Advance(milliseconds);
     static void WaitForMicrophone() => pipeline.WaitForStep();
 
-    enum Scenario { Missing, Loss, LostAfterMismatch, BadTimestamp, Fatal, Stop }
+    enum Scenario { Missing, ReturnBeforeStart, Loss, LostAfterMismatch, BadTimestamp, FutureTimestamp, Fatal, Stop }
     enum State { Active, Missing, Incompatible }
 
     static int Main(string[] args)
@@ -39,15 +39,88 @@ public sealed partial class LoopbackAudio
         CheckRecovery(Scenario.Loss, unchecked((int)0x88890026));
         CheckRecovery(Scenario.Loss, unchecked((int)0x88890010));
         CheckRecovery(Scenario.LostAfterMismatch);
+        CheckRecovery(Scenario.LostAfterMismatch, unchecked((int)0x8889000F));
+        CheckRecovery(Scenario.LostAfterMismatch, unchecked((int)0x8889000A));
+        CheckRecovery(Scenario.LostAfterMismatch, unchecked((int)0x80070490));
         CheckRecovery(Scenario.BadTimestamp);
+        CheckRecovery(Scenario.BadTimestamp, unchecked((int)0x88890026));
+        CheckRecovery(Scenario.FutureTimestamp);
         CheckRecovery(Scenario.Fatal, unchecked((int)0x80004005));
         CheckRecovery(Scenario.Stop);
+        CheckFormatReturn();
+        CheckFormatAtStartup();
+        CheckReturnBeforeStart();
         CheckReopen(path);
         CheckMicrophone(path);
         CheckShortcut(path);
         CheckPipeline(path);
         Console.WriteLine("Passed virtual loopback, delayed reopen and microphone checks. No devices opened.");
         return 0;
+    }
+
+    static void CheckFormatAtStartup()
+    {
+        endpoint = new Endpoint(Scenario.Loss, Invalidated) { ReturnAt = 0, ReturnRate = 44100, ReturnChannels = 1 };
+        endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
+        using var probe = new LoopbackAudio(Selected, requireDevice: true);
+        Require(probe.MatchesStream(44100, 1, 4, "f32le"), "The native format probe hid a changed mix.");
+        using var audio = new LoopbackAudio(Selected, recording: true);
+        endpoint.Owner = audio;
+        Require(!audio.ContinuousPlayback, "Converted playback counted as a native qualification.");
+        Require(audio.MatchesStream(48000, 2, 8, "f32le"), "Changed startup format would block the microphone.");
+        using var stream = new MemoryStream();
+        audio.Start(stream, endpoint.Clock);
+        Require(audio.worker.Join(4000) && audio.Failure == null && endpoint.Conversions == 1 &&
+            endpoint.Starts.SequenceEqual([0]) && endpoint.Stops == 1, "Cold adapter failed.");
+        using var expected = new MemoryStream();
+        var writer = new TimestampedAudio(expected, 48000, 2, "f32le");
+        var pcm = new byte[480 * 8];
+        MemoryMarshal.Cast<byte, float>(pcm.AsSpan()).Fill(.25f);
+        for (int i = 0; i < 100; i++)
+        {
+            writer.Write(pcm, 0, pcm.Length, 480 * i);
+        }
+        Require(stream.ToArray().AsSpan().SequenceEqual(expected.ToArray()),
+            "Cold conversion lost PCM or acquisition time.");
+    }
+
+    static void CheckReturnBeforeStart()
+    {
+        endpoint = new Endpoint(Scenario.ReturnBeforeStart, Invalidated) { ReturnAt = 0 };
+        endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
+        using var audio = new LoopbackAudio(Selected, recording: true);
+        endpoint.Owner = audio;
+        Require(audio.Unavailable, "Absent device appeared available at cold start.");
+        using var stream = new MemoryStream();
+        audio.Start(stream, endpoint.Clock);
+        Require(audio.worker.Join(4000) && audio.Failure == null && !audio.Unavailable &&
+            endpoint.Starts.SequenceEqual([0]) && endpoint.States[0] == State.Active && !audio.ContinuousPlayback,
+            "An immediate return between probing and starting retained a stale warning.");
+    }
+
+    static void CheckFormatReturn()
+    {
+        foreach (var (rate, channels) in new[] { (44100, 2), (48000, 1), (96000, 2) })
+        {
+            endpoint = new Endpoint(Scenario.Loss, Invalidated)
+            {
+                ReturnRate = rate,
+                ReturnChannels = (short)channels
+            };
+            endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
+            using var audio = new LoopbackAudio(Selected);
+            endpoint.Owner = audio;
+            using var stream = new MemoryStream();
+            audio.Start(stream, endpoint.Clock);
+            Require(audio.worker.Join(4000) && audio.ProducerAbsent, "Format recovery did not exit.");
+            Require(audio.Failure == null, audio.Failure?.ToString());
+            Require(endpoint.Conversions == 1 && endpoint.Starts.SequenceEqual([0, 4000]) && endpoint.Stops == 2 &&
+                endpoint.States.SequenceEqual([State.Active, State.Missing, State.Missing, State.Incompatible,
+                    State.Active, State.Active]) && !audio.ContinuousPlayback && !audio.Unavailable &&
+                audio.MatchesStream(48000, 2, 8, "f32le"),
+                $"No same-stream return from {rate} Hz, {channels} channels.");
+            CheckTransport(stream.ToArray(), 4000);
+        }
     }
 
     static void CheckRecovery(Scenario scenario, int loss = Invalidated)
@@ -73,7 +146,7 @@ public sealed partial class LoopbackAudio
             Require(audio.Failure?.HResult == loss && endpoint.Starts.Count == 1, "Unrecognized failure was retried.");
             return;
         }
-        if (scenario == Scenario.BadTimestamp)
+        if (scenario is Scenario.BadTimestamp or Scenario.FutureTimestamp)
         {
             Require(audio.Failure is IOException && audio.Failure.Message.Contains("invalid timestamp")
                 && endpoint.Starts.Count == 2, "Uncertain acquisition on return must fail.");

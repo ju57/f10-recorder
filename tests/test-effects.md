@@ -23,7 +23,31 @@ separately. Retain reports and
 hashes, failures, and media through independent decoding and review.
 No live input, installed catalog, hotkeys or external worker are used.
 The offscreen `--playback-ui` route uses simulated playback and worker
-responses, a private profile and a PNG. Allow 10 MB and 20 seconds.
+responses, a private profile and PNGs including audio warning actions.
+Allow 10 MB and 20 seconds.
+
+### Generated recovery markers
+
+The [recovery check](audio-clock.md#same-device-recovery-and-content-alignment)
+uses the virtual loopback fixtures described below. Preview
+`python -I -B tests/audio_recovery.py --plan`, WorkerChecks
+`--audio-tracks-plan` and `--audio-tracks-worker-plan`. Reserve 30 MB
+for each Python command, 60 MiB per closed packet publication and
+60 MiB per worker run, above 72.5 GB free. Use fresh folders under
+`artifacts/` and check capacity, inputs and inventory between steps.
+The Python verifier uses software FFmpeg and ffprobe for up to 30 seconds
+per child. Preserve the calibration and test files, scores, hashes and
+all failed or partial evidence.
+
+For each layout `--audio-tracks-worker` reads eleven generated chunks,
+their hashes and the scored MP4 digest. It runs one private worker in
+the test process for up to 45 seconds plus shutdown. It uses a hidden
+message window, the current-user control pipe, foreground metadata,
+startup reads, an isolated profile and a private closed-source storage
+model. It checks one Save and normal Quit. No device, screen or real
+microphone input, registered shortcuts, engine process, installed catalog,
+startup writes or changes to the installed recorder. Use the normal user
+token for the protected files and pipe.
 
 ## Virtual microphone
 
@@ -602,7 +626,7 @@ with generated samples in memory. Only the test executable substitutes the
 Windows device factory, permission provider, clock and capture waits.
 Delayed setup and shutdown checks use real background threads and bounded
 waits, including one deliberately blocked write through the disposal deadline.
-Allow 25 MB for the mixed and separate PCM, reports and log in a fresh folder under `artifacts/`.
+Allow 30 MB for both sets of mixed and separate PCM, reports and log in a fresh folder under `artifacts/`.
 It opens no device, display, recorder session or media tool.
 
 Preview [offline recovery](audio-clock.md#offline-recovery) with WorkerChecks

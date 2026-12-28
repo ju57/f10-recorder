@@ -58,7 +58,6 @@ public sealed partial class LoopbackAudio
     internal sealed class MicrophoneCapture(WorkerMicrophone control, MediaClock clock, Func<bool> stopping = null) : IDisposable
     {
         const int Rate = 48000, MaxFrames = Rate / 10;
-        const uint ConvertPcm = 0x80000000, HighQuality = 0x08000000;
         const int Empty = 0x08890001;
         readonly Thread owner = Thread.CurrentThread;
         readonly object samples = new();
@@ -66,20 +65,21 @@ public sealed partial class LoopbackAudio
         readonly Queue<(long Start, float[] Data)> queue = new();
         MicrophoneRevision lease;
         AudioPacketClock timing;
+        int _deviceRate;
         IAudioClient client;
         IAudioCaptureClient reader;
-        long earliest, consumed, next, permissionCheck, retryAt;
-        string retryId;
+        long earliest, consumed, next, permissionCheck;
+        long _retryAt;
         bool started, disposed;
         internal InputFault Fault { get; private set; }
 
-        bool Current() => stopping?.Invoke() != true && control.TryAcquire(out var now, out _) && now == lease;
+        bool Current() => stopping?.Invoke() != true && control.TryOpen(out var now, out _, out _) && now == lease;
 
         internal void Poll()
         {
             RequireOwner();
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (stopping?.Invoke() == true || !control.TryAcquire(out var now, out string id))
+            if (stopping?.Invoke() == true || !control.TryOpen(out var now, out string id, out bool retry))
             {
                 Close();
                 return;
@@ -93,11 +93,12 @@ public sealed partial class LoopbackAudio
                     Close();
                     // A driver can remain listed as active after invalidation.
                     // Bound same-endpoint retries independently of UI polling.
-                    if (retryId == id && counter < retryAt) return;
-                    retryId = null;
+                    if (retry && counter < _retryAt)
+                    {
+                        return;
+                    }
                     lock (samples) lease = now;
                     if (!Open(id)) { Close(); return; }
-                    Fault = InputFault.None;
                 }
                 if (counter >= permissionCheck)
                 {
@@ -110,7 +111,14 @@ public sealed partial class LoopbackAudio
                     Check(reader.GetNextPacketSize(out uint frames));
                     if (frames == 0 || !Current() || !Read()) break;
                 }
-                if (!Current()) Close();
+                // Start can succeed on an already invalidated endpoint. Do
+                // not announce a return until access and the first poll pass.
+                if (!Current() || retry && !ConfirmRecovery())
+                {
+                    Close();
+                    return;
+                }
+                Fault = InputFault.None;
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or COMException or IOException or
                 InvalidCastException or OverflowException or ArgumentException or NotSupportedException)
@@ -118,25 +126,34 @@ public sealed partial class LoopbackAudio
                 Fault = ex switch
                 {
                     UnauthorizedAccessException => InputFault.Denied,
-                    _ when ex.HResult == unchecked((int)0x88890008) => InputFault.UnsupportedFormat,
-                    _ when ex.HResult is unchecked((int)0x80070490) or unchecked((int)0x88890004)
-                        or unchecked((int)0x88890026) or unchecked((int)0x88890010) => InputFault.Disconnected,
+                    NotSupportedException => InputFault.UnsupportedFormat,
+                    _ when ex.HResult == UnsupportedFormat => InputFault.UnsupportedFormat,
+                    _ when DeviceUnavailable(ex.HResult) => InputFault.Disconnected,
                     IOException or OverflowException => InputFault.InvalidPacket,
                     _ => InputFault.Client
                 };
-                if (Fault == InputFault.Disconnected)
+                bool retryable = Fault is InputFault.Disconnected or InputFault.UnsupportedFormat;
+                if (retryable)
                 {
-                    retryId = id;
-                    retryAt = counter + clock.QpcFrequency;
+                    _retryAt = counter + clock.QpcFrequency;
                 }
                 string error = Fault switch
                 {
-                    InputFault.UnsupportedFormat => "Microphone format unavailable. Reconnect or select another input.",
+                    InputFault.UnsupportedFormat => "Microphone format unavailable. Retrying the selected input.",
                     InputFault.InvalidPacket or InputFault.Client => "Microphone stream failed. Reconnect or select another input.",
                     _ => null
                 };
-                control.Lost(lease, id, Fault == InputFault.Denied ? MicrophoneAccess.Denied : MicrophoneAccess.Missing, error);
+                control.Lost(lease, id, Fault == InputFault.Denied ? MicrophoneAccess.Denied : MicrophoneAccess.Missing,
+                    error, retryable);
                 Close();
+            }
+        }
+
+        bool ConfirmRecovery()
+        {
+            lock (samples)
+            {
+                return control.ConfirmRecovery(ref lease);
             }
         }
 
@@ -156,19 +173,13 @@ public sealed partial class LoopbackAudio
                 if (!Current()) return false;
                 client = Activate(device);
                 if (!Current()) return false;
-
-                // Shared WASAPI conversion to mono IEEE float, never loopback.
-                // WAVEFORMATEX, cbSize = 0. No reinterpretation of a native mix format.
-                format = Marshal.AllocCoTaskMem(18);
-                Marshal.WriteInt16(format, 0, 3);
-                Marshal.WriteInt16(format, 2, 1);
-                Marshal.WriteInt32(format, 4, Rate);
-                Marshal.WriteInt32(format, 8, Rate * sizeof(float));
-                Marshal.WriteInt16(format, 12, sizeof(float));
-                Marshal.WriteInt16(format, 14, 32);
-                Marshal.WriteInt16(format, 16, 0);
-                Guid session = Guid.Empty;
-                Check(client.Initialize(0, ConvertPcm | HighQuality, 1000000, 0, format, ref session));
+                Check(client.GetMixFormat(out format));
+                _deviceRate = ReadFormat(format).Rate;
+                if (!Current())
+                {
+                    return false;
+                }
+                Check(InitializeConverted(client, loopback: false));
                 if (!Current()) return false;
                 Guid iid = typeof(IAudioCaptureClient).GUID;
                 Check(client.GetService(ref iid, out object service));
@@ -183,7 +194,10 @@ public sealed partial class LoopbackAudio
             }
             finally
             {
-                if (format != default) Marshal.FreeCoTaskMem(format);
+                if (format != default)
+                {
+                    Marshal.FreeCoTaskMem(format);
+                }
                 Release(device);
                 Release(enumerator);
             }
@@ -194,13 +208,16 @@ public sealed partial class LoopbackAudio
             int hr = reader.GetBuffer(out IntPtr data, out uint size, out uint flags, out ulong position, out ulong reference);
             if (hr == Empty) return false;
             Check(hr);
-            int count, output;
+            int count, output, released;
             long first;
             int skip;
             try
             {
-                if (size is 0 or > MaxFrames || (flags & TimestampError) != 0 || reference > long.MaxValue)
+                if (size is 0 or > MaxFrames || (flags & TimestampError) != 0 || reference is 0 or > long.MaxValue)
+                {
                     throw new IOException("Invalid microphone packet or timestamp.");
+                }
+                CheckAcquisitionTime(clock, reference);
                 count = (int)size;
                 if ((flags & Silent) != 0) Array.Clear(packet, 0, count);
                 else
@@ -211,7 +228,7 @@ public sealed partial class LoopbackAudio
                         if (!float.IsFinite(packet[i])) throw new IOException("Invalid microphone sample.");
                 }
                 long observation = clock.SamplesAtReferenceTime(reference, Rate);
-                var mapped = timing.Map(position, count, observation, true, (flags & 1) != 0);
+                var mapped = timing.Map(position, count, observation, true, (flags & 1) != 0, _deviceRate);
                 // Map supplies a target PTS, not a cut point. On continuous
                 // input slew by at most one sample per packet without inserting
                 // silence or overwriting adjacent PCM. Only a boundary can jump.
@@ -226,7 +243,17 @@ public sealed partial class LoopbackAudio
                 skip = (int)Math.Clamp(Math.Ceiling(delta), 0, count);
                 if (first < 0) skip = Math.Max(skip, (int)Math.Min(count, checked(-first)));
             }
-            finally { Check(reader.ReleaseBuffer(size)); }
+            finally
+            {
+                released = reader.ReleaseBuffer(size);
+                // Denial must revoke consent even if the packet was bad.
+                // Other cleanup failures must not hide a timing fault.
+                if ((uint)released == 0x80070005)
+                {
+                    Check(released);
+                }
+            }
+            Check(released);
             if (skip >= Math.Min(count, output) || !Current()) return true;
             var dataCopy = Fit(packet.AsSpan(skip, count - skip), output - skip);
             lock (samples)

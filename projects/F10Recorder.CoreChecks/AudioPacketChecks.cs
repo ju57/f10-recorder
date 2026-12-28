@@ -22,6 +22,7 @@ internal static class AudioPacketChecks
                 if (i > 2000) Require(Math.Abs(finalError) < rate * .008, "Declared +/-500ppm clock envelope did not converge within8ms.");
             }
         }
+        CheckConvertedCounters();
         var uncertain = new AudioPacketClock(rate);
         uncertain.Map(1000, frames, 2000, true, true);
         for (int i = 1; i <= 100; i++) Require(uncertain.Map(ulong.MaxValue, frames, long.MaxValue, false, false).Start == 2000 + i * frames, "Untrusted timestamp fields must not drive the packet clock.");
@@ -44,6 +45,13 @@ internal static class AudioPacketChecks
         }
         var jump = new AudioPacketClock(rate); jump.Map(0, rate, 0, true, true);
         Reject(() => jump.Map((ulong)rate, frames, rate + 10000, true, false), "Large unexplained clock jumps need recovery.");
+        foreach (int shift in new[] { -2401, 2401 })
+        {
+            var earlyJump = new AudioPacketClock(rate);
+            earlyJump.Map(0, frames, rate, true, true);
+            Reject(() => earlyJump.Map(frames, frames, rate + frames + shift, true, false),
+                "A clock jump beyond the alignment budget was hidden between phase updates.");
+        }
         var outlier = new AudioPacketClock(rate);
         for (int i = 0; i < 500; i++)
         {
@@ -133,5 +141,30 @@ internal static class AudioPacketChecks
             File.WriteAllBytes(Path.Combine(directory, "packet-negative-expected.pcm"), Enumerable.Repeat((byte)1, 480).ToArray());
         }
         Console.WriteLine("Passed: audio packet continuity, +/-500ppm modeled30minute drift, bounded timestamp uncertainty, silence/idle, gaps, reset, pre-epoch and late-packet recovery.");
+    }
+
+    static void CheckConvertedCounters()
+    {
+        // A 128-frame period at 44.1 kHz does not end on a whole 48 kHz
+        // sample. The converter emits only complete frames each period.
+        const int deviceRate = 44100, rate = 48000;
+        var clock = new AudioPacketClock(rate);
+        for (int i = 0; i < 1000; i++)
+        {
+            long position = i * 128L;
+            int begin = (int)(position * rate / deviceRate);
+            int end = (int)((position + 128) * rate / deviceRate);
+            bool trusted = i != 500;
+            var time = clock.Map(trusted ? (ulong)position : ulong.MaxValue,
+                end - begin, begin, trusted, false, deviceRate);
+            if (time.Boundary != (i == 0) || time.Start != begin)
+            {
+                throw new Exception("Rate conversion created a false discontinuity.");
+            }
+        }
+        if (!clock.Map(132410, 480, 144119, true, false, deviceRate).Boundary)
+        {
+            throw new Exception("A genuine gap after rate conversion must reanchor at acquisition.");
+        }
     }
 }

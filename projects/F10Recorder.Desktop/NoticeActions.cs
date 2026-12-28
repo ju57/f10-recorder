@@ -13,6 +13,7 @@ internal sealed class NoticeActions : StackPanel
 {
     readonly Grid problem, target, transient;
     readonly Grid _recordingChange = Row();
+    readonly Grid _audio = Row();
     readonly FileActions _latest;
     readonly Action? _closeOverlay;
     StorageNoticeStack? _stack;
@@ -28,6 +29,7 @@ internal sealed class NoticeActions : StackPanel
         _latest = new FileActions(closeOverlay);
         Children.Add(problem);
         Children.Add(target);
+        Children.Add(_audio);
         Children.Add(transient);
         Children.Add(_recordingChange);
         Children.Add(_latest);
@@ -39,6 +41,7 @@ internal sealed class NoticeActions : StackPanel
         _stack = stack;
         Bind(problem, stack.Problem);
         Bind(target, stack.Target);
+        Bind(_audio, stack.Audio, showDetail: true);
         Bind(transient, stack.Transient);
         Bind(_recordingChange, stack.RecordingChange);
         foreach (var result in stack.Results)

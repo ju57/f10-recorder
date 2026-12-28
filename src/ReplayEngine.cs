@@ -212,7 +212,7 @@ namespace F10Recorder
                 // A supervised restart must never resolve it again, even after absence.
                 if (!synthetic && settings.SystemAudio)
                     audio = !playbackPreselected && settings.PlaybackEndpointId == ""
-                        ? new LoopbackAudio() : new LoopbackAudio(settings.PlaybackEndpointId);
+                        ? new LoopbackAudio() : new LoopbackAudio(settings.PlaybackEndpointId, recording: true);
                 var canvas = !synthetic && WindowReplayProfile.Matches(settings)
                     ? WindowReplayProfile.ClientCanvas(target) : null;
                 PlaybackKey = ReplayPlaybackKey.From(settings, canvas.GetValueOrDefault());
@@ -1538,7 +1538,7 @@ namespace F10Recorder
                         {
                             // The session logs diagnostics locally. Do not copy
                             // encoder output into a notification on the desktop.
-                            throw new IOException("Capture stopped advancing.");
+                            throw new IOException(health.AudioInterruption ?? "Capture stopped advancing.");
                         }
                         if (!maintenanceDue)
                         {
@@ -1903,7 +1903,7 @@ namespace F10Recorder
                             health.WindowVideoInterrupted).Available) continue;
                         if (!health.Healthy)
                         {
-                            throw new IOException("Window capture stopped advancing.");
+                            throw new IOException(health.AudioInterruption ?? "Window capture stopped advancing.");
                         }
                         if (TrySelectFreshReplay(attempt, currentReplay.Value, out double bufferedSeconds))
                         {

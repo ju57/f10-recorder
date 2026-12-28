@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
@@ -124,6 +125,7 @@ internal static class PlaybackChecks
                 selector.ShowPeak(.6f);
                 Render(panel, root);
                 Require(applied == 3, "Unexpected Apply count.");
+                CheckAudioNotice(root);
                 error = null;
             }
             catch (Exception ex) { error = ex.ToString(); }
@@ -133,6 +135,69 @@ internal static class PlaybackChecks
         File.WriteAllText(Path.Combine(root,"verification.json"),JsonSerializer.Serialize(new { applied, error,
             result = error == null ? "passed" : "failed", effects = "Offscreen UI, controlled playback list/peak and worker transport, real profile commit." }));
         return error == null ? 0 : 1;
+    }
+
+    internal static WorkerStatus PlaybackLoss() => new()
+    {
+        Instance = "audio-recovery",
+        Config = new Settings { SystemAudio = true, PlaybackEndpointId = "selected" },
+        Phase = CapturePhase.Buffering,
+        Ready = true,
+        ScreenshotInProgress = true,
+        Metrics = new RecorderMetrics { PlaybackUnavailable = true, CaptureProcessId = 42 },
+        Microphone = new(new(Guid.NewGuid(), 1), new("mic", "Mic", "enabled"), MicrophoneAccess.Available, null)
+    };
+
+    static void CheckAudioNotice(string root)
+    {
+        var status = PlaybackLoss();
+        using var client = new WorkerRecorder(status, _ => throw new IOException("Unexpected action."), root);
+        using var stack = new StorageNoticeStack();
+        stack.HideForScreenshot();
+        var actions = new NoticeActions(client);
+        actions.Attach(stack);
+        void Observe() => stack.ObserveSource(client, null);
+        Button Dismiss(string heading) => actions.GetLogicalDescendants().OfType<Button>().SingleOrDefault(button =>
+            button.Parent is Grid { IsVisible: true } && AutomationProperties.GetName(button) == "Dismiss " + heading);
+        const string playback = "Playback device unavailable";
+        const string microphone = "Microphone unavailable";
+        const string both = "Both audio inputs unavailable";
+        const string denied = "Microphone access denied";
+        Observe();
+        Require(Dismiss(playback) != null && stack.FirstVisible == null, "Missing playback notice or screenshot leak.");
+        stack.ObserveTarget(CapturePhase.Recovering, "Source interrupted.", false, true, null);
+        Dismiss(playback).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(stack.Target.HasNotice && status.Metrics.PlaybackUnavailable,
+            "Dismissal cleared source or device loss.");
+        Observe();
+        Require(Dismiss(playback) == null, "A poll redisplayed a dismissed warning.");
+        status.Metrics.PlaybackFormatMismatch = true;
+        Observe();
+        Require(Dismiss("Playback format incompatible") != null, "Changed format was not reported.");
+        status.Metrics.PlaybackFormatMismatch = false;
+        status.Microphone = status.Microphone with { Access = MicrophoneAccess.Missing };
+        Observe();
+        Require(Dismiss(both) != null, "Simultaneous loss omitted an input.");
+        status.Metrics.PlaybackUnavailable = false;
+        Observe();
+        Require(Dismiss(microphone) != null && Dismiss(both) == null, "Playback return hid microphone loss.");
+        RenderControl(actions, actions, Path.Combine(root, "audio-recovery.png"), 410, 140);
+        status.Microphone = status.Microphone with { Choice = new("mic", "Mic", "disabled") };
+        Observe();
+        Require(Dismiss(microphone) == null, "Intentional silence triggered a missing input warning.");
+        status.Microphone = status.Microphone with { Access = MicrophoneAccess.Denied };
+        Observe();
+        Require(Dismiss(denied) != null, "Denial was described as a disconnection.");
+        status.Microphone = status.Microphone with { Access = MicrophoneAccess.Available };
+        Observe();
+        Require(Dismiss(denied) == null && !status.Microphone.Audible,
+            "Permission return retained a stale warning or enabled input.");
+        status.Metrics.PlaybackUnavailable = true;
+        Observe();
+        Require(Dismiss(playback) != null, "Second outage did not rearm the warning.");
+        status.Paused = true;
+        Observe();
+        Require(Dismiss(playback) == null && stack.FirstVisible == null, "Paused recording reported an active loss.");
     }
 
     static void CheckRecoveryWarnings(SettingsPanel panel, WorkerRecorder client)

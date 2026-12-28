@@ -11,6 +11,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     long frame;
     bool closed;
     bool attached;
+    bool _retryInput;
     volatile bool pending;
     Action<MicrophoneChoice> persist;
     RecordingProfile firstSetup;
@@ -60,20 +61,46 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
 
     // State is also visible while the worker is saving a preference. Only this
     // snapshot authorizes a client to acquire samples for that revision.
-    internal bool TryAcquire(out MicrophoneRevision revision, out string id)
+    internal bool TryAcquire(out MicrophoneRevision revision, out string id) =>
+        TryOpen(out revision, out id, out bool retry) && !retry;
+
+    // Permission to retry the same client is not permission to mix. The
+    // selector and meter stay unavailable until the new client starts.
+    internal bool TryOpen(out MicrophoneRevision revision, out string id, out bool retry)
     {
         lock (gate)
         {
             var state = input.State;
             revision = state.Revision;
             id = state.Choice.Id;
-            return !closed && !pending && state.Audible;
+            retry = _retryInput && state.Access == MicrophoneAccess.Missing &&
+                state.Choice.Mode == "enabled" && !state.UnsupportedPlayback;
+            return !closed && !pending && (state.Audible || retry);
+        }
+    }
+
+    internal bool ConfirmRecovery(ref MicrophoneRevision revision)
+    {
+        lock (gate)
+        {
+            var state = input.State;
+            if (closed || pending || !_retryInput || state.Revision != revision ||
+                state.Choice.Mode != "enabled" || state.Access != MicrophoneAccess.Missing || state.UnsupportedPlayback)
+            {
+                return false;
+            }
+            _retryInput = false;
+            inputError = null;
+            input.Observe([new(state.Choice.Id, state.Choice.Name, MicrophoneAccess.Available)], frame);
+            revision = input.State.Revision;
+            return true;
         }
     }
 
     // Called on the input thread. Immediately invalidate buffered samples.
     // Only the worker thread writes preferences, on its next refresh or stop.
-    internal void Lost(MicrophoneRevision revision, string id, MicrophoneAccess access, string error)
+    internal void Lost(MicrophoneRevision revision, string id, MicrophoneAccess access, string error,
+        bool retry = false)
     {
         lock (gate)
         {
@@ -82,7 +109,8 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
             // A denial applies to the selected device even across a concurrent
             // mute. A stale packet or transport fault carries no such authority.
             if (access != MicrophoneAccess.Denied &&
-                (pending || revision != state.Revision || !state.Audible)) return;
+                (pending || revision != state.Revision || !state.Audible && !_retryInput)) return;
+            _retryInput = retry && access == MicrophoneAccess.Missing;
             inputError = error;
             input.Observe([new(state.Choice.Id, state.Choice.Name, access)], frame);
             pending = access == MicrophoneAccess.Denied;
@@ -166,13 +194,20 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         lock (gate)
         {
             var before = input.State.Choice.Mode;
-            if (inputError != null)
+            if (inputError != null || _retryInput)
             {
-                // A failed format or stream stays blocked until a real device
-                // change. Polling status must never create a new audio client.
+                // Inventory can keep listing an invalidated client. Only the
+                // input owner retries. Physical removal or denial supersedes it.
                 int index = Array.FindIndex(Devices, d => d.Id == input.State.Choice.Id);
-                if (index < 0 || Devices[index].Access != MicrophoneAccess.Available) inputError = null;
-                else Devices[index] = Devices[index] with { Access = MicrophoneAccess.Missing };
+                if (index < 0 || Devices[index].Access != MicrophoneAccess.Available)
+                {
+                    inputError = null;
+                    _retryInput = false;
+                }
+                else
+                {
+                    Devices[index] = Devices[index] with { Access = MicrophoneAccess.Missing };
+                }
             }
             input.Observe(Devices, frame);
             revoke = before != input.State.Choice.Mode;
@@ -216,6 +251,8 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
             if (input.State.UnsupportedPlayback && command?.TargetMode == "enabled")
                 throw new InvalidOperationException(MicrophoneState.PlaybackRequirement);
             if (!input.Apply(command, frame)) throw new InvalidOperationException("Microphone state changed. Check the current device.");
+            _retryInput = false;
+            inputError = null;
             pending = true;
         }
         bool opening = command.TargetMode == "enabled";
@@ -253,6 +290,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
                 choices = [new(id, name, MicrophoneAccess.Missing)];
             if (!input.Select(expected, id, choices, frame))
                 throw new InvalidOperationException("Microphone selection changed. Choose an available input.");
+            _retryInput = false;
             inputError = null;
             pending = true;
         }

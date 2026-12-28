@@ -1,0 +1,195 @@
+#nullable enable
+using System.Diagnostics;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace F10Recorder;
+
+public sealed partial class LoopbackAudio
+{
+    // At 250 ms and every 500 ms thereafter, transmit a 64 ms chirp. The
+    // sweep identifies the endpoint and a Walsh code identifies the flash.
+    // Pilots continue between flashes, including through the other input's loss.
+    static float[] Markers(int ms, bool microphone, int deviceRate)
+    {
+        int channels = microphone ? 1 : 2;
+        int frames = deviceRate / 100;
+        var native = new float[(frames + 1) * channels];
+        for (int i = 0; i <= frames; i++)
+        {
+            double offset = i * 48000d / deviceRate;
+            double time = (ms * 48 + offset) / 48000d;
+            double sample = (ms % 500 - 250) * 48 + offset;
+            double pulse = 0;
+            if (sample is >= 0 and < 3072)
+            {
+                double t = sample / 48000d;
+                // Scramble the periodic Walsh rows to separate secondary
+                // correlation peaks from the actual acquisition event.
+                int chip = (int)sample / 96;
+                uint mask = microphone ? 0x6a09e667u : 0x9e3779b9u;
+                int parity = (BitOperations.PopCount((uint)(chip & ms / 500)) + (int)(mask >> chip & 1)) % 2;
+                double taper = Math.Sin(Math.PI * (sample % 96) / 96);
+                double cycles = (microphone ? 2500 : 700) * t + 12000 * t * t;
+                pulse = (parity == 0 ? .28 : -.28) * taper * taper * Math.Sin(Math.Tau * cycles);
+            }
+            for (int channel = 0; channel < channels; channel++)
+            {
+                int hz = microphone ? 997 : channel == 0 ? 330 : 550;
+                native[i * channels + channel] = (float)(pulse + .06 * Math.Sin(Math.Tau * hz * time));
+            }
+        }
+
+        // Simulate the shared engine's client format with linear interpolation.
+        // One lookahead sample covers the fractional end of a 44.1 kHz packet.
+        var pcm = new float[480 * channels];
+        for (int i = 0; i < 480; i++)
+        {
+            double index = i * frames / 480d;
+            int left = (int)index;
+            float fraction = (float)(index - left);
+            for (int channel = 0; channel < channels; channel++)
+            {
+                int start = left * channels + channel;
+                pcm[i * channels + channel] = float.Lerp(native[start], native[start + channels], fraction);
+            }
+        }
+        return pcm;
+    }
+
+    static void CheckRecoveryMedia(string path, AudioTrackLayout layout)
+    {
+        bool separate = layout == AudioTrackLayout.Separate;
+        string name = separate ? "recovery-separate" : "recovery-mixed";
+        var selected = new MicrophoneDevice("capture-A", "Studio input", MicrophoneAccess.Available, true);
+        var replacement = selected with
+        {
+            Id = "capture-a"
+        };
+        MicrophoneDevice[] devices = [selected];
+        var control = new WorkerMicrophone(() => devices);
+        control.Start(RecordingProfile.Load(Path.Combine(path, "fresh")), _ => { });
+        endpoint = new Endpoint(Scenario.Loss, Invalidated)
+        {
+            InitialRate = separate ? 44100 : 48000,
+            ReturnRate = separate ? 96000 : 44100
+        };
+        using var audio = new LoopbackAudio(Selected, recording: true);
+        endpoint.Owner = audio;
+        mic = new();
+        mic.Packets.Enqueue((0, 0, 480, 0, 0));
+        using var steps = pipeline = new Pipeline(control) { RecoveryStep = Step };
+        string file = Path.Combine(path, name + ".mka");
+        using var stream = File.Create(file);
+        audio.Start(stream, new MediaClock(Origin, Frequency, 0, 0), control, layout);
+        Require(audio.worker.Join(15000) && audio.ProducerAbsent, "Recovery producer did not exit.");
+        if (audio.Failure != null)
+        {
+            throw new IOException(name + " failed.", audio.Failure);
+        }
+        Require(endpoint.Starts.SequenceEqual([0, 4000, 7000]) && endpoint.Stops == 3 &&
+            endpoint.Conversions == (separate ? 2 : 1) && mic.Starts == 3 && mic.Stops == 3 &&
+            mic.Reads == mic.Releases && control.State.Audible && !control.Attached && !audio.Unavailable,
+            "Recovery selected a replacement, lost user intent or leaked a client.");
+        CheckRecoveryPcm(file, layout);
+        using var recording = File.OpenRead(file);
+        File.WriteAllText(Path.Combine(path, name + ".json"), JsonSerializer.Serialize(new
+        {
+            sha256 = Convert.ToHexString(SHA256.HashData(recording)),
+            endpoint.InitialRate,
+            endpoint.ReturnRate,
+            endpoint.Starts,
+            endpoint.Conversions,
+            microphoneStarts = mic.Starts,
+            microphoneReturnRate = mic.DeviceRate,
+            audio.ProducerAbsent,
+            AudioPacketClock.ResamplerFilter
+        }));
+        pipeline = null;
+        mic = null;
+        control.Stop();
+
+        void Change(MicrophoneAction action) =>
+            control.Change(new(control.State.Revision, action), Stopwatch.GetTimestamp(), default);
+
+        void Step(int ms)
+        {
+            switch (ms)
+            {
+                // Revocation drops the 100 ms of undelivered samples as well.
+                case 5100:
+                    mic.Fail = "lost";
+                    return;
+                case 5110:
+                case 7400:
+                case 8400:
+                    mic.Fail = null;
+                    devices = [replacement];
+                    control.Refresh();
+                    break;
+                case 6000:
+                case 7600:
+                case 8200:
+                case 8600:
+                    mic.DeviceRate = separate ? 44100 : 96000;
+                    devices = [replacement, selected with { Default = false }];
+                    control.Refresh();
+                    break;
+                // Mute during active playback, after the last idle block
+                // and the first returned packet have both been delivered.
+                case 7200:
+                    Change(MicrophoneAction.Mute);
+                    break;
+                case 8000:
+                    devices = [selected with { Access = MicrophoneAccess.Denied }];
+                    control.Refresh();
+                    break;
+                case 9000:
+                    Change(MicrophoneAction.Enable);
+                    break;
+            }
+            var state = control.State;
+            string expected = ms is >= 7200 and < 8000 ? "muted" : ms is >= 8000 and < 9000 ? "disabled" : "enabled";
+            Require(state.Choice.Id == selected.Id && state.Choice.Mode == expected, "Wrong microphone or intent.");
+            if (state.Audible)
+            {
+                int origin = ms >= 9500 ? 9500 : ms >= 9000 ? 9000 : ms >= 6000 ? 6000 : 0;
+                ulong position = (ulong)(ms - origin) * (uint)mic.DeviceRate / 1000;
+                mic.Packets.Enqueue((ms, position, 480, 0, ms == 9500 ? 1u : 0));
+            }
+        }
+    }
+
+    static void CheckRecoveryPcm(string file, AudioTrackLayout layout)
+    {
+        using var expected = new MemoryStream();
+        var writer = new TimestampedAudio(expected, 48000, 2, "f32le", layout);
+        bool separate = layout == AudioTrackLayout.Separate;
+        for (int ms = 0; ms < 11000; ms += 10)
+        {
+            int playbackRate = ms switch
+            {
+                < 2000 when separate => 44100,
+                >= 4000 and < 6000 => separate ? 96000 : 44100,
+                _ => 48000
+            };
+            var system = ms / 1000 is 2 or 3 or 6 ? new float[960] : Markers(ms, false, playbackRate);
+            var input = separate ? new float[960] : system;
+            if (ms is not (>= 5000 and < 6000 or >= 7100 and < 9000))
+            {
+                var mono = Markers(ms, true, ms < 6000 ? 48000 : separate ? 44100 : 96000);
+                for (int i = 0; i < input.Length; i++)
+                {
+                    input[i] += mono[i / 2];
+                }
+            }
+            byte[] pcm = MemoryMarshal.AsBytes(system.AsSpan()).ToArray();
+            writer.WriteAcquired(pcm, 0, pcm.Length, ms * 48,
+                system == input ? null : MemoryMarshal.AsBytes(input.AsSpan()).ToArray());
+        }
+        Require(File.ReadAllBytes(file).AsSpan().SequenceEqual(expected.GetBuffer().AsSpan(0, (int)expected.Length)),
+            layout + " acquisition lost samples, silence or timestamps across recovery.");
+    }
+}

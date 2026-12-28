@@ -49,7 +49,8 @@ namespace F10Recorder
             FillSilence(silence);
         }
 
-        internal void Add(byte[] data, ulong devicePosition, long qpcSample, uint flags, bool timestampValid)
+        internal void Add(byte[] data, ulong devicePosition, long qpcSample, uint flags, bool timestampValid,
+            int deviceRate = 0)
         {
             if (data == null || data.Length == 0 || data.Length % align != 0)
             {
@@ -59,7 +60,7 @@ namespace F10Recorder
             // idle. Once idle PCM has been emitted, a trustworthy QPC must
             // reanchor resumed audio even if the counter resumes contiguously.
             var time = clock.Map(devicePosition, data.Length / align, qpcSample, timestampValid,
-                (flags & 1) != 0 || (emittedIdle && packets.Count == 0));
+                (flags & 1) != 0 || (emittedIdle && packets.Count == 0), deviceRate);
             emittedIdle = false;
             if ((flags & 2) != 0)
             {

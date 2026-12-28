@@ -84,6 +84,7 @@ public sealed partial class LoopbackAudio
             {
                 for (int i = 0; i <= 120; i++)
                 {
+                    mic.Now = Origin + i * (Frequency / 100);
                     mic.Packets.Enqueue((10 * i + (i >= 100 ? drift : 0), (ulong)i * 480, 480, .5f, 0));
                     capture.Poll();
                     if (i > 0) Block(capture, (i - 1) * 480, .5f);
@@ -208,6 +209,78 @@ public sealed partial class LoopbackAudio
             Require(mic.Activations == 3 && capture.Fault == InputFault.None, "retry did not recover");
         });
 
+        foreach (string failure in new[] { "busy", "unplug" })
+        {
+            Run(failure + " while opening", capture =>
+            {
+                mic.Fail = failure;
+                capture.Poll();
+                control.Refresh();
+                Require(capture.Fault == InputFault.Disconnected && !control.State.Audible,
+                    "A failed open was marked healthy or permanently blocked.");
+                mic.Fail = null;
+                mic.Now += Frequency;
+                mic.Packets.Enqueue((1000, 0, 480, .5f, 0));
+                capture.Poll();
+                Require(control.State.Audible && mic.Activations == 2, "Ready endpoint did not resume.");
+                Block(capture, 48000, .5f);
+            });
+        }
+
+        Run("format restored in place", capture =>
+        {
+            mic.Fail = "format";
+            capture.Poll();
+            mic.Fail = null;
+            mic.Now += Frequency - 1;
+            control.Refresh();
+            capture.Poll();
+            Require(mic.Activations == 1 && !control.State.Audible && control.Error?.Contains("format") == true,
+                "Inventory alone reactivated the microphone.");
+            mic.Now++;
+            mic.Packets.Enqueue((1000, 0, 480, .5f, 0));
+            control.Refresh();
+            capture.Poll();
+            Require(mic.Activations == 2 && mic.Starts == 1 && control.State.Audible && control.Error == null &&
+                control.State.Choice.Id == "capture-A" && saved == null, "In-place format recovery failed.");
+            Block(capture, 48000, .5f);
+        });
+
+        Run("still listed after loss", capture =>
+        {
+            mic.Fail = "lost";
+            capture.Poll();
+            control.Refresh();
+            Require(control.State.Access == MicrophoneAccess.Missing && !control.State.Audible &&
+                control.Devices is [{ Access: MicrophoneAccess.Missing }], "Inventory masked a failed stream.");
+            mic.Allowed = false;
+            control.Refresh();
+            mic.Allowed = true;
+            mic.Fail = null;
+            mic.Now += 2 * Frequency;
+            control.Refresh();
+            capture.Poll();
+            Require(saved?.Mode == "disabled" && mic.Starts == 1 && !control.State.Audible,
+                "A pending retry bypassed permission restoration.");
+        });
+
+        Run("failed reopen never reports an active input", capture =>
+        {
+            mic.Fail = "lost";
+            capture.Poll();
+            var unavailable = control.State.Revision;
+            mic.Now += Frequency;
+            capture.Poll();
+            Require(control.State.Revision == unavailable && !control.State.Audible && mic.Activations == 2,
+                "A failed retry briefly published an active microphone.");
+            mic.Fail = null;
+            mic.Now += Frequency;
+            mic.DuringStart = () => Change(MicrophoneAction.Disable);
+            capture.Poll();
+            Require(saved?.Mode == "disabled" && !control.State.Audible && mic.Reads == 0 && mic.Stops == 3,
+                "A retry cleared an intervening disable.");
+        });
+
         Run("loss and format drift on return", capture =>
         {
             mic.Fail = "lost";
@@ -226,11 +299,55 @@ public sealed partial class LoopbackAudio
             control.Refresh();
             mic.Active = 1;
             mic.Fail = null;
+            mic.DeviceRate = 44100;
             control.Refresh();
             mic.Packets.Enqueue((1000, 0, 480, .5f, 0));
+            mic.Packets.Enqueue((1010, 441, 480, .25f, 0));
             capture.Poll();
             Block(capture, 48000, .5f);
+            Block(capture, 48480, .25f);
             Require(mic.Starts == 2 && control.Error == null, "same device did not recover");
+        });
+
+        Run("invalidation while releasing an untrusted timestamp", capture =>
+        {
+            mic.Fail = "unplug-at-release";
+            mic.Packets.Enqueue((0, 0, 480, .25f, TimestampError));
+            capture.Poll();
+            Require(capture.Fault == InputFault.InvalidPacket && mic.Releases == 1 && control.Error != null,
+                "Cleanup masked an untrusted microphone timestamp.");
+            Block(capture, 0, 0);
+        });
+
+        Run("denial while releasing an untrusted timestamp", capture =>
+        {
+            mic.Fail = "release";
+            mic.Packets.Enqueue((0, 0, 480, .25f, TimestampError));
+            capture.Poll();
+            control.Refresh();
+            Require(capture.Fault == InputFault.Denied && saved?.Mode == "disabled" && mic.Releases == 1,
+                "A timing error masked permission revocation.");
+            Block(capture, 0, 0);
+        });
+
+        Run("invalid capture clock on return", capture =>
+        {
+            mic.Packets.Enqueue((-3000, 0, 480, .5f, 1));
+            capture.Poll();
+            control.Refresh();
+            Require(capture.Fault == InputFault.InvalidPacket && !control.State.Audible && control.Error != null &&
+                mic.Releases == 1 && mic.Stops == 1, "Zero microphone QPC accepted as a healthy silent client.");
+            Block(capture, 0, 0);
+        });
+
+        Run("future capture clock on reset", capture =>
+        {
+            mic.Packets.Enqueue((0, 0, 480, .5f, 0));
+            mic.Packets.Enqueue((250, 0, 480, .25f, 1));
+            capture.Poll();
+            Require(capture.Fault == InputFault.InvalidPacket && mic.Releases == 2 &&
+                !control.State.Audible && control.Error != null, "A future microphone anchor was trusted.");
+            Block(capture, 0, 0);
         });
 
         foreach (var fault in new[] { "timestamp", "oversize", "nonfinite", "null", "empty" })
@@ -247,6 +364,7 @@ public sealed partial class LoopbackAudio
 
         Run("bounded drain and queue", capture =>
         {
+            mic.DuringStart = () => mic.Now += Frequency;
             for (int i = 0; i < 80; i++) mic.Packets.Enqueue((10 * i, (ulong)i * 480, 480, .5f, 0));
             capture.Poll();
             Require(mic.Reads == 16, "unbounded poll");

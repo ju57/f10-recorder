@@ -24,6 +24,7 @@ public sealed partial class LoopbackAudio
         }
         readonly AutoResetEvent advance = new(false), polled = new(false);
         internal Action StopDuringStart;
+        internal Action<int> RecoveryStep { get; init; }
         internal void Release() => advance.Set();
         internal void WaitForStep()
         {
@@ -56,6 +57,13 @@ public sealed partial class LoopbackAudio
             }
             mic.Now = Origin + ms * Frequency / 1000;
             now = ms;
+            if (RecoveryStep != null)
+            {
+                RecoveryStep(ms);
+                advance.Set();
+                Ready();
+                return;
+            }
             shortcut.Sync(settings, true);
             void Change(MicrophoneAction action) =>
                 control.Change(new(control.State.Revision, action), Stopwatch.GetTimestamp(), default);
@@ -105,6 +113,8 @@ public sealed partial class LoopbackAudio
     {
         CheckTransport(path, AudioTrackLayout.Mixed);
         CheckTransport(path, AudioTrackLayout.Separate);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed);
+        CheckRecoveryMedia(path, AudioTrackLayout.Separate);
         CheckTrackLayout();
         CheckCalibrationRoute(path);
         CheckClockRestart(path);
@@ -246,7 +256,8 @@ public sealed partial class LoopbackAudio
                 "Ended playback left a format warning on the paused worker.");
             audio.SampleRate = 48000;
             audio.Channels = 2;
-            mic = new();
+            // Thirteen acquired packets are ready when Start returns.
+            mic = new() { DuringStart = () => mic.Now += 13 * Frequency / 100 };
             using var steps = pipeline = new Pipeline(control);
             for (int i = 0; i < 13; i++) mic.Packets.Enqueue((10 * i, (ulong)i * 480, 480, 0, 0));
             var before = control.State.Revision;

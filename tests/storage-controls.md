@@ -117,7 +117,10 @@ After release it must expire, leaving the storage problem intact.
 Twice suspend a partly elapsed result during simulated screenshot
 preparation and restore it. It must keep the remaining time.
 A recycled card showing an export failure must stay until dismissal and
-carry no previous file actions. Use no physical input. It writes its own rendered PNG
+carry no previous file actions. A simulated playback loss and recording
+interruption must appear together without overlap. Check the audio card's
+native style, hide it for screenshot preparation and clear it on recovery
+before restoring the stack. Use no physical input. It writes its own rendered PNGs
 and report, then closes the windows within twenty seconds. No recorder/worker,
 engine, desktop/audio capture, model activation, preference/startup write or
 installation occurs. Malformed notice routes reject before UI creation.

@@ -7,6 +7,8 @@ internal sealed class StorageNoticeStack : IDisposable
     internal NoticeWindow Transient { get; } = new();
     internal NoticeWindow Problem { get; } = new();
     internal NoticeWindow Target { get; } = new();
+    internal NoticeWindow Audio { get; } = new();
+    (string Playback, string Microphone, string Heading, string Detail) _audioWarning;
     internal NoticeWindow RecordingChange { get; } = new();
     bool _showingPause;
     bool _sourceRearmed;
@@ -41,7 +43,8 @@ internal sealed class StorageNoticeStack : IDisposable
     internal StorageNoticeStack(TimeProvider clock = null)
     {
         _clock = clock ?? TimeProvider.System;
-        _cards = [Problem, Target, Transient, RecordingChange];
+        _cards = [Problem, Target, Audio, Transient, RecordingChange];
+        Audio.Dismissed += () => Reposition(settings);
         RecordingChange.Dismissed += () => Reposition(settings);
         Transient.Dismissed += () => Reposition(settings);
         Target.Dismissed += () =>
@@ -348,6 +351,54 @@ internal sealed class StorageNoticeStack : IDisposable
         ObserveTarget(recorder.Phase, recorder.State, recorder.Paused,
             recorder.ScreenshotInProgress, currentSettings, interrupted,
             monitor: recorder.Config?.CaptureMode == "monitor", recoveryWarningId: recorder.RecoveryWarningId);
+        ObserveAudio(recorder, currentSettings);
+    }
+
+    void ObserveAudio(IWindowsRecorder recorder, SettingsWindow currentSettings)
+    {
+        var worker = recorder as WorkerRecorder;
+        var mic = worker?.Microphone;
+        var metrics = recorder.Metrics;
+        bool recording = !recorder.Paused && recorder.Config?.SystemAudio == true &&
+            recorder.Phase is CapturePhase.Starting or CapturePhase.Buffering && metrics?.CaptureProcessId > 0;
+        bool playback = recording && metrics.PlaybackUnavailable;
+        bool denied = mic?.Access == MicrophoneAccess.Denied;
+        bool microphone = recording && mic?.Choice.Id.Length > 0 &&
+            (denied || mic.Access == MicrophoneAccess.Missing && mic.Choice.Mode != "disabled");
+        if (!playback && !microphone)
+        {
+            _audioWarning = default;
+            if (Audio.HasNotice)
+            {
+                Audio.Dismiss();
+            }
+            return;
+        }
+
+        string heading = (playback, microphone) switch
+        {
+            (true, true) => "Both audio inputs unavailable",
+            (true, false) => metrics.PlaybackFormatMismatch
+                ? "Playback format incompatible" : "Playback device unavailable",
+            _ => denied ? "Microphone access denied" : "Microphone unavailable"
+        };
+        string detail = (playback, microphone) switch
+        {
+            (true, true) when denied =>
+                "Check playback and allow microphone access in Windows. Then enable it in Audio.",
+            (true, true) => "Video continues without sound. Check both devices in Audio.",
+            (true, false) => "System audio is silent. Retrying the selected device.",
+            _ when denied => "Allow access in Windows, then enable the microphone in Audio.",
+            _ => worker.MicrophoneError ?? "Microphone audio is silent. Reconnect the selected device."
+        };
+        // Dismissal lasts for this condition on these selections only.
+        var warning = (playback ? recorder.Config.PlaybackEndpointId : null,
+            microphone ? mic.Choice.Id : null, heading, detail);
+        if (_audioWarning != warning)
+        {
+            _audioWarning = warning;
+            Show(Audio, new(heading, detail, NotificationKind.Warning, 0), currentSettings);
+        }
     }
 
     internal void ObserveTarget(CapturePhase phase, string reason, bool paused, bool screenshot,

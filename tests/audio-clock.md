@@ -230,15 +230,16 @@ AAC stream has its own packet boundaries. Both must have the same continuous
 sample coverage and valid 48 kHz stereo AAC headers. The mixed reader
 continues to reject an extra stream. These checks cover indexing only.
 
-The desktop worker passes the microphone to monitor and window capture
-only on the existing stereo 48 kHz float playback path. The current
+Monitor and window capture use the existing stereo 48 kHz float transport
+for both a matching playback mix and a converted one. The current
 [video-only storage profile](../docs/storage-admission.md#playback-specific-measurements)
 requires zero audio streams. With system audio off no microphone client
 is started. With system audio on, missing playback can still supply silence
 under the microphone. The new binaries require their own storage admission.
 
-The virtual 44.1 kHz and surround cases start a playback stream without a
-microphone thread or mixer. The worker reports the format restriction separately
+The direct, unconverted 44.1 kHz and surround controls deliberately start
+a native-format stream without a microphone thread or mixer. On this path
+the worker reports the format restriction separately
 from access, clears the meter and releases Alt+F2. The Audio page explains
 when a previously enabled microphone will resume and still allows Mute.
 Enable and Unmute are blocked until the restriction clears. Ending the stream
@@ -249,8 +250,99 @@ stale status cannot restore the green icon.
 The [Alt+F2 checks](#microphone-mute-shortcut) drive mute and unmute
 in the threaded test. The private worker and endpoint checks are separate.
 Neither opens a physical endpoint, calls the Windows microphone privacy
-API, registers Alt+F2 or saves a replay. The full UI-to-Save path, native
-conversion, privacy behavior, A/V timing and performance still need proof.
+API, registers Alt+F2 or saves a replay. The following test adds a real
+worker Save using generated replay history.
+
+### Same-device recovery and content alignment
+
+The [virtual client test](../projects/F10Recorder.LoopbackChecks/RecoveryMedia.cs)
+drives both production capture threads and the normal mixer. The virtual
+clients generate the signals on each native sample grid and linearly
+interpolate to 48 kHz. Their position counters advance at the native mix
+rate. Windows performs shared-mode conversion in production.
+See [stream flags](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audclnt-streamflags-xxx-constants),
+[client initialization](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-initialize)
+and [packet timing](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiocaptureclient-getbuffer).
+Use the activated mix rate to convert absolute counter positions. Fractional
+periods can differ by one client frame after rounding. Keep counted samples
+across that difference only when the native counter advances. Reopening
+never changes the recording schema or session epoch.
+
+| Seconds | System audio | Microphone |
+| --- | --- | --- |
+| 0–2 | Cold start at 48 kHz mixed or 44.1 kHz separate | Enabled |
+| 2–4 | Missing, then a different ID with the same name | Continues |
+| 4–5 | Original ID returns at 44.1 kHz mixed or 96 kHz separate | Continues |
+| 5–6 | Continues | Disconnect at 5.1 s discards the queued 100 ms |
+| 6–7 | Missing again | Original input returns at 96 or 44.1 kHz |
+| 7–8 | Original ID returns at 48 kHz | Mute at 7.2 s, queued samples silent from 7.1 s, muted across another loss |
+| 8–9 | Continues | Denied, permission restored, still disabled across loss and return |
+| 9–11 | Continues | Explicit Enable, both clients reset counters at 9.5 s with trustworthy acquisition times |
+
+Use the [launch effects and limits](test-effects.md#generated-recovery-markers).
+Run Release `F10Recorder.LoopbackChecks <loopback>` once. For **each** of
+`mixed` and `separate`, choose new folders under `artifacts/` and run the
+following commands with Python 3.12 or later and the local FFmpeg pair on
+PATH. Use the same layout for all four steps.
+
+```text
+python -I -B tests/audio_recovery.py --prepare <loopback> <prepared> <layout>
+F10Recorder.WorkerChecks --audio-tracks-check <prepared>/chunks <publication> <layout>
+python -I -B tests/audio_recovery.py --score <publication> <scored> <layout>
+F10Recorder.WorkerChecks --audio-tracks-worker <prepared> <digest> <worker> <layout>
+```
+
+Use `saved.sha256` from `<scored>/score.json` as the uppercase digest.
+Check the worker response, Saved event, published digest and shutdown
+in `<worker>/worker.json`. This is a private worker with a closed source.
+The [scorer](audio_recovery.py) inspects the actual cold MP4 and the
+published replay. It requires contiguous timestamps and numbered pictures
+with parity, complementary cells and a flash every 0.5 s. A matched filter
+locates the coded chirp for each flash independently on both channels,
+including each source in the mix. Pilots verify the surviving input and
+silence. Reject a missing, wrong or ambiguous code. A known signed delay
+on each of 20 independent calibration pulses per source and channel before
+and after the case must resolve within the 1 ms uncertainty allowance.
+Subtract no fitted offset. Require every absolute offset plus uncertainty
+to stay within 50 ms. Segment boundary skew cannot establish this result.
+
+Expect 660 pictures and 16 audible markers per source and channel on cold
+start, then 600 pictures and 14 markers in the [1, 11) second Save. Keep
+the raw sample comparison, negative controls and per-marker results.
+These digital checks isolate recovery and publication. Acoustic delay,
+live consent and driver behavior, two-hour drift and release qualification
+require separate evidence.
+
+#### Recorded recovery results
+
+The Release check on 2026-12-28 used LoopbackChecks `D4F10119BD70`,
+WorkerChecks `7B2D7B5CC17F`, the scorer `3AC9CBE36EF8` and FFmpeg
+`6E733E77A963` (SHA-256 prefixes). The original recovery path rejected
+the 44.1 kHz return. The revised path preserved every expected PCM sample
+through both losses, returns and counter resets. In both layouts the cold
+MP4 decoded to 660 consecutive pictures and 528,000 stereo frames per track.
+Each worker Save matched the scored file byte for byte and decoded to 600
+pictures and 480,000 stereo frames per track.
+
+| Output | Markers per source and channel | Largest absolute offset | MP4 SHA-256 prefix |
+| --- | ---: | ---: | --- |
+| Mixed cold start | 16 | 0 ms | `0D280F855D74` |
+| Mixed Save | 14 | 0 ms | `57756A94824E` |
+| Separate system and microphone cold start | 16 | 0 ms on each track | `EEA257843B4F` |
+| Separate system and microphone Save | 14 | 0 ms on each track | `C899A625E19C` |
+
+Both calibrations recovered every injected delay with zero residual.
+All ten negative controls failed as expected. Including the 1 ms allowance,
+each measured channel passed the 50 ms gate. Keep the private score sheets,
+input manifests and files for review through issue closeout. The steps
+above regenerate the digital evidence.
+
+A separate silent Windows loopback check observed 480 device ticks per
+441 converted frames after priming. Treating these as client frames
+introduced false gaps. Replaying all 124 packet timestamps per client
+after scaling gave a maximum difference from the packet clock of 0.042 ms
+at 48 kHz and 0.046 ms at 44.1 kHz. This check read timing metadata only.
+It cannot establish A/V alignment or microphone behavior.
 
 ### Generated audio track replays
 
@@ -967,8 +1059,12 @@ Padding up to an already queued resume does not arm another idle transition;
 subsequent queued native packets retain their continuous clock despite QPC jitter.
 Counter gaps/discontinuities establish a marked, trustworthy acquisition boundary.
 Overlapping reset ranges, unmarked backwards counters, unexplained clock jumps
-over 100 ms, initial timestamp errors or more than five seconds of timestamp
-uncertainty fail capture for worker recovery. For a short timestamp-error run,
+over 50 ms, initial timestamp errors or more than five seconds of timestamp
+uncertainty fail playback capture for worker recovery. Reject reported
+acquisition more than 50 ms into the future even on a reset. The counter
+at read time supplies only this upper bound. An invalid microphone clock
+interrupts that input and reports a warning while other capture continues.
+For a short playback timestamp-error run,
 counted frames predict continuity and the next trustworthy counter reconciles it;
 ignoring the reported counter during that run is a conservative policy. Negative
 initial frames are explicitly clipped at the session origin. Late packets cannot
