@@ -133,6 +133,7 @@ internal static class RecorderWorker
                 MicrophoneError = host.Microphone?.Error,
                 MicrophoneShortcut = host.MicrophoneShortcutState,
                 SaveRegistered = host.SaveRegistered, OverlayRegistered = host.OverlayRegistered, ScreenshotRegistered = host.ScreenshotRegistered,
+                WarningScope = host.WarningScope,
                 TargetSelection = host.TargetSelection,
                 State = host.State, LastScreenshot = host.LastScreenshot, ApplicationName = host.ApplicationName, WorkerProcessId = Environment.ProcessId,
                 Sequence = sequence, Metrics = metrics, Stopping = stopping,

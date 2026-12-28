@@ -360,7 +360,10 @@ after close. Decode both clips even when the shutdown check fails.
   its last known display. Monitor capture uses the selected output. If that
   display is unavailable, the primary screen keeps warnings reachable.
   This changes only notice placement. Capture never follows the warning.
-- Window-mode UI uses ordinary affinity-zero surfaces. Monitor mode retains its
+- Ordinary window-mode UI uses affinity-zero surfaces. The optional
+  [fullscreen host](../docs/fullscreen-notification-host.md) and attended
+  presenter require capture exclusion (`0x11`). This can interrupt NVIDIA
+  Instant Replay even without recording (issue #44). Monitor mode retains its
   experimental exclusion policy and unresolved NVIDIA coexistence gate. The app
   never changes NVIDIA settings as a workaround. Protocol version 10 rejects
   different protocol versions. An earlier build using version 10 can omit

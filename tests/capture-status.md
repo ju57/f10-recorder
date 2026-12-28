@@ -120,7 +120,12 @@ The offline check exercises those deadlines with a controlled clock.
 The worker tags queued target warnings independently of the window marker.
 Verify that Pause, explicit restart, engine replacement and window reselection
 invalidate that tag, even for the same title or process. A display change
-alone must preserve it. Check the first warning on the new attempt. Other
+alone must preserve it. Check that the opaque warning scope also retires
+advice deferred by Apply or screenshot preparation on the client. A shortcut
+edit that keeps the engine must preserve that advice. Changing or losing the
+selected display cancels the optional copy on the previous display, even if
+the ordinary card stays on the primary screen. Check the first warning on
+the new attempt. Other
 events, including accepted Save results, remain deliverable. A quick restore
 updates an open minimize card in place without restarting its expiry.
 An interruption that ends before delivery retains its window identity

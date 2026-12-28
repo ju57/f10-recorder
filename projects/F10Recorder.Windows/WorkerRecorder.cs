@@ -73,6 +73,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public bool OverlayRegistered => status.OverlayRegistered;
     public bool ScreenshotRegistered => status.ScreenshotRegistered;
     public string ApplicationName => status.ApplicationName;
+    public Guid WarningScope => status.WarningScope;
     public Guid TargetSelection => status.TargetSelection;
     public int CaptureProcessId => status.Metrics?.CaptureProcessId ?? 0;
     public RecorderMetrics Metrics => status.Metrics;

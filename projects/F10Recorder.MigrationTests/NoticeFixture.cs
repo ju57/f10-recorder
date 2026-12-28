@@ -26,6 +26,7 @@ internal static class NoticeFixture
         Notice: 3 s of focus then one startup card (4 s plus fade). Overlay: press O in the
         source to open the disconnected F10 overlay and close it with Esc or the close button.
         Presenter: isolated passive simulated loss, no input, 8 s child limit. No recording.
+        Presenter requests 0x11 capture exclusion. This can interrupt NVIDIA Instant Replay.
         Loss: click the setup prompt within 8 s, then read the digits
         on the simulated warning and left-click its center once.
         Esc in source aborts. Render loop limit 18 s. Use a 25 s process-tree deadline.

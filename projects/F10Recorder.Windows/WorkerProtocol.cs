@@ -136,6 +136,8 @@ internal sealed class WorkerStatus
     public string Instance;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool CorrelatedScreenshots;
+    // Retire deferred notices independently of the selection. No native window identity.
+    public Guid WarningScope;
     public Guid TargetSelection;
     public string CompletedApply;
     public string EngineCapabilityContext;

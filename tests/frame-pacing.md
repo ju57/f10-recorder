@@ -39,7 +39,9 @@ F10Recorder.MigrationTests.exe --notice-fixture artifacts/notice-borderless-01 b
 The `presenter` action starts a separate unprivileged MigrationTests process
 after three seconds of stable focus. Inherited pipes carry a fixed handshake
 and one simulated target loss. No click is needed. The child checks passive
-styles, capture affinity, warning expiry and recovery. The controller checks
+styles, capture affinity, warning expiry and recovery. The child requests
+capture exclusion (`0x11`), which can interrupt NVIDIA Instant Replay
+even without recording. The controller checks
 foreground ownership again before sending the loss and allows two seconds
 from launch to acknowledgement. Keep the 25-second tree deadline. The log
 cannot establish physical readability, input delivery or exclusion from

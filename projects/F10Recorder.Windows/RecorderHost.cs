@@ -84,7 +84,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool ScreenshotRegistered => shortcuts.ScreenshotRegistered;
     public string ApplicationName => Config.CaptureMode == "window" ? Path.GetFileNameWithoutExtension(Config.WindowExecutable) : foreground.ApplicationName;
     public int CaptureProcessId => engine?.CaptureProcessId ?? 0;
-    internal Guid WarningScope => notices.WarningScope;
+    public Guid WarningScope => notices.WarningScope;
     public Guid TargetSelection { get; private set; } = Guid.NewGuid();
     public string NotificationDisplayName
     {
@@ -407,7 +407,8 @@ internal sealed class RecorderHost : IWindowsRecorder
         {
             notices.ReportInterruption(status.EarlierWindowWarningId);
         }
-        notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered, newRecovery, status.NewTargetLoss && !storageHeld);
+        notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered,
+            newRecovery: newRecovery, newTargetLoss: status.NewTargetLoss && !storageHeld);
         Changed?.Invoke();
     }
     public void SampleForeground() => foreground.Sample();

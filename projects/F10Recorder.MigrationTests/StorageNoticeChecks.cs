@@ -293,6 +293,8 @@ internal static class StorageNoticeChecks
 
         void CheckStack(Avalonia.Platform.Screen expected)
         {
+            Require(notices.FullscreenDisplay == FullscreenNotice.DisplayId(status.NotificationDisplayName),
+                "A pending fullscreen warning retained the previous display.");
             notices.Reposition(null, restoring: true);
             foreach (var notice in new[] { notices.Problem, notices.Target, notices.Transient, notices.Results.Single() })
             {
@@ -312,6 +314,14 @@ internal static class StorageNoticeChecks
             notices.ObserveSource(client, null);
             CheckStack(screen);
         }
+        // The layout stays on the primary display when the destination
+        // becomes unknown. A pending passive copy must lose its destination.
+        status.Revision++;
+        status.NotificationDisplayName = DeviceName(primary.Bounds);
+        client.Update(status.ForClient());
+        notices.ObserveSource(client, null);
+        CheckStack(primary);
+        Require(notices.FullscreenDisplay.HasValue, "No display identity for the primary screen.");
         status.Revision++;
         status.NotificationDisplayName = "unplugged display";
         client.Update(status.ForClient());
@@ -462,6 +472,7 @@ internal static class StorageNoticeChecks
         CheckQueuedNotice(root);
         var failures = new List<string>();
         CheckWrappedCards(root, failures);
+        await CheckRetiredWarningAsync(root, failures);
         CheckDeferredWindowLoss(root, failures);
         CheckLossOrder(root, CapturePhase.Starting, failures);
         CheckLossOrder(root, CapturePhase.Buffering, failures);
@@ -511,13 +522,19 @@ internal static class StorageNoticeChecks
         return client;
     }
 
+    static WorkerRecorder ObserveNoticeClient(string instance, Settings config, string root, StorageNoticeStack stack)
+    {
+        var client = CreateNoticeClient(instance, config, root, stack);
+        client.Changed += () => stack.ObserveSource(client, null);
+        return client;
+    }
+
     static void CheckEndedWindowLoss(string root)
     {
         const string Instance = "ended-window-loss";
         var config = new Settings { CaptureMode = "window" };
         using var stack = new StorageNoticeStack();
-        using var client = CreateNoticeClient(Instance, config, root, stack);
-        client.Changed += () => stack.ObserveSource(client, null);
+        using var client = ObserveNoticeClient(Instance, config, root, stack);
         var events = new List<WorkerEvent>();
         var notices = RecordNotices(events);
         Guid selection = Guid.NewGuid();
@@ -573,13 +590,52 @@ internal static class StorageNoticeChecks
         Require(stack.HasRoomForFullscreenNotice && stack.FirstVisible == null, "Reflow changed visibility.");
     }
 
+    static async Task CheckRetiredWarningAsync(string root, List<string> failures)
+    {
+        const string Instance = "replace-engine";
+        var config = new Settings { CaptureMode = "window" };
+        var selection = Guid.NewGuid();
+        var scope = Guid.NewGuid();
+        var saved = new SavedReplay(Path.Combine(root, "completed.mp4"), Guid.NewGuid());
+        using var stack = new StorageNoticeStack();
+        WorkerRecorder receiver = null;
+        WorkerStatus State(int revision) => new()
+        {
+            Instance = Instance, Revision = revision, Config = config, Phase = CapturePhase.Starting,
+            State = "Starting", TargetSelection = selection, WarningScope = scope, ScreenshotInProgress = true
+        };
+        using var client = new WorkerRecorder(State(1), request =>
+        {
+            var poll = State(2);
+            var events = new List<WorkerEvent>();
+            RecordNotices(events).ReportInterruption(Guid.NewGuid());
+            poll.Events = events.ToArray();
+            receiver.Update(poll);
+            Require(receiver.Applying && !stack.Target.HasNotice, "A pending warning escaped Apply.");
+            scope = Guid.NewGuid();
+            var done = State(3);
+            done.Config = request.Settings;
+            done.CompletedApply = request.OperationId;
+            return Task.FromResult(new WorkerReply { Status = done });
+        }, root);
+        receiver = client;
+        client.Changed += () => stack.ObserveSource(client, null);
+        client.Notification += item => stack.PresentFromRecorder(client, item, null);
+        stack.PresentFromRecorder(client, new("Replay saved", "Saved.", NotificationKind.ReplaySaved, 5000, saved), null);
+        await client.ApplyAsync(new Settings { CaptureMode = "window", FramesPerSecond = 30 }, false);
+        if (client.Applying || stack.Target.HasNotice || stack.Results.Single().Publication != saved)
+        {
+            failures.Add("A same-window engine replacement kept retired advice or lost a Save.");
+        }
+    }
+
     static void CheckDeferredWindowLoss(string root, List<string> failures)
     {
         const string Instance = "deferred-window-loss";
         var config = new Settings { CaptureMode = "window" };
         using var stack = new StorageNoticeStack();
-        using var client = CreateNoticeClient(Instance, config, root, stack);
-        client.Changed += () => stack.ObserveSource(client, null);
+        using var client = ObserveNoticeClient(Instance, config, root, stack);
+        var scope = Guid.NewGuid();
         var selection = Guid.NewGuid();
         var id = Guid.NewGuid();
         var loss = WorkerEvent.Notice(new("Lost", "Video stopped.", NotificationKind.TargetWarning, 4000,
@@ -590,7 +646,7 @@ internal static class StorageNoticeChecks
             {
                 Instance = Instance, Revision = revision, Config = config, Phase = phase,
                 State = "Unavailable.", ScreenshotInProgress = true, TargetSelection = selection,
-                RecoveryWarningId = recoveryId, Events = events
+                WarningScope = scope, RecoveryWarningId = recoveryId, Events = events
             }.ForClient());
 
         Poll(1, CapturePhase.WaitingForTarget, id);
@@ -608,6 +664,36 @@ internal static class StorageNoticeChecks
         {
             failures.Add("Returning from an unsuccessful probe lost the deferred window warning.");
         }
+        // A confirmed but still hidden interruption can precede both
+        // the probe error and the delayed event for that interruption.
+        selection = Guid.NewGuid();
+        id = Guid.NewGuid();
+        Poll(5, CapturePhase.WaitingForTarget, id);
+        loss.WarningId = id;
+        loss.Sequence = 3;
+        var retry = Guid.NewGuid();
+        Poll(6, CapturePhase.Recovering, retry, loss);
+        Poll(7, CapturePhase.Recovering, retry);
+        if (!stack.IsWindowWarning || stack.Target.Heading != "Selected window was unavailable" ||
+            stack.Target.Detail != "Unavailable.")
+        {
+            failures.Add("Probe advice overwrote a hidden confirmed stall.");
+        }
+        Poll(8, CapturePhase.Starting, null);
+        if (!stack.IsWindowWarning || stack.Target.Heading != "Selected window was unavailable" ||
+            stack.Target.KeepInActions || stack.FirstVisible != null)
+        {
+            failures.Add("A stalled window lost its attribution during a deferred retry.");
+        }
+        selection = Guid.NewGuid();
+        Poll(9, CapturePhase.WaitingForTarget, Guid.NewGuid());
+        Require(stack.Target.HasNotice && stack.IsWindowWarning, "The new warning was not deferred.");
+        scope = Guid.NewGuid();
+        Poll(10, CapturePhase.Starting, null);
+        if (stack.Target.HasNotice || stack.IsWindowWarning)
+        {
+            failures.Add("Manual restart exposed a warning from the old attempt.");
+        }
     }
 
     static void CheckLossOrder(string root, CapturePhase phase, List<string> failures)
@@ -616,8 +702,7 @@ internal static class StorageNoticeChecks
         const string Reason = "Unavailable.";
         var config = new Settings { CaptureMode = "window" };
         using var stack = new StorageNoticeStack();
-        using var client = CreateNoticeClient(Instance, config, root, stack);
-        client.Changed += () => stack.ObserveSource(client, null);
+        using var client = ObserveNoticeClient(Instance, config, root, stack);
         var selection = Guid.NewGuid();
         var id = Guid.NewGuid();
         int revision = 0;
@@ -692,8 +777,7 @@ internal static class StorageNoticeChecks
         const string Reason = "Waiting for the selected window.";
         var config = new Settings { CaptureMode = "window" };
         using var stack = new StorageNoticeStack();
-        using var client = CreateNoticeClient(Instance, config, root, stack);
-        client.Changed += () => stack.ObserveSource(client, null);
+        using var client = ObserveNoticeClient(Instance, config, root, stack);
         var events = new List<WorkerEvent>();
         var notices = RecordNotices(events);
         void Poll(int revision) => client.Update(new WorkerStatus
@@ -1007,8 +1091,7 @@ internal static class StorageNoticeChecks
         const string Instance = "queued-notice";
         var config = new Settings();
         using var stack = new StorageNoticeStack();
-        using var client = CreateNoticeClient(Instance, config, root, stack);
-        client.Changed += () => stack.ObserveSource(client, null);
+        using var client = ObserveNoticeClient(Instance, config, root, stack);
         var events = new List<WorkerEvent>();
         var notices = RecordNotices(events);
         var session = Guid.NewGuid();
@@ -1328,8 +1411,7 @@ internal static class StorageNoticeChecks
     {
         const string Instance = "ready-before-loss";
         var config = new Settings { CaptureMode = "window" };
-        using var client = CreateNoticeClient(Instance, config, root, stack);
-        client.Changed += () => stack.ObserveSource(client, null);
+        using var client = ObserveNoticeClient(Instance, config, root, stack);
         WorkerEvent Ready(long sequence) => new()
         {
             Sequence = sequence, Kind = "notification", Title = "Replay recording active",

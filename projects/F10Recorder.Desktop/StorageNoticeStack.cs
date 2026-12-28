@@ -10,6 +10,8 @@ internal sealed class StorageNoticeStack : IDisposable
     internal NoticeWindow RecordingChange { get; } = new();
     readonly FullscreenNotice _fullscreen = FullscreenNotice.Installed();
     WorkerRecorder _noticeWorker;
+    internal uint? FullscreenDisplay { get; private set; }
+    Guid _warningScope;
     Guid _targetSelection;
 
     internal void AttachRecorder(IWindowsRecorder recorder)
@@ -24,10 +26,17 @@ internal sealed class StorageNoticeStack : IDisposable
     void ShowTarget()
     {
         Target.ShowPrepared();
+        PresentFullscreen();
+    }
+
+    void PresentFullscreen()
+    {
         if (_noticeWorker?.CorrelatedScreenshots == true && _noticeWorker.Config?.CaptureMode == "window" &&
-            IsWindowWarning && HasRoomForFullscreenNotice)
+            !_noticeWorker.Applying && !_noticeWorker.Paused && !_noticeWorker.ScreenshotInProgress &&
+            !screenshotPreparing && Target.IsVisible && IsWindowWarning && HasRoomForFullscreenNotice &&
+            FullscreenDisplay is uint display)
         {
-            _fullscreen.Present(_noticeWorker.NotificationDisplayName);
+            _fullscreen.Present(display);
         }
     }
 
@@ -352,9 +361,11 @@ internal sealed class StorageNoticeStack : IDisposable
 
     void FollowCapture(IWindowsRecorder recorder, SettingsWindow currentSettings)
     {
-        if (_targetSelection != recorder.TargetSelection)
+        if (_targetSelection != recorder.TargetSelection || _warningScope != recorder.WarningScope)
         {
             _targetSelection = recorder.TargetSelection;
+            _warningScope = recorder.WarningScope;
+            _fullscreen?.Dismiss();
             targetPhase = CapturePhase.Unknown;
             _pendingWarning = null;
             _lastWindowWarningId = null;
@@ -366,11 +377,25 @@ internal sealed class StorageNoticeStack : IDisposable
                 Target.Dismiss();
             }
         }
-        var next = Problem.NotificationBounds(recorder.NotificationDisplayName);
+        // The primary fallback can have the same bounds as the last
+        // destination. Never leave a helper waiting on that old display.
+        var name = recorder.NotificationDisplayName;
+        var display = FullscreenNotice.DisplayId(name);
+        bool moved = display != FullscreenDisplay;
+        if (moved)
+        {
+            _fullscreen?.Dismiss();
+            FullscreenDisplay = display;
+        }
+        var next = Problem.NotificationBounds(name);
         if (_notificationBounds != next)
         {
             _notificationBounds = next;
             Reposition(currentSettings);
+        }
+        if (moved)
+        {
+            PresentFullscreen();
         }
     }
 
@@ -488,8 +513,13 @@ internal sealed class StorageNoticeStack : IDisposable
             {
                 return;
             }
-            if (earlierWindow)
+            // The loss may have arrived in a status before the probe failed.
+            // A dismissed card or a previous, ended outage is not attribution.
+            bool outstandingWindow = IsWindowWarning && Target.HasNotice &&
+                targetPhase != CapturePhase.Unknown && (deferredTarget || Target.IsVisible);
+            if (earlierWindow || !monitor && phase == CapturePhase.Recovering && outstandingWindow)
             {
+                windowLoss = true;
                 heading = RecorderNotifications.WindowInterruptionTitle;
             }
             targetPhase = phase;

@@ -75,11 +75,11 @@ internal sealed class FullscreenNotice : IDisposable
 
     // Only the UI thread replaces or cancels an attempt. A stalled shell
     // launch cannot block the UI or start an unbounded queue of helpers.
-    internal void Present(string? target)
+    internal void Present(uint display)
     {
         Dismiss();
         var foreground = Native.GetForegroundWindow();
-        if (DisplayId(target) is not uint display || !CoversMonitor(foreground, display))
+        if (!CoversMonitor(foreground, display))
         {
             return;
         }
