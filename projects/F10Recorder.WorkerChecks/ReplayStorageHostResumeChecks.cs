@@ -422,6 +422,24 @@ internal static class ReplayStorageHostResumeChecks
         Require(host.Paused && preparations == 2 && remote == 2 && !host.ScreenshotInProgress,
             "A voluntary pause unnecessarily blocked independent screenshot preparation.");
         checks.Add("paused-screenshot-remains-independent");
+
+        // Model the resumed supervisor without starting a producer.
+        host.PresentCaptureStatus(new(CapturePhase.Starting, false, "Explicit Resume pending"), held, true, false);
+        host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Ready"), new(), false, false);
+        int guidance = 0;
+        host.Notification += item =>
+        {
+            if (item.Title == "Screenshot not saved" && item.Message.Contains("Reopen F10", StringComparison.Ordinal))
+            {
+                guidance++;
+            }
+        };
+        host.PrepareRemoteScreenshot = () => RecorderWorker.WaitForScreenshotAsync(Task.FromException(new TimeoutException()));
+        host.TakeScreenshot();
+        host.TakeScreenshot();
+        Require(!host.Paused && !host.ScreenshotInProgress && preparations == 4 && guidance == 2,
+            "A retired warning blocked preparation or the failure gave no action.");
+        checks.Add("resumed-screenshots-require-confirmed-exit-and-explain-recovery");
     }
 
     static void CheckDelayedLoss(RecorderHost host)

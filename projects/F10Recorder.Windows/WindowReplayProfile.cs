@@ -16,6 +16,15 @@ internal sealed class WindowReplayBinding
     internal WindowTargetSnapshot CheckDelivery(WindowTargetSnapshot target, bool interrupted, WindowMotion motion = null) =>
         WindowReplayProfile.CheckDelivery(target, ref _interruptedGeneration, interrupted, motion);
 
+    internal WindowTargetSnapshot BeforeLaunch(WindowTargetSnapshot observed, long nowMilliseconds,
+        bool reset, out int wait)
+    {
+        // Waiting for another sample on a live window is not a new loss.
+        // Check the real target before asking for fresh motion proof.
+        wait = RetryWaitMilliseconds(nowMilliseconds, observed?.Available == true, reset);
+        return observed == null || wait > 0 ? observed : CheckDelivery(observed, false);
+    }
+
     long _retryAtMilliseconds;
 
     internal void DelayEncoderRetry(long nowMilliseconds, int failures)

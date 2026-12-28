@@ -467,11 +467,12 @@ internal sealed class StorageNoticeStack : IDisposable
                 }
                 if (returning)
                 {
-                    _fullscreen?.Dismiss();
-                    IsWindowWarning = false;
+                    // The original loss still owns this card. Preserve the
+                    // expiry and recheck fullscreen after the focus change.
                     targetReason = RecorderNotifications.InterruptionDetail;
                     Target.MarkInterrupted();
                     Reposition(currentSettings);
+                    PresentFullscreen();
                     return;
                 }
                 if (!recent)

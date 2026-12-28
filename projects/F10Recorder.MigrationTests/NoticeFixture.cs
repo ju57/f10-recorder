@@ -388,6 +388,7 @@ internal static class NoticeFixture
         await Task.Delay(100);
         recorder.WaitForNoticeExit = () => Task.FromResult(false);
         recorder.Update(Request(3));
+        recorder.Update(Request(4));
         if (Volatile.Read(ref acknowledgements) != 0)
         {
             throw new IOException("A stalled or unconfirmed helper allowed a screenshot.");

@@ -40,13 +40,28 @@ namespace F10Recorder
             _show = present;
         }
 
-        // Queue identity only. Manual commands can retire warnings without
+        // Notification identity only. Manual commands can retire warnings without
         // authorizing a different capture target or invalidating saved results.
         internal Guid WarningScope { get; private set; } = Guid.NewGuid();
+
+        (long Qpc, Guid? RecoveryId)? _sourceWarning;
+
+        internal void ProtectWarning(Guid? warningId, long nowQpc)
+        {
+            // Periodic reminders for the same outage do not renew the guard.
+            if (!warningId.HasValue || warningId != _sourceWarning?.RecoveryId)
+            {
+                _sourceWarning = (nowQpc, warningId);
+            }
+        }
+
+        internal bool ProtectsWarning(long nowQpc) => _sourceWarning is { } warning &&
+            System.Diagnostics.Stopwatch.GetElapsedTime(warning.Qpc, nowQpc) < TimeSpan.FromSeconds(2);
 
         internal void ResetConfirmation()
         {
             WarningScope = Guid.NewGuid();
+            _sourceWarning = null;
             ClearConfirmation();
         }
 

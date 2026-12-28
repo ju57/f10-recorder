@@ -607,6 +607,35 @@ internal static class CaptureStatusChecks
             capture.Publish(fresh, CapturePhase.Buffering, "Fresh buffer", true);
             Require(capture.ReadCaptureStatus().Ready, "Fresh output after resume was rejected.");
         });
+        Check("failed-encoder-after-motion-keeps-delay-and-needs-new-evidence", () =>
+        {
+            var binding = new WindowReplayBinding();
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, ProcessId = 24,
+                ProcessStartedUtcTicks = 1234, Generation = 7 };
+            Require(!binding.CheckDelivery(target, true).Available, "Missing first stall.");
+            using var motion = new WindowMotion(target);
+            var frame = new byte[WindowMotion.FrameBytes];
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long tick = System.Diagnostics.Stopwatch.Frequency / 1000;
+            for (int i = 0; i < 4; i++)
+            {
+                Array.Fill(frame, (byte)(40 * i));
+                motion.Observe(frame, now - (3 - i) * 80 * tick, TimeSpan.FromMilliseconds(i * 80));
+            }
+            Require(binding.CheckDelivery(target, false, motion).Available, "Fresh input did not permit a launch.");
+            // No producer attached. A second startup failure must wait four
+            // seconds even when another silent observation is already due.
+            binding.DelayEncoderRetry(1000, 2);
+            binding.BeforeLaunch(target, 1100, false, out int first);
+            binding.BeforeLaunch(target, 3100, false, out int due);
+            var pending = binding.BeforeLaunch(target, 5000, false, out int ready);
+            Require(first == 100 && due == 100 && ready == 0 && !pending.Available &&
+                binding.InterruptedGeneration == target.Generation, "The motion gate cleared the retry or reused prior proof.");
+            binding.DelayEncoderRetry(6000, 3);
+            var lost = new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Generation = 7 };
+            Require(binding.BeforeLaunch(lost, 6100, false, out int delay) == lost && delay == 0,
+                "A genuine minimize waited for the encoder retry.");
+        });
         Check("encoder-backoff-does-not-block-window-loss", () =>
         {
             var binding = new WindowReplayBinding();
@@ -1034,6 +1063,46 @@ internal static class CaptureStatusChecks
             notices.PauseChanged(false);
             Require(Read(next).SequenceEqual([saved]), "A queued loss survived Pause and Resume.");
             Require(Read(Pending()).Length == 2, "The new warning or saved result vanished.");
+        });
+        Check("screenshot-guard-follows-warning-lifetime", () =>
+        {
+            var notices = new RecorderNotifications(_ => { });
+            long second = System.Diagnostics.Stopwatch.Frequency;
+            var id = Guid.NewGuid();
+            notices.ProtectWarning(id, second);
+            notices.CaptureChanged(CapturePhase.Buffering, "Automatic return", true, false,
+                new Settings { CaptureMode = "window" }, true);
+            notices.ProtectWarning(id, 2 * second);
+            Require(notices.ProtectsWarning(3 * second - 1) && !notices.ProtectsWarning(3 * second),
+                "Automatic return or a reminder moved the two-second deadline.");
+            notices.ProtectWarning(Guid.NewGuid(), 3 * second);
+            notices.ResetConfirmation();
+            Require(!notices.ProtectsWarning(3 * second), "A retired warning blocked the new selection.");
+            notices.ProtectWarning(id, 4 * second);
+            notices.PauseChanged(true);
+            notices.PauseChanged(false);
+            Require(!notices.ProtectsWarning(4 * second), "A resumed source inherited screenshot exclusion.");
+            notices.ProtectWarning(null, 5 * second);
+            Require(notices.ProtectsWarning(5 * second), "The current source lost the screenshot guard.");
+        });
+        Check("notice-exit-timeout-keeps-screenshot-blocked-with-recovery", () =>
+        {
+            int reads = 0, rejected = 0;
+            for (int i = 0; i < 2; i++)
+            {
+                try
+                {
+                    RecorderWorker.WaitForScreenshotAsync(Task.FromException(new TimeoutException())).GetAwaiter().GetResult();
+                    reads++;
+                }
+                catch (IOException error) when (error.InnerException is TimeoutException &&
+                    error.Message.Contains("Reopen F10", StringComparison.Ordinal))
+                {
+                    rejected++;
+                }
+            }
+            Require(rejected == 2 && reads == 0, "A notice timeout lost the recovery action or permitted an image read.");
+            RecorderWorker.WaitForScreenshotAsync(Task.CompletedTask).GetAwaiter().GetResult();
         });
         Check("automatic-window-return-keeps-first-confirmation-only", () =>
         {

@@ -116,6 +116,9 @@ After an encoder failure the selected-window supervisor continues to verify the
 original window while delaying the next encoder launch. Loss, pause or restart
 ends that delay. A healthy window retains the shared two-second then four-second retry schedule.
 The offline check exercises those deadlines with a controlled clock.
+A failed launch after a positive motion check still waits for the encoder
+deadline on the original supported window. Motion proof is never reusable.
+An actual minimize must still interrupt this wait.
 
 The worker tags queued target warnings independently of the window marker.
 Verify that Pause, explicit restart, engine replacement and window reselection
@@ -125,13 +128,17 @@ advice deferred by Apply or screenshot preparation on the client. A shortcut
 edit that keeps the engine must preserve that advice. Changing or losing the
 selected display cancels the optional copy on the previous display, even if
 the ordinary card stays on the primary screen. Check the first warning on
-the new attempt. Other
-events, including accepted Save results, remain deliverable. A quick restore
-updates an open minimize card in place without restarting its expiry.
+the new attempt. Other events, including accepted Save results, remain
+deliverable. A quick restore updates an open minimize card in place without
+restarting its expiry. Even when the queued minimize and a later generic
+error arrive after restore, the open card must retain its window heading.
 An interruption that ends before delivery retains its window identity
 and warning route. It cannot turn a generic recovery into window loss. The UI
 waits directly on the shared fullscreen host shutdown task before acknowledging
 a screenshot. A timeout or unconfirmed exit withholds that acknowledgement.
+Check that the worker blocks the read and tells the user to reopen F10 on
+the first and subsequent failures. Ordinary recovery preserves the two-second
+screenshot guard. Retiring the warning scope clears that guard.
 
 Each distinct window outage gets a warning ID independent of the selected
 window ID. An immediate command reply and a later queued event for the

@@ -210,6 +210,24 @@ internal static class StorageNoticeChecks
             stack.Transient.IsVisible && stack.Transient.Heading == "Replay saved",
             "Fast restore hid a warning, left stale instructions or displaced the Save result.");
         stack.Target.Dismiss();
+        // A command reply can show a minimize before a single poll brings
+        // both its event and the subsequent probe error after recovery.
+        var minimize = Guid.NewGuid();
+        stack.ObserveTarget(CapturePhase.TargetMinimized, reason, false, false, null,
+            recoveryWarningId: minimize);
+        int updates = 0;
+        void CountChange() => updates++;
+        stack.Target.PresentationChanged += CountChange;
+        stack.ObserveTarget(CapturePhase.Starting, "Restoring", false, false, null,
+            s_untaggedWarning with { WindowLoss = true, WarningId = minimize });
+        stack.ObserveTarget(CapturePhase.Starting, "Restoring", false, false, null, s_untaggedWarning);
+        stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
+        stack.Target.PresentationChanged -= CountChange;
+        Require(stack.Target.IsVisible && stack.IsWindowWarning && !stack.Target.KeepInActions && updates == 1 &&
+            stack.Target.Heading == "Selected window was unavailable" &&
+            stack.Transient.IsVisible && stack.Transient.Heading == "Replay saved",
+            "A delayed minimize followed by a generic retry displaced an open window warning or Save.");
+        stack.Target.Dismiss();
         var id = Guid.NewGuid();
         stack.ObserveTarget(CapturePhase.WaitingForTarget, "Test only · Video stopped.", false, true, null,
             recoveryWarningId: id);

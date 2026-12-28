@@ -1419,8 +1419,10 @@ block. Start a preparation and repeat the same recovery warning.
 Only a different warning ID in that phase should cancel it and protect
 the following two seconds from another request. Keep the image reader
 closed. Pause explicitly after a fresh warning and verify independent
-screenshot preparation. Reject these preparations before reading. No
-image or screen content is read.
+screenshot preparation. Simulate healthy Resume, then two consecutive
+failures to confirm UI exclusion. Both should reach preparation with no
+obsolete warning veto. Require actionable feedback and no additional
+image reads. No image or screen content is read.
 On a second paused profile, replace the simulated primary during the UI
 acknowledgement. Keep the output number and change its identity, then
 keep the identity and change the output number. Neither request may

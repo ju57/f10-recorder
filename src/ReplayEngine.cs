@@ -1812,25 +1812,27 @@ namespace F10Recorder
                             target = windowTarget == null
                                 ? new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Window capture is available only through the independent Windows worker." }
                                 : binding.Verify(windowTarget());
-                            var observed = target;
-                            bool stalled = capturing && target.Available && target.Generation == generation &&
-                                current.ReadHealth().WindowVideoInterrupted;
-                            target = binding.CheckDelivery(observed, stalled);
-                            if (!capturing && observed.Available && !target.Available && observed.Generation == binding.InterruptedGeneration)
-                            {
-                                target = CheckReturn(observed, target);
-                            }
-                            target = WindowReplayProfile.ForSession(target, capturing ? generation : null);
                         }
                         if (!capturing)
                         {
-                            int wait = binding.RetryWaitMilliseconds(Environment.TickCount64, target?.Available == true,
-                                capture.Paused || capture.RestartPending);
+                            var observed = target == null ? null : WindowReplayProfile.ForSession(target, null);
+                            target = binding.BeforeLaunch(observed, Environment.TickCount64,
+                                capture.Paused || capture.RestartPending, out int wait);
                             if (wait > 0)
                             {
                                 Thread.Sleep(wait);
                                 continue;
                             }
+                            if (observed?.Available == true && !target.Available && observed.Generation == binding.InterruptedGeneration)
+                            {
+                                target = WindowReplayProfile.ForSession(CheckReturn(observed, target), null);
+                            }
+                        }
+                        else if (target != null)
+                        {
+                            bool stalled = target.Available && target.Generation == generation &&
+                                current.ReadHealth().WindowVideoInterrupted;
+                            target = WindowReplayProfile.ForSession(binding.CheckDelivery(target, stalled), generation);
                         }
                         if (capture.Paused || capture.RestartPending || target?.Available != true || (capturing && target.Generation != generation))
                         {

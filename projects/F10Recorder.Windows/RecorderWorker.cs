@@ -15,6 +15,20 @@ internal static class RecorderWorker
     internal static bool MatchesScreenshot(string pending, WorkerRequest reply) =>
         reply.Command == "screenshotPrepared" && pending == reply.OperationId;
 
+    internal static async Task WaitForScreenshotAsync(Task prepared)
+    {
+        try
+        {
+            await prepared.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        catch (TimeoutException error)
+        {
+            // A stalled UI and an unconfirmed notice-host exit both withhold
+            // preparation. Neither permits the image reader to start.
+            throw new IOException("F10 could not confirm that all notices closed. Reopen F10 and try again.", error);
+        }
+    }
+
     internal static int Run(string data, bool paused, string uiExecutable = null,
         bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null,
         Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null,
@@ -156,7 +170,7 @@ internal static class RecorderWorker
             screenshotPrepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             screenshotId = correlateScreenshots ? Guid.NewGuid().ToString("N") : null;
             Event("prepareScreenshot", screenshotId);
-            try { await screenshotPrepared.Task.WaitAsync(TimeSpan.FromSeconds(3)); }
+            try { await WaitForScreenshotAsync(screenshotPrepared.Task); }
             finally
             {
                 screenshotPrepared = null;
