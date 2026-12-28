@@ -127,7 +127,7 @@ public sealed partial class LoopbackAudio
                 for (int i = 0; i < PacketsPerPoll && Current(); i++)
                 {
                     Check(reader.GetNextPacketSize(out uint frames));
-                    if (frames == 0 || !Current() || !Read(ref recovering))
+                    if (frames == 0 || !Current() || AwaitingMixer(counter) || !Read(ref recovering))
                     {
                         break;
                     }
@@ -165,6 +165,20 @@ public sealed partial class LoopbackAudio
                 control.Lost(lease, id, Fault == InputFault.Denied ? MicrophoneAccess.Denied : MicrophoneAccess.Missing,
                     error, retryable ? counter + clock.QpcFrequency : null);
                 Close();
+            }
+        }
+
+        // A 1 ms period can fill all 64 slots before the first block is
+        // due. Leave the next packet with WASAPI until the mixer frees a
+        // slot. Keep polling for loss and permission changes. Once a full
+        // 100 ms client buffer is outstanding, enforce the normal failure
+        // path even if the mixer never advanced.
+        bool AwaitingMixer(long nowQpc)
+        {
+            const long clientFrames = ClientBuffer100ns * Rate / 10_000_000;
+            lock (samples)
+            {
+                return queue.Count == PacketLimit && clock.SamplesAtQpc(nowQpc, Rate) - next < clientFrames;
             }
         }
 

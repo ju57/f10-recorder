@@ -93,7 +93,7 @@ public sealed partial class LoopbackAudio
         public int GetNextPacketSize(out uint frames)
         {
             frames = Packets.TryPeek(out var next) ? (uint)next.Frames : 0;
-            return Fail == "lost" ? Invalidated : 0;
+            return Fail switch { "lost" => Invalidated, "denied-poll" => AccessDenied, _ => 0 };
         }
         public int GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong position, out ulong reference)
         {

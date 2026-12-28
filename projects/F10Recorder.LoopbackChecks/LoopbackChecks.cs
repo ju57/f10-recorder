@@ -29,7 +29,7 @@ public sealed partial class LoopbackAudio
     enum Scenario
     {
         Missing, ReturnBeforeStart, Loss, LostAfterMismatch, BadTimestamp, FutureTimestamp, Fatal, Stop,
-        ShortMicrophonePackets
+        ShortMicrophonePackets, MillisecondMicrophonePackets
     }
     enum State { Active, Missing, Incompatible }
 

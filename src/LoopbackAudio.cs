@@ -12,6 +12,7 @@ namespace F10Recorder
         private const uint Loopback = 0x00020000;
         private const uint ConvertPcm = 0x80000000;
         private const uint HighQuality = 0x08000000;
+        private const long ClientBuffer100ns = 1_000_000;
         private const int UnsupportedFormat = unchecked((int)0x88890008);
         private const uint Silent = 0x00000002;
         private const uint TimestampError = 0x00000004;
@@ -463,7 +464,7 @@ namespace F10Recorder
             if (MatchesStream(mix))
             {
                 Guid session = Guid.Empty;
-                result = client.Initialize(0, Loopback, 1000000, 0, format, ref session);
+                result = client.Initialize(0, Loopback, ClientBuffer100ns, 0, format, ref session);
             }
             else
             {
@@ -503,7 +504,7 @@ namespace F10Recorder
                 Marshal.WriteInt16(format, 16, 0);
                 Guid session = Guid.Empty;
                 uint flags = ConvertPcm | HighQuality | (loopback ? Loopback : 0);
-                return client.Initialize(0, flags, 1000000, 0, format, ref session);
+                return client.Initialize(0, flags, ClientBuffer100ns, 0, format, ref session);
             }
             finally
             {

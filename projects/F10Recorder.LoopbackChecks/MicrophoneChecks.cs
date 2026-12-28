@@ -595,6 +595,39 @@ public sealed partial class LoopbackAudio
                     mic.Releases == 1 && capture.Fault == InputFault.InvalidPacket, fault);
             });
 
+        foreach (var fault in new[] { InputFault.InvalidPacket, InputFault.Disconnected, InputFault.Denied })
+        {
+            Run($"full queue with 1 ms microphone packets then {fault}", capture =>
+            {
+                mic.DuringStart = () => mic.Now += 65 * Frequency / 1000;
+                for (int i = 0; i < 65; i++)
+                {
+                    mic.Packets.Enqueue((i, (ulong)i * 48, 48, .5f, 0));
+                }
+                for (int i = 0; i < 5; i++)
+                {
+                    capture.Poll();
+                }
+                Require(control.State.Audible && mic.Packets.Count == 1 && mic.Reads == 64 && mic.Releases == 64,
+                    "The queue discarded or acquired a microphone packet before space was available.");
+                if (fault == InputFault.InvalidPacket)
+                {
+                    // The mixer never made space. The client's requested
+                    // 100 ms of buffering can no longer cover the gap.
+                    mic.Now = Origin + 164 * Frequency / 1000;
+                }
+                else
+                {
+                    mic.Fail = fault == InputFault.Disconnected ? "lost" : "denied-poll";
+                }
+                capture.Poll();
+                Require(capture.Fault == fault && !control.State.Audible && mic.Stops == 1 &&
+                    mic.Reads == mic.Releases && mic.Reads == (fault == InputFault.InvalidPacket ? 65 : 64),
+                    "A full microphone queue concealed a stalled mixer, disconnection or denial.");
+                Block(capture, 0, 0);
+            });
+        }
+
         Run("bounded queue of short microphone packets", capture =>
         {
             mic.DuringStart = () => mic.Now += Frequency;

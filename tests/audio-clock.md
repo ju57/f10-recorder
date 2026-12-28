@@ -338,8 +338,8 @@ require separate evidence.
 
 #### Recorded recovery results
 
-The Release check on 2026-12-28 used LoopbackChecks `3FE360C601D8`,
-WorkerChecks `A74D27F1D35D`, the scorer `F9BC3FAC243F` and FFmpeg
+The Release check on 2026-12-28 used LoopbackChecks `D21D11C8B218`,
+WorkerChecks `D3F27EF62A26`, the scorer `F9BC3FAC243F` and FFmpeg
 `6E733E77A963` (SHA-256 prefixes). The original recovery path rejected
 the 44.1 kHz return. The revised path preserved every expected PCM sample
 through both losses, returns and counter resets. In both layouts the cold
@@ -1118,16 +1118,21 @@ so a short backlog can still be placed on the original clock. If Start
 blocks for more than 300 ms, the writer keeps mixing with playback silence
 300 ms behind acquisition. This leaves 200 ms of headroom in the microphone
 queue. If 48 microphone packets accumulate, keep the normal 100 ms cushion
-for the rest of that attempt so the next 16-packet poll still fits. The
-playback warning stays active. On the first drain only, validate
+for the rest of that attempt. Short periods can fill all 64 slots before
+the first sample is due. Leave the next packet with WASAPI until the mixer
+frees a slot. Keep checking access and device state. If the unread interval
+reaches the requested 100 ms client buffer, the packet limit still rejects
+an overrun. The playback warning stays active. On the first drain only, validate
 the whole backlog and skip the portion acquired during Start that the writer
 has already covered. Preserve the exact undelivered tail, including part of
 a packet. Older, unlocatable or subsequently late packets still fail capture.
 The 600 ms blocked Start checks compare all microphone samples, silence,
 playback return and timestamps in memory on a normal cold start, a return
 between discovery and activation, and a later reconnection. Repeat the
-cold start with 2 ms microphone packets. Without a consumer the same
-packets must still trip the 64-packet guard. The 600 ms blocked Stop
+cold start with 1 ms and 2 ms microphone packets. Repeat the 1 ms cadence
+through a 96 kHz microphone return and a playback outage. Without a consumer
+both cadences must still trip the 64-packet guard. Check disconnection and
+access denial with all 64 slots occupied. The 600 ms blocked Stop
 check also verifies progress and the warning before Stop returns, then
 compares every sample through the next two reconnects.
 The worker joins the writer before processing packets or retrying. Successful

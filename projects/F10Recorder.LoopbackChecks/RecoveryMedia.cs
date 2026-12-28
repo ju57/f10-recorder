@@ -80,7 +80,13 @@ public sealed partial class LoopbackAudio
         using var audio = new LoopbackAudio(Selected, recording: true);
         endpoint.Owner = audio;
         mic = new();
-        bool shortPackets = scenario == Scenario.ShortMicrophonePackets;
+        int periodMs = scenario switch
+        {
+            Scenario.MillisecondMicrophonePackets => 1,
+            Scenario.ShortMicrophonePackets => 2,
+            _ => 10
+        };
+        bool shortPackets = periodMs < 10;
         if (!shortPackets)
         {
             mic.Packets.Enqueue((0, 0, 480, 0, 0));
@@ -183,14 +189,20 @@ public sealed partial class LoopbackAudio
         void Change(MicrophoneAction action) =>
             control.Change(new(control.State.Revision, action), Stopwatch.GetTimestamp(), default);
 
+        void ShortPackets(int ms, int origin)
+        {
+            for (int timeMs = ms - 10; timeMs < ms; timeMs += periodMs)
+            {
+                ulong position = (ulong)(timeMs - origin) * (uint)mic.DeviceRate / 1000;
+                mic.Packets.Enqueue((timeMs, position, periodMs * 48, 0, 0));
+            }
+        }
+
         void Step(int ms)
         {
             if (shortPackets && ms <= 600)
             {
-                for (int timeMs = ms - 10; timeMs < ms; timeMs += 2)
-                {
-                    mic.Packets.Enqueue((timeMs, (ulong)timeMs * 48, 96, 0, 0));
-                }
+                ShortPackets(ms, 0);
                 if (ms < 600)
                 {
                     return;
@@ -240,6 +252,19 @@ public sealed partial class LoopbackAudio
             var state = control.State;
             string expected = ms is >= 7200 and < 8000 ? "muted" : ms is >= 8000 and < 9000 ? "disabled" : "enabled";
             Require(state.Choice.Id == selected.Id && state.Choice.Mode == expected, "Wrong microphone or intent.");
+            // Return at 96 kHz while playback is absent. Keep the 1 ms
+            // period into normal mixing when playback returns at 7 s.
+            if (periodMs == 1 && ms is >= 6000 and <= 7050)
+            {
+                if (ms > 6000)
+                {
+                    ShortPackets(ms, 6000);
+                }
+                if (ms < 7050)
+                {
+                    return;
+                }
+            }
             // The returning device can offer its first packet before the
             // recorder has confirmed it and reopened the microphone gate.
             if (ms is < 5100 or >= 6000 and < 7200 or >= 9000)
