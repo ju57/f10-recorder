@@ -40,6 +40,8 @@ internal static class StorageNoticeChecks
                 if (targetOnly)
                 {
                     await CheckTargetAsync(stack);
+                    await CheckTargetRestoreAsync(stack, root, replace: false);
+                    await CheckTargetRestoreAsync(stack, root, replace: true);
                     passed = true;
                     return;
                 }
@@ -238,6 +240,75 @@ internal static class StorageNoticeChecks
         Require(stack.Target.IsVisible && stack.IsWindowWarning && !stack.Target.KeepInActions &&
             stack.Target.Heading == "Selected window was unavailable" && Native.GetForegroundWindow() == foreground,
             "The confirmed window warning was lost during screenshot restoration.");
+    }
+
+    static async Task CheckTargetRestoreAsync(StorageNoticeStack stack, string root, bool replace)
+    {
+        var foreground = Native.GetForegroundWindow();
+        var selection = Guid.NewGuid();
+        var scope = Guid.NewGuid();
+        var posted = new Queue<Action>();
+        string operation = null;
+        WorkerStatus Snapshot(int revision, bool screenshot) => new()
+        {
+            Instance = "restore-after-apply",
+            Config = new Settings { CaptureMode = "window" },
+            Phase = CapturePhase.TargetMinimized,
+            State = "Test only · Restore the selected window to resume.",
+            Revision = revision,
+            TargetSelection = selection,
+            WarningScope = scope,
+            ScreenshotInProgress = screenshot
+        };
+        const string LostReply = "Controlled Apply failure.";
+        WorkerRecorder receiver = null;
+        using var client = new WorkerRecorder(Snapshot(1, true), request =>
+        {
+            operation = request.OperationId;
+            receiver.Reconnect(() => new WorkerReply { Status = Snapshot(3, false) });
+            throw new IOException(LostReply);
+        }, root, posted.Enqueue);
+        receiver = client;
+        client.Changed += () =>
+        {
+            stack.ObserveSource(client, null);
+            stack.Observe(false, client.ScreenshotInProgress, null);
+        };
+        client.Update(Snapshot(2, true));
+        stack.Present("Replay saved", "Test only · Saved.", NotificationKind.Success, 4000, null);
+        Require(stack.Target.HasNotice && !stack.Target.IsVisible && !stack.Transient.IsVisible,
+            "The screenshot did not defer both notices.");
+        try
+        {
+            await client.ApplyAsync(new Settings { CaptureMode = "window", SaveKey = 119 }, false);
+            throw new IOException("An unconfirmed change appeared successful.");
+        }
+        catch (IOException error) when (error.Message == LostReply)
+        {
+            posted.Dequeue()();
+        }
+        Require(!stack.Target.IsVisible && stack.Transient.IsVisible && !client.CaptureModeKnown,
+            "Ending a screenshot restored unverified advice or hid an unrelated Save.");
+        client.Update(Snapshot(4, true));
+        client.Update(Snapshot(5, false));
+        Require(!stack.Target.IsVisible && stack.Transient.IsVisible, "A second screenshot bypassed confirmation.");
+        if (replace)
+        {
+            scope = Guid.NewGuid();
+        }
+        var fresh = Snapshot(6, false);
+        if (replace)
+        {
+            fresh.Phase = CapturePhase.Buffering;
+            fresh.State = "Buffering";
+        }
+        client.Update(fresh, operation);
+        Require(stack.Target.IsVisible == !replace && stack.Target.HasNotice == !replace &&
+            stack.Transient.IsVisible && !client.CaptureModeKnown, "The confirmed source did not own its warning.");
+        stack.Target.Dismiss();
+        client.Update(fresh, operation);
+        Require(!stack.Target.HasNotice && Native.GetForegroundWindow() == foreground,
+            "Confirmation revived a dismissed warning or changed focus.");
     }
 
     static void CheckIndexedDisplay()

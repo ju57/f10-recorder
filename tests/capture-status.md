@@ -143,6 +143,9 @@ An untagged request must still settle or time out before another can start.
 In either case, report interruption and refuse the read. Ordinary recovery preserves the two-second
 screenshot guard. Retiring the warning scope clears that guard.
 
+An automatic storage pause retires a queued warning and its screenshot
+guard even if recording has already resumed by the next client poll.
+
 Each distinct window outage gets a warning ID independent of the selected
 window ID. An immediate command reply and a later queued event for the
 same outage share that ID. Verify that dismissing the first survives the
@@ -150,6 +153,10 @@ second, even across intervening command replies and a different recovery
 warning. Reconnecting to the same worker must preserve an active warning
 and respect a dismissal. Disconnect during Apply after receiving a pending
 interruption. On reconnect, deliver it only if the warning scope still matches.
+When Apply loses its reply, a poll or reattachment started afterwards must
+confirm the current source. Check that deferred target advice stays hidden
+even if a screenshot completes first. Restore unrelated results immediately.
+Source confirmation alone cannot release screenshot exclusion.
 An unrelated failure cannot inherit a dismissed window's cause. Repeating a
 probe or discovery failure before retry must not renew an earlier warning.
 Different failures and separate waits for history retirement have distinct IDs.

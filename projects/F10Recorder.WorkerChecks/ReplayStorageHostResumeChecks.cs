@@ -482,6 +482,25 @@ internal static class ReplayStorageHostResumeChecks
         Require(!host.Paused && !host.ScreenshotInProgress && preparations == 4 && guidance == 2,
             "A retired warning blocked preparation or the failure gave no action.");
         checks.Add("resumed-screenshots-require-confirmed-exit-and-explain-recovery");
+
+        // A storage pause can happen without the explicit Pause command.
+        // Leave the warning queued until the owner has already resumed.
+        host.PresentCaptureStatus(stopped, new(), false, false);
+        var pending = new WorkerEvent { Kind = "notification", Sequence = 1, WarningScope = host.WarningScope };
+        Require(warnings == 3 && RecorderWorker.ReadEvents([pending], 0, host.WarningScope).Length == 1,
+            "Missing warning before the automatic storage pause.");
+        var paused = new CaptureStatus(CapturePhase.Paused, false, "Storage stopped");
+        host.PresentCaptureStatus(paused, held, true, true);
+        var scope = host.WarningScope;
+        host.PresentCaptureStatus(paused, held, true, true);
+        host.PresentCaptureStatus(new(CapturePhase.Starting, false, "Explicit Resume pending"), held, true, false);
+        host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Ready"), new(), false, false);
+        host.TakeScreenshot();
+        int remaining = RecorderWorker.ReadEvents([pending], 0, host.WarningScope).Length;
+        Require(!host.Paused && scope == host.WarningScope && remaining == 0 &&
+            preparations == 5 && guidance == 3 && !host.ScreenshotInProgress,
+            $"Storage pause retained old advice. Pending={remaining}, preparations={preparations}, guidance={guidance}.");
+        checks.Add("storage-pause-retires-queued-warning-and-screenshot-guard");
     }
 
     static void CheckDelayedLoss(RecorderHost host)

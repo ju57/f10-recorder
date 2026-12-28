@@ -61,6 +61,8 @@ internal sealed class StorageNoticeStack : IDisposable
     CapturePhase targetPhase;
     string targetReason;
     Guid? _recoveryWarningId;
+    bool _sourcePending;
+    bool CanRestoreTarget => deferredTarget && !_sourcePending;
     bool deferredTarget;
     RecorderNotice _pendingWarning;
     readonly Queue<Guid> _observedWarnings = new();
@@ -420,8 +422,9 @@ internal sealed class StorageNoticeStack : IDisposable
         // A transport timeout reuses the last worker snapshot. Keep the
         // existing card, any dismissal and any event deferred by Apply
         // until a reply confirms which warning scope is still current.
-        if (!recorder.Paused && (recorder.Applying || recorder.Phase == CapturePhase.Reconnecting ||
-            recorder is WorkerRecorder { SourceStatusPending: true }))
+        _sourcePending = !recorder.Paused && (recorder.Applying || recorder.Phase == CapturePhase.Reconnecting ||
+            recorder is WorkerRecorder { SourceStatusPending: true });
+        if (_sourcePending)
         {
             return;
         }
@@ -588,24 +591,24 @@ internal sealed class StorageNoticeStack : IDisposable
             holdId = null;
             Problem.Dismiss();
         }
+        // The screenshot and the source confirmation can finish in either
+        // order. Only the target warning needs both before it can return.
         if (restore)
         {
             Reposition(currentSettings, restoring: true);
             foreach (var card in _cards)
             {
-                if (!card.IsVisible && (card != Target || deferredTarget))
+                if (card != Target && !card.IsVisible)
                 {
-                    if (card == Target)
-                    {
-                        ShowTarget();
-                    }
-                    else
-                    {
-                        card.ShowPrepared();
-                    }
+                    card.ShowPrepared();
                 }
             }
+        }
+        if (!screenshotPreparing && CanRestoreTarget)
+        {
             deferredTarget = false;
+            Reposition(currentSettings, Target);
+            ShowTarget();
         }
         Reposition(currentSettings);
     }
@@ -616,7 +619,7 @@ internal sealed class StorageNoticeStack : IDisposable
             return;
         }
         screenshotPreparing = true;
-        deferredTarget = Target.IsVisible;
+        deferredTarget |= Target.IsVisible;
         foreach (var card in _cards)
         {
             if (card.IsVisible)
@@ -636,7 +639,7 @@ internal sealed class StorageNoticeStack : IDisposable
     internal void PlaceCards(Avalonia.PixelRect area, double scale, NoticeWindow opening, bool restoring)
     {
         bool Include(NoticeWindow card) => card.IsVisible || card == opening ||
-            restoring && card.HasNotice && (card != Target || deferredTarget);
+            restoring && card.HasNotice && (card != Target || CanRestoreTarget);
         int count = 0;
         double total = -12, tallest = 0;
         foreach (var card in _cards)

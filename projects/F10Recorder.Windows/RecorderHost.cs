@@ -387,6 +387,12 @@ internal sealed class RecorderHost : IWindowsRecorder
         storageWarningPresented = metrics.ReplayStorageSafetyWarning;
         if (storageHeld)
         {
+            // An automatic storage pause can bypass the Pause command.
+            // Retire queued advice once, even if Resume precedes the next poll.
+            if (capturePaused && !Paused)
+            {
+                notices.ResetConfirmation();
+            }
             // The previous guard remains durable until the replacement arms.
             // Preserve the engine's explicit Resume intent during that interval;
             // otherwise a later Pause is skipped as already satisfied.
