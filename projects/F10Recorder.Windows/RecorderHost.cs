@@ -367,7 +367,10 @@ internal sealed class RecorderHost : IWindowsRecorder
         // even if the previous one had exactly the same phase and message.
         bool newRecovery = !capturePaused && !storageHeld && status.Phase == CapturePhase.Recovering &&
             status.RecoveryWarningId.HasValue && status.RecoveryWarningId != RecoveryWarningId;
-        if (_screenshot != null && !capturePaused && !storageHeld && (newRecovery || status.EarlierSourceLoss || status.NewTargetLoss ||
+        // A worker status read can already have presented this same
+        // interruption before the queued owner callback reached us.
+        bool earlier = status.EarlierLoss is { } loss && loss.WarningId != RecoveryWarningId;
+        if (_screenshot != null && !capturePaused && !storageHeld && (newRecovery || earlier || status.NewTargetLoss ||
             status.Phase != Phase && RecorderNotifications.TargetHeading(status.Phase) != null))
         {
             _screenshot.Cancel();
@@ -397,9 +400,9 @@ internal sealed class RecorderHost : IWindowsRecorder
             storageHoldPresented = true;
         }
         else storageHoldPresented = false;
-        if (status.EarlierSourceLoss && !Paused && !storageHeld)
+        if (earlier && !Paused && !storageHeld)
         {
-            notices.ReportInterruption(status.EarlierWindowWarningId);
+            notices.ReportInterruption(status.EarlierLoss);
         }
         notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered,
             newRecovery: newRecovery, newTargetLoss: status.NewTargetLoss && !storageHeld);

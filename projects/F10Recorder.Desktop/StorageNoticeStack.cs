@@ -417,7 +417,10 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             _pendingWarning = warning;
         }
-        if (recorder.Applying && !recorder.Paused)
+        // A transport timeout reuses the last worker snapshot. Keep the
+        // existing card, any dismissal and any event deferred by Apply
+        // until a reply confirms which warning scope is still current.
+        if (!recorder.Paused && (recorder.Applying || recorder.Phase == CapturePhase.Reconnecting))
         {
             return;
         }
@@ -458,12 +461,6 @@ internal sealed class StorageNoticeStack : IDisposable
         if (screenshot)
         {
             HideForScreenshot();
-        }
-        // A transport timeout reuses the last worker snapshot. It does
-        // not end the outage, dismiss its card or undo a user dismissal.
-        if (phase == CapturePhase.Reconnecting && !paused)
-        {
-            return;
         }
         bool rearmed = _sourceRearmed;
         _sourceRearmed = false;

@@ -148,7 +148,11 @@ window ID. An immediate command reply and a later queued event for the
 same outage share that ID. Verify that dismissing the first survives the
 second, even across intervening command replies and a different recovery
 warning. Reconnecting to the same worker must preserve an active warning
-and respect a dismissal. An unrelated failure cannot inherit a dismissed window's cause.
+and respect a dismissal. Disconnect during Apply after receiving a pending
+interruption. On reconnect, deliver it only if the warning scope still matches.
+An unrelated failure cannot inherit a dismissed window's cause. Repeating a
+probe or discovery failure before retry must not renew an earlier warning.
+Different failures and separate waits for history retirement have distinct IDs.
 A retry can fail again before Buffering is sampled. Verify that the
 next failure shows exactly once even with identical text and phase.
 If a return probe fails before the original interruption reaches the UI,

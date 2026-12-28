@@ -492,6 +492,8 @@ internal static class StorageNoticeChecks
         CheckWrappedCards(root, failures);
         await CheckWindowApplyAsync(root, failures, replaceEngine: true);
         await CheckWindowApplyAsync(root, failures, replaceEngine: false);
+        await CheckReconnectDuringApplyAsync(root, failures, replaceEngine: false);
+        await CheckReconnectDuringApplyAsync(root, failures, replaceEngine: true);
         CheckDeferredWindowLoss(root, failures);
         CheckLossOrder(root, CapturePhase.Starting, failures);
         CheckLossOrder(root, CapturePhase.Buffering, failures);
@@ -629,7 +631,7 @@ internal static class StorageNoticeChecks
             var poll = State(2);
             var events = new List<WorkerEvent>();
             var notices = RecordNotices(events);
-            notices.ReportInterruption(firstLoss);
+            notices.ReportInterruption(new SourceInterruption(firstLoss, WindowLoss: true));
             notices.ReportInterruption();
             poll.Events = events.ToArray();
             receiver.Update(poll);
@@ -674,6 +676,54 @@ internal static class StorageNoticeChecks
         if (!replaceEngine && (!stack.Target.HasNotice || stack.Target.Heading != "Recording was interrupted"))
         {
             failures.Add("A delayed duplicate hid a new interruption through a shortcut change.");
+        }
+    }
+
+    static async Task CheckReconnectDuringApplyAsync(string root, List<string> failures, bool replaceEngine)
+    {
+        const string Instance = "reconnect-during-apply";
+        const string Disconnected = "Connection lost during Apply.";
+        var selection = Guid.NewGuid();
+        var scope = Guid.NewGuid();
+        var config = new Settings { CaptureMode = "window" };
+        using var stack = new StorageNoticeStack();
+        WorkerStatus State(int revision, CapturePhase phase) => new()
+        {
+            Instance = Instance, Config = config, Phase = phase, State = phase.ToString(), Revision = revision,
+            TargetSelection = selection, WarningScope = scope, ScreenshotInProgress = true
+        };
+        WorkerRecorder receiver = null;
+        using var client = new WorkerRecorder(State(1, CapturePhase.Buffering), request =>
+        {
+            var pending = State(2, CapturePhase.Buffering);
+            var events = new List<WorkerEvent>();
+            RecordNotices(events).ReportInterruption(new SourceInterruption(Guid.NewGuid(), WindowLoss: true));
+            pending.Events = events.ToArray();
+            receiver.Update(pending);
+            Require(receiver.Applying && !stack.Target.HasNotice, "A notice escaped an unconfirmed Apply.");
+            receiver.Update(State(3, CapturePhase.Reconnecting));
+            throw new IOException(Disconnected);
+        }, root);
+        receiver = client;
+        client.Changed += () => stack.ObserveSource(client, null);
+        client.Notification += item => stack.PresentFromRecorder(client, item, null);
+        try
+        {
+            await client.ApplyAsync(new Settings { CaptureMode = "window", SaveKey = 119 }, false);
+            throw new IOException("An unconfirmed change appeared successful.");
+        }
+        catch (IOException error) when (error.Message == Disconnected)
+        {
+            Require(!stack.Target.HasNotice, "A disconnected reply presented unverified advice.");
+        }
+        if (replaceEngine)
+        {
+            scope = Guid.NewGuid();
+        }
+        client.Update(State(4, CapturePhase.Buffering));
+        if (replaceEngine ? stack.Target.HasNotice : !stack.Target.HasNotice || !stack.IsWindowWarning)
+        {
+            failures.Add("Apply and reconnection lost a warning or showed it for a different source.");
         }
     }
 

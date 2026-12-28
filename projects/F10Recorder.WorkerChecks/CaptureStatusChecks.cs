@@ -1209,12 +1209,66 @@ internal static class CaptureStatusChecks
         {
             if (current.EarlierSourceLoss)
             {
-                notices.ReportInterruption(current.EarlierWindowWarningId);
+                notices.ReportInterruption(current.EarlierLoss);
             }
             notices.CaptureChanged(current.Phase, current.Message, current.Ready, false, new Settings(), true,
                 newTargetLoss: current.NewTargetLoss);
         }
 
+        foreach (bool discovery in new[] { false, true })
+        {
+            Check(discovery ? "repeated-discovery-failure-stays-dismissed" : "repeated-probe-failure-stays-dismissed", () =>
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                var id = Guid.NewGuid();
+                void Fail()
+                {
+                    if (discovery)
+                    {
+                        capture.DiscoveryFailed(0, "Discovery failed.");
+                    }
+                    else
+                    {
+                        capture.SourceUnavailable(CapturePhase.Recovering, "Probe failed.", recoveryWarningId: id);
+                    }
+                }
+                Fail();
+                var first = capture.ReadCaptureStatus(presenting: true);
+                Fail();
+                Require(first.RecoveryWarningId.HasValue && first.RecoveryWarningId == capture.ReadCaptureStatus().RecoveryWarningId,
+                    "The same failed probe acquired a different identity.");
+                Require(capture.TryBeginAttempt("Starting", out _), "Retry was refused.");
+                Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                    "A repeated failure renewed a delivered warning after a retry.");
+            });
+        }
+        Check("new-probe-failure-retains-identity-through-retry", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.SourceUnavailable(CapturePhase.Recovering, "Probe failed.", recoveryWarningId: Guid.NewGuid());
+            capture.ReadCaptureStatus(presenting: true);
+            var id = Guid.NewGuid();
+            capture.SourceUnavailable(CapturePhase.Recovering, "Probe failed.", recoveryWarningId: id);
+            Require(capture.TryBeginAttempt("Retry", out _), "Retry after a second failure was refused.");
+            var events = new List<RecorderNotice>();
+            var notices = new RecorderNotifications(item => events.Add(WorkerEvent.Notice(item).ToNotice()));
+            DeliverStatus(notices, capture.ReadCaptureStatus(presenting: true));
+            DeliverStatus(notices, capture.ReadCaptureStatus(presenting: true));
+            Require(events.Count == 1 && !events[0].WindowLoss && events[0].WarningId == id,
+                "A new probe failure disappeared, lost its identity or became a window failure.");
+        });
+        Check("new-retirement-wait-has-a-new-identity", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.WaitForHistoryRetirement();
+            var first = capture.ReadCaptureStatus(presenting: true).RecoveryWarningId;
+            capture.TryBeginAttempt("Starting", out var attempt);
+            capture.EndAttempt(attempt);
+            capture.WaitForHistoryRetirement();
+            var next = capture.ReadCaptureStatus(presenting: true).RecoveryWarningId;
+            Require(first.HasValue && next.HasValue && first != next,
+                "A different retirement wait inherited the old dismissal.");
+        });
         Check("confirmed-loss-survives-reader-failure", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });
@@ -1223,7 +1277,7 @@ internal static class CaptureStatusChecks
             capture.SourceUnavailable(CapturePhase.Recovering, "Reader failed.", recoveryWarningId: Guid.NewGuid());
             var status = capture.ReadCaptureStatus(presenting: true);
             Require(status is { Phase: CapturePhase.Recovering, EarlierSourceLoss: true } &&
-                warning.HasValue && warning == status.EarlierWindowWarningId,
+                warning.HasValue && status.EarlierLoss is { WindowLoss: true } loss && warning == loss.WarningId,
                 "The pending loss disappeared behind the failed return probe.");
             var delivered = new List<RecorderNotice>();
             DeliverStatus(new RecorderNotifications(n => delivered.Add(WorkerEvent.Notice(n).ToNotice())), status);
@@ -1233,7 +1287,7 @@ internal static class CaptureStatusChecks
                 "The pending loss repeated on a second presentation read.");
             var generic = new CaptureLifecycle(false, _ => { });
             generic.SourceUnavailable(CapturePhase.Recovering, "Encoder", producerInterrupted: true);
-            Require(!generic.ReadCaptureStatus(presenting: true).EarlierWindowWarningId.HasValue,
+            Require(generic.ReadCaptureStatus(presenting: true).EarlierLoss is not { WindowLoss: true },
                 "Generic failure alone implied a window loss.");
         });
         Check("window-loss-identity-per-outage", () =>

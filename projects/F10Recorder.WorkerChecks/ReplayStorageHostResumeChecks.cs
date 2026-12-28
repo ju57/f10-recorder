@@ -38,6 +38,7 @@ internal static class ReplayStorageHostResumeChecks
             checks.Add("pending-explicit-resume-keeps-running-intent-without-readiness");
             CheckDelayedLoss(host);
             checks.Add("delayed-display-loss-keeps-current-status-and-reports-interruption");
+            checks.Add("worker-recovery-before-delivery-suppresses-only-the-same-interruption");
             var warningId = Guid.NewGuid();
             host.PresentCaptureStatus(new(CapturePhase.Recovering, false, "Recovery") { RecoveryWarningId = warningId },
                 new(), false, false);
@@ -253,7 +254,7 @@ internal static class ReplayStorageHostResumeChecks
                 host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Updated"), new(), false, false);
                 Require(host.ScreenshotInProgress, "An ordinary status update interrupted a healthy screenshot.");
                 var reported = recovered
-                    ? new CaptureStatus(CapturePhase.Starting, false, "Retry") { EarlierSourceLoss = true }
+                    ? new CaptureStatus(CapturePhase.Starting, false, "Retry") { EarlierLoss = new SourceInterruption(Guid.NewGuid(), WindowLoss: false) }
                     : new CaptureStatus(CapturePhase.WaitingForTarget, false, "Video stopped.");
                 host.PresentCaptureStatus(reported, new(), false, false);
                 bool released = !host.ScreenshotInProgress;
@@ -451,7 +452,7 @@ internal static class ReplayStorageHostResumeChecks
             "A repeated status extended the warning guard or prevented a later screenshot.");
         checks.Add("unchanged-status-allows-later-screenshot");
 
-        host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Ready") { EarlierSourceLoss = true },
+        host.PresentCaptureStatus(new(CapturePhase.Buffering, true, "Ready") { EarlierLoss = new SourceInterruption(Guid.NewGuid(), WindowLoss: false) },
             new(), false, false);
         host.TakeScreenshot();
         Require(warnings == 2 && rejected == 2 && preparations == 1 && remote == 1 && !host.ScreenshotInProgress,
@@ -508,6 +509,27 @@ internal static class ReplayStorageHostResumeChecks
         }
         Require(host.Phase == CapturePhase.Starting && !host.Ready && interruptions == 1,
             "A delayed host dropped the interruption or revived obsolete capture status.");
+
+        // A worker status read can present a failed probe before the
+        // corresponding owner callback runs. Only the next ID is new.
+        var observed = Guid.NewGuid();
+        capture.SourceUnavailable(CapturePhase.Recovering, "Probe failed.", recoveryWarningId: observed);
+        host.PresentCaptureStatus(capture.ReadCaptureStatus(), new(), false, false);
+        Require(interruptions == 2 && host.RecoveryWarningId == observed, "Worker missed the probe failure.");
+        capture.TryBeginAttempt("Retry", out _);
+        while (queue.TryDequeue(out var delayed))
+        {
+            delayed();
+        }
+        Require(interruptions == 2 && host.Phase == CapturePhase.Starting,
+            "The delayed callback repeated the worker warning.");
+        capture.SourceUnavailable(CapturePhase.Recovering, "Probe failed.", recoveryWarningId: Guid.NewGuid());
+        capture.TryBeginAttempt("Another retry", out _);
+        while (queue.TryDequeue(out var next))
+        {
+            next();
+        }
+        Require(interruptions == 3 && host.Phase == CapturePhase.Starting, "The new probe failure disappeared.");
     }
 
     static void CheckWorkerExit(RecorderHost host, ConcurrentQueue<Action> callbacks, ClosedCase scenario)
