@@ -91,6 +91,8 @@ internal static class StorageNoticeChecks
                 stack.Observe(true, false, null, reason, "third-hold");
                 Require(notice.IsVisible, "Current hold did not appear after screenshot preparation.");
                 await CheckInteractiveLifetimeAsync(stack, client, actions, root);
+                stack.Observe(false, false, null);
+                await CheckAudioWarningAsync(stack, root);
                 passed = true;
             }
             catch (Exception error) { failure = error.ToString(); }
@@ -105,6 +107,32 @@ internal static class StorageNoticeChecks
     }
     [DllImport("user32.dll")]
     static extern bool GetLayeredWindowAttributes(nint handle, out uint key, out byte alpha, out uint flags);
+
+    static async Task CheckAudioWarningAsync(StorageNoticeStack stack, string root)
+    {
+        var status = PlaybackChecks.PlaybackLoss();
+        using var client = new WorkerRecorder(status, _ => throw new IOException("Unexpected action."), root);
+        stack.ObserveSource(client, null, warning: s_untaggedWarning);
+        Require(stack.Audio.HasNotice && stack.Target.HasNotice && stack.FirstVisible == null,
+            "Audio or recording interruption appeared during a screenshot.");
+        status.ScreenshotInProgress = false;
+        stack.Observe(false, false, null);
+        await Task.Delay(250);
+        Require(stack.Target.IsVisible && stack.Audio.IsVisible &&
+            stack.Audio.Position.Y >= stack.Target.Position.Y + stack.Target.Height * stack.Target.RenderScaling,
+            "The audio warning obscured a recording interruption.");
+        CheckPassive(stack.Audio);
+        using var image = new RenderTargetBitmap(
+            new PixelSize((int)stack.Audio.Bounds.Width, (int)stack.Audio.Bounds.Height), new Vector(96, 96));
+        image.Render(stack.Audio);
+        image.Save(Path.Combine(root, "audio-problem.png"), PngBitmapEncoderOptions.Default);
+        stack.HideForScreenshot();
+        Require(stack.FirstVisible == null, "A recording notice escaped screenshot preparation.");
+        status.Metrics.PlaybackUnavailable = false;
+        stack.ObserveSource(client, null);
+        stack.Observe(false, false, null);
+        Require(!stack.Audio.HasNotice && !stack.Audio.IsVisible, "A resolved warning returned after a screenshot.");
+    }
 
     static async Task CheckInteractiveLifetimeAsync(StorageNoticeStack stack, WorkerRecorder client,
         NoticeActions desktop, string root)

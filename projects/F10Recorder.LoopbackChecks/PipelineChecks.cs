@@ -24,6 +24,8 @@ public sealed partial class LoopbackAudio
         }
         readonly AutoResetEvent advance = new(false), polled = new(false);
         internal Action StopDuringStart;
+        internal Action<int> RecoveryStep { get; init; }
+        internal int DisableAtMs { get; init; }
         internal void Release() => advance.Set();
         internal void WaitForStep()
         {
@@ -56,6 +58,13 @@ public sealed partial class LoopbackAudio
             }
             mic.Now = Origin + ms * Frequency / 1000;
             now = ms;
+            if (RecoveryStep != null)
+            {
+                RecoveryStep(ms);
+                advance.Set();
+                Ready();
+                return;
+            }
             shortcut.Sync(settings, true);
             void Change(MicrophoneAction action) =>
                 control.Change(new(control.State.Revision, action), Stopwatch.GetTimestamp(), default);
@@ -76,10 +85,10 @@ public sealed partial class LoopbackAudio
                     Require(!shortcut.Dispatch(4, 0x710001, (uint)ms), "Shortcut enabled restored input.");
                     break;
                 case 7000: Change(MicrophoneAction.Enable); break;
-                // Idle padding writes up to the target, whereas a queued
-                // playback packet is written when its start reaches the target.
-                // At 9100 the writer still owes the final 8990–9000 block.
-                case 9110: Change(MicrophoneAction.Disable); break;
+            }
+            if (ms == DisableAtMs)
+            {
+                Change(MicrophoneAction.Disable);
             }
             if (control.State.Audible) mic.Packets.Enqueue((ms, (ulong)ms * 48, 480, 0, 0));
             advance.Set();
@@ -105,6 +114,20 @@ public sealed partial class LoopbackAudio
     {
         CheckTransport(path, AudioTrackLayout.Mixed);
         CheckTransport(path, AudioTrackLayout.Separate);
+        CheckTransport(path, AudioTrackLayout.Mixed, disableDuringMargin: true);
+        CheckTransport(path, AudioTrackLayout.Separate, disableDuringMargin: true);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed);
+        CheckRecoveryMedia(path, AudioTrackLayout.Separate);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, blockedStartMs: 4000);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, blockedStartMs: 0);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, blockedStartMs: 0, scenario: Scenario.ReturnBeforeStart);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, blockedStop: true);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, blockedStartMs: 0, scenario: Scenario.ShortMicrophonePackets);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, blockedStartMs: 0, scenario: Scenario.MillisecondMicrophonePackets);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, scenario: Scenario.CrossedPeriods);
+        CheckRecoveryMedia(path, AudioTrackLayout.Separate, scenario: Scenario.CrossedPeriods);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, scenario: Scenario.LongRenderPeriod);
+        CheckRecoveryMedia(path, AudioTrackLayout.Separate, scenario: Scenario.LongRenderPeriod);
         CheckTrackLayout();
         CheckCalibrationRoute(path);
         CheckClockRestart(path);
@@ -144,7 +167,7 @@ public sealed partial class LoopbackAudio
         control.Stop();
     }
 
-    static void CheckTransport(string path, AudioTrackLayout layout)
+    static void CheckTransport(string path, AudioTrackLayout layout, bool disableDuringMargin = false)
     {
         bool separate = layout == AudioTrackLayout.Separate;
         var control = PipelineControl(path);
@@ -153,9 +176,12 @@ public sealed partial class LoopbackAudio
         endpoint.Owner = audio;
         mic = new();
         mic.Packets.Enqueue((0, 0, 480, 0, 0));
-        using var steps = pipeline = new Pipeline(control);
+        // Keep the 9.110 s Disable as an independent revocation check.
+        // The 9.130 s control delivers the last idle block through 9 s
+        // before closing the gate, preserving the calibrated media.
+        using var steps = pipeline = new Pipeline(control) { DisableAtMs = disableDuringMargin ? 9110 : 9130 };
         var file = Path.Combine(path, separate ? "separate.mka" : "mix.mka");
-        using var stream = File.Create(file);
+        using Stream stream = disableDuringMargin ? new MemoryStream() : File.Create(file);
         audio.Start(stream, new MediaClock(Origin, Frequency, 0, 0), control, layout);
         Require(audio.worker.Join(15000) && audio.ProducerAbsent, "Audio producer did not exit.");
         if (audio.Failure != null) throw new IOException(layout + " capture failed.", audio.Failure);
@@ -169,7 +195,7 @@ public sealed partial class LoopbackAudio
         {
             var stereo = ms is >= 8000 and < 10000 ? new float[960] : Pipeline.Tones(ms, 440, 660);
             var input = separate ? new float[960] : stereo;
-            if (ms / 1000 is 0 or 4 or 7 or 8)
+            if (ms / 1000 is 0 or 4 or 7 or 8 && (!disableDuringMargin || ms < 8980))
             {
                 var mono = Pipeline.Tones(ms, 997);
                 for (int i = 0; i < input.Length; i++) input[i] += mono[i / 2];
@@ -178,13 +204,18 @@ public sealed partial class LoopbackAudio
             writer.WriteAcquired(bytes, 0, bytes.Length, ms * 48,
                 separate ? MemoryMarshal.AsBytes(input.AsSpan()).ToArray() : null);
         }
-        Require(File.ReadAllBytes(file).AsSpan().SequenceEqual(
+        byte[] actual = stream is MemoryStream memory ? memory.ToArray() : File.ReadAllBytes(file);
+        Require(actual.AsSpan().SequenceEqual(
             expected.GetBuffer().AsSpan(0, (int)expected.Length)), layout + " PCM or packet timestamps changed.");
-        File.WriteAllText(Path.Combine(path, separate ? "separate.json" : "pipeline.json"), JsonSerializer.Serialize(new
+        Console.WriteLine($"{layout} idle playback and Disable at {steps.DisableAtMs} ms passed.");
+        if (!disableDuringMargin)
         {
-            playbackStarts = endpoint.Starts.Count, playbackStops = endpoint.Stops, mic.Starts, mic.Stops,
-            mic.Reads, mic.Releases, deniedReads = 1, audio.ProducerAbsent, AudioPacketClock.ResamplerFilter
-        }));
+            File.WriteAllText(Path.Combine(path, separate ? "separate.json" : "pipeline.json"), JsonSerializer.Serialize(new
+            {
+                playbackStarts = endpoint.Starts.Count, playbackStops = endpoint.Stops, mic.Starts, mic.Stops,
+                mic.Reads, mic.Releases, deniedReads = 1, audio.ProducerAbsent, AudioPacketClock.ResamplerFilter
+            }));
+        }
         pipeline = null;
         mic = null;
         control.Stop();
@@ -246,7 +277,8 @@ public sealed partial class LoopbackAudio
                 "Ended playback left a format warning on the paused worker.");
             audio.SampleRate = 48000;
             audio.Channels = 2;
-            mic = new();
+            // Thirteen acquired packets are ready when Start returns.
+            mic = new() { DuringStart = () => mic.Now += 13 * Frequency / 100 };
             using var steps = pipeline = new Pipeline(control);
             for (int i = 0; i < 13; i++) mic.Packets.Enqueue((10 * i, (ulong)i * 480, 480, 0, 0));
             var before = control.State.Revision;

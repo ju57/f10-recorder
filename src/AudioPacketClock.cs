@@ -8,6 +8,7 @@ namespace F10Recorder
     // resampler reconciles the slowly corrected acquisition PTS with sample count.
     internal sealed class AudioPacketClock
     {
+        internal const int MaximumErrorMilliseconds = 50;
         // Initialize resampling even at matching rates: lazy activation on the
         // first positive correction can reinitialize the resampler's PTS anchor.
         internal const string ResamplerFilter =
@@ -15,8 +16,10 @@ namespace F10Recorder
         readonly int rate;
         bool initialized;
         ulong expectedDevice;
+        ulong _lastPosition;
         long nominalNext, lastObservation, lastStart, lastEnd;
         double phase;
+        double _pendingCorrectionSamples;
         long uncertainFrames;
 
         internal AudioPacketClock(int sampleRate)
@@ -29,7 +32,7 @@ namespace F10Recorder
         }
 
         internal AudioPacketTime Map(ulong devicePosition, int frames, long qpcSample, bool timestampValid,
-            bool discontinuity)
+            bool discontinuity, int deviceRate = 0)
         {
             if (frames <= 0 || frames > rate * 2)
             {
@@ -43,6 +46,23 @@ namespace F10Recorder
             if (uncertainFrames > rate * 5L)
             {
                 throw new IOException("Audio timestamps remained uncertain for more than five seconds; capture must restart.");
+            }
+            if (timestampValid && deviceRate != 0 && deviceRate != rate)
+            {
+                // The device counts mix frames even when the audio engine
+                // delivers converted PCM. Scale the absolute counter once,
+                // never round and accumulate individual packet lengths.
+                ulong raw = devicePosition;
+                devicePosition = checked((ulong)Math.Round((decimal)raw * rate / deviceRate));
+                // Rounding at either end of a run of converted packets
+                // can differ by one client frame. Keep the counted position
+                // for this case only. Never accumulate the rounding error.
+                if (initialized && !discontinuity && raw > _lastPosition &&
+                    Math.Abs((decimal)devicePosition - expectedDevice) <= 1)
+                {
+                    devicePosition = expectedDevice;
+                }
+                _lastPosition = raw;
             }
             if (initialized && timestampValid && devicePosition < expectedDevice && !discontinuity)
             {
@@ -64,22 +84,36 @@ namespace F10Recorder
                 nominalNext = start;
                 lastObservation = start;
                 phase = 0;
+                _pendingCorrectionSamples = 0;
             }
             else
             {
                 // Conservative policy for TIMESTAMP_ERROR: ignore both reported
                 // timing fields and continue counted frames. The next trustworthy
                 // packet must reconcile its counter; this is not a native guarantee.
+                // Check every trustworthy observation. Waiting for the next
+                // slow drift correction can hide a jump during a short clip.
+                double error = qpcSample - (nominalNext + phase);
+                if (timestampValid && Math.Abs(error) > rate * (MaximumErrorMilliseconds / 1000.0))
+                {
+                    throw new IOException("Audio clock changed without a device discontinuity. Capture must restart.");
+                }
                 if (timestampValid && nominalNext - lastObservation >= rate)
                 {
-                    double error = qpcSample - (nominalNext + phase);
-                    if (Math.Abs(error) > rate / 10.0)
-                    {
-                        throw new IOException("Audio clock changed without a device discontinuity; capture must restart.");
-                    }
-                    double limit = Math.Min(rate / 1000.0, frames / 4.0);
-                    phase += Math.Max(-limit, Math.Min(limit, error * .1));
+                    double limit = rate / 1000.0;
+                    _pendingCorrectionSamples = Math.Clamp(error * .1, -limit, limit);
                     lastObservation = nominalNext;
+                }
+                // A short packet may carry only part of the one-second
+                // correction. Spread the rest over following packets without
+                // losing it or moving back across a shorter preceding packet.
+                long previousFrames = lastEnd - lastStart;
+                if (timestampValid && _pendingCorrectionSamples != 0 && previousFrames > 1)
+                {
+                    double limit = Math.Min(frames, previousFrames) / 4.0;
+                    double step = Math.Clamp(_pendingCorrectionSamples, -limit, limit);
+                    phase += step;
+                    _pendingCorrectionSamples -= step;
                 }
                 start = checked(nominalNext + (long)Math.Round(phase));
                 if (start <= lastStart)

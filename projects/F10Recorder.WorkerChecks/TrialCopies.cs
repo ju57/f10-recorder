@@ -48,7 +48,7 @@ internal sealed class TrialCopies(string root)
     }
 
     // One immutable fixture can be read by several simultaneous trials.
-    internal static FileStream OpenFixture(string path, string expected)
+    internal static FileStream OpenFixture(string path, string expected, long maximumBytes = long.MaxValue)
     {
         CheckParents(path);
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
@@ -56,6 +56,10 @@ internal sealed class TrialCopies(string root)
         var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
+            if (stream.Length > maximumBytes)
+            {
+                throw new IOException("Fixture exceeds byte limit.");
+            }
             if (!Convert.ToHexString(SHA256.HashData(stream)).Equals(expected, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Fixture digest changed.");
             stream.Position = 0;

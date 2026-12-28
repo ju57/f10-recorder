@@ -938,13 +938,13 @@ internal sealed class SettingsPanel : UserControl
             {
                 stateDetail.Text += " Playback format incompatible. " + (status.Paused
                     ? "Choose a supported format before resuming."
-                    : "Recording uses silence. Choose another device or restart with a supported format.");
+                    : "Recording uses silence for system audio. Retrying the selected device.");
             }
             else if (playbackMetrics?.PlaybackUnavailable == true)
             {
                 stateDetail.Text += " Playback device unavailable. " + (status.Paused
                     ? "Check your device before resuming."
-                    : "Recording continues with silence.");
+                    : "Recording continues with silence for system audio.");
             }
         }
         var requests = recorder.ReplayRequests;

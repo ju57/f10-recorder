@@ -30,6 +30,13 @@ internal static class CalibrationStartupChecks
         Check("progress-threshold-unchanged", () => Require(!(healthy with { ProgressAgeSeconds = 15 }).Healthy, "Progress guard moved."));
         Check("segment-threshold-unchanged", () => Require(!(healthy with { SegmentAgeSeconds = 15 }).Healthy, "Segment guard moved."));
         Check("audio-failure-independent", () => Require(!(healthy with { AudioFailure = "controlled bridge failure" }).Healthy, "Audio failure omitted."));
+        Check("audio-interruption-notice", () =>
+        {
+            var broken = healthy with { AudioFailure = "private device diagnostics" };
+            Require(broken.AudioInterruption == "Audio capture failed. Retrying recording." &&
+                healthy.AudioInterruption == null && (broken with { HasExited = true }).AudioInterruption == null,
+                "The recovery notice omitted the failed input, exposed diagnostics or hid an encoder exit.");
+        });
         Check("engine-exit-independent", () => Require(!(healthy with { HasExited = true, ExitCode = 1 }).Healthy, "Engine exit omitted."));
         Check("wake-restored-after-normal-return", () =>
         {

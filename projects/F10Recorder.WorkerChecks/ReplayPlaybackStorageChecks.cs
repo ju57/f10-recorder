@@ -104,6 +104,10 @@ internal static partial class ReplayCalibrationCatalogChecks
         Check("bad-selected-file-blocks-legacy", Read(on).Model == null);
         Put(on, named);
         Check("selected-audio", Read(on).Model?.Playback?.Key == on);
+        var changedMix = named.Context with { SampleRate = 44100, Channels = 1 };
+        Check("original-mix-only", named.Context.Valid && !changedMix.Valid &&
+            named.Context.Scope(ReplayReferenceModel.ExporterIdentity, on.Minutes) == Read(on).Model.Scope &&
+            changedMix.Scope(ReplayReferenceModel.ExporterIdentity, on.Minutes) != Read(on).Model.Scope);
         var alternateDisplay = PlaybackFixture(directory, on, 1);
         Put(on, alternateDisplay);
         Check("named-display-scope", Read(on).Model?.Scope == alternateDisplay.Measurement.Model.Scope

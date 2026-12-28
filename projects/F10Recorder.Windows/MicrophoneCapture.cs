@@ -57,8 +57,9 @@ public sealed partial class LoopbackAudio
     // No OS calls or waiting for the next packet under the sample lock.
     internal sealed class MicrophoneCapture(WorkerMicrophone control, MediaClock clock, Func<bool> stopping = null) : IDisposable
     {
-        const int Rate = 48000, MaxFrames = Rate / 10;
-        const uint ConvertPcm = 0x80000000, HighQuality = 0x08000000;
+        const int Rate = RecordingRate, MaxFrames = Rate / 10;
+        const int PacketsPerPoll = 16;
+        const int PacketLimit = 64;
         const int Empty = 0x08890001;
         readonly Thread owner = Thread.CurrentThread;
         readonly object samples = new();
@@ -66,20 +67,45 @@ public sealed partial class LoopbackAudio
         readonly Queue<(long Start, float[] Data)> queue = new();
         MicrophoneRevision lease;
         AudioPacketClock timing;
+        int _deviceRate;
+        long? _lateSinceQpc;
         IAudioClient client;
         IAudioCaptureClient reader;
-        long earliest, consumed, next, permissionCheck, retryAt;
-        string retryId;
+        long earliest, consumed, next, permissionCheck;
+        long _bufferedEndSample;
         bool started, disposed;
         internal InputFault Fault { get; private set; }
 
-        bool Current() => stopping?.Invoke() != true && control.TryAcquire(out var now, out _) && now == lease;
+        internal long BufferedEndSample(MicrophoneRevision expected)
+        {
+            lock (samples)
+            {
+                return lease == expected ? _bufferedEndSample : 0;
+            }
+        }
+
+        // A short device period can fill the packet queue before the time
+        // limit. Allow a full drain while the recovery writer wakes up.
+        internal bool NeedsDelivery
+        {
+            get
+            {
+                lock (samples)
+                {
+                    return queue.Count >= PacketLimit - PacketsPerPoll;
+                }
+            }
+        }
+
+        bool Current() => stopping?.Invoke() != true &&
+            control.TryGetOpenLease(out var now, out _, out _) && now == lease;
 
         internal void Poll()
         {
             RequireOwner();
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (stopping?.Invoke() == true || !control.TryAcquire(out var now, out string id))
+            if (stopping?.Invoke() == true ||
+                !control.TryGetOpenLease(out var now, out string id, out long? retryAtQpc))
             {
                 Close();
                 return;
@@ -93,24 +119,38 @@ public sealed partial class LoopbackAudio
                     Close();
                     // A driver can remain listed as active after invalidation.
                     // Bound same-endpoint retries independently of UI polling.
-                    if (retryId == id && counter < retryAt) return;
-                    retryId = null;
+                    if (counter < retryAtQpc)
+                    {
+                        return;
+                    }
                     lock (samples) lease = now;
                     if (!Open(id)) { Close(); return; }
-                    Fault = InputFault.None;
                 }
                 if (counter >= permissionCheck)
                 {
                     if (!MicrophoneAllowed()) throw new UnauthorizedAccessException();
                     permissionCheck = checked(counter + clock.QpcFrequency / 4);
                 }
+                bool recovering = retryAtQpc.HasValue;
                 // Yield even if a driver reports an endless stream of packets.
-                for (int i = 0; i < 16 && Current(); i++)
+                for (int i = 0; i < PacketsPerPoll && Current(); i++)
                 {
                     Check(reader.GetNextPacketSize(out uint frames));
-                    if (frames == 0 || !Current() || !Read()) break;
+                    if (frames == 0 || !Current() || AwaitingMixer(counter) || !Read(ref recovering))
+                    {
+                        break;
+                    }
                 }
-                if (!Current()) Close();
+                if (!Current())
+                {
+                    Close();
+                    return;
+                }
+                // Empty polls can succeed even on a stalled endpoint.
+                if (!recovering)
+                {
+                    Fault = InputFault.None;
+                }
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or COMException or IOException or
                 InvalidCastException or OverflowException or ArgumentException or NotSupportedException)
@@ -118,25 +158,36 @@ public sealed partial class LoopbackAudio
                 Fault = ex switch
                 {
                     UnauthorizedAccessException => InputFault.Denied,
-                    _ when ex.HResult == unchecked((int)0x88890008) => InputFault.UnsupportedFormat,
-                    _ when ex.HResult is unchecked((int)0x80070490) or unchecked((int)0x88890004)
-                        or unchecked((int)0x88890026) or unchecked((int)0x88890010) => InputFault.Disconnected,
+                    NotSupportedException => InputFault.UnsupportedFormat,
+                    _ when ex.HResult == UnsupportedFormat => InputFault.UnsupportedFormat,
+                    _ when DeviceUnavailable(ex.HResult) => InputFault.Disconnected,
                     IOException or OverflowException => InputFault.InvalidPacket,
                     _ => InputFault.Client
                 };
-                if (Fault == InputFault.Disconnected)
-                {
-                    retryId = id;
-                    retryAt = counter + clock.QpcFrequency;
-                }
+                bool retryable = Fault is InputFault.Disconnected or InputFault.UnsupportedFormat;
                 string error = Fault switch
                 {
-                    InputFault.UnsupportedFormat => "Microphone format unavailable. Reconnect or select another input.",
+                    InputFault.UnsupportedFormat => "Microphone format unavailable. Retrying the selected input.",
                     InputFault.InvalidPacket or InputFault.Client => "Microphone stream failed. Reconnect or select another input.",
                     _ => null
                 };
-                control.Lost(lease, id, Fault == InputFault.Denied ? MicrophoneAccess.Denied : MicrophoneAccess.Missing, error);
+                control.Lost(lease, id, Fault == InputFault.Denied ? MicrophoneAccess.Denied : MicrophoneAccess.Missing,
+                    error, retryable ? counter + clock.QpcFrequency : null);
                 Close();
+            }
+        }
+
+        // A 1 ms period can fill all 64 slots before the first block is
+        // due. Leave the next packet with WASAPI until the mixer frees a
+        // slot. Keep polling for loss and permission changes. Once a full
+        // 100 ms client buffer is outstanding, enforce the normal failure
+        // path even if the mixer never advanced.
+        bool AwaitingMixer(long nowQpc)
+        {
+            const long clientFrames = ClientBuffer100ns * Rate / 10_000_000;
+            lock (samples)
+            {
+                return queue.Count == PacketLimit && clock.SamplesAtQpc(nowQpc, Rate) - next < clientFrames;
             }
         }
 
@@ -156,25 +207,20 @@ public sealed partial class LoopbackAudio
                 if (!Current()) return false;
                 client = Activate(device);
                 if (!Current()) return false;
-
-                // Shared WASAPI conversion to mono IEEE float, never loopback.
-                // WAVEFORMATEX, cbSize = 0. No reinterpretation of a native mix format.
-                format = Marshal.AllocCoTaskMem(18);
-                Marshal.WriteInt16(format, 0, 3);
-                Marshal.WriteInt16(format, 2, 1);
-                Marshal.WriteInt32(format, 4, Rate);
-                Marshal.WriteInt32(format, 8, Rate * sizeof(float));
-                Marshal.WriteInt16(format, 12, sizeof(float));
-                Marshal.WriteInt16(format, 14, 32);
-                Marshal.WriteInt16(format, 16, 0);
-                Guid session = Guid.Empty;
-                Check(client.Initialize(0, ConvertPcm | HighQuality, 1000000, 0, format, ref session));
+                Check(client.GetMixFormat(out format));
+                _deviceRate = ReadFormat(format).Rate;
+                if (!Current())
+                {
+                    return false;
+                }
+                Check(InitializeConverted(client, loopback: false));
                 if (!Current()) return false;
                 Guid iid = typeof(IAudioCaptureClient).GUID;
                 Check(client.GetService(ref iid, out object service));
                 reader = (IAudioCaptureClient)service;
                 if (!Current()) return false;
                 earliest = Counter();
+                _lateSinceQpc = null;
                 timing = new AudioPacketClock(Rate);
                 Check(client.Start());
                 started = true;
@@ -183,24 +229,30 @@ public sealed partial class LoopbackAudio
             }
             finally
             {
-                if (format != default) Marshal.FreeCoTaskMem(format);
+                if (format != default)
+                {
+                    Marshal.FreeCoTaskMem(format);
+                }
                 Release(device);
                 Release(enumerator);
             }
         }
 
-        bool Read()
+        bool Read(ref bool recovering)
         {
             int hr = reader.GetBuffer(out IntPtr data, out uint size, out uint flags, out ulong position, out ulong reference);
             if (hr == Empty) return false;
             Check(hr);
-            int count, output;
-            long first;
+            int count, output, released;
+            long first, readQpc;
             int skip;
             try
             {
-                if (size is 0 or > MaxFrames || (flags & TimestampError) != 0 || reference > long.MaxValue)
+                if (size is 0 or > MaxFrames || (flags & TimestampError) != 0 || reference is 0 or > long.MaxValue)
+                {
                     throw new IOException("Invalid microphone packet or timestamp.");
+                }
+                readQpc = CheckAcquisitionTime(clock, reference);
                 count = (int)size;
                 if ((flags & Silent) != 0) Array.Clear(packet, 0, count);
                 else
@@ -211,14 +263,17 @@ public sealed partial class LoopbackAudio
                         if (!float.IsFinite(packet[i])) throw new IOException("Invalid microphone sample.");
                 }
                 long observation = clock.SamplesAtReferenceTime(reference, Rate);
-                var mapped = timing.Map(position, count, observation, true, (flags & 1) != 0);
-                // Map supplies a target PTS, not a cut point. On continuous
-                // input slew by at most one sample per packet without inserting
-                // silence or overwriting adjacent PCM. Only a boundary can jump.
+                var mapped = timing.Map(position, count, observation, true, (flags & 1) != 0, _deviceRate);
+                // Follow the target PTS without inserting silence or overwriting
+                // adjacent PCM. Preserve the one-sample step for short packets.
+                // Longer ones can slew one sample per complete 10 ms of input.
                 first = mapped.Boundary ? mapped.Start : next;
                 output = count;
                 if (count >= 3 && !mapped.Boundary)
-                    output += mapped.Start.CompareTo(first);
+                {
+                    int limit = Math.Max(1, count / (Rate / 100));
+                    output += (int)Math.Clamp(checked(mapped.Start - first), -limit, limit);
+                }
                 next = checked(first + output);
                 // The device timestamps are in 100 ns units even on a different
                 // QPC frequency. Discard pre-open samples even on a delayed read.
@@ -226,15 +281,54 @@ public sealed partial class LoopbackAudio
                 skip = (int)Math.Clamp(Math.Ceiling(delta), 0, count);
                 if (first < 0) skip = Math.Max(skip, (int)Math.Min(count, checked(-first)));
             }
-            finally { Check(reader.ReleaseBuffer(size)); }
-            if (skip >= Math.Min(count, output) || !Current()) return true;
-            var dataCopy = Fit(packet.AsSpan(skip, count - skip), output - skip);
+            finally
+            {
+                released = reader.ReleaseBuffer(size);
+                // Denial must revoke consent even if the packet was bad.
+                // Other cleanup failures must not hide a timing fault.
+                if ((uint)released == 0x80070005)
+                {
+                    Check(released);
+                }
+            }
+            Check(released);
+            if (!Current())
+            {
+                return true;
+            }
+            var dataCopy = skip >= Math.Min(count, output) ? null :
+                Fit(packet.AsSpan(skip, count - skip), output - skip);
             lock (samples)
             {
-                if (next <= consumed) return true;
-                if (queue.Count >= 64 || (queue.TryPeek(out var head) && next - head.Start > Rate / 2))
+                if (dataCopy == null || next <= consumed)
+                {
+                    // A delayed Start can release a long backlog in one
+                    // drain. Measure how long reads stay behind, independent
+                    // of the amount of old audio discarded while catching up.
+                    _lateSinceQpc ??= readQpc;
+                    if (readQpc - _lateSinceQpc.Value >= clock.QpcFrequency / 10)
+                    {
+                        throw new IOException("Microphone packets stayed behind the recording clock.");
+                    }
+                    return true;
+                }
+                _lateSinceQpc = null;
+                if (queue.Count >= PacketLimit || (queue.TryPeek(out var head) && next - head.Start > Rate / 2))
+                {
                     throw new IOException("Microphone queue exceeded its time or packet limit.");
+                }
+                // The mixer can run during the very next native read. Publish
+                // the recovered lease and first usable block together.
+                if (recovering)
+                {
+                    if (!control.ConfirmRecovery(ref lease))
+                    {
+                        return false;
+                    }
+                    recovering = false;
+                }
                 queue.Enqueue((first + skip, dataCopy));
+                _bufferedEndSample = next;
             }
             return true;
         }
@@ -293,6 +387,7 @@ public sealed partial class LoopbackAudio
             {
                 lease = default;
                 queue.Clear();
+                _bufferedEndSample = 0;
             }
             try { if (started) client.Stop(); }
             finally

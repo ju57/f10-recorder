@@ -7,6 +7,8 @@ internal sealed class StorageNoticeStack : IDisposable
     internal NoticeWindow Transient { get; } = new();
     internal NoticeWindow Problem { get; } = new();
     internal NoticeWindow Target { get; } = new();
+    internal NoticeWindow Audio { get; } = new();
+    (string Playback, string Microphone, string Heading, string Detail) _audioWarning;
     internal NoticeWindow RecordingChange { get; } = new();
     readonly FullscreenNotice _fullscreen = FullscreenNotice.Installed();
     WorkerRecorder _noticeWorker;
@@ -80,7 +82,7 @@ internal sealed class StorageNoticeStack : IDisposable
     internal StorageNoticeStack(TimeProvider clock = null)
     {
         _clock = clock ?? TimeProvider.System;
-        _cards = [Problem, Target, Transient, RecordingChange];
+        _cards = [Problem, Target, Audio, Transient, RecordingChange];
         Target.PropertyChanged += (_, change) =>
         {
             if (change.Property == Avalonia.Visual.IsVisibleProperty && !Target.IsVisible)
@@ -88,6 +90,7 @@ internal sealed class StorageNoticeStack : IDisposable
                 _fullscreen?.Dismiss();
             }
         };
+        Audio.Dismissed += () => Reposition(settings);
         RecordingChange.Dismissed += () => Reposition(settings);
         Transient.Dismissed += () => Reposition(settings);
         Target.Dismissed += () =>
@@ -433,6 +436,53 @@ internal sealed class StorageNoticeStack : IDisposable
         ObserveTarget(recorder.Phase, recorder.State, recorder.Paused,
             recorder.ScreenshotInProgress, currentSettings, warning,
             monitor: recorder.Config?.CaptureMode == "monitor", recoveryWarningId: recorder.RecoveryWarningId);
+        ObserveAudio(recorder, currentSettings);
+    }
+
+    void ObserveAudio(IWindowsRecorder recorder, SettingsWindow currentSettings)
+    {
+        var worker = recorder as WorkerRecorder;
+        var mic = worker?.Microphone;
+        var metrics = recorder.Metrics;
+        bool recording = !recorder.Paused && recorder.Config?.SystemAudio == true &&
+            recorder.Phase is CapturePhase.Starting or CapturePhase.Buffering && metrics?.CaptureProcessId > 0;
+        bool playback = recording && metrics.PlaybackUnavailable;
+        bool denied = mic?.Access == MicrophoneAccess.Denied;
+        bool disabled = mic?.Choice.Mode == "disabled";
+        string error = worker?.MicrophoneError;
+        bool microphone = recording && mic?.Choice.Id.Length > 0 &&
+            (denied || error != null || mic.Access == MicrophoneAccess.Missing && !disabled);
+        if (!playback && !microphone)
+        {
+            _audioWarning = default;
+            if (Audio.HasNotice)
+            {
+                Audio.Dismiss();
+            }
+            return;
+        }
+
+        const string both = "Both audio inputs unavailable";
+        var (heading, detail) = (playback, microphone) switch
+        {
+            (true, true) when denied => (both,
+                "Check playback and allow microphone access in Windows. Then enable it in Audio."),
+            (true, true) => (both, error ?? "Video continues without sound. Check both devices in Audio."),
+            (true, false) => (metrics.PlaybackFormatMismatch
+                ? "Playback format incompatible" : "Playback device unavailable",
+                "System audio is silent. Retrying the selected device."),
+            _ when denied => ("Microphone access denied", "Allow access in Windows, then enable the microphone in Audio."),
+            _ when disabled => ("Microphone disabled", error),
+            _ => ("Microphone unavailable", error ?? "Microphone audio is silent. Reconnect the selected device.")
+        };
+        // Dismissal lasts for this condition on these selections only.
+        var warning = (playback ? recorder.Config.PlaybackEndpointId : null,
+            microphone ? mic.Choice.Id : null, heading, detail);
+        if (_audioWarning != warning)
+        {
+            _audioWarning = warning;
+            Show(Audio, new(heading, detail, NotificationKind.Warning, 0), currentSettings);
+        }
     }
 
     // A command reply can show a warning before the worker poll delivers
