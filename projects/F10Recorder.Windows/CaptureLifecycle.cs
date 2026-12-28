@@ -289,8 +289,12 @@ internal sealed class CaptureLifecycle
             // A later notification must never convert an explicit restart.
             _environmentChangeQpc = environmentChange && (!restart || _environmentChangeQpc.HasValue)
                 ? _environmentChangeQpc ?? Stopwatch.GetTimestamp() : null;
-            restart = true; Invalidate();
-            log = Set(new(paused ? CapturePhase.Paused : CapturePhase.Starting, false,
+            // A topology notification is not a return. Keep the existing
+            // outage until the supervisor sees a change or begins an attempt.
+            bool waiting = _environmentChangeQpc.HasValue && !active && status.RecoveryWarningId.HasValue;
+            restart = true;
+            Invalidate();
+            log = Set(waiting ? status : new(paused ? CapturePhase.Paused : CapturePhase.Starting, false,
                 paused ? "Paused" : "Restarting replay buffer…"), "restart requested");
         }
         Notify(log);

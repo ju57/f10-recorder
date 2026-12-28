@@ -1237,6 +1237,13 @@ internal static class CaptureStatusChecks
                 Fail();
                 Require(first.RecoveryWarningId.HasValue && first.RecoveryWarningId == capture.ReadCaptureStatus().RecoveryWarningId,
                     "The same failed probe acquired a different identity.");
+                capture.Restart(environmentChange: true);
+                Require(capture.ReadCaptureStatus().Phase == CapturePhase.Recovering &&
+                    capture.AcknowledgeUnavailableEnvironmentChange(capture.ResetRequest),
+                    "A display reset prematurely cleared a probe or discovery failure.");
+                Fail();
+                Require(capture.ReadCaptureStatus().RecoveryWarningId == first.RecoveryWarningId,
+                    "A display reset renewed a probe or discovery failure.");
                 Require(capture.TryBeginAttempt("Starting", out _), "Retry was refused.");
                 Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
                     "A repeated failure renewed a delivered warning after a retry.");
@@ -1365,6 +1372,63 @@ internal static class CaptureStatusChecks
                 Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss, "A retired attempt queued another interruption.");
             }
         });
+        Check("display-reset-cannot-renew-an-unavailable-window", () =>
+        {
+            foreach (var phase in new[] { CapturePhase.TargetMinimized, CapturePhase.TargetClosed, CapturePhase.WaitingForTarget })
+            {
+                foreach (bool pollReset in new[] { false, true })
+                {
+                    var capture = new CaptureLifecycle(false, _ => { });
+                    var delivered = new List<RecorderNotice>();
+                    var notices = new RecorderNotifications(delivered.Add);
+                    capture.SourceUnavailable(phase, "Unavailable");
+                    var first = capture.ReadCaptureStatus(presenting: true);
+                    DeliverStatus(notices, first);
+                    Require(first.NewTargetLoss && first.RecoveryWarningId.HasValue && delivered.Count == 1,
+                        "The original outage did not warn.");
+                    capture.Restart(environmentChange: true);
+                    long previous = capture.ResetRequest;
+                    if (pollReset)
+                    {
+                        DeliverStatus(notices, capture.ReadCaptureStatus(presenting: true));
+                    }
+                    capture.Restart(environmentChange: true);
+                    Require(!capture.AllowsReplaySave && !capture.AcknowledgeUnavailableEnvironmentChange(previous) &&
+                        capture.AcknowledgeUnavailableEnvironmentChange(capture.ResetRequest) && capture.AllowsReplaySave,
+                        "A display reset consumed the wrong request or lost retained Save.");
+                    capture.SourceUnavailable(phase, "Unavailable");
+                    var repeated = capture.ReadCaptureStatus(presenting: true);
+                    DeliverStatus(notices, repeated);
+                    Require(!repeated.Ready && !repeated.NewTargetLoss && !repeated.EarlierSourceLoss &&
+                        repeated.Phase == phase && repeated.RecoveryWarningId == first.RecoveryWarningId && delivered.Count == 1,
+                        $"A display reset renewed {phase} with poll={pollReset}, warnings={delivered.Count}.");
+                    Require(capture.TryBeginAttempt("Restored", out _), "The original window could not return.");
+                    capture.SourceUnavailable(phase, "Unavailable");
+                    var again = capture.ReadCaptureStatus(presenting: true);
+                    DeliverStatus(notices, again);
+                    Require(again.NewTargetLoss && again.RecoveryWarningId.HasValue &&
+                        again.RecoveryWarningId != first.RecoveryWarningId && delivered.Count == 2,
+                        "A genuine second outage was suppressed after display reset.");
+                }
+            }
+        });
+        Check("undelivered-window-loss-during-display-reset", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Unavailable");
+            var id = capture.ReadCaptureStatus().RecoveryWarningId;
+            capture.Restart(environmentChange: true);
+            var pending = capture.ReadCaptureStatus(presenting: true);
+            Require(pending is { Phase: CapturePhase.TargetMinimized, Ready: false, NewTargetLoss: true } &&
+                id.HasValue && pending.RecoveryWarningId == id && capture.RestartPending &&
+                !capture.ReadCaptureStatus(presenting: true).NewTargetLoss,
+                "The pending loss was dropped, renewed or reported as a return.");
+            Require(capture.AcknowledgeUnavailableEnvironmentChange(capture.ResetRequest), "Display reset could not settle.");
+            capture.SourceUnavailable(CapturePhase.TargetClosed, "Closed");
+            var closed = capture.ReadCaptureStatus(presenting: true);
+            Require(closed.NewTargetLoss && closed.RecoveryWarningId.HasValue && closed.RecoveryWarningId != id,
+                "A real change from minimized to closed was suppressed.");
+        });
         Check("two-minimizations-with-rebound-between-polls", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });
@@ -1406,6 +1470,9 @@ internal static class CaptureStatusChecks
             var changed = new CaptureLifecycle(false, _ => { });
             changed.SourceUnavailable(CapturePhase.TargetMinimized, "Unavailable");
             changed.Restart(environmentChange: true);
+            Require(changed.ReadCaptureStatus() is { Phase: CapturePhase.TargetMinimized, Ready: false } &&
+                changed.TryBeginAttempt("Restored before delivery", out _),
+                "A display change announced a return before the next attempt.");
             Require(changed.ReadCaptureStatus(presenting: true).EarlierSourceLoss, "A display change swallowed the loss.");
         });
         Check("old-engine-and-disposed-owner-do-not-even-read-status", () =>

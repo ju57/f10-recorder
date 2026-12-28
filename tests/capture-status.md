@@ -160,6 +160,10 @@ Source confirmation alone cannot release screenshot exclusion.
 An unrelated failure cannot inherit a dismissed window's cause. Repeating a
 probe or discovery failure before retry must not renew an earlier warning.
 Different failures and separate waits for history retirement have distinct IDs.
+Coalesced display resets must keep an unavailable source and its warning
+identity, whether the UI samples the reset or only its outcome. Check both
+pending and delivered warnings. Retained Save still waits for acknowledgement
+of the latest reset. A genuine return and second minimize must warn again.
 A retry can fail again before Buffering is sampled. Verify that the
 next failure shows exactly once even with identical text and phase.
 If a return probe fails before the original interruption reaches the UI,
