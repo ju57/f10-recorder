@@ -13,7 +13,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     long capabilityRevision;
     bool disposed, stopping, applying;
     bool modeKnown = true;
-    volatile string awaitingSourcePoll;
+    volatile string _awaitingSourcePoll;
     string pendingApply, applyInstance;
     public WorkerRecorder(string data, Action<Action> dispatch, bool paused, string controlTitle)
     {
@@ -26,9 +26,13 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     }
     // Headless transport checks exercise the production acknowledgement policy
     // without constructing native windows or starting a worker.
-    internal WorkerRecorder(WorkerStatus initial, Func<WorkerRequest, Task<WorkerReply>> transport, string dataDirectory = null)
+    internal WorkerRecorder(WorkerStatus initial, Func<WorkerRequest, Task<WorkerReply>> transport,
+        string dataDirectory = null, Action<Action> dispatch = null)
     {
-        status = initial; send = transport; post = action => action(); DataDirectory = dataDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
+        status = initial;
+        send = transport;
+        post = dispatch ?? (action => action());
+        DataDirectory = dataDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
     }
     public Settings Config => status.Config;
     public string NotificationDisplayName => status.NotificationDisplayName;
@@ -66,7 +70,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         return Command(new WorkerRequest { Command = "cancelReplay", ReplayRequestId = id });
     }
     public bool Applying => applying || status.Applying;
-    internal bool SourceStatusPending => awaitingSourcePoll != null;
+    internal bool SourceStatusPending => _awaitingSourcePoll != null;
     public bool CaptureModeKnown => modeKnown && !Applying;
     public bool ScreenshotInProgress => status.ScreenshotInProgress;
     public string LastScreenshot => status.LastScreenshot;
@@ -101,7 +105,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         // Only a matching completion or a new worker releases exclusion.
         if (pendingApply == null || newer && polledAfterApply == pendingApply)
         {
-            awaitingSourcePoll = null;
+            _awaitingSourcePoll = null;
         }
         foreach (var item in next.Events)
         {
@@ -177,7 +181,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         {
             try
             {
-                string afterApply = awaitingSourcePoll;
+                string afterApply = _awaitingSourcePoll;
                 var reply = await WorkerProtocol.CallAsync(DataDirectory, new WorkerRequest { AttachUi = true, AfterEvent = sequence }, lifetime.Token).ConfigureAwait(false);
                 post(() => Update(reply.Status, afterApply));
             }
@@ -205,13 +209,29 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 }
                 if (!stopping)
                 {
-                    try { var reply = WorkerProtocol.EnsureWorker(DataDirectory, Paused); post(() => Update(reply.Status)); }
-                    catch (Exception retry) { Log.Write("Recorder reconnect failed: " + retry.Message); }
+                    try
+                    {
+                        Reconnect(() => WorkerProtocol.EnsureWorker(DataDirectory, Paused));
+                    }
+                    catch (Exception retry)
+                    {
+                        Log.Write("Recorder reconnect failed: " + retry.Message);
+                    }
                 }
             }
             try { await Task.Delay(250, lifetime.Token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
         }
     }
+
+    internal void Reconnect(Func<WorkerReply> ensureWorker)
+    {
+        // This is a new status request. Apply can finish while connecting
+        // or while its reply waits for the UI thread.
+        string afterApply = _awaitingSourcePoll;
+        var reply = ensureWorker();
+        post(() => Update(reply.Status, afterApply));
+    }
+
     async Task Command(WorkerRequest request)
     {
         var reply = await (send == null ? WorkerProtocol.SendAsync(DataDirectory, request, lifetime.Token) : send(request));
@@ -329,7 +349,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         }
         finally
         {
-            awaitingSourcePoll = pendingApply;
+            _awaitingSourcePoll = pendingApply;
             applying = false;
             Changed?.Invoke();
         }
