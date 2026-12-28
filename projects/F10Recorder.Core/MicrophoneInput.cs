@@ -62,6 +62,7 @@ internal sealed record MicrophoneState(MicrophoneRevision Revision, MicrophoneCh
     MicrophoneAccess Access, float? Peak, bool UnsupportedPlayback = false)
 {
     internal const string PlaybackRequirement = "Microphone mixing requires 48 kHz stereo float playback.";
+    internal const string AccessRevoked = "Windows denied microphone access. Check access and enable the microphone in Audio.";
     internal bool CanMix => !UnsupportedPlayback && Access == MicrophoneAccess.Available;
     internal bool CanMute => Access == MicrophoneAccess.Available && Choice.Mode == "enabled";
     internal bool Audible => CanMix && Choice.Mode == "enabled";
@@ -145,9 +146,9 @@ internal sealed class MicrophoneInput
     internal bool ToggleMute(long frame) => choice.Mode is "enabled" or "muted" &&
         Apply(new(State.Revision, State.Action), frame);
 
-    // Samples collected while permission or persistence was being checked
-    // are not authorized by the later confirmation.
-    internal void ConfirmOpen(long frame) => Transition(choice, access, frame);
+    // Samples from a previous client or a pending permission or persistence
+    // check must not pass through a new lease.
+    internal void InvalidateSamples(long frame) => Transition(choice, access, frame);
 
     // Sample positions belong to a capture epoch. Preferences belong to the
     // worker and survive a pause, source change or supervised restart.

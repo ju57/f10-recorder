@@ -23,6 +23,18 @@ internal static class TrialCopyChecks
         File.WriteAllBytes(source, bytes);
         string digest = Convert.ToHexString(SHA256.HashData(bytes));
         Reject(() => TrialCopies.OpenFixture(source, new string('0', 64)).Dispose());
+        try
+        {
+            // Both the limit and the digest are wrong. The size check has to
+            // reject the opened file before the hashing pass reads any data.
+            TrialCopies.OpenFixture(source, new string('0', 64), bytes.Length - 1).Dispose();
+            throw new InvalidOperationException("Accepted a fixture larger than the remaining budget.");
+        }
+        catch (IOException error) when (error.Message == "Fixture exceeds byte limit.")
+        {
+            using var exact = TrialCopies.OpenFixture(source, digest, bytes.Length);
+            Check(exact.ReadByte() == 1);
+        }
         using (var first = TrialCopies.OpenFixture(source, digest))
         {
             using (var second = TrialCopies.OpenFixture(source, digest))

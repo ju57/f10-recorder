@@ -4,6 +4,21 @@ namespace F10Recorder;
 
 public sealed partial class LoopbackAudio
 {
+    // The test devices supply the native mix independently of the
+    // recorder's request for a particular client format.
+    static IntPtr FloatMixFormat(int rate, short channels)
+    {
+        IntPtr format = Marshal.AllocCoTaskMem(18);
+        Marshal.WriteInt16(format, 0, 3);
+        Marshal.WriteInt16(format, 2, channels);
+        Marshal.WriteInt32(format, 4, rate);
+        Marshal.WriteInt32(format, 8, rate * channels * 4);
+        Marshal.WriteInt16(format, 12, (short)(channels * 4));
+        Marshal.WriteInt16(format, 14, 32);
+        Marshal.WriteInt16(format, 16, 0);
+        return format;
+    }
+
     // One virtual render device. Unexpected discovery, default or name
     // lookups fail instead of allowing an accidental fallback.
     sealed class Endpoint(Scenario scenario, int loss) :
@@ -18,8 +33,13 @@ public sealed partial class LoopbackAudio
         internal int WriterReads;
         volatile int ms;
         int activated, last = -1;
+        int _deviceRate;
         internal Action<Endpoint> Opening, Starting;
         internal int ReturnAt = 4000;
+        internal int ReturnRate { get; init; } = 48000;
+        internal int InitialRate { get; init; } = 48000;
+        internal short ReturnChannels { get; init; } = 2;
+        internal int Conversions { get; private set; }
         internal bool Late;
         internal void Elapse(int delay) => ms += delay;
         IntPtr data;
@@ -51,7 +71,8 @@ public sealed partial class LoopbackAudio
             Require(id == Selected, "Retried the wrong endpoint.");
             Lookups.Add(ms);
             device = this;
-            if (scenario == Scenario.Stop || scenario == Scenario.Missing && ms == 0 ||
+            if (scenario == Scenario.ReturnBeforeStart && Lookups.Count == 1 ||
+                scenario == Scenario.Stop || scenario == Scenario.Missing && ms == 0 ||
                 ms == 2000 && scenario is not (Scenario.Missing or Scenario.LostAfterMismatch))
             {
                 device = null;
@@ -62,7 +83,9 @@ public sealed partial class LoopbackAudio
 
         public int GetId(out string id)
         {
-            id = scenario == Scenario.Missing && ms == 1000 ? "opaque-a" : Selected;
+            bool replacement = scenario == Scenario.Missing && ms == 1000 ||
+                pipeline?.RecoveryStep != null && ms == 3000;
+            id = replacement ? "opaque-a" : Selected;
             return 0;
         }
         public int GetState(out uint state) { state = 1; return 0; }
@@ -71,52 +94,125 @@ public sealed partial class LoopbackAudio
         {
             Require(id == typeof(IAudioClient).GUID, "Unexpected activation.");
             result = this;
-            return scenario == Scenario.LostAfterMismatch && ms == 3000 ? Invalidated : 0;
+            return scenario == Scenario.LostAfterMismatch && ms == 3000 &&
+                loss is Invalidated or unchecked((int)0x80070490) ? loss : 0;
         }
 
         public int GetMixFormat(out IntPtr format)
         {
             bool mismatch = scenario == Scenario.Loss && ms == 3000 ||
                 ms == 2000 && scenario is Scenario.Missing or Scenario.LostAfterMismatch;
-            int rate = mismatch ? 44100 : 48000;
-            format = Marshal.AllocCoTaskMem(18);
-            Marshal.WriteInt16(format, 0, 3);
-            Marshal.WriteInt16(format, 2, 2);
-            Marshal.WriteInt32(format, 4, rate);
-            Marshal.WriteInt32(format, 8, rate * 8);
-            Marshal.WriteInt16(format, 12, 8);
-            Marshal.WriteInt16(format, 14, 32);
-            Marshal.WriteInt16(format, 16, 0);
+            int rate = mismatch ? 44100 : ms >= ReturnAt ? ReturnRate : InitialRate;
+            short channels = ms >= ReturnAt ? ReturnChannels : (short)2;
+            if (pipeline?.RecoveryStep != null && ms >= 7000)
+            {
+                rate = 48000;
+                channels = 2;
+            }
+            _deviceRate = rate;
+            format = FloatMixFormat(rate, channels);
             return 0;
         }
 
         public int Initialize(int mode, uint flags, long duration, long periodicity, IntPtr format, ref Guid session)
         {
+            if (scenario == Scenario.LostAfterMismatch && ms == 3000)
+            {
+                return loss;
+            }
+            if (flags == 0x88020000)
+            {
+                Require(mode == 0 && duration == 1000000 && periodicity == 0 &&
+                    Marshal.ReadInt16(format) == 3 && Marshal.ReadInt16(format, 2) == 2 &&
+                    Marshal.ReadInt32(format, 4) == 48000 && Marshal.ReadInt32(format, 8) == 384000 &&
+                    Marshal.ReadInt16(format, 12) == 8 && Marshal.ReadInt16(format, 14) == 32 &&
+                    Marshal.ReadInt16(format, 16) == 0, "Conversion changed the negotiated playback format.");
+                if (ms < ReturnAt ? InitialRate == 48000 : ReturnRate == 48000 && ReturnChannels == 2)
+                {
+                    return unchecked((int)0x88890008);
+                }
+                Conversions++;
+                return 0;
+            }
             Require(flags == Loopback && Marshal.ReadInt32(format, 4) == 48000, "Incompatible format admitted.");
             if (ms == 4000) Opening?.Invoke(this);
             return 0;
         }
-        public int GetService(ref Guid id, out object service) { service = this; return 0; }
+        public int GetService(ref Guid id, out object service)
+        {
+            service = this;
+            return scenario == Scenario.LostAtService && ms == 3000 ? loss : 0;
+        }
         public int Start()
         {
-            if (pipeline != null) pipeline.Ready();
+            if (pipeline != null && Starts.Count == 0)
+            {
+                pipeline.Ready();
+            }
             Starts.Add(ms);
             activated = ms;
-            if (ms >= 4000) Starting?.Invoke(this);
+            if (ms >= 4000 || pipeline != null)
+            {
+                Starting?.Invoke(this);
+            }
             return 0;
         }
         internal Func<int> OnStop;
         public int Stop() { Stops++; return OnStop?.Invoke() ?? 0; }
 
+        internal bool CrossedPeriods => scenario is Scenario.CrossedPeriods or Scenario.LongRenderPeriod;
+        internal bool PollAfterDeadline(int timeMs) =>
+            timeMs == 9200 || timeMs == 9100 && scenario == Scenario.LongRenderPeriod;
+        int LongPacketStartMs => (ms / 100 - 1) * 100;
+        bool LongPackets => ms >= 9000 && CrossedPeriods;
+
         public int GetNextPacketSize(out uint frames)
         {
             frames = 0;
+            if (activated > 0 && last < activated)
+            {
+                Require(Owner.Unavailable, "Recovery reported before the first playback poll.");
+            }
             if (pipeline != null)
             {
-                if (ms != last && ms < 11000 && ms is not (>= 8000 and < 10000)) frames = 480;
+                bool recovery = pipeline.RecoveryStep != null;
+                if (recovery && ms is 2000 or 6000)
+                {
+                    return loss;
+                }
+                if (LongPackets)
+                {
+                    if (ms == 9090 && scenario == Scenario.CrossedPeriods)
+                    {
+                        // The poll found no packet. Let the input owner run
+                        // before returning, crossing the 100 ms boundary by
+                        // one sample on the 3 MHz acquisition clock.
+                        Advance(10);
+                        mic.Now += (Frequency + 47999) / 48000;
+                        return 0;
+                    }
+                    if (PollAfterDeadline(ms))
+                    {
+                        // This poll starts just after the nominal period
+                        // and ends before the device has finished it.
+                        return 0;
+                    }
+                    if (ms is >= 9100 and < 11100 && last != LongPacketStartMs)
+                    {
+                        frames = 4800;
+                    }
+                    return 0;
+                }
+                if (ms != last && ms < 11000 && (recovery || ms is not (>= 8000 and < 10000)))
+                {
+                    frames = 480;
+                }
                 return 0;
             }
-            if (ms == 1000 && scenario != Scenario.Missing) return loss;
+            if (ms == 1000 && scenario is not (Scenario.Missing or Scenario.ReturnBeforeStart))
+            {
+                return scenario is Scenario.LostAfterMismatch or Scenario.BadTimestamp ? Invalidated : loss;
+            }
             if (last != ms && ms % 10 == 0 && ms < End) frames = 480;
             return 0;
         }
@@ -124,16 +220,49 @@ public sealed partial class LoopbackAudio
         {
             Require(data == IntPtr.Zero, "Unreleased packet.");
             // A blocked Start can return a backlog beginning at the original start time.
-            last = Starting != null && activated == 4000 ? Math.Max(activated, last + 10) : ms;
+            if (Starting != null && (activated == 4000 || pipeline != null))
+            {
+                last = last < activated ? activated : last + 10;
+            }
+            else
+            {
+                last = ms;
+            }
             frames = 480;
-            position = (ulong)(last - activated) * 48;
+            if (LongPackets)
+            {
+                last = LongPacketStartMs;
+                frames = 4800;
+            }
+            // WASAPI can count native mix frames even when the client
+            // receives converted PCM. Include sub-millisecond QPC jitter.
+            position = (ulong)(last - activated) * (uint)_deviceRate / 1000;
             flags = scenario == Scenario.BadTimestamp && activated > 0 ? TimestampError : 0;
             qpc = flags == 0 ? (ulong)(Epoch + (last - (Late && activated > 0 ? 200 : 0)) * 10000L) : 0;
-            data = ptr = Marshal.AllocCoTaskMem(3840);
+            if (scenario == Scenario.FutureTimestamp && activated > 0)
+            {
+                qpc += 2_500_000;
+            }
+            if (_deviceRate != 48000 && last % 20 == 10 && qpc != 0)
+            {
+                qpc -= 1000;
+            }
+            data = ptr = Marshal.AllocCoTaskMem((int)frames * 8);
             if (pipeline != null)
             {
-                qpc = (ulong)(30_000_000 + ms * 10000L);
-                Marshal.Copy(Pipeline.Tones(ms, 440, 660), 0, ptr, 960);
+                qpc = (ulong)(30_000_000 + last * 10000L);
+                bool recovery = pipeline.RecoveryStep != null;
+                if (recovery && last >= 9500)
+                {
+                    position = (ulong)(last - 9500) * 48;
+                    flags = last == 9500 ? 1u : 0;
+                }
+                for (int i = 0; i < frames; i += 480)
+                {
+                    var samples = recovery
+                        ? Markers(last + i / 48, false, _deviceRate) : Pipeline.Tones(last, 440, 660);
+                    Marshal.Copy(samples, 0, ptr + i * 8, 960);
+                }
             }
             else Marshal.Copy(Enumerable.Repeat(ms < 1000 ? .25f : -.5f, 960).ToArray(), 0, ptr, 960);
             return 0;
@@ -142,6 +271,10 @@ public sealed partial class LoopbackAudio
         {
             Marshal.FreeCoTaskMem(data);
             data = IntPtr.Zero;
+            if (scenario == Scenario.BadTimestamp && activated > 0 && loss != Invalidated)
+            {
+                return loss;
+            }
             return 0;
         }
 

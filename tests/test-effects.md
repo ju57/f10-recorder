@@ -23,7 +23,33 @@ separately. Retain reports and
 hashes, failures, and media through independent decoding and review.
 No live input, installed catalog, hotkeys or external worker are used.
 The offscreen `--playback-ui` route uses simulated playback and worker
-responses, a private profile and a PNG. Allow 10 MB and 20 seconds.
+responses, a private profile and PNGs including audio warning actions.
+Allow 10 MB and 20 seconds.
+
+### Generated recovery markers
+
+The [recovery check](audio-clock.md#same-device-recovery-and-content-alignment)
+uses the virtual loopback fixtures described below. Preview
+`python -I -B tests/audio_recovery.py --plan`, WorkerChecks
+`--audio-tracks-plan` and `--audio-tracks-worker-plan`. Reserve 30 MB
+for each Python command, 60 MiB per closed packet publication and
+60 MiB per worker run, above 72.5 GB free. Use fresh folders under
+`artifacts/` and check capacity, inputs and inventory between steps.
+The Python verifier uses software FFmpeg and ffprobe for up to 30 seconds
+per child. It holds Windows read leases from hashing to the end of each
+decode or encode. A seven-byte fixture verifies that a concurrent writer
+is refused and a second reader is allowed. Preserve the calibration and
+test files, scores, hashes and all failed or partial evidence.
+
+For each layout `--audio-tracks-worker` reads eleven generated chunks,
+their hashes and the scored MP4 digest. It runs one private worker in
+the test process for up to 45 seconds plus shutdown. It uses a hidden
+message window, the current-user control pipe, foreground metadata,
+startup reads, an isolated profile and a private closed-source storage
+model. It checks one Save and normal Quit. No device, screen or real
+microphone input, registered shortcuts, engine process, installed catalog,
+startup writes or changes to the installed recorder. Use the normal user
+token for the protected files and pipe.
 
 ## Virtual microphone
 
@@ -61,9 +87,11 @@ physical Save review. This route never arms the worker or registers keys.
 The [Windows input adapter checks](audio-clock.md#windows-microphone-adapter-with-virtual-endpoints)
 run with LoopbackChecks as described below. They use generated buffers and a
 virtual permission provider. The concurrent mute and blocked-start checks
-use bounded waits. Allow 25 MB for the whole LoopbackChecks trial including
-the generated PCM in `mix.mka` and `separate.mka` and JSON reports. Each
-independent Python verification uses a fresh directory with a 15 MB budget.
+use bounded waits. Allow 30 MB for the whole LoopbackChecks trial including
+`mix.mka`, `separate.mka`, `recovery-mixed.mka`, `recovery-separate.mka`,
+the reports and log. Allow 15 MB in a fresh directory per original
+microphone mix verification. See [generated recovery markers](#generated-recovery-markers)
+for the additional encode and decode budgets.
 
 The ordinary desktop worker is a different route. It reads microphone
 metadata and permission status, including while paused. An admitted session
@@ -597,12 +625,13 @@ Neither command opens a device, launches the recorder or changes settings.
 
 The [offline loopback recovery check](audio-clock.md#playback-device-selection)
 uses `dotnet run --project projects/F10Recorder.LoopbackChecks -c Release -- <fresh-folder>`
-on Windows. It runs fourteen playback cases and the microphone adapter cases
-with generated samples in memory. Only the test executable substitutes the
+on Windows. It runs playback and microphone adapter cases with generated
+samples, including the return of each device at a different rate.
+Only the test executable substitutes the
 Windows device factory, permission provider, clock and capture waits.
 Delayed setup and shutdown checks use real background threads and bounded
 waits, including one deliberately blocked write through the disposal deadline.
-Allow 25 MB for the mixed and separate PCM, reports and log in a fresh folder under `artifacts/`.
+Use the [shared LoopbackChecks budget](#virtual-microphone) in a fresh folder under `artifacts/`.
 It opens no device, display, recorder session or media tool.
 
 Preview [offline recovery](audio-clock.md#offline-recovery) with WorkerChecks

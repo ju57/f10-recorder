@@ -53,5 +53,9 @@ internal sealed record CaptureHealthSnapshot(bool HasExited, int? ExitCode, stri
     // must use the same snapshot when choosing between retention and retry.
     internal bool VideoOnlyStall => VideoStalled && AudioFailure == null && !HasExited;
     internal bool WindowVideoInterrupted => HasExited || VideoOnlyStall;
+    // AudioFailure contains private diagnostics. The public recovery notice
+    // names the failed stream only while the producer is still running.
+    internal string AudioInterruption => AudioFailure != null && !HasExited
+        ? "Audio capture failed. Retrying recording." : null;
     public bool Healthy => !HasExited && AudioFailure == null && !VideoStalled && SegmentAgeSeconds < 15 && ProgressAgeSeconds < 15;
 }

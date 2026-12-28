@@ -4,12 +4,24 @@ using System.Text.Json;
 
 namespace F10Recorder;
 
-// Only the generated eleven-second, 60 fps fixture. No worker, media process,
-// physical input, installed publication, calibration or automatic fallback execution.
+// Only the generated eleven-second, 60 fps fixture. The explicit worker
+// route uses closed history. No physical input or media process.
 internal static class ReplayAudioTrackChecks
 {
     internal static int Run(string[] args)
     {
+        if (args is ["--audio-tracks-worker-plan"])
+        {
+            Console.WriteLine("Read eleven generated chunks and a scored MP4 digest. One private worker Save " +
+                "using the current-user pipe, a hidden message window and closed-source storage. Allow 60 MiB " +
+                "and 45 s plus shutdown. No acquisition, device access, registered shortcuts or activation.");
+            return 0;
+        }
+        if (args is ["--audio-tracks-worker", var prepared, var expected, var fresh, "mixed" or "separate"])
+        {
+            return ReplayCalibrationRun.CheckRecoverySave(Path.GetFullPath(prepared), expected,
+                Path.GetFullPath(fresh), args[4]);
+        }
         if (args is ["--audio-tracks-plan"])
         {
             Console.WriteLine("Read eleven generated TS chunks and concat list. Exercise completed history, bounded pipeline and checked reads. Write isolated replay cache, reservations, snapshot, two packet MP4s and exact command plan per layout. Separate mode also stops one private cached fallback at encoder entry. Optional --audio-tracks-stage takes one pre-encoded three-picture video-only TS, simulates the child and publishes one non-keyframe replay. No external process, activation or capture.");

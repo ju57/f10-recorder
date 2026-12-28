@@ -12,10 +12,14 @@ public sealed partial class LoopbackAudio
     sealed class VirtualInput : IMMDeviceEnumerator, IMMDeviceCollection, IMMDevice, IMMEndpoint,
         IPropertyStore, IAudioClient, IAudioCaptureClient
     {
+        internal const string Busy = "busy";
+        internal const string Unplug = "unplug";
+        internal const string UnplugAtRelease = "unplug-at-release";
         internal long Now = Origin;
         internal bool Allowed = true, Default = true;
         internal string Id = "capture-A", Fail;
         internal int Flow = 1, Activations, Starts, Stops, Reads, Releases;
+        internal int DeviceRate = 48000;
         internal uint Active = 1;
         internal Action DuringStart, DuringRelease;
         internal readonly Queue<(int TimeMs, ulong Position, int Frames, float Value, uint Flags)> Packets = new();
@@ -57,7 +61,13 @@ public sealed partial class LoopbackAudio
             Require(iid == typeof(IAudioClient).GUID && Thread.CurrentThread == owner, "wrong activation");
             Activations++;
             result = this;
-            return Fail == "activate" ? AccessDenied : 0;
+            return Fail switch
+            {
+                "activate" => AccessDenied,
+                Busy => unchecked((int)0x8889000A),
+                Unplug => unchecked((int)0x8889000F),
+                _ => 0
+            };
         }
         public int Initialize(int mode, uint flags, long duration, long period, IntPtr f, ref Guid session)
         {
@@ -83,7 +93,7 @@ public sealed partial class LoopbackAudio
         public int GetNextPacketSize(out uint frames)
         {
             frames = Packets.TryPeek(out var next) ? (uint)next.Frames : 0;
-            return Fail == "lost" ? Invalidated : 0;
+            return Fail switch { "lost" => Invalidated, "denied-poll" => AccessDenied, _ => 0 };
         }
         public int GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong position, out ulong reference)
         {
@@ -93,16 +103,29 @@ public sealed partial class LoopbackAudio
             frames = (uint)p.Frames;
             flags = p.Flags;
             position = p.Position;
-            reference = (ulong)(30_000_000 + p.TimeMs * 10000);
+            reference = (ulong)(30_000_000 + p.TimeMs * 10000L);
             data = default;
             if (Fail == "read") return AccessDenied;
             if (Fail == "empty") return 0x08890001;
             if ((flags & Silent) == 0 && Fail != "null")
             {
                 data = memory = Marshal.AllocCoTaskMem(p.Frames * 4);
-                var samples = pipeline != null ? Pipeline.Tones(p.TimeMs, 997) :
-                    Enumerable.Repeat(p.Value, p.Frames).ToArray();
-                Marshal.Copy(samples, 0, data, p.Frames);
+                if (pipeline?.RecoveryStep != null)
+                {
+                    for (int i = 0; i < p.Frames; i += 480)
+                    {
+                        int time = p.TimeMs + i / 48;
+                        int offset = time % 10;
+                        var block = Markers(time - offset, true, DeviceRate);
+                        Marshal.Copy(block, offset * 48, data + i * 4, Math.Min(480, p.Frames - i));
+                    }
+                }
+                else
+                {
+                    var samples = pipeline != null ? Pipeline.Tones(p.TimeMs, 997) :
+                        Enumerable.Repeat(p.Value, p.Frames).ToArray();
+                    Marshal.Copy(samples, 0, data, p.Frames);
+                }
             }
             return 0;
         }
@@ -112,7 +135,7 @@ public sealed partial class LoopbackAudio
             Marshal.FreeCoTaskMem(memory);
             memory = default;
             DuringRelease?.Invoke();
-            return Fail == "release" ? AccessDenied : 0;
+            return Fail == "release" ? AccessDenied : Fail == UnplugAtRelease ? Invalidated : 0;
         }
 
         public int GetAt(uint index, out PropertyKey key) => throw new NotSupportedException();
@@ -122,7 +145,11 @@ public sealed partial class LoopbackAudio
         public int GetStreamLatency(out long l) => throw new NotSupportedException();
         public int GetCurrentPadding(out uint f) => throw new NotSupportedException();
         public int IsFormatSupported(int m, IntPtr f, out IntPtr c) => throw new NotSupportedException();
-        public int GetMixFormat(out IntPtr f) => throw new NotSupportedException();
+        public int GetMixFormat(out IntPtr f)
+        {
+            f = FloatMixFormat(DeviceRate, 1);
+            return 0;
+        }
         public int GetDevicePeriod(out long d, out long m) => throw new NotSupportedException();
         public int Reset() => throw new NotSupportedException();
         public int SetEventHandle(IntPtr h) => throw new NotSupportedException();
