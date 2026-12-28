@@ -224,7 +224,11 @@ native microphone client. The ordinary threaded paths still use the
 virtual Windows input adapter.
 
 CI compares the complete generated `mix.mka` and `separate.mka` against
-the eleven intervals above. It also checks overlapping playback times, packets over 100 ms,
+the eleven intervals above. During idle playback, issue Disable at 9.130 s
+to include the complete microphone interval through 9 s. Repeat in memory
+at the original 9.110 s with the last 20 ms still pending. Both layouts
+must then have silence from 8.980 s with no samples from the revoked
+microphone. Also check overlapping playback times, packets over 100 ms,
 restart at sample zero and shutdown during blocked microphone startup.
 `pipeline.json` and `separate.json` record client lifetimes and the resampler.
 Run `python -I -B tests/microphone_mix.py <loopback-root> <fresh-output>`
@@ -307,8 +311,9 @@ Let the final empty playback poll cross the first 100 ms boundary by
 one sample. Only time observed before that poll can establish inactivity.
 Also start an empty poll one sample past the nominal deadline, while a
 device running 500 ppm slow can still be acquiring that packet. Test
-both the first long packet on an endpoint reporting a 100 ms period
-and subsequent long packets on a client reporting a shorter period.
+the first long packet after short packets and subsequent long packets.
+An attempt to read or assume the endpoint's default period fails the
+virtual client.
 Verify that an actually late packet still fails the separate late test.
 
 Use the [launch effects and limits](test-effects.md#generated-recovery-markers).
@@ -368,10 +373,12 @@ with one, two and four logical processors available to .NET.
 
 An empty poll could emit one sample of silence over valid audio and
 interrupt recording. This happened both when the poll crossed a nominal
-100 ms deadline and when it started one sample later. With the pre-poll
-clock reading and bounded idle margin, LoopbackChecks `555C0A01E6E7`
-reproduced both encoder inputs byte for byte in both cases. WorkerChecks
-`7CA78FA6FEBE` saved both layouts again from the 22 verified segments.
+100 ms deadline and when it started one sample later. A 10 ms default
+period did not protect the first 100 ms block in the simulation. With
+the pre-poll clock reading and bounded idle margin, LoopbackChecks
+`246FF6843E73` reproduced both encoder inputs byte for byte in both
+cases. WorkerChecks `67A9E8DD276B` saved both layouts again from the
+22 verified segments.
 Each result had the same complete digest as the calibrated replay below.
 
 | Output | Markers per source and channel | Largest absolute offset | MP4 SHA-256 prefix |
@@ -1145,7 +1152,7 @@ still needs ordinary named-pipe/FFmpeg backpressure, coded A/V markers, repeated
 five-minute exports and current CS2 listening before promotion.
 
 Real system audio uses QPC positions on one session epoch. A streaming Matroska
-PCM pipe preserves those positions at microsecond resolution while retaining the
+PCM pipe preserves those positions at microsecond resolution with a nominal
 100 ms audio delivery cushion. Video uses a one-time UTC bridge into the same
 epoch, then retains ddagrab's timestamp intervals. Separate bounded input queues
 still share FFmpeg's scheduler; delayed audio can throttle video acquisition.
@@ -1187,14 +1194,14 @@ Continue polling both devices. A stalled microphone cannot hold up the
 writer beyond that deadline. Without a pending microphone queue, including
 the synchronous calibration mixer, keep the full native packet.
 
-At each activation, query the shared engine's
-[default period](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-getdeviceperiod).
-Reserve 20 ms more before inferring silence if the period is unknown,
-the period exceeds 80 ms, or a playback packet spans more than 80 ms.
-This sets the deadline for unconfirmed idle time at 120 ms. Neither
-queued audio nor a confirmed gap needs that extra time. CoreChecks tests
-the first sample due after the margin expires. The loopback tests also
-remove the device during the period query and verify same-ID recovery.
+An active playback client can have an empty queue just before a long
+packet becomes available. The [default engine period](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-getdeviceperiod)
+describes scheduling. The recorder makes no assumption about the size
+of the next packet. Reserve 20 ms more before inferring silence from
+an empty queue, setting that deadline at 120 ms. Queued audio, a confirmed
+gap and a disconnected endpoint keep the original schedule. CoreChecks
+tests the first sample due after the margin expires. The loopback tests
+also remove the device during service lookup and verify same-ID recovery.
 
 The worker joins the writer before processing packets or retrying. Successful
 retries log the retry begin, client start and start return QPC readings.

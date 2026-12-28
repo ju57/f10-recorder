@@ -138,7 +138,11 @@ public sealed partial class LoopbackAudio
             if (ms == 4000) Opening?.Invoke(this);
             return 0;
         }
-        public int GetService(ref Guid id, out object service) { service = this; return 0; }
+        public int GetService(ref Guid id, out object service)
+        {
+            service = this;
+            return scenario == Scenario.LostAtService && ms == 3000 ? loss : 0;
+        }
         public int Start()
         {
             if (pipeline != null && Starts.Count == 0)
@@ -156,8 +160,11 @@ public sealed partial class LoopbackAudio
         internal Func<int> OnStop;
         public int Stop() { Stops++; return OnStop?.Invoke() ?? 0; }
 
+        internal bool CrossedPeriods => scenario is Scenario.CrossedPeriods or Scenario.LongRenderPeriod;
+        internal bool PollAfterDeadline(int timeMs) =>
+            timeMs == 9200 || timeMs == 9100 && scenario == Scenario.LongRenderPeriod;
         int LongPacketStartMs => (ms / 100 - 1) * 100;
-        bool LongPackets => ms >= 9000 && scenario is Scenario.CrossedPeriods or Scenario.LongRenderPeriod;
+        bool LongPackets => ms >= 9000 && CrossedPeriods;
 
         public int GetNextPacketSize(out uint frames)
         {
@@ -184,7 +191,7 @@ public sealed partial class LoopbackAudio
                         mic.Now += (Frequency + 47999) / 48000;
                         return 0;
                     }
-                    if (ms is 9100 or 9200)
+                    if (PollAfterDeadline(ms))
                     {
                         // This poll starts just after the nominal period
                         // and ends before the device has finished it.
@@ -280,12 +287,7 @@ public sealed partial class LoopbackAudio
         public int GetStreamLatency(out long l) => throw new NotSupportedException();
         public int GetCurrentPadding(out uint f) => throw new NotSupportedException();
         public int IsFormatSupported(int m, IntPtr f, out IntPtr c) => throw new NotSupportedException();
-        public int GetDevicePeriod(out long defaultPeriod, out long minimumPeriod)
-        {
-            defaultPeriod = scenario == Scenario.LongRenderPeriod && ms >= 7000 ? 1_000_000 : 100_000;
-            minimumPeriod = 10_000;
-            return scenario == Scenario.LostAtPeriodQuery && ms == 3000 ? loss : 0;
-        }
+        public int GetDevicePeriod(out long d, out long m) => throw new NotSupportedException();
         public int Reset() => throw new NotSupportedException();
         public int SetEventHandle(IntPtr h) => throw new NotSupportedException();
     }

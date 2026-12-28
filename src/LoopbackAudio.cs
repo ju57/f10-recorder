@@ -343,7 +343,6 @@ namespace F10Recorder
                 object service;
                 Check(client.GetService(ref captureId, out service));
                 capture = (IAudioCaptureClient)service;
-                Check(client.GetDevicePeriod(out long period100ns, out _));
 
                 if (stopping || failure != null)
                 {
@@ -368,7 +367,7 @@ namespace F10Recorder
                     return null;
                 }
                 incompatible = false;
-                CaptureEndpoint(capture, buffer, track, deviceRate, retryStartSample, period100ns);
+                CaptureEndpoint(capture, buffer, track, deviceRate, retryStartSample);
                 return null;
             }
             catch (COMException ex) when (DeviceUnavailable(ex.ErrorCode))
@@ -398,16 +397,15 @@ namespace F10Recorder
         }
 
         private void CaptureEndpoint(IAudioCaptureClient capture, AudioPacketBuffer buffer, MicrophoneTrack track,
-            int deviceRate, long? retryStartSample, long period100ns)
+            int deviceRate, long? retryStartSample)
         {
             var packets = new PlaybackPackets(buffer, mediaClock, SampleRate, deviceRate);
             // Hold output 100 ms behind capture so packet jitter does not erase real sound.
             long cushion = SampleRate / 10;
-            // An empty poll can precede a full-period packet by a few
-            // samples. Allow 20 ms for period variation when the engine
-            // or the actual packet leaves less headroom than that.
+            // Neither the engine period nor previous packet lengths bound
+            // the next packet. Reserve 20 ms for ordinary variation before
+            // inferring idle time, including on the very first empty poll.
             long margin = IdleMargin100ns * SampleRate / 10_000_000;
-            bool needsIdleMargin = period100ns <= 0 || period100ns > ClientBuffer100ns - IdleMargin100ns;
             while (!stopping)
             {
                 // An empty poll cannot establish silence for time that
@@ -445,7 +443,6 @@ namespace F10Recorder
                         }
                         if (frames > 0)
                         {
-                            needsIdleMargin |= frames > cushion - margin;
                             packets.Add(copy, devicePosition, qpc, flags, retryStartSample);
                         }
                     }
@@ -460,7 +457,7 @@ namespace F10Recorder
                 }
 
                 retryStartSample = null;
-                buffer.Advance(deliverySample, track?.BufferedEndSample, idleMarginSamples: needsIdleMargin ? margin : 0);
+                buffer.Advance(deliverySample, track?.BufferedEndSample, idleMarginSamples: margin);
                 if (unavailable)
                 {
                     // The first drain must succeed before clearing the warning.

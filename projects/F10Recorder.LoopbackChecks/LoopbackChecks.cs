@@ -29,7 +29,7 @@ public sealed partial class LoopbackAudio
     enum Scenario
     {
         Missing, ReturnBeforeStart, Loss, LostAfterMismatch, BadTimestamp, FutureTimestamp, Fatal, Stop,
-        ShortMicrophonePackets, MillisecondMicrophonePackets, CrossedPeriods, LongRenderPeriod, LostAtPeriodQuery
+        ShortMicrophonePackets, MillisecondMicrophonePackets, CrossedPeriods, LongRenderPeriod, LostAtService
     }
     enum State { Active, Missing, Incompatible }
 
@@ -46,7 +46,7 @@ public sealed partial class LoopbackAudio
         CheckRecovery(Scenario.LostAfterMismatch, unchecked((int)0x8889000F));
         CheckRecovery(Scenario.LostAfterMismatch, unchecked((int)0x8889000A));
         CheckRecovery(Scenario.LostAfterMismatch, unchecked((int)0x80070490));
-        CheckRecovery(Scenario.LostAtPeriodQuery);
+        CheckRecovery(Scenario.LostAtService);
         CheckRecovery(Scenario.BadTimestamp);
         CheckRecovery(Scenario.BadTimestamp, unchecked((int)0x88890026));
         CheckRecovery(Scenario.FutureTimestamp);
@@ -178,7 +178,7 @@ public sealed partial class LoopbackAudio
         {
             Scenario.Missing => [State.Missing, State.Missing, State.Incompatible, State.Active, State.Active],
             Scenario.LostAfterMismatch => [State.Active, State.Missing, State.Incompatible, State.Missing, State.Active, State.Active],
-            Scenario.LostAtPeriodQuery => [State.Active, State.Missing, State.Missing, State.Missing, State.Active, State.Active],
+            Scenario.LostAtService => [State.Active, State.Missing, State.Missing, State.Missing, State.Active, State.Active],
             _ => [State.Active, State.Missing, State.Missing, State.Incompatible, State.Active, State.Active]
         };
         Require(endpoint.States.SequenceEqual(expected), $"Incorrect availability during {name}.");

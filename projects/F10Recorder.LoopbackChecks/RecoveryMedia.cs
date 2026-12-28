@@ -71,7 +71,6 @@ public sealed partial class LoopbackAudio
         };
         MicrophoneDevice[] devices = [selected];
         var control = new WorkerMicrophone(() => devices);
-        bool crossed = scenario is Scenario.CrossedPeriods or Scenario.LongRenderPeriod;
         control.Start(RecordingProfile.Load(Path.Combine(path, "fresh")), _ => { });
         endpoint = new Endpoint(scenario, Invalidated)
         {
@@ -80,6 +79,7 @@ public sealed partial class LoopbackAudio
         };
         using var audio = new LoopbackAudio(Selected, recording: true);
         endpoint.Owner = audio;
+        bool crossed = endpoint.CrossedPeriods;
         mic = new();
         int periodMs = scenario switch
         {
@@ -265,7 +265,7 @@ public sealed partial class LoopbackAudio
             var state = control.State;
             string expected = ms is >= 7200 and < 8000 ? "muted" : ms is >= 8000 and < 9000 ? "disabled" : "enabled";
             Require(state.Choice.Id == selected.Id && state.Choice.Mode == expected, "Wrong microphone or intent.");
-            if (crossed && SupplyCrossedPackets(ms, scenario))
+            if (crossed && SupplyCrossedPackets(ms))
             {
                 return;
             }
@@ -304,11 +304,11 @@ public sealed partial class LoopbackAudio
         mic.Packets.Enqueue((timeMs, position, frames, 0, timeMs == 9500 ? 1u : 0));
     }
 
-    static bool SupplyCrossedPackets(int ms, Scenario scenario)
+    static bool SupplyCrossedPackets(int ms)
     {
         // The slow side of a 500 ppm clock can still be acquiring a
         // 100 ms render period one sample after the nominal deadline.
-        if (ms == 9200 || ms == 9100 && scenario == Scenario.LongRenderPeriod)
+        if (endpoint.PollAfterDeadline(ms))
         {
             mic.Now += (Frequency + 47999) / 48000;
         }
