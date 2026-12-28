@@ -1,7 +1,7 @@
 # Worker lifecycle and soak verification
 
 Read the [launch-effects index](test-effects.md) and preview `./tests/worker.ps1 -Plan`
-before execution. Live capture requires current-task authorization; synthetic UI
+before execution. Apply the [recording policy](../docs/agents/issue-tracker.md#recording-permission) for live tests. Synthetic UI
 can also affect NVIDIA Instant Replay, as described below. The bounds and effects
 of the selected route apply in addition to its test assertions.
 
@@ -11,7 +11,7 @@ Run `./tests/worker.ps1` for worker integration and a two-minute synthetic NVENC
 
 ## Live desktop route
 
-With permission to record the display and system audio, run `./tests/worker.ps1 -LiveDesktop -SoakSeconds 1800` for thirty minutes of real Desktop Duplication/WASAPI/NVENC capture over a generated, animated borderless window. This verification-only window covers the primary monitor; the test uses a separate profile, native monitor resolution, H.264 at 60 FPS/20 Mbps and a one-minute replay buffer. It preserves the exact F10 sign-in startup registry entry and uses its original enabled state during settings tests. It also kills the production worker while the UI remains open, verifies automatic worker replacement and old-encoder cleanup, and routes unlock/resume messages. Both modes verify a UI crash during a save, rejection of Quit/settings replacement while saving, concurrent status readers, and immediate loss of readiness during explicit restart. Real lock/suspend, monitor hotplug, audio-device switches and disk exhaustion remain separate acceptance tasks. Check the [soak budget and free-space reserve](artifact-lifecycle.md#what-the-runners-enforce) for the selected duration. Optional `nvidia-smi` samples are stored in `gpu-samples.json`; those counters include every workload on the GPU and do not isolate F10's cost.
+After coordinating fullscreen use, run `./tests/worker.ps1 -LiveDesktop -SoakSeconds 1800` for thirty minutes of real Desktop Duplication/WASAPI/NVENC capture over a generated, animated borderless window. This verification-only window covers the primary monitor; the test uses a separate profile, native monitor resolution, H.264 at 60 FPS/20 Mbps and a one-minute replay buffer. It preserves the exact F10 sign-in startup registry entry and uses its original enabled state during settings tests. It also kills the production worker while the UI remains open, verifies automatic worker replacement and old-encoder cleanup, and routes unlock/resume messages. Both modes verify a UI crash during a save, rejection of Quit/settings replacement while saving, concurrent status readers, and immediate loss of readiness during explicit restart. Real lock/suspend, monitor hotplug, audio-device switches and disk exhaustion remain separate acceptance tasks. Check the [soak budget and free-space reserve](artifact-lifecycle.md#what-the-runners-enforce) for the selected duration. Optional `nvidia-smi` samples are stored in `gpu-samples.json`; those counters include every workload on the GPU and do not isolate F10's cost.
 
 ## Reports and interpretation
 

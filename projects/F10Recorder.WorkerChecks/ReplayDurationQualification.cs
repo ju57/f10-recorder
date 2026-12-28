@@ -12,7 +12,10 @@ internal static partial class ReplayCalibrationRun
     internal const string DurationAdmission = "issue83-duration-reference-fresh-v1";
     internal const string DurationTrainingAdmission = "issue83-duration-30m-three-fresh-heldouts-v1";
     internal const string DurationRetainedHistoryAdmission = "issue83-duration-1m-5m-fresh-retained-history-v1";
-    static bool DurationAdmissionKind(string kind) => kind is DurationAdmission or WindowAdmission or WindowRecoveryAdmission or DurationTrainingAdmission or DurationRetainedHistoryAdmission or ContextConfirmationAdmission or SameCaptureContextAdmission or FiveMinuteStorageAdmission;
+    static bool DurationAdmissionKind(string kind) => WindowAdmissionKind(kind) || kind is
+        DurationAdmission or DurationTrainingAdmission
+        or DurationRetainedHistoryAdmission or ContextConfirmationAdmission or SameCaptureContextAdmission
+        or FiveMinuteStorageAdmission;
     static bool DurationTrainingContinuation(CalibrationPlan p) => p?.FreshCandidateAdmission == DurationTrainingAdmission;
     static bool DurationRetainedHistory(CalibrationPlan p) => p?.FreshCandidateAdmission == DurationRetainedHistoryAdmission;
     static bool DurationQualification(CalibrationPlan p) => p?.PlaybackDiagnostic == true || DurationAdmissionKind(p?.FreshCandidateAdmission);
@@ -48,7 +51,8 @@ internal static partial class ReplayCalibrationRun
     // Separate from the existing per-case auxiliary allowance: one possible
     // re-rooted hardlink per input, conservatively booked at64KiB per name.
     // Native ID deduplication credits no namespace allocation or file count.
-    static long DurationAliasNamespaceBytes(string kind, int minutes, int sources) => kind is DurationRetainedHistoryAdmission or RetainedCoverageAdmission or SameCaptureRetainedAdmission
+    static long DurationAliasNamespaceBytes(string kind, int minutes, int sources) =>
+        kind == DurationRetainedHistoryAdmission || RetainedPair(kind)
         ? checked((long)sources * ReplayReferenceModel.InputCountLimit(minutes) * 65536) : 0;
     static long QualificationAliasNamespaceBytes(CalibrationPlan p) => DurationAliasNamespaceBytes(p.FreshCandidateAdmission, p.ReplayMinutes, p.Order.Length);
     static int QualificationFileForecast(CalibrationPlan p) => DurationQualification(p)
@@ -105,6 +109,7 @@ internal static partial class ReplayCalibrationRun
         Check(Rejected(() => DurationPreparation(DurationRetainedHistoryAdmission,30)));
         Check(Rejected(() => DurationPreparation(DurationRetainedHistoryAdmission,2)));
         CheckWindowAdmission(Check, Rejected);
+        CheckRecordingAuthorization();
         Check(Rejected(() => DurationPreparation(WindowRecoveryAdmission, 5)));
         var h03 = DurationPreview(WindowRecoveryAdmission, 30) with
         {
@@ -154,8 +159,11 @@ internal static partial class ReplayCalibrationRun
                 Check(pacer.Reserve(4 * 1024 * 1024, stalled) == zero);
                 Check(pacer.Reserve(1, stalled) == period);
             }
-            var space = System.Text.Json.JsonSerializer.SerializeToElement(WindowStorageCell(cell.Minutes))
+            var space = System.Text.Json.JsonSerializer.SerializeToElement(WindowStorageCell(cell.Minutes, WindowAdmission))
                 .GetProperty("initialFreeBytes");
+            var nativeSpace = System.Text.Json.JsonSerializer.SerializeToElement(WindowStorageCell(cell.Minutes, NativeWindowAdmission))
+                .GetProperty("initialFreeBytes");
+            Check(System.Text.Json.JsonElement.DeepEquals(space, nativeSpace));
             long ownerMinimum = cell.Minutes switch { 1 => 80_000_000_000L, 5 => 94_000_000_000L, _ => 192_000_000_000L };
             Check(space.GetProperty("sharedVolume").GetInt64() == Math.Max(ownerMinimum, cell.Free + 67_108_864)
                 && space.GetProperty("separateVolumes").GetProperty("output").GetInt64() == Math.Max(ownerMinimum, cell.Free)

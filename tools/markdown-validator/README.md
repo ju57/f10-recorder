@@ -26,7 +26,10 @@ tables and GitHub-style heading identifiers. Inline and reference-style
 links and images resolve relative to the source or from the repository
 root with a leading slash. Check exact path case, file existence, image
 file targets and fragments on Markdown files. Ignore query strings.
-Symlinks and submodules cannot supply targets. External URLs are advisory
+In AGENTS.md, coding standards, the issue tracker and F10 skill files, each
+local `$f10-` invocation must resolve to a tracked skill document. This
+check also runs for guidance-only changes. Symlinks and submodules cannot
+supply targets. External URLs are advisory
 and never fetched. Raw HTML, unresolved reference labels, prose paths,
 image decoding and fragments on other file formats are outside these rules.
 Heading generation can differ from GitHub for unusual markup.
@@ -34,6 +37,4 @@ Heading generation can differ from GitHub for unusual markup.
 Formatting requires closed code fences, a final newline on nonempty
 documents and no trailing spaces or tabs except two spaces for a hard break.
 
-For integration (Refs #162), pass both revisions even on mixed changes.
-No workflow or classification is enabled here. Hosted timing and integration
-remain separate. To roll back before wiring, remove this directory.
+See [hosted routing](../ci-classifier/README.md#hosted-routing) for mixed changes and rollback.

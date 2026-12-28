@@ -140,7 +140,12 @@ internal static partial class ReplayCalibrationCatalogChecks
         {
             string cell = Path.Combine(root, $"dual-{minutes}m");
             TrustedStorage.CreatePrivateDirectory(cell);
-            CheckSeparateBatch(cell, PlaybackFixture(directory, on with { Minutes = minutes }),
+            var measured = PlaybackFixture(directory, on with { Minutes = minutes });
+            if (minutes == 1)
+            {
+                CheckBuildProof(directory, measured, Check, MustFail);
+            }
+            CheckSeparateBatch(cell, measured,
                 (name, pass) => Check(name + "-" + minutes + "m", pass),
                 (name, work) => MustFail(name + "-" + minutes + "m", work));
         }

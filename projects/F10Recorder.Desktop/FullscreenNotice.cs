@@ -71,7 +71,7 @@ internal sealed class FullscreenNotice : IDisposable
         {
             return;
         }
-        if (target != null && Native.DisplayDevice(Native.WindowMonitor(foreground)) != target)
+        if (target != null && Native.MonitorName(Native.WindowMonitor(foreground)) != target)
         {
             return;
         }

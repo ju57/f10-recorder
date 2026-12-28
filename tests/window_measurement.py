@@ -221,6 +221,40 @@ def notice_overlap(report, close, frequency, output, paints):
                 independent_observer_required=True)
 
 
+def check_restore(before, minimized, published, after, closed, event, last_id, first_id, paints):
+    """Compare decoded source boundaries, including the preroll omitted from Save."""
+    freq = before["QpcFrequency"]
+    require(before["mode"] == after["mode"] == "restore" and freq > 0 and
+            all(before[k] == after[k] for k in ("Id", "StartTime", "QpcFrequency", "ReferenceScope")),
+            "Restore changed fixture, clock or profile")
+    require(after["Generation"] > before["Generation"] and
+            Path(after["DirectoryPath"]).name != Path(before["DirectoryPath"]).name,
+            "Restore reused a generation or session")
+    require(minimized["phase"] == "TargetMinimized" and not minimized["fixtureExited"] and
+            closed["phase"] == "TargetClosed" and closed["fixtureExited"] and
+            minimized["CaptureExitCode"] == closed["CaptureExitCode"] == 0,
+            "Unexpected restore lifecycle")
+    start, end = paints[first_id]
+    require(last_id < first_id and paints[last_id][1] <= minimized["lost"] <= minimized["absent"]
+            <= published <= after["QpcEpoch"] <= closed["requested"] and start <= end,
+            "Overlapping restore sessions or reversed pictures")
+    report = dict(last_before=last_id, first_after=first_id, healthy_segment_max_ms=None)
+    if not any(s.get("transitionTimingRequired") or s.get("recoveryTimingRequired") for s in (before, after)):
+        return report
+    require(event and event["frequency"] == freq and
+            published <= event["start"] <= event["end"] <= after["QpcEpoch"] and start >= event["end"],
+            "Invalid restore clock or pre-restore picture")
+    if any(s.get("recoveryTimingRequired") for s in (before, after)) or "firstHealthySegmentQpc" in closed:
+        tick = closed.get("firstHealthySegmentQpc")
+        require(tick is not None and max(end, after["QpcEpoch"]) <= tick <= closed["requested"],
+                "Missing or inconsistent first healthy segment")
+        # Charge the entire restore call, including the time before it returns.
+        elapsed = tick - event["start"]
+        require(elapsed <= 10 * freq, "First healthy segment exceeded ten seconds")
+        report["healthy_segment_max_ms"] = elapsed * 1000 / freq
+    return report
+
+
 def analyze(folder, args, paints):
     source, close = (load(folder/(key+".json")) for key in ("source","closure"))
     freq, epoch = source["QpcFrequency"], source["QpcEpoch"]
@@ -308,7 +342,7 @@ def analyze(folder, args, paints):
             export_change_ms=round(1000*(out_error-audio_error),3)))
     require(len(markers) >= (6 if minute else 2), "Insufficient complete coded events")
     repeated = max(len(list(g)) for _,g in groupby(n for _,n in output))
-    return dict(session=folder.name, phase=close["phase"], offline_reexport=bool(args.replay_root),
+    report = dict(session=folder.name, phase=close["phase"], offline_reexport=bool(args.replay_root),
         exit_code=close["CaptureExitCode"], playback=playback,
         fixture_loss_timing=timing, notice_observation=observation,
         loss_observed_ms=round((close["lost"]-close["requested"])*1000/freq,3),
@@ -317,6 +351,7 @@ def analyze(folder, args, paints):
         frames=len(output), max_repeat=repeated, max_stale_ms=stale_ms, markers=markers, storage=stats,
         max_mux_ticks=float(max(abs(p-output[0][0]-Fraction(i,60))*48000 for i,(p,_) in enumerate(output))),
         clip_sha256=sha256(clip.read_bytes()).hexdigest())
+    return report, source, close, saved, original[0][1], original[-1][1]
 
 
 if __name__ == "__main__":
@@ -337,7 +372,17 @@ if __name__ == "__main__":
         folders = [f for f in folders if (f/"source.json").is_file()
                    and Path(load(f/"source.json")["DirectoryPath"]).name == session]
         require(len(folders) == 1, "Expected exactly one matching source for offline re-export")
+    sessions = {}
     for folder in folders:
-        result = analyze(folder,options,visual)
+        result, source, close, saved, first, last = analyze(folder,options,visual)
+        sessions[folder.name] = source, close, saved, first, last
         print(json.dumps(result),flush=True)
         require(all(m["bound_ms"] < 50 for m in result["markers"]), "A/V bound reached 50 ms")
+    if not options.replay_root and (len(sessions) == 2 or source.get("mode") == "restore"):
+        require(set(sessions) == {"minimize-evidence", "close-evidence"}, "Incomplete restore pair")
+        before, minimized, saved, _, last = sessions["minimize-evidence"]
+        after, closed, _, first, _ = sessions["close-evidence"]
+        path = options.root/"restore-transition.json"
+        recovery = check_restore(before, minimized, saved["published"], after, closed,
+                                 load(path) if path.exists() else None, last, first, visual)
+        print(json.dumps({"restore": recovery}))

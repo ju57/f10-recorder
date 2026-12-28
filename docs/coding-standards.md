@@ -31,7 +31,15 @@ Keep capture and export alive independently of UI controls. Send commands asynch
 
 ## Run the C# checks
 
-From the repository root with the [pinned SDK](../global.json) on PATH, run the same source check as [Core checks on Ubuntu](../.github/workflows/ci.yml).
+Use the [pinned SDK](../global.json) on PATH from the repository root.
+
+| Purpose | Route |
+| --- | --- |
+| Reproduce CI for affected C# changes | Run the source check below, build the consuming projects and run the [locked Release build and Guards](#check-product-behaviour). |
+| Exercise the local app or worker | Use [`./build-avalonia.ps1`](../build-avalonia.ps1) for `bin/avalonia`. Some launchers already run it. Check their plan first. |
+| Verify a C# change through the running app | Use both routes on the same candidate. Verify the launched binaries and record any custom variant. |
+
+[Core checks on Ubuntu](../.github/workflows/ci.yml) run the same source check.
 
 ```sh
 python tests/lint_csharp.py
@@ -49,7 +57,7 @@ Build the consuming project too. [Project builds](../projects/Directory.Build.pr
 | CA2200 | Lost stack information on rethrow | projects and src |
 | CA2016 | Missed cancellation forwarding | Core, Windows, Desktop and src |
 
-Private field naming and brace insertion are editor suggestions. Reviewers check those conventions, resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Explain any narrowly scoped suppression in review and keep the shared checks enabled.
+Private field naming and brace insertion are editor suggestions. Reviewers check those conventions, resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Before adding any suppression, weakening enforcement or reducing coverage, obtain [explicit owner approval](agents/issue-tracker.md#owner-approval-for-enforcement-changes). Explain the approved exception in review.
 
 ## Check product behaviour
 
@@ -93,14 +101,14 @@ Start with the simplest change that meets the current behaviour and failure case
 Use the [session ownership decision](adr/0005-replay-save-and-session-ownership.md), [save validation contract](replay-save-validation.md) and [storage admission rules](storage-admission.md) together.
 
 1. Freeze the original request identity, time, source, session, policy and destination. Use the shared acquisition clock for audio and video. Protect independently decodable completed segments before pruning or export. Never use `-segment_wrap`.
-2. Exercise two queued saves. If A fails, B's new-footage start still uses the last published checkpoint. If A succeeds, B uses A's endpoint in the same session. Protect enough history for either outcome.
+2. Keep a published checkpoint in the buffer. While A exports, queue new-footage save B in the same capture session with at least one second of footage after A's requested endpoint. If A fails before publication, B starts at the prior checkpoint. Change only A's outcome to successful publication and verify B starts at A's endpoint. Protect enough history for either outcome.
 3. Test cancellation on both sides of publication. A canceled job leaves the checkpoint unchanged. Once the final file is published, preserve Saved even if cancellation arrives or the notice fails. Check the file, the result and the owning session's checkpoint together. See [queue implementation](../projects/F10Recorder.Windows/ReplayCache.Queue.cs) and [ownership checks](../tests/replay-ownership.md).
 
 ## Make verification reproducible
 
 - In scripts, declare inputs and output locations, check native exit codes and return failure on invalid or incomplete results. Keep evidence separate from user media. Restrict cleanup to owned resources and preserve failed results.
 - Pair a behavior change with a check that distinguishes the previous behavior from the new one. Include the relevant boundary or failure case. For audio layout changes, verify the exported track count, order, timing and independently decoded content. Distinguish known silence from missing or corrupt audio.
-- Use the [pinned SDK](../global.json), [build script](../build-avalonia.ps1) and applicable [CI commands](../.github/workflows/ci.yml). Keep dependency changes and corresponding lock files together. Follow [agent guidance](../AGENTS.md) for recording authorization, test budgets and evidence retention.
+- Follow the [build routes](#run-the-c-checks) and applicable [CI commands](../.github/workflows/ci.yml). Keep dependency changes and corresponding lock files together. Follow [recording permission](agents/issue-tracker.md#recording-permission) and [artifact limits](../tests/artifact-lifecycle.md#before-a-trial).
 - For performance claims report end-to-end request-to-publication latency alongside capture CPU, GPU, RAM and disk I/O. Include work moved to acquisition or background preparation. State the tested build, duration, workload and evidence limits.
 
 When a change introduces a shared product term or changes its meaning, update the glossary in the same change. Keep implementation details in code or [architecture](architecture.md). Flag conflicts with an ADR for explicit resolution.

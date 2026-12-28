@@ -54,10 +54,26 @@ namespace F10Recorder
         readonly WindowSelection bound;
         bool lost, disposed, available;
         long generation = 1;
-        IntPtr _monitor;
-        volatile string _lastDisplay;
-        internal string LastDisplay => _lastDisplay;
         internal string MarkerProperty => bound?.Property;
+        IntPtr _notificationMonitor;
+
+        // Only the worker's bound lifetime may move notifications. Keep the last display
+        // for closure notices, even when Windows has already recycled the handle.
+        internal string NotificationDisplayName
+        {
+            get
+            {
+                if (bound != null && Present(bound))
+                {
+                    var current = Native.WindowMonitor(new IntPtr(bound.Handle));
+                    if (current != IntPtr.Zero && Present(bound))
+                    {
+                        _notificationMonitor = current;
+                    }
+                }
+                return Native.MonitorName(_notificationMonitor);
+            }
+        }
 
         internal static string RedactHandle(string text) => text.Contains("hwnd", StringComparison.OrdinalIgnoreCase)
             ? Regex.Replace(text, @"(?i)\bhwnd\s*=\s*(?:0x[0-9a-f]+|[+-]?\d+)", "hwnd=[redacted]") : text;
@@ -74,6 +90,7 @@ namespace F10Recorder
             // The UI can exit immediately after Apply. Establish an independent
             // marker before checking the picker proof one last time.
             bound = Select(current);
+            _notificationMonitor = Native.WindowMonitor(new IntPtr(bound.Handle));
             if (!Present(selection)) { Release(bound); throw Changed(); }
         }
 
@@ -156,20 +173,9 @@ namespace F10Recorder
                     return Missing(CapturePhase.WaitingForTarget, "Multiple matching windows are open. Close the extra windows to resume.");
                 if (candidates.Count != 1 || !SameWindow(bound, candidates[0]))
                     return Missing(CapturePhase.TargetClosed, "Application unavailable. Restore the original window or select another.");
-                var window = new IntPtr(bound.Handle);
-                bool minimized = IsIconic(window);
-                var monitor = Native.WindowMonitor(window);
-                if (!Present(bound)) return Missing(CapturePhase.TargetClosed, "Application unavailable. Select another window.");
-                // Only marshal the device name when this selection changes monitors.
-                if (monitor != IntPtr.Zero && monitor != _monitor && Native.DisplayDevice(monitor) is string device)
-                {
-                    _monitor = monitor;
-                    _lastDisplay = device;
-                }
-                if (minimized)
-                {
+                if (IsIconic(new IntPtr(bound.Handle)))
                     return Missing(CapturePhase.TargetMinimized, "Application unavailable. Restore the selected window to resume.");
-                }
+                if (!Present(bound)) return Missing(CapturePhase.TargetClosed, "Application unavailable. Select another window.");
                 available = true;
                 return new WindowTargetSnapshot { Handle = bound.Handle, ProcessId = bound.ProcessId,
                     ProcessStartedUtcTicks = bound.ProcessStartedUtcTicks, Generation = generation,

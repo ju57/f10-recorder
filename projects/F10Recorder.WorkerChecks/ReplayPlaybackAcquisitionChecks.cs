@@ -140,6 +140,42 @@ internal static partial class ReplayCalibrationRun
         }
         void Review(PlaybackPlan proposed) => CheckPlaybackPlan(proposed, plan, limits.RequiredFree, systemFree);
         Review(ReplayCalibrationCatalog.ReadEvidence<PlaybackPlan>(JsonSerializer.SerializeToUtf8Bytes(plan)));
+        const string Marker = "\n[Parsed_ddagrab_0 @ 000001b012345678] F10 desktop timing: delayed";
+        CheckDelayedConfirmation(true, Marker);
+        void Invalid(string name, string text) =>
+            Reject(name, () => CheckDelayedConfirmation(true, text));
+        Invalid("missing-confirmation", "");
+        Invalid("legacy-surface", Marker.Replace("delayed", "legacy"));
+        Invalid("unavailable-surface", Marker.Replace("delayed", "required delay unavailable"));
+        Invalid("duplicate-confirmation", Marker + Marker);
+        Invalid("extra-warning", Marker + "\nwarning");
+        Invalid("earlier-warning", "warning" + Marker);
+        Invalid("truncated-confirmation", Marker[..^1]);
+        Invalid("trailing-newline", Marker + "\n");
+        Invalid("wrong-filter", Marker.Replace("ddagrab_0", "ddagrab_1"));
+        Invalid("invalid-address", Marker.Replace("000001b", "000001z"));
+        Reject("hidden-line-or-incomplete-drain", () => CheckDelayedConfirmation(false, Marker));
+        if (plan.EngineHash == "c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d")
+        {
+            CheckCaptureClosure(plan, true, true, 0, true, Marker);
+            cases.Add("delayed-display-confirmation");
+            Reject("silent-delayed-capture", () => CheckCaptureClosure(plan, true, true, 0, false, ""));
+            Reject("multiple-diagnostic-lines", () => CheckCaptureClosure(plan, true, true, 0, false, Marker));
+            Reject("failed-exit", () => CheckCaptureClosure(plan, true, true, 1, true, Marker));
+            Reject("missing-exit", () => CheckCaptureClosure(plan, false, true, 0, true, Marker));
+            Reject("producer-still-present", () => CheckCaptureClosure(plan, true, false, 0, true, Marker));
+            Reject("other-engine", () => CheckCaptureClosure(plan with { EngineHash = "other" }, true, true, 0, true, Marker));
+            Reject("other-profile", () => CheckCaptureClosure(plan with { Key = new(1, true, "device") }, true, true, 0, true, Marker));
+            Reject("other-duration", () => CheckCaptureClosure(plan with { Key = new(5, false, "") }, true, true, 0, true, Marker));
+            Reject("different-output", () => CheckCaptureClosure(plan with { DisplayOutput = 1 }, true, true, 0, true, Marker));
+            Reject("other-revision", () => CheckCaptureClosure(plan with { Revision = "other" }, true, true, 0, true, Marker));
+        }
+        else
+        {
+            CheckCaptureClosure(plan, true, true, 0, false, "");
+            Reject("unexpected-timing-confirmation", () => CheckCaptureClosure(plan, true, true, 0, true, Marker));
+        }
+        Reject("unrelated-calibration", () => CheckCaptureClosure(null, true, true, 0, true, Marker));
         Check("continuation-requires-explicit-run-mode",
             ContinuationCommand(["--playback-continuation-run", "invalid", "invalid"]) == 2
             && ContinuationCommand(["--playback-continuation-fixture", folder, "invalid"]) == 2);
@@ -303,9 +339,31 @@ internal static partial class ReplayCalibrationRun
         File.WriteAllBytes(handoff, bytes);
         WritePlaybackEvidence(handoff, HashFile(handoff), Path.Combine(folder, "controlled-readback"), host.Identity);
         Check("closed-after-six", sequence.Current == null);
+        string held = Path.Combine(plan.Root, "H03");
+        string isolated = Path.Combine(folder, "isolated-catalog");
+        TrustedStorage.CreatePrivateDirectory(isolated);
+        var pin = new ReplayPlaybackBinding(isolated, VideoCell, digest, ReplayCalibrationCatalog.PlaybackRevision);
+        string copy = Path.Combine(isolated, VideoCell.FileName);
+        ReplayCalibrationAvailability ReadPrivate() => ReplayCalibrationCatalog.LoadForSource(VideoCell, false, pin);
+        Check("private-missing", ReadPrivate().Model == null);
+        File.WriteAllText(copy, "{");
+        Check("private-corrupt", ReadPrivate().Model == null);
+        File.Move(copy, copy + ".invalid");
+        File.Copy(Path.Combine(folder, "controlled-readback", VideoCell.FileName), copy);
+        var foreign = ReplayCalibrationCatalog.LoadPlaybackFrom(isolated, VideoCell, host.Identity);
+        Require(foreign.Model?.Playback != null, "Expected controlled video receipt.");
+        pin = foreign.Model.Playback;
+        Check("private-wrong-host", ReadPrivate().Model == null);
+        Check("private-wrong-source", ReplayCalibrationCatalog.LoadForSource(VideoCell, true, pin).Model == null);
+        using (var isolatedGuard = new ReplayStorageCoordinator(new(held, isolated), new(isolated), qualification: pin))
+        {
+            var silent = new Settings { SystemAudio = false, ReplayMinutes = 1, CaptureMode = "monitor" };
+            Reject("private-invalid-admission", () => isolatedGuard.RequireAdmission(held, held, silent));
+            File.Move(copy, copy + ".withdrawn");
+            Reject("private-withdrawn-resume", () => isolatedGuard.RequireResume(held, held, VideoCell));
+        }
         Reject("cannot-repeat", () => sequence.Finish(100, digest, digest));
         var detached = JsonSerializer.Deserialize<ReplayReferenceModel>(JsonSerializer.Serialize(sequence.HeldOut));
-        string held = Path.Combine(plan.Root, "H03");
         Check("serialization-removes-training-authority", detached.Training == null
             && !ReplayCalibrationCatalog.IsApplicableToDestination(detached, held, host.Identity));
         string freeze = Path.Combine(plan.Root, ReplayPlaybackTraining.FileName);

@@ -12,6 +12,49 @@ SDK and locked dependencies are used. Evidence is written to a unique ignored
 The hard-link check needs ordinary filesystem access; a restricted sandbox can
 deny links with Win32 error 5 even when the copy fallback works.
 
+### Monitor interruption
+
+The monitor cases use synthetic frame counts, display identities and files.
+With a moving media clock, the same count at 10 and 11.25 seconds must
+signal a stall at 11.5 seconds. A Save during drain must wait. After closure,
+a Save at 6 seconds following loss at 3.25 seconds ends at 3 seconds and
+reports the gap. A replacement with 0.99 seconds cannot displace the
+retained history. At one second the new session owns subsequent requests.
+These cases do not launch a producer or time the visible warning.
+
+A paused screenshot can use a primary output before any replay has
+selected one. It cannot bind the replay itself. A replay selection that
+appears during the request must agree with the requested monitor.
+Reject missing, substituted or re-enumerated monitors before publishing
+an image. These checks use synthetic monitor identities. The [closed
+host](replay-output-demand.md#--replay-storage-host-resume) also changes
+the primary while the client prepares to hide its controls.
+
+A producer failure alone does not establish that the monitor or window
+disappeared. The stopped session still reports a gap on Save. Exercise
+an audio error, a video stall and two topology changes before drain. Keep
+the first cutoff through a synchronous Save callback and a later Pause.
+Also check the old Save through an empty replacement and recovery. The
+desktop must remove stale readiness and shortcut instructions while storage
+blocks new saves, without hiding an accepted result or changing Pause intent.
+Check the reason across the worker reply and the Save shortcut. A storage
+hold must still explain a refusal when a paused session has no footage.
+Keep the first interruption time through Pause. A system change alone does
+not prove display or window loss. Exercise a stalled display and a minimized
+or closed target separately. Deliver a completed Save and a Resume together
+and check that dismissing either notice leaves the other one visible.
+Repeat with an accepted Save followed by Skipped in the same worker
+reply. The first result must keep its gap and duration. The second keeps
+the requested time. Check individual dismissal through the hidden controls,
+the three simultaneous results and reuse of a free slot in delivery order.
+The desktop bounds the waiting notices to another worker event history.
+An overflow warning is local to presentation and does not change admission.
+Separately, check the at-rest profile before there is an engine. An existing
+hold, a failed first admission, an empty voluntary pause and a profile
+awaiting activation must give the correct shortcut and control replies.
+
+### Cache budget
+
 The storage slice uses `ReplayCacheBudgetBytes`, a positive decimal-byte
 preference defaulting to 10,000,000,000 bytes. Portable Settings validation
 rejects a budget below the nominal video-only history requirement; that is an
@@ -148,8 +191,72 @@ Read the selected route's complete effects and bounds before execution.
 
 `F10Recorder.WorkerChecks --replay-retirement <fresh-root>` exercises the real
 supervisor retirement method with tiny nonmedia files and an isolated account
-authority. The production supervisor stays paused. A controlled export thread
-waits while source metadata/diagnostic closure fails, then verifies accepted
+authority. A paused supervisor must finish an environment reset without
+consulting a window provider that throws on every query. It must remain
+paused and unready. A separate supervisor resumes against a provider that
+fails once and then reports a minimized window. The pending resume must
+allow the normal retry delay and the target must remain unready.
+
+Three closed, two-second nonmedia sources cover a voluntary Pause, Pause
+after display loss with a pending topology change and Pause after window
+loss. Hold the supervisor before detaching the source and reject Save
+until the drain completes. Check the original cutoff, session identity,
+loss reason and actual publication of a controlled 2 KiB sentinel.
+Resume must wait for an accepted export. While that export runs, check
+that a second press is rejected and the worker still reports the original
+request. After publication, expect two seconds buffered and zero eligible
+with Only new footage enabled. Switching to full replay must restore Save.
+Check a later storage stop and a fresh, empty replacement on Resume.
+Test a durable stop separately from the in-memory stop. Check that Save,
+availability, metrics and Resume consult the storage hold outside the
+engine admission lock. A transient failure at closure permits one retry.
+A later failed status poll cannot retire a verified timeline. A persistent
+read failure must keep the original files, block Save and stop capture.
+No sentinel is a playable file. The worker and real MP4 evidence is
+described in the [capture investigation](../docs/research/capture-presentation.md#saving-confirmed-history-while-paused).
+
+Also inject a topology change during the display drain and compare it with
+an explicit restart. Validate two-picture synthetic transport tails with
+complete, shorter, missing and shifted audio tracks. A bad last row may
+use only the immediately preceding verified boundary. When both readings
+fail, confirm that repeated requests leave the timeline unavailable.
+During a controlled window return, hold the old export across an empty replacement and a
+usable replacement. Both must open before releasing the export. Verify
+separate publications, session identities and the first Save's disclosure.
+Repeat with a topology notification during the return. In each pause case
+verify that the status observer runs outside the replay admission lock.
+
+Stop for storage while the replacement is still empty. Check the in-memory
+stop and an independent durable hold separately. Keep the same hold, the
+empty replacement's manifest and the last confirmed recording's manifest
+and segment through shutdown. The already accepted export must complete.
+Reject a new Save. Test availability and submission immediately after
+the durable stop, before setting Pause. The hold read must stay outside
+the replay admission lock.
+
+With a controlled display source, request Save from the interruption
+callback itself. The cutoff must already be frozen, with neither an
+offer nor an accepted request during the drain. After confirmation,
+check that the result discloses the gap. Send two topology changes before
+drain and require the first cutoff. Repeat with Pause between the changes
+and the supervisor's next observation on both source types.
+
+For the failure case hold the old export until the replacement opens.
+Fail disposal of the old source and block the engine's failure callback
+while shutting down. The supervisor must finish, but shutdown must wait
+for the callback. Require a storage hold, the original inputs and the
+accepted output after release. Record failures in the same report as the
+other retirement cases, including discovery and reset errors.
+
+Hold four old session cleanups pending, including a control without a
+Save. Before starting another producer the supervisor must report recovery,
+keep confirmed history available and wait for an earlier cleanup to finish.
+A reset or shutdown can still retire the current session. Verify admission
+with the first released slot, shutdown while blocked and completion of
+accepted Saves.
+
+The paused retirement cases use a controlled export thread that waits while
+source metadata/diagnostic closure fails, then verifies accepted
 work drains, failed inputs remain and a hold is reported. A healthy control
 still retires its inputs. No capture-session constructor, engine child, audio,
 GPU, account model, user profile/startup write or installation runs.
@@ -221,6 +328,12 @@ test-only storage model. Real volume claims, protection, retirement, export and 
 Each saved clip gets a further audio decode to a null sink. Each must start at zero and contain the expected
 number of 48 kHz stereo samples without a gap.
 This does not qualify capture headroom, live source switching, continuous A/V or performance.
+
+The queue case counts segment reads between consecutive worker replies.
+Each sampled reply must read the list once, including after window loss.
+Check the same 9.75 seconds of retained history with Only new footage on
+and off. The previous Save covered the full interval, so only full replay
+can save it again. See the [integration results](../docs/research/capture-presentation.md#replay-availability-after-integration).
 
 The Only new footage case fails a save while a staged encoder is waiting for input. Its two
 successors must recover from the last publication. Only the failed snapshot may remain in

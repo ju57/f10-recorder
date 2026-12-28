@@ -15,7 +15,7 @@ internal static partial class ReplayCalibrationRun
             Console.WriteLine("--playback-stereo-prepare <named.json> <SHA256> <ID-hash> <engine-root> <fresh-folder> " +
                 "and --playback-stereo-check <stereo.json> <SHA256> <fresh-scratch> read metadata and rehearse privately. " +
                 "No streams, playback, capture or activation. Separate --playback-stereo-run <stereo.json> <SHA256> " +
-                StereoConsent + " needs explicit permission. Six focused clicks, primary display and all selected playback " +
+                StereoConsent + " needs verified recording scope and playback permission. Six focused clicks, primary display and all selected playback " +
                 "audio, quiet repeating chirp, no microphone, Escape or stop.request aborts, no retry. " +
                 "Six fresh one-minute packet/exact pairs, private readback only.");
             Console.WriteLine(JsonSerializer.Serialize(PlaybackBounds()));

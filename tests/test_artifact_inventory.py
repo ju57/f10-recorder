@@ -8,6 +8,18 @@ from artifact_inventory import inventory, stable_hash
 
 
 class InventoryTests(unittest.TestCase):
+    def test_duplicate_candidates_exclude_aliases_of_the_same_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "one").write_bytes(b"fixture")
+            (root / "two").write_bytes(b"fixture")
+            (root / "different").write_bytes(b"another")
+            result = inventory([root, root], duplicates=True)
+            group, = result["duplicateCandidates"]
+            self.assertEqual(group["paths"], [str(root / name) for name in ("one", "two")])
+            self.assertEqual(result["uniqueBytes"], 21)
+            self.assertEqual(group["bytes"], 7)
+
     def test_shared_fixture_is_counted_once_across_runs(self):
         artifacts = Path(__file__).resolve().parents[1] / "artifacts"
         artifacts.mkdir(exist_ok=True)
@@ -20,11 +32,13 @@ class InventoryTests(unittest.TestCase):
             source.write_bytes(b"fixture")
             os.link(source, b / "input")
             (b / "other").write_bytes(b"fixture")
-            result = inventory([a, b], hash_files=True)
+            result = inventory([a, b], hash_files=True, duplicates=True)
             self.assertEqual(result["uniqueBytes"], 14)
             self.assertEqual(len(result["files"]), 3)
             self.assertEqual(len({f["sha256"] for f in result["files"]}), 1)
             self.assertEqual(len({f["fileId"] for f in result["files"]}), 2)
+            duplicates, = result["duplicateCandidates"]
+            self.assertEqual(duplicates["paths"], [str(source), str(b / "other")])
             volume, = result["volumes"].values()
             self.assertEqual(volume["sharedBytes"], 7)
             self.assertEqual(volume["repeatedPaths"], 1)

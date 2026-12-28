@@ -140,9 +140,29 @@ _Avoid_: Incremental recording
 
 ### Save lifecycle
 
+**Replay storage calibration**:
+Measurements of the space needed to capture replay history, stop recording and save a replay under specific conditions.
+_Avoid_: Performance qualification
+
+**Storage compatibility**:
+The assurance that a **replay storage calibration** still applies to another recorder build under the same conditions. Each operation still requires **storage admission**.
+_Avoid_: Identical builds
+
+**Measurement provenance**:
+The record of which recorder build, conditions and observations produced a **replay storage calibration**. Reusing the calibration preserves that record.
+_Avoid_: Current recorder version
+
+**Export revalidation**:
+Repeating the space measurements for saving a replay from preserved inputs when the original capture and shutdown measurements still apply.
+_Avoid_: New capture
+
 **Storage admission**:
 The decision whether a proposed operation fits alongside existing storage commitments while preserving required free space on each affected volume.
 _Avoid_: Free space on the destination alone
+
+**Replay save availability**:
+The **recorder worker**’s latest assessment of whether a new replay request can start or join the queue. An available slot can fill or **storage admission** can fail before the worker accepts the request.
+_Avoid_: Guaranteed acceptance, reserved slot
 
 **Accepted replay save**:
 A request the **recorder worker** has taken responsibility for, whether waiting or exporting. Its eventual result can be saved, failed, canceled or skipped.

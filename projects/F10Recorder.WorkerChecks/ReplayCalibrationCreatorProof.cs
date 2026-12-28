@@ -61,7 +61,10 @@ internal static partial class ReplayCalibrationRun
     static void PublishCreatorProofs(CalibrationPlan plan, string cell, string label, string variant,
         CaptureSession capture, int exportArgumentCount)
     {
-        if (!CapacityQualification(plan) && plan.FreshCandidateAdmission is not (RetainedCoverageAdmission or SameCaptureRetainedAdmission)) return;
+        if (!CapacityQualification(plan) && !RetainedPair(plan.FreshCandidateAdmission))
+        {
+            return;
+        }
         using var parent = Process.GetCurrentProcess();
         var job = capture.ProducerProof;
         Require(job.WorkerId == parent.Id && job.WorkerStartedUtcTicks == parent.StartTime.ToUniversalTime().Ticks
@@ -143,7 +146,10 @@ internal static partial class ReplayCalibrationRun
     static void PublishInspectionCreatorProof(CalibrationPlan plan, string root, string label, string argumentsFile,
         string[] arguments, ReplayExportProcessReceipt child)
     {
-        if (plan == null || !CapacityQualification(plan) && plan.FreshCandidateAdmission is not (RetainedCoverageAdmission or SameCaptureRetainedAdmission)) return;
+        if (plan == null || !CapacityQualification(plan) && !RetainedPair(plan.FreshCandidateAdmission))
+        {
+            return;
+        }
         Require(child is { Success: true, ResourcesFinal: true, ResourceError: null }, "Inspection creator closure is incomplete.");
         using var parent = Process.GetCurrentProcess();
         string cell = Path.Combine(plan.Root, label), variant = Path.GetFullPath(root) == Path.GetFullPath(cell) ? "packet" : "legacy";

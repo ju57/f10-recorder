@@ -29,9 +29,56 @@ internal static class WorkerChecks
     static readonly List<string> clips = [];
     static readonly List<RecorderMetrics> samples = [];
     static readonly List<object> saves = [];
+    // A selector in the output position must never dispatch a different live test.
+    internal static bool IsFunctionalWindowCommand(string[] args) => args.Any(arg =>
+    {
+        string selector = arg.TrimStart().ToLowerInvariant();
+        return FunctionalCapture.IsPrivacyCheck(selector)
+            || selector is "--window-minimize-plan" or "--window-privacy-plan" or "--window-measure" or "--window-measure-plan";
+    });
+
+    internal static bool TryFunctionalRoot(string[] args, out string path)
+    {
+        path = null;
+        bool privacy = args is [var selector, _]
+            && (selector == "--window-minimize-plan" || FunctionalCapture.IsPrivacyCheck(selector));
+        if (!privacy && args is not ["--window-measure-plan" or "--window-measure", _, "close" or "restore" or "minute"])
+        {
+            return false;
+        }
+        return FunctionalCapture.TryOutput(args[1], out path);
+    }
+
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (IsFunctionalWindowCommand(args))
+        {
+            if (args is ["--window-measure-plan" or "--window-privacy-plan"])
+            {
+                Console.WriteLine(args[0] == "--window-measure-plan" ? WindowMeasurement.Plan : WindowPrivacyChecks.Plan);
+                return 0;
+            }
+            if (!TryFunctionalRoot(args, out string path))
+            {
+                return 2;
+            }
+            if (args[0] == "--window-measure-plan")
+            {
+                Console.WriteLine(WindowMeasurement.Preview(path, args[2]));
+                return 0;
+            }
+            if (args[0] == "--window-measure")
+            {
+                return WindowMeasurement.Run(path, args[2]);
+            }
+            if (args[0] == "--window-minimize-plan")
+            {
+                Console.WriteLine(WindowPrivacyChecks.MinimizePreview(path));
+                return 0;
+            }
+            return WindowPrivacyChecks.Run(path, args[0]);
+        }
         if (args.Any(a => a.StartsWith("--notice-", StringComparison.OrdinalIgnoreCase)))
         {
             bool manual = args is ["--notice-loss-source", _, _, _];
@@ -46,16 +93,12 @@ internal static class WorkerChecks
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
         if (args is ["--engine-download-checks", var downloadRoot]) return EngineDownloadChecks.Run(Path.GetFullPath(downloadRoot));
-        if (args is ["--window-measure-plan"]) { Console.WriteLine(WindowMeasurement.Plan); return 0; }
-        if (args is ["--window-measure-plan", var plannedRoot, "close" or "restore" or "minute"])
-        {
-            Console.WriteLine(WindowMeasurement.Preview(Path.GetFullPath(plannedRoot), args[2]));
-            return 0;
-        }
         if (args is ["--window-storage-plan"]) return ReplayCalibrationRun.WindowStoragePlan();
+        if (args is ["--window-native-storage-plan"])
+        {
+            return ReplayCalibrationRun.WindowStoragePlan(WindowCanvas.Native900);
+        }
         if (args is ["--window-signal-fixture", var visualRoot]) return WindowMeasurement.Fixture(Path.GetFullPath(visualRoot));
-        if (args is ["--window-measure", var measureRoot, "close" or "restore" or "minute"])
-            return WindowMeasurement.Run(Path.GetFullPath(measureRoot), args[2]);
         if (args.Length > 0 && args[0].StartsWith("--microphone-shortcut-", StringComparison.Ordinal))
         {
             try { return ReplayCalibrationRun.MicrophoneShortcutCommand(args); }
@@ -156,6 +199,43 @@ internal static class WorkerChecks
             try { return ReplayCalibrationRun.PlaybackAdmissionCommand(args); }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
+        if (args is ["--storage-revalidate-export-plan"])
+        {
+            Console.WriteLine("Offline one-minute reference pair. Requires a reviewed ExportReview plan and SHA256, preserved original TS objects and original MP4 hashes. No capture, account activation or admission. Up to 600 s, seven roles, 200 MB inputs, 500 MB output component, separate copy, scratch, history and closure reserves, at least 60 GB free. Keep all evidence. Check metadata with --storage-revalidate-export-check <plan> <sha256>. Run with --storage-revalidate-export <plan> <sha256>.");
+            return 0;
+        }
+        if (args is ["--storage-revalidate-export" or "--storage-revalidate-export-check", var exportReview, var reviewDigest])
+        {
+            try
+            {
+                return ReplayCalibrationRun.RevalidateExport(Path.GetFullPath(exportReview), reviewDigest,
+                    checkOnly: args[0] == "--storage-revalidate-export-check");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
+                or InvalidOperationException or ArgumentException or OverflowException or System.ComponentModel.Win32Exception)
+            {
+                Console.Error.WriteLine("Export comparison refused. " + error.Message);
+                return 1;
+            }
+        }
+        if (args is ["--storage-build-proof", var measuredDirectory, var measuredExporter])
+        {
+            return ReplayCalibrationCatalogChecks.BuildProof(Path.GetFullPath(measuredDirectory), measuredExporter);
+        }
+        if (args is ["--storage-rebuild-check", var action, var rebuildRoot])
+        {
+            return ReplayCalibrationCatalogChecks.Rebuild(action, Path.GetFullPath(rebuildRoot));
+        }
+        if (args is ["--storage-notice-check", var expectedHeading, var expectedPause])
+        {
+            string actual = null;
+            new RecorderNotifications(notice => actual = notice.Title)
+                .StateChanged(CapturePhase.Buffering, "", true, false, new Settings(), true);
+            var paused = ReplayPresentation.Describe(CapturePhase.Paused, "", true, false,
+                false, false, false, true, new RecorderMetrics());
+            return actual == expectedHeading && paused.Heading == expectedPause
+                && WindowStyles.Passive(0, 0).Item2 == 0x080800A1 ? 0 : 1;
+        }
         if (args is ["--playback-storage", var playbackRoot])
             return ReplayCalibrationCatalogChecks.PlaybackChecks(Path.GetFullPath(playbackRoot));
         if (args is ["--playback-storage", var inventoryRoot, var stereoReport, var videoReport])
@@ -167,18 +247,18 @@ internal static class WorkerChecks
             Console.WriteLine(WindowRetainedChecks.Plan);
             return 0;
         }
-        if (args is ["--window-retained-checks" or "--window-retained-av-checks", var retainedRoot, var retainedWindow, var windowHashes])
-            return WindowRetainedChecks.Run(Path.GetFullPath(retainedRoot), Path.GetFullPath(retainedWindow), windowHashes,
-                args[0] == "--window-retained-av-checks");
-        if (args is ["--window-av-checks", var avRoot])
-            return WindowPrivacyChecks.Run(Path.GetFullPath(avRoot), live: true, screenshots: false, systemAudio: true);
-        if (args is ["--window-privacy-plan"])
+        if (args is ["--window-retained-checks" or "--window-retained-av-checks" or "--display-retained-checks",
+            var retainedRoot, var retainedWindow, var windowHashes])
         {
-            Console.WriteLine(WindowPrivacyChecks.Plan);
-            return 0;
+            var sample = args[0] switch
+            {
+                "--window-retained-av-checks" => WindowRetainedChecks.Sample.WindowWithPlayback,
+                "--display-retained-checks" => WindowRetainedChecks.Sample.Display,
+                _ => WindowRetainedChecks.Sample.Window
+            };
+            return WindowRetainedChecks.Run(Path.GetFullPath(retainedRoot), Path.GetFullPath(retainedWindow),
+                windowHashes, sample);
         }
-        if (args is ["--window-privacy-checks" or "--window-identity-checks" or "--window-screenshot-checks", var privacyRoot])
-            return WindowPrivacyChecks.Run(Path.GetFullPath(privacyRoot), args[0] == "--window-privacy-checks", args[0] != "--window-identity-checks");
         if (args is ["--closed-cancellation-plan"])
         {
             Console.WriteLine("Private closed worker, two generated sessions, real encoder, queued and active cancellation during staged input, 9 MP4 exports and decodes. No live acquisition or settings changes outside the test profile. Use --closed-cancellation-checks <fresh-root> <fixture>.");
@@ -239,7 +319,18 @@ internal static class WorkerChecks
         if(args is ["--replay-same-C00-accept",var sameData,var sameDataHash,var sameConfirmation,var sameConfirmationHash,var sameManifest,var sameManifestHash,var sameReviewer,var sameAcceptance])
             return ReplayCalibrationRun.AcceptSameCapture(sameData,sameDataHash,sameConfirmation,sameConfirmationHash,sameManifest,sameManifestHash,sameReviewer,sameAcceptance);
         if (args is ["--replay-coverage-plan"])
-        { Console.WriteLine("V9 coverage controls: controlled private JSON/ACL/NTFS receipts and 302 one-byte dummy inputs; actual serialized loader and profile admission/resume/guard withdrawal, plus unmodelled C00 private-ledger staging sentinel before codec. No engine/codec/media payload/capture/audio/UI/worker/account activation. One helper, 45s work/60s outer, 512MiB/4096 handles, 8MiB private logical output, 60GB floor. Run --replay-coverage-checks <fresh-root>. Future --replay-coverage-freeze/issue are metadata only; C00 uses existing final calibration Run with separate recording authorization and exact-plan review; no future operation is authorized here."); return 0; }
+        {
+            Console.WriteLine(
+                "V9 coverage controls: controlled private JSON/ACL/NTFS receipts and 302 one-byte dummy inputs; " +
+                "actual serialized loader and profile admission/resume/guard withdrawal, plus unmodelled C00 " +
+                "private-ledger staging sentinel before codec. No engine/codec/media " +
+                "payload/capture/audio/UI/worker/account activation. One helper, 45s work/60s outer, " +
+                "512MiB/4096 handles, 8MiB private logical output, 60GB floor. Run --replay-coverage-checks " +
+                "<fresh-root>. Future --replay-coverage-freeze/issue are metadata only. Standalone v9 C00 " +
+                "retains its manual release and exact-plan review. Paired v9 is unsupported. " +
+                "This preview authorizes no operation.");
+            return 0;
+        }
         if (args is ["--replay-coverage-checks", var coverageRoot]) return ReplayCalibrationCatalogChecks.CoverageChecks(Path.GetFullPath(coverageRoot));
         if (args is ["--replay-coverage-C00-admission-checks"]) return ReplayCalibrationRun.ContextAdmissionChecks();
         if (args is ["--replay-five-minute-storage-checks"]) return ReplayCalibrationRun.FiveMinuteStorageChecks();
@@ -265,6 +356,14 @@ internal static class WorkerChecks
         if(args is ["--replay-failure-observer-checks",var observerRoot])return ReplayFailureObserverChecks.Run(Path.GetFullPath(observerRoot));
         if(args is ["--replay-duration-admission-checks"])return ReplayCalibrationRun.DurationAdmissionChecks();
         if(args is ["--replay-source-witness-probe",var witnessPlan,var witnessHash])return ReplaySourceWitnessProbe.Run(Path.GetFullPath(witnessPlan),witnessHash);
+        if (args is ["--replay-native-window-fixture", var nativeRoot, var nativeLabel, var nativeMinutes]
+            && int.TryParse(nativeMinutes, out int duration) && ReplayReferenceModel.SupportedMinutes(duration)
+            && CalibrationPattern.ValidLabel(nativeLabel))
+        {
+            return CalibrationPattern.Run(Path.GetFullPath(nativeRoot), nativeLabel, manualHandoff: true,
+                lifetimeSeconds: CalibrationForeground.UserHandoffSeconds + duration * 60 + 120 + 15,
+                canvas: WindowCanvas.Native900);
+        }
         if(args is ["--replay-calibration-duration-fixture",var durationRoot,var durationLabel,var durationMinutes]
             && int.TryParse(durationMinutes,out int minutes) && ReplayReferenceModel.SupportedMinutes(minutes) && CalibrationPattern.ValidLabel(durationLabel))
             return CalibrationPattern.Run(Path.GetFullPath(durationRoot),durationLabel,manualHandoff:true,
@@ -294,7 +393,7 @@ internal static class WorkerChecks
         if (args.Length == 2 && args[0] == "--replay-capacity-export-checks") return ReplayOutputValidationChecks.RunCapacity(Path.GetFullPath(args[1]));
         if (args.Length == 1 && args[0] == "--replay-capacity-monitoring-plan")
         {
-            Console.WriteLine("Six tiny private native ledger/guard cases; controlled609ms and <=5s released capacity/latch/seal delays, concurrent generation closure, one pending query, own managed supervisor and one empty job; <=20s, <=256KiB, no children/capture/audio/UI/catalog/normal-profile changes. Run --replay-capacity-monitoring-checks <fresh-root>.");
+            Console.WriteLine("Eleven tiny private native ledger/guard cases including shutdown faults; controlled 609ms and <=5s released capacity/latch/seal delays, concurrent generation closure, one pending query, own managed supervisor and one empty job; <=20s, <=256KiB, no children/capture/audio/UI/catalog/normal-profile changes. Run --replay-capacity-monitoring-checks <fresh-root>.");
             return 0;
         }
         if (args.Length == 2 && args[0] == "--replay-capacity-monitoring-checks") return ReplayCapacityMonitoringChecks.Run(Path.GetFullPath(args[1]));
@@ -353,7 +452,16 @@ internal static class WorkerChecks
         if (args.Length == 2 && args[0] == "--replay-outside-metadata-checks") return ReplayCalibrationRun.OutsideBaselineMetadataChecks(Path.GetFullPath(args[1]));
         if (args.Length == 1 && args[0] == "--replay-capacity-drain-plan")
         {
-            Console.WriteLine("Separate real-capacity-expiry control; primary desktop/default system audio with15s acquisition deadline plus25s owned stop/cleanup reserve, owned235s fixture/180s handoff,300s whole,256MiB/192MiB stop/60GB floor. Actual qualified private catalog/engine/coordinator, one delayed BASE capacity query <=8s, exact FFmpeg/audio absence and retained growth claim, explicit closure-only retry, durable stop retained. Prepare exact bindings with --replay-capacity-drain-prepare <plan> <root> <engine-root> <qualified-product> <production-profile> <private-catalog>. New capture authorization and independent exact-plan review required before Run."); return 0;
+            Console.WriteLine(
+                "Separate real-capacity-expiry control; primary desktop/default system audio with15s " +
+                "acquisition deadline plus25s owned stop/cleanup reserve, owned235s fixture/180s handoff,300s " +
+                "whole,256MiB/192MiB stop/60GB floor. Actual qualified private catalog/engine/coordinator, one " +
+                "delayed BASE capacity query <=8s, exact FFmpeg/audio absence and retained growth claim, " +
+                "explicit closure-only retry, durable stop retained. Prepare exact bindings with " +
+                "--replay-capacity-drain-prepare <plan> <root> <engine-root> <qualified-product> " +
+                "<production-profile> <private-catalog>. Verify task recording scope and independent exact-plan " +
+                "review before Run.");
+            return 0;
         }
         if (args.Length == 2 && args[0] == "--replay-capacity-drain-fixture") return ReplayCapacityDrainPilot.Fixture(Path.GetFullPath(args[1]));
         if (args.Length == 1 && args[0] == "--replay-capacity-drain-claim-checks") return ReplayCapacityDrainPilot.ClaimChecks();

@@ -7,6 +7,45 @@ function Read-Bounded([string]$Path,[int]$Maximum,[switch]$AllowEmpty){
  try{if(($stream.Length-le0-and-not$AllowEmpty)-or$stream.Length-gt$Maximum){throw 'Bounded input length'};$bytes=[byte[]]::new([int]$stream.Length);$stream.ReadExactly($bytes);return ,$bytes}finally{$stream.Dispose()}
 }
 
+function Read-RecordingAuthorization {
+    param([string]$Directory, [string]$Sources, [datetime]$EntryUtc, [string]$ExecutorPin)
+
+    $bytes = Read-Bounded (Join-Path $Directory current-authorization.json) 8192
+    $record = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json -NoEnumerate
+    if ($record.approvedUtc -isnot [datetime] -or $record.approvedUtc.Kind -ne 'Utc' -or
+        $record.approvedUtc -gt $EntryUtc) {
+        throw 'Recording release needs an explicit UTC time no later than entry.'
+    }
+    if (!$record.PSObject.Properties['executor']) {
+        if ($ExecutorPin -or $record.questionItemId -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($record.questionItemId)) {
+            throw 'A manual launch requires the original approval reference.'
+        }
+        return $record
+    }
+
+    # Check the operator's process pin before launching a helper. The managed
+    # admission rechecks the same bytes and all plan and resource limits.
+    if (!$Sources -or $record.PSObject.Properties['questionItemId'] -or
+        $ExecutorPin -cne [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))) {
+        throw 'Expected one pinned screen and system audio authority.'
+    }
+    $scope = $record.executor
+    foreach ($field in @('role','assignmentRef','runId','reviewRef','sources')) {
+        if ($scope.$field -isnot [string] -or [string]::IsNullOrWhiteSpace($scope.$field)) {
+            throw "Missing executor field: $field"
+        }
+    }
+    $verified = $scope.verifiedUtc
+    if (@($scope.PSObject.Properties).Count -ne 7 -or $scope.role -cne 'executor' -or
+        $scope.sources -cne $Sources -or $scope.holdsClear -isnot [bool] -or !$scope.holdsClear -or
+        $verified -isnot [datetime] -or $verified.Kind -ne 'Utc' -or
+        $verified -lt $record.approvedUtc -or $verified -gt $EntryUtc -or $verified -lt $EntryUtc.AddMinutes(-15)) {
+        throw 'Current executor assignment, review, hold check and exact screen/audio scope required.'
+    }
+    return $record
+}
+
 function Read-Handoff([string]$Path){
  $bytes=Read-Bounded $Path 4096 -AllowEmpty
  if($bytes.Length-eq0){return $null}

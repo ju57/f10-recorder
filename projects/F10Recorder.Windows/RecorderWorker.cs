@@ -15,7 +15,10 @@ internal static class RecorderWorker
     internal static bool MatchesScreenshot(string pending, WorkerRequest reply) =>
         reply.Command == "screenshotPrepared" && pending == reply.OperationId;
 
-    internal static int Run(string data, bool paused, string uiExecutable = null, bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null, Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null, bool nativeMicrophone = false)
+    internal static int Run(string data, bool paused, string uiExecutable = null,
+        bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null,
+        Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null,
+        bool nativeMicrophone = false, ReplayQualificationBinding qualification = null)
     {
         data = WorkerIdentity.DataPath(data); RecorderHost.Initialize(data);
         Log.FileName = "worker.log";
@@ -28,7 +31,10 @@ internal static class RecorderWorker
         }
         using var profileLifetime = profileOwnership;
         var loop = new WorkerLoop();
-        using var host = new RecorderHost(data, loop.Post, paused, WorkerIdentity.ControlTitle(data), synthetic, setStartup, screenshotSource, repairEngine, closed, virtualInput, nativeMicrophone);
+        using var host = new RecorderHost(data, loop.Post, paused, WorkerIdentity.ControlTitle(data),
+            syntheticSource: synthetic, setStartup: setStartup, screenshotSource: screenshotSource,
+            repairEngine: repairEngine, closed: closed, virtualInput: virtualInput,
+            nativeMicrophone: nativeMicrophone, qualification: qualification);
         using var lifetime = new CancellationTokenSource();
         var events = new Queue<WorkerEvent>();
         long sequence = 0;
@@ -84,7 +90,7 @@ internal static class RecorderWorker
         {
             host.Microphone?.Refresh();
             host.SyncMicrophoneShortcut();
-            var metrics = host.Metrics;
+            var (replay, canSave, metrics) = host.ReadReplayStatus();
             metrics.WorkerProcessId = Environment.ProcessId;
             double now = metricsClock.Elapsed.TotalSeconds;
             using (var process = Process.GetCurrentProcess())
@@ -113,12 +119,20 @@ internal static class RecorderWorker
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             }
-            return new WorkerStatus { CorrelatedScreenshots = correlateScreenshots, ReplayRequests = host.ReplayRequests, Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext, Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused, Ready = host.Ready && metrics.CaptureProcessId != 0, Phase = host.Phase, CanSave = host.CanSave, Applying = host.Applying, Saving = host.Saving, ScreenshotInProgress = host.ScreenshotInProgress,
+            return new WorkerStatus
+            {
+                CorrelatedScreenshots = correlateScreenshots,
+                ReplayRequests = replay.Requests.ToArray(), CanSave = canSave, Saving = replay.Saving,
+                Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext,
+                Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused,
+                Ready = host.Ready && metrics.CaptureProcessId != 0, Phase = host.Phase, Applying = host.Applying,
+                ScreenshotInProgress = host.ScreenshotInProgress,
+                NotificationDisplayName = host.NotificationDisplayName,
+                RecoveryWarningId = host.RecoveryWarningId,
                 Microphone = host.Microphone?.State, MicrophoneDevices = host.Microphone?.Devices,
                 MicrophoneError = host.Microphone?.Error,
                 MicrophoneShortcut = host.MicrophoneShortcutState,
                 SaveRegistered = host.SaveRegistered, OverlayRegistered = host.OverlayRegistered, ScreenshotRegistered = host.ScreenshotRegistered,
-                TargetDisplay = host.TargetDisplay,
                 TargetSelection = host.TargetSelection,
                 State = host.State, LastScreenshot = host.LastScreenshot, ApplicationName = host.ApplicationName, WorkerProcessId = Environment.ProcessId,
                 Sequence = sequence, Metrics = metrics, Stopping = stopping,
@@ -134,7 +148,7 @@ internal static class RecorderWorker
         host.OverlayRequested += () => UiAction("overlay", "--overlay");
         host.QuitRequested += () => { if (UiAlive()) Event("quit"); else Stop(); };
         host.ReplayOutcome += (message, success, request, state) => Enqueue(WorkerEvent.Saved(message, success, request, state));
-        host.Notification += (title, message, kind, duration) => Event("notification", message, false, title, (int)kind, duration);
+        host.Notification += notice => Enqueue(WorkerEvent.Notice(notice));
         host.PrepareRemoteScreenshot = async () =>
         {
             if (!UiAlive()) return;

@@ -31,10 +31,14 @@ internal static class ReplayMaintenanceInventoryChecks
     {
         internal int Reads;
         internal bool Fail;
+        internal readonly IOException Failure = new("Controlled inventory failure.");
         internal override ReplayFileExtent ObserveInventory(string path, ReplayFileExtent enumerated)
         {
             Reads++;
-            if (Fail) throw new IOException("Controlled inventory failure.");
+            if (Fail)
+            {
+                throw Failure;
+            }
             return base.ObserveInventory(path, enumerated);
         }
     }
@@ -85,6 +89,34 @@ internal static class ReplayMaintenanceInventoryChecks
             bool rejected = false; try { cache.Maintain(id); } catch (ReplayCacheBudgetExceededException) { rejected = true; }
             Need(rejected, "A session outside the configured inventory roots must not be counted as zero.");
         });
+        Check("maintenance-observer-preserves-first-failure", cell =>
+        {
+            File.WriteAllBytes(Path.Combine(cell, "chunk-000000.ts"), new byte[32]);
+            var files = new CountingFiles();
+            using var cache = new ReplayCache(files, cacheDirectory: cell);
+            var id = cache.RegisterSession(new Source(cell));
+            var observer = new IOException("Observer failed.");
+            int calls = 0;
+            cache.MaintenanceObservedForChecks = _ =>
+            {
+                calls++;
+                throw observer;
+            };
+            foreach (bool fail in new[] { false, true })
+            {
+                files.Fail = fail;
+                try
+                {
+                    cache.Maintain(id);
+                    throw new InvalidOperationException("Maintenance reported false success.");
+                }
+                catch (IOException error)
+                {
+                    Need(ReferenceEquals(error, fail ? files.Failure : observer), "First failure was replaced.");
+                }
+            }
+            Need(calls == 2, "Missing maintenance observation.");
+        });
         Check("diagnostic-projection-never-supplies-storage-credit", cell => {
             string chunk = Path.Combine(cell, "chunk-000000.ts"); File.WriteAllBytes(chunk, new byte[1024]);
             var files = new CountingFiles(); using var cache = new ReplayCache(files, cacheDirectory: cell);
@@ -128,7 +160,7 @@ internal static class ReplayMaintenanceInventoryChecks
             }
         });
         File.WriteAllText(Path.Combine(root, "result.json"), JsonSerializer.Serialize(new {
-            scope = "Seven finite nonmedia fixtures; <=32MiB generated bodies; no recording/model/qualification.",
+            scope = "Eight finite nonmedia fixtures; <=32MiB generated bodies; no recording/model/qualification.",
             maintenanceMilliseconds = timings.Select(t => new { t.Total, t.Lengths, t.Budget }).ToArray(),
             statusMilliseconds,
             projectionMilliseconds,

@@ -32,7 +32,7 @@ internal sealed class TrialCopies(string root)
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, ref byte disposition, uint length);
 
-    static string Identity(FileStream file)
+    internal static string SingleLinkIdentity(FileStream file)
     {
         if (!GetFileInformationByHandle(file.SafeFileHandle, out var i) || i.Links != 1 ||
             (i.Attributes & (uint)(FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
@@ -97,7 +97,7 @@ internal sealed class TrialCopies(string root)
         using var output = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         string digest = Transfer(input, output, bytes, poll);
         output.Flush();
-        copies.Add(new(path, Identity(output), Path.GetFullPath(source), offset, bytes, digest));
+        copies.Add(new(path, SingleLinkIdentity(output), Path.GetFullPath(source), offset, bytes, digest));
     }
 
     void Record(string name, object value)
@@ -169,7 +169,7 @@ internal sealed class TrialCopies(string root)
             BitConverter.ToUInt32(streams, 0) != 0 || BitConverter.ToUInt32(streams, 4) != 14 ||
             System.Text.Encoding.Unicode.GetString(streams, 24, 14) != "::$DATA")
             return "protected: additional or unknown streams";
-        if (Identity(file) != item.Identity || file.Length != item.Bytes ||
+        if (SingleLinkIdentity(file) != item.Identity || file.Length != item.Bytes ||
             Transfer(file, null, item.Bytes, poll) != item.Sha256) return "protected: identity or content changed";
         // A new hard link can appear while a long comparison is in progress.
         if (!GetFileInformationByHandle(handle, out info) || info.Links != 1)

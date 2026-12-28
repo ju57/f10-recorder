@@ -4,6 +4,94 @@ For issue #83, the [paused checkpoint](agents/issue-83-checkpoint.md) records
 current task authority. The versioned procedures below preserve their original
 bounds; documentation maintenance does not resume execution or authorize recording.
 
+## Reuse after rebuilding the recorder
+
+[ADR 0007](adr/0007-replay-storage-compatibility.md) separates the recorded
+exporter from the running exporter. The exact-build route remains available.
+For ordinary playback, selected-window and mixed reference measurements,
+the worker can also verify a rebuild during normal catalog lookup.
+No background recalibration runs. The original model and its six paired
+observations remain unchanged.
+
+For `F10.ReplayStorage.v1`, the [build](../projects/Directory.Build.targets)
+uses the SDK [compiler](../projects/ReplayStorageGenerator.cs) to emit a
+second, in-memory version of each product library. It removes only the
+Git revision suffix and the isolated presentation classes
+`ReplayPresentation` in Core and `WindowStyles` in Windows. It hashes the
+result with SHA-256. A new class in either file still participates. A
+reference to either class from retained code, an extension method or
+extension block in either class, or a failed compilation prevents the
+compiler from issuing a compatible identity.
+
+The recorder ships only the normal binaries, their adjacent
+`F10Recorder.{Core,Windows}.storage.sha256` files and the usual product
+dependencies. The worker verifies the installed bytes against these build
+outputs and reads the two compiler identities from assembly metadata.
+New receipts bind both identities to the exact measured exporter. A
+producer that cannot verify its own build marks the measurement as usable
+only by that exact exporter. An archive cannot override this marker.
+If a consumer lacks a required build digest, restore the package's original
+build verification files and restart the recorder before considering
+new measurements. The
+receipt hash and protected catalog cover this evidence under the existing
+[current-account trust boundary](adr/0001-windows-account-security-boundary.md).
+These hashes provide integrity within that boundary. Signed consumers
+still need their specified authority.
+
+Equivalent rebuilds, changes confined to the two classes, the English
+[notice titles](../projects/F10Recorder.Core/NoticeTitles.en.resx) and
+Desktop-only edits can reuse measurements. The English defaults cover
+isolated test packages without the language resource. Other changes to
+compiled code, including some unrelated edits, may require fresh proof.
+The engine and export policy must match. Embedded resources, unavailable
+identities and unknown contracts block cross-build reuse. Frozen coverage
+targets and training bindings retain their separate requirements.
+
+The loader checks the original receipt hash, measured scope, model revision,
+host, recipe and observations before projecting the verified profile onto
+the current exporter. The runtime revision binds the original receipt,
+revision and exporter. Playback also binds the outer file. Direct mixed
+receipts need an explicit endpoint to reconstruct the measured scope.
+Current cache and output volumes, allocation units, free space, reservations,
+growth, closure and every save recheck still apply. The recorder logs reuse
+at admission without displaying a success notice. Performance and release
+qualification remain specific to the tested build.
+
+### Historical receipts
+
+Keep the original receipt, build identity, measured DLLs and both adjacent
+`.storage.sha256` files from the original build. If a valid receipt lacks
+build metadata, use the consumer's WorkerChecks
+in a private evidence directory with the original exporter string.
+
+```powershell
+dotnet $checks --storage-build-proof $measuredDirectory $measuredExporter
+```
+
+The command verifies both original DLLs and build digests against the
+measured exporter and checks compatibility with the consumer. On success it
+prints four archive names as JSON. Under the existing catalog activation
+procedure, retain each DLL as `storage-image-<SHA256>.bin` (at most 16 MiB)
+and its original digest as `storage-image-<SHA256>.storage.sha256` in the
+private catalog. One copy serves all applicable receipts for that image.
+The loader rechecks the ACL, build digests, hashes from the original receipt
+and embedded identities without executing the files. Never regenerate a
+missing digest from an archived image. Never edit or
+rehash the historical receipt. A binary predating compiler identities can
+still serve its original exact build. It cannot establish compatibility
+with a new one. Older strict readers may reject new receipts containing the
+additional field. Preserve their original files.
+
+For an archived pair, each catalog reload reopens and verifies both images
+and their digests, including during capture supervision. This keeps removal
+and replacement visible. The additional read and hashing cost depends on
+the image sizes. New receipts with embedded evidence avoid that archive
+read. No performance guarantee follows from compatibility.
+
+Retain source segments according to the [artifact lifecycle](../tests/artifact-lifecycle.md).
+Missing segments prevent [offline export comparison](../tests/replay-output-demand.md#storage-rebuild-and-export-checks)
+but do not invalidate a compatible complete receipt.
+
 ## Playback-specific measurements
 
 For mixed audio or video only, the worker looks in the protected account catalog for
@@ -493,21 +581,62 @@ physical exhaustion safety or qualification of other profiles.
 
 ### Selected-window evidence
 
-Selected-window capture looks only for `window-{minutes}m-v1.json` in the
-account-private calibration directory. Each 1, 5 or 30 minute cell requires
-its own complete v9 measurement with capture headroom. There is no transfer
-from monitor measurements, shared coverage or neighboring durations. No
-selected-window measurement or activation is supplied here.
+Selected-window capture resolves Native from the verified client area at
+session start. Each supported size and duration needs independent storage
+evidence in the account-private calibration directory.
+
+| Client and output | File | Required measurement |
+| --- | --- | --- |
+| 1920 × 1080 | `window-{minutes}m-v1.json` | Complete v9 mixed-audio measurement |
+| 1600 × 900 | `window-native-1600x900-{minutes}m-v2.json` | Complete Native v2 mixed-audio measurement |
+
+Each row has separate 1-, 5- and 30-minute cells with capture headroom.
+No transfer from monitors, shared coverage, another size or a neighboring
+duration is permitted. No measurement or activation is supplied here.
+
+For a [compatible rebuild](#reuse-after-rebuilding-the-recorder), validate
+the recorded window scope against the measured exporter first. Only then
+derive a scope and capture headroom for the running exporter. Keep the
+original measurement identity and the exact window file binding. Save
+and Resume must continue to refer to the same size, endpoint and evidence.
+
+An isolated qualification worker may instead be bound to one protected
+directory, size, duration and exact SHA-256 of the matching file. This internal
+path requires the one-minute window recipe, a named playback device and
+one mixed track. It rejects a monitor binding, any other scope and custom
+storage callbacks. Admission, Resume, prelaunch, supervision and replay
+demand all use the same binding. Failure to load it leaves the capture
+unqualified. The account catalog cannot replace a private receipt.
+
+A loaded window model keeps the digest of the bytes read under the
+protected-file lease. Check that identity again before launch and while
+using the model. A replacement with the same numerical revision invalidates
+the earlier session's authority. A writer, malformed file or removal also
+blocks use. The [controlled checks](research/capture-presentation.md#isolated-window-admission-on-e648456)
+use synthetic evidence and cannot authorize a production capture.
 
 The window receipt wraps the original measurement and two SHA-256 digests
 binding the normalized arguments and audio endpoint. The measured scope also
-binds the source type, exporter, duration, fixed 1920×1080 canvas and 48 kHz
+binds the source type, exporter, duration, fixed output canvas and 48 kHz
 stereo float input. Only the session path, pipe, clock epoch and selected handle
 vary between launches. The live encoder still receives the actual verified
 handle. Admission checks settings and volumes, then checks the prepared scope
 before launch. Capture monitoring and replay demand recheck that source's
 evidence. The [controlled window checks](../tests/window-capture.md) supply
 no empirical terms for production.
+
+Both launches check the actual client before and after storage admission.
+An active session keeps its output canvas and original receipt across a
+resize. A new session rechecks the client. A supported size without its own
+evidence cannot launch. While the target is unavailable, an initial storage
+check alone grants no permission to start acquisition.
+
+Native v2 also verifies the normalized 1600 × 900 capture command, independent
+recipe and model revision. For all six acquisitions and both outputs from
+each, the recorded launch size must equal the decoded input size. Each
+launch record binds its acquisition identity and raw command hash. See the
+[geometry investigation](research/capture-presentation.md#separating-client-size-from-output-size)
+for the earlier controlled mismatch.
 
 The loader requires six distinct raw command hashes. These hashes cannot
 authenticate source provenance. Before issuing a receipt, independently verify
@@ -564,6 +693,19 @@ updates, producer sealing and release may retry transient lock contention for
 up to 200 ms. Capture supervision retries a busy observation after 5 ms within
 the same 500 ms freshness window; contention never refreshes its timestamp.
 Persistent contention still fails work and retains uncertain claims and media.
+
+A [window motion check](../tests/replay-output-demand.md#--replay-storage-contention)
+runs only after the previous producer has closed. Its admission can overlap
+a Save of the retained history. If the reservation lock is busy or the
+ledger changes during sampling, the worker opens no reader and takes no
+capacity credit. The next supervisor poll may check the original target,
+profile, calibration and unreserved capacity again. A second consecutive
+conflict reaches the storage hold. Other admission errors reach it
+immediately. The stored reason identifies the window recovery storage
+check and includes the cause. The previous producer has already closed.
+A successful check or a newly attached producer resets this single
+deferral. No active writer gains observation time and a new producer
+still requires full launch admission.
 
 Export checks storage and its model on a 200 ms start cadence through the actual
 process adapter, including after capture stops. Scan work counts toward that

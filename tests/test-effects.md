@@ -1,5 +1,10 @@
 # Verification launch effects
 
+Apply [recording permission](../docs/agents/issue-tracker.md#recording-permission)
+to every route. Verify that current authority covers this batch or retry
+before recording screen or system audio. Confirm any outstanding
+manual actions, disruptive effects and real microphone opt-in separately.
+
 ## Generated audio track replays
 
 The [offline replay procedure](audio-clock.md#generated-audio-track-replays)
@@ -321,8 +326,11 @@ JSON fixtures under the same30s/1MiB policy, with no child/media/native inventor
 `tests/replay-confirmation-owner.ps1 -Plan -PlanFile
 <final-plan> -ExpectedPlanSha256 <hash>` reads bounded NONMEDIA admission/runtime
 bindings and previews one of the fixed C00 or retained-pair owner routes.
-Its `-Run` route is a media operation requiring a separately approved invariant
-template, actual release/current authorization and the original helper admission.
+The historical v9 pair cannot pass the current helper's controller check.
+Only the [v10 pair](#same-c00-v10-offline-controls-and-held-plan) has a
+maintained owner contract. Its `-Run` route requires the separately approved
+invariant template, actual release, [current authorization](replay-calibration-effects.md#paired-confirmation)
+and the original helper admission.
 It supervises helper/native completion only; it does not supply the precise
 independent source/A/V oracle or historical retained-content expectations.
 No complete executable two-operation plan is supplied by these offline controls.
@@ -371,11 +379,12 @@ historical process omissions remain missing. No media payload is opened.
 
 Future operations are separate from these checks. `--replay-coverage-freeze
 <request> <sha256> <new-output>` captures current canonical host metadata and
-freezes reviewed parent evidence/target context. The existing final calibration
-Run accepts `issue83-C00-current-context-frozen-union-v9`, one dynamic H03-shaped
+freezes reviewed parent evidence/target context. The historical standalone final
+calibration Run uses `issue83-C00-current-context-frozen-union-v9`, one dynamic H03-shaped
 pair, five minutes/420-second collector lifetime, 13 total process roles,
 1,800-second whole/600-second offline bounds, with bound `coverage-freeze.json`
-and the unchanged explicit recording-authorization/foreground/native admission.
+and its original [manual plan release](replay-calibration-effects.md#recording-authorization),
+foreground release and native admission.
 Its unmodelled source/two-output/scratch/copy/trace/closure promises remain charged;
 normal SafeToResume is not bypassed or fabricated. C00 supplies no benchmark Saved
 sample and cannot refit the frozen union. No C00 operation ran in offline checks.
@@ -424,14 +433,15 @@ plan](beta-qualification-plan.md) with the focused routes below.
 | `migration.ps1` | Full suite opens UI, injects input, probes codecs and captures desktop/system audio; `-FocusOnly` is a separate paused UI route | [Application migration](migration.md) |
 | `worker.ps1` | Synthetic mode uses NVENC and capture-excluded UI that can stop NVIDIA Replay; live modes capture pixels/audio | [Worker lifecycle and soak](worker.md) |
 | `window-capture.ps1` | Default generated/headless NVENC versus real-window pixel capture | [Window capture](window-capture.md) |
-| WorkerChecks `--window-retained-plan`, `--window-retained-checks`, `--window-retained-av-checks` | Plan prints effects. Execution stages hash-bound samples and the pinned engine, may use NVENC and writes a private MP4. Separate decoder checks video and any AAC. No acquisition or calibration. | [Retained window replay](window-capture.md#retained-replay-from-closed-samples) |
+| WorkerChecks `--window-retained-plan`, `--window-retained-checks`, `--window-retained-av-checks`, `--display-retained-checks` | Plan prints effects. Execution stages hash-bound samples and the pinned engine, may use NVENC and writes a private MP4. Separate decoder checks video and any AAC. No acquisition or calibration. | [Window from segment zero](window-capture.md#retained-replay-from-closed-samples) and [monitor from segment one](window-capture.md#retained-display-replay) |
 | WorkerChecks `--window-privacy-plan` | Preview only. The listed checks use visible owned windows and a paused worker, with optional PNGs or bounded NVENC window video. Only `--window-av-checks` captures system audio. | [Window identity checks](window-capture.md#isolated-window-identity-checks) |
+| WorkerChecks `--window-minimize-plan` | Preview only. Separate `--window-minimize-checks` may take focus and records one owned window with NVENC until minimize. No worker, no audio, screenshots or Save. | [Stop on minimize](window-capture.md#stop-on-minimize) |
 | WorkerChecks `--window-measure-plan` | Preview only. Execution opens a visible owned window, plays quiet coded audio, records that window and default system audio, samples disk allocation and saves a private replay after loss. | [Selected-window measurements](window-capture.md#selected-window-measurements) |
-| WorkerChecks `--window-storage-plan` | Offline preview of the capture recipe, duration limits and storage commitments. No capture, audio, fixture or catalog changes. | [Selected-window storage preview](window-capture.md#selected-window-storage-preview) |
+| WorkerChecks `--window-storage-plan` and `--window-native-storage-plan` | Offline previews for the full-display 1080p fixture and centred 1600 × 900 client, including recipe, duration limits and storage commitments. No capture, audio, fixture or catalog changes. | [Selected-window storage preview](window-capture.md#selected-window-storage-preview) |
 | `window-storage-owner.ps1` | `-Plan` verifies metadata only. An authorized `-Run` uses six topmost windows in sequence, repeated chirps before release, foreground handoffs, window-only video, default system audio, NVENC and twelve private exports. | [Window owner and bounds](window-capture.md#selected-window-storage-preview) |
 | MigrationTests `--notice-measure-plan` | Preview only. Separate attended `--notice-measure-close` records the controlled window and default system audio, plays quiet tones, shows two cards and saves one replay. | [Selected-window measurements](window-capture.md#selected-window-measurements) |
 | [Notification host build](../projects/F10Recorder.NoticeHost/build.ps1) | `-Plan` previews. Builds unsigned x64 images, runs only nonvisual checks with UIAccess off. No signing or installation. | [Host checks](../docs/fullscreen-notification-host.md#build-and-packaging) |
-| MigrationTests `--notice-fixture` | Offline plan and policy checks (including cache-only Windows signature verification of the loaded runtime and unsigned test assembly), or an attended D3D11 source plus a passive notice, isolated passive presenter child, simulated loss with a manual click, or intentionally opened overlay. No recorder. | [Notice fixture](frame-pacing.md#fullscreen-notice-fixture) |
+| MigrationTests `--notice-fixture` | Offline plan and policy checks (including synthetic files under `artifacts/notice-offline` and cache-only Windows signature verification of the loaded runtime and unsigned test assembly), or an attended D3D11 source plus a passive notice, isolated passive presenter child, simulated loss with a manual click, or intentionally opened overlay. No recorder. | [Notice fixture](frame-pacing.md#fullscreen-notice-fixture) |
 | `frame-pacing.ps1` | Visible controlled source, desktop/system-audio acquisition, GPU encoding and temporary awake/timer requests | [Controlled pacing](frame-pacing.md) |
 | `audio-clock.ps1` | Generated PCM/timestamp checks and declared engine work; live content-sync evidence is separate | [Audio clock](audio-clock.md) |
 | Game benchmark / lineage | Actual game/controller, capture and sampling effects; expensive batches require prospective admission | [Benchmark](game-benchmark.md), [frame lineage](frame-lineage.md), [admission](experiment-contract.md) |

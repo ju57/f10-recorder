@@ -17,6 +17,19 @@ namespace F10Recorder;
 
 internal static class ReplayNoticeChecks
 {
+    internal static NoticeWindow PresentWarmup(StorageNoticeStack stack, string root)
+    {
+        using var client = NoticeFixture.CreateClient(root, CapturePhase.Buffering);
+        var notices = new RecorderNotifications(item => stack.PresentFromRecorder(client, item, null));
+        notices.SaveFinished("Replay-2026-10-31-00-00-00-000-fixture.mp4", true, new RecorderMetrics
+        {
+            LastSaveLimitedHistory = true,
+            LastSaveAvailableSeconds = 1.25,
+            LastSaveRequestedSeconds = 1800
+        });
+        return stack.Results.Single();
+    }
+
     internal static int Run(string root)
     {
         if (Directory.Exists(root)) throw new IOException("A fresh replay notice root is required.");
@@ -32,13 +45,10 @@ internal static class ReplayNoticeChecks
         using var done = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         Dispatcher.UIThread.Post(async () =>
         {
-            NoticeWindow window = null;
             try
             {
-                window = new NoticeWindow();
-                var notices = new RecorderNotifications((title, message, kind, duration) => window.Present(title, message, kind, duration, null));
-                notices.SaveFinished("Replay-2026-10-31-00-00-00-000-fixture.mp4", true,
-                    new RecorderMetrics { LastSaveLimitedHistory = true, LastSaveAvailableSeconds = 1.25, LastSaveRequestedSeconds = 1800 });
+                using var stack = new StorageNoticeStack();
+                var window = PresentWarmup(stack, root);
                 await Task.Delay(250);
                 string name = AutomationProperties.GetName(window);
                 if (!name.Contains("1.25 s of 1800 s") || !name.Contains("Earlier history unavailable"))
@@ -51,7 +61,10 @@ internal static class ReplayNoticeChecks
                 passed = true;
             }
             catch (Exception failure) { error = failure.ToString(); }
-            finally { window?.Close(); done.Cancel(); }
+            finally
+            {
+                done.Cancel();
+            }
         });
         Dispatcher.UIThread.MainLoop(done.Token);
         File.WriteAllText(Path.Combine(root, "verification.json"), JsonSerializer.Serialize(new { result = passed ? "passed" : "failed", error,

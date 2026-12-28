@@ -1,4 +1,4 @@
-# Standalone CI classifier
+# CI classifier
 
 Run from the target Git repository with Python 3.10+ and recent Git
 (tested with 2.53, requires --no-lazy-fetch). Use a trusted copy of
@@ -53,6 +53,57 @@ report in 280794d against its parent gave the following result.
 The [fixture suite](test_classifier.py) uses isolated temporary Git repositories.
 It distinguishes a README-only final commit from the complete code plus README
 range and checks divergence, protected paths, frozen test input, moves, raw
-filename bytes, missing history and ambiguous ancestry. No workflow consumes
-the tool yet. Hosted routing, summary reporting, latency and Markdown validation
-are separate work. Roll back by removing this directory.
+filename bytes, missing history and ambiguous ancestry.
+
+## Hosted routing
+
+[CI](../../.github/workflows/ci.yml) fetches the event commit with complete
+ancestry and no checkout in the selection job. Both tools come from the PR
+base tip or the main push before commit. PR classification and validation also check the merge
+against the base tip if the branch diverged. No candidate tool runs in that
+job. The full suites still test the candidate in separate read-only jobs.
+
+Every PR opening, update, reopen, draft conversion, ready transition and
+label change compares the complete PR again, even at the same head.
+Drafts run classification, applicable [Markdown validation](../markdown-validator/README.md)
+and offline artifact and review tests on Ubuntu. The selection output
+still describes the applicable suites. A separate lightweight flag defers
+them until ready. A routing failure requests both suites and blocks success.
+Invalid reviewed docs alone fail without starting either suite.
+
+Ready PRs and main pushes run both suites unless only reviewed documentation
+changed. Applying the full-ci label immediately requests both suites, even
+on drafts or docs. Updates while labeled retain that override. Removing it
+starts a fresh decision under ordinary policy. Other label changes also
+recompute the decision so they cannot cancel a run without replacing it.
+Manual dispatch and tags run both suites without a comparison range.
+
+Only first-attempt ready PR events use the required names Core checks
+(Ubuntu) and Windows build. Each requires successful routing and its own
+successful suite, or an intentional skip for reviewed docs. Other events
+and retries use diagnostic names. Automatic PR events supersede earlier
+runs for that PR. Retries and manual runs have isolated concurrency groups.
+Cancellation fails the final gate even if the suites already succeeded.
+
+Before merge, match both required jobs to the **latest automatic PR run**
+for the current head, ready state and labels in Actions. Check its event in
+the summary, run ID and successful conclusion. A historical green result
+can remain visible on the same SHA. Read-only CI cannot revoke it. Reject
+missing, pending, cancelled, failed or mismatched runs. Trigger a fresh PR
+event if needed. Codex review and protected consent remain independent.
+
+Verify transitions by opening a draft with a workflow change, checking
+that neither suite started, then marking it ready without pushing. Confirm
+a distinct run on that head with both suites and both required names.
+If transitions prove unreliable, disable draft deferral and force full
+selection for every PR in a reviewed change. For a broken router restore
+unconditional suites under the two required names on ready PRs, retaining
+all suite steps and isolation of diagnostic runs. Keep protection unchanged.
+
+Run the fixture suites above and in the validator guide, then run
+`python -I -B .github/scripts/test_ci_routing.py` (Git Bash on Windows)
+and `python .github/scripts/test_ci_events.py` (PyYAML). Compare the first
+hosted ordinary docs run from first job start to last required CI finish
+against the [279-second ordinary docs baseline](../../docs/research/ci-baseline/README.md).
+Exclude queue time and separate Codex review. Fixture timing excludes job
+startup and reporting and cannot establish the under-60-second target.

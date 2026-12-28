@@ -1,13 +1,13 @@
 # Controlled frame-pacing verification
 
 Read the [launch-effects index](test-effects.md) before execution. This route
-captures desktop pixels and system audio and needs current-task authorization.
+captures desktop pixels and system audio under the [recording policy](../docs/agents/issue-tracker.md#recording-permission).
 Game overhead and exact frame lineage have separate protocols in
 [game-benchmark.md](game-benchmark.md) and [frame-lineage.md](frame-lineage.md).
 
 ## Source and diagnostic variants
 
-With permission to record a controlled desktop window and system audio, run `./tests/frame-pacing.ps1 -Seconds 45 -FramesPerSecond 60 -RequireAcceptance`. The default source renders checksummed frame IDs on a GPU flip-model swap chain, uses the DXGI frame-latency wait handle, and records `Present` returns plus `GetFrameStatistics` acknowledgements against QPC. The primary display must sustain the requested source rate; on compatible refresh rates the fixture uses hardware presentation intervals. It temporarily requests that the display/system stay awake and balances that request and its timer-resolution request on exit. It uses an isolated profile and does not apply settings or change sign-in startup. Reports, source logs and clips stay under ignored `artifacts/pacing-*` directories. The default tests the production pipeline; `-Variant before-policy` reproduces the former acquisition ceiling equal to output FPS, and `-Variant legacy-input` additionally restores the old lavfi video-input path. The output-only variant retains four-times acquisition headroom but removes the graph FPS stage; output-clock-only retains the old acquisition ceiling with explicit output pacing. Diagnostic rate fields describe the configured production policy; captureArguments records the actual overridden command. Other variants are diagnostic experiments, not shipping policies. `-VideoCodec hevc_nvenc` or `av1_nvenc` exercises those encoders; `-NoAudio` isolates audio scheduling. `-SourceMode paced` retains the GDI/QPC fixture and `legacy` its uneven 16ms timer. `-SourceMode dxgi-static` stops presenting after one second to check that unchanged-desktop recording continues.
+After checking desktop availability, run `./tests/frame-pacing.ps1 -Seconds 45 -FramesPerSecond 60 -RequireAcceptance`. The default source renders checksummed frame IDs on a GPU flip-model swap chain, uses the DXGI frame-latency wait handle, and records `Present` returns plus `GetFrameStatistics` acknowledgements against QPC. The primary display must sustain the requested source rate; on compatible refresh rates the fixture uses hardware presentation intervals. It temporarily requests that the display/system stay awake and balances that request and its timer-resolution request on exit. It uses an isolated profile and does not apply settings or change sign-in startup. Reports, source logs and clips stay under ignored `artifacts/pacing-*` directories. The default tests the production pipeline; `-Variant before-policy` reproduces the former acquisition ceiling equal to output FPS, and `-Variant legacy-input` additionally restores the old lavfi video-input path. The output-only variant retains four-times acquisition headroom but removes the graph FPS stage; output-clock-only retains the old acquisition ceiling with explicit output pacing. Diagnostic rate fields describe the configured production policy; captureArguments records the actual overridden command. Other variants are diagnostic experiments, not shipping policies. `-VideoCodec hevc_nvenc` or `av1_nvenc` exercises those encoders; `-NoAudio` isolates audio scheduling. `-SourceMode paced` retains the GDI/QPC fixture and `legacy` its uneven 16ms timer. `-SourceMode dxgi-static` stops presenting after one second to check that unchanged-desktop recording continues.
 
 ## Source qualification and capture gates
 
@@ -71,7 +71,7 @@ display at its existing resolution. Check restoration before starting another ru
   minimized target after three seconds. Read the three digits and left-click
   once near the middle of the warning while it covers the moving test source.
   Skip the click if the source is missing or the card is unclear. Report the
-  digits and any interruption before opening `witness.json`. The source logs
+  digits and any interruption before opening any private trial files. The source logs
   only clicks it receives. The check requires a single left click inside both
   rectangles, after the first 250 ms and by the last stable sample before
   fade. The four-second card must expire while its problem remains, then
@@ -82,6 +82,29 @@ display at its existing resolution. Check restoration before starting another ru
   The interval starts at simulated status delivery and ends at source mouse
   dispatch. It includes reading and reaction time. It cannot establish the
   two-second real capture-loss deadline, recording exclusion or game behavior.
+  The loss runner reserves a fresh directory with `attempt.json` before UI
+  startup. It binds a trial ID to the Desktop, runner and WorkerChecks module
+  version IDs and requested mode/FPS. Keep the approved build manifest too.
+  After shutdown inspect `result.json` for the first failure, source PID,
+  exit code (null if unknown), cleanup error, missing or empty files and any
+  fallback witness. A warning expiry or recovery assertion is a product
+  failure. Uncertain focus, click or readiness timeout is inconclusive.
+  Invalid mode/FPS consumes the directory without launching. Early source
+  exit or incomplete evidence blocks verification. Only `mechanics-verified`
+  with exit zero and complete files qualifies for independent visual review.
+
+  Keep partial output under the [artifact lifecycle](artifact-lifecycle.md).
+  Follow [evidence closure](experiment-contract.md#evidence-closure) for a
+  planned experiment after producers stop. Never retry in that directory.
+  A failed result write attempts `reporting-failure.json` and stderr.
+  An unwritable root, hard kill or power loss can leave no report or only
+  partial logs. Treat absent or unreadable results as unverified, confirm
+  shutdown separately and preserve the directory.
+
+  From the checkout, `--notice-fixture --check` writes synthetic cases to
+  `artifacts/notice-offline/<id>`. It exercises the real witness and result
+  writer with simulated source and cleanup events, including overlapping
+  failures. It opens no windows and proves no live process or display behavior.
 * **Overlay.** Press O in the source within eight seconds. Click the overlay's
   close button or press Escape within five seconds. Check that controls receive
   input and the source regains focus. Recorder commands are disconnected, the

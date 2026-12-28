@@ -122,6 +122,46 @@ fixture's observed DXGI fullscreen state and independent evidence of the current
 | Selected window, optimized Fullscreen | SRC-W-OPT | SRC-W-OPT-INT | SRC-W-OPT-EXT | Original window marker with unrelated content excluded during optimized fullscreen play. |
 | Selected window, exclusive (post-beta) | SRC-W-EXC | SRC-W-EXC-INT | SRC-W-EXC-EXT | Selected window marker through exclusive entry/exit, including continued exclusion of an unrelated source. |
 
+#### G-CAP checks after the capture investigation
+
+**G-CAP remains open.** [#9 closed on 21 December 2026](https://github.com/ju57/f10-recorder/issues/9#issuecomment-7917032844)
+after six game recordings demonstrated feasibility on the reference PC.
+No beta row passed on that evidence alone. Bind each result below to the
+integrated candidate and its exact binaries. Earlier timings apply only
+to the builds tested.
+
+For each required mode, pair the game setting with independent presentation
+evidence. Join source IDs and native acquisition times to packet PTS/DTS
+and decoded pictures through each switch. Check timestamp order and decode
+through EOF. The [game clips](../docs/research/capture-presentation.md#evidence-by-source)
+lacked per-picture source IDs and native desktop acquisition times.
+[Monitor IDs 615 and 879 and window IDs 614 and 878](../docs/research/capture-presentation.md#freshness-at-the-four-disputed-switches)
+were fresh submissions. Verify physical presentation independently at the
+corresponding switches. Keep uncorroborated pictures inconclusive.
+
+- **[Monitor #18](https://github.com/ju57/f10-recorder/issues/18).** The
+  [4.025 s blackout result](../docs/research/capture-presentation.md#physical-warning-on-4e753a2)
+  missed the visible deadline. With a remaining display continuously usable,
+  measure actual capture loss to a legible failure notice within 2 s.
+  Record blackouts separately. Keep the original loss time even if a panel
+  goes dark. Worker dispatch alone cannot establish visibility. Verify healthy
+  advancing capture on the same physical monitor within 10 s of supported
+  return in a fresh session. Respect Pause and storage holds.
+- **[Selected window #19](https://github.com/ju57/f10-recorder/issues/19).**
+  Stall submissions without hiding the window. Verify legible confirmed loss
+  on the correct display within 2 s. Distinguish the [provisional delay notice](../docs/research/capture-presentation.md#worker-interruptions-and-visible-feedback)
+  from confirmed failure. Resume fresh submissions with changes confined to
+  the same 287 pixels of the 160 × 90 sample, below the [original motion threshold](../docs/research/capture-presentation.md#recovery-on-the-original-window).
+  With replay enabled and storage admitted, require healthy automatic recovery
+  on the original window in a fresh session within 10 s of supported return,
+  without minimizing, restoring or reselecting it. Use independent acquisition
+  evidence to distinguish new submissions from stale repeats. Verify that
+  replaying old frames cannot trigger recovery.
+
+For both sources, decode retained and fresh Saves. Verify the retained Save
+discloses the missing tail, the fresh session inherits no gap and neither
+file contains another display's or an outside-window marker, as applicable.
+
 ### Reference product rows
 
 | Row ID | Route and planned inputs | Required witness |
@@ -146,7 +186,7 @@ coverage claims. Keep remaining combinations open until suitable reviewed eviden
 | Cell | Required planned combinations and evidence | Current qualification status |
 | --- | --- | --- |
 | Workload/API | Repeat source/mode and overhead checks per claimed CS2 route with a pinned local D3D11 demo. For each claimed D3D12 or Vulkan route, bind the exact game, build, renderer and repeatable scene, then run the same checks with a qualified collector for that workload. A fixture result covers its own source. | Open. Exact game builds, demo and API proof are pending. |
-| Presentation, source identity and coexistence | Include 1280×960 visibly stretched to 1920×1080, visible borders, fixed Native canvas across resize, rotation/DPI changes and different manual/replay start canvases. Whole display follows the chosen monitor across focus/close/minimize and preserves identity across primary change. Selected window never falls back to the desktop on loss, minimize or reused handle. Verify clean F10 UI/indicator/notices/screenshots, overlay focus and actual fresh NVIDIA Instant Replay with restoration for each claimed native route. | Open, including [#9](https://github.com/ju57/f10-recorder/issues/9) and [#20](https://github.com/ju57/f10-recorder/issues/20). |
+| Presentation, source identity and coexistence | Include 1280×960 visibly stretched to 1920×1080, visible borders, fixed Native canvas across resize, rotation/DPI changes and different manual/replay start canvases. Whole display follows the chosen monitor across focus/close/minimize and preserves identity across primary change. Selected window never falls back to the desktop on loss, minimize or reused handle. Verify clean F10 UI/indicator/notices/screenshots, overlay focus and actual fresh NVIDIA Instant Replay with restoration for each claimed native route. | Open. See [G-CAP checks](#g-cap-checks-after-the-capture-investigation), [#20](https://github.com/ju57/f10-recorder/issues/20) and [#44](https://github.com/ju57/f10-recorder/issues/44). |
 | Codec, quality and range | Cover Native and explicit 720p/1080p/1440p/2160p, 24/30/60/120 FPS, 5/20/100 Mbps and all replay-duration selections in focused configuration checks. Use 720p/24/5, 1080p/30/20, 1440p/60/40, 1080p/120/20 and 2160p/120/100 as boundary profiles where exposed. A failed high-demand combination stays open. | Open. |
 | Audio | No inputs, system only, mic only, both mixed, both with system first/mic second on separate tracks, and expected silent mic track when disabled/muted/unavailable. Test named playback/mic endpoints, physical return versus changed device/default, format/clock change, access denied and restored, levels and hold-to-talk focus/lock/suspend. Use at least one real USB playback/mic route and one different onboard or HDMI playback route, with actual identity and format recorded. | Open. Synthetic clock tests provide mechanism evidence. |
 | Storage | Local SSD/NTFS, same-volume protected original/hardlink, different supported local volumes and full-copy fallback. Check the default cache and explicit high-demand allowance, file/volume allocation, permission/path errors, bounded quota/pressure, retired inputs, destination ownership and manual recovery. | Open. |

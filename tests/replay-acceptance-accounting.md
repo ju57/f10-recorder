@@ -136,8 +136,8 @@ acceptance. Its fresh absolute ignored root preserves diagnostics on failure.
 pairs against the unchanged qualified five-minute product and passed frozen UI
 host. Preparation reads display/default-audio metadata and preservation files,
 hashes inputs and writes plans; it records nothing. Preview with
-`tests/replay-acceptance-batch.ps1 -PlanFile <plan> -Plan`. Run requires separate
-direct recording authorization and independent exact-plan review. No capture
+`tests/replay-acceptance-batch.ps1 -PlanFile <plan> -Plan`. Run requires verified
+[recording scope](../docs/agents/issue-tracker.md#recording-permission) and independent exact-plan review. No capture
 authorization follows from selecting the cold/warm definition.
 
 The batch permits ten primary-monitor/default-system-audio acquisitions, each

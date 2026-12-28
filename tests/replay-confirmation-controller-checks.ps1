@@ -63,7 +63,7 @@ Need ((Get-ControllerFixtureImage) -ceq $runtime[0]) 'monitor-keeps-dotnet-fixtu
 $a=[pscustomobject]@{controllerKind='issue19-window-cohort-v1'}
 $clock=$watch
 $wholeLimitSeconds=7200
-$p=[pscustomobject]@{Root=(Join-Path $PSScriptRoot 'dummy output');Order=@('T01','T02','T03','H02','H01','H03');ReplayMinutes=1}
+$p=[pscustomobject]@{Root=(Join-Path $PSScriptRoot 'dummy output');Order=@('T01','T02','T03','H02','H01','H03');ReplayMinutes=1;FreshCandidateAdmission='issue19-selected-window-fresh-v1'}
 $helper=@((Join-Path $PSScriptRoot 'F10Recorder.WorkerChecks.dll'))
 $fixture=Get-ControllerFixtureImage
 Need ($fixture -ceq (Join-Path $PSScriptRoot 'F10Recorder.WorkerChecks.exe')) 'window-uses-bound-apphost'
@@ -77,6 +77,18 @@ foreach($minutes in 1,5,30){
  $rawChildren+=$rawChildren[0].PSObject.Copy()
  Assert-ObservedArgumentEvidence
  Need ($rawChildren.Count -eq 7) "window-six-cases-and-repeat-${minutes}m"
+ $p.FreshCandidateAdmission='selected-window-native-1600x900-fresh-v2'
+ Need (Rejected {Assert-ObservedArgumentEvidence}) "window-native-rejects-hd-fixture-${minutes}m"
+ foreach($child in $rawChildren){
+  $child.arguments=$child.arguments.Replace('--replay-calibration-duration-fixture','--replay-native-window-fixture')
+ }
+ Assert-ObservedArgumentEvidence
+ Need ($rawChildren.Count -eq 7) "window-native-six-cases-and-repeat-${minutes}m"
+ $p.FreshCandidateAdmission='issue19-selected-window-fresh-v1'
+ Need (Rejected {Assert-ObservedArgumentEvidence}) "window-hd-rejects-native-fixture-${minutes}m"
+ foreach($child in $rawChildren){
+  $child.arguments=$child.arguments.Replace('--replay-native-window-fixture','--replay-calibration-duration-fixture')
+ }
  $rawChildren[6].arguments+=' -extra'
  Need (Rejected {Assert-ObservedArgumentEvidence}) "window-repeated-instance-changed-${minutes}m"
  $rawChildren=@($rawChildren[0])

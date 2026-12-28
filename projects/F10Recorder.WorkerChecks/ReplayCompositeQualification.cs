@@ -33,8 +33,12 @@ internal static partial class ReplayCalibrationRun
         }
     }
     internal static string[] InspectionArguments(string root, string file, double seconds, bool audio = true,
-        AudioTrackLayout layout = AudioTrackLayout.Mixed)
+        AudioTrackLayout layout = AudioTrackLayout.Mixed, WindowCanvas canvas = WindowCanvas.FullHd)
     {
+        Require(canvas == WindowCanvas.FullHd || audio && layout == AudioTrackLayout.Mixed,
+            "Native window inspection requires the reviewed stereo track.");
+        var (width, height) = canvas.Size();
+        string crop = FormattableString.Invariant($"crop={width}:{height - 96}:0:96");
         string select = "select='" + string.Join("+", InspectionFrames(seconds).Select(n => "eq(n," + n + ")")) + "'";
         string evidence = Path.Combine(root, Path.GetFileName(file));
         var full = ReplayExactExport.DecodeArguments(file, audio, 60);
@@ -43,7 +47,7 @@ internal static partial class ReplayCalibrationRun
             : audio ? ["-af", "astats=metadata=0:reset=0"] : [];
         return [.. full.Take(full.Count - 3), .. statistics, "-f", "null", "-",
             "-map", "0:v:0", "-vf", select + ",crop=576:48:16:8,scale=24:2:flags=neighbor,format=gray", "-frames:v", "3", "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", evidence + ".barcodes.raw",
-            "-map", "0:v:0", "-vf", select + ",crop=1920:984:0:96,scale=64:36:flags=neighbor,format=rgb24", "-frames:v", "3", "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", evidence + ".pictures.raw"];
+            "-map", "0:v:0", "-vf", select + "," + crop + ",scale=64:36:flags=neighbor,format=rgb24", "-frames:v", "3", "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", evidence + ".pictures.raw"];
     }
     // Only the thirty-minute selected-window dummy workload is paced.
     // Keep a single allowance across files and discard unused time after stalls.

@@ -80,9 +80,13 @@ Check these separately for each supported [display mode](../docs/beta-spec.md#fu
 Use a harmless input target for click tests. A window visibility flag or a
 successful render alone cannot establish that the player saw a notice.
 
-1. With the overlay closed, verify a readable save confirmation for about four
+1. With the overlay closed, verify a readable save confirmation for about five
    seconds. The game must retain focus and receive pointer and keyboard input
-   even over the card. The card has no buttons or hover actions.
+   even over the card. The card has no buttons or hover actions. Check the
+   separate interactive surfaces for file and folder actions. Hovering over
+   their result or focusing an action pauses the timer. Briefly hiding the
+   notices for screenshots preserves the remaining time. Other transient
+   notices keep their individual durations.
 2. Keep a storage warning visible through a transient save result. Open F10's
    overlay intentionally and dismiss the warning there. Check that the control
    responds, the game receives no corresponding action, and the storage hold
@@ -102,13 +106,19 @@ Read the selected route's complete effects and bounds before execution.
 
 ### F10Recorder.MigrationTests
 
-`F10Recorder.MigrationTests <fresh-root> --storage-notice-ui` shows only an owned
-non-activating notification using software rendering. It verifies persistence
+`F10Recorder.MigrationTests <fresh-root> --storage-notice-ui` shows only owned
+non-activating notifications using software rendering. It verifies persistence
 beyond six seconds, individual dismissal from a separate interactive control,
 native click-through styles and layer opacity, simultaneous problem/save independence,
 screenshot-preparation hiding/restoration, and a later success notice's finite
-lifetime. It writes its own rendered PNG
-and report, then closes the window within twenty seconds. No recorder/worker,
+lifetime. Simulate two independent holds on a result timer from the
+interactive panels. The result remains while either hold is active.
+After release it must expire, leaving the storage problem intact.
+Twice suspend a partly elapsed result during simulated screenshot
+preparation and restore it. It must keep the remaining time.
+A recycled card showing an export failure must stay until dismissal and
+carry no previous file actions. Use no physical input. It writes its own rendered PNG
+and report, then closes the windows within twenty seconds. No recorder/worker,
 engine, desktop/audio capture, model activation, preference/startup write or
 installation occurs. Malformed notice routes reject before UI creation.
 
@@ -127,6 +137,45 @@ software-only controls and passive notices through never-shown windows.
 It checks that selected-window loss survives a concurrent screenshot result,
 respects dismissal and clears on pause or recovery. It does not measure
 visible duration or prove fullscreen visibility or exclusion from footage.
+One controlled worker batch sends a display outage and successful Save
+together while a storage problem is present. The three hidden cards
+must remain independent. Check the interruption wording again on recovery
+and when the monitor has already recovered in the same batch. The Save
+card must still describe the saved interval and the gap after display loss.
+Repeat with the source card already dismissed. Start a simulated shortcut
+Apply while an interruption is present and deliver a new interruption
+before the reply. Verify the first card survives the start of Apply,
+the second appears on confirmation and a dismissal survives the next poll.
+Deliver an active recording message followed by loss in one reply and
+again in two successive replies. In both cases remove only obsolete
+readiness. Preserve any Save result and independent storage warning.
+An Apply that can preserve paused history must not promise a new buffer
+before the worker confirms its effect.
+Queue a Save behind an active request. Verify the queued card disappears
+when promoted or finished and preserves the active request's result.
+Deliver a pending launch through the worker protocol. Verify that the
+waiting message clears on the first positive count and stays dismissed
+for the same attempt if hidden by the user, including across Apply.
+While buffering, repeat a positive encoded frame count from the same
+worker and producer as the shared clock advances. Expect a warning after
+750 ms of observed delay. Count at most 250 ms of local monotonic time
+per distinct reply. Repainting an old status, a single delayed reply
+and a batch of queued updates must leave the warning hidden. Adjust only
+the test timestamps to check a wall clock rollback. Retain the warning
+or its dismissal through a pending Apply on the same producer. Clear
+feedback on progress or producer change. The provisional warning must
+leave Save eligibility unchanged and give way to a confirmed interruption.
+Send a recovery and a second loss with the original reason in one poll.
+The second warning must appear once even if the first was dismissed.
+Check both recovery and minimization. Pass two distinct recovery warnings
+with identical wording through consecutive serialized worker replies.
+A change of wording alone must respect dismissal. Returning to an
+unlabelled interruption must retire the previous warning identity.
+Give two identical gap descriptions
+different published paths. Require independent actions on the desktop
+and overlay, preserving the file and request ID on a queued result
+even when the saved event arrives in a later reply.
+No actual shortcut is registered by this control.
 It checks native notification styles and opacity before first show, plus separate
 overlay and desktop dismissal during simulated screenshot preparation. It also
 checks the overlay dismiss icon geometry in an offscreen render. It requests

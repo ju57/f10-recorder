@@ -6,6 +6,11 @@ namespace F10Recorder;
 // endpoint and clock. The recorder always uses these Windows operations.
 public sealed partial class LoopbackAudio
 {
+    static void ReleaseReference(object instance)
+    {
+        if (Marshal.IsComObject(instance)) Marshal.ReleaseComObject(instance);
+    }
+
     static IMMDeviceEnumerator CreateEnumerator() =>
         (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
 

@@ -53,7 +53,7 @@ internal sealed class ReplayManifestStream
                 if (Encoding.UTF8.GetByteCount(text) > 1_048_576) throw new IOException("Replay manifest exceeds its bounded publication size.");
                 string temporary = manifest + ".tmp";
                 File.WriteAllText(temporary, text, new UTF8Encoding(false));
-                File.Move(temporary, manifest, true);
+                ReplaceList(temporary, manifest, File.Move);
                 lastIndex = index; lastStart = start; lastEnd = end;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or OverflowException)
@@ -62,9 +62,36 @@ internal sealed class ReplayManifestStream
         return true;
     }
 
+    internal static void ReplaceList(string staged, string destination, Action<string, string, bool> move)
+    {
+        try
+        {
+            move(staged, destination, true);
+        }
+        catch (UnauthorizedAccessException error) when (error.HResult == unchecked((int)0x80070005))
+        {
+            // Windows can return access denied while a reader still has the old name open.
+            // Retry the same atomic move once, without sleeping or deleting either file.
+            move(staged, destination, true);
+        }
+    }
+
     internal List<Segment> Read()
     {
-        lock (gate) { CheckHealthy(); return read(manifest, directory); }
+        lock (gate)
+        {
+            CheckHealthy();
+            var segments = read(manifest, directory);
+            // The live reader tolerates a missing list and an incomplete
+            // last line. Once stdout closes we know what was published,
+            // even if Pause preceded the first maintenance observation.
+            if (completed.Task.IsCompleted && lines.Count > 0 &&
+                (segments.Count != lines.Count || segments[^1].Start != lastStart || segments[^1].End != lastEnd))
+            {
+                throw new IOException("The closed replay list no longer matches the published recording history.");
+            }
+            return segments;
+        }
     }
     internal void Complete() => completed.TrySetResult();
     internal void WaitForCompletion(int milliseconds)

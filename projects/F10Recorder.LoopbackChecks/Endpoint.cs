@@ -105,7 +105,8 @@ public sealed partial class LoopbackAudio
             if (ms >= 4000) Starting?.Invoke(this);
             return 0;
         }
-        public int Stop() { Stops++; return 0; }
+        internal Func<int> OnStop;
+        public int Stop() { Stops++; return OnStop?.Invoke() ?? 0; }
 
         public int GetNextPacketSize(out uint frames)
         {

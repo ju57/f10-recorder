@@ -2,8 +2,9 @@
 
 This verification-only adapter supplies process evidence for issue #13. It runs
 one reviewed tiny fixture through WorkerChecks' early `--pilot-stage*` dispatcher.
-It does not run a calibration engine or qualify recordings. Issue #13's four
-original criteria, issues #9/#12 and all twelve release gates remain open.
+It does not run a calibration engine or qualify recordings. This stage alone
+cannot satisfy the four original criteria of #13. It leaves #12 and all
+twelve release gates, including G-CAP, open.
 
 ## Preview and explicit execution
 

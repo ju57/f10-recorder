@@ -24,35 +24,52 @@ internal static class ReplayHybridPlanChecks
                     "All selected source streams require one common-clock translation.");
             }
         const int rate = 60;
+        // A silent display interruption left fourteen complete seconds and
+        // 21 pictures. Both CSV endpoints rounded up by a third of a µs.
+        var silent = Enumerable.Range(0, 15).Select(n =>
+        {
+            var input = Input(142 + n * rate, n == 14 ? 21 : rate, rate);
+            return input with { Start = Math.Round(input.Start, 6), End = Math.Round(input.End, 6),
+                Index = input.Index with { Audio = [] } };
+        }).ToArray();
+        Reject<IOException>(() => ReplayHybridPlan.Create(silent, new(2.366667, 16.716667, 60), rate, false),
+            "An already accepted cut was silently shortened.");
+        double verified = ReplayHybridPlan.RetainedEnd(silent[^1], rate, false);
+        var frozen = ReplayHybridPlan.RetainedInterval(silent[0].Start, verified, 60, rate);
+        var display = ReplayHybridPlan.Create(silent, frozen, rate, false);
+        Require(display.FirstFrame == 142 && display.EndFrame == 1003 && display.Parts.Sum(p => p.Count) == 861,
+            "Silent display loss changed the retained physical pictures.");
+        Reject<IOException>(() => ReplayHybridPlan.RetainedEnd(silent[^1] with { End = 16.733333 }, rate, false),
+            "Inconsistent silent display timestamps were accepted.");
         // A 60 FPS boundary recorded by the segmenter at six decimal places.
         var listed = Input(445, 60, rate) with { Start = 7.416667, End = 8.416667 };
-        var retained = ReplayHybridPlan.WindowAudioEnd(listed, rate);
+        var retained = ReplayHybridPlan.RetainedEnd(listed, rate, true);
         var postLoss = ReplayHybridPlan.Create([Input(385, 60, rate), listed],
             new(7, retained, 60), rate, true);
         Require(postLoss.EndFrame == 505, "Rounded CSV invented a picture after the window stopped.");
-        var exactSecond = ReplayHybridPlan.WindowInterval(listed.Start, retained, 60, rate);
+        var exactSecond = ReplayHybridPlan.RetainedInterval(listed.Start, retained, 60, rate);
         Require(exactSecond.Start == 445d / rate, "Rounded CSV hid a full second of completed history.");
-        var exactMinute = ReplayHybridPlan.WindowInterval(2, 3787d / rate, 60, rate);
+        var exactMinute = ReplayHybridPlan.RetainedInterval(2, 3787d / rate, 60, rate);
         Require(ReplayHybridPlan.FrameAtOrAfter(exactMinute.Start, rate) == 187,
             "Subtracting one minute from a verified physical cutoff lost the first picture.");
-        Require(ReplayHybridPlan.WindowStart(7.416668, rate) == 7.416668, "Changed an off-grid boundary.");
+        Require(ReplayHybridPlan.RetainedStart(7.416668, rate) == 7.416668, "Changed an off-grid boundary.");
         double later = Math.BitIncrement(3787d / rate);
-        Require(ReplayHybridPlan.WindowInterval(2, later, 60, rate).Start == later - 60,
+        Require(ReplayHybridPlan.RetainedInterval(2, later, 60, rate).Start == later - 60,
             "Rounded a non-frame cutoff.");
-        Reject<IOException>(() => ReplayHybridPlan.WindowInterval(listed.Start, retained - 1d / rate, 60, rate),
+        Reject<IOException>(() => ReplayHybridPlan.RetainedInterval(listed.Start, retained - 1d / rate, 60, rate),
             "Admitted fewer than 60 complete pictures.");
         Reject<IOException>(() => ReplayInterval.AtRequest([new() { Start = listed.Start }], retained, 60),
             "An ordinary press used the window-only adjustment.");
         var tail = Input(146, 21, rate);
         var early = tail with { Index = tail.Index with { Audio = [new(0, 240107, 1024)] } };
-        Require(ReplayHybridPlan.WindowAudioEnd(early, rate) == 161d / rate,
+        Require(ReplayHybridPlan.RetainedEnd(early, rate, true) == 161d / rate,
             "Window loss included six pictures after audio ended.");
-        Require(ReplayHybridPlan.WindowAudioEnd(tail, rate) == tail.End,
+        Require(ReplayHybridPlan.RetainedEnd(tail, rate, true) == tail.End,
             "Window loss cut a complete final picture.");
         var acrossWrap = Input(ReplayTransportReader.TimestampModulus / 1500 - 20, 60, rate);
-        Require(ReplayHybridPlan.WindowAudioEnd(acrossWrap, rate) == acrossWrap.End,
+        Require(ReplayHybridPlan.RetainedEnd(acrossWrap, rate, true) == acrossWrap.End,
             "Wrapped AAC timestamps shortened the retained window.");
-        Reject<IOException>(() => ReplayHybridPlan.WindowAudioEnd(tail with { Index = tail.Index with { Audio = [] } }, rate),
+        Reject<IOException>(() => ReplayHybridPlan.RetainedEnd(tail with { Index = tail.Index with { Audio = [] } }, rate, true),
             "Missing audio was treated as a complete window tail.");
         foreach (int fps in new[] { 24, 60, 120 })
         {

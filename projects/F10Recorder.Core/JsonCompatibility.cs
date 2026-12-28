@@ -7,6 +7,7 @@ namespace System.Web.Script.Serialization;
 public sealed class JavaScriptSerializer
 {
     static readonly JsonSerializerOptions Options = new() { IncludeFields = true };
-    public string Serialize(object value) => JsonSerializer.Serialize(value, value?.GetType() ?? typeof(object), Options);
+    public string Serialize(object value) => JsonSerializer.Serialize(value, value?.GetType() ?? typeof(object),
+        Options);
     public T Deserialize<T>(string text) => JsonSerializer.Deserialize<T>(text, Options);
 }

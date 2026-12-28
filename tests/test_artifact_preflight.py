@@ -13,6 +13,15 @@ def destination(parent="a", **changes):
 
 
 class PreflightTests(unittest.TestCase):
+    def test_outstanding_work_on_the_same_volume_consumes_capacity(self):
+        first = estimate([destination(reserve=21)], lambda p: ("shared", 100))
+        second = [destination("b")]
+        self.assertTrue(estimate(second, lambda p: ("shared", 100))["estimateFits"])
+        result = estimate(second, lambda p: ("shared", 100), outstanding=first["volumes"])
+        self.assertFalse(result["estimateFits"])
+        self.assertEqual(result["volumes"]["shared"]["headroom"], -1)
+        self.assertEqual(first["volumes"]["shared"]["committed"], 40)
+
     def test_shared_volume_combines_budgets_and_strictest_reserve(self):
         plan = [destination(), destination("b", reserve=21)]
         self.assertTrue(estimate(plan, lambda p: (p, 100))["estimateFits"])

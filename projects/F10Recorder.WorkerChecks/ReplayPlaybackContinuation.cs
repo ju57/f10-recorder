@@ -44,7 +44,7 @@ internal static partial class ReplayCalibrationRun
         Console.WriteLine("Offline --playback-continuation-prepare <t01.json> <manifest> <reviewed SHA256> <fresh-folder> " +
             "and --playback-continuation-check <continuation.json> <SHA256> <fresh-scratch> verify retained files, " +
             "host, display, binaries, budget and private storage. Synthetic rehearsal only. No children or windows. " +
-            "Separate approval required for --playback-continuation-run <continuation.json> <SHA256> --record-five-primary-video-cases. " +
+            "Verify task recording scope before --playback-continuation-run <continuation.json> <SHA256> --record-five-primary-video-cases. " +
             ContinuationEffects);
         Console.WriteLine(JsonSerializer.Serialize(PlaybackBounds()));
         return 0;

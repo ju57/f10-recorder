@@ -75,7 +75,7 @@ internal static partial class ReplayCalibrationRun
         Require(e.GetProperty("kind").GetString() == p.FreshCandidateAdmission
             && e.GetProperty("windowsSha256").GetString() == ReplayReferenceModel.AssemblyHash
             && e.GetProperty("coreSha256").GetString() == ReplayReferenceModel.CoreHash
-            && e.GetProperty("recipeHash").GetString() == ReplayCalibrationCatalog.RecipeHash
+            && e.GetProperty("recipeHash").GetString() == ReplayCalibrationCatalog.RecipeFor(MeasurementCanvas(p))
             && e.GetProperty("observationMilliseconds").GetInt32() == ReplayCapacityPolicy.CoverageMilliseconds
             && e.GetProperty("sourceSeconds").GetInt32() == AcquisitionSeconds(p) && e.GetProperty("sources").GetInt32() == p.Order.Length
             && (!DurationQualification(p) || e.GetProperty("replayMinutes").GetInt32() == p.ReplayMinutes)

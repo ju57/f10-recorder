@@ -1,6 +1,6 @@
 ---
 name: f10-pr
-description: Draft or refresh a ju57/f10-recorder pull request body from the issue, diff, evidence and review results. Use for all F10 PRs including investigations, documentation and epic consolidation.
+description: Draft or update the body of any F10 pull request, including documentation, investigation and consolidation reports. Excludes status checks, code review and merge operations.
 ---
 
 # F10 pull requests
@@ -27,7 +27,7 @@ Pair **Before** and **After** observations on the same scenario. Show the failur
 
 ## Verification
 
-Record the checks actually run, their results and what remains untested. Identify independent reviewers, the revision checked and how findings were resolved. Distinguish local checks from hosted CI and Codex review. Refresh stale results after a push and label pending checks explicitly. Avoid repeating the evidence section.
+Record checks run, results and limits. Follow the [review procedure](../../../docs/agents/issue-tracker.md#review-before-merge) for reviewer identities, separate results, revision and finding resolution. Distinguish local checks from hosted CI and GitHub Codex review. Refresh stale results after a push and label pending checks explicitly.
 
 ## Merge Danger
 

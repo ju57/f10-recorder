@@ -2,14 +2,110 @@
 
 Game benchmark collection requires a prospective JSON plan. Ordinary builds and
 core checks do not use this contract. All evidence stays in a fresh directory
-under ignored `artifacts/`. The controller still owns game/source setup, desktop
-authorization and restoration; these scripts do not launch a game or change
+under ignored `artifacts/`. The controller still owns game/source setup,
+[recording scope](../docs/agents/issue-tracker.md#recording-permission)
+and restoration. These scripts do not launch a game or change
 NVIDIA settings.
 
 Use the [artifact lifecycle](artifact-lifecycle.md) for retained fixtures,
 disposable copies and recovery after an interrupted trial.
 
+## Trial preparation
+
+Use the game benchmark as the first route for this read-only report.
+In the existing checkpoint below the summary, fill in each row with
+**result, source and remaining check**. Use verified, blocked, unknown,
+runtime-only or inapplicable with a reason. Stop on unknown prerequisites.
+Do not launch, admit a trial or change a profile to prepare this report.
+
+| Area | Source and question |
+| --- | --- |
+| Build | Compare plan identity hashes using `python tests/experiment_contract.py verify-inputs PLAN`. Check actual paths with `Assert-ExperimentInputs`. Running identities remain runtime-only. |
+| Calibration | For a private check, cite its [test limits](#before-new-recordings). For ordinary recording, identify the [applicable measurement](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder), profile, duration, volume and any gaps. |
+| Evidence | Which retained result covers the claim? Apply [reuse rules](#before-new-recordings) and identify the smallest missing observation. |
+| Disk | Link the [preflight](artifact-lifecycle.md#before-a-trial) for output, scratch, retention and reserves on each volume. Recheck live budgets at admission and during the trial. |
+| Isolation | Review the plan, separate profile, output paths, sources, foreground requirement and shutdown route. Confirm worker ownership at runtime. |
+
+`game-benchmark.ps1 -ValidatePlan -ExperimentPlan PLAN` checks the schema
+only. This report never substitutes for live checks or permission.
+
+## Trial interruptions
+
+Declare whether foreground is essential before starting. Only invalidate
+a trial for focus loss if it is required. Switching applications during
+whole-display capture alone does not change the source. Before intrusive
+work check for recent activity. Defer on unknown or busy input, never
+take focus from the user. Prefer an equivalent background route.
+
+Both CS2 measurement modes require the game in front. The runner defers
+before admission until five seconds of inactivity can be established.
+During measurement the existing status polls include observation time,
+previous and current window handles and process IDs, last input age,
+controller operation and recorder state in the local samples. The worker
+and failure reports include setup transitions with the last known worker
+state, even if the scene never resumes. Keep a
+timestamped record of external controller actions with the trial.
+Polling can miss short transitions. Do not collect input content or
+monitor outside the test. Preserve the failed run and confirm shutdown.
+
+Review the timeline and record the reason, evidence and counters in the
+checkpoint across fresh directories and handoffs for the same check.
+Start at zero. Count an attempted retry before launching it. These limits
+apply only to [authorized retries](../docs/agents/issue-tracker.md#recording-permission).
+
+| Classification | Evidence and action |
+| --- | --- |
+| Human | Corroborated user intervention, such as a confirmed window switch. Wait for idle and retry at most twice consecutively. Then suspend this check, report and continue independent work. |
+| Technical | Evidence implicates the product, controller or environment. Investigate before repeating. |
+| Inconclusive | Default for an unexplained mismatch, including recent input alone. Allow one diagnostic retry with a named additional observation, then investigate another way. |
+
+Use the following decision before scheduling a retry. Supply the reviewed
+classification and counts already attempted. Reset consecutive human
+retries after a different outcome. Keep the diagnostic count across
+interruptions until the check is resolved.
+
+```powershell
+. ./tests/experiment-runtime.ps1
+Get-TrialDecision -Interruption $classification -HumanRetries $humanRetries -DiagnosticRetries $diagnosticRetries
+```
+
+Only `RetryWhenIdle` and `Diagnose` permit a new attempt after normal
+preparation. Respect holds and stricter limits. Use a fresh experiment
+and requalify as required. Never clear a blocked run, silently replace
+a sample, extend a fixed batch or treat a passing retry as a diagnosis.
+
 ## Before new recordings
+
+Choose the least costly route that answers each open criterion. Consult the
+[verification planner](../tools/verification-plan/README.md#choose-an-observation)
+for supported cases. Skip any step whose evidence is already sufficient.
+
+| Level | Use when | Evidence boundary |
+| --- | --- | --- |
+| Offline | A simulation, generated input or [verified closed segments](window-capture.md#retained-replay-from-closed-samples) can reproduce the failure. | No new recording. A closed Save cannot prove live acquisition or timing. |
+| Functional | The question needs a controlled real source. For example, observe [one minimize](window-capture.md#stop-on-minimize) or [a private Save after loss](window-capture.md#selected-window-measurements). | Only a documented isolated test route with its own limits can run without production calibration. Report the exact observation. Keep worker, storage, performance and release evidence separate. |
+| Qualification | The criterion needs the actual worker, storage admission, a benchmark or release evidence. | Use the required product path and its full checks. Check compatible measurements first. A private profile alone changes no admission rules. |
+
+Before any recording, put four answers in the existing plan or checkpoint.
+
+1. What behavior and decision require this observation?
+2. Which evidence still applies, and why is it insufficient?
+3. What is the shortest supported trial, including sources, count and stop rule?
+4. Which calibration applies, or which private test limits cover this check?
+
+After a correction repeat only the affected observations during development.
+Retain mandatory regression and final checks. If no bounded route fits,
+leave that claim open, explain the missing product evidence and continue
+independent checks. Never substitute a private budget for worker admission.
+
+**A new build alone never justifies six recordings.** Before proposing a
+training and held-out batch, identify the exact failed or missing check in
+the [catalog and rebuild evidence](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder).
+Distinguish a changed profile or incompatible build from missing package
+files, historical proof and insufficient free space. Recover available
+proof first. New measurements cannot fix a disk shortfall. If a new model
+is necessary, justify the affected profile and duration and keep all three
+training and three held-out acquisitions for each required direct measurement.
 
 Before investing in a new harness, identify the production entry point and
 the decision the result will change. Trace the proposed route against that

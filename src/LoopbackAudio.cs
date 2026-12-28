@@ -81,7 +81,10 @@ namespace F10Recorder
         // Device invalidation, resource invalidation or audio service stopped.
         // Clock uncertainty and transport errors must still fail capture.
         private static bool DeviceLost(COMException error) =>
-            (uint)error.ErrorCode is 0x88890004 or 0x88890026 or 0x88890010;
+            DeviceLost(error.ErrorCode);
+
+        private static bool DeviceLost(int result) =>
+            (uint)result is 0x88890004 or 0x88890026 or 0x88890010;
 
         public void Start(Stream output)
         {
@@ -126,7 +129,13 @@ namespace F10Recorder
                 close = destination;
             }
             // NamedPipeServerStream.Dispose interrupts a synchronous blocked write.
-            if (close != null) { try { close.Dispose(); } catch { } }
+            try { close?.Dispose(); }
+            catch (Exception error)
+            {
+                // CaptureSession retains its pipe for final disposal. Worker exit
+                // alone says nothing about whether this close succeeded.
+                ReportCleanup(ref closeReported, "destination close", error.HResult);
+            }
             if (join != null && join != Thread.CurrentThread) join.Join(1500);
         }
 
@@ -290,7 +299,16 @@ namespace F10Recorder
             }
             finally
             {
-                if (started && client != null) { try { client.Stop(); } catch { } }
+                if (started && client != null)
+                {
+                    int result;
+                    try { result = client.Stop(); }
+                    catch (Exception error) { result = error.HResult; }
+                    if (result < 0 && !DeviceLost(result))
+                    {
+                        ReportCleanup(ref stopReported, "endpoint stop", result);
+                    }
+                }
                 if (format != IntPtr.Zero) Marshal.FreeCoTaskMem(format);
                 Release(capture);
                 Release(client);
@@ -357,8 +375,24 @@ namespace F10Recorder
         private static void Check(int result) { if (result < 0) Marshal.ThrowExceptionForHR(result); }
         private static void Release(object instance)
         {
-            if (instance != null && Marshal.IsComObject(instance))
-            { try { Marshal.ReleaseComObject(instance); } catch { } }
+            if (instance == null) return;
+            try { ReleaseReference(instance); }
+            catch (Exception error)
+            {
+                ReportCleanup(ref releaseReported, "interface release", error.HResult);
+            }
+        }
+
+        // Reopens and device polling can repeat the same failure indefinitely.
+        // Keep cleanup diagnostics separate from the primary transport outcome.
+        private static int closeReported, stopReported, releaseReported;
+
+        private static void ReportCleanup(ref int reported, string operation, int result)
+        {
+            if (Interlocked.Exchange(ref reported, 1) == 0)
+            {
+                Log.Write($"Audio {operation} failed (0x{result:X8}). Cleanup uncertain.");
+            }
         }
 
         // Method order and PreserveSig match the native COM vtables exactly.

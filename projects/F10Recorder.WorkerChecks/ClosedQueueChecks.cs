@@ -22,6 +22,7 @@ internal static class ClosedQueueChecks
     static WorkerReply Call(string data, WorkerRequest request)
     {
         var reply = WorkerProtocol.CallAsync(data, request).GetAwaiter().GetResult();
+        Check(reply.Version == 10, "Closed worker protocol changed.");
         Check(reply.Error == null, reply.Error);
         return reply;
     }
@@ -130,7 +131,7 @@ internal static class ClosedQueueChecks
             : newFootage
             ? Source("initial", 4.75, 5.25, 5.75, 7.75, 9.75, 11.75, 24.75, 25.75, 27.75)
             : Source("initial", 8.75, 10.75, 14.75);
-        var replacement = newFootage ? Source("replacement", 13.75, 14.25, 16.75) : Source("replacement", 6.75, 7.25, 9.75);
+        var replacement = newFootage ? Source("replacement", 13.75, 14.25, 16.75) : Source("replacement", 6.75, 7.25, 9.75, 9.75);
         var sources = new Queue<QueueFixtureSource>([original, replacement]);
         using var hold = new ManualResetEventSlim();
         using var entered = new ManualResetEventSlim();
@@ -228,6 +229,20 @@ internal static class ClosedQueueChecks
             {
                 poll();
                 var status = Call(data, new() { AttachUi = true, AfterEvent = cursor }).Status;
+                var rows = status.ReplayRequests;
+                Check(status.Saving == (rows.Length > 0) && status.Saving == (status.Metrics.ReplaySaveState == "Accepted")
+                    && rows.All(r => r.RequestId != status.Metrics.LastSaveRequestId)
+                    && rows.Length <= 3 && rows.Skip(1).All(r => r.State == "Queued")
+                    && (rows.Length == 0 || rows[0].State != "Queued"),
+                    "Polling split the outstanding work, metrics and FIFO rows.");
+                if (!newFootage)
+                {
+                    bool hasHistory = status.Metrics.BufferedSeconds >= 1;
+                    Check(status.CanSave == (hasHistory && rows.Length < 3)
+                        && (count != 3 || rows.Select(r => r.RequestId).SequenceEqual(
+                            admissions.Take(3).TakeLast(rows.Length).Select(a => a.ReplayRequestId.Value))),
+                        "Completion or promotion exposed inconsistent availability or request identity.");
+                }
                 foreach (var item in status.Events)
                 {
                     cursor = item.Sequence;
@@ -273,14 +288,48 @@ internal static class ClosedQueueChecks
                 Thread.Sleep(50);
             }
         }
+        WorkerStatus CheckStatusRead(QueueFixtureSource source)
+        {
+            // Periodic status files also consume a revision. Bracket the count
+            // with adjacent replies so neither a timer nor a concurrent read can skew it.
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                var before = Status();
+                int start = source.SegmentReads;
+                var current = Status();
+                int reads = source.SegmentReads - start;
+                if (Status().Revision == before.Revision + 2)
+                {
+                    trace.Add(new { current.Revision, reads, current.CanSave, current.Saving, current.Metrics.BufferedSeconds });
+                    Check(reads == 1, $"Expected one segment read per worker status, observed {reads}.");
+                    return current;
+                }
+            }
+            throw new IOException("Could not isolate a status response between periodic revisions.");
+        }
         void ExerciseQueue(ReplayCache cache, ReplaySessionId id)
         {
+            original.VisibleSegments = 0;
+            Check(CheckStatusRead(original) is { CanSave: false, Saving: false, Metrics.BufferedSeconds: 0 },
+                "Warm-up advertised a save.");
+            original.VisibleSegments = 1;
+            Check(CheckStatusRead(original) is { CanSave: true, Saving: false, Metrics.BufferedSeconds: 1 },
+                "The first complete second did not enable saving.");
+            original.VisibleSegments = int.MaxValue;
+            var idle = CheckStatusRead(original);
+            Check(idle.CanSave && !idle.Saving && idle.ReplayRequests.Length == 0, "Eligible idle footage unavailable.");
             var one = Press();
             var two = Press();
             var three = Press();
             var four = Press();
             Check(one.ReplayAccepted == true && one.ReplayQueued == false && two.ReplayQueued == true && three.ReplayQueued == true
                 && four.ReplayAccepted == false && four.ReplayRejection == "The replay queue is full.", "Unexpected admissions.");
+            Check(one.Status is { CanSave: true, Saving: true, ReplayRequests.Length: 1 }
+                && two.Status is { CanSave: true, Saving: true, ReplayRequests.Length: 2 }
+                && three.Status is { CanSave: false, Saving: true, ReplayRequests.Length: 3 }
+                && four.Status is { CanSave: false, Saving: true }
+                && three.Status.ReplayRequests.SequenceEqual(four.Status.ReplayRequests),
+                "Save availability disagreed with the active export and its two waiting slots.");
             var expected = four.Status.ReplayRequests;
             Check(entered.Wait(10000) && Owners() == 3 && exports.Count == 1 && expected.Length == 3 &&
                 expected.Select(r => r.State).SequenceEqual(["Exporting", "Queued", "Queued"]) &&
@@ -288,7 +337,8 @@ internal static class ClosedQueueChecks
                     && r.RequestedQpc == admissions[i].ReplayRequestedQpc && r.SessionId == id.Value).All(x => x), "Queue identity or owner mismatch.");
             Disconnect(data, expected);
             var reattached = Status();
-            Check(reattached.Instance == four.Status.Instance && expected.SequenceEqual(reattached.ReplayRequests), "Queue lost on reconnect.");
+            Check(reattached.Instance == four.Status.Instance && !reattached.CanSave && reattached.Saving &&
+                expected.SequenceEqual(reattached.ReplayRequests), "Queue lost on reconnect.");
             var edited = reattached.Config;
             edited.OnlyNewFootage = true;
             edited.OutputDirectory = after;
@@ -300,6 +350,9 @@ internal static class ClosedQueueChecks
             replace.Set();
             Check(stopped.Wait(5000) && !next.Task.IsCompleted && !original.Released && Owners() == 3 && exports.Count == 1,
                 "Retiring source released too early.");
+            var retired = Status();
+            Check(!retired.CanSave && retired.Saving && retired.Metrics.BufferedSeconds == 0
+                && expected.SequenceEqual(retired.ReplayRequests), "Retirement hid outstanding replay work.");
             trace.Add(new { reattached = expected, retiredWhileBusy = true, protectedChunk = 13, prunedChunk = 19 });
             hold.Set();
             WaitFor(3);
@@ -313,6 +366,18 @@ internal static class ClosedQueueChecks
             WaitFor(4);
             Check(Press().ReplaySessionId == newId.Value, "Replacement checkpoint missing.");
             WaitFor(5);
+
+            cache.StopWindowAcquisitionAsync(newId, Stopwatch.GetTimestamp()).WaitAsync(TimeSpan.FromSeconds(5))
+                .GetAwaiter().GetResult();
+            Check(cache.ConfirmStoppedHistory(newId) == ReplayHistoryConfirmation.Available,
+                "The stopped window did not confirm its retained tail.");
+            var retained = CheckStatusRead(replacement);
+            Check(retained is { Ready: false, CanSave: false, Saving: false, Metrics.BufferedSeconds: 9.75 },
+                "Already published retained footage was eligible again.");
+            retained.Config.OnlyNewFootage = false;
+            Call(data, new() { Command = "apply", Settings = retained.Config, Value = WindowsStartup.Enabled });
+            Check(CheckStatusRead(replacement) is { Ready: false, CanSave: true, Saving: false, Metrics.BufferedSeconds: 9.75 },
+                "Lost window hid eligible retained footage.");
         }
         void ExerciseNewFootage(ReplayCache cache, ReplaySessionId id)
         {
@@ -323,11 +388,18 @@ internal static class ClosedQueueChecks
                 var reply = Call(data, new() { Command = "apply", Settings = config, Value = WindowsStartup.Enabled });
                 Check(reply.Status.Config.OnlyNewFootage == enabled && !original.Released, "Policy edit restarted capture.");
             }
-            void Save(int count, double start, double end)
+            void Save(int count, double start, double end, bool pauseDuringExport = false)
             {
                 var reply = Press();
                 Check(reply.ReplaySessionId == id.Value && reply.ReplayRequestStart == start && reply.ReplayRequestEnd == end,
                     $"Expected [{start},{end}] on the same session. {reply.ReplayRejection}");
+                if (pauseDuringExport)
+                {
+                    var paused = Call(data, new() { Command = "pause", Value = true }).Status;
+                    Check(paused.Paused && !paused.CanSave && paused.Saving &&
+                        paused.ReplayRequests.Single().RequestId == reply.ReplayRequestId, "Pause lost the active request.");
+                    hold.Set();
+                }
                 WaitFor(count);
                 var metrics = Status().Metrics;
                 Check(metrics.LastSaveRequestId == reply.ReplayRequestId && metrics.LastSaveSucceeded
@@ -448,7 +520,8 @@ internal static class ClosedQueueChecks
             Policy(false);
             Save(6, 15.75, 25.75);
             Policy(true);
-            Save(7, 25.75, 27.75);
+            hold.Reset();
+            Save(7, 25.75, 27.75, pauseDuringExport: true);
 
             // Hold the invalidated session attached across Resume. Neither
             // the command nor the UI may treat it as the fresh session.
@@ -570,7 +643,16 @@ sealed class QueueFixtureSource(IReplaySessionSource session, double[] cutoffs, 
     public void FreezeAt(long t) => session.FreezeAt(t);
     public double SaveCutoffAt(long t) => cutoffs[next++];
     public void CheckCaptureHealth(double end) => session.CheckCaptureHealth(end);
-    public List<Segment> ReadSegments() => session.ReadSegments();
+    internal volatile int VisibleSegments = int.MaxValue;
+    private int _segmentReads;
+    internal int SegmentReads => Volatile.Read(ref _segmentReads);
+    public List<Segment> ReadSegments()
+    {
+        Interlocked.Increment(ref _segmentReads);
+        var segments = session.ReadSegments();
+        int visible = VisibleSegments;
+        return visible < segments.Count ? segments.GetRange(0, visible) : segments;
+    }
     public ReplaySavePreparation BeginPreparation(ReplayRootedFiles files, ReplayInterval interval, Segment candidate,
         string partial, Action accepted, Action<ReplayProducerProof> changed, Action check, Action<ReplaySavePreparation> take)
         => session.BeginPreparation(files, interval, candidate, partial, accepted, changed, check, take);

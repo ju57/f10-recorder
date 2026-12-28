@@ -10,6 +10,9 @@ internal static partial class ReplayCalibrationRun
 {
     internal const string RetainedCoverageAdmission = "issue83-retained-H03-final-minute-pair-v9";
     internal const string SameCaptureRetainedAdmission = "issue83-retained-same-C00-final-minute-v10";
+    const string ExportReviewAdmission = "storage-export-review-v1";
+    static bool RetainedPair(string kind) =>
+        kind is RetainedCoverageAdmission or SameCaptureRetainedAdmission or ExportReviewAdmission;
     internal sealed record SameCaptureDependencies(string ConfirmationPath, string ManifestPath, string AcceptancePath,
         string ControllerPath, string C00PlanPath);
     internal sealed record RetainedInputMapping(string OriginalPath, string CurrentPath, string ContentSha256);
@@ -50,11 +53,105 @@ internal static partial class ReplayCalibrationRun
     internal static int RetainedCoveragePair(string path, string expectedHash)
     {
         var p = ReadRetainedFinal(ReadCoverageMetadata(path, expectedHash),path);
+        return RunRetainedPair(p, expectedHash, null);
+    }
+
+    // A diagnostic has its own envelope and exits before confirmation issuance.
+    // Reuse the finite v9 resource limits and the protected paired export path.
+    internal sealed record ExportReview(RetainedCoveragePlan Pair, string Label, string PacketSha256, string ExactSha256,
+        string MappingReviewPath);
+
+    internal static void VerifyMp4Hash(string expected, string actual) =>
+        Require(expected?.Length == 64 && expected == actual, "The MP4 file differs from the original export.");
+
+    internal static void VerifyRetainedOutputs(ReplayReferenceModel model, ReplayCalibrationSourceReceipt packet,
+        ReplayCalibrationSourceReceipt exact)
+    {
+        ReplayCalibrationCatalog.ValidatePair(packet, exact);
+        foreach (var output in new[] { packet, exact })
+        {
+            ReplayCalibrationCatalog.ValidateOutput(output, model, Math.Max(1, output.MaximumActiveGapMs));
+            Require(output.MaximumCapacityGapMs is > 0 and <= ReplayCapacityPolicy.CoverageMilliseconds
+                && output.CombinedPeakAllocation.HasValue && model.CoversObservations(output.InputBytes,
+                    output.FinalBytes, output.FinalAllocation, output.CombinedPeakAllocation.Value),
+                "Output exceeds the original storage or observation limits.");
+        }
+    }
+
+    internal static int RevalidateExport(string path, string expectedHash, bool checkOnly)
+    {
+        Require(Path.GetExtension(path) == ".json", "A JSON comparison plan is required.");
+        using var planLease = new FrozenCalibrationHistory([], 1, 1, selectedFiles: [path]);
+        ValidateReviewFile(path, ReplayCalibrationCatalog.MaximumBytes);
+        var review = ReplayCalibrationCatalog.ReadEvidence<ExportReview>(ReadCoverageMetadata(path, expectedHash));
+        Require(review.Pair?.Resources?.FreshCandidateAdmission == ExportReviewAdmission && review.Pair.SameCapture == null
+            && review.Label is "T01" or "T02" or "T03" or "H02" or "H01" or "H03"
+            && ReplayExporterIdentity.IsHash(review.PacketSha256) && ReplayExporterIdentity.IsHash(review.ExactSha256),
+            "Expected one reviewed original pair and both original output hashes.");
+        ValidateReviewPins(review);
+        var files = review.Pair.Resources.Files;
+        using var leases = new FrozenCalibrationHistory([], files.Count, files.Count, selectedFiles: files.Keys.ToArray());
+        foreach (var file in files.Keys)
+        {
+            int limit = file == review.Pair.OriginalSelectionPath ? 2 * 1024 * 1024
+                : file == review.Pair.FreezePath || file == review.MappingReviewPath ? ReplayCalibrationCatalog.MaximumBytes
+                : file == Environment.ProcessPath || file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                    ? 16 * 1024 * 1024 : 256 * 1024 * 1024;
+            ValidateReviewFile(file, limit);
+        }
+        return RunRetainedPair(review.Pair, expectedHash, review, checkOnly);
+    }
+
+    // FrozenCalibrationHistory pins the parent directories and file objects
+    // through the last read. A TS hard link must fail before any content hash.
+    internal static void ValidateReviewFile(string path, int maximumBytes)
+    {
+        Require(!path.AsSpan(Path.GetPathRoot(path).Length).Contains(':'), "Alternate streams are not review files.");
+        using var file = File.OpenRead(path);
+        TrialCopies.SingleLinkIdentity(file);
+        Require(file.Length > 0 && file.Length <= maximumBytes, "Review file outside the permitted size range.");
+    }
+
+    // Validate the entire metadata read set before hashing any of its paths.
+    // The TS leases belong exclusively to the admitted export stage.
+    internal static void ValidateReviewPins(ExportReview review)
+    {
+        var pair = review.Pair;
+        var resources = pair.Resources;
+        var files = resources.Files;
+        Require(pair.Inputs is { Length: > 0 and <= 65 }
+            && pair.Inputs.All(i => i != null && Path.GetExtension(i.CurrentPath) == ".ts"
+                && Path.GetExtension(i.OriginalPath) == ".ts" && ReplayExporterIdentity.IsHash(i.ContentSha256)),
+            "The reviewed input map requires 1–65 complete TS objects with hashes.");
+        Require(Path.GetExtension(pair.FreezePath) == ".json" && Path.GetExtension(pair.OriginalSelectionPath) == ".jsonl"
+            && Path.GetExtension(review.MappingReviewPath) is ".md" or ".json" && !string.IsNullOrEmpty(resources.EngineRoot),
+            "Expected the original JSON receipt, JSONL selection and an independent mapping review.");
+        string[] required = [
+            Environment.ProcessPath, typeof(ReplayCalibrationRun).Assembly.Location,
+            typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location,
+            Path.Combine(resources.EngineRoot, "ffmpeg-" + MediaDependency.PackageVersion, "bin", "ffmpeg.exe"),
+            pair.FreezePath, pair.OriginalSelectionPath, review.MappingReviewPath
+        ];
+        Require(files?.Count == required.Length && required.Distinct(StringComparer.OrdinalIgnoreCase).Count() == required.Length
+            && required.All(f => Path.IsPathFullyQualified(f) && Path.GetFullPath(f) == f
+                && files.TryGetValue(f, out var hash) && ReplayExporterIdentity.IsHash(hash))
+            && pair.Inputs.All(i => !files.ContainsValue(i.ContentSha256))
+            && files[review.MappingReviewPath] == pair.MappingReviewHash
+            && files.Values.Count(h => h == pair.MappingReviewHash) == 1,
+            "Pin only the runtime, helper, both libraries, engine, receipt, selection and independent review.");
+    }
+
+    static int RunRetainedPair(RetainedCoveragePlan p, string expectedHash, ExportReview review, bool checkOnly = false)
+    {
+        string label = review?.Label ?? "H03";
         var plan = p.Resources;
         bool same = plan?.FreshCandidateAdmission == SameCaptureRetainedAdmission;
-        Require(plan != null && plan.FreshCandidateAdmission is RetainedCoverageAdmission or SameCaptureRetainedAdmission && plan.ReplayMinutes == 1 && plan.Order != null && plan.Order.SequenceEqual(new[] { "H03" })
+        Require(plan != null && RetainedPair(plan.FreshCandidateAdmission)
+            && (plan.FreshCandidateAdmission == ExportReviewAdmission) == (review != null)
+            && plan.ReplayMinutes == 1 && plan.Order != null && plan.Order.SequenceEqual(new[] { label })
             && plan.RetainedChildren == 0 && plan.MaximumChildren == (same ? 9 : 7) && plan.DeadlineSeconds == (same ? 900 : 600) && plan.OfflineDeadlineSeconds == 600
-            && plan.FloorBytes == 60_000_000_000 && plan.SourceComponentBytes == 200_000_000 && plan.OutputComponentBytes == 500_000_000
+            && (review == null ? plan.FloorBytes == 60_000_000_000 : plan.FloorBytes >= 60_000_000_000)
+            && plan.SourceComponentBytes == 200_000_000 && plan.OutputComponentBytes == 500_000_000
             && plan.CopyFallbackReserveBytes == ReplayReferenceModel.SnapshotEnvelope(65536, 1)
             && plan.FreezeRetainedAllocations && plan.ReuseCurrentMetadataHandles && plan.MetadataHandleRoots != null
             && plan.RetainedRoots != null && plan.MetadataHandleRoots.SequenceEqual(plan.RetainedRoots)
@@ -92,8 +189,19 @@ internal static partial class ReplayCalibrationRun
             && plan.Files.TryGetValue(p.OriginalSelectionPath, out var selectionHash) && selectionHash == p.OriginalSelectionSha256
             && plan.Files.TryGetValue(p.FreezePath, out var freezeHash) && freezeHash == p.FreezeSha256,
             "Actual helper/product/runtime, original selection and freeze must be pinned.");
-        var frozen = ReplayCalibrationCatalog.ReadEvidence<ReplayCoverageFreeze>(ReadCoverageMetadata(p.FreezePath, p.FreezeSha256));
-        var parents = ReplayCalibrationCatalog.ValidateFreeze(frozen, ReplayCalibrationCatalog.HostIdentity);
+        byte[] evidence = ReadCoverageMetadata(p.FreezePath, p.FreezeSha256);
+        var frozen = review == null ? ReplayCalibrationCatalog.ReadEvidence<ReplayCoverageFreeze>(evidence) : null;
+        var parents = review == null ? ReplayCalibrationCatalog.ValidateFreeze(frozen, ReplayCalibrationCatalog.HostIdentity) : null;
+        ReplayCalibrationReceipt measured = null;
+        if (review != null)
+        {
+            measured = ReplayCalibrationCatalog.ReadExportBaseline(evidence);
+            var capacity = ReplayStorage.ObserveCapacity(Path.GetDirectoryName(plan.Root));
+            Require(measured.Revision == ReplayCalibrationCatalog.ReceiptRevision && measured.Model.ReplayMinutes == 1
+                && measured.Model.CaptureHeadroom != null && measured.HostIdentity == ReplayCalibrationCatalog.HostIdentity
+                && measured.Model.Volume == capacity.Volume && measured.Model.AllocationUnit == capacity.AllocationUnit,
+                "The original one-minute reference, host, engine and volume must match.");
+        }
         if(same)Require(referenceOwner.Volumes.All(v=>v.Identity==frozen.Volume&&v.AllocationUnit==frozen.AllocationUnit),
             "Closed reference metadata volume/unit changed.");
         ReplayCoverageConfirmation c00 = null;
@@ -151,9 +259,12 @@ internal static partial class ReplayCalibrationRun
                 && (closed.GetProperty("error").ValueKind == JsonValueKind.Null || string.IsNullOrEmpty(closed.GetProperty("error").GetString())),
                 "C00 actual parent plan/native post-disposal closure is missing.");
         }
-        else Require(p.SameCapture == null && frozen.Revision == ReplayCalibrationCatalog.FreezeRevision,
-            "Historical v9 retained policy cannot be rebound to C00.");
-        var original = same ? c00.Packet : parents[1].Sources[^1];
+        else if (review == null)
+        {
+            Require(p.SameCapture == null && frozen.Revision == ReplayCalibrationCatalog.FreezeRevision,
+                "Historical v9 retained policy cannot be rebound to C00.");
+        }
+        var original = review != null ? measured.Sources.Single(s => s.Label == label) : same ? c00.Packet : parents[1].Sources[^1];
         byte[] rawSelection;
         using (var input = new FileStream(p.OriginalSelectionPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
@@ -165,7 +276,7 @@ internal static partial class ReplayCalibrationRun
             .Select(line => JsonSerializer.Deserialize<ReplayOutputInput>(line)).ToArray();
         Require(oldInputs.Length == original.SegmentCount && oldInputs.All(i => i != null && i.Extent != null)
             && oldInputs.Sum(i => i.Extent.Length) == original.InputBytes, "Original complete-input witness changed.");
-        int originalSeconds = same ? 300 : 1800;
+        int originalSeconds = review != null ? 60 : same ? 300 : 1800;
         var oldInfo = new ReplaySessionInfo("metadata only", "metadata only", originalSeconds, 20, 60, "h264_nvenc", ".ts", true, true);
         var oldRequest = new ReplayExportRequest(oldInfo, new(original.OutputStart, original.OutputEnd, originalSeconds), oldInputs, "unused", "unused", new());
         Require(ReplayPairedSelectionLease.Identity(oldRequest, original.Scope) == original.SelectionHash,
@@ -174,14 +285,24 @@ internal static partial class ReplayCalibrationRun
         var interval = ReplayInterval.AtRequest(allSegments, original.OutputEnd, 60);
         var selected = ReplaySelection.Select(allSegments, interval.End, interval.Seconds + ReplaySaveExport.Preroll(oldInfo));
         Require(Math.Abs(interval.Seconds - 60) <= .000001 && selected.Count is > 0 and <= 65
-            && p.Inputs != null && p.Inputs.Length == selected.Count
-            && p.Inputs.Select(i => i.OriginalPath).SequenceEqual(selected.Select(s => s.Path))
-            && plan.SelectedRetainedFiles != null && plan.SelectedRetainedFiles.SequenceEqual(p.Inputs.Select(i => i.CurrentPath))
-            && p.Inputs.All(i => Path.IsPathFullyQualified(i.CurrentPath) && Path.GetFullPath(i.CurrentPath) == i.CurrentPath
-                && i.ContentSha256?.Length == 64 && i.ContentSha256.All(Uri.IsHexDigit))
-            && OwnedHistoryPathsDisjoint(p.Inputs.Select(i => Path.GetDirectoryName(i.CurrentPath)).Distinct().ToArray(), plan.Root),
-            "Only the prospectively mapped final [b−60,b] complete inputs may be read.");
+            && p.Inputs != null && p.Inputs.Length == selected.Count && p.Inputs.All(i => i != null),
+            $"Expected the complete final minute of {selected.Count} inputs, got {p.Inputs?.Length}.");
+        Require(p.Inputs.Select(i => i.OriginalPath).SequenceEqual(selected.Select(s => s.Path)),
+            "The original selection and the mapping must have identical order.");
+        Require(plan.SelectedRetainedFiles != null && plan.SelectedRetainedFiles.SequenceEqual(p.Inputs.Select(i => i.CurrentPath)),
+            "The selected file leases do not match the mapping.");
+        Require(p.Inputs.All(i => Path.IsPathFullyQualified(i.CurrentPath) && Path.GetFullPath(i.CurrentPath) == i.CurrentPath
+            && i.ContentSha256?.Length == 64 && i.ContentSha256.All(Uri.IsHexDigit)),
+            "The selected inputs need canonical absolute paths and SHA-256 hashes.");
+        Require(OwnedHistoryPathsDisjoint(p.Inputs.Select(i => Path.GetDirectoryName(i.CurrentPath)).Distinct().ToArray(), plan.Root),
+            "The selected input directories overlap the diagnostic root or each other.");
         long selectedBytes = selected.Sum(s => oldInputs.Single(i => i.Path == s.Path).Extent.Length);
+        if (review != null)
+        {
+            Require(selected.Count == oldInputs.Length && selectedBytes == original.InputBytes
+                && interval.Start == original.OutputStart && interval.End == original.OutputEnd,
+                "Revalidation requires the complete original interval and selection.");
+        }
         if (same)
         {
             var fixedMinute = ReplayCalibrationCatalog.SameCaptureMinute(c00Manifest);
@@ -199,6 +320,11 @@ internal static partial class ReplayCalibrationRun
         MediaDependency.RootDirectory = plan.EngineRoot; string engine = MediaDependency.ResolveExecutable(); // verified reuse; no probe
         Require(plan.Files.TryGetValue(engine, out var engineHash) && engineHash.Equals(MediaDependency.ExecutableSha256, StringComparison.OrdinalIgnoreCase),
             "Verified engine bytes must be pinned.");
+        if (checkOnly)
+        {
+            Console.WriteLine("Metadata, applicability, resource estimate and engine checked. Input objects and exports remain untested.");
+            return 0;
+        }
         using var current = Process.GetCurrentProcess(); DateTime started = DateTime.UtcNow;
         Directory.CreateDirectory(plan.Root); Log.DirectoryPath = plan.Root;
         if(same)Write(Path.Combine(plan.Root,"reference-metadata-lease.json"),new { files=referenceOwner.FileCount,
@@ -212,8 +338,10 @@ internal static partial class ReplayCalibrationRun
         var actualSamples = new List<Sample>();
         try
         {
-            string caseRoot = Path.Combine(plan.Root, "H03"); Directory.CreateDirectory(caseRoot);
-            string session = Path.Combine(caseRoot, "buffer", "session-retained"); Directory.CreateDirectory(session);
+            string caseRoot = Path.Combine(plan.Root, label);
+            Directory.CreateDirectory(caseRoot);
+            string session = Path.Combine(caseRoot, "buffer", "session-retained");
+            Directory.CreateDirectory(session);
             // Copy once through held current objects, checking the ORIGINAL
             // content expectations from the reviewed archive/current mapping.
             // No original directory, manifest, allocation or identity is edited.
@@ -226,8 +354,11 @@ internal static partial class ReplayCalibrationRun
                     "Mapped input has unsupported allocation/reparse attributes.");
                 string target = Path.Combine(session, $"chunk-{n + 1:D9}.ts");
                 using var input = new FileStream(mapping.CurrentPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                if (same) Require(ReplayStorage.ObserveInventory(input.SafeFileHandle, old.Extent) == old.Extent,
-                    "Retained C00 input native identity/length changed.");
+                if (same || review != null)
+                {
+                    Require(ReplayStorage.ObserveInventory(input.SafeFileHandle, old.Extent) == old.Extent,
+                        "Retained input native identity or length changed.");
+                }
                 Require(input.Length == old.Extent.Length, "Mapped complete input EOF differs from original.");
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
@@ -243,6 +374,7 @@ internal static partial class ReplayCalibrationRun
             File.WriteAllText(manifest, string.Join('\n', copied.Select(s => FormattableString.Invariant($"{Path.GetFileName(s.Path)},{s.Start:R},{s.End:R}"))) + "\n");
             var info = new ReplaySessionInfo(session, manifest, 60, 20, 60, "h264_nvenc", ".ts", false, true);
             using var source = CaptureSession.OpenRetainedForQualification(info, original.Scope, original.OutputEnd);
+            source.StagedPreparationEnabled = label.StartsWith('H');
             // The sampler observes this private ledger through directory entries so
             // its metadata handles cannot block the worker's atomic replacements.
             var reservations = new ReplayVolumeReservations(Path.Combine(plan.Root, "calibration-ownership"), ReplayStorageSafety.MinimumBytes);
@@ -250,10 +382,10 @@ internal static partial class ReplayCalibrationRun
                 volumeReservations: reservations, fileMode: ReplayFileMode.Production);
             int exportArguments = 0;
             RecorderRuntime.ExportArgumentObserver = arguments => {
-                AdmitNativeChild("export:H03");
+                AdmitNativeChild("export:" + label);
                 Write(Path.Combine(caseRoot, $"export-arguments-{++exportArguments}.json"), arguments);
             };
-            source.ValidationArgumentObserver = _ => AdmitNativeChild("runtime-validation:H03");
+            source.ValidationArgumentObserver = _ => AdmitNativeChild("runtime-validation:" + label);
             var validation = new CalibrationValidationWork.GuardContext(); ReplayPairedSelectionLease paired = null;
             try
             {
@@ -288,16 +420,17 @@ internal static partial class ReplayCalibrationRun
                         && request.PacketPipelineSelected == packet && held != null && held.CheckedIdentity.Identity == ReplayStorage.Observe(result.File).Identity
                         && source.CaptureProducerAbsent && ((IReplaySessionSource)source).OutputProducerStopped, "Retained normal export/ownership/closure failed: " + result.Error);
                     var stage = request.Preparation;
-                    Require(packet ? stage is { Joined: true } && stage.Timing is { FeedJoined: true, Aborted: false, Error: null, FedBytes: > 0 and <= 8388608 }
+                    bool staged = packet && source.StagedPreparationEnabled;
+                    Require(staged ? stage is { Joined: true } && stage.Timing is { FeedJoined: true, Aborted: false, Error: null, FedBytes: > 0 and <= 8388608 }
                         : stage == null, "Retained packet preparation/exact path differs from the frozen policy.");
                     var selectionIdentity = source.LastOutputSelection?.Identity ?? submission.AdmissionDemand.SelectionIdentity;
                     var native = new ReplayCalibrationNativeReceipt(ReplayReferenceModel.Hash(new { request.Interval, eligible,
                         source = original.AcquisitionIdentity, inputMappingReview = p.MappingReviewHash, selectionIdentity,
                         request.PacketPipelineSelected, request.NativeFiles.Closed, result.Validation.ExportRecipe, result.Validation.CheckedOutput }),
                         ReplaySaveExport.PolicyIdentity,
-                        true, true, packet, true, packet, packet, packet ? stage.Timing.FeedSha256 : null, packet ? stage.Timing.FedBytes : 0);
+                        true, true, packet, true, staged, staged, stage?.Timing.FeedSha256, stage?.Timing.FedBytes ?? 0);
                     var peaks = sampler.OutputAndWorkspacePeak(result.File); var extent = ReplayStorage.Observe(result.File);
-                    var sample = new Sample("H03", original.Scope, result.File, request.Inputs.Sum(i => i.Extent.Length), result.Bytes, extent.AllocatedBytes,
+                    var sample = new Sample(label, original.Scope, result.File, request.Inputs.Sum(i => i.Extent.Length), result.Bytes, extent.AllocatedBytes,
                         sampler.Peak(result.File), original.OutputEnd, 60, selectionIdentity,
                         submission.AdmissionDemand, SaveProcess(cell, "main-export", source.LastExport), source.ExportArguments, result.Interval,
                         packet ? null : SaveProcess(cell, "runtime-validation", source.LastValidation), source.ValidationArguments,
@@ -312,14 +445,26 @@ internal static partial class ReplayCalibrationRun
                         policy = ReplaySaveExport.PolicyIdentity, ownedRequest = true, eligibleAtExport = eligible,
                         pipelineSelected = true, scopeClosed = request.NativeFiles.Closed, request.Partial,
                         selectionIdentity = source.LastOutputSelection.Identity,
-                        preparationSelected = true, preparationJoined = stage.Joined, preparation = stage.Timing });
-                    PublishCreatorProofs(plan, caseRoot, "H03", packet ? "packet" : "legacy", source, exportArguments);
+                        preparationSelected = staged, preparationJoined = stage?.Joined ?? false, preparation = stage?.Timing });
+                    PublishCreatorProofs(plan, caseRoot, label, packet ? "packet" : "legacy", source, exportArguments);
                     sampler.EndActive(); sampler.BeginOffline("retained-independent-decode", 32_000_000, 60);
-                    var inspection = Inspect(engine, cell, result.File, 60, "H03", 50, held, plan);
+                    var inspection = Inspect(engine, cell, result.File, 60, label, 50, held, plan,
+                        expectedOutputHash: packet ? review?.PacketSha256 : review?.ExactSha256);
+                    if (review != null)
+                    {
+                        var baseline = packet ? original : measured.LegacyOutputs.Single(s => s.Label == label);
+                        Require(inspection.Ids.SequenceEqual(baseline.SourcePictureIds)
+                            && inspection.Hashes.SequenceEqual(baseline.SourcePictureHashes),
+                            "Re-export pictures differ. Retain the failed comparison.");
+                    }
                     leases.Remove(held); held = null; sampler.EndOffline(); sampler.BeginActive();
                     var qualification = QualificationSource(sample, inspection, cell,
                         (original.CapturePollGrowthBytes.Value, original.CaptureStopGrowthBytes.Value, original.CaptureVolume),
                         sampler.MaximumActiveGap, sampler.MaximumCapacityGap, original);
+                    if (review != null)
+                    {
+                        ReplayCalibrationCatalog.ValidateOutput(qualification, measured.Model, Math.Max(1, sampler.MaximumActiveGap));
+                    }
                     outputs.Add(qualification); Write(Path.Combine(cell, "qualification-source.json"), qualification);
                     if (packet) paired.PrepareForReplay(source, () => sampler.Check());
                 }
@@ -329,7 +474,19 @@ internal static partial class ReplayCalibrationRun
             SameOracleResult oracle = same ? CollectSameOracle(plan,engine,outputs.ToArray(),actualSamples.ToArray(),sampler,
                 Path.Combine(Path.GetDirectoryName(p.SameCapture.ManifestPath),"H03"),createSource:false,frozen.Context) : null;
             if (same) Require(c00Acceptance.Outputs.All(x=>x.SourceEvidenceHash==oracle.SourceEvidenceHash),"Retained oracle source differs from accepted C00 source evidence.");
-            sampler.SealClosedCase("H03"); sampler.StopAndCheck();
+            sampler.SealClosedCase(label);
+            sampler.StopAndCheck();
+            if (review != null)
+            {
+                VerifyRetainedOutputs(measured.Model, outputs[0], outputs[1]);
+                Write(Path.Combine(plan.Root, "export-review.json"), new {
+                    label, planHash = expectedHash, originalReceipt = p.FreezeSha256, measured.ExporterIdentity,
+                    consumer = ReplayReferenceModel.ExporterIdentity, review.PacketSha256, review.ExactSha256,
+                    original.AcquisitionIdentity, original.SelectionHash, storage = HashFile(Path.Combine(plan.Root, "storage.csv")),
+                    observed = outputs.Select(o => new { o.FinalBytes, o.FinalAllocation, o.CombinedPeakAllocation, o.WorkPeakAllocation }),
+                    captureStarted = false, modelActivated = false, result = "one-pair-matched-pending-independent-review" });
+                return 0;
+            }
             var confirmation = new ReplayCoverageConfirmation(same ? ReplayCalibrationCatalog.SameCaptureRole : "retained-30m-H03-final-1m-pair", frozen.FreezeHash, frozen.TargetExporter,
                 ReplayCalibrationCatalog.CaptureHostFacts(), started, DateTime.UtcNow, expectedHash, HashFile(Path.Combine(plan.Root, "storage.csv")),
                 same ? c00.ConfirmationHash : frozen.Parents[1].Sha256, original.AcquisitionIdentity, outputs[0], outputs[1], null);

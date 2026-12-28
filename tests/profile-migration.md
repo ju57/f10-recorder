@@ -146,7 +146,7 @@ pipe/client behavior.
 File sentinels establish byte preservation, not playable-media/A/V acceptance.
 No genuine cross-account/session/reparse-alias trial, live acquisition, saved-video
 decode, installer rollback, new setup or final Overview acceptance is claimed.
-All release gates, including the unresolved #9 investigation, remain open.
+All release gates remain open, including G-CAP after the #9 investigation.
 
 ## Profile-aware editor entry
 

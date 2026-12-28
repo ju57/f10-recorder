@@ -1,5 +1,76 @@
 # Supplied replay output demand checks
 
+## Storage rebuild and export checks
+
+On Windows, preview `./tests/storage-rebuild-checks.ps1 -Plan` and run the
+same script without the switch. It builds seven isolated Release candidates
+using private synthetic metadata on NTFS. The consumer changes the Git
+revision, an actual notice title, the paused state heading in Core and
+the passive window flags in Windows. It exercises mixed, silent and separate
+playback, direct measurements, window admission and Resume. For both
+1920 × 1080 and Native 1600 × 900 the consumer must keep the original
+window receipt, project the scope and headroom together, and refuse a
+different endpoint, canvas or replacement file with the same model.
+The replacement check changes only a private copy. The remaining
+builds change a storage guard, the free-space floor, add an unknown class
+inside a presentation file, redirect a storage calculation through a C#
+extension block and introduce a direct dependency on presentation.
+The test also tries an altered producer and consumer, substituted historical
+images and digests, changed contracts, engine and policy, missing proof,
+missing package files before and after a rebuild, another host, an
+incompatible volume and allocation unit, and insufficient space. It uses
+no media or account activation. Keep the trial and scratch directories,
+the manifest with the verdict and the sibling inventory for review.
+See the [runtime contract](../docs/storage-admission.md#reuse-after-rebuilding-the-recorder).
+
+### Comparing a retained one-minute pair
+
+`dotnet $checks --storage-revalidate-export-plan` is an inert preview.
+Run `--storage-revalidate-export-check <plan> <sha256>` to verify the plan,
+metadata, applicable host, volume, engine and space before opening the TS
+objects or starting any export. The separate
+`--storage-revalidate-export <plan> <sha256>` operation
+requires a reviewed, hash-bound [ExportReview](../projects/F10Recorder.WorkerChecks/ReplayCoverageRetained.cs)
+plan. It exercises only the original one-minute 1920×1080 mixed reference
+case, one training or held-out label at a time. Use the original label and
+both uppercase MP4 hashes. In `Pair`, bind the original v9 measurement bytes
+or the complete mixed playback envelope, including its stream inventories,
+as `FreezePath` and `FreezeSha256`, the complete ordered selection JSONL,
+native input objects, hashes and independent mapping review. Use the existing
+retained v9 resource limits with `FreshCandidateAdmission` set to
+`storage-export-review-v1`, a single matching label, fresh private root,
+explicit UTC expiry,
+history budget, at least 60 decimal GB free reserve and all workspace reserves.
+Never use a coverage confirmation as the measurement.
+
+Set `MappingReviewPath` to an independent Markdown or JSON review. Its
+SHA-256 must match `Pair.MappingReviewHash` and differ from the other
+documents. In `Pair.Resources.Files`, pin exactly eight canonical absolute
+paths and their uppercase SHA-256 digests. Include the running host, WorkerChecks,
+Windows and Core assemblies, the approved FFmpeg executable, the original
+receipt, selection and review. Keep TS paths in the input map and selected
+input list. Preflight rejects extra or substituted file pins, aliases and
+TS hashes. Use ordinary local files with one link each. The check pins the
+objects and their parents and bounds their size before hashing. The limits
+are 128 KiB for the plan, receipt and review, 2 MiB for the selection,
+16 MiB per runtime or library and 256 MiB for the engine.
+
+The diagnostic can read the original v6 policy with v2 exact re-encoding
+or the current policy with its current exact recipe. Runtime admission and
+coverage issuance continue to require their own authorized formats. The
+diagnostic always runs the current exporter. A hash mismatch on either MP4
+ends the comparison, including changes to timing tables alone.
+
+Follow [trial admission](experiment-contract.md) and [disk preflight](artifact-lifecycle.md)
+before running. Stop on any mismatch. The report binds the plan, original
+receipt, running exporter, selection, storage trace, both output hashes
+and observed allocation. Preserve all failures. Review the report and raw
+evidence independently. A passing pair verifies only that selection. It
+cannot refit a model, authorize a new consumer, replace live growth or
+shutdown evidence, or qualify another profile. No receipt is issued.
+
+## Supplied demand
+
 This is a partial implementation of issue #13 criterion 2. Ordinary capture
 sessions now read the account-private reference calibration catalog. No qualified
 empirical model is shipped: missing, stale, malformed or inapplicable evidence
@@ -154,7 +225,7 @@ activate a catalog entry, qualify a release or launch T02.
    the waiting screen to a private 1920×1080 PNG offline and checks that
    a focused click clears the instructions before release. Allow
    50 MB. Neither preparation nor checking launches a child or captures media.
-3. Only after separate authorization for this exact desktop recording, use
+3. After verifying the exact desktop test under the [recording policy](../docs/agents/issue-tracker.md#recording-permission), use
    `--playback-t01-run <t01.json> <SHA256> --record-primary-video-once`.
    The silent, topmost 1920×1080 test keeps the display awake. Click anywhere
    on the F10 replay test screen within three minutes. The instructions
@@ -230,7 +301,7 @@ paths and uppercase digests. All three offline modes leave capture disabled.
    process accounting and final loader. Simulated admissions start no tools.
    The reserved `continuation/` directory must remain absent.
 
-Only with separate permission to record the primary monitor, use
+After verifying primary monitor scope under the [recording policy](../docs/agents/issue-tracker.md#recording-permission), use
 `--playback-continuation-run <continuation.json> <sha256> --record-five-primary-video-cases`.
 It verifies both plans and the retained inputs again, charges the original
 time, storage and child counts once, and creates the reserved directory
@@ -268,6 +339,12 @@ Run these WorkerChecks modes in order, using fresh private directories below
    checking the host or starting a child.
 2. `--playback-acquisition-checks <fresh-folder>` exercises the schedule
    with controlled metadata and 60 small placeholder files per acquisition.
+   It also checks the exact delayed timing message and rejects extra or
+   malformed lines. The pinned window-stop queue build requires one such
+   line for the one-minute video-only primary display recipe, after the
+   diagnostic reader drains and the capture producer exits normally.
+   The standard build rejects this message. The tests use simulated
+   closure evidence and cannot qualify an actual capture.
    The existing literal receipt fixture needs 4096-byte NTFS allocation units.
    Real private guards, claims, file reads and capacity checks apply.
    The supplied child counts, input identities and output records are simulated.
@@ -361,7 +438,7 @@ reads the new receipt back through the protected loader. It writes one
 receipt and `assembly.json` in the fresh folder, under 256 KiB combined.
 It opens no media and never modifies the account catalog. Existing live
 plans exclude the additional probes. Review child, time and storage bounds
-and obtain recording authorization separately before any acquisition.
+and verify the [recording policy](../docs/agents/issue-tracker.md#recording-permission) before acquisition.
 
 ### Separate audio collector
 
@@ -557,8 +634,9 @@ layout stays the default.
    H02 uses a virtual endpoint in rehearsal. Neither step starts a device
    stream, playback or capture. Leave `attended-acquisition/` and
    `attended.spent` absent.
-4. **Only after explicit permission for six captures, H02 microphone input and
-   playback**, use
+4. **Verify recording scope for six captures and obtain explicit H02 microphone
+   and playback permission.** Prepare the independent checks before requesting
+   participation. Coordinate the phone tone, foreground clicks and stop signal, then use
    `--playback-dual-live-run <attended.json> <plan-sha256> <controller-check.json> <check-sha256> --record-six-primary-playback-with-stereo-tones-and-microphone-only-H02`.
    The controller rechecks the plan, rehearsal and selected devices, then
    consumes the plan once. Hide private content and mute other apps.
@@ -742,7 +820,7 @@ metadata private. Start with the [reviewed endpoint plan](#offline-named-playbac
    prompt offscreen and simulates all six pairs through a private loader.
    There is no live window, sound, recording, native media child or account
    write. Leave the reserved acquisition directory absent.
-4. **Only after separate permission to record and play sound**, use
+4. **Verify screen and system audio scope and obtain playback permission**, then use
    `--playback-stereo-run <stereo.json> <SHA256> --record-six-primary-and-play-selected-audio`.
    Review the endpoint, silence unrelated apps and hide private content.
    The fixture keeps the display awake. Click once in each focused test
@@ -1023,7 +1101,7 @@ for initial, sealed and duplicate-sealed cases without files or native calls.
 `--replay-capacity-drain-plan` previews a separate actual capture-stop control.
 Preparation reads display/default-audio metadata and pins a fresh plan; it records
 no media. `tests/replay-capacity-drain.ps1 -PlanFile <plan> -Plan` previews it.
-Run needs separate recording authorization and independent exact-plan review.
+Run needs verified [recording scope](../docs/agents/issue-tracker.md#recording-permission) and independent exact-plan review.
 It uses a 15-second primary-desktop/default-system-audio acquisition deadline,
 plus 25 seconds reserved for owned stopping/cleanup, with one owned moving
 fixture/quiet chirp, using unchanged qualified binaries and a real
@@ -1052,7 +1130,9 @@ No child process, capture, audio, UI, normal profile or catalog action occurs.
 
 ### --replay-capacity-monitoring-plan
 
-`--replay-capacity-monitoring-plan` previews six private guard/ledger cases.
+`--replay-capacity-monitoring-plan` previews eleven private guard/ledger cases.
+Five compare healthy shutdown, missing producer proof, late query faults with
+and without a prior stop, and an active poll consuming the fault.
 `--replay-capacity-monitoring-checks <fresh-root>` uses controlled 2,000 ms
 headroom, one 609 ms successful delay and released delays of at most five
 seconds (capacity, actual held latch-read lease and producer sealing). It checks
@@ -1303,10 +1383,53 @@ overflow rejection, unmeasured rejection and volume binding without Windows.
 `--replay-storage-host-resume <fresh-root>` supplies supervisor observations to
 an isolated paused host and checks explicit Resume intent while the previous
 durable guard is still present, later healthy buffering, an effective subsequent
-Pause command and a new storage stop. It owns only a hidden shortcut window and
-tiny profile/report files; no capture engine, child, media, audio, model, visible
-UI or startup write runs. Native acquisition/producer shutdown remain separate
-verification requirements.
+Pause command and a new storage stop. Delay notification delivery until a
+new attempt starts. The host must present the current phase and report
+the earlier display interruption once. A second private host supplies
+two seconds of closed nonmedia history and an in-memory storage fixture.
+While paused, repair and restart-required Apply must be refused before retirement.
+A shortcut change and a simulated commit failure must retain paused history.
+With no interrupted or paused history, let repair retire the engine and
+withdraw the model. Check the shortcut
+and Save command report the hold. A failed final Resume check must preserve
+the pause. Restore the model and require explicit Resume.
+
+With acquisition stopped and history confirmed after window loss, display
+loss or another interruption, fail repair before the first Save. Verify the
+same session, both seconds and the original loss reason on that Save. A
+queue-engine build also retries the repair using a private copy of its
+bundled executable (allow 16 MiB extra). Only the verified file lease runs.
+No engine process starts and no network request or installation occurs.
+Delay another Save outcome across an explicit restart and engine replacement.
+Check that its interval and gap arrive once.
+
+Also start a paused host with a private window binding and a supplied
+dummy playback ID. Missing, invalid and withdrawn receipts must all refuse
+Resume without starting a producer or saving a running preference.
+An additional isolated host uses a closed source and a rejecting image
+reader. Delay the UI acknowledgement, then deliver a new loss or a
+coalesced interruption. Neither late reply can start a read. Hold a
+controlled read through a loss and require screenshot exclusion until
+the reader finishes. Reverse the order and request an image immediately
+after a source warning, including one coalesced with recovery. Neither
+the local nor remote UI may be asked to hide. Repeat the status after
+two seconds and verify preparation is available. Age only the reminder
+timestamp and require a periodic reminder without renewing the screenshot
+block. Start a preparation and repeat the same recovery warning.
+Only a different warning ID in that phase should cancel it and protect
+the following two seconds from another request. Keep the image reader
+closed. Pause explicitly after a fresh warning and verify independent
+screenshot preparation. Reject these preparations before reading. No
+image or screen content is read.
+On a second paused profile, replace the simulated primary during the UI
+acknowledgement. Keep the output number and change its identity, then
+keep the identity and change the output number. Neither request may
+reach the reader. A stable request passes the verified output number to
+the rejecting test reader. No request may launch a replay producer.
+These hosts use hidden shortcut windows, small private files and startup
+stubs. Temporary Ctrl+Alt+Shift shortcuts use F4 to F10. No producer,
+child, media, audio, account registration, visible UI or startup write runs.
+Native acquisition and producer shutdown require separate verification.
 
 ### --replay-calibration-snapshot-inventory-checks
 
@@ -1375,6 +1498,12 @@ Two empty named native-job fixtures check accepted producer sealing and claim
 release under transient contention; no process is assigned or started.
 New admission/polling remain nonblocking; accepted mutations may retry for at
 most 200 ms. A busy capture poll retries after 5 ms without refreshing evidence.
+A controlled Native window profile also exercises storage admission before a
+motion check. While the producer is absent, a held reservation lock or a
+commitment changed during sampling must prevent the reader from starting.
+A later poll needs fresh capacity and the current model. Verify the
+persistent conflict, low space, withdrawn model and producer-change cases.
+The test exercises the admission decision without starting a reader.
 No child, engine, playable media, recording/audio, GPU, window/shortcut, startup,
 installed-profile, vendor or account-catalog action occurs. All reports/failures
 remain; ordinary successful fixture cleanup removes only its own tiny inputs.
@@ -1391,6 +1520,11 @@ No engine/probe/capture/GPU workload/audio/visible UI/startup write/install occu
 
 `--replay-calibration-catalog-checks` uses bounded controlled receipts and private
 ACL/file fixtures with controlled host metadata and read-only native volume observation. This does not qualify hardware or media.
+The [client size experiment](../docs/research/capture-presentation.md#separating-client-size-from-output-size)
+checks six synthetic acquisition and command bindings, rejection by the v1
+window reader and a storage stop after withdrawal through a test callback.
+It does not install a receipt or enable another client size.
+
 `--replay-staging-evidence-costs-plan` previews a smaller follow-up component.
 `--replay-staging-evidence-costs <fresh-artifact-root>` executes four fixed
 301-call local/full/full/local loops on an idle private Cache's unchanged native
