@@ -154,12 +154,17 @@ internal static class MicrophoneWorkerChecks
         }
         long revision = 0;
         var shortcut = MicrophoneShortcutStatus.Inactive;
-        WorkerStatus Snapshot(string completed = null) => new WorkerStatus
+        WorkerStatus Snapshot(string completed = null)
         {
-            Instance = "setup", Revision = ++revision, ProfileStatus = profile.Status, Config = config,
-            Paused = true, Phase = CapturePhase.Paused, Microphone = source.State, MicrophoneDevices = source.Devices,
-            MicrophoneError = source.Error, MicrophoneShortcut = shortcut, CompletedApply = completed, Metrics = new()
-        }.ForClient();
+            var microphone = source.ReadStatus();
+            return new WorkerStatus
+            {
+                Instance = "setup", Revision = ++revision, ProfileStatus = profile.Status, Config = config,
+                Paused = true, Phase = CapturePhase.Paused, Microphone = microphone.State,
+                MicrophoneDevices = microphone.Devices, MicrophoneError = microphone.Error,
+                MicrophoneShortcut = shortcut, CompletedApply = completed, Metrics = new()
+            }.ForClient();
+        }
         using var client = new WorkerRecorder(Snapshot(), request =>
         {
             Check(request.Command == "apply" && request.Settings.PlaybackEndpointId == "render-A", "Missing playback default.");

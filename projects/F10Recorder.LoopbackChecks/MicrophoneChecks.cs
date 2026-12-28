@@ -19,7 +19,8 @@ public sealed partial class LoopbackAudio
             saving = null;
             control = new WorkerMicrophone(MicrophoneDevices);
             control.Start(RecordingProfile.Load(Path.Combine(path, "fresh")), choice => { saved = choice; saving?.Invoke(); });
-            Require(mic.Activations == 0 && control.Devices is [{ Id: "capture-A", Name: "Studio input", Default: true }],
+            Require(mic.Activations == 0 &&
+                control.ReadStatus().Devices is [{ Id: "capture-A", Name: "Studio input", Default: true }],
                 name + " discovery");
             using (var capture = new MicrophoneCapture(control, clock)) test(capture);
             control.Stop();
@@ -286,7 +287,7 @@ public sealed partial class LoopbackAudio
             capture.Poll();
             control.Refresh();
             Require(control.State.Access == MicrophoneAccess.Missing && !control.State.Audible &&
-                control.Devices is [{ Access: MicrophoneAccess.Missing }], "Inventory masked a failed stream.");
+                control.ReadStatus().Devices is [{ Access: MicrophoneAccess.Missing }], "Inventory masked a failed stream.");
             mic.Allowed = false;
             control.Refresh();
             mic.Allowed = true;
@@ -336,7 +337,7 @@ public sealed partial class LoopbackAudio
                 mic.Fail = VirtualInput.Busy;
                 control.Refresh();
                 Require(!control.State.Audible && !control.TryAcquire(out _, out _) &&
-                    control.Devices is [{ Access: MicrophoneAccess.Missing }],
+                    control.ReadStatus().Devices is [{ Access: MicrophoneAccess.Missing }],
                     "The microphone became active before the returning client opened.");
                 capture.Poll();
                 Require(capture.Fault == InputFault.Disconnected && !control.State.Audible &&
@@ -346,9 +347,23 @@ public sealed partial class LoopbackAudio
                 mic.DuringStart = () => Require(!control.State.Audible, "Starting microphone reported active.");
                 mic.Packets.Enqueue((1000, 0, 480, .5f, 0));
                 control.Refresh();
+                var previous = control.ReadStatus();
                 capture.Poll();
                 Require(control.State.Audible && saved == null, "Returning input did not recover.");
+                var restored = control.ReadStatus();
+                Require(restored.State.Audible && restored.Error == null &&
+                    restored.Devices is [{ Access: MicrophoneAccess.Available }] &&
+                    !previous.State.Audible && previous.Devices is [{ Access: MicrophoneAccess.Missing }],
+                    "The selector still showed a missing microphone beside an active mute control.");
                 Block(capture, 48000, .5f);
+                mic.Fail = "release";
+                mic.Packets.Enqueue((1010, 480, 480, .25f, 0));
+                capture.Poll();
+                var revoked = control.ReadStatus();
+                Require(!revoked.State.Audible && revoked.State.Choice.Mode == "disabled" &&
+                    revoked.Devices is [{ Access: MicrophoneAccess.Denied }] && revoked.Error != null &&
+                    restored.Devices is [{ Access: MicrophoneAccess.Available }],
+                    "Native denial changed an older status or left the current selector available.");
                 control.Detach();
             });
         }
@@ -579,6 +594,22 @@ public sealed partial class LoopbackAudio
                 Require(fault == "empty" ? mic.Releases == 0 && capture.Fault == InputFault.None :
                     mic.Releases == 1 && capture.Fault == InputFault.InvalidPacket, fault);
             });
+
+        Run("bounded queue of short microphone packets", capture =>
+        {
+            mic.DuringStart = () => mic.Now += Frequency;
+            for (int i = 0; i < 65; i++)
+            {
+                mic.Packets.Enqueue((2 * i, (ulong)i * 96, 96, .5f, 0));
+            }
+            for (int i = 0; i < 5; i++)
+            {
+                capture.Poll();
+            }
+            Require(mic.Reads == 65 && mic.Releases == 65 && capture.Fault == InputFault.InvalidPacket,
+                "Unconsumed audio exceeded the packet limit.");
+            Block(capture, 0, 0);
+        });
 
         Run("bounded drain and queue", capture =>
         {

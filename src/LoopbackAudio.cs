@@ -189,7 +189,7 @@ namespace F10Recorder
                 bool retrying = false;
                 while (!stopping)
                 {
-                    long? retryAtSample = RunPlaybackClient(buffer, retrying);
+                    long? retryAtSample = RunPlaybackClient(buffer, track, retrying);
                     if (stopping || failure != null || !retryAtSample.HasValue)
                     {
                         break;
@@ -216,7 +216,7 @@ namespace F10Recorder
             readonly Thread writer;
             long _startSample = long.MaxValue;
 
-            internal ReopenDelivery(LoopbackAudio owner, AudioPacketBuffer buffer)
+            internal ReopenDelivery(LoopbackAudio owner, AudioPacketBuffer buffer, MicrophoneTrack track)
             {
                 long opening = owner.Position();
                 long maxDelay = 3L * owner.SampleRate / 10;
@@ -227,7 +227,15 @@ namespace F10Recorder
                         while (!owner.stopping && !finished.IsSet)
                         {
                             long now = owner.Position();
-                            long target = Math.Max(0, now - owner.SampleRate / 10);
+                            long cushion = owner.SampleRate / 10;
+                            long target = Math.Max(0, now - cushion);
+                            // Short microphone packets can reach the count
+                            // limit first. Keep the usual cushion for the
+                            // rest of this attempt once space runs low.
+                            if (track?.NeedsDelivery == true)
+                            {
+                                maxDelay = cushion;
+                            }
                             // Preserve short Start backlogs, but never stop the
                             // mixer indefinitely. Leave 200 ms of headroom in
                             // the microphone's 500 ms queue for scheduling.
@@ -261,7 +269,7 @@ namespace F10Recorder
         }
 
         // Return the retry deadline on the recording clock, or null on shutdown.
-        private long? RunPlaybackClient(AudioPacketBuffer buffer, bool retrying)
+        private long? RunPlaybackClient(AudioPacketBuffer buffer, MicrophoneTrack track, bool retrying)
         {
             IMMDeviceEnumerator enumerator = null;
             IMMDevice device = null;
@@ -282,7 +290,7 @@ namespace F10Recorder
                 long retry = Position() + SampleRate;
                 // A failed client can block in Stop or COM release. Keep
                 // delivery running through teardown, including a failed open.
-                delivery ??= new ReopenDelivery(this, buffer);
+                delivery ??= new ReopenDelivery(this, buffer, track);
                 return retry;
             }
 
@@ -295,7 +303,7 @@ namespace F10Recorder
                 // already running microphone an active mixer.
                 if (retrying || unavailable || microphone != null)
                 {
-                    delivery = new ReopenDelivery(this, buffer);
+                    delivery = new ReopenDelivery(this, buffer, track);
                 }
                 enumerator = CreateEnumerator();
                 device = OpenRenderDevice(enumerator, EndpointId);

@@ -20,7 +20,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     Action<MicrophoneChoice> persist;
     RecordingProfile firstSetup;
     Dictionary<string, string> setupInputs;
-    internal MicrophoneDevice[] Devices { get; private set; } = [];
+    MicrophoneDevice[] Devices { get; set; } = [];
     internal MicrophoneState State { get { lock (gate) return input.State; } }
     internal bool Attached { get { lock (gate) return attached; } }
     // The isolated calibration controller observes the final microphone-only
@@ -45,6 +45,29 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
             {
                 return saveError ?? inputError ?? (_accessRevoked ? MicrophoneState.AccessRevoked : null);
             }
+        }
+    }
+
+    // Called on the inventory owner. A native packet can confirm a return
+    // or revoke access between discovery and the worker's status reply.
+    // Publish the label, controls and warning from one revision. Never edit
+    // a list already handed to a previous reply.
+    internal (MicrophoneState State, MicrophoneDevice[] Devices, string Error) ReadStatus()
+    {
+        lock (gate)
+        {
+            var state = input.State;
+            var devices = Devices;
+            for (int i = 0; i < devices.Length; i++)
+            {
+                if (devices[i].Id == state.Choice.Id && devices[i].Access != state.Access)
+                {
+                    devices = devices.ToArray();
+                    devices[i] = devices[i] with { Access = state.Access };
+                    break;
+                }
+            }
+            return (state, devices, Error);
         }
     }
 

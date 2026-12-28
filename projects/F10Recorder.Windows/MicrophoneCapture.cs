@@ -58,6 +58,8 @@ public sealed partial class LoopbackAudio
     internal sealed class MicrophoneCapture(WorkerMicrophone control, MediaClock clock, Func<bool> stopping = null) : IDisposable
     {
         const int Rate = 48000, MaxFrames = Rate / 10;
+        const int PacketsPerPoll = 16;
+        const int PacketLimit = 64;
         const int Empty = 0x08890001;
         readonly Thread owner = Thread.CurrentThread;
         readonly object samples = new();
@@ -72,6 +74,19 @@ public sealed partial class LoopbackAudio
         long earliest, consumed, next, permissionCheck;
         bool started, disposed;
         internal InputFault Fault { get; private set; }
+
+        // A short device period can fill the packet queue before the time
+        // limit. Allow a full drain while the recovery writer wakes up.
+        internal bool NeedsDelivery
+        {
+            get
+            {
+                lock (samples)
+                {
+                    return queue.Count >= PacketLimit - PacketsPerPoll;
+                }
+            }
+        }
 
         bool Current() => stopping?.Invoke() != true &&
             control.TryGetOpenLease(out var now, out _, out _) && now == lease;
@@ -109,7 +124,7 @@ public sealed partial class LoopbackAudio
                 }
                 bool recovering = retryAtQpc.HasValue;
                 // Yield even if a driver reports an endless stream of packets.
-                for (int i = 0; i < 16 && Current(); i++)
+                for (int i = 0; i < PacketsPerPoll && Current(); i++)
                 {
                     Check(reader.GetNextPacketSize(out uint frames));
                     if (frames == 0 || !Current() || !Read(ref recovering))
@@ -272,8 +287,10 @@ public sealed partial class LoopbackAudio
                     return true;
                 }
                 _lateSinceQpc = null;
-                if (queue.Count >= 64 || (queue.TryPeek(out var head) && next - head.Start > Rate / 2))
+                if (queue.Count >= PacketLimit || (queue.TryPeek(out var head) && next - head.Start > Rate / 2))
+                {
                     throw new IOException("Microphone queue exceeded its time or packet limit.");
+                }
                 // The mixer can run during the very next native read. Publish
                 // the recovered lease and first usable block together.
                 if (recovering)

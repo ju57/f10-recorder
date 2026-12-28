@@ -80,7 +80,12 @@ public sealed partial class LoopbackAudio
         using var audio = new LoopbackAudio(Selected, recording: true);
         endpoint.Owner = audio;
         mic = new();
-        mic.Packets.Enqueue((0, 0, 480, 0, 0));
+        bool shortPackets = scenario == Scenario.ShortMicrophonePackets;
+        if (!shortPackets)
+        {
+            mic.Packets.Enqueue((0, 0, 480, 0, 0));
+        }
+        int backlogMs = shortPackets ? 100 : 300;
         bool deliveredDuringStop = false;
         using var steps = pipeline = new Pipeline(control) { RecoveryStep = Step };
         string file = Path.Combine(path, name + ".mka");
@@ -123,13 +128,13 @@ public sealed partial class LoopbackAudio
                 for (int elapsed = 10; elapsed <= 600; elapsed += 10)
                 {
                     device.Advance(10);
-                    // Give the independent writer a turn each virtual
-                    // 100 ms. Its normal wake interval is 10 real ms.
-                    if (elapsed % 100 == 0)
+                    // Give the writer its normal 10 ms turns for a fast
+                    // microphone and also stress 100 ms turns for the rest.
+                    if (delivered && (shortPackets || elapsed % 100 == 0))
                     {
-                        int expected = start + Math.Max(0, elapsed - 300);
-                        bool warning = missingAtProbe || start != 0 || elapsed > 300;
-                        delivered &= SpinWait.SpinUntil(() => delayed.DeliveredMs == expected, 1000) &&
+                        int expected = start + Math.Max(0, elapsed - backlogMs);
+                        bool warning = missingAtProbe || start != 0 || elapsed > backlogMs;
+                        delivered = SpinWait.SpinUntil(() => delayed.DeliveredMs == expected, 1000) &&
                             audio.Unavailable == warning;
                     }
                 }
@@ -150,7 +155,7 @@ public sealed partial class LoopbackAudio
             "Recovery selected a replacement, lost user intent or leaked a client.");
         if (stream is ObservedOutput output)
         {
-            CheckRecoveryPcm(output.ToArray(), layout, blockedStartMs);
+            CheckRecoveryPcm(output.ToArray(), layout, blockedStartMs, 600 - backlogMs);
             string operation = blockedStop ? "Stop at 2000" : $"Start at {blockedStartMs}";
             Console.WriteLine($"Passed {scenario} with 600 ms playback {operation} ms and continuous microphone PCM.");
         }
@@ -180,6 +185,17 @@ public sealed partial class LoopbackAudio
 
         void Step(int ms)
         {
+            if (shortPackets && ms <= 600)
+            {
+                for (int timeMs = ms - 10; timeMs < ms; timeMs += 2)
+                {
+                    mic.Packets.Enqueue((timeMs, (ulong)timeMs * 48, 96, 0, 0));
+                }
+                if (ms < 600)
+                {
+                    return;
+                }
+            }
             // Stop exceptions are cleanup diagnostics. Check the observed
             // progress outside that native call, before the next retry.
             if (blockedStop && ms == 2610)
@@ -235,7 +251,7 @@ public sealed partial class LoopbackAudio
         }
     }
 
-    static void CheckRecoveryPcm(byte[] actual, AudioTrackLayout layout, int? blockedStartMs)
+    static void CheckRecoveryPcm(byte[] actual, AudioTrackLayout layout, int? blockedStartMs, int coveredMs = 0)
     {
         using var expected = new MemoryStream();
         var writer = new TimestampedAudio(expected, 48000, 2, "f32le", layout);
@@ -248,7 +264,7 @@ public sealed partial class LoopbackAudio
                 >= 4000 and < 6000 => separate ? 96000 : 44100,
                 _ => 48000
             };
-            bool missing = ms / 1000 is 2 or 3 or 6 || ms >= blockedStartMs && ms < blockedStartMs + 300;
+            bool missing = ms / 1000 is 2 or 3 or 6 || ms >= blockedStartMs && ms < blockedStartMs + coveredMs;
             var system = missing ? new float[960] : Markers(ms, false, playbackRate);
             var input = separate ? new float[960] : system;
             if (ms is not (>= 5000 and < 6000 or >= 7100 and < 9000))

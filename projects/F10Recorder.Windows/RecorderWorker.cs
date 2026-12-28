@@ -105,6 +105,7 @@ internal static class RecorderWorker
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             }
+            var microphone = host.Microphone?.ReadStatus();
             return new WorkerStatus
             {
                 ReplayRequests = replay.Requests.ToArray(), CanSave = canSave, Saving = replay.Saving,
@@ -114,8 +115,8 @@ internal static class RecorderWorker
                 ScreenshotInProgress = host.ScreenshotInProgress,
                 NotificationDisplayName = host.NotificationDisplayName,
                 RecoveryWarningId = host.RecoveryWarningId,
-                Microphone = host.Microphone?.State, MicrophoneDevices = host.Microphone?.Devices,
-                MicrophoneError = host.Microphone?.Error,
+                Microphone = microphone?.State, MicrophoneDevices = microphone?.Devices,
+                MicrophoneError = microphone?.Error,
                 MicrophoneShortcut = host.MicrophoneShortcutState,
                 SaveRegistered = host.SaveRegistered, OverlayRegistered = host.OverlayRegistered, ScreenshotRegistered = host.ScreenshotRegistered,
                 State = host.State, LastScreenshot = host.LastScreenshot, ApplicationName = host.ApplicationName, WorkerProcessId = Environment.ProcessId,

@@ -26,7 +26,11 @@ public sealed partial class LoopbackAudio
     static void WaitForAudio(int milliseconds) => endpoint.Advance(milliseconds);
     static void WaitForMicrophone() => pipeline.WaitForStep();
 
-    enum Scenario { Missing, ReturnBeforeStart, Loss, LostAfterMismatch, BadTimestamp, FutureTimestamp, Fatal, Stop }
+    enum Scenario
+    {
+        Missing, ReturnBeforeStart, Loss, LostAfterMismatch, BadTimestamp, FutureTimestamp, Fatal, Stop,
+        ShortMicrophonePackets
+    }
     enum State { Active, Missing, Incompatible }
 
     static int Main(string[] args)
