@@ -626,14 +626,15 @@ internal static class CaptureStatusChecks
             // No producer attached. A second startup failure must wait four
             // seconds even when another silent observation is already due.
             binding.DelayEncoderRetry(1000, 2);
-            binding.BeforeLaunch(target, 1100, false, out int first);
-            binding.BeforeLaunch(target, 3100, false, out int due);
-            var pending = binding.BeforeLaunch(target, 5000, false, out int ready);
-            Require(first == 100 && due == 100 && ready == 0 && !pending.Available &&
-                binding.InterruptedGeneration == target.Generation, "The motion gate cleared the retry or reused prior proof.");
+            binding.BeforeLaunch(target, 1100, false, out int firstMilliseconds);
+            binding.BeforeLaunch(target, 3100, false, out int dueMilliseconds);
+            var pending = binding.BeforeLaunch(target, 5000, false, out int readyMilliseconds);
+            Require(firstMilliseconds == 100 && dueMilliseconds == 100 && readyMilliseconds == 0 &&
+                !pending.Available && binding.InterruptedGeneration == target.Generation,
+                "The motion gate cleared the retry or reused prior proof.");
             binding.DelayEncoderRetry(6000, 3);
             var lost = new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Generation = 7 };
-            Require(binding.BeforeLaunch(lost, 6100, false, out int delay) == lost && delay == 0,
+            Require(binding.BeforeLaunch(lost, 6100, false, out int delayMilliseconds) == lost && delayMilliseconds == 0,
                 "A genuine minimize waited for the encoder retry.");
         });
         Check("encoder-backoff-does-not-block-window-loss", () =>
@@ -1331,9 +1332,15 @@ internal static class CaptureStatusChecks
             Require(generic.ReadCaptureStatus(presenting: true).EarlierLoss is not { WindowLoss: true },
                 "Generic failure alone implied a window loss.");
         });
+        CapturePhase[] windowLossPhases =
+        [
+            CapturePhase.TargetMinimized,
+            CapturePhase.TargetClosed,
+            CapturePhase.WaitingForTarget
+        ];
         Check("window-loss-identity-per-outage", () =>
         {
-            foreach (var phase in new[] { CapturePhase.WaitingForTarget, CapturePhase.TargetClosed, CapturePhase.TargetMinimized })
+            foreach (var phase in windowLossPhases)
             {
                 var capture = new CaptureLifecycle(false, _ => { });
                 capture.SourceUnavailable(phase, "Unavailable.");
@@ -1384,7 +1391,7 @@ internal static class CaptureStatusChecks
         });
         Check("owner-window-loss-delivery-is-once-only", () =>
         {
-            foreach (var phase in new[] { CapturePhase.TargetMinimized, CapturePhase.TargetClosed, CapturePhase.WaitingForTarget })
+            foreach (var phase in windowLossPhases)
             {
                 var capture = new CaptureLifecycle(false, _ => { });
                 capture.SourceUnavailable(phase, "Unavailable");
@@ -1408,7 +1415,7 @@ internal static class CaptureStatusChecks
         });
         Check("display-reset-cannot-renew-an-unavailable-window", () =>
         {
-            foreach (var phase in new[] { CapturePhase.TargetMinimized, CapturePhase.TargetClosed, CapturePhase.WaitingForTarget })
+            foreach (var phase in windowLossPhases)
             {
                 foreach (bool pollReset in new[] { false, true })
                 {

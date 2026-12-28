@@ -17,12 +17,12 @@ internal sealed class WindowReplayBinding
         WindowReplayProfile.CheckDelivery(target, ref _interruptedGeneration, interrupted, motion);
 
     internal WindowTargetSnapshot BeforeLaunch(WindowTargetSnapshot observed, long nowMilliseconds,
-        bool reset, out int wait)
+        bool reset, out int waitMilliseconds)
     {
         // Waiting for another sample on a live window is not a new loss.
         // Check the real target before asking for fresh motion proof.
-        wait = RetryWaitMilliseconds(nowMilliseconds, observed?.Available == true, reset);
-        return observed == null || wait > 0 ? observed : CheckDelivery(observed, false);
+        waitMilliseconds = RetryWaitMilliseconds(nowMilliseconds, observed?.Available == true, reset);
+        return observed == null || waitMilliseconds > 0 ? observed : CheckDelivery(observed, false);
     }
 
     long _retryAtMilliseconds;

@@ -51,8 +51,15 @@ internal static class CalibrationForeground
         {
             RestorePrevious(true, 456, _ => throw new IOException("Selected-window cleanup activated another window."));
             nint requested = 0;
-            RestorePrevious(false, 123, hwnd => { requested = hwnd; return true; });
-            if (requested != 123) throw new IOException("Desktop cleanup lost its previous window.");
+            RestorePrevious(false, 123, hwnd =>
+            {
+                requested = hwnd;
+                return true;
+            });
+            if (requested != 123)
+            {
+                throw new IOException("Desktop cleanup lost its previous window.");
+            }
         });
         Check("already-foreground", () => Wait(() => true, () => false, () => { }, () => throw new IOException("Unexpected wait"), () => 0));
         Check("user-focus-before-deadline", () =>

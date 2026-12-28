@@ -1820,10 +1820,10 @@ namespace F10Recorder
                         {
                             var observed = target == null ? null : WindowReplayProfile.ForSession(target, null);
                             target = binding.BeforeLaunch(observed, Environment.TickCount64,
-                                capture.Paused || capture.RestartPending, out int wait);
-                            if (wait > 0)
+                                capture.Paused || capture.RestartPending, out int waitMilliseconds);
+                            if (waitMilliseconds > 0)
                             {
-                                Thread.Sleep(wait);
+                                Thread.Sleep(waitMilliseconds);
                                 continue;
                             }
                             if (observed?.Available == true && !target.Available && observed.Generation == binding.InterruptedGeneration)
