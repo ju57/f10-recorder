@@ -211,7 +211,8 @@ namespace F10Recorder
             catch (Exception error) { if (!stopping) failure ??= error; }
         }
 
-        // During a retry, the WASAPI thread may block in device setup. FFmpeg
+        // The WASAPI thread can block in setup even on the first attempt.
+        // During a return or with a microphone already producing data, FFmpeg
         // still needs PCM to keep polling video. This thread exclusively owns
         // the buffer until the worker joins it, including on failed opens.
         private sealed class ReopenDelivery : IDisposable
@@ -222,6 +223,8 @@ namespace F10Recorder
 
             internal ReopenDelivery(LoopbackAudio owner, AudioPacketBuffer buffer)
             {
+                long opening = owner.Position();
+                long maxDelay = 3L * owner.SampleRate / 10;
                 writer = new Thread(() =>
                 {
                     try
@@ -233,7 +236,11 @@ namespace F10Recorder
                             // Preserve short Start backlogs, but never stop the
                             // mixer indefinitely. Leave 200 ms of headroom in
                             // the microphone's 500 ms queue for scheduling.
-                            long limit = Math.Max(Volatile.Read(ref _startSample), now - 3L * owner.SampleRate / 10);
+                            if (now - opening > maxDelay)
+                            {
+                                owner.playbackInterrupted = owner.unavailable = true;
+                            }
+                            long limit = Math.Max(Volatile.Read(ref _startSample), now - maxDelay);
                             buffer.Advance(Math.Min(target, limit));
                             if (finished.Wait(10)) break;
                         }
@@ -268,7 +275,11 @@ namespace F10Recorder
             {
                 long opening = retrying ? Counter() : 0;
                 long? retryStart = null;
-                using (var delivery = retrying ? new ReopenDelivery(this, buffer) : null)
+                // A missing device can return between the format probe and
+                // this first activation. A slow cold open also owes the
+                // already running microphone an active mixer.
+                bool maintainOutput = retrying || unavailable || microphone != null;
+                using (var delivery = maintainOutput ? new ReopenDelivery(this, buffer) : null)
                 {
                     enumerator = CreateEnumerator();
                     device = OpenRenderDevice(enumerator, EndpointId);

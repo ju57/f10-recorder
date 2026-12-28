@@ -195,6 +195,9 @@ Read `microphone.json` for the scenarios completed before exit.
   timed packet can reach the mixer, including a packet of digital silence.
   Keep an empty client open while waiting. When a device returns during
   pause, keep its controls available and require confirmation on resume.
+  Exercise native invalidation and unsupported format even if the device
+  list never showed an absence. Check denial during the second access
+  check of both Enable and Unmute.
   Interrupt that input if reads span 100 ms of counter time with every
   packet wholly before opening or behind delivered audio. Check the
   timely tail of 250 and 450 ms backlogs against a persistently late clock.
@@ -330,8 +333,8 @@ require separate evidence.
 
 #### Recorded recovery results
 
-The Release check on 2026-12-28 used LoopbackChecks `7E72504B27EB`,
-WorkerChecks `693304303C94`, the scorer `438F17E99A7B` and FFmpeg
+The Release check on 2026-12-28 used LoopbackChecks `4BF2F47649CC`,
+WorkerChecks `2FCF897EF1E8`, the scorer `438F17E99A7B` and FFmpeg
 `6E733E77A963` (SHA-256 prefixes). The original recovery path rejected
 the 44.1 kHz return. The revised path preserved every expected PCM sample
 through both losses, returns and counter resets. In both layouts the cold
@@ -1099,7 +1102,9 @@ PCM pipe preserves those positions at microsecond resolution while retaining the
 epoch, then retains ddagrab's timestamp intervals. Separate bounded input queues
 still share FFmpeg's scheduler; delayed audio can throttle video acquisition.
 During a retry the WASAPI thread lends exclusive ownership of the audio
-buffer to a temporary writer while it opens the selected endpoint. The writer
+buffer to a temporary writer while it opens the selected endpoint. This
+also covers the first activation when the probe reported an absence or
+the microphone controller is present. The writer
 drains queued packets and advances silence to the usual 100 ms cushion.
 It initially stops at the sample position just before `IAudioClient.Start`
 so a short backlog can still be placed on the original clock. If Start
@@ -1109,8 +1114,9 @@ queue. The playback warning stays active. On the first drain only, validate
 the whole backlog and skip the portion acquired during Start that the writer
 has already covered. Preserve the exact undelivered tail, including part of
 a packet. Older, unlocatable or subsequently late packets still fail capture.
-The 600 ms blocked Start check compares all microphone samples, silence,
-playback return and timestamps in memory.
+The 600 ms blocked Start checks compare all microphone samples, silence,
+playback return and timestamps in memory on a normal cold start, a return
+between discovery and activation, and a later reconnection.
 The worker joins the writer before processing packets or retrying. Successful
 retries log the retry begin, client start and start return QPC readings.
 Generated tests cannot establish the Windows device or desktop timing.

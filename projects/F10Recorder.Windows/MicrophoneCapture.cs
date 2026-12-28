@@ -73,13 +73,15 @@ public sealed partial class LoopbackAudio
         bool started, disposed;
         internal InputFault Fault { get; private set; }
 
-        bool Current() => stopping?.Invoke() != true && control.TryOpen(out var now, out _, out _) && now == lease;
+        bool Current() => stopping?.Invoke() != true &&
+            control.TryGetOpenLease(out var now, out _, out _) && now == lease;
 
         internal void Poll()
         {
             RequireOwner();
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (stopping?.Invoke() == true || !control.TryOpen(out var now, out string id, out long? retryAtQpc))
+            if (stopping?.Invoke() == true ||
+                !control.TryGetOpenLease(out var now, out string id, out long? retryAtQpc))
             {
                 Close();
                 return;

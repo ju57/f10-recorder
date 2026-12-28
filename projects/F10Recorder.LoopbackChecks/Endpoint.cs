@@ -147,7 +147,10 @@ public sealed partial class LoopbackAudio
             }
             Starts.Add(ms);
             activated = ms;
-            if (ms >= 4000) Starting?.Invoke(this);
+            if (ms >= 4000 || pipeline != null)
+            {
+                Starting?.Invoke(this);
+            }
             return 0;
         }
         internal Func<int> OnStop;
@@ -184,7 +187,14 @@ public sealed partial class LoopbackAudio
         {
             Require(data == IntPtr.Zero, "Unreleased packet.");
             // A blocked Start can return a backlog beginning at the original start time.
-            last = Starting != null && activated == 4000 ? Math.Max(activated, last + 10) : ms;
+            if (Starting != null && (activated == 4000 || pipeline != null))
+            {
+                last = last < activated ? activated : last + 10;
+            }
+            else
+            {
+                last = ms;
+            }
             frames = 480;
             // WASAPI can count native mix frames even when the client
             // receives converted PCM. Include sub-millisecond QPC jitter.

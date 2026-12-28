@@ -115,7 +115,9 @@ public sealed partial class LoopbackAudio
         CheckTransport(path, AudioTrackLayout.Separate);
         CheckRecoveryMedia(path, AudioTrackLayout.Mixed);
         CheckRecoveryMedia(path, AudioTrackLayout.Separate);
-        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, delayedStart: true);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, blockedStartMs: 4000);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, blockedStartMs: 0);
+        CheckRecoveryMedia(path, AudioTrackLayout.Mixed, blockedStartMs: 0, scenario: Scenario.ReturnBeforeStart);
         CheckTrackLayout();
         CheckCalibrationRoute(path);
         CheckClockRestart(path);

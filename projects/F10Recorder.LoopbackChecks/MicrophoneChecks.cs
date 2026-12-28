@@ -162,6 +162,34 @@ public sealed partial class LoopbackAudio
                 Require(control.Error == null && saved.Mode == "enabled", stage + " explicit enable retained a stale error.");
             });
 
+        foreach (var action in new[] { MicrophoneAction.Enable, MicrophoneAction.Unmute })
+        {
+            Run($"denial during {action}", capture =>
+            {
+                Change(action == MicrophoneAction.Enable ? MicrophoneAction.Disable : MicrophoneAction.Mute);
+                saving = () => mic.Allowed = false;
+                try
+                {
+                    Change(action);
+                    throw new InvalidDataException("A denied microphone was enabled.");
+                }
+                catch (InvalidOperationException) when (control.State.Access == MicrophoneAccess.Denied)
+                {
+                    Require(saved?.Mode == "disabled", "Denial was not persisted.");
+                }
+                saving = null;
+                mic.Allowed = true;
+                control.Refresh();
+                capture.Poll();
+                Require(control.State.Action == MicrophoneAction.Enable && !control.State.Audible &&
+                    control.Error == MicrophoneState.AccessRevoked && mic.Activations == 0,
+                    $"The access check after {action} lost the reason for disabling the input.");
+                Change(MicrophoneAction.Enable);
+                Require(control.State.Audible && control.Error == null && saved.Mode == "enabled",
+                    "Explicit Enable did not clear the denial.");
+            });
+        }
+
         Run("denial after mute", capture =>
         {
             mic.Fail = "release";
@@ -325,32 +353,49 @@ public sealed partial class LoopbackAudio
             });
         }
 
-        Run("return while paused", capture =>
+        foreach (string loss in new[] { "inventory", "lost", "format" })
         {
-            Require(control.Attach(true), "Could not attach the first recording.");
-            mic.Active = 2;
-            control.Refresh();
-            Require(control.State.Access == MicrophoneAccess.Missing, "Unplug was missed.");
-            control.Detach();
-            mic.Active = 1;
-            control.Refresh();
-            control.Refresh();
-            Require(control.State.CanMute && mic.Activations == 0, "Paused controls require a live microphone.");
-            Require(control.Attach(true), "Could not resume recording.");
-            for (int i = 0; i < 2; i++)
+            Run("return while paused after " + loss, capture =>
             {
+                Require(control.Attach(true), "Could not attach the first recording.");
+                if (loss == "inventory")
+                {
+                    mic.Active = 2;
+                    control.Refresh();
+                }
+                else
+                {
+                    // The client fails, but inventory never observes absence.
+                    mic.Fail = loss;
+                    capture.Poll();
+                    mic.Fail = null;
+                }
+                Require(control.State.Access == MicrophoneAccess.Missing, "Unplug was missed.");
+                control.Detach();
+                mic.Active = 1;
                 control.Refresh();
+                control.Refresh();
+                Require(control.State.CanMute && control.Error == null &&
+                    mic.Activations == (loss == "inventory" ? 0 : 1),
+                    $"Paused controls require a live microphone after {loss}.");
+                Require(control.Attach(true), "Could not resume recording.");
+                int starts = loss == "lost" ? 2 : 1;
+                for (int i = 0; i < 2; i++)
+                {
+                    control.Refresh();
+                    capture.Poll();
+                    Require(!control.State.Audible && !control.TryAcquire(out _, out _) &&
+                        control.State.Access == MicrophoneAccess.Missing && mic.Starts == starts,
+                        "Empty polls confirmed a microphone that returned during pause.");
+                }
+                mic.Packets.Enqueue((0, 0, 480, .25f, 0));
                 capture.Poll();
-                Require(!control.State.Audible && !control.TryAcquire(out _, out _) &&
-                    control.State.Access == MicrophoneAccess.Missing && mic.Starts == 1,
-                    "Empty polls confirmed a microphone that returned during pause.");
-            }
-            mic.Packets.Enqueue((0, 0, 480, .25f, 0));
-            capture.Poll();
-            Require(control.State.Audible && mic.Starts == 1 && saved == null, "Paused return lost the saved choice.");
-            Block(capture, 0, .25f);
-            control.Detach();
-        });
+                Require(control.State.Audible && mic.Starts == starts && saved == null,
+                    "Paused return lost the saved choice.");
+                Block(capture, 0, .25f);
+                control.Detach();
+            });
+        }
 
         Run("loss and format drift on return", capture =>
         {
