@@ -71,7 +71,7 @@ public sealed partial class LoopbackAudio
         };
         MicrophoneDevice[] devices = [selected];
         var control = new WorkerMicrophone(() => devices);
-        bool crossed = scenario == Scenario.CrossedPeriods;
+        bool crossed = scenario is Scenario.CrossedPeriods or Scenario.LongRenderPeriod;
         control.Start(RecordingProfile.Load(Path.Combine(path, "fresh")), _ => { });
         endpoint = new Endpoint(scenario, Invalidated)
         {
@@ -265,7 +265,7 @@ public sealed partial class LoopbackAudio
             var state = control.State;
             string expected = ms is >= 7200 and < 8000 ? "muted" : ms is >= 8000 and < 9000 ? "disabled" : "enabled";
             Require(state.Choice.Id == selected.Id && state.Choice.Mode == expected, "Wrong microphone or intent.");
-            if (crossed && SupplyCrossedPackets(ms))
+            if (crossed && SupplyCrossedPackets(ms, scenario))
             {
                 return;
             }
@@ -304,8 +304,14 @@ public sealed partial class LoopbackAudio
         mic.Packets.Enqueue((timeMs, position, frames, 0, timeMs == 9500 ? 1u : 0));
     }
 
-    static bool SupplyCrossedPackets(int ms)
+    static bool SupplyCrossedPackets(int ms, Scenario scenario)
     {
+        // The slow side of a 500 ppm clock can still be acquiring a
+        // 100 ms render period one sample after the nominal deadline.
+        if (ms == 9200 || ms == 9100 && scenario == Scenario.LongRenderPeriod)
+        {
+            mic.Now += (Frequency + 47999) / 48000;
+        }
         // A 100 ms input becomes readable one poll after playback is due.
         // Cover cold start and an ordinary return during playback loss.
         if (ms is <= 1010 or >= 6000 and <= 7110)

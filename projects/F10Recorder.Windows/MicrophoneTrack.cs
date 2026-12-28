@@ -19,7 +19,7 @@ public sealed partial class LoopbackAudio
         internal static MicrophoneTrack Start(LoopbackAudio playback, WorkerMicrophone control)
         {
             if (control == null) return null;
-            bool supported = playback.MatchesStream(48000, 2, 8, "f32le");
+            bool supported = playback.MatchesStream(s_recordingFormat);
             if (!control.Attach(supported)) return null;
             var track = new MicrophoneTrack(playback, control);
             try

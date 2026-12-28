@@ -92,7 +92,7 @@ namespace F10Recorder
             }
         }
 
-        internal void Advance(long target, long? microphoneEndSample = null)
+        internal void Advance(long target, long? microphoneEndSample = null, long idleMarginSamples = 0)
         {
             if (target - Math.Max(written, initial) > rate * 2L)
             {
@@ -144,8 +144,10 @@ namespace F10Recorder
                     packets.Dequeue();
                 }
             }
-            long silenceTarget = packets.Count == 0 ? target : packets.Peek().Boundary ? Math.Min(target,
-                packets.Peek().Start) : written;
+            // Only inferred idle time needs a margin. A queued boundary
+            // already locates the next packet on the acquisition clock.
+            long silenceTarget = packets.Count == 0 ? target - idleMarginSamples :
+                packets.Peek().Boundary ? Math.Min(target, packets.Peek().Start) : written;
             silenceTarget = Math.Min(silenceTarget, readyEndSample);
             if (silenceTarget > written)
             {

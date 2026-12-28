@@ -57,7 +57,7 @@ public sealed partial class LoopbackAudio
     // No OS calls or waiting for the next packet under the sample lock.
     internal sealed class MicrophoneCapture(WorkerMicrophone control, MediaClock clock, Func<bool> stopping = null) : IDisposable
     {
-        const int Rate = 48000, MaxFrames = Rate / 10;
+        const int Rate = RecordingRate, MaxFrames = Rate / 10;
         const int PacketsPerPoll = 16;
         const int PacketLimit = 64;
         const int Empty = 0x08890001;

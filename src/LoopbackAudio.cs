@@ -13,6 +13,9 @@ namespace F10Recorder
         private const uint ConvertPcm = 0x80000000;
         private const uint HighQuality = 0x08000000;
         private const long ClientBuffer100ns = 1_000_000;
+        private const long IdleMargin100ns = 200_000;
+        private const int RecordingRate = 48000;
+        private static readonly MixFormat s_recordingFormat = new(RecordingRate, 2, 2 * sizeof(float), "f32le");
         private const int UnsupportedFormat = unchecked((int)0x88890008);
         private const uint Silent = 0x00000002;
         private const uint TimestampError = 0x00000004;
@@ -87,11 +90,13 @@ namespace F10Recorder
             playbackInterrupted = unavailable = mix == null;
             // Probes must still see the native mix. A recording starts with the
             // same transport whether or not its selected endpoint is present.
-            LaunchFormat = (mix?.Rate ?? 48000, mix?.Channels ?? 2, mix?.Format ?? "f32le");
-            SampleRate = recording ? 48000 : LaunchFormat.Rate;
-            Channels = recording ? 2 : LaunchFormat.Channels;
-            FfmpegFormat = recording ? "f32le" : LaunchFormat.Format;
-            blockAlign = recording ? 8 : mix?.BlockAlign ?? 8;
+            var launch = mix ?? s_recordingFormat;
+            LaunchFormat = (launch.Rate, launch.Channels, launch.Format);
+            var transport = recording ? s_recordingFormat : launch;
+            SampleRate = transport.Rate;
+            Channels = transport.Channels;
+            FfmpegFormat = transport.Format;
+            blockAlign = transport.BlockAlign;
             if (mix != null && !MatchesStream(mix))
             {
                 playbackInterrupted = true;
@@ -117,8 +122,10 @@ namespace F10Recorder
             if (clock == null) throw new ArgumentNullException("clock");
             if (!output.CanWrite) throw new ArgumentException("Audio output must be writable.", "output");
             if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
-            if (layout == AudioTrackLayout.Separate && (input == null || !MatchesStream(48000, 2, 8, "f32le")))
+            if (layout == AudioTrackLayout.Separate && (input == null || !MatchesStream(s_recordingFormat)))
+            {
                 throw new NotSupportedException("Separate tracks require a microphone controller and 48 kHz stereo float playback.");
+            }
             lock (gate)
             {
                 if (disposed) throw new ObjectDisposedException("LoopbackAudio");
@@ -336,6 +343,7 @@ namespace F10Recorder
                 object service;
                 Check(client.GetService(ref captureId, out service));
                 capture = (IAudioCaptureClient)service;
+                Check(client.GetDevicePeriod(out long period100ns, out _));
 
                 if (stopping || failure != null)
                 {
@@ -360,7 +368,7 @@ namespace F10Recorder
                     return null;
                 }
                 incompatible = false;
-                CaptureEndpoint(capture, buffer, track, deviceRate, retryStartSample);
+                CaptureEndpoint(capture, buffer, track, deviceRate, retryStartSample, period100ns);
                 return null;
             }
             catch (COMException ex) when (DeviceUnavailable(ex.ErrorCode))
@@ -390,11 +398,16 @@ namespace F10Recorder
         }
 
         private void CaptureEndpoint(IAudioCaptureClient capture, AudioPacketBuffer buffer, MicrophoneTrack track,
-            int deviceRate, long? retryStartSample)
+            int deviceRate, long? retryStartSample, long period100ns)
         {
             var packets = new PlaybackPackets(buffer, mediaClock, SampleRate, deviceRate);
             // Hold output 100 ms behind capture so packet jitter does not erase real sound.
             long cushion = SampleRate / 10;
+            // An empty poll can precede a full-period packet by a few
+            // samples. Allow 20 ms for period variation when the engine
+            // or the actual packet leaves less headroom than that.
+            long margin = IdleMargin100ns * SampleRate / 10_000_000;
+            bool needsIdleMargin = period100ns <= 0 || period100ns > ClientBuffer100ns - IdleMargin100ns;
             while (!stopping)
             {
                 // An empty poll cannot establish silence for time that
@@ -432,6 +445,7 @@ namespace F10Recorder
                         }
                         if (frames > 0)
                         {
+                            needsIdleMargin |= frames > cushion - margin;
                             packets.Add(copy, devicePosition, qpc, flags, retryStartSample);
                         }
                     }
@@ -446,7 +460,7 @@ namespace F10Recorder
                 }
 
                 retryStartSample = null;
-                buffer.Advance(deliverySample, track?.BufferedEndSample);
+                buffer.Advance(deliverySample, track?.BufferedEndSample, idleMarginSamples: needsIdleMargin ? margin : 0);
                 if (unavailable)
                 {
                     // The first drain must succeed before clearing the warning.
@@ -474,7 +488,7 @@ namespace F10Recorder
             {
                 // A returning client can differ from the open PCM stream. Request the
                 // established schema explicitly. Never reinterpret native bytes.
-                if (!MatchesStream(48000, 2, 8, "f32le"))
+                if (!MatchesStream(s_recordingFormat))
                 {
                     return false;
                 }
@@ -493,16 +507,15 @@ namespace F10Recorder
         // timestamp and frame counter still come from the capture client.
         private static int InitializeConverted(IAudioClient client, bool loopback)
         {
-            const int rate = 48000;
-            short channels = loopback ? (short)2 : (short)1;
+            short channels = loopback ? (short)s_recordingFormat.Channels : (short)1;
             short align = (short)(channels * sizeof(float));
             IntPtr format = Marshal.AllocCoTaskMem(18);
             try
             {
                 Marshal.WriteInt16(format, 0, 3); // WAVE_FORMAT_IEEE_FLOAT
                 Marshal.WriteInt16(format, 2, channels);
-                Marshal.WriteInt32(format, 4, rate);
-                Marshal.WriteInt32(format, 8, rate * align);
+                Marshal.WriteInt32(format, 4, RecordingRate);
+                Marshal.WriteInt32(format, 8, RecordingRate * align);
                 Marshal.WriteInt16(format, 12, align);
                 Marshal.WriteInt16(format, 14, 32);
                 Marshal.WriteInt16(format, 16, 0);
@@ -531,7 +544,7 @@ namespace F10Recorder
             }
         }
 
-        private sealed class MixFormat { public int Rate, Channels, BlockAlign; public string Format; }
+        private sealed record MixFormat(int Rate, int Channels, int BlockAlign, string Format);
 
         private static MixFormat ReadFormat(IntPtr pointer)
         {
@@ -558,7 +571,7 @@ namespace F10Recorder
             if (tag == 1 && bits == 32) raw = "s32le";
             if (raw == null || channels < 1 || channels > 32 || rate < 8000 || rate > 384000 || align != channels * (bits / 8))
                 throw new NotSupportedException("Unsupported audio output mix format.");
-            return new MixFormat { Rate = rate, Channels = channels, BlockAlign = align, Format = raw };
+            return new MixFormat(rate, channels, align, raw);
         }
 
         private static IAudioClient Activate(IMMDevice device)

@@ -305,6 +305,10 @@ against 100 ms playback packets. The check compares all samples and
 timestamps and requires the same SHA-256 as the encoder input below.
 Let the final empty playback poll cross the first 100 ms boundary by
 one sample. Only time observed before that poll can establish inactivity.
+Also start an empty poll one sample past the nominal deadline, while a
+device running 500 ppm slow can still be acquiring that packet. Test
+both the first long packet on an endpoint reporting a 100 ms period
+and subsequent long packets on a client reporting a shorter period.
 Verify that an actually late packet still fails the separate late test.
 
 Use the [launch effects and limits](test-effects.md#generated-recovery-markers).
@@ -362,12 +366,13 @@ consumed the first microphone samples before the packet arrived. After
 the delivery change both schedules matched the complete encoder inputs
 with one, two and four logical processors available to .NET.
 
-The empty-poll test originally emitted one sample of silence over valid
-audio and interrupted recording. After sampling the delivery clock before
-polling, LoopbackChecks `58165FBA6030` reproduced both encoder inputs
-byte for byte. WorkerChecks `63F45626B8F2` saved both layouts again
-from the 22 verified segments. Each result had the same complete digest
-as the calibrated replay below.
+An empty poll could emit one sample of silence over valid audio and
+interrupt recording. This happened both when the poll crossed a nominal
+100 ms deadline and when it started one sample later. With the pre-poll
+clock reading and bounded idle margin, LoopbackChecks `555C0A01E6E7`
+reproduced both encoder inputs byte for byte in both cases. WorkerChecks
+`7CA78FA6FEBE` saved both layouts again from the 22 verified segments.
+Each result had the same complete digest as the calibrated replay below.
 
 | Output | Markers per source and channel | Largest absolute offset | MP4 SHA-256 prefix |
 | --- | ---: | ---: | --- |
@@ -1181,6 +1186,15 @@ slice, allow up to 20 ms beyond its end on the delayed output clock.
 Continue polling both devices. A stalled microphone cannot hold up the
 writer beyond that deadline. Without a pending microphone queue, including
 the synchronous calibration mixer, keep the full native packet.
+
+At each activation, query the shared engine's
+[default period](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-getdeviceperiod).
+Reserve 20 ms more before inferring silence if the period is unknown,
+the period exceeds 80 ms, or a playback packet spans more than 80 ms.
+This sets the deadline for unconfirmed idle time at 120 ms. Neither
+queued audio nor a confirmed gap needs that extra time. CoreChecks tests
+the first sample due after the margin expires. The loopback tests also
+remove the device during the period query and verify same-ID recovery.
 
 The worker joins the writer before processing packets or retrying. Successful
 retries log the retry begin, client start and start return QPC readings.

@@ -27,6 +27,7 @@ internal static class AudioPacketChecks
         CheckCorrectionReset();
         CheckSlowStart();
         CheckMixerDeadline();
+        CheckInferredIdle();
         var uncertain = new AudioPacketClock(rate);
         uncertain.Map(1000, frames, 2000, true, true);
         for (int i = 1; i <= 100; i++) Require(uncertain.Map(ulong.MaxValue, frames, long.MaxValue, false, false).Start == 2000 + i * frames, "Untrusted timestamp fields must not drive the packet clock.");
@@ -200,6 +201,36 @@ internal static class AudioPacketChecks
                 !reset.Boundary || reset.Start != 2 * rate || next.Boundary || next.Start != reset.Start + frames)
             {
                 throw new Exception("A clock correction crossed an invalid observation or a new acquisition anchor.");
+            }
+        }
+    }
+
+    static void CheckInferredIdle()
+    {
+        const int margin = 960;
+        using var output = new MemoryStream();
+        using var expected = new MemoryStream();
+        var buffer = new AudioPacketBuffer(output, 48000, 1, "s16le", 0);
+        var writer = new TimestampedAudio(expected, 48000, 1, "s16le");
+        buffer.Advance(margin, idleMarginSamples: margin);
+        Check();
+        buffer.Advance(margin + 1, idleMarginSamples: margin);
+        writer.WriteAcquired(new byte[2], 0, 2, 0);
+        Check();
+        // A confirmed boundary removes the need to wait for the gap.
+        // Deliver the acquired block on its normal deadline.
+        byte[] pcm = Enumerable.Repeat((byte)42, 9600).ToArray();
+        buffer.Add(pcm, 0, 481, 1, true);
+        buffer.Advance(margin + 1, idleMarginSamples: margin);
+        writer.WriteAcquired(new byte[960], 0, 960, 1);
+        writer.WriteAcquired(pcm, 0, pcm.Length, 481);
+        Check();
+
+        void Check()
+        {
+            if (!output.ToArray().AsSpan().SequenceEqual(expected.ToArray()))
+            {
+                throw new Exception("Inferred silence crossed the deadline or delayed an acquired block.");
             }
         }
     }
