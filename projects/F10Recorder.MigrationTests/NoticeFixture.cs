@@ -418,14 +418,17 @@ internal static class NoticeFixture
         CheckRejectedImage<FileNotFoundException>(fixture + Guid.NewGuid().ToString("N"), pin);
         CheckRejectedImage<InvalidDataException>(fixture, new string('0', 64));
         CheckRejectedImage<UnauthorizedAccessException>(fixture, pin);
-        if (FullscreenNotice.Installed() != null || FullscreenNotice.CoversMonitor(0))
+        if (FullscreenNotice.Installed() != null || FullscreenNotice.CoversMonitor(0, 1))
         {
             throw new IOException("An unpackaged fixture must retain the ordinary presenter.");
         }
-        if (FullscreenNotice.MatchesDisplay(null, "secondary") || FullscreenNotice.MatchesDisplay(null, null) ||
-            FullscreenNotice.MatchesDisplay("primary", "secondary") || !FullscreenNotice.MatchesDisplay("primary", "primary"))
+        if (FullscreenNotice.DisplayId(null) != null || FullscreenNotice.DisplayId("primary") != null ||
+            FullscreenNotice.DisplayId(@"\\.\DISPLAY") != null || FullscreenNotice.DisplayId(@"\\.\DISPLAY0") != null ||
+            FullscreenNotice.DisplayId(@"\\.\DISPLAY01") != null || FullscreenNotice.DisplayId(@"\\.\DISPLAY1 ") != null ||
+            FullscreenNotice.DisplayId(@"\\.\DISPLAY4294967296") != null ||
+            FullscreenNotice.DisplayId(@"\\.\DISPLAY1") != 1 || FullscreenNotice.DisplayId(@"\\.\display2") != 2)
         {
-            throw new IOException("An unverified or unrelated display accepted the fullscreen warning.");
+            throw new IOException("Fullscreen warning display identity was ambiguous.");
         }
         using var running = Process.GetCurrentProcess();
         using var elapsed = new CancellationTokenSource();
@@ -436,12 +439,12 @@ internal static class NoticeFixture
             throw new IOException("An unavailable display or unconfirmed exit was accepted.");
         }
         var guid = Guid.ParseExact("0123456789abcdef0123456789abcdef", "N");
-        if (FullscreenNotice.RequestId(unchecked((nint)0x89abcdef), guid) !=
-            "89abcdef0123456789abcdef0123456789abcdef")
+        if (FullscreenNotice.RequestId(unchecked((nint)0x89abcdef), 2, guid) !=
+            "89abcdef000000020123456789abcdef0123456789abcdef")
         {
             throw new IOException("Host request format changed.");
         }
-        var id = FullscreenNotice.RequestId(1, Guid.NewGuid());
+        var id = FullscreenNotice.RequestId(1, 1, Guid.NewGuid());
         using var stop = FullscreenNotice.CreateStop(id);
         using var reader = EventWaitHandle.OpenExisting(@"Local\F10.Loss." + id);
         if (reader.WaitOne(0))

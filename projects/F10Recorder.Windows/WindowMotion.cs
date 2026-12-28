@@ -77,12 +77,15 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected, long? startedQ
         bool small = false;
         for (int i = 0; i < _count; i++)
         {
-            int changes = CountChangesUpToThreshold(bgra, _samples.AsSpan(i * FrameBytes, FrameBytes));
-            if (changes == 0)
+            var change = Compare(bgra, _samples.AsSpan(i * FrameBytes, FrameBytes));
+            // Require visible movement since the last accepted sample. A
+            // fresh alternating pattern can resemble an older picture, but
+            // an exact RGB repeat anywhere in the sequence cannot count.
+            if (change == Change.Same || change == Change.Subtle && i == _count - 1)
             {
                 return false;
             }
-            small |= changes < BroadChange;
+            small |= change != Change.Broad;
         }
         // A small region needs a longer run of pairwise distinct pictures.
         // Four large changes retain the original fast path.
@@ -102,21 +105,30 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected, long? startedQ
         return false;
     }
 
-    static int CountChangesUpToThreshold(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second)
+    enum Change
+    {
+        Same,
+        Subtle,
+        Small,
+        Broad
+    }
+
+    static Change Compare(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second)
     {
         int changed = 0;
+        bool distinct = false;
         for (int p = 0; p < FrameBytes; p += 4)
         {
-            if (Math.Abs(first[p] - second[p]) >= 24 || Math.Abs(first[p + 1] - second[p + 1]) >= 24 ||
-                Math.Abs(first[p + 2] - second[p + 2]) >= 24)
+            int blue = Math.Abs(first[p] - second[p]);
+            int green = Math.Abs(first[p + 1] - second[p + 1]);
+            int red = Math.Abs(first[p + 2] - second[p + 2]);
+            distinct |= (blue | green | red) != 0;
+            if ((blue >= 24 || green >= 24 || red >= 24) && ++changed == BroadChange)
             {
-                if (++changed == BroadChange)
-                {
-                    break;
-                }
+                return Change.Broad;
             }
         }
-        return changed;
+        return changed > 0 ? Change.Small : distinct ? Change.Subtle : Change.Same;
     }
 
     public void Dispose()

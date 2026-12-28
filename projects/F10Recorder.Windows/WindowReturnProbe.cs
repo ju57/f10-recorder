@@ -172,6 +172,8 @@ internal sealed class WindowReturnProbe
             if (process != null)
             {
                 using (process)
+                using (process.StandardOutput)
+                using (process.StandardError)
                 {
                     moved = StopAndJoin(process, job, reading, generation);
                 }
@@ -296,15 +298,16 @@ internal sealed class WindowReturnProbe
 
     static bool RequestStop(Process process)
     {
-        if (process.HasExited)
-        {
-            return false;
-        }
         bool sent = false;
         try
         {
-            process.StandardInput.WriteLine("q");
-            process.StandardInput.Flush();
+            using var input = process.StandardInput;
+            if (process.HasExited)
+            {
+                return false;
+            }
+            input.WriteLine("q");
+            input.Flush();
             sent = true;
         }
         catch (IOException)

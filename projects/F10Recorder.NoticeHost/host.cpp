@@ -18,20 +18,44 @@ static WCHAR eventName[64] = L"Local\\F10.Loss.";
 
 // Compare the foreground identity locally. Never perform an operation on a
 // caller-supplied HWND. USER handles have 32 significant bits on Windows.
-static DWORD foregroundId;
+static DWORD foregroundId, displayId;
+static_assert(ARRAYSIZE(eventName) >= ARRAYSIZE(L"Local\\F10.Loss.") + 48);
 static bool request(const WCHAR* line, const WCHAR* image) {
-    foregroundId = 0;
+    foregroundId = displayId = 0;
     if (*line++ != L'"' || !*image) return false;
     while (*image) if (*line++ != *image++) return false;
-    for (WCHAR c : L"\" --loss-v1 ") if (c && *line++ != c) return false;
+    for (WCHAR c : L"\" --loss-v2 ") if (c && *line++ != c) return false;
     auto suffix = eventName + ARRAYSIZE(L"Local\\F10.Loss.") - 1;
-    for (int i = 0; i < 40; ++i) {
+    for (int i = 0; i < 48; ++i) {
         WCHAR c = *line++;
         if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f')) return false;
-        if (i < 8) foregroundId = foregroundId * 16 + (c <= '9' ? c - '0' : c - 'a' + 10);
+        DWORD digit = c <= '9' ? c - '0' : c - 'a' + 10;
+        if (i < 8) foregroundId = foregroundId * 16 + digit;
+        else if (i < 16) displayId = displayId * 16 + digit;
         suffix[i] = c;
     }
-    return !*line;
+    return !*line && foregroundId && displayId;
+}
+
+// Match only a canonical device name from GetMonitorInfoW. The caller
+// never supplies a device path or a position.
+static bool matchesDisplay(const WCHAR* name) {
+    for (WCHAR c : L"\\\\.\\DISPLAY") {
+        if (!c) break;
+        WCHAR actual = *name++;
+        if (actual >= 'a' && actual <= 'z') actual -= 'a' - 'A';
+        if (actual != c) return false;
+    }
+    if (*name < '1' || *name > '9') return false;
+    DWORD number = 0;
+    while (*name) {
+        WCHAR c = *name++;
+        if (c < '0' || c > '9') return false;
+        DWORD digit = c - '0';
+        if (number > (MAXDWORD - digit) / 10) return false;
+        number = number * 10 + digit;
+    }
+    return number == displayId;
 }
 
 static bool allowed(DWORD ui, DWORD elevated, DWORD integrity) {
@@ -100,10 +124,12 @@ static bool prepare() {
     HDC dc = CreateCompatibleDC(nullptr);
     if (!dc) return false;
     HBITMAP image = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    HFONT font = CreateFontW(-16, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+    HFONT headingFont = CreateFontW(-14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Segoe UI");
+    HFONT detailFont = CreateFontW(-12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Segoe UI");
     bool ok = false;
-    if (image && font && SelectObject(dc, image) && SelectObject(dc, font)) {
+    if (image && headingFont && detailFont && SelectObject(dc, image) && SelectObject(dc, headingFont)) {
         auto pixels = static_cast<DWORD*>(bits);
         for (int i = 0; i < width * height; ++i)
             pixels[i] = 0x1e1e1e;
@@ -111,16 +137,32 @@ static bool prepare() {
         SetTextColor(dc, RGB(242, 242, 242));
         constexpr WCHAR heading[] = L"F10   Selected window was unavailable";
         constexpr WCHAR detail[] = L"Check replay status in F10.";
-        ok = TextOutW(dc, 20, 26, heading, ARRAYSIZE(heading)-1) &&
+        ok = TextOutW(dc, 20, 36, heading, ARRAYSIZE(heading)-1) &&
+             SelectObject(dc, detailFont) &&
              SetTextColor(dc, RGB(184, 184, 184)) != CLR_INVALID &&
-             TextOutW(dc, 20, 62, detail, ARRAYSIZE(detail)-1) && GdiFlush();
+             TextOutW(dc, 20, 60, detail, ARRAYSIZE(detail)-1) && GdiFlush();
         if (ok) for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x)
             surface[y][x] = cardPixel(x, y, pixels[y * width + x] & 0x00ffffff);
     }
     DeleteDC(dc);
-    if (font) DeleteObject(font);
+    if (headingFont) DeleteObject(headingFont);
+    if (detailFont) DeleteObject(detailFont);
     if (image) DeleteObject(image);
     return ok;
+}
+
+// A passive copy must leave the right hand column free for ordinary
+// actions. Use the same logical card size and top inset as the UI.
+static bool placement(const RECT& bounds, UINT dpi, RECT& card) {
+    if (dpi < 96 || dpi > 480) return false;
+    int w = MulDiv(width, dpi, 96), h = MulDiv(height, dpi, 96);
+    int gap = MulDiv(12, dpi, 96), top = MulDiv(105, dpi, 96);
+    int available = bounds.right - bounds.left;
+    if (available < w * 2 + gap || bounds.bottom - bounds.top < h + top) return false;
+    int x = bounds.left + (available - w) / 2;
+    if (x + w + gap > bounds.right - w) x = bounds.right - w * 2 - gap;
+    card = { x, bounds.top + top, x + w, bounds.top + top + h };
+    return true;
 }
 
 #ifndef OFFLINE
@@ -142,7 +184,10 @@ struct Compositor {
     Ref<IDCompositionVisual> visual;
     Ref<ID3D11Texture2D> texture;
 
-    bool bind(HWND window){
+    bool bind(HWND window, const RECT& card){
+        D2D_MATRIX_3X2_F scale{};
+        scale.m11 = float(card.right - card.left) / width;
+        scale.m22 = float(card.bottom - card.top) / height;
         DXGI_SWAP_CHAIN_DESC1 desc{};
         desc.Width=width; desc.Height=height; desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
         desc.SampleDesc.Count=1; desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;
@@ -156,6 +201,7 @@ struct Compositor {
            DCompositionCreateDevice(dxgi.p,IID_PPV_ARGS(&compositor.p))!=S_OK ||
            compositor->CreateTargetForHwnd(window,TRUE,&target.p)!=S_OK ||
            compositor->CreateVisual(&visual.p)!=S_OK || visual->SetContent(chain.p)!=S_OK ||
+           visual->SetTransform(scale)!=S_OK ||
            target->SetRoot(visual.p)!=S_OK || chain->GetBuffer(0,IID_PPV_ARGS(&texture.p))!=S_OK)
             return false;
         context->UpdateSubresource(texture.p,0,nullptr,surface,sizeof surface[0],0);
@@ -166,12 +212,13 @@ struct Compositor {
 
 
 static bool fullscreen(HWND source, RECT& bounds) {
-    MONITORINFO info{};
+    MONITORINFOEXW info{};
     info.cbSize = sizeof info;
     return source && DWORD(reinterpret_cast<ULONG_PTR>(source)) == foregroundId &&
         source != GetDesktopWindow() && source != GetShellWindow() &&
         source == GetForegroundWindow() && !IsIconic(source) && IsWindowVisible(source) &&
         GetMonitorInfoW(MonitorFromWindow(source, MONITOR_DEFAULTTONULL), &info) &&
+        matchesDisplay(info.szDevice) &&
         GetWindowRect(source, &bounds) && EqualRect(&bounds, &info.rcMonitor) &&
         bounds.right - bounds.left >= width && bounds.bottom - bounds.top >= height + 32;
 }
@@ -201,8 +248,12 @@ static DWORD display(HWND window, HWND source, HANDLE stop, const RECT& bounds) 
     Compositor compositor;
     if (!SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA) ||
         !SetWindowDisplayAffinity(window, 0x11) || !valid(window, FALSE)) return 5;
-    if (!compositor.bind(window)) return 6;
-    RECT current{};
+    RECT card{}, current{};
+    if (!placement(bounds, GetDpiForWindow(window), card) ||
+        !SetWindowPos(window, nullptr, card.left, card.top, card.right - card.left, card.bottom - card.top,
+                      SWP_NOZORDER | SWP_NOACTIVATE) ||
+        !GetWindowRect(window, &current) || !EqualRect(&current, &card) ||
+        !compositor.bind(window, card)) return 6;
     if (!fullscreen(source, current) || !EqualRect(&current, &bounds) ||
         WaitForSingleObject(stop, 0) != WAIT_TIMEOUT || !valid(window, FALSE)) return 7;
     ULONGLONG start = GetTickCount64();
@@ -230,11 +281,10 @@ static DWORD show(HANDLE stop) {
     WNDCLASSW cls{};
     cls.hInstance = GetModuleHandleW(nullptr);
     cls.lpfnWndProc = passive;
-    cls.lpszClassName = L"F10LossV1";
+    cls.lpszClassName = L"F10LossV2";
     if (!RegisterClassW(&cls)) return 5;
-    int x = bounds.left + (bounds.right - bounds.left - width) / 2;
     HWND window = CreateWindowExW(styles, cls.lpszClassName, L"", WS_POPUP,
-        x, bounds.top + 16, width, height, nullptr, nullptr, cls.hInstance, nullptr);
+        bounds.left, bounds.top, width, height, nullptr, nullptr, cls.hInstance, nullptr);
     if (!window) return 5;
     DWORD result = display(window, source, stop, bounds);
     DestroyWindow(window);
@@ -256,15 +306,29 @@ static DWORD run() {
 #else
 static DWORD run() {
     constexpr WCHAR image[] = L"F10.exe";
-    if (!request(L"\"F10.exe\" --loss-v1 89abcdef0123456789abcdef0123456789abcdef", image) ||
-        foregroundId != 0x89abcdef || lstrcmpW(eventName, L"Local\\F10.Loss.89abcdef0123456789abcdef0123456789abcdef") ||
-        request(L"\"F10.exe\" --loss-v1 89abcdef0123456789abcdef0123456789abcdef ", image) ||
-        request(L"\"F10.exe\" --loss-v1 89abcdef0123456789abcdef0123456789abcde/", image) ||
-        request(L"\"F10.exe\" --other", image) || request(L"\"F10.exe\" --loss-v1 ", image))
+    if (!request(L"\"F10.exe\" --loss-v2 89abcdef000000020123456789abcdef0123456789abcdef", image) ||
+        foregroundId != 0x89abcdef || displayId != 2 ||
+        lstrcmpW(eventName, L"Local\\F10.Loss.89abcdef000000020123456789abcdef0123456789abcdef") ||
+        !matchesDisplay(L"\\\\.\\DISPLAY2") || !matchesDisplay(L"\\\\.\\display2") ||
+        matchesDisplay(L"\\\\.\\DISPLAY3") || matchesDisplay(L"\\\\.\\DISPLAY02") ||
+        matchesDisplay(L"\\\\.\\DISPLAY4294967298") || matchesDisplay(L"\\\\.\\DISPLAY2 ") ||
+        matchesDisplay(L"DISPLAY2") || matchesDisplay(L"") ||
+        request(L"\"F10.exe\" --loss-v1 89abcdef0123456789abcdef0123456789abcdef", image) ||
+        request(L"\"F10.exe\" --loss-v2 89abcdef000000000123456789abcdef0123456789abcdef", image) ||
+        request(L"\"F10.exe\" --loss-v2 00000000000000020123456789abcdef0123456789abcdef", image) ||
+        request(L"\"F10.exe\" --loss-v2 89abcdef000000020123456789abcdef0123456789abcdef ", image) ||
+        request(L"\"F10.exe\" --loss-v2 89abcdef000000020123456789abcdef0123456789abcde/", image) ||
+        request(L"\"F10.exe\" --loss-v2 89abcdef000000020123456789abcdef0123456789abcde", image) ||
+        request(L"\"F10.exe\" --other", image) || request(L"\"F10.exe\" --loss-v2 ", image))
         return 2;
     if (!allowed(EXPECT_UI, 0, 0x2100) || allowed(1-EXPECT_UI, 0, 0x2100) ||
         allowed(EXPECT_UI, 1, 0x2100) || allowed(EXPECT_UI, 0, 0x3000) ||
         allowed(EXPECT_UI, 0, 0x1000)) return 3;
+    RECT card{};
+    if (!placement({0, 0, 1920, 1080}, 96, card) || card.left != 780 || card.top != 105 ||
+        !placement({-1600, 0, 0, 900}, 144, card) || card.left != -1098 || card.top != 158 ||
+        card.right != -558 || card.bottom != 326 ||
+        placement({0, 0, 720, 1080}, 96, card) || placement({0, 0, 1920, 1080}, 0, card)) return 6;
     if (!prepare() || surface[0][0] != 0 || surface[height - 1][width - 1] != 0 ||
         surface[height / 2][0] != 0xffe8b35a || surface[height / 2][width - 1] != 0xf51d1d1d)
         return 4;

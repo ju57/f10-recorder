@@ -25,7 +25,10 @@ process results.
 
 Use the [motion checks](window-capture.md#loss-and-recovery) with the same
 287 cells across the entire sample. Six distinct fresh acquisitions must
-allow recovery. A short loop, a paced replay from before launch, duplicate
+allow recovery even if bright and dark updates alternate and each bright
+frame differs only slightly from earlier bright frames. Changing alpha
+alone must never make an old picture count again. A short loop, a paced
+replay from before launch, duplicate
 or decreasing stamps, a truncated or oversized record and a relative
 clock alone must all leave the interruption in place. Check both kinds
 of motion with old and current absolute times. A correctly framed native
@@ -129,6 +132,8 @@ second. A retry can fail again before Buffering is sampled. Verify that the
 next failure shows exactly once even with identical text and phase.
 If a return probe fails before the original interruption reaches the UI,
 preserve the earlier window warning alongside the latest recovery advice.
+When both events arrive together after recovery, the window interruption
+must remain visible even if the latest phase is Starting or Buffering.
 With no prior window loss, an engine failure alone stays generic.
 
 The status module keeps transition/freshness rules together. The host owns queue

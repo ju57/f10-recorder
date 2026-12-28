@@ -196,6 +196,7 @@ namespace F10Recorder
             public int Size; public DesktopRectangle Bounds, WorkArea; public uint Flags;
             [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
         }
+        [DllImport("user32.dll")] internal static extern bool GetWindowRect(IntPtr window, out DesktopRectangle rectangle);
         [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(DesktopPoint point, uint flags);
         [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
         [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", SetLastError = true)] static extern bool GetMonitorInformation(IntPtr monitor, ref MonitorInformation info);

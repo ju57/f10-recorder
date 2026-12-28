@@ -76,8 +76,10 @@ more than 100 ms between elapsed acquisition time and delivery time.
 Within one second, check for four distinct pictures spaced at least 60 ms
 apart on both clocks. For this fast path, at least 288 pixels must change by
 24 or more on a colour channel against each earlier sample. If a smaller
-area changes, require six pairwise distinct pictures with that colour
-difference and a verified native clock. The previous engines report time
+area changes, require a verified native clock and six distinct RGB pictures.
+Each new picture must differ by at least 24 on one colour channel from
+the last accepted picture. It may resemble an older sample, but it must
+not repeat any accepted picture. The previous engines report time
 relative to the first acquisition. They require a zero origin and can
 establish only the original broad-motion condition. Repeated pictures and
 alpha-only changes cannot count as updates. Neither clock establishes

@@ -361,6 +361,15 @@ internal static class CaptureStatusChecks
                     "An unterminated or oversized input record was consumed.");
             }
         });
+        static void SetRegion(byte[] frame, int pixels, int level, int alpha)
+        {
+            for (int p = 0; p < pixels; p++)
+            {
+                frame[4 * p] = (byte)level;
+                frame[4 * p + 3] = (byte)alpha;
+            }
+        }
+
         Check("original-window-resumes-on-sustained-small-updates", () =>
         {
             var target = new WindowTargetSnapshot
@@ -381,10 +390,7 @@ internal static class CaptureStatusChecks
                 var epoch = System.Diagnostics.Stopwatch.GetElapsedTime(0, first);
                 for (int i = 0; i < levels.Length; i++)
                 {
-                    for (int p = 0; p < 287; p++)
-                    {
-                        frame[4 * p] = (byte)levels[i];
-                    }
+                    SetRegion(frame, 287, levels[i], i);
                     long delivered = end - (levels.Length - 1 - i) * step;
                     TimeSpan acquired = milliseconds == null
                         ? TimeSpan.FromTicks(i * TimeSpan.TicksPerSecond / 12)
@@ -407,10 +413,7 @@ internal static class CaptureStatusChecks
                 long now = System.Diagnostics.Stopwatch.GetTimestamp();
                 for (int i = 0; i < 6; i++)
                 {
-                    for (int p = 0; p < 287; p++)
-                    {
-                        old[4 * p] = (byte)(i * 40);
-                    }
+                    SetRegion(old, 287, i * 40, i);
                     relative.Observe(old, now + i * System.Diagnostics.Stopwatch.Frequency / 10,
                         TimeSpan.FromMilliseconds(i * 100));
                 }
@@ -418,6 +421,11 @@ internal static class CaptureStatusChecks
                     "A relative clock alone enabled small-motion recovery.");
             }
             Require(!Released(updates, [60, 143, 226, 310, 393, 476]), "An uncorroborated future clock released a stall.");
+            Require(!Released([0, 1, 2, 3, 4, 5]), "Subthreshold changes released a stall.");
+            Require(!Released([0, 120, 1, 121, 0, 120, 1, 121]),
+                "Alpha changes turned a four-picture loop into a return.");
+            Require(Released([0, 120, 1, 121, 2, 122]),
+                "Alternating distinct bright and dark updates failed to release a stall.");
             Require(Released(updates),
                 "Sustained fresh updates confined to the same 287 pixels did not release a stall.");
         });
@@ -436,10 +444,7 @@ internal static class CaptureStatusChecks
                 var raw = new byte[WindowMotion.FrameBytes];
                 for (int i = 0; i < 6; i++)
                 {
-                    for (int p = 0; p < pixels; p++)
-                    {
-                        raw[4 * p] = (byte)(i * 40);
-                    }
+                    SetRegion(raw, pixels, i * 40, i);
                     var acquired = acquisitionStart + TimeSpan.FromMilliseconds(i * 100);
                     pictures.Observe(raw, first + i * second / 10, acquired);
                 }

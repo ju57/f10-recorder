@@ -450,6 +450,8 @@ internal static class StorageNoticeChecks
         CheckPersistentFailures(root);
         CheckQueuedNotice(root);
         var failures = new List<string>();
+        CheckLossOrder(root, CapturePhase.Starting, failures);
+        CheckLossOrder(root, CapturePhase.Buffering, failures);
         CheckLossOrder(root, CapturePhase.TargetMinimized, failures);
         CheckLossOrder(root, CapturePhase.WaitingForTarget, failures);
         CheckLossOrder(root, CapturePhase.TargetClosed, failures);
@@ -543,10 +545,10 @@ internal static class StorageNoticeChecks
         var id = Guid.NewGuid();
         int revision = 0;
         var notices = new List<WorkerEvent>();
-        void Event(Guid warning)
+        void Event(Guid warning, bool windowLoss = true)
         {
             var item = WorkerEvent.Notice(new("Lost", Reason, NotificationKind.TargetWarning, 4000,
-                WindowLoss: true, WarningId: warning));
+                WindowLoss: windowLoss, WarningId: warning));
             item.Sequence = notices.Count + 1;
             notices.Add(item);
         }
@@ -556,6 +558,20 @@ internal static class StorageNoticeChecks
             State = Reason, ScreenshotInProgress = true, TargetSelection = selection,
             RecoveryWarningId = id, Events = notices.ToArray()
         }.ForClient());
+
+        if (phase is CapturePhase.Starting or CapturePhase.Buffering)
+        {
+            // The loss and a later recovery error can both end before one poll.
+            Event(Guid.NewGuid());
+            Event(id, windowLoss: false);
+            Poll();
+            if (!stack.IsWindowWarning || stack.Target.Heading != "Selected window was unavailable" ||
+                stack.Target.KeepInActions || stack.FirstVisible != null)
+            {
+                failures.Add("A generic event displaced the window loss at " + phase + ".");
+            }
+            return;
+        }
 
         // A command reply can show the phase before the event poll.
         Poll();

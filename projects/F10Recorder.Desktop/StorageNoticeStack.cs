@@ -430,6 +430,13 @@ internal sealed class StorageNoticeStack : IDisposable
             targetPhase = CapturePhase.Unknown;
             if (!paused && phase is CapturePhase.Starting or CapturePhase.Buffering)
             {
+                // One poll can deliver both an ended window loss and a
+                // subsequent probe error. Keep the specific interruption
+                // visible. A new active problem still supplies its own advice.
+                if (lossEvent && !windowLoss && IsWindowWarning && Target.HasNotice && !Target.KeepInActions)
+                {
+                    return;
+                }
                 if (returning)
                 {
                     _fullscreen?.Dismiss();

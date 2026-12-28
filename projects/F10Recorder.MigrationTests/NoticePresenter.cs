@@ -211,10 +211,11 @@ internal static class NoticePresenter
         };
         var clock = Stopwatch.StartNew();
         using var child = Process.Start(launch) ?? throw new IOException("Presenter did not start.");
+        using var output = child.StandardOutput;
         try
         {
             note($"presenter pid={child.Id}");
-            var replies = child.StandardOutput.BaseStream;
+            var replies = output.BaseStream;
             SafeHandle pipe = replies switch
             {
                 FileStream file => file.SafeFileHandle,
@@ -251,12 +252,18 @@ internal static class NoticePresenter
         }
         finally
         {
-            child.StandardInput.Close();
-            if (!child.HasExited && !await Task.Run(() => child.WaitForExit(1000)))
+            try
             {
-                child.Kill();
-                await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
-                throw new IOException("Presenter required forced shutdown.");
+                child.StandardInput.Close();
+            }
+            finally
+            {
+                if (!child.HasExited && !await Task.Run(() => child.WaitForExit(1000)))
+                {
+                    child.Kill();
+                    await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+                    throw new IOException("Presenter required forced shutdown.");
+                }
             }
         }
     }

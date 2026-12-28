@@ -1,7 +1,7 @@
 #nullable enable
 using System.Diagnostics;
 using System.Reflection;
-using System.Runtime.InteropServices;
+using System.Globalization;
 using System.Security.Cryptography;
 
 namespace F10Recorder;
@@ -15,7 +15,8 @@ internal sealed class FullscreenNotice : IDisposable
     readonly string _digest;
     CancellationTokenSource? _active;
     readonly object _gate = new();
-    (nint Foreground, CancellationToken Token)? _next;
+    readonly record struct Request(nint Foreground, uint Display, CancellationToken Token);
+    Request? _next;
     Task<bool>? _pending;
     volatile bool _exitUnconfirmed;
 
@@ -47,38 +48,45 @@ internal sealed class FullscreenNotice : IDisposable
         return new FullscreenNotice(Path.Combine(directory, Image), digest);
     }
 
-    [DllImport("user32.dll")]
-    static extern bool GetWindowRect(nint window, out Native.DesktopRectangle rectangle);
-
-    internal static bool MatchesDisplay(string? target, string? foreground) =>
-        !string.IsNullOrWhiteSpace(target) && string.Equals(target, foreground, StringComparison.OrdinalIgnoreCase);
-
-    internal static bool CoversMonitor(nint window, string? target = null)
+    internal static uint? DisplayId(string? name)
     {
-        if (window == 0 || !GetWindowRect(window, out var rect))
+        const string Prefix = @"\\.\DISPLAY";
+        if (name == null || !name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) ||
+            name.Length == Prefix.Length || name[Prefix.Length] == '0' ||
+            !uint.TryParse(name.AsSpan(Prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out uint id) ||
+            !name.AsSpan(Prefix.Length).SequenceEqual(id.ToString(CultureInfo.InvariantCulture)))
+        {
+            return null;
+        }
+        return id;
+    }
+
+    internal static bool CoversMonitor(nint window, uint display)
+    {
+        if (window == 0 || !Native.GetWindowRect(window, out var rect))
         {
             return false;
         }
         return Native.TryWindowDisplay(window, out var bounds, out string? name) &&
-            MatchesDisplay(target, name) &&
+            display == DisplayId(name) &&
             rect.Left == bounds.Left && rect.Top == bounds.Top &&
             rect.Right == bounds.Right && rect.Bottom == bounds.Bottom;
     }
 
     // Only the UI thread replaces or cancels an attempt. A stalled shell
     // launch cannot block the UI or start an unbounded queue of helpers.
-    internal void Present(string? target = null)
+    internal void Present(string? target)
     {
         Dismiss();
         var foreground = Native.GetForegroundWindow();
-        if (!CoversMonitor(foreground, target))
+        if (DisplayId(target) is not uint display || !CoversMonitor(foreground, display))
         {
             return;
         }
         _active = new CancellationTokenSource(TimeSpan.FromSeconds(4));
         lock (_gate)
         {
-            _next = (foreground, _active.Token);
+            _next = new Request(foreground, display, _active.Token);
             _pending ??= Task.Run(DrainAsync);
         }
     }
@@ -87,7 +95,7 @@ internal sealed class FullscreenNotice : IDisposable
     {
         while (true)
         {
-            (nint Foreground, CancellationToken Token) attempt;
+            Request attempt;
             lock (_gate)
             {
                 if (_next is not { } latest)
@@ -98,11 +106,12 @@ internal sealed class FullscreenNotice : IDisposable
                 attempt = latest;
                 _next = null;
             }
-            await PresentAsync(attempt.Foreground, attempt.Token).ConfigureAwait(false);
+            await PresentAsync(attempt).ConfigureAwait(false);
         }
     }
 
-    internal static string RequestId(nint foreground, Guid id) => $"{unchecked((uint)foreground):x8}{id:N}";
+    internal static string RequestId(nint foreground, uint display, Guid id) =>
+        $"{unchecked((uint)foreground):x8}{display:x8}{id:N}";
 
     internal static EventWaitHandle CreateStop(string id)
     {
@@ -155,8 +164,9 @@ internal sealed class FullscreenNotice : IDisposable
         }
     }
 
-    async Task PresentAsync(nint foreground, CancellationToken token)
+    async Task PresentAsync(Request request)
     {
+        var (foreground, display, token) = request;
         try
         {
             if (token.IsCancellationRequested || _exitUnconfirmed)
@@ -164,10 +174,11 @@ internal sealed class FullscreenNotice : IDisposable
                 return;
             }
             using var file = OpenVerified(_path, _digest);
-            var id = RequestId(foreground, Guid.NewGuid());
+            var id = RequestId(foreground, display, Guid.NewGuid());
             using var stop = CreateStop(id);
             using var registration = token.Register(() => stop.Set());
-            if (token.IsCancellationRequested || Native.GetForegroundWindow() != foreground)
+            if (token.IsCancellationRequested || Native.GetForegroundWindow() != foreground ||
+                !CoversMonitor(foreground, display))
             {
                 return;
             }
@@ -175,7 +186,7 @@ internal sealed class FullscreenNotice : IDisposable
             {
                 UseShellExecute = true,
                 WorkingDirectory = Path.GetDirectoryName(_path)!,
-                Arguments = $"--loss-v1 {id}",
+                Arguments = $"--loss-v2 {id}",
                 ErrorDialog = false
             }) ?? throw new IOException("Notice host did not start.");
             _exitUnconfirmed = true;
