@@ -19,6 +19,7 @@ namespace F10Recorder
         ulong _lastPosition;
         long nominalNext, lastObservation, lastStart, lastEnd;
         double phase;
+        double _pendingCorrectionSamples;
         long uncertainFrames;
 
         internal AudioPacketClock(int sampleRate)
@@ -83,6 +84,7 @@ namespace F10Recorder
                 nominalNext = start;
                 lastObservation = start;
                 phase = 0;
+                _pendingCorrectionSamples = 0;
             }
             else
             {
@@ -98,9 +100,20 @@ namespace F10Recorder
                 }
                 if (timestampValid && nominalNext - lastObservation >= rate)
                 {
-                    double limit = Math.Min(rate / 1000.0, frames / 4.0);
-                    phase += Math.Max(-limit, Math.Min(limit, error * .1));
+                    double limit = rate / 1000.0;
+                    _pendingCorrectionSamples = Math.Clamp(error * .1, -limit, limit);
                     lastObservation = nominalNext;
+                }
+                // A short packet may carry only part of the one-second
+                // correction. Spread the rest over following packets without
+                // losing it or moving back across a shorter preceding packet.
+                long previousFrames = lastEnd - lastStart;
+                if (timestampValid && _pendingCorrectionSamples != 0 && previousFrames > 1)
+                {
+                    double limit = Math.Min(frames, previousFrames) / 4.0;
+                    double step = Math.Clamp(_pendingCorrectionSamples, -limit, limit);
+                    phase += step;
+                    _pendingCorrectionSamples -= step;
                 }
                 start = checked(nominalNext + (long)Math.Round(phase));
                 if (start <= lastStart)

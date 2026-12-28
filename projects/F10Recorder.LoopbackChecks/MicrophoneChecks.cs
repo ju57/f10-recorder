@@ -96,6 +96,49 @@ public sealed partial class LoopbackAudio
                 Block(capture, 120 * 480 + remaining, 0);
             });
 
+        foreach (int ppm in new[] { -500, 500 })
+        {
+            Run($"large microphone packets after return at {ppm} ppm", capture =>
+            {
+                mic.Fail = "lost";
+                capture.Poll();
+                mic.Fail = null;
+                mic.DeviceRate = 96000;
+                mic.Now = Origin + Frequency;
+                capture.Poll();
+
+                // Toggle amplitude at every 100 ms acquisition boundary.
+                // Locate each edge in the stereo mix on the session clock.
+                const int radius = 48 * 10;
+                var stereo = new float[4 * radius];
+                int peak = 0;
+                for (int i = 0; i <= 2400; i++)
+                {
+                    double timeMs = 1000 + i * 100 * (1 + ppm / 1000000.0);
+                    int stamp = (int)Math.Round(timeMs);
+                    float sample = i % 2 == 0 ? .5f : -.5f;
+                    mic.Now = Origin + (stamp + 100) * Frequency / 1000;
+                    mic.Packets.Enqueue((stamp, (ulong)i * 9600, 4800, sample, 0));
+                    capture.Poll();
+                    if (i == 0)
+                    {
+                        continue;
+                    }
+                    Array.Clear(stereo);
+                    capture.Mix(stereo, (long)Math.Round(timeMs * 48) - radius);
+                    int edge = Array.IndexOf(stereo, sample);
+                    Require(edge > 0 && edge % 2 == 0 &&
+                        !stereo.AsSpan(0, edge).ContainsAnyExcept(-sample) &&
+                        !stereo.AsSpan(edge).ContainsAnyExcept(sample),
+                        $"Missing microphone edge at {stamp} ms with {ppm} ppm drift.");
+                    peak = Math.Max(peak, Math.Abs(edge / 2 - radius));
+                }
+                Require(peak < 48 * 8 && control.State.Audible && mic.Starts == 2,
+                    "Large microphone packets drifted outside the 8 ms clock envelope.");
+                Console.WriteLine($"100 ms microphone packets at {ppm} ppm, peak error {peak / 48d:F3} ms.");
+            });
+        }
+
         Run("permission revoked with buffered audio", capture =>
         {
             mic.Packets.Enqueue((0, 0, 480, 1, 0));

@@ -23,6 +23,8 @@ internal static class AudioPacketChecks
             }
         }
         CheckConvertedCounters();
+        CheckShortPacketDrift();
+        CheckCorrectionReset();
         CheckSlowStart();
         var uncertain = new AudioPacketClock(rate);
         uncertain.Map(1000, frames, 2000, true, true);
@@ -142,6 +144,63 @@ internal static class AudioPacketChecks
             File.WriteAllBytes(Path.Combine(directory, "packet-negative-expected.pcm"), Enumerable.Repeat((byte)1, 480).ToArray());
         }
         Console.WriteLine("Passed: audio packet continuity, +/-500ppm modeled30minute drift, bounded timestamp uncertainty, silence/idle, gaps, reset, pre-epoch and late-packet recovery.");
+    }
+
+    static void CheckShortPacketDrift()
+    {
+        const int rate = 48000, anchor = rate / 2;
+        foreach (int frames in new[] { 48, 64 })
+        {
+            foreach (int ppm in new[] { -500, 500 })
+            {
+                var clock = new AudioPacketClock(rate);
+                clock.Map(1000, 480, 0, true, true);
+                long last = 0;
+                double peak = 0;
+                // A returned 96 kHz device delivers 1 ms or 128 native
+                // frames per period. Model thirty minutes on the new clock.
+                for (int i = 0; i < 1800 * rate / frames; i++)
+                {
+                    long nominal = (long)i * frames;
+                    double expected = anchor + nominal * (1 + ppm / 1000000.0);
+                    long observed = (long)Math.Round(expected) + (i == 0 ? 0 : i % 2 == 0 ? 29 : -29);
+                    var time = clock.Map((ulong)nominal * 2, frames, observed, true, i == 0, 96000);
+                    if (time.Boundary != (i == 0) || time.Start <= last)
+                    {
+                        throw new Exception("Short device periods lost order after a clock reset.");
+                    }
+                    last = time.Start;
+                    peak = Math.Max(peak, Math.Abs(time.Start - expected));
+                }
+                if (peak >= rate * .008)
+                {
+                    throw new Exception($"Short packets exceeded 8 ms at {ppm} ppm.");
+                }
+                Console.WriteLine($"{frames} frames at {ppm} ppm after return, peak error {peak * 1000 / rate:F3} ms.");
+            }
+        }
+    }
+
+    static void CheckCorrectionReset()
+    {
+        // A 30 ms outlier on a 1 ms packet cannot be corrected in one
+        // step. Count through uncertainty and forget the old correction
+        // when a different clock takes over.
+        const int rate = 48000, frames = 48;
+        foreach (int shift in new[] { -1440, 1440 })
+        {
+            var clock = new AudioPacketClock(rate);
+            clock.Map(0, rate, 0, true, true);
+            var adjusted = clock.Map(rate, frames, rate + shift, true, false);
+            var counted = clock.Map(ulong.MaxValue, frames, long.MaxValue, false, false);
+            var reset = clock.Map(0, frames, 2 * rate, true, true);
+            var next = clock.Map(frames, frames, 2 * rate + frames, true, false);
+            if (Math.Abs(adjusted.Start - rate) > frames / 4 || counted.Start != adjusted.Start + frames ||
+                !reset.Boundary || reset.Start != 2 * rate || next.Boundary || next.Start != reset.Start + frames)
+            {
+                throw new Exception("A clock correction crossed an invalid observation or a new acquisition anchor.");
+            }
+        }
     }
 
     static void CheckSlowStart()

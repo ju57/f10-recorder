@@ -255,13 +255,16 @@ public sealed partial class LoopbackAudio
                 }
                 long observation = clock.SamplesAtReferenceTime(reference, Rate);
                 var mapped = timing.Map(position, count, observation, true, (flags & 1) != 0, _deviceRate);
-                // Map supplies a target PTS, not a cut point. On continuous
-                // input slew by at most one sample per packet without inserting
-                // silence or overwriting adjacent PCM. Only a boundary can jump.
+                // Follow the target PTS without inserting silence or overwriting
+                // adjacent PCM. Preserve the one-sample step for short packets.
+                // Longer ones can slew one sample per complete 10 ms of input.
                 first = mapped.Boundary ? mapped.Start : next;
                 output = count;
                 if (count >= 3 && !mapped.Boundary)
-                    output += mapped.Start.CompareTo(first);
+                {
+                    int limit = Math.Max(1, count / (Rate / 100));
+                    output += (int)Math.Clamp(checked(mapped.Start - first), -limit, limit);
+                }
                 next = checked(first + output);
                 // The device timestamps are in 100 ns units even on a different
                 // QPC frequency. Discard pre-open samples even on a delayed read.

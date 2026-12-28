@@ -103,7 +103,7 @@ public sealed partial class LoopbackAudio
             frames = (uint)p.Frames;
             flags = p.Flags;
             position = p.Position;
-            reference = (ulong)(30_000_000 + p.TimeMs * 10000);
+            reference = (ulong)(30_000_000 + p.TimeMs * 10000L);
             data = default;
             if (Fail == "read") return AccessDenied;
             if (Fail == "empty") return 0x08890001;

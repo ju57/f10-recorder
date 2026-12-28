@@ -338,8 +338,8 @@ require separate evidence.
 
 #### Recorded recovery results
 
-The Release check on 2026-12-28 used LoopbackChecks `D21D11C8B218`,
-WorkerChecks `D3F27EF62A26`, the scorer `F9BC3FAC243F` and FFmpeg
+The Release check on 2026-12-28 used LoopbackChecks `AB19EC14B28F`,
+WorkerChecks `9240DE3294B9`, the scorer `F9BC3FAC243F` and FFmpeg
 `6E733E77A963` (SHA-256 prefixes). The original recovery path rejected
 the 44.1 kHz return. The revised path preserved every expected PCM sample
 through both losses, returns and counter resets. In both layouts the cold
@@ -1059,9 +1059,25 @@ their bytes even when individual QPC observations jitter; there is no padding or
 trimming at those boundaries. The first trustworthy observation anchors this
 stream to the existing session epoch. Subsequent observations update phase at
 roughly one-second intervals, with a 0.1 smoothing factor and at most one
-millisecond of correction per update. At 48 kHz the declared modeled envelope is +/-500
-ppm with +/-0.6 ms alternating timestamp jitter: thirty-minute core checks bound
-settled timing error to 8 ms. This is a model, not live hardware acceptance.
+millisecond of correction per update. Apply at most a quarter of the shorter
+adjacent packet at a time. Carry the remaining correction across trusted
+packets and cancel it on a new acquisition anchor. At 48 kHz the modeled
+envelope is ±500 ppm with ±0.6 ms alternating timestamp jitter. Thirty-minute
+Core checks bound settled timing error to 8 ms. Include a returning 96 kHz
+device delivering 48 or 64 converted frames per packet. The old 48-frame
+case rejected ordinary drift as a clock jump. The revised checks measured
+a maximum 5.604 ms error across those short periods.
+
+The microphone adapter fits adjacent mono packets to this timeline before
+mixing. Fit packets of at least three frames using a one-sample step for
+short packets and up to one sample per complete 10 ms for longer packets.
+A fixed one-sample step lost a transition
+from the expected 20 ms window after 33 seconds with 100 ms packets. Toggle
+the virtual input every 100 ms and locate all 2,400 edges per direction in
+the stereo output. The four-minute cases measured a maximum 5.021 ms error
+after a 96 kHz return at both signs of 500 ppm. These clock models and
+in-memory mixer checks are separate from the decoded content measurements
+and live hardware qualification.
 
 Acquisition packet PTS may differ slightly from nominal PCM duration. The real
 FFmpeg audio path uses `aresample=async=100:min_comp=0.001:min_hard_comp=0.1:comp_duration=1:flags=res`
