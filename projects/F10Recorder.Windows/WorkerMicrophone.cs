@@ -11,9 +11,10 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     long frame;
     bool closed;
     bool attached;
-    // Missing until a successful client poll. A fresh physical return can
+    // Missing until a usable packet arrives. A fresh physical return can
     // try immediately. A failure on a still-listed endpoint has a deadline.
     long? _retryAtQpc;
+    bool _confirmOnAttach;
     bool _accessRevoked;
     volatile bool pending;
     Action<MicrophoneChoice> persist;
@@ -56,6 +57,14 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
             // Keep this separate from access and the user's saved preference.
             frame = 0;
             input.ResetTimeline(unsupportedPlayback: !playbackSupported);
+            if (_confirmOnAttach && input.State.Audible)
+            {
+                // Idle controls can use discovery alone. The recording must
+                // wait for usable audio from the returned client.
+                _confirmOnAttach = false;
+                input.Observe([], frame);
+                _retryAtQpc = 0;
+            }
             attached = true;
             return true;
         }
@@ -80,7 +89,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         state.Choice.Mode == "enabled" && !state.UnsupportedPlayback;
 
     // Permission to retry the same client is not permission to mix. The
-    // selector and meter stay unavailable until the new client starts.
+    // selector and meter stay unavailable until the new client supplies audio.
     internal bool TryOpen(out MicrophoneRevision revision, out string id, out long? retryAtQpc)
     {
         lock (gate)
@@ -214,8 +223,8 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         bool revoke;
         lock (gate)
         {
-            var before = input.State.Choice.Mode;
-            bool returning = attached && CalibrationMixer == null && CanRecover(input.State);
+            var before = input.State;
+            bool returning = attached && CalibrationMixer == null && CanRecover(before);
             if (inputError != null || _retryAtQpc.HasValue || returning)
             {
                 // Inventory can keep listing an invalidated client. Only the
@@ -239,7 +248,12 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
                 }
             }
             input.Observe(Devices, frame);
-            revoke = before != input.State.Choice.Mode;
+            if (CalibrationMixer == null && (!attached || before.UnsupportedPlayback))
+            {
+                _confirmOnAttach = input.State.CanMute &&
+                    (_confirmOnAttach || before.Access == MicrophoneAccess.Missing);
+            }
+            revoke = before.Choice.Mode != input.State.Choice.Mode;
             _accessRevoked |= revoke;
         }
         if (revoke || pending) Save();
@@ -282,6 +296,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
                 throw new InvalidOperationException(MicrophoneState.PlaybackRequirement);
             if (!input.Apply(command, frame)) throw new InvalidOperationException("Microphone state changed. Check the current device.");
             _retryAtQpc = null;
+            _confirmOnAttach = false;
             inputError = null;
             pending = true;
         }
@@ -323,6 +338,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
                 throw new InvalidOperationException("Microphone selection changed. Choose an available input.");
             _accessRevoked = false;
             _retryAtQpc = null;
+            _confirmOnAttach = false;
             inputError = null;
             pending = true;
         }

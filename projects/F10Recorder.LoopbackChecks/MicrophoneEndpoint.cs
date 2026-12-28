@@ -132,14 +132,7 @@ public sealed partial class LoopbackAudio
         public int IsFormatSupported(int m, IntPtr f, out IntPtr c) => throw new NotSupportedException();
         public int GetMixFormat(out IntPtr f)
         {
-            f = Marshal.AllocCoTaskMem(18);
-            Marshal.WriteInt16(f, 0, 3);
-            Marshal.WriteInt16(f, 2, 1);
-            Marshal.WriteInt32(f, 4, DeviceRate);
-            Marshal.WriteInt32(f, 8, DeviceRate * 4);
-            Marshal.WriteInt16(f, 12, 4);
-            Marshal.WriteInt16(f, 14, 32);
-            Marshal.WriteInt16(f, 16, 0);
+            f = FloatMixFormat(DeviceRate, 1);
             return 0;
         }
         public int GetDevicePeriod(out long d, out long m) => throw new NotSupportedException();

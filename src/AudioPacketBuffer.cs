@@ -13,6 +13,7 @@ namespace F10Recorder
             internal long Start;
             internal byte[] Data;
             internal bool Boundary;
+            internal int Skip;
         }
         readonly Queue<Packet> packets = new Queue<Packet>();
         readonly AudioPacketClock clock;
@@ -50,7 +51,7 @@ namespace F10Recorder
         }
 
         internal void Add(byte[] data, ulong devicePosition, long qpcSample, uint flags, bool timestampValid,
-            int deviceRate = 0)
+            int deviceRate = 0, long? retryStart = null)
         {
             if (data == null || data.Length == 0 || data.Length % align != 0)
             {
@@ -62,11 +63,29 @@ namespace F10Recorder
             var time = clock.Map(devicePosition, data.Length / align, qpcSample, timestampValid,
                 (flags & 1) != 0 || (emittedIdle && packets.Count == 0), deviceRate);
             emittedIdle = false;
+            // Only the first drain of a blocked Start can overlap the
+            // recovery writer's silence. Validate even the discarded prefix
+            // on the acquisition clock. Preserve any still-undelivered tail.
+            int skip = 0;
+            if (retryStart.HasValue && timestampValid && time.Start >= retryStart.Value && time.Start < idleEnd)
+            {
+                if (idleEnd - time.Start >= data.Length / align)
+                {
+                    return;
+                }
+                skip = (int)(idleEnd - time.Start);
+            }
             if ((flags & 2) != 0)
             {
                 FillSilence(data);
             }
-            packets.Enqueue(new Packet { Start = time.Start, Data = data, Boundary = time.Boundary });
+            packets.Enqueue(new Packet
+            {
+                Start = time.Start,
+                Data = data,
+                Boundary = time.Boundary,
+                Skip = skip
+            });
             if (packets.Count > 1000)
             {
                 throw new IOException("Audio output cannot keep up with capture.");
@@ -83,7 +102,7 @@ namespace F10Recorder
             {
                 Packet packet = packets.Dequeue();
                 int frames = packet.Data.Length / align;
-                int offset = packet.Start < 0 ? (int)Math.Min(frames, -packet.Start) : 0;
+                int offset = packet.Start < 0 ? (int)Math.Min(frames, -packet.Start) : packet.Skip;
                 if (offset == frames)
                 {
                     continue;

@@ -66,7 +66,7 @@ public sealed partial class LoopbackAudio
         MicrophoneRevision lease;
         AudioPacketClock timing;
         int _deviceRate;
-        int _lateFrames;
+        long? _lateSinceQpc;
         IAudioClient client;
         IAudioCaptureClient reader;
         long earliest, consumed, next, permissionCheck;
@@ -187,7 +187,7 @@ public sealed partial class LoopbackAudio
                 reader = (IAudioCaptureClient)service;
                 if (!Current()) return false;
                 earliest = Counter();
-                _lateFrames = 0;
+                _lateSinceQpc = null;
                 timing = new AudioPacketClock(Rate);
                 Check(client.Start());
                 started = true;
@@ -211,7 +211,7 @@ public sealed partial class LoopbackAudio
             if (hr == Empty) return false;
             Check(hr);
             int count, output, released;
-            long first;
+            long first, readQpc;
             int skip;
             try
             {
@@ -219,7 +219,7 @@ public sealed partial class LoopbackAudio
                 {
                     throw new IOException("Invalid microphone packet or timestamp.");
                 }
-                CheckAcquisitionTime(clock, reference);
+                readQpc = CheckAcquisitionTime(clock, reference);
                 count = (int)size;
                 if ((flags & Silent) != 0) Array.Clear(packet, 0, count);
                 else
@@ -266,17 +266,17 @@ public sealed partial class LoopbackAudio
             {
                 if (dataCopy == null || next <= consumed)
                 {
-                    // A client may supply pre-open or delayed data. A full
-                    // delivery cushion of unusable frames indicates that a
-                    // monotonic clock still cannot place audio in this file.
-                    _lateFrames += count;
-                    if (_lateFrames >= Rate / 10)
+                    // A delayed Start can release a long backlog in one
+                    // drain. Measure how long reads stay behind, independent
+                    // of the amount of old audio discarded while catching up.
+                    _lateSinceQpc ??= readQpc;
+                    if (readQpc - _lateSinceQpc.Value >= clock.QpcFrequency / 10)
                     {
                         throw new IOException("Microphone packets stayed behind the recording clock.");
                     }
                     return true;
                 }
-                _lateFrames = 0;
+                _lateSinceQpc = null;
                 if (queue.Count >= 64 || (queue.TryPeek(out var head) && next - head.Start > Rate / 2))
                     throw new IOException("Microphone queue exceeded its time or packet limit.");
                 queue.Enqueue((first + skip, dataCopy));

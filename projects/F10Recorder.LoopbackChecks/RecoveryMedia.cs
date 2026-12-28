@@ -59,7 +59,7 @@ public sealed partial class LoopbackAudio
         return pcm;
     }
 
-    static void CheckRecoveryMedia(string path, AudioTrackLayout layout)
+    static void CheckRecoveryMedia(string path, AudioTrackLayout layout, bool delayedStart = false)
     {
         bool separate = layout == AudioTrackLayout.Separate;
         string name = separate ? "recovery-separate" : "recovery-mixed";
@@ -82,7 +82,33 @@ public sealed partial class LoopbackAudio
         mic.Packets.Enqueue((0, 0, 480, 0, 0));
         using var steps = pipeline = new Pipeline(control) { RecoveryStep = Step };
         string file = Path.Combine(path, name + ".mka");
-        using var stream = File.Create(file);
+        using Stream stream = delayedStart ? new ObservedOutput() : File.Create(file);
+        if (stream is ObservedOutput delayed)
+        {
+            endpoint.Starting = device =>
+            {
+                if (device.Starts.Count != 2)
+                {
+                    return;
+                }
+                // Accumulate a real queue on the microphone thread while
+                // the returning playback client blocks for 600 ms.
+                for (int elapsed = 10; elapsed <= 600; elapsed += 10)
+                {
+                    device.Advance(10);
+                    // Give the independent writer a turn each virtual
+                    // 100 ms. Its normal wake interval is 10 real ms.
+                    if (elapsed % 100 == 0)
+                    {
+                        int expected = 4000 + Math.Max(0, elapsed - 300);
+                        Require(SpinWait.SpinUntil(() => delayed.DeliveredMs == expected, 1000) && audio.Unavailable,
+                            $"Unexpected delivery {delayed.DeliveredMs} ms at {elapsed} ms into Start.");
+                    }
+                }
+                Require(control.State.Audible && mic.Stops == 0,
+                    "Slow playback recovery interrupted the healthy microphone.");
+            };
+        }
         audio.Start(stream, new MediaClock(Origin, Frequency, 0, 0), control, layout);
         Require(audio.worker.Join(15000) && audio.ProducerAbsent, "Recovery producer did not exit.");
         if (audio.Failure != null)
@@ -93,20 +119,28 @@ public sealed partial class LoopbackAudio
             endpoint.Conversions == (separate ? 2 : 1) && mic.Starts == 3 && mic.Stops == 3 &&
             mic.Reads == mic.Releases && control.State.Audible && !control.Attached && !audio.Unavailable,
             "Recovery selected a replacement, lost user intent or leaked a client.");
-        CheckRecoveryPcm(file, layout);
-        using var recording = File.OpenRead(file);
-        File.WriteAllText(Path.Combine(path, name + ".json"), JsonSerializer.Serialize(new
+        if (stream is ObservedOutput output)
         {
-            sha256 = Convert.ToHexString(SHA256.HashData(recording)),
-            endpoint.InitialRate,
-            endpoint.ReturnRate,
-            endpoint.Starts,
-            endpoint.Conversions,
-            microphoneStarts = mic.Starts,
-            microphoneReturnRate = mic.DeviceRate,
-            audio.ProducerAbsent,
-            AudioPacketClock.ResamplerFilter
-        }));
+            CheckRecoveryPcm(output.ToArray(), layout, true);
+            Console.WriteLine("Passed 600 ms playback Start with continuous microphone PCM.");
+        }
+        else
+        {
+            CheckRecoveryPcm(File.ReadAllBytes(file), layout, false);
+            using var recording = File.OpenRead(file);
+            File.WriteAllText(Path.Combine(path, name + ".json"), JsonSerializer.Serialize(new
+            {
+                sha256 = Convert.ToHexString(SHA256.HashData(recording)),
+                endpoint.InitialRate,
+                endpoint.ReturnRate,
+                endpoint.Starts,
+                endpoint.Conversions,
+                microphoneStarts = mic.Starts,
+                microphoneReturnRate = mic.DeviceRate,
+                audio.ProducerAbsent,
+                AudioPacketClock.ResamplerFilter
+            }));
+        }
         pipeline = null;
         mic = null;
         control.Stop();
@@ -164,7 +198,7 @@ public sealed partial class LoopbackAudio
         }
     }
 
-    static void CheckRecoveryPcm(string file, AudioTrackLayout layout)
+    static void CheckRecoveryPcm(byte[] actual, AudioTrackLayout layout, bool delayedStart)
     {
         using var expected = new MemoryStream();
         var writer = new TimestampedAudio(expected, 48000, 2, "f32le", layout);
@@ -177,7 +211,8 @@ public sealed partial class LoopbackAudio
                 >= 4000 and < 6000 => separate ? 96000 : 44100,
                 _ => 48000
             };
-            var system = ms / 1000 is 2 or 3 or 6 ? new float[960] : Markers(ms, false, playbackRate);
+            bool missing = ms / 1000 is 2 or 3 or 6 || delayedStart && ms is >= 4000 and < 4300;
+            var system = missing ? new float[960] : Markers(ms, false, playbackRate);
             var input = separate ? new float[960] : system;
             if (ms is not (>= 5000 and < 6000 or >= 7100 and < 9000))
             {
@@ -191,7 +226,7 @@ public sealed partial class LoopbackAudio
             writer.WriteAcquired(pcm, 0, pcm.Length, ms * 48,
                 system == input ? null : MemoryMarshal.AsBytes(input.AsSpan()).ToArray());
         }
-        Require(File.ReadAllBytes(file).AsSpan().SequenceEqual(expected.GetBuffer().AsSpan(0, (int)expected.Length)),
+        Require(actual.AsSpan().SequenceEqual(expected.GetBuffer().AsSpan(0, (int)expected.Length)),
             layout + " acquisition lost samples, silence or timestamps across recovery.");
     }
 }

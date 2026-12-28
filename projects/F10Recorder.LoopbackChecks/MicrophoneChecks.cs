@@ -325,6 +325,33 @@ public sealed partial class LoopbackAudio
             });
         }
 
+        Run("return while paused", capture =>
+        {
+            Require(control.Attach(true), "Could not attach the first recording.");
+            mic.Active = 2;
+            control.Refresh();
+            Require(control.State.Access == MicrophoneAccess.Missing, "Unplug was missed.");
+            control.Detach();
+            mic.Active = 1;
+            control.Refresh();
+            control.Refresh();
+            Require(control.State.CanMute && mic.Activations == 0, "Paused controls require a live microphone.");
+            Require(control.Attach(true), "Could not resume recording.");
+            for (int i = 0; i < 2; i++)
+            {
+                control.Refresh();
+                capture.Poll();
+                Require(!control.State.Audible && !control.TryAcquire(out _, out _) &&
+                    control.State.Access == MicrophoneAccess.Missing && mic.Starts == 1,
+                    "Empty polls confirmed a microphone that returned during pause.");
+            }
+            mic.Packets.Enqueue((0, 0, 480, .25f, 0));
+            capture.Poll();
+            Require(control.State.Audible && mic.Starts == 1 && saved == null, "Paused return lost the saved choice.");
+            Block(capture, 0, .25f);
+            control.Detach();
+        });
+
         Run("loss and format drift on return", capture =>
         {
             mic.Fail = "lost";
@@ -373,6 +400,37 @@ public sealed partial class LoopbackAudio
                 "A timing error masked permission revocation.");
             Block(capture, 0, 0);
         });
+
+        foreach (int delay in new[] { 250, 450 })
+        {
+            Run($"catching up after a {delay} ms microphone Start", capture =>
+            {
+                mic.Fail = "lost";
+                capture.Poll();
+                mic.Fail = null;
+                mic.Now += Frequency;
+                mic.DuringStart = () =>
+                {
+                    // The mixer continues undisturbed, 100 ms behind acquisition.
+                    for (int ms = 0; ms < delay; ms += 10)
+                    {
+                        mic.Now += Frequency / 100;
+                        Block(capture, (900 + ms) * 48, 0);
+                        mic.Packets.Enqueue((1000 + ms, (ulong)ms * 48, 480, .5f, 0));
+                    }
+                };
+                for (int i = 0; i < 3; i++)
+                {
+                    capture.Poll();
+                }
+                Require(control.State.Audible && capture.Fault == InputFault.None && mic.Stops == 1 &&
+                    mic.Reads == delay / 10 && mic.Releases == mic.Reads, "A draining backlog blocked recovery.");
+                for (int ms = delay - 100; ms < delay; ms += 10)
+                {
+                    Block(capture, (1000 + ms) * 48, .5f);
+                }
+            });
+        }
 
         Run("stale capture clock after an unplug", capture =>
         {

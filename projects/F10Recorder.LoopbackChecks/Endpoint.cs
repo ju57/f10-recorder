@@ -4,6 +4,21 @@ namespace F10Recorder;
 
 public sealed partial class LoopbackAudio
 {
+    // The test devices supply the native mix independently of the
+    // recorder's request for a particular client format.
+    static IntPtr FloatMixFormat(int rate, short channels)
+    {
+        IntPtr format = Marshal.AllocCoTaskMem(18);
+        Marshal.WriteInt16(format, 0, 3);
+        Marshal.WriteInt16(format, 2, channels);
+        Marshal.WriteInt32(format, 4, rate);
+        Marshal.WriteInt32(format, 8, rate * channels * 4);
+        Marshal.WriteInt16(format, 12, (short)(channels * 4));
+        Marshal.WriteInt16(format, 14, 32);
+        Marshal.WriteInt16(format, 16, 0);
+        return format;
+    }
+
     // One virtual render device. Unexpected discovery, default or name
     // lookups fail instead of allowing an accidental fallback.
     sealed class Endpoint(Scenario scenario, int loss) :
@@ -95,14 +110,7 @@ public sealed partial class LoopbackAudio
                 channels = 2;
             }
             _deviceRate = rate;
-            format = Marshal.AllocCoTaskMem(18);
-            Marshal.WriteInt16(format, 0, 3);
-            Marshal.WriteInt16(format, 2, channels);
-            Marshal.WriteInt32(format, 4, rate);
-            Marshal.WriteInt32(format, 8, rate * channels * 4);
-            Marshal.WriteInt16(format, 12, (short)(channels * 4));
-            Marshal.WriteInt16(format, 14, 32);
-            Marshal.WriteInt16(format, 16, 0);
+            format = FloatMixFormat(rate, channels);
             return 0;
         }
 
@@ -194,14 +202,14 @@ public sealed partial class LoopbackAudio
             data = ptr = Marshal.AllocCoTaskMem(3840);
             if (pipeline != null)
             {
-                qpc = (ulong)(30_000_000 + ms * 10000L);
+                qpc = (ulong)(30_000_000 + last * 10000L);
                 bool recovery = pipeline.RecoveryStep != null;
-                if (recovery && ms >= 9500)
+                if (recovery && last >= 9500)
                 {
-                    position = (ulong)(ms - 9500) * 48;
-                    flags = ms == 9500 ? 1u : 0;
+                    position = (ulong)(last - 9500) * 48;
+                    flags = last == 9500 ? 1u : 0;
                 }
-                var samples = recovery ? Markers(ms, false, _deviceRate) : Pipeline.Tones(ms, 440, 660);
+                var samples = recovery ? Markers(last, false, _deviceRate) : Pipeline.Tones(last, 440, 660);
                 Marshal.Copy(samples, 0, ptr, 960);
             }
             else Marshal.Copy(Enumerable.Repeat(ms < 1000 ? .25f : -.5f, 960).ToArray(), 0, ptr, 960);

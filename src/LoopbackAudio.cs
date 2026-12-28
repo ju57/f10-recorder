@@ -166,15 +166,17 @@ namespace F10Recorder
 
         private long Position() => mediaClock.SamplesAtQpc(Counter(), SampleRate);
 
-        private static void CheckAcquisitionTime(MediaClock clock, ulong reference100ns)
+        private static long CheckAcquisitionTime(MediaClock clock, ulong reference100ns)
         {
             // A reset has no adjacent counter to corroborate it. Arrival
             // can reject an impossible future anchor, never supply a PTS.
-            double now100ns = Counter() * (10000000.0 / clock.QpcFrequency);
+            long now = Counter();
+            double now100ns = now * (10000000.0 / clock.QpcFrequency);
             if (reference100ns > now100ns + AudioPacketClock.MaximumErrorMilliseconds * 10000L)
             {
                 throw new IOException("Audio packet has an invalid timestamp in the future. Capture must restart.");
             }
+            return now;
         }
 
         private void Run()
@@ -216,7 +218,7 @@ namespace F10Recorder
         {
             readonly ManualResetEventSlim finished = new(false);
             readonly Thread writer;
-            long limit = long.MaxValue;
+            long _startSample = long.MaxValue;
 
             internal ReopenDelivery(LoopbackAudio owner, AudioPacketBuffer buffer)
             {
@@ -226,8 +228,13 @@ namespace F10Recorder
                     {
                         while (!owner.stopping && !finished.IsSet)
                         {
-                            long target = Math.Max(0, owner.Position() - owner.SampleRate / 10);
-                            buffer.Advance(Math.Min(target, Volatile.Read(ref limit)));
+                            long now = owner.Position();
+                            long target = Math.Max(0, now - owner.SampleRate / 10);
+                            // Preserve short Start backlogs, but never stop the
+                            // mixer indefinitely. Leave 200 ms of headroom in
+                            // the microphone's 500 ms queue for scheduling.
+                            long limit = Math.Max(Volatile.Read(ref _startSample), now - 3L * owner.SampleRate / 10);
+                            buffer.Advance(Math.Min(target, limit));
                             if (finished.Wait(10)) break;
                         }
                     }
@@ -236,9 +243,7 @@ namespace F10Recorder
                 writer.Start();
             }
 
-            // Start can deliver a backlog. Never mark time after its call
-            // boundary silent before the new client has been drained.
-            internal void BeforeStart(long sample) => Volatile.Write(ref limit, sample);
+            internal void BeforeStart(long sample) => Volatile.Write(ref _startSample, sample);
 
             public void Dispose()
             {
@@ -262,6 +267,7 @@ namespace F10Recorder
             try
             {
                 long opening = retrying ? Counter() : 0;
+                long? retryStart = null;
                 using (var delivery = retrying ? new ReopenDelivery(this, buffer) : null)
                 {
                     enumerator = CreateEnumerator();
@@ -287,7 +293,11 @@ namespace F10Recorder
                     if (stopping || failure != null) return;
                     long start = Counter();
                     long sample = mediaClock.SamplesAtQpc(start, SampleRate);
-                    delivery?.BeforeStart(sample);
+                    if (delivery != null)
+                    {
+                        retryStart = sample;
+                        delivery.BeforeStart(sample);
+                    }
                     Check(client.Start());
                     started = true;
                     string timing = retrying ? "; retry begin QPC=" + opening + "; start returned QPC=" + Counter() : "";
@@ -325,7 +335,10 @@ namespace F10Recorder
                                 if (data == IntPtr.Zero) throw new IOException("Audio packet has no sample data.");
                                 Marshal.Copy(data, copy, 0, bytes);
                             }
-                            if (frames > 0) packets.Add(copy, devicePosition, qpc, flags);
+                            if (frames > 0)
+                            {
+                                packets.Add(copy, devicePosition, qpc, flags, retryStart);
+                            }
                         }
                         // Do not turn a clock failure into an ordinary unplug
                         // if releasing the same packet reports invalidation.
@@ -337,6 +350,7 @@ namespace F10Recorder
                         Check(capture.GetNextPacketSize(out frames));
                     }
 
+                    retryStart = null;
                     buffer.Advance(Math.Max(0, Position() - cushion));
                     if (unavailable)
                     {
@@ -432,11 +446,11 @@ namespace F10Recorder
         {
             bool first = true;
 
-            internal void Add(byte[] data, ulong devicePosition, ulong qpc, uint flags)
+            internal void Add(byte[] data, ulong devicePosition, ulong qpc, uint flags, long? retryStart = null)
             {
                 bool valid = (flags & TimestampError) == 0 && qpc is > 0 and <= long.MaxValue;
                 buffer.Add(data, devicePosition, valid ? clock.SamplesAtReferenceTime(qpc, rate) : 0,
-                    first ? flags | 1U : flags, valid, deviceRate);
+                    first ? flags | 1U : flags, valid, deviceRate, retryStart);
                 first = false;
             }
         }

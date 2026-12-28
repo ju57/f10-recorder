@@ -23,6 +23,7 @@ internal static class AudioPacketChecks
             }
         }
         CheckConvertedCounters();
+        CheckSlowStart();
         var uncertain = new AudioPacketClock(rate);
         uncertain.Map(1000, frames, 2000, true, true);
         for (int i = 1; i <= 100; i++) Require(uncertain.Map(ulong.MaxValue, frames, long.MaxValue, false, false).Start == 2000 + i * frames, "Untrusted timestamp fields must not drive the packet clock.");
@@ -141,6 +142,49 @@ internal static class AudioPacketChecks
             File.WriteAllBytes(Path.Combine(directory, "packet-negative-expected.pcm"), Enumerable.Repeat((byte)1, 480).ToArray());
         }
         Console.WriteLine("Passed: audio packet continuity, +/-500ppm modeled30minute drift, bounded timestamp uncertainty, silence/idle, gaps, reset, pre-epoch and late-packet recovery.");
+    }
+
+    static void CheckSlowStart()
+    {
+        // The writer reached frame 720 while Start was blocked. Of the
+        // two buffered packets, only the last 240 frames are still due.
+        using var actual = new MemoryStream();
+        var buffer = new AudioPacketBuffer(actual, 48000, 1, "s16le", 0);
+        buffer.Advance(720);
+        buffer.Add(new byte[960], 0, 0, 1, true, retryStart: 0);
+        byte[] packet = Enumerable.Range(0, 960).Select(i => (byte)(1 + i % 251)).ToArray();
+        buffer.Add(packet, 480, 480, 0, true, retryStart: 0);
+        buffer.Advance(960);
+        using var expected = new MemoryStream();
+        var writer = new TimestampedAudio(expected, 48000, 1, "s16le");
+        writer.WriteAcquired(new byte[960], 0, 960, 0);
+        writer.WriteAcquired(new byte[480], 0, 480, 480);
+        writer.WriteAcquired(packet, 480, 480, 720);
+        if (!actual.ToArray().AsSpan().SequenceEqual(expected.ToArray()))
+        {
+            throw new Exception("A delayed start lost the packet tail or replaced already delivered samples.");
+        }
+
+        foreach (string failure in new[] { "before Start", "invalid anchor", "jump within backlog" })
+        {
+            using var refused = new MemoryStream();
+            var client = new AudioPacketBuffer(refused, 48000, 1, "s16le", 0);
+            client.Advance(4800);
+            try
+            {
+                client.Add(packet, 0, 0, 1, failure != "invalid anchor", retryStart: failure == "before Start" ? 1 : 0);
+                if (failure == "jump within backlog")
+                {
+                    client.Add(packet, 480, 3000, 0, true, retryStart: 0);
+                }
+                client.Advance(4800);
+            }
+            catch (IOException)
+            {
+                continue;
+            }
+            throw new Exception("A delayed start accepted a clock failure: " + failure);
+        }
     }
 
     static void CheckConvertedCounters()
