@@ -1925,6 +1925,14 @@ internal static class ReplayOwnershipChecks
             Require(!health.Healthy && health.WindowVideoInterrupted, "Audio progress hid stalled video.");
             var broken = health with { AudioFailure = "Broken pipe" };
             Require(!broken.WindowVideoInterrupted && !broken.Healthy, "Live audio failure bypassed recovery.");
+            var binding = new WindowReplayBinding();
+            Require(binding.CheckDelivery(target, broken.WindowVideoInterrupted).Available && broken.AudioInterruption != null,
+                "An audio failure alone latched a window interruption.");
+            var both = broken with { WindowInputLost = true };
+            var waiting = binding.CheckDelivery(target, both.WindowVideoInterrupted);
+            Require(!waiting.Available && waiting.Phase == CapturePhase.WaitingForTarget &&
+                !binding.CheckDelivery(target, false).Available && binding.InterruptedGeneration == target.Generation,
+                "A simultaneous audio failure bypassed the window's fresh motion check.");
             Require((broken with { HasExited = true, VideoStalled = false }).WindowVideoInterrupted,
                 "A broken pipe masked encoder exit.");
             var lost = WindowReplayProfile.CheckDelivery(target, ref interrupted, health.WindowVideoInterrupted);
