@@ -490,7 +490,8 @@ internal static class StorageNoticeChecks
         CheckQueuedNotice(root);
         var failures = new List<string>();
         CheckWrappedCards(root, failures);
-        await CheckRetiredWarningAsync(root, failures);
+        await CheckWindowApplyAsync(root, failures, replaceEngine: true);
+        await CheckWindowApplyAsync(root, failures, replaceEngine: false);
         CheckDeferredWindowLoss(root, failures);
         CheckLossOrder(root, CapturePhase.Starting, failures);
         CheckLossOrder(root, CapturePhase.Buffering, failures);
@@ -608,9 +609,10 @@ internal static class StorageNoticeChecks
         Require(stack.HasRoomForFullscreenNotice && stack.FirstVisible == null, "Reflow changed visibility.");
     }
 
-    static async Task CheckRetiredWarningAsync(string root, List<string> failures)
+    static async Task CheckWindowApplyAsync(string root, List<string> failures, bool replaceEngine)
     {
-        const string Instance = "replace-engine";
+        const string Instance = "apply-window";
+        var firstLoss = Guid.NewGuid();
         var config = new Settings { CaptureMode = "window" };
         var selection = Guid.NewGuid();
         var scope = Guid.NewGuid();
@@ -626,11 +628,16 @@ internal static class StorageNoticeChecks
         {
             var poll = State(2);
             var events = new List<WorkerEvent>();
-            RecordNotices(events).ReportInterruption(Guid.NewGuid());
+            var notices = RecordNotices(events);
+            notices.ReportInterruption(firstLoss);
+            notices.ReportInterruption();
             poll.Events = events.ToArray();
             receiver.Update(poll);
             Require(receiver.Applying && !stack.Target.HasNotice, "A pending warning escaped Apply.");
-            scope = Guid.NewGuid();
+            if (replaceEngine)
+            {
+                scope = Guid.NewGuid();
+            }
             var done = State(3);
             done.Config = request.Settings;
             done.CompletedApply = request.OperationId;
@@ -640,10 +647,33 @@ internal static class StorageNoticeChecks
         client.Changed += () => stack.ObserveSource(client, null);
         client.Notification += item => stack.PresentFromRecorder(client, item, null);
         stack.PresentFromRecorder(client, new("Replay saved", "Saved.", NotificationKind.ReplaySaved, 5000, saved), null);
-        await client.ApplyAsync(new Settings { CaptureMode = "window", FramesPerSecond = 30 }, false);
-        if (client.Applying || stack.Target.HasNotice || stack.Results.Single().Publication != saved)
+        var draft = new Settings { CaptureMode = "window" };
+        if (replaceEngine)
         {
-            failures.Add("A same-window engine replacement kept retired advice or lost a Save.");
+            draft.FramesPerSecond = 30;
+        }
+        else
+        {
+            var prior = State(1);
+            prior.Phase = CapturePhase.TargetMinimized;
+            prior.RecoveryWarningId = firstLoss;
+            client.Update(prior);
+            Require(stack.Target.HasNotice, "Missing status-only minimize before Apply.");
+            stack.Target.Dismiss();
+            draft.SaveKey = 119;
+        }
+        await client.ApplyAsync(draft, false);
+        if (client.Applying || stack.Results.Single().Publication != saved)
+        {
+            failures.Add("Apply failed to complete or lost a Save.");
+        }
+        if (replaceEngine && stack.Target.HasNotice)
+        {
+            failures.Add("A same-window engine replacement kept retired advice.");
+        }
+        if (!replaceEngine && (!stack.Target.HasNotice || stack.Target.Heading != "Recording was interrupted"))
+        {
+            failures.Add("A delayed duplicate hid a new interruption through a shortcut change.");
         }
     }
 
@@ -764,6 +794,20 @@ internal static class StorageNoticeChecks
             {
                 failures.Add("Recovery advice lost a confirmed earlier window failure.");
             }
+            stack.Target.Dismiss();
+            Event(id, windowLoss: false);
+            phase = CapturePhase.Buffering;
+            Poll();
+            if (stack.Target.HasNotice)
+            {
+                failures.Add("The pending event revived a dismissed recovery notice.");
+            }
+            Event(Guid.NewGuid(), windowLoss: false);
+            Poll();
+            if (!stack.Target.HasNotice || stack.IsWindowWarning || stack.Target.Heading != "Recording was interrupted")
+            {
+                failures.Add("A distinct generic interruption was lost after a dismissal.");
+            }
             return;
         }
         stack.Target.Dismiss();
@@ -786,6 +830,44 @@ internal static class StorageNoticeChecks
         if (stack.Target.HasNotice)
         {
             failures.Add("The second " + phase + " warning appeared twice.");
+        }
+
+        // A dismissed window loss cannot supply the cause for a later,
+        // unrelated recovery that ends between polls on the same selection.
+        var dismissed = phase;
+        phase = CapturePhase.Starting;
+        Event(Guid.NewGuid(), windowLoss: false);
+        Poll();
+        if (stack.IsWindowWarning || stack.Target.Heading != "Recording was interrupted" ||
+            stack.Target.KeepInActions || stack.FirstVisible != null)
+        {
+            failures.Add("Dismissed " + dismissed + " was attributed to an unrelated failure.");
+        }
+        Event(Guid.NewGuid());
+        phase = CapturePhase.Buffering;
+        Poll();
+        if (!stack.IsWindowWarning || stack.Target.Heading != "Selected window was unavailable")
+        {
+            failures.Add("Dismissal suppressed a new confirmed window loss after " + dismissed + ".");
+        }
+        // Two status updates can precede both queued events. Remember the
+        // earlier dismissal when the UI catches up after the second update.
+        phase = dismissed;
+        id = Guid.NewGuid();
+        Poll();
+        stack.Target.Dismiss();
+        var prior = id;
+        id = Guid.NewGuid();
+        phase = CapturePhase.Recovering;
+        Poll();
+        stack.Target.Dismiss();
+        Event(prior);
+        Event(id, windowLoss: false);
+        phase = CapturePhase.Buffering;
+        Poll();
+        if (stack.Target.HasNotice)
+        {
+            failures.Add("Catching up after two dismissals revived " + dismissed + " or a later retry.");
         }
     }
 

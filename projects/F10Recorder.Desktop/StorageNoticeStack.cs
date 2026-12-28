@@ -53,7 +53,7 @@ internal sealed class StorageNoticeStack : IDisposable
     // One exporting and two waiting requests can complete in one update.
     // Allocate passive windows on demand, then reuse them.
     const int VisibleResults = 3;
-    const int PendingResults = 64; // One full worker event history.
+    const int PendingResults = WorkerProtocol.EventHistory;
     readonly List<NoticeWindow> _results = [];
     readonly List<RecorderNotice> _pending = [];
     internal IReadOnlyList<NoticeWindow> Results => _results;
@@ -63,7 +63,9 @@ internal sealed class StorageNoticeStack : IDisposable
     Guid? _recoveryWarningId;
     bool deferredTarget;
     RecorderNotice _pendingWarning;
-    Guid? _lastWindowWarningId;
+    readonly Queue<Guid> _observedWarnings = new();
+    bool OutstandingWindow => IsWindowWarning && Target.HasNotice &&
+        targetPhase != CapturePhase.Unknown && (deferredTarget || Target.IsVisible);
     internal bool HasRoomForFullscreenNotice { get; private set; }
     internal bool IsWindowWarning { get; private set; }
     int TargetDuration => targetPhase == CapturePhase.Recovering ? 6000 : 4000;
@@ -368,7 +370,7 @@ internal sealed class StorageNoticeStack : IDisposable
             _fullscreen?.Dismiss();
             targetPhase = CapturePhase.Unknown;
             _pendingWarning = null;
-            _lastWindowWarningId = null;
+            _observedWarnings.Clear();
             _recoveryWarningId = null;
             _sourceRearmed = false;
             deferredTarget = false;
@@ -410,7 +412,8 @@ internal sealed class StorageNoticeStack : IDisposable
         }
         // A confirmed window loss takes precedence over a later probe
         // failure until Apply confirms the selection and configures exclusion.
-        if (warning != null && (_pendingWarning?.WindowLoss != true || warning.WindowLoss))
+        if (warning != null && !Observed(warning.WarningId) &&
+            (_pendingWarning?.WindowLoss != true || warning.WindowLoss))
         {
             _pendingWarning = warning;
         }
@@ -425,19 +428,33 @@ internal sealed class StorageNoticeStack : IDisposable
             monitor: recorder.Config?.CaptureMode == "monitor", recoveryWarningId: recorder.RecoveryWarningId);
     }
 
+    // A command reply can show a warning before the worker poll delivers
+    // its event. Keep dismissals across intervening failures on this source.
+    bool Observed(Guid? id) => id.HasValue && _observedWarnings.Contains(id.Value);
+
+    bool RememberWarning(Guid? id)
+    {
+        if (id == null)
+        {
+            return true;
+        }
+        if (Observed(id))
+        {
+            return false;
+        }
+        if (_observedWarnings.Count == WorkerProtocol.EventHistory)
+        {
+            _observedWarnings.Dequeue();
+        }
+        _observedWarnings.Enqueue(id.Value);
+        return true;
+    }
+
     internal void ObserveTarget(CapturePhase phase, string reason, bool paused, bool screenshot,
         SettingsWindow currentSettings, RecorderNotice warning = null, bool monitor = false, Guid? recoveryWarningId = null)
     {
-        bool windowLoss = !monitor && warning?.WindowLoss == true;
-        bool lossEvent = warning != null;
-        if (windowLoss && warning.WarningId.HasValue)
-        {
-            // The status in a command reply can arrive before its queued
-            // warning. A dismissal in that interval must survive the poll.
-            lossEvent = warning.WarningId != _lastWindowWarningId;
-            windowLoss = lossEvent;
-            _lastWindowWarningId = warning.WarningId;
-        }
+        bool lossEvent = warning != null && RememberWarning(warning.WarningId);
+        bool windowLoss = lossEvent && !monitor && warning.WindowLoss;
         if (screenshot)
         {
             HideForScreenshot();
@@ -453,8 +470,7 @@ internal sealed class StorageNoticeStack : IDisposable
             bool recent = lossEvent || targetPhase != CapturePhase.Unknown && (Target.IsVisible || deferredTarget);
             // The notice describes the observed source. The separate Save
             // policy can report an interruption without attributing its cause.
-            bool windowUnavailable = !monitor && (windowLoss || IsWindowWarning ||
-                WindowTargetSnapshot.IsWindowLoss(targetPhase));
+            bool windowUnavailable = !monitor && (windowLoss || OutstandingWindow);
             targetPhase = CapturePhase.Unknown;
             if (!paused && phase is CapturePhase.Starting or CapturePhase.Buffering)
             {
@@ -498,12 +514,8 @@ internal sealed class StorageNoticeStack : IDisposable
         }
         else
         {
-            bool currentWindowLoss = WindowTargetSnapshot.IsWindowLoss(phase);
             bool identified = recoveryWarningId.HasValue;
-            if (currentWindowLoss && identified)
-            {
-                _lastWindowWarningId = recoveryWarningId;
-            }
+            RememberWarning(recoveryWarningId);
             // An identified retry can fail again before a Buffering poll.
             // Preserve legacy phase and event handling for untagged workers.
             bool sameWarning = recoveryWarningId == _recoveryWarningId &&
@@ -516,9 +528,7 @@ internal sealed class StorageNoticeStack : IDisposable
             }
             // The loss may have arrived in a status before the probe failed.
             // A dismissed card or a previous, ended outage is not attribution.
-            bool outstandingWindow = IsWindowWarning && Target.HasNotice &&
-                targetPhase != CapturePhase.Unknown && (deferredTarget || Target.IsVisible);
-            if (earlierWindow || !monitor && phase == CapturePhase.Recovering && outstandingWindow)
+            if (earlierWindow || !monitor && phase == CapturePhase.Recovering && OutstandingWindow)
             {
                 windowLoss = true;
                 heading = RecorderNotifications.WindowInterruptionTitle;

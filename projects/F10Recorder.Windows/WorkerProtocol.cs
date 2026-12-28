@@ -248,6 +248,7 @@ internal static partial class WorkerProtocol
 {
     // Older clients omit AudioTracks and would reset a separate profile on Apply.
     internal const int Version = 10;
+    internal const int EventHistory = 64;
     internal static bool WasStopped(string data)
     {
         try { var profile = RecordingProfile.Load(data); return profile.State.UserStopped || !profile.Status.CanWrite; }

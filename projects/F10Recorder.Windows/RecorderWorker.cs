@@ -73,7 +73,10 @@ internal static class RecorderWorker
             item.Sequence = ++sequence;
             item.CreatedQpc = Stopwatch.GetTimestamp();
             events.Enqueue(item);
-            while (events.Count > 64) events.Dequeue();
+            while (events.Count > WorkerProtocol.EventHistory)
+            {
+                events.Dequeue();
+            }
         }
         void Event(string kind, string message = null, bool success = false, string title = null, int notificationKind = 0, int duration = 0) =>
             Enqueue(new WorkerEvent { Kind = kind, Message = message, Success = success, Title = title, NotificationKind = notificationKind, Duration = duration });
@@ -170,7 +173,10 @@ internal static class RecorderWorker
             screenshotPrepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             screenshotId = correlateScreenshots ? Guid.NewGuid().ToString("N") : null;
             Event("prepareScreenshot", screenshotId);
-            try { await WaitForScreenshotAsync(screenshotPrepared.Task); }
+            try
+            {
+                await WaitForScreenshotAsync(screenshotPrepared.Task);
+            }
             finally
             {
                 screenshotPrepared = null;

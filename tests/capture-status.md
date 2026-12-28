@@ -143,7 +143,9 @@ screenshot guard. Retiring the warning scope clears that guard.
 Each distinct window outage gets a warning ID independent of the selected
 window ID. An immediate command reply and a later queued event for the
 same outage share that ID. Verify that dismissing the first survives the
-second. A retry can fail again before Buffering is sampled. Verify that the
+second, even across intervening command replies and a different recovery
+warning. An unrelated failure cannot inherit a dismissed window's cause.
+A retry can fail again before Buffering is sampled. Verify that the
 next failure shows exactly once even with identical text and phase.
 If a return probe fails before the original interruption reaches the UI,
 preserve the earlier window warning alongside the latest recovery advice.
