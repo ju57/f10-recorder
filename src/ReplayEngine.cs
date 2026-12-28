@@ -1852,8 +1852,7 @@ namespace F10Recorder
                                 {
                                     capture.AcknowledgeUnavailableEnvironmentChange(reset);
                                 }
-                                capture.SourceUnavailable(target.Available ? CapturePhase.Starting : target.Phase, target.Reason,
-                                    producerInterrupted: stopping != null, recoveryWarningId: target.RecoveryWarningId);
+                                capture.WindowChanged(target, capturing ? generation : null, producerInterrupted: stopping != null);
                             }
                             if (stopping != null)
                             {
@@ -1930,7 +1929,7 @@ namespace F10Recorder
                             var verified = binding.Verify(windowTarget());
                             if (!verified.Available || verified.Generation != expected.Generation)
                             {
-                                capture.SourceUnavailable(verified.Available ? CapturePhase.Starting : verified.Phase, verified.Reason);
+                                capture.WindowChanged(verified, expected.Generation);
                                 // This source was never attached. The next valid
                                 // selection may never arrive to retire its guard.
                                 RetireCapture(currentReplay); current = null; currentReplay = null;

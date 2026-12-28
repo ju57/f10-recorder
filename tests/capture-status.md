@@ -133,7 +133,10 @@ deliverable. A quick restore updates an open minimize card in place without
 restarting its expiry. Even when the queued minimize and a later generic
 error arrive after restore, the open card must retain its window heading.
 An interruption that ends before delivery retains its window identity
-and warning route. It cannot turn a generic recovery into window loss. The UI
+and warning route. It cannot turn a generic recovery into window loss.
+Include a minimize observed only by a screenshot check,
+followed by restoration before the supervisor verifies an attached or
+starting producer. A display reset alone must not suggest window loss. The UI
 waits directly on the shared fullscreen host shutdown task before acknowledging
 a screenshot. A timeout or unconfirmed exit withholds that acknowledgement.
 Check that the worker blocks the read and tells the user to reopen F10 on

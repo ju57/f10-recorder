@@ -258,6 +258,7 @@ internal static class StorageNoticeChecks
             stack.Transient.IsVisible && stack.Transient.Heading == "Replay saved",
             "A delayed minimize followed by a generic retry displaced an open window warning or Save.");
         stack.Target.Dismiss();
+        await CheckSuspendedRestoreAsync(stack, reason);
         var id = Guid.NewGuid();
         stack.ObserveTarget(CapturePhase.WaitingForTarget, "Test only · Video stopped.", false, true, null,
             recoveryWarningId: id);
@@ -268,6 +269,28 @@ internal static class StorageNoticeChecks
         Require(stack.Target.IsVisible && stack.IsWindowWarning && !stack.Target.KeepInActions &&
             stack.Target.Heading == "Selected window was unavailable" && Native.GetForegroundWindow() == foreground,
             "The confirmed window warning was lost during screenshot restoration.");
+    }
+
+    static async Task CheckSuspendedRestoreAsync(StorageNoticeStack stack, string reason)
+    {
+        stack.ObserveTarget(CapturePhase.TargetMinimized, reason, false, true, null,
+            recoveryWarningId: Guid.NewGuid());
+        // Fit a second expiry inside the native check. The first card above
+        // exercises the full production duration.
+        stack.Target.Prepare(stack.Target.Heading, reason, NotificationKind.Warning, 1200);
+        stack.Observe(false, false, null);
+        await Task.Delay(750);
+        Require(stack.Target.IsVisible, "The minimized warning expired before the screenshot.");
+        stack.HideForScreenshot();
+        stack.ObserveTarget(CapturePhase.Starting, "Restoring", false, true, null);
+        Require(!stack.Target.IsVisible && stack.IsWindowWarning && !stack.Target.KeepInActions &&
+            stack.Target.Heading == "Selected window was unavailable",
+            "A quick restore during a screenshot exposed a warning or left obsolete advice.");
+        stack.Observe(false, false, null);
+        Require(stack.Target.IsVisible, "A screenshot lost the interrupted window warning.");
+        await Task.Delay(950);
+        Require(!stack.Target.IsVisible && !stack.Target.HasNotice,
+            "A quick restore during a screenshot restarted the warning timer.");
     }
 
     static async Task CheckTargetRestoreAsync(StorageNoticeStack stack, string root, bool replace)

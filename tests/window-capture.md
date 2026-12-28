@@ -138,6 +138,8 @@ is 375, 615 or 2,115 seconds for the one-, five- or thirty-minute cell.
 Each of the six sources requires a separate foreground handoff within
 180 seconds. The controller must verify the case, nonce, process and
 window before release. The collector independently verifies foreground.
+On success or failure, closing a selected-window fixture leaves the next
+foreground choice to Windows. Cleanup never reactivates the previous window.
 The recorder captures only its window plus the Windows default system audio.
 Window loss, a changed identity or dimensions, or a different audio profile
 invalidates the trial. The collector checks the selected playback endpoint

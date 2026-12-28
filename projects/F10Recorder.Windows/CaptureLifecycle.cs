@@ -226,8 +226,17 @@ internal sealed class CaptureLifecycle
         Notify(log);
     }
 
+    internal void WindowChanged(WindowTargetSnapshot observed, long? previousGeneration, bool producerInterrupted = false)
+    {
+        // A screenshot read can observe the outage and advance the window
+        // generation before supervision sees the restored original.
+        bool returned = observed.Available && previousGeneration.HasValue && previousGeneration != observed.Generation;
+        SourceUnavailable(observed.Phase, observed.Reason, producerInterrupted, observed.RecoveryWarningId,
+            windowReturned: returned);
+    }
+
     internal void SourceUnavailable(CapturePhase phase, string message, bool producerInterrupted = false,
-        Guid? recoveryWarningId = null, CaptureAttempt? attempt = null)
+        Guid? recoveryWarningId = null, CaptureAttempt? attempt = null, bool windowReturned = false)
     {
         string log;
         lock (gate)
@@ -260,7 +269,8 @@ internal sealed class CaptureLifecycle
             }
             if (invalidated) Invalidate();
             log = Set(new(phase, false, message) { RecoveryWarningId = recoveryWarningId },
-                invalidated ? "source unavailable" : null, interrupted: producerInterrupted || invalidated);
+                invalidated ? "source unavailable" : null, interrupted: producerInterrupted || invalidated,
+                windowReturned: windowReturned);
         }
         Notify(log);
     }
@@ -371,7 +381,7 @@ internal sealed class CaptureLifecycle
         if (log != null) Notify(log);
         return result;
     }
-    string Set(CaptureStatus next, string reason = null, bool interrupted = false)
+    string Set(CaptureStatus next, string reason = null, bool interrupted = false, bool windowReturned = false)
     {
         // Starting can fall between worker polls. Give the next failure
         // its own identity even when both sampled phases are Recovering.
@@ -388,7 +398,7 @@ internal sealed class CaptureLifecycle
         // repeated observation is not a new loss. If both events arrive
         // before delivery, the window loss is still the more specific one.
         bool changed = status.Phase != next.Phase || status.RecoveryWarningId != next.RecoveryWarningId;
-        bool windowLoss = WindowTargetSnapshot.IsWindowLoss(next.Phase);
+        bool windowLoss = windowReturned || WindowTargetSnapshot.IsWindowLoss(next.Phase);
         if ((interrupted || changed && (windowLoss || next.Phase == CapturePhase.Recovering)) &&
             (windowLoss || _pendingLoss is not { WindowLoss: true }))
         {

@@ -6,6 +6,8 @@ namespace F10Recorder;
 // This route never constructs a recorder, CaptureSession, window or encoder.
 internal static class CaptureStatusChecks
 {
+    const string InterruptionReport = "[Parsed_gfxcapture_0 @ 00000130fb8aea40] F10 window acquisition interrupted";
+
     static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     sealed class FailedReader : MemoryStream
     {
@@ -470,21 +472,20 @@ internal static class CaptureStatusChecks
         });
         Check("native-window-loss-precedes-first-encoder-report", () =>
         {
-            const string Report = "[Parsed_gfxcapture_0 @ 00000130fb8aea40] F10 window acquisition interrupted";
             var progress = new CaptureVideoProgress();
             progress.Launched(System.Diagnostics.Stopwatch.GetTimestamp());
-            Require(!progress.ObserveWindowInput(Report + " again") &&
-                !progress.ObserveWindowInput(Report.Replace("gfxcapture", "ddagrab")) &&
-                !progress.ObserveWindowInput(Report.Replace("00000130fb8aea40", "bad address")) &&
+            Require(!progress.ObserveWindowInput(InterruptionReport + " again") &&
+                !progress.ObserveWindowInput(InterruptionReport.Replace("gfxcapture", "ddagrab")) &&
+                !progress.ObserveWindowInput(InterruptionReport.Replace("00000130fb8aea40", "bad address")) &&
                 !progress.Stalled(8), "An unrelated diagnostic halted a slow start.");
-            Require(progress.ObserveWindowInput(Report) && progress.Stalled(1.2) &&
+            Require(progress.ObserveWindowInput(InterruptionReport) && progress.Stalled(1.2) &&
                 progress.PollDelayMilliseconds(1.2) == 0,
                 "No confirmed loss while the selected window stopped before the first encoder report.");
             progress.Observe(30, 1.3);
             Require(progress.Stalled(1.3), "A late encoder count erased confirmed native input loss.");
             var running = new CaptureVideoProgress();
             running.Observe(5, 1);
-            Require(running.ObserveWindowInput(Report) && running.Stalled(1.2),
+            Require(running.ObserveWindowInput(InterruptionReport) && running.Stalled(1.2),
                 "A buffered frame overrode the native interruption.");
         });
         Check("window-input-loss-during-audio-connection", () =>
@@ -499,8 +500,7 @@ internal static class CaptureStatusChecks
             Require(capture.TryBeginAttempt("Starting", out var attempt), "Could not start the original window.");
             bool SourceValid() => binding.CheckLaunch(target, target, capture, attempt, progress.WindowInputLost);
             Require(SourceValid(), "Slow audio connection alone stopped an available source.");
-            const string Report = "[Parsed_gfxcapture_0 @ 00000130fb8aea40] F10 window acquisition interrupted";
-            Require(progress.ObserveWindowInput(Report), "Native signal missed.");
+            Require(progress.ObserveWindowInput(InterruptionReport), "Native signal missed.");
             try
             {
                 SourceValid();
@@ -866,17 +866,51 @@ internal static class CaptureStatusChecks
                 Require(checkedTarget.Available != minimize &&
                     WindowTargetSnapshot.LossCause(checkedTarget.Phase) == expected,
                     "An environment reset was mistaken for a window observation.");
-                capture.SourceUnavailable(checkedTarget.Phase, "Window stopped",
-                    producerInterrupted: true);
+                capture.WindowChanged(checkedTarget, 7, producerInterrupted: true);
                 Require(capture.RestartPending != minimize, "An observation consumed an unrelated reset.");
                 capture.CompleteReset(reset);
                 capture.TryBeginAttempt("Retry", out _);
-                Require(capture.ReadCaptureStatus(presenting: true) is
-                    { EarlierSourceLoss: true, Phase: CapturePhase.Starting, Ready: false } &&
+                var presentation = capture.ReadCaptureStatus(presenting: true);
+                Require(presentation is { EarlierSourceLoss: true, Phase: CapturePhase.Starting, Ready: false } &&
+                    presentation.EarlierLoss?.WindowLoss == minimize &&
                     !capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
                     "A display reset erased the window interruption before delivery.");
             });
         }
+        Check("window-return-between-supervisor-reads", () =>
+        {
+            static WindowTargetSnapshot Original(long generation) => new()
+            {
+                Phase = CapturePhase.Starting, Handle = 71, ProcessId = 42, ProcessStartedUtcTicks = 123,
+                Generation = generation, Reason = "Checking the original."
+            };
+            foreach (bool attached in new[] { false, true })
+            {
+                var binding = new WindowReplayBinding();
+                var start = binding.Verify(Original(7));
+                var capture = new CaptureLifecycle(false, _ => { });
+                Require(capture.TryBeginAttempt("Starting", out var attempt), "Attempt refused.");
+                if (attached)
+                {
+                    capture.AttachProcess(attempt, () => true);
+                    capture.Publish(attempt, CapturePhase.Buffering, "Buffering", true);
+                }
+                // A screenshot read saw the missing window. It returned
+                // before launch verification or the next producer poll.
+                var restored = binding.Verify(Original(8));
+                Require(restored.Available, "The original was rejected.");
+                capture.WindowChanged(restored, start.Generation, producerInterrupted: attached);
+                Require(!capture.IsCurrent(attempt) && !capture.ReadCaptureStatus().Ready, "Old producer survived.");
+                var warnings = new List<RecorderNotice>();
+                var notices = new RecorderNotifications(item => warnings.Add(WorkerEvent.Notice(item).ToNotice()));
+                var current = capture.ReadCaptureStatus(presenting: true);
+                DeliverStatus(notices, current);
+                DeliverStatus(notices, capture.ReadCaptureStatus(presenting: true));
+                Require(current.Phase == CapturePhase.Starting && current.Message == restored.Reason &&
+                    warnings is [{ WindowLoss: true, WarningId: not null, Message: RecorderNotifications.InterruptionDetail }],
+                    "A restored window lost its interruption identity or displayed stale instructions.");
+            }
+        });
         Check("late-window-failure-before-next-owner-read", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });

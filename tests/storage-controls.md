@@ -128,8 +128,10 @@ installation occurs. Malformed notice routes reject before UI creation.
 `F10Recorder.MigrationTests <fresh-root> --target-notice-ui` shows two passive
 test cards for simulated loss and screenshot failure. It checks foreground,
 styles, simultaneous display, expiry, persistent actions and recovery with an
-eight-second dispatcher deadline. It writes JSON only. Use a quiet desktop
-and keep focus unchanged. No screenshot, recording, game, worker, hotkeys,
+eight-second dispatcher deadline. It simulates a restore during screenshot
+preparation. The warning must keep only the time left before the screenshot
+and stop asking the user to restore the window.
+The check writes JSON only. Use a quiet desktop and keep focus unchanged. No screenshot, recording, game, worker, hotkeys,
 trust or settings changes. Window flags cannot prove perceptual visibility.
 
 ### MigrationTests

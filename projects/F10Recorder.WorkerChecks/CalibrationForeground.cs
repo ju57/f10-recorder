@@ -8,6 +8,17 @@ internal static class CalibrationForeground
 {
     internal const int DeadlineSeconds = 10;
     internal const int UserHandoffSeconds = 180;
+
+    internal static void RestorePrevious(bool selectedWindow, nint previous, Func<nint, bool> activate)
+    {
+        // Selected-window handoffs cover the owned fixture only, even on
+        // failure. Let Windows choose the foreground after that fixture exits.
+        if (!selectedWindow)
+        {
+            activate(previous);
+        }
+    }
+
     internal static void Wait(Func<bool> ready, Func<bool> exited, Action health, Action pause, Func<double> seconds)
         => WaitBounded(ready, exited, health, pause, seconds, DeadlineSeconds);
     internal static void WaitForUserHandoff(Func<bool> ready, Func<bool> exited, Action health, Action pause, Func<double> seconds)
@@ -36,6 +47,13 @@ internal static class CalibrationForeground
         void Check(string name, Action test) { test(); results.Add(new { name, passed = true }); }
         static void Reject(Action test)
         { bool rejected = false; try { test(); } catch (IOException) { rejected = true; } if (!rejected) throw new IOException("Foreground admission should reject."); }
+        Check("selected-window-cleanup-leaves-foreground-to-windows", () =>
+        {
+            RestorePrevious(true, 456, _ => throw new IOException("Selected-window cleanup activated another window."));
+            nint requested = 0;
+            RestorePrevious(false, 123, hwnd => { requested = hwnd; return true; });
+            if (requested != 123) throw new IOException("Desktop cleanup lost its previous window.");
+        });
         Check("already-foreground", () => Wait(() => true, () => false, () => { }, () => throw new IOException("Unexpected wait"), () => 0));
         Check("user-focus-before-deadline", () =>
         { int polls = 0; Wait(() => polls == 3, () => false, () => { }, () => polls++, () => polls); if (polls != 3) throw new IOException("Premature focus admission."); });
