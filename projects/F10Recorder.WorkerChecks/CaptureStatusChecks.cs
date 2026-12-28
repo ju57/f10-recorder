@@ -13,6 +13,9 @@ internal static class CaptureStatusChecks
             => ValueTask.FromException<int>(new IOException("Controlled window pipe failure."));
     }
 
+    static StringReader InputTimes() => new(string.Join("\n", Enumerable.Range(0, WindowMotion.MaximumFrames)
+        .Select(index => FormattableString.Invariant($"{index} {index * TimeSpan.TicksPerSecond / 12} 1/10000000"))));
+
     internal static int Run(string root)
     {
         Directory.CreateDirectory(root);
@@ -79,7 +82,7 @@ internal static class CaptureStatusChecks
             Require(!probe.Observe(target, motion, () => false) && probe.Ready,
                 "A stopped observation launched a reader.");
             using var staticInput = new MemoryStream(new byte[13 * WindowMotion.FrameBytes]);
-            var still = WindowReturnProbe.ReadAsync(staticInput, motion);
+            var still = WindowReturnProbe.ReadAsync(staticInput, motion, InputTimes());
             Require(!still.GetAwaiter().GetResult() &&
                 staticInput.Position == 12 * WindowMotion.FrameBytes, "Read exceeded twelve static pictures.");
             var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
@@ -98,7 +101,7 @@ internal static class CaptureStatusChecks
                 var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
                 using var motion = new WindowMotion(waiting);
                 var probe = new WindowReturnProbe();
-                var early = WindowReturnProbe.ReadAsync(input, motion);
+                var early = WindowReturnProbe.ReadAsync(input, motion, InputTimes());
                 probe.JoinReader(early, 7, interrupted: true);
                 Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
                     "A deliberate stop raised a false alarm.");
@@ -114,7 +117,7 @@ internal static class CaptureStatusChecks
         {
             using var broken = new FailedReader();
             using var motion = new WindowMotion(new WindowTargetSnapshot { Phase = CapturePhase.Starting });
-            var failure = WindowReturnProbe.ReadAsync(broken, motion);
+            var failure = WindowReturnProbe.ReadAsync(broken, motion, InputTimes());
             try
             {
                 failure.GetAwaiter().GetResult();
@@ -133,7 +136,7 @@ internal static class CaptureStatusChecks
             var warning = probe.Waiting(waiting, WindowCanvas.FullHd);
             Require(warning.Phase == CapturePhase.Recovering && !warning.Available &&
                 warning.Reason.Contains("Could not read the selected window"), "The pipe failure was not actionable.");
-            probe.JoinReader(WindowReturnProbe.ReadAsync(broken, motion), 7, interrupted: false);
+            probe.JoinReader(WindowReturnProbe.ReadAsync(broken, motion, InputTimes()), 7, interrupted: false);
             Require(probe.Waiting(waiting, WindowCanvas.FullHd) == warning, "Retries repeated a read warning.");
             var next = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 8 };
             Require(probe.Waiting(next, WindowCanvas.FullHd) == next, "A new generation inherited the warning.");
@@ -208,14 +211,14 @@ internal static class CaptureStatusChecks
             using var motion = new WindowMotion(target);
             var probe = new WindowReturnProbe();
             using var truncated = new MemoryStream();
-            probe.JoinReader(WindowReturnProbe.ReadAsync(truncated, motion), 7, interrupted: false);
+            probe.JoinReader(WindowReturnProbe.ReadAsync(truncated, motion, InputTimes()), 7, interrupted: false);
             var failure = probe.Waiting(waiting, WindowCanvas.FullHd);
             Require(failure.Phase == CapturePhase.Recovering, "Missing initial read error.");
             probe.JoinReader(Task.FromResult(false), 7, interrupted: true);
             Require(probe.Waiting(waiting, WindowCanvas.FullHd) == failure,
                 "An interrupted read incorrectly cleared the previous error.");
             using var complete = new MemoryStream(new byte[WindowMotion.MaximumFrames * WindowMotion.FrameBytes]);
-            Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(complete, motion), 7,
+            Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(complete, motion, InputTimes()), 7,
                     interrupted: false, spontaneousExitCode: 0) &&
                 probe.Waiting(waiting, WindowCanvas.FullHd) == waiting && !waiting.Available && interrupted == 7,
                 "A complete static retry left a stale error or granted a new session.");
@@ -236,7 +239,7 @@ internal static class CaptureStatusChecks
             probe.ProducerAttached();
             using var broken = new FailedReader();
             using var motion = new WindowMotion(waiting);
-            var failure = WindowReturnProbe.ReadAsync(broken, motion);
+            var failure = WindowReturnProbe.ReadAsync(broken, motion, InputTimes());
             Require(!probe.JoinReader(failure, 7, interrupted: true, spontaneousExitCode: 0) &&
                 probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
                 "A spontaneous exit masked an incomplete read during shutdown.");
@@ -286,7 +289,7 @@ internal static class CaptureStatusChecks
                     {
                         frame[4 * p + channel] = (byte)levels[i];
                     }
-                    pictures.Observe(frame, end - (times[^1] - times[i]) * tick);
+                    pictures.Observe(frame, end - (times[^1] - times[i]) * tick, TimeSpan.FromMilliseconds(times[i]));
                 }
                 return WindowReplayProfile.CheckDelivery(Target(), ref interrupted, false, pictures).Available;
             }
@@ -303,7 +306,7 @@ internal static class CaptureStatusChecks
             foreach (int i in Enumerable.Range(0, 4))
             {
                 Array.Fill(frame, (byte)motion[i]);
-                sample.Observe(frame, now - (240 - regular[i]) * tick);
+                sample.Observe(frame, now - (240 - regular[i]) * tick, TimeSpan.FromMilliseconds(regular[i]));
             }
             Require(sample.Confirmed(Target(), now), "Four independent pictures failed the motion check.");
             foreach (var replace in new Action<WindowTargetSnapshot>[]
@@ -321,6 +324,68 @@ internal static class CaptureStatusChecks
             Require(!WindowReplayProfile.CheckDelivery(original, ref interrupted, false).Available &&
                 !WindowReplayProfile.CheckDelivery(original, ref interrupted, true, sample).Available,
                 "Uncommitted proof or another interruption erased the original latch.");
+        });
+        Check("window-return-pairs-input-times-with-raw-pictures", () =>
+        {
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, Generation = 7 };
+            var args = WindowReturnProbe.Arguments(target);
+            Require(args.Contains("-copyts") && args[Array.IndexOf(args, "-stats_enc_pre") + 1] == "pipe:2" &&
+                args[Array.IndexOf(args, "-stats_enc_pre_fmt") + 1] == "{n} {ptsi} {tbi}" &&
+                args[Array.IndexOf(args, "-fps_mode") + 1] == "passthrough", "Reader retimed its input.");
+            foreach (string row in new[] { "", "0 0 1/12", "1 0 1/10000000", "0 -1 1/10000000", "0 x 1/10000000" })
+            {
+                using var input = new MemoryStream(new byte[WindowMotion.FrameBytes * WindowMotion.MaximumFrames]);
+                using var motion = new WindowMotion(target);
+                using var times = new StringReader(row);
+                var probe = new WindowReturnProbe();
+                var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
+                Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(input, motion, times), 7, false) &&
+                    input.Position == WindowMotion.FrameBytes &&
+                    probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
+                    "Unpaired timing did not interrupt the read.");
+            }
+        });
+        Check("original-window-resumes-on-sustained-small-updates", () =>
+        {
+            var target = new WindowTargetSnapshot
+            {
+                Phase = CapturePhase.Starting, Handle = 123, ProcessId = 44, ProcessStartedUtcTicks = 654, Generation = 7
+            };
+            long? interrupted = null;
+            Require(!WindowReplayProfile.CheckDelivery(target, ref interrupted, true).Available,
+                "The stall was not latched.");
+            bool Released(int[] levels, int[] milliseconds = null, int deliveryStep = 0)
+            {
+                using var pictures = new WindowMotion(target);
+                var frame = new byte[WindowMotion.FrameBytes];
+                long end = System.Diagnostics.Stopwatch.GetTimestamp();
+                long step = deliveryStep == 0 ? System.Diagnostics.Stopwatch.Frequency / 12
+                    : System.Diagnostics.Stopwatch.Frequency * deliveryStep / 1000;
+                for (int i = 0; i < levels.Length; i++)
+                {
+                    for (int p = 0; p < 287; p++)
+                    {
+                        frame[4 * p] = (byte)levels[i];
+                    }
+                    long delivered = end - (levels.Length - 1 - i) * step;
+                    TimeSpan acquired = milliseconds == null
+                        ? TimeSpan.FromTicks(i * TimeSpan.TicksPerSecond / 12)
+                        : TimeSpan.FromMilliseconds(milliseconds[i]);
+                    pictures.Observe(frame, delivered, acquired);
+                }
+                return WindowReplayProfile.CheckDelivery(target, ref interrupted, false, pictures).Available;
+            }
+
+            Require(!Released([0, 40, 80, 120, 0, 40, 80, 120]), "Repeating old frames released a stall.");
+            int[] updates = [0, 40, 80, 120, 160, 200];
+            Require(!Released(updates, [0, 83, 166, 166, 333, 416]), "Duplicate input time accepted.");
+            Require(!Released(updates, [0, 83, 166, 80, 333, 416]), "Backward input time accepted.");
+            Require(!Released(updates, [0, 1, 2, 3, 4, 5]), "Buffered burst looked fresh at the pipe.");
+            Require(!Released(updates, [0, 83, 166, 250, 333, 416], 120), "Growing delivery delay went undetected.");
+            Require(!Released(updates, deliveryStep: 2), "Rapid replay of old input looked fresh.");
+            Require(!Released(updates, [10, 93, 176, 260, 343, 426]), "A partial read started after acquisition zero.");
+            Require(Released(updates),
+                "Sustained fresh updates confined to the same 287 pixels did not release a stall.");
         });
         Check("unconfirmed-video-launch-is-feedback-only", () =>
         {

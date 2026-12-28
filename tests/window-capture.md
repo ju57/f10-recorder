@@ -56,9 +56,18 @@ worker first stops the producer and confirms storage closure. A counter
 increase or one late picture must leave the interruption in place. After
 checking the original window and storage, it may start a silent reader
 at most once every two seconds. Each attempt examines at most twelve
-160 × 90 pictures in memory without the cursor. Require four distinct
-pictures within a second, at least 60 ms apart. At least 288 pixels must
-change by 24 or more on a colour channel against each earlier sample.
+160 × 90 pictures in memory without the cursor. Pair each picture with its
+number and input timestamp before encoding. The first timestamp must be zero
+on this fresh reader. Reject missing or reordered observations and drift of
+more than 100 ms between elapsed acquisition time and delivery time.
+
+Within one second, check for four distinct pictures spaced at least 60 ms
+apart on both clocks. For this fast path, at least 288 pixels must change by
+24 or more on a colour channel against each earlier sample. If a smaller
+area changes, require six pairwise distinct pictures with that colour
+difference. Repeated pictures and alpha-only changes cannot count as updates.
+These relative timestamps cannot establish which game frame reached the
+display. Keep the independent presentation and decoded source checks.
 
 Verify that pause, a hold, cancelled selection or a different window
 prevents automatic recovery. The reader must exit before the new session
