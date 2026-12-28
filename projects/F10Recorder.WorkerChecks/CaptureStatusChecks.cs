@@ -1096,12 +1096,50 @@ internal static class CaptureStatusChecks
         {
             if (current.EarlierSourceLoss)
             {
-                notices.ReportInterruption(current.EarlierWindowLoss);
+                notices.ReportInterruption(current.EarlierWindowWarningId);
             }
             notices.CaptureChanged(current.Phase, current.Message, current.Ready, false, new Settings(), true,
                 newTargetLoss: current.NewTargetLoss);
         }
 
+        Check("confirmed-loss-survives-reader-failure", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.SourceUnavailable(CapturePhase.WaitingForTarget, "Video stopped.", producerInterrupted: true);
+            var warning = capture.ReadCaptureStatus().RecoveryWarningId;
+            capture.SourceUnavailable(CapturePhase.Recovering, "Reader failed.", recoveryWarningId: Guid.NewGuid());
+            var status = capture.ReadCaptureStatus(presenting: true);
+            Require(status is { Phase: CapturePhase.Recovering, EarlierSourceLoss: true } &&
+                warning.HasValue && warning == status.EarlierWindowWarningId,
+                "The pending loss disappeared behind the failed return probe.");
+            var delivered = new List<RecorderNotice>();
+            DeliverStatus(new RecorderNotifications(n => delivered.Add(WorkerEvent.Notice(n).ToNotice())), status);
+            Require(delivered.Count(n => n.WindowLoss && n.WarningId == warning) == 1,
+                "The worker event lost the original outage identity.");
+            Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                "The pending loss repeated on a second presentation read.");
+            var generic = new CaptureLifecycle(false, _ => { });
+            generic.SourceUnavailable(CapturePhase.Recovering, "Encoder", producerInterrupted: true);
+            Require(!generic.ReadCaptureStatus(presenting: true).EarlierWindowWarningId.HasValue,
+                "Generic failure alone implied a window loss.");
+        });
+        Check("window-loss-identity-per-outage", () =>
+        {
+            foreach (var phase in new[] { CapturePhase.WaitingForTarget, CapturePhase.TargetClosed, CapturePhase.TargetMinimized })
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                capture.SourceUnavailable(phase, "Unavailable.");
+                var first = capture.ReadCaptureStatus(presenting: true);
+                capture.SourceUnavailable(phase, "Unavailable.");
+                Require(first.RecoveryWarningId.HasValue && first.RecoveryWarningId == capture.ReadCaptureStatus().RecoveryWarningId,
+                    "No stable warning identity for " + phase);
+                Require(capture.TryBeginAttempt("Starting", out _), "Retry was refused.");
+                capture.SourceUnavailable(phase, "Unavailable.");
+                var second = capture.ReadCaptureStatus(presenting: true);
+                Require(second.NewTargetLoss && second.RecoveryWarningId.HasValue && second.RecoveryWarningId != first.RecoveryWarningId,
+                    "A second loss inherited the previous warning before Buffering.");
+            }
+        });
         Check("short-window-loss-before-owner-dispatch", () =>
         {
             var queue = new Queue<Action>();

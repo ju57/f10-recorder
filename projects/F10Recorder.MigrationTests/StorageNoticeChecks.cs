@@ -199,7 +199,7 @@ internal static class StorageNoticeChecks
         stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
         Require(!stack.Target.HasNotice, "Recovery left a stale action.");
         stack.Present("Replay saved", "Test only · Saved.", NotificationKind.Success, 4000, null);
-        stack.ObserveTarget(CapturePhase.TargetMinimized, reason, false, false, null, lossEvent: true);
+        stack.ObserveTarget(CapturePhase.TargetMinimized, reason, false, false, null, warning: s_untaggedWarning);
         Require(stack.Target.IsVisible, "A new minimize lost its warning.");
         int dismissals = 0;
         stack.Target.Dismissed += () => dismissals++;
@@ -414,12 +414,12 @@ internal static class StorageNoticeChecks
         stack.ObserveTarget(CapturePhase.TargetMinimized, loss, false, true, null);
         Require(!stack.Target.HasNotice && problem.HasNotice && stack.Transient.HasNotice,
             "Polling undid target dismissal or cleared another notice.");
-        stack.ObserveTarget(CapturePhase.TargetMinimized, loss, false, true, null, lossEvent: true);
+        stack.ObserveTarget(CapturePhase.TargetMinimized, loss, false, true, null, warning: s_untaggedWarning);
         Require(stack.Target.HasNotice && !stack.Target.IsVisible && stack.Target.KeepInActions,
             "Another minimize between polls was suppressed or appeared during screenshot preparation.");
         int refreshed = 0;
         stack.Target.PresentationChanged += () => refreshed++;
-        stack.ObserveTarget(CapturePhase.TargetMinimized, loss, false, true, null, lossEvent: true);
+        stack.ObserveTarget(CapturePhase.TargetMinimized, loss, false, true, null, warning: s_untaggedWarning);
         stack.ObserveTarget(CapturePhase.TargetMinimized, loss, false, true, null);
         Require(refreshed == 1 && !stack.Target.IsVisible, "A new minimize did not refresh the pending card exactly once.");
         stack.ObserveTarget(CapturePhase.WaitingForTarget, "Multiple matches", false, true, null);
@@ -434,7 +434,7 @@ internal static class StorageNoticeChecks
         Require(stack.Target.Heading == "Selected window was unavailable" && !stack.Target.KeepInActions,
             "Recovery left stale instructions or lost a brief interruption.");
         stack.Target.Dismiss();
-        stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, true, null, true);
+        stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, true, null, s_untaggedWarning);
         Require(stack.Target.HasNotice && !stack.Target.IsVisible && !stack.Target.KeepInActions &&
             stack.Target.Heading == "Recording was interrupted",
             "A loss and recovery in one worker batch was dropped or falsely attributed to the window.");
@@ -450,6 +450,10 @@ internal static class StorageNoticeChecks
         CheckPersistentFailures(root);
         CheckQueuedNotice(root);
         var failures = new List<string>();
+        CheckLossOrder(root, CapturePhase.TargetMinimized, failures);
+        CheckLossOrder(root, CapturePhase.WaitingForTarget, failures);
+        CheckLossOrder(root, CapturePhase.TargetClosed, failures);
+        CheckLossOrder(root, CapturePhase.Recovering, failures);
         CheckRepeatedLoss(root, CapturePhase.Recovering, failures);
         CheckRepeatedLoss(root, CapturePhase.TargetMinimized, failures);
         CheckSavedActions(root, failures);
@@ -522,6 +526,71 @@ internal static class StorageNoticeChecks
         Return(3);
         Require(!stack.IsWindowWarning && stack.Target.HasNotice && stack.Target.Heading == "Recording was interrupted",
             "A generic failure claimed window loss.");
+    }
+
+    static readonly RecorderNotice s_untaggedWarning =
+        new("Recording was interrupted", "Interrupted", NotificationKind.TargetWarning, 4000);
+
+    static void CheckLossOrder(string root, CapturePhase phase, List<string> failures)
+    {
+        const string Instance = "loss-order";
+        const string Reason = "Unavailable.";
+        var config = new Settings { CaptureMode = "window" };
+        using var stack = new StorageNoticeStack();
+        using var client = CreateNoticeClient(Instance, config, root, stack);
+        client.Changed += () => stack.ObserveSource(client, null);
+        var selection = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        int revision = 0;
+        var notices = new List<WorkerEvent>();
+        void Event(Guid warning)
+        {
+            var item = WorkerEvent.Notice(new("Lost", Reason, NotificationKind.TargetWarning, 4000,
+                WindowLoss: true, WarningId: warning));
+            item.Sequence = notices.Count + 1;
+            notices.Add(item);
+        }
+        void Poll() => client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = ++revision, Config = config, Phase = phase,
+            State = Reason, ScreenshotInProgress = true, TargetSelection = selection,
+            RecoveryWarningId = id, Events = notices.ToArray()
+        }.ForClient());
+
+        // A command reply can show the phase before the event poll.
+        Poll();
+        Require(stack.Target.HasNotice, "Missing status-only target warning.");
+        if (phase == CapturePhase.Recovering)
+        {
+            Event(Guid.NewGuid());
+            Poll();
+            if (!stack.IsWindowWarning || stack.Target.Detail != Reason)
+            {
+                failures.Add("Recovery advice lost a confirmed earlier window failure.");
+            }
+            return;
+        }
+        stack.Target.Dismiss();
+        Event(id);
+        Poll();
+        if (stack.Target.HasNotice)
+        {
+            failures.Add("The delayed event reopened the same " + phase + " warning.");
+        }
+        // A new attempt can fail before Buffering, even without an event in this reply.
+        id = Guid.NewGuid();
+        Poll();
+        if (!stack.Target.HasNotice || stack.FirstVisible != null)
+        {
+            failures.Add("The new " + phase + " warning was missed without a sampled return.");
+        }
+        stack.Target.Dismiss();
+        Event(id);
+        Poll();
+        if (stack.Target.HasNotice)
+        {
+            failures.Add("The second " + phase + " warning appeared twice.");
+        }
     }
 
     static void CheckRepeatedLoss(string root, CapturePhase phase, List<string> failures)
@@ -1053,7 +1122,7 @@ internal static class StorageNoticeChecks
         Require(stack.Target.Heading == "Recording was interrupted" && !stack.Target.KeepInActions,
             "A display outage was described as a missing window.");
         stack.Target.Dismiss();
-        stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, true, null, lossEvent: true, monitor: true);
+        stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, true, null, warning: s_untaggedWarning, monitor: true);
         Require(stack.Target.Heading == "Recording was interrupted" && !stack.Target.IsVisible,
             "Brief monitor loss was dropped or mislabeled.");
 
@@ -1247,7 +1316,7 @@ internal static class StorageNoticeChecks
         receiver = client;
         client.Changed += () => stack.ObserveSource(client, null);
         client.Notification += item => stack.PresentFromRecorder(client, item, null);
-        stack.ObserveSource(client, null, lossEvent: true);
+        stack.ObserveSource(client, null, warning: s_untaggedWarning);
         await client.ApplyAsync(new Settings { CaptureMode = "monitor", SaveKey = 119 }, false);
         bool delivered = !client.Applying && client.CaptureModeKnown && stack.Target.HasNotice &&
             stack.Target.Heading == "Recording was interrupted" && !stack.Target.IsVisible;

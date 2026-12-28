@@ -180,10 +180,13 @@ internal sealed class RecorderHost : IWindowsRecorder
         {
             // A periodic reminder for the same outage does not start a new
             // warning on the desktop. Keep the original screenshot deadline.
-            if (item.Kind == NotificationKind.TargetWarning &&
-                (!RecoveryWarningId.HasValue || RecoveryWarningId != _sourceWarning?.RecoveryId))
+            if (item.Kind == NotificationKind.TargetWarning)
             {
-                _sourceWarning = (Stopwatch.GetTimestamp(), RecoveryWarningId);
+                item = item with { WarningId = item.WarningId ?? RecoveryWarningId };
+                if (!item.WarningId.HasValue || item.WarningId != _sourceWarning?.RecoveryId)
+                {
+                    _sourceWarning = (Stopwatch.GetTimestamp(), item.WarningId);
+                }
             }
             Notification?.Invoke(item);
         });
@@ -400,7 +403,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         else storageHoldPresented = false;
         if (status.EarlierSourceLoss && !Paused && !storageHeld)
         {
-            notices.ReportInterruption(status.EarlierWindowLoss);
+            notices.ReportInterruption(status.EarlierWindowWarningId);
         }
         notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered, newRecovery, status.NewTargetLoss && !storageHeld);
         Changed?.Invoke();

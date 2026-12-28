@@ -1,14 +1,16 @@
 param([Parameter(Mandatory)][string]$Zig, [switch]$Plan)
 $ErrorActionPreference = 'Stop'
 if ($Plan) {
-    Write-Output 'Build unsigned x64 normal and UIAccess hosts under artifacts/notice-host. Run only offline parser, token and card rendering checks with uiAccess=false. No windows, signing, installation or capture.'
+    Write-Output 'Build unsigned x64 normal and UIAccess hosts in a fresh directory under artifacts/notice-host. Run only offline parser, token and card rendering checks with uiAccess=false. No windows, signing, installation or capture.'
     return
 }
 $compiler = (Get-Item -LiteralPath $Zig).FullName
 $version = & $compiler version
 if ($LASTEXITCODE -ne 0 -or $version -cne '0.15.2') { throw 'Expected Zig 0.15.2.' }
-$output = Join-Path $PSScriptRoot '../../artifacts/notice-host'
-New-Item -ItemType Directory -Force $output | Out-Null
+$root = Join-Path $PSScriptRoot '../../artifacts/notice-host'
+$output = Join-Path $root ([guid]::NewGuid().ToString('N'))
+$output = (New-Item -ItemType Directory -Path $output -ErrorAction Stop).FullName
+Write-Output "Host outputs in $output"
 $flags = @('-target','x86_64-windows-gnu','-std=c++17','-Os','-nostdlib','-isystem',
     "$(Split-Path $compiler)/lib/libc/include/any-windows-any",'-fno-exceptions','-fno-rtti',
     '-Wall','-Wextra','-Werror','-Wl,--entry,entry','-Wl,--subsystem,windows',

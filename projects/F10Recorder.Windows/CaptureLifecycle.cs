@@ -6,7 +6,7 @@ internal sealed record CaptureStatus(CapturePhase Phase, bool Ready, string Mess
 {
     internal bool NewTargetLoss { get; init; }
     internal bool EarlierSourceLoss { get; init; }
-    internal bool EarlierWindowLoss { get; init; }
+    internal Guid? EarlierWindowWarningId { get; init; }
     internal Guid? RecoveryWarningId { get; init; }
 }
 internal readonly record struct CaptureAttempt(long Value);
@@ -26,7 +26,7 @@ internal sealed class CaptureLifecycle
     long? _observedExitQpc;
     Guid? _attemptWarningId;
     bool _pendingSourceLoss;
-    bool _pendingWindowLoss;
+    Guid? _pendingWindowWarningId;
     Func<bool> processAlive;
     internal event Action CaptureStatusChanged;
     internal CaptureLifecycle(bool paused, Action<string> diagnostic = null)
@@ -245,7 +245,20 @@ internal sealed class CaptureLifecycle
             }
             bool invalidated = active;
             bool windowLoss = WindowTargetSnapshot.IsWindowLoss(phase);
-            _pendingWindowLoss |= windowLoss && (producerInterrupted || invalidated || phase != status.Phase);
+            if (windowLoss)
+            {
+                // A command reply can show the status before the event poll.
+                // Keep one identity through both paths and every repeat poll.
+                if (producerInterrupted || invalidated || phase != status.Phase)
+                {
+                    recoveryWarningId ??= Guid.NewGuid();
+                    _pendingWindowWarningId = recoveryWarningId;
+                }
+                else
+                {
+                    recoveryWarningId ??= status.RecoveryWarningId;
+                }
+            }
             _pendingSourceLoss |= producerInterrupted || invalidated || phase == CapturePhase.Recovering ||
                 windowLoss && phase != status.Phase;
             if (invalidated) Invalidate();
@@ -327,7 +340,7 @@ internal sealed class CaptureLifecycle
     void ClearPendingLoss()
     {
         _pendingSourceLoss = false;
-        _pendingWindowLoss = false;
+        _pendingWindowWarningId = null;
     }
 
     internal CaptureStatus ReadCaptureStatus(bool presenting = false)
@@ -349,9 +362,10 @@ internal sealed class CaptureLifecycle
             // A retry can supersede an outage before its callback runs.
             if (presenting && _pendingSourceLoss)
             {
-                if (status.Phase is CapturePhase.Starting or CapturePhase.Buffering)
+                if (status.Phase is CapturePhase.Starting or CapturePhase.Buffering ||
+                    status.Phase == CapturePhase.Recovering && _pendingWindowWarningId.HasValue)
                 {
-                    result = status with { EarlierSourceLoss = true, EarlierWindowLoss = _pendingWindowLoss };
+                    result = status with { EarlierSourceLoss = true, EarlierWindowWarningId = _pendingWindowWarningId };
                 }
                 else if (WindowTargetSnapshot.IsWindowLoss(status.Phase))
                 {

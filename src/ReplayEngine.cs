@@ -1948,7 +1948,10 @@ namespace F10Recorder
                         // Remember a stall or exit detected during maintenance, even
                         // if a late frame arrives before the next target poll.
                         var health = current.ReadHealth();
-                        if (!binding.CheckDelivery(target, health.WindowVideoInterrupted).Available) continue;
+                        if (!binding.CheckDelivery(target, health.WindowVideoInterrupted).Available)
+                        {
+                            continue;
+                        }
                         if (!health.Healthy)
                         {
                             throw new IOException("Window capture stopped advancing.");
@@ -2011,7 +2014,10 @@ namespace F10Recorder
                         {
                             continue;
                         }
-                        lock (gate) recoveries++;
+                        lock (gate)
+                        {
+                            recoveries++;
+                        }
                         Log.Write(ex.ToString());
                         failures++;
                         binding.DelayEncoderRetry(Environment.TickCount64, failures);

@@ -50,6 +50,9 @@ internal sealed class FullscreenNotice : IDisposable
     [DllImport("user32.dll")]
     static extern bool GetWindowRect(nint window, out Native.DesktopRectangle rectangle);
 
+    internal static bool MatchesDisplay(string? target, string? foreground) =>
+        !string.IsNullOrWhiteSpace(target) && string.Equals(target, foreground, StringComparison.OrdinalIgnoreCase);
+
     internal static bool CoversMonitor(nint window, string? target = null)
     {
         if (window == 0 || !GetWindowRect(window, out var rect))
@@ -57,7 +60,7 @@ internal sealed class FullscreenNotice : IDisposable
             return false;
         }
         return Native.TryWindowDisplay(window, out var bounds, out string? name) &&
-            (target == null || name == target) &&
+            MatchesDisplay(target, name) &&
             rect.Left == bounds.Left && rect.Top == bounds.Top &&
             rect.Right == bounds.Right && rect.Bottom == bounds.Bottom;
     }

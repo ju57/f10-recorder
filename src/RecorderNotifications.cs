@@ -19,7 +19,7 @@ namespace F10Recorder
     }
     internal sealed record SavedReplay(string Path, Guid? RequestId);
     internal sealed record RecorderNotice(string Title, string Message, NotificationKind Kind,
-        int DurationMilliseconds, SavedReplay Saved = null, bool WindowLoss = false);
+        int DurationMilliseconds, SavedReplay Saved = null, bool WindowLoss = false, Guid? WarningId = null);
 
     internal sealed class RecorderNotifications
     {
@@ -97,9 +97,9 @@ namespace F10Recorder
             }
         }
         internal const string InterruptionDetail = "Capture was interrupted. Check recording status for current availability.";
-        internal void ReportInterruption(bool windowLoss = false) =>
+        internal void ReportInterruption(Guid? windowWarningId = null) =>
             _show(new("Recording was interrupted", InterruptionDetail, NotificationKind.TargetWarning, 4000,
-                WindowLoss: windowLoss));
+                WindowLoss: windowWarningId.HasValue, WarningId: windowWarningId));
         internal static string TargetHeading(CapturePhase phase) => phase switch
         {
             CapturePhase.Recovering => Title("Recovering", "Recording is recovering"),

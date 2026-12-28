@@ -53,9 +53,8 @@ internal sealed class StorageNoticeStack : IDisposable
     string targetReason;
     Guid? _recoveryWarningId;
     bool deferredTarget;
-    // Null means no deferred outage. An encoder interruption alone cannot
-    // authorize a fullscreen card that describes a missing window.
-    bool? _pendingWindowWarning;
+    RecorderNotice _pendingWarning;
+    Guid? _lastWindowWarningId;
     internal bool IsWindowWarning { get; private set; }
     int TargetDuration => targetPhase == CapturePhase.Recovering ? 6000 : 4000;
     readonly List<NoticeWindow> _cards;
@@ -141,7 +140,7 @@ internal sealed class StorageNoticeStack : IDisposable
         // Report the interruption without replacing the outcome or storage hold.
         if (kind == NotificationKind.TargetWarning)
         {
-            ObserveSource(recorder, currentSettings, lossEvent: true, notice.WindowLoss);
+            ObserveSource(recorder, currentSettings, notice);
             return;
         }
         if (kind == NotificationKind.RecordingReady)
@@ -356,7 +355,10 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             _targetSelection = recorder.TargetSelection;
             targetPhase = CapturePhase.Unknown;
-            _pendingWindowWarning = null;
+            _pendingWarning = null;
+            _lastWindowWarningId = null;
+            _recoveryWarningId = null;
+            _sourceRearmed = false;
             deferredTarget = false;
             if (Target.HasNotice)
             {
@@ -371,8 +373,7 @@ internal sealed class StorageNoticeStack : IDisposable
         }
     }
 
-    internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, bool lossEvent = false,
-        bool windowLoss = false)
+    internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, RecorderNotice warning = null)
     {
         FollowCapture(recorder, currentSettings);
         ObserveVideo(recorder, currentSettings);
@@ -381,30 +382,36 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             Transient.Dismiss();
         }
+        // A confirmed window loss takes precedence over a later probe
+        // failure until Apply confirms the selection and configures exclusion.
+        if (warning != null && (_pendingWarning?.WindowLoss != true || warning.WindowLoss))
+        {
+            _pendingWarning = warning;
+        }
         if (recorder.Applying && !recorder.Paused)
         {
-            // The client may consume an event before Apply confirms the
-            // capture mode. Keep the current card and present new loss
-            // against the confirmed state, after exclusion is configured.
-            if (lossEvent)
-            {
-                _pendingWindowWarning = windowLoss || _pendingWindowWarning == true;
-            }
             return;
         }
-        bool interrupted = lossEvent || _pendingWindowWarning.HasValue;
-        windowLoss |= _pendingWindowWarning == true;
-        _pendingWindowWarning = null;
+        warning = _pendingWarning;
+        _pendingWarning = null;
         ObserveTarget(recorder.Phase, recorder.State, recorder.Paused,
-            recorder.ScreenshotInProgress, currentSettings, interrupted,
-            monitor: recorder.Config?.CaptureMode == "monitor", recoveryWarningId: recorder.RecoveryWarningId,
-            windowLoss: windowLoss);
+            recorder.ScreenshotInProgress, currentSettings, warning,
+            monitor: recorder.Config?.CaptureMode == "monitor", recoveryWarningId: recorder.RecoveryWarningId);
     }
 
     internal void ObserveTarget(CapturePhase phase, string reason, bool paused, bool screenshot,
-        SettingsWindow currentSettings, bool lossEvent = false, bool monitor = false, Guid? recoveryWarningId = null,
-        bool windowLoss = false)
+        SettingsWindow currentSettings, RecorderNotice warning = null, bool monitor = false, Guid? recoveryWarningId = null)
     {
+        bool windowLoss = !monitor && warning?.WindowLoss == true;
+        bool lossEvent = warning != null;
+        if (windowLoss && warning.WarningId.HasValue)
+        {
+            // The status in a command reply can arrive before its queued
+            // warning. A dismissal in that interval must survive the poll.
+            lossEvent = warning.WarningId != _lastWindowWarningId;
+            windowLoss = lossEvent;
+            _lastWindowWarningId = warning.WarningId;
+        }
         if (screenshot)
         {
             HideForScreenshot();
@@ -455,15 +462,25 @@ internal sealed class StorageNoticeStack : IDisposable
         }
         else
         {
-            // WaitingForTarget covers both stalled video and ambiguous windows.
-            bool sameWarning = phase == CapturePhase.Recovering
-                ? recoveryWarningId == _recoveryWarningId
-                : reason == targetReason;
-            // A new minimize can follow a quiet return entirely between two UI polls.
-            bool newMinimize = lossEvent && phase == CapturePhase.TargetMinimized;
-            if (!rearmed && !newMinimize && phase == targetPhase && sameWarning)
+            bool currentWindowLoss = WindowTargetSnapshot.IsWindowLoss(phase);
+            bool identified = recoveryWarningId.HasValue;
+            if (currentWindowLoss && identified)
+            {
+                _lastWindowWarningId = recoveryWarningId;
+            }
+            // An identified retry can fail again before a Buffering poll.
+            // Preserve legacy phase and event handling for untagged workers.
+            bool sameWarning = recoveryWarningId == _recoveryWarningId &&
+                (phase == CapturePhase.Recovering || reason == targetReason);
+            bool reissued = !identified && (rearmed || lossEvent && phase == CapturePhase.TargetMinimized);
+            bool earlierWindow = windowLoss && phase == CapturePhase.Recovering;
+            if (!reissued && !earlierWindow && phase == targetPhase && sameWarning)
             {
                 return;
+            }
+            if (earlierWindow)
+            {
+                heading = "Selected window was unavailable";
             }
             targetPhase = phase;
             _recoveryWarningId = recoveryWarningId;

@@ -94,6 +94,8 @@ internal sealed class WorkerEvent
     public string ReplayOutcome;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool WindowLoss;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? WarningId;
     public int NotificationKind, Duration;
     public bool Success;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -105,6 +107,7 @@ internal sealed class WorkerEvent
         Title = notice.Title,
         Message = notice.Message,
         NotificationKind = (int)notice.Kind,
+        WarningId = notice.WarningId,
         WindowLoss = notice.WindowLoss,
         Duration = notice.DurationMilliseconds,
         PublishedReplay = notice.Kind == F10Recorder.NotificationKind.ReplaySaved ? notice.Saved : null
@@ -115,7 +118,8 @@ internal sealed class WorkerEvent
         var kind = (F10Recorder.NotificationKind)NotificationKind;
         return new(Title, Message, kind, Duration,
             kind == F10Recorder.NotificationKind.ReplaySaved ? PublishedReplay : null,
-            kind == F10Recorder.NotificationKind.TargetWarning && WindowLoss);
+            kind == F10Recorder.NotificationKind.TargetWarning && WindowLoss,
+            kind == F10Recorder.NotificationKind.TargetWarning ? WarningId : null);
     }
 
     internal static WorkerEvent Saved(string message, bool success, ReplayRequestInfo request, string state = null) =>

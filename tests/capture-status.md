@@ -122,6 +122,15 @@ and warning route. It cannot turn a generic recovery into window loss. The UI
 waits directly on the shared fullscreen host shutdown task before acknowledging
 a screenshot. A timeout or unconfirmed exit withholds that acknowledgement.
 
+Each distinct window outage gets a warning ID independent of the selected
+window ID. An immediate command reply and a later queued event for the
+same outage share that ID. Verify that dismissing the first survives the
+second. A retry can fail again before Buffering is sampled. Verify that the
+next failure shows exactly once even with identical text and phase.
+If a return probe fails before the original interruption reaches the UI,
+preserve the earlier window warning alongside the latest recovery advice.
+With no prior window loss, an engine failure alone stays generic.
+
 The status module keeps transition/freshness rules together. The host owns queue
 dispatch and presentation, without inspecting PID, pause or restart details to
 validate an observation. Monitor and selected-window acquisition remain distinct.

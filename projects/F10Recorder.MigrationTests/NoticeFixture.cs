@@ -262,33 +262,42 @@ internal static class NoticeFixture
                 }
                 finally { settings.PrepareExit(); settings.Close(); }
             }
-            else if (action == "presenter")
-            {
-                await Watch(3000);
-                await NoticePresenter.ExerciseAsync(Watch, note);
-            }
-            else if (witness != null)
-            {
-                await Watch(3000);
-                witness.Show(stack, root);
-                await Watch(4500);
-                if (notice.IsVisible || !notice.HasNotice)
-                    throw new NoticeAssertionException("Loss card did not expire independently of the current problem.");
-                stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
-                if (notice.HasNotice)
-                    throw new NoticeAssertionException("Restored status left a stale warning.");
-            }
             else
             {
                 await Watch(3000);
-                PresentStart(stack, root, note);
-                if (!notice.IsVisible)
-                    throw new IOException("Notice never opened.");
-                var rect = notice.PointToScreen(new Point(notice.Bounds.Width, notice.Bounds.Height));
-                note($"notice screen={notice.Position} to {rect}");
-                await Watch(4500);
-                if (notice.IsVisible || notice.HasNotice)
-                    throw new IOException("Notice did not expire.");
+                if (action == "presenter")
+                {
+                    await NoticePresenter.ExerciseAsync(Watch, note);
+                }
+                else if (witness != null)
+                {
+                    witness.Show(stack, root);
+                    await Watch(4500);
+                    if (notice.IsVisible || !notice.HasNotice)
+                    {
+                        throw new NoticeAssertionException("Loss card did not expire independently of the current problem.");
+                    }
+                    stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
+                    if (notice.HasNotice)
+                    {
+                        throw new NoticeAssertionException("Restored status left a stale warning.");
+                    }
+                }
+                else
+                {
+                    PresentStart(stack, root, note);
+                    if (!notice.IsVisible)
+                    {
+                        throw new IOException("Notice never opened.");
+                    }
+                    var rect = notice.PointToScreen(new Point(notice.Bounds.Width, notice.Bounds.Height));
+                    note($"notice screen={notice.Position} to {rect}");
+                    await Watch(4500);
+                    if (notice.IsVisible || notice.HasNotice)
+                    {
+                        throw new IOException("Notice did not expire.");
+                    }
+                }
             }
             await Watch(1500);
             endObservation = Stopwatch.GetTimestamp();
@@ -412,6 +421,11 @@ internal static class NoticeFixture
         if (FullscreenNotice.Installed() != null || FullscreenNotice.CoversMonitor(0))
         {
             throw new IOException("An unpackaged fixture must retain the ordinary presenter.");
+        }
+        if (FullscreenNotice.MatchesDisplay(null, "secondary") || FullscreenNotice.MatchesDisplay(null, null) ||
+            FullscreenNotice.MatchesDisplay("primary", "secondary") || !FullscreenNotice.MatchesDisplay("primary", "primary"))
+        {
+            throw new IOException("An unverified or unrelated display accepted the fullscreen warning.");
         }
         using var running = Process.GetCurrentProcess();
         using var elapsed = new CancellationTokenSource();
