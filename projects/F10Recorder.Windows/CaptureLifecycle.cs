@@ -6,6 +6,7 @@ internal sealed record CaptureStatus(CapturePhase Phase, bool Ready, string Mess
 {
     internal bool NewTargetLoss { get; init; }
     internal bool EarlierSourceLoss { get; init; }
+    internal bool EarlierWindowLoss { get; init; }
     internal Guid? RecoveryWarningId { get; init; }
 }
 internal readonly record struct CaptureAttempt(long Value);
@@ -25,6 +26,7 @@ internal sealed class CaptureLifecycle
     long? _observedExitQpc;
     Guid? _attemptWarningId;
     bool _pendingSourceLoss;
+    bool _pendingWindowLoss;
     Func<bool> processAlive;
     internal event Action CaptureStatusChanged;
     internal CaptureLifecycle(bool paused, Action<string> diagnostic = null)
@@ -242,7 +244,8 @@ internal sealed class CaptureLifecycle
                 return;
             }
             bool invalidated = active;
-            bool windowLoss = phase is CapturePhase.TargetClosed or CapturePhase.TargetMinimized or CapturePhase.WaitingForTarget;
+            bool windowLoss = WindowTargetSnapshot.IsWindowLoss(phase);
+            _pendingWindowLoss |= windowLoss && (producerInterrupted || invalidated || phase != status.Phase);
             _pendingSourceLoss |= producerInterrupted || invalidated || phase == CapturePhase.Recovering ||
                 windowLoss && phase != status.Phase;
             if (invalidated) Invalidate();
@@ -270,7 +273,7 @@ internal sealed class CaptureLifecycle
             if (closing) return;
             if (!environmentChange)
             {
-                _pendingSourceLoss = false;
+                ClearPendingLoss();
             }
             // Coalesce topology notifications at the first observation.
             // A later notification must never convert an explicit restart.
@@ -296,7 +299,7 @@ internal sealed class CaptureLifecycle
                 return null;
             }
             paused = value;
-            _pendingSourceLoss = false;
+            ClearPendingLoss();
             _environmentChangeQpc = null;
             restart = true;
             Invalidate();
@@ -321,6 +324,12 @@ internal sealed class CaptureLifecycle
             "process unavailable");
     }
 
+    void ClearPendingLoss()
+    {
+        _pendingSourceLoss = false;
+        _pendingWindowLoss = false;
+    }
+
     internal CaptureStatus ReadCaptureStatus(bool presenting = false)
     {
         CaptureStatus result; string log = null;
@@ -340,15 +349,15 @@ internal sealed class CaptureLifecycle
             // A retry can supersede an outage before its callback runs.
             if (presenting && _pendingSourceLoss)
             {
-                _pendingSourceLoss = false;
                 if (status.Phase is CapturePhase.Starting or CapturePhase.Buffering)
                 {
-                    result = status with { EarlierSourceLoss = true };
+                    result = status with { EarlierSourceLoss = true, EarlierWindowLoss = _pendingWindowLoss };
                 }
-                else if (status.Phase is CapturePhase.TargetClosed or CapturePhase.TargetMinimized or CapturePhase.WaitingForTarget)
+                else if (WindowTargetSnapshot.IsWindowLoss(status.Phase))
                 {
                     result = status with { NewTargetLoss = true };
                 }
+                ClearPendingLoss();
             }
         }
         if (log != null) Notify(log);

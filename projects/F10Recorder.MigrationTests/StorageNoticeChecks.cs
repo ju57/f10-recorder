@@ -439,6 +439,7 @@ internal static class StorageNoticeChecks
             stack.Target.Heading == "Recording was interrupted",
             "A loss and recovery in one worker batch was dropped or falsely attributed to the window.");
         await CheckDisplayBatchAsync(stack, root, desktop.Notices);
+        CheckEndedWindowLoss(root);
         CheckReadyBeforeLoss(stack, root);
         CheckPairedNotices(root, resume: true, dismissSave: true);
         CheckPairedNotices(root, resume: true, dismissSave: false);
@@ -489,6 +490,38 @@ internal static class StorageNoticeChecks
             _ => throw new IOException("Unexpected action."), root);
         client.Notification += item => stack.PresentFromRecorder(client, item, null);
         return client;
+    }
+
+    static void CheckEndedWindowLoss(string root)
+    {
+        const string Instance = "ended-window-loss";
+        var config = new Settings { CaptureMode = "window" };
+        using var stack = new StorageNoticeStack();
+        using var client = CreateNoticeClient(Instance, config, root, stack);
+        client.Changed += () => stack.ObserveSource(client, null);
+        var events = new List<WorkerEvent>();
+        var notices = RecordNotices(events);
+        Guid selection = Guid.NewGuid();
+        void Return(int revision) => client.Update(new WorkerStatus
+        {
+            Instance = Instance, Revision = revision, Config = config, Phase = CapturePhase.Buffering,
+            State = "Buffering", Ready = true, ScreenshotInProgress = true, TargetSelection = selection,
+            Events = events.ToArray()
+        }.ForClient());
+
+        notices.CaptureChanged(CapturePhase.TargetMinimized, "Restore", false, false, config, true);
+        Return(1);
+        Require(stack.IsWindowWarning && stack.Target.HasNotice &&
+            stack.Target.Heading == "Selected window was unavailable" &&
+            !stack.Target.KeepInActions && !stack.Target.IsVisible,
+            "A confirmed earlier window loss lost its source or escaped screenshot exclusion.");
+        selection = Guid.NewGuid();
+        Return(2);
+        Require(!stack.IsWindowWarning && !stack.Target.HasNotice, "An earlier selection retained a fullscreen request.");
+        notices.CaptureChanged(CapturePhase.Recovering, "Encoder", false, false, config, true);
+        Return(3);
+        Require(!stack.IsWindowWarning && stack.Target.HasNotice && stack.Target.Heading == "Recording was interrupted",
+            "A generic failure claimed window loss.");
     }
 
     static void CheckRepeatedLoss(string root, CapturePhase phase, List<string> failures)

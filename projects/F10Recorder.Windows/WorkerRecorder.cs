@@ -144,8 +144,15 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 await Command(new WorkerRequest { Command = "screenshotPrepared", OperationId = item.Message });
             }
         }
-        catch (OperationCanceledException) when (disposed) { }
-        catch (Exception error) { Log.Write($"Screenshot preparation failed ({error.GetType().Name})."); }
+        catch (OperationCanceledException) when (disposed)
+        {
+            // The UI no longer owns this request. Leave the worker timeout in charge.
+        }
+        catch (Exception error)
+        {
+            string message = $"Screenshot preparation failed ({error.GetType().Name}).";
+            await Task.Run(() => Log.Write(message)).ConfigureAwait(false);
+        }
     }
     async Task Poll()
     {

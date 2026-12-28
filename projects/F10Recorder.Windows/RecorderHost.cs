@@ -400,7 +400,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         else storageHoldPresented = false;
         if (status.EarlierSourceLoss && !Paused && !storageHeld)
         {
-            notices.ReportInterruption();
+            notices.ReportInterruption(status.EarlierWindowLoss);
         }
         notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered, newRecovery, status.NewTargetLoss && !storageHeld);
         Changed?.Invoke();

@@ -140,14 +140,14 @@ namespace F10Recorder
         internal void WaitForWindowPoll()
         {
             // Account for time spent maintaining the cache and publishing status.
-            int delay;
             lock (gate)
             {
-                delay = _videoProgress.PollDelayMilliseconds(clock.Elapsed.TotalSeconds);
-            }
-            if (delay > 0)
-            {
-                Thread.Sleep(delay);
+                int delay = _videoProgress.PollDelayMilliseconds(clock.Elapsed.TotalSeconds);
+                if (delay > 0)
+                {
+                    // A confirmed source interruption can arrive between progress reports.
+                    Monitor.Wait(gate, delay);
+                }
             }
         }
         internal CaptureHealthSnapshot ReadHealth()
@@ -161,6 +161,7 @@ namespace F10Recorder
                 return new CaptureHealthSnapshot(exited, exited ? CaptureExitCode : null, failure,
                     now, progress, now - progressAt, lastSegmentEnd, now - lastSegmentAt, encodedFrames, ErrorTail)
                 {
+                    WindowInputLost = _videoProgress.WindowInputLost,
                     VideoStalled = _videoProgress.Stalled(now),
                     VideoProgressQpc = _videoProgress.LastAdvanceQpc
                 };
@@ -367,6 +368,18 @@ namespace F10Recorder
                 process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
                 {
                     if (e.Data == null) { diagnosticsCompleted.TrySetResult(); return; }
+                    if (target != null && !synthetic && e.Data.EndsWith("F10 window acquisition interrupted",
+                        StringComparison.Ordinal))
+                    {
+                        lock (gate)
+                        {
+                            if (_videoProgress.ObserveWindowInput(e.Data))
+                            {
+                                Monitor.PulseAll(gate);
+                                return;
+                            }
+                        }
+                    }
                     _diagnosticLines++;
                     double bridge;
                     string bridgeText = Regex.Match(e.Data, @"(?:^|\]\s+)([0-9]{15,17}(?:\.0+)?)$").Groups[1].Value;
@@ -1759,7 +1772,8 @@ namespace F10Recorder
                 draining = true;
                 try
                 {
-                    using var pictures = new WindowMotion(expected);
+                    using var pictures = new WindowMotion(expected,
+                        MediaDependency.SupportsWindowEpoch ? Stopwatch.GetTimestamp() : null);
                     if (!recovery.Observe(expected, pictures, Current))
                     {
                         return recovery.Waiting(waiting, canvas);

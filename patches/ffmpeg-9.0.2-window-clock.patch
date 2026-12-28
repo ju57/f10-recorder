@@ -1,0 +1,61 @@
+--- a/libavfilter/vsrc_gfxcapture.h
++++ b/libavfilter/vsrc_gfxcapture.h
+@@ -58,4 +58,5 @@
+     uint64_t user_hmonitor;
+ 
++    int f10_qpc_pts;
+     int capture_cursor;
+     int capture_border;
+--- a/libavfilter/vsrc_gfxcapture.c
++++ b/libavfilter/vsrc_gfxcapture.c
+@@ -38,4 +38,6 @@
+     { "monitor_idx",     "index of the monitor to capture",   OFFSET(monitor_idx),    AV_OPT_TYPE_INT,        { .i64 = GFX_MONITOR_IDX_DEFAULT }, GFX_MONITOR_IDX_DEFAULT, INT_MAX, FLAGS, .unit = "monitor_idx" },
+     { "window",          "derive from selected window",       0,                      AV_OPT_TYPE_CONST,      { .i64 = GFX_MONITOR_IDX_WINDOW }, 0, 0, FLAGS, .unit = "monitor_idx" },
++    { "f10_qpc_pts",     "keep native SystemRelativeTime for a selected-window observation",
++                                                              OFFSET(f10_qpc_pts),    AV_OPT_TYPE_BOOL,       { .i64 = 0 },      0, 1,          FLAGS },
+     { "capture_cursor",  "capture mouse cursor",              OFFSET(capture_cursor), AV_OPT_TYPE_BOOL,       { .i64 = 1 },      0, 1,          FLAGS },
+     { "capture_border",  "capture full window border",        OFFSET(capture_border), AV_OPT_TYPE_BOOL,       { .i64 = 0 },      0, 1,          FLAGS },
+--- a/libavfilter/vsrc_gfxcapture_winrt.cpp
++++ b/libavfilter/vsrc_gfxcapture_winrt.cpp
+@@ -167,4 +167,6 @@
+     int64_t first_pts { 0 };
+     int64_t last_pts { 0 };
++    int64_t f10_wait_start_us { 0 };
++    bool f10_loss_reported { false };
+ };
+ 
+@@ -1454,5 +1456,9 @@
+     ctx->last_pts = frame->pts;
+ 
+-    if (!ctx->first_pts)
++    // The silent HWND reader checks each acquisition against its own launch
++    // QPC. Recording keeps the upstream relative clock and common A/V bridge.
++    if (ctx->capture_hwnd)
++        av_log(avctx, AV_LOG_DEBUG, "F10 window sample 100ns=%" PRId64 "\n", frame->pts);
++    if (!ctx->first_pts && !(ctx->capture_hwnd && cctx->f10_qpc_pts))
+         ctx->first_pts = frame->pts;
+     frame->pts -= ctx->first_pts;
+@@ -1495,6 +1501,22 @@
+ 
+         int ret = process_frame_if_exists(outlink);
+-        if (ret != AVERROR(EAGAIN))
++        if (ret != AVERROR(EAGAIN)) {
++            ctx->f10_wait_start_us = 0;
+             return ret;
++        }
++
++        // Report a single *source* interruption while the graph is actively
++        // asking for frames. Encoder setup without a request is not a stall.
++        // Do not change timestamps, emit replacement pictures or stop the
++        // process here. The worker owns notification, retention and shutdown.
++        if (ctx->capture_hwnd && !cctx->f10_qpc_pts && !ctx->f10_loss_reported) {
++            const int64_t now = av_gettime_relative();
++            if (!ctx->f10_wait_start_us) {
++                ctx->f10_wait_start_us = now;
++            } else if (now - ctx->f10_wait_start_us >= 1100000) {
++                ctx->f10_loss_reported = true;
++                av_log(avctx, AV_LOG_WARNING, "F10 window acquisition interrupted\n");
++            }
++        }
+ 
+         std::unique_lock frame_lock(wgctx->frame_arrived_mutex);

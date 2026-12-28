@@ -4,10 +4,12 @@ using System.Diagnostics;
 
 namespace F10Recorder;
 
-// One fresh gfxcapture process per attempt. Its input PTS starts at zero
-// and measures WGC SystemRelativeTime relative to the first acquisition.
-internal sealed class WindowMotion(WindowTargetSnapshot expected) : IDisposable
+// A fresh HWND reader receives WGC SystemRelativeTime in 100 ns units.
+// Historical engines only reported relative time. They can provide the
+// original broad-motion proof, never the new small-region proof.
+internal sealed class WindowMotion(WindowTargetSnapshot expected, long? startedQpc = null) : IDisposable
 {
+    readonly long? _startedQpc = startedQpc;
     internal const int Width = 160;
     internal const int Height = 90;
     internal const int FrameBytes = Width * Height * 4;
@@ -19,6 +21,7 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected) : IDisposable
     readonly byte[] _samples = new byte[(SmallFrames - 1) * FrameBytes];
     int _count;
     long _firstQpc, _lastQpc;
+    TimeSpan? _nativeOrigin;
     TimeSpan? _previousInput;
     TimeSpan _lastAccepted;
     bool _small, _confirmed, _invalid;
@@ -36,6 +39,20 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected) : IDisposable
         if (_invalid || _confirmed)
         {
             return false;
+        }
+        if (_startedQpc is long start)
+        {
+            // The compositor can label a frame with its upcoming refresh.
+            // Reject old frames even when their relative cadence looks live.
+            TimeSpan read = Stopwatch.GetElapsedTime(0, frameQpc);
+            if (acquired < Stopwatch.GetElapsedTime(0, start) ||
+                acquired < read - TimeSpan.FromMilliseconds(100) || acquired > read + TimeSpan.FromMilliseconds(50))
+            {
+                _invalid = true;
+                return false;
+            }
+            _nativeOrigin ??= acquired;
+            acquired -= _nativeOrigin.Value;
         }
         if (_count == 0)
         {
@@ -60,7 +77,7 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected) : IDisposable
         bool small = false;
         for (int i = 0; i < _count; i++)
         {
-            int changes = CountChanges(bgra, _samples.AsSpan(i * FrameBytes, FrameBytes));
+            int changes = CountChangesUpToThreshold(bgra, _samples.AsSpan(i * FrameBytes, FrameBytes));
             if (changes == 0)
             {
                 return false;
@@ -69,6 +86,10 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected) : IDisposable
         }
         // A small region needs a longer run of pairwise distinct pictures.
         // Four large changes retain the original fast path.
+        if (small && !_startedQpc.HasValue)
+        {
+            return false;
+        }
         _small |= small;
         _lastAccepted = acquired;
         _lastQpc = frameQpc;
@@ -81,7 +102,7 @@ internal sealed class WindowMotion(WindowTargetSnapshot expected) : IDisposable
         return false;
     }
 
-    static int CountChanges(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second)
+    static int CountChangesUpToThreshold(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second)
     {
         int changed = 0;
         for (int p = 0; p < FrameBytes; p += 4)

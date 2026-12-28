@@ -11,9 +11,9 @@
 #ifndef OFFLINE
 constexpr DWORD styles = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE |
                          WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+#endif
 constexpr int width = 360, height = 112;
 static DWORD surface[height][width];
-#endif
 static WCHAR eventName[64] = L"Local\\F10.Loss.";
 
 // Compare the foreground identity locally. Never perform an operation on a
@@ -75,6 +75,19 @@ static bool sameUser(HANDLE event) {
     return ok;
 }
 
+#endif
+
+// The 96% neutral background is premultiplied for DirectComposition.
+// Keep the caution strip and text opaque, as on the dismissible card.
+static DWORD cardPixel(int x, int y, DWORD rgb) {
+    constexpr int radius = 12;
+    int dx = radius - (x < width / 2 ? x : width - 1 - x);
+    int dy = radius - (y < height / 2 ? y : height - 1 - y);
+    if (dx > 0 && dy > 0 && dx * dx + dy * dy > radius * radius) return 0;
+    if (x < 5) return 0xffe8b35a;
+    return rgb == 0x1e1e1e ? 0xf51d1d1d : rgb | 0xff000000;
+}
+
 // Draw only built-in copy. No files, markup, caller graphics or window handles.
 static bool prepare() {
     BITMAPINFO info{};
@@ -93,15 +106,16 @@ static bool prepare() {
     if (image && font && SelectObject(dc, image) && SelectObject(dc, font)) {
         auto pixels = static_cast<DWORD*>(bits);
         for (int i = 0; i < width * height; ++i)
-            pixels[i] = i % width < 5 ? 0xe6bb75 : 0x171b19;
+            pixels[i] = 0x1e1e1e;
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(237,244,239));
+        SetTextColor(dc, RGB(242, 242, 242));
         constexpr WCHAR heading[] = L"F10   Selected window was unavailable";
-        constexpr WCHAR detail[] = L"Check replay status in F10 Recorder.";
+        constexpr WCHAR detail[] = L"Check replay status in F10.";
         ok = TextOutW(dc, 20, 26, heading, ARRAYSIZE(heading)-1) &&
+             SetTextColor(dc, RGB(184, 184, 184)) != CLR_INVALID &&
              TextOutW(dc, 20, 62, detail, ARRAYSIZE(detail)-1) && GdiFlush();
         if (ok) for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x)
-            surface[y][x] = pixels[y * width + x] | 0xff000000;
+            surface[y][x] = cardPixel(x, y, pixels[y * width + x] & 0x00ffffff);
     }
     DeleteDC(dc);
     if (font) DeleteObject(font);
@@ -109,6 +123,7 @@ static bool prepare() {
     return ok;
 }
 
+#ifndef OFFLINE
 // Minimal COM ownership. No runtime, plug-in or dynamically selected renderer.
 template<class T> struct Ref {
     T* p=nullptr;
@@ -250,6 +265,17 @@ static DWORD run() {
     if (!allowed(EXPECT_UI, 0, 0x2100) || allowed(1-EXPECT_UI, 0, 0x2100) ||
         allowed(EXPECT_UI, 1, 0x2100) || allowed(EXPECT_UI, 0, 0x3000) ||
         allowed(EXPECT_UI, 0, 0x1000)) return 3;
+    if (!prepare() || surface[0][0] != 0 || surface[height - 1][width - 1] != 0 ||
+        surface[height / 2][0] != 0xffe8b35a || surface[height / 2][width - 1] != 0xf51d1d1d)
+        return 4;
+    bool title = false, detail = false;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 20; x < width - 12; ++x) {
+            title |= y < height / 2 && surface[y][x] == 0xfff2f2f2;
+            detail |= y >= height / 2 && surface[y][x] == 0xffb8b8b8;
+        }
+    }
+    if (!title || !detail) return 5;
     return 0;
 }
 #endif

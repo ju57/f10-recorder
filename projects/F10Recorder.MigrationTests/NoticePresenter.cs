@@ -2,10 +2,12 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Microsoft.Win32.SafeHandles;
 using Avalonia.Threading;
 
 namespace F10Recorder;
@@ -31,6 +33,22 @@ internal static class NoticePresenter
 
     internal static void CheckProtocol()
     {
+        using var sender = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var receiver = new AnonymousPipeClientStream(PipeDirection.In, sender.ClientSafePipeHandle);
+        if (Signaled(receiver.SafePipeHandle))
+        {
+            throw new IOException("An idle controller was treated as disconnected.");
+        }
+        sender.WriteByte(Start);
+        if (!Signaled(receiver.SafePipeHandle) || receiver.ReadByte() != Start || Signaled(receiver.SafePipeHandle))
+        {
+            throw new IOException("The presenter did not read exactly one request.");
+        }
+        sender.Dispose();
+        if (!Signaled(receiver.SafePipeHandle))
+        {
+            throw new IOException("The presenter missed controller exit.");
+        }
         foreach (var first in new[] { -1, 0, 1, 2, 3, 4, 255 })
         {
             for (int second = -1; second <= byte.MaxValue; second++)
@@ -48,6 +66,41 @@ internal static class NoticePresenter
         }
     }
 
+    [DllImport("kernel32.dll")]
+    static extern nint GetStdHandle(int standardHandle);
+
+    [DllImport("kernel32.dll")]
+    static extern bool PeekNamedPipe(SafeHandle pipe, nint buffer, uint size,
+        nint read, out uint available, nint remaining);
+
+    // One reader per inherited pipe. Read only a byte already in the pipe.
+    // A disconnected controller is also a signal to retire the presenter.
+    static bool Signaled(SafeHandle pipe) =>
+        !PeekNamedPipe(pipe, 0, 0, 0, out uint count, 0) || count != 0;
+
+    static bool WaitOnDispatcher(SafeHandle pipe, CancellationToken deadline)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(deadline);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
+        timer.Tick += (_, _) =>
+        {
+            if (Signaled(pipe))
+            {
+                stop.Cancel();
+            }
+        };
+        timer.Start();
+        try
+        {
+            Dispatcher.UIThread.MainLoop(stop.Token);
+            return Signaled(pipe);
+        }
+        finally
+        {
+            timer.Stop();
+        }
+    }
+
     [DllImport("user32.dll")]
     static extern bool GetWindowDisplayAffinity(nint window, out uint affinity);
 
@@ -62,17 +115,34 @@ internal static class NoticePresenter
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         try
         {
-            int Read() => Task.Run(input.ReadByte).WaitAsync(deadline.Token).GetAwaiter().GetResult();
+            using var pipe = new SafeFileHandle(GetStdHandle(-10), ownsHandle: false);
+            bool prepared = false;
+            int Read()
+            {
+                if (prepared)
+                {
+                    WaitOnDispatcher(pipe, deadline.Token);
+                }
+                else
+                {
+                    while (!Signaled(pipe) && !deadline.IsCancellationRequested)
+                    {
+                        Thread.Sleep(10);
+                    }
+                }
+                deadline.Token.ThrowIfCancellationRequested();
+                return PeekNamedPipe(pipe, 0, 0, 0, out uint count, 0) && count > 0 ? input.ReadByte() : -1;
+            }
             var source = Native.GetForegroundWindow();
             if (!Handshake(Read, () => NoticeFixture.InitializeUi(exclude: true), () =>
             {
+                prepared = true;
                 output.WriteByte(Ready);
                 output.Flush();
             }))
             {
                 return 2;
             }
-            var disconnect = Task.Run(input.ReadByte);
             using var stack = new StorageNoticeStack();
             var card = stack.Target;
             bool activated = false;
@@ -87,7 +157,7 @@ internal static class NoticePresenter
                 }
             }
             Verify();
-            if (disconnect.IsCompleted || source == 0 || Native.GetForegroundWindow() != source)
+            if (Signaled(pipe) || source == 0 || Native.GetForegroundWindow() != source)
             {
                 return 2;
             }
@@ -110,13 +180,12 @@ internal static class NoticePresenter
             output.WriteByte(Opened);
             output.Flush();
             // EOF on controller death must also retire the card.
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
-            var expiry = Task.Delay(4500, stop.Token);
-            var finished = Task.WhenAny(disconnect, expiry).ContinueWith(_ => stop.Cancel(), TaskScheduler.Default);
-            Dispatcher.UIThread.MainLoop(stop.Token);
-            finished.GetAwaiter().GetResult();
+            using var expiry = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+            expiry.CancelAfter(TimeSpan.FromMilliseconds(4500));
+            bool disconnected = WaitOnDispatcher(pipe, expiry.Token);
             Verify();
-            if (early || !expiry.IsCompletedSuccessfully || disconnect.IsCompleted || card.IsVisible || !card.HasNotice)
+            if (early || deadline.IsCancellationRequested || !expiry.IsCancellationRequested ||
+                disconnected || card.IsVisible || !card.HasNotice)
             {
                 return 1;
             }
@@ -130,7 +199,7 @@ internal static class NoticePresenter
         }
     }
 
-    internal static async Task Exercise(Func<int, Task> watch, Action<string> note)
+    internal static async Task ExerciseAsync(Func<int, Task> watch, Action<string> note)
     {
         var launch = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "F10Recorder.MigrationTests.exe"))
         {
@@ -145,23 +214,30 @@ internal static class NoticePresenter
         try
         {
             note($"presenter pid={child.Id}");
-            async Task Exchange(byte request, byte expected)
+            var replies = child.StandardOutput.BaseStream;
+            SafeHandle pipe = replies switch
+            {
+                FileStream file => file.SafeFileHandle,
+                PipeStream stream => stream.SafePipeHandle,
+                _ => throw new IOException("Unsupported presenter pipe.")
+            };
+            async Task ExchangeAsync(byte request, byte expected)
             {
                 await watch(0);
                 child.StandardInput.BaseStream.WriteByte(request);
                 child.StandardInput.BaseStream.Flush();
-                var reply = Task.Run(child.StandardOutput.BaseStream.ReadByte);
-                while (!reply.IsCompleted && clock.ElapsedMilliseconds < 2000)
+                while (!Signaled(pipe) && clock.ElapsedMilliseconds < 2000)
                 {
                     await watch(10);
                 }
-                if (!reply.IsCompleted || await reply != expected || clock.ElapsedMilliseconds >= 2000)
+                if (clock.ElapsedMilliseconds >= 2000 || !PeekNamedPipe(pipe, 0, 0, 0, out uint available, 0) ||
+                    available == 0 || replies.ReadByte() != expected)
                 {
                     throw new IOException("Missing or late presenter acknowledgement.");
                 }
             }
-            await Exchange(Start, Ready);
-            await Exchange(Loss, Opened);
+            await ExchangeAsync(Start, Ready);
+            await ExchangeAsync(Loss, Opened);
             note($"presenter acknowledged after {clock.ElapsedMilliseconds} ms, visibility unknown");
             while (!child.HasExited && clock.ElapsedMilliseconds < 8000)
             {

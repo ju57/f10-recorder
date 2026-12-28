@@ -37,21 +37,50 @@ internal sealed class CaptureVideoProgress
         advancedAt = elapsed;
     }
 
+    internal bool WindowInputLost { get; private set; }
+
+    internal bool ObserveWindowInput(string message)
+    {
+        const string Prefix = "[Parsed_gfxcapture_0 @ ";
+        const string Suffix = "] F10 window acquisition interrupted";
+        const int PointerDigits = 16;
+        if (message.Length != Prefix.Length + PointerDigits + Suffix.Length ||
+            !message.StartsWith(Prefix, StringComparison.Ordinal) || !message.EndsWith(Suffix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        foreach (char digit in message.AsSpan(Prefix.Length, PointerDigits))
+        {
+            if (!Uri.IsHexDigit(digit))
+            {
+                return false;
+            }
+        }
+        // Keep the worker's loss decision even if buffered output arrives later.
+        WindowInputLost = true;
+        return true;
+    }
+
     // Before the first progress report the encoder may still be starting.
     // A first report of zero starts the deadline. More zeros cannot extend it.
-    internal bool Stalled(double elapsed) => frames >= 0 && elapsed - advancedAt >= StallSeconds;
+    internal bool Stalled(double elapsedSeconds) =>
+        WindowInputLost || frames >= 0 && elapsedSeconds - advancedAt >= StallSeconds;
 
     // Wake for the deadline even when it falls between regular target polls.
     // The next health read decides whether output actually stopped.
-    internal int PollDelayMilliseconds(double elapsed)
+    internal int PollDelayMilliseconds(double elapsedSeconds)
     {
-        const int interval = 250;
+        const int IntervalMilliseconds = 250;
+        if (WindowInputLost)
+        {
+            return 0;
+        }
         if (frames < 0)
         {
-            return interval;
+            return IntervalMilliseconds;
         }
-        double remaining = StallSeconds - (elapsed - advancedAt);
-        return (int)Math.Clamp(Math.Ceiling(remaining * 1000), 0, interval);
+        double remaining = StallSeconds - (elapsedSeconds - advancedAt);
+        return (int)Math.Clamp(Math.Ceiling(remaining * 1000), 0, IntervalMilliseconds);
     }
 }
 
@@ -65,6 +94,7 @@ internal sealed record CaptureHealthSnapshot(bool HasExited, int? ExitCode, stri
     // A broken pipe can be the consequence of encoder exit. Both observations
     // must use the same snapshot when choosing between retention and retry.
     internal bool VideoOnlyStall => VideoStalled && AudioFailure == null && !HasExited;
-    internal bool WindowVideoInterrupted => HasExited || VideoOnlyStall;
+    internal bool WindowInputLost { get; init; }
+    internal bool WindowVideoInterrupted => HasExited || WindowInputLost || VideoOnlyStall;
     public bool Healthy => !HasExited && AudioFailure == null && !VideoStalled && SegmentAgeSeconds < 15 && ProgressAgeSeconds < 15;
 }

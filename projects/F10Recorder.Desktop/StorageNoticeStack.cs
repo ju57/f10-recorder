@@ -25,7 +25,7 @@ internal sealed class StorageNoticeStack : IDisposable
     {
         Target.ShowPrepared();
         if (_noticeWorker?.CorrelatedScreenshots == true && _noticeWorker.Config?.CaptureMode == "window" &&
-            targetPhase is CapturePhase.TargetMinimized or CapturePhase.TargetClosed or CapturePhase.WaitingForTarget)
+            IsWindowWarning)
         {
             _fullscreen.Present(_noticeWorker.NotificationDisplayName);
         }
@@ -53,7 +53,10 @@ internal sealed class StorageNoticeStack : IDisposable
     string targetReason;
     Guid? _recoveryWarningId;
     bool deferredTarget;
-    bool _pendingInterruption;
+    // Null means no deferred outage. An encoder interruption alone cannot
+    // authorize a fullscreen card that describes a missing window.
+    bool? _pendingWindowWarning;
+    internal bool IsWindowWarning { get; private set; }
     int TargetDuration => targetPhase == CapturePhase.Recovering ? 6000 : 4000;
     readonly List<NoticeWindow> _cards;
     internal NoticeWindow FirstVisible => _cards.Find(card => card.IsVisible);
@@ -76,6 +79,7 @@ internal sealed class StorageNoticeStack : IDisposable
         Transient.Dismissed += () => Reposition(settings);
         Target.Dismissed += () =>
         {
+            IsWindowWarning = false;
             deferredTarget = false;
             Reposition(settings);
         };
@@ -137,7 +141,7 @@ internal sealed class StorageNoticeStack : IDisposable
         // Report the interruption without replacing the outcome or storage hold.
         if (kind == NotificationKind.TargetWarning)
         {
-            ObserveSource(recorder, currentSettings, lossEvent: true);
+            ObserveSource(recorder, currentSettings, lossEvent: true, notice.WindowLoss);
             return;
         }
         if (kind == NotificationKind.RecordingReady)
@@ -352,7 +356,7 @@ internal sealed class StorageNoticeStack : IDisposable
         {
             _targetSelection = recorder.TargetSelection;
             targetPhase = CapturePhase.Unknown;
-            _pendingInterruption = false;
+            _pendingWindowWarning = null;
             deferredTarget = false;
             if (Target.HasNotice)
             {
@@ -367,7 +371,8 @@ internal sealed class StorageNoticeStack : IDisposable
         }
     }
 
-    internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, bool lossEvent = false)
+    internal void ObserveSource(IWindowsRecorder recorder, SettingsWindow currentSettings, bool lossEvent = false,
+        bool windowLoss = false)
     {
         FollowCapture(recorder, currentSettings);
         ObserveVideo(recorder, currentSettings);
@@ -381,18 +386,24 @@ internal sealed class StorageNoticeStack : IDisposable
             // The client may consume an event before Apply confirms the
             // capture mode. Keep the current card and present new loss
             // against the confirmed state, after exclusion is configured.
-            _pendingInterruption |= lossEvent;
+            if (lossEvent)
+            {
+                _pendingWindowWarning = windowLoss || _pendingWindowWarning == true;
+            }
             return;
         }
-        bool interrupted = lossEvent || _pendingInterruption;
-        _pendingInterruption = false;
+        bool interrupted = lossEvent || _pendingWindowWarning.HasValue;
+        windowLoss |= _pendingWindowWarning == true;
+        _pendingWindowWarning = null;
         ObserveTarget(recorder.Phase, recorder.State, recorder.Paused,
             recorder.ScreenshotInProgress, currentSettings, interrupted,
-            monitor: recorder.Config?.CaptureMode == "monitor", recoveryWarningId: recorder.RecoveryWarningId);
+            monitor: recorder.Config?.CaptureMode == "monitor", recoveryWarningId: recorder.RecoveryWarningId,
+            windowLoss: windowLoss);
     }
 
     internal void ObserveTarget(CapturePhase phase, string reason, bool paused, bool screenshot,
-        SettingsWindow currentSettings, bool lossEvent = false, bool monitor = false, Guid? recoveryWarningId = null)
+        SettingsWindow currentSettings, bool lossEvent = false, bool monitor = false, Guid? recoveryWarningId = null,
+        bool windowLoss = false)
     {
         if (screenshot)
         {
@@ -407,13 +418,15 @@ internal sealed class StorageNoticeStack : IDisposable
             // the interruption without telling the user to restore a healthy window.
             bool returning = !lossEvent && !monitor && targetPhase == CapturePhase.TargetMinimized && Target.IsVisible;
             bool recent = lossEvent || targetPhase != CapturePhase.Unknown && (Target.IsVisible || deferredTarget);
-            bool windowUnavailable = !monitor && WindowTargetSnapshot.LossCause(targetPhase) == ReplaySourceLoss.Window;
+            bool windowUnavailable = !monitor &&
+                (windowLoss || WindowTargetSnapshot.LossCause(targetPhase) == ReplaySourceLoss.Window);
             targetPhase = CapturePhase.Unknown;
             if (!paused && phase is CapturePhase.Starting or CapturePhase.Buffering)
             {
                 if (returning)
                 {
                     _fullscreen?.Dismiss();
+                    IsWindowWarning = false;
                     targetReason = RecorderNotifications.InterruptionDetail;
                     Target.MarkInterrupted();
                     Reposition(currentSettings);
@@ -427,6 +440,7 @@ internal sealed class StorageNoticeStack : IDisposable
                     }
                     return;
                 }
+                windowLoss |= deferredTarget && IsWindowWarning;
                 heading = windowUnavailable ? "Selected window was unavailable" : "Recording was interrupted";
                 reason = RecorderNotifications.InterruptionDetail;
             }
@@ -457,6 +471,7 @@ internal sealed class StorageNoticeStack : IDisposable
         targetReason = reason;
         Target.KeepInActions = targetPhase != CapturePhase.Unknown;
         _fullscreen?.Dismiss();
+        IsWindowWarning = !monitor && (windowLoss || WindowTargetSnapshot.IsWindowLoss(targetPhase));
         Target.Prepare(heading, reason, NotificationKind.Warning, TargetDuration);
         deferredTarget = screenshotPreparing;
         if (!deferredTarget)

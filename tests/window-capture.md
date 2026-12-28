@@ -29,8 +29,17 @@ and export from closed inputs separately. Production recovery remains unverified
 The worker checks the selected window and its encoded frame count. The first
 frame report starts the 1.5-second deadline, even when it reports zero frames.
 Only an increase resets the deadline. If output is still stalled at the next
-supervisor check after expiry, the worker takes the loss path. Before any report,
-ordinary startup checks apply. When a launched producer has no confirmed
+supervisor check after expiry, the worker takes the loss path.
+
+The [clock build](#window-shutdown-build) also reports a source interruption
+when an outstanding request to the selected window goes at least 1.1 seconds
+without a picture. The worker wakes for this signal even before the first
+encoder report. Later buffered output cannot clear the interruption.
+The signal neither creates a replacement frame nor changes the recording
+clock. Measure time to visible confirmation separately from detection.
+
+Without a video report or source signal, ordinary startup checks apply.
+When a launched producer has no confirmed
 video frame after one second, the worker can report a pending start. The
 client displays “Waiting for video” while the attempt remains in Starting.
 A zero count keeps it pending. The first positive count clears the card.
@@ -57,17 +66,23 @@ increase or one late picture must leave the interruption in place. After
 checking the original window and storage, it may start a silent reader
 at most once every two seconds. Each attempt examines at most twelve
 160 × 90 pictures in memory without the cursor. Pair each picture with its
-number and input timestamp before encoding. The first timestamp must be zero
-on this fresh reader. Reject missing or reordered observations and drift of
+number and native input timestamp before encoding. The clock build retains
+the original Windows acquisition time in 100 ns units for this reader only.
+Reject acquisitions that predate the attempt, trail delivery by over
+100 ms or lead it by over 50 ms. A compositor timestamp can refer to an
+upcoming refresh. Reject missing or reordered observations and drift of
 more than 100 ms between elapsed acquisition time and delivery time.
 
 Within one second, check for four distinct pictures spaced at least 60 ms
 apart on both clocks. For this fast path, at least 288 pixels must change by
 24 or more on a colour channel against each earlier sample. If a smaller
 area changes, require six pairwise distinct pictures with that colour
-difference. Repeated pictures and alpha-only changes cannot count as updates.
-These relative timestamps cannot establish which game frame reached the
-display. Keep the independent presentation and decoded source checks.
+difference and a verified native clock. The previous engines report time
+relative to the first acquisition. They require a zero origin and can
+establish only the original broad-motion condition. Repeated pictures and
+alpha-only changes cannot count as updates. Neither clock establishes
+which game frame reached the display. Keep the independent presentation
+and decoded source checks.
 
 Verify that pause, a hold, cancelled selection or a different window
 prevents automatic recovery. The reader must exit before the new session
@@ -244,16 +259,26 @@ Start in a fresh build directory outside the checkout with the extracted
 `ffmpeg-9.0.2/` tree and set `F10` to the checkout path in MSYS2 UCRT64.
 The [build script](../patches/build-window-engine.sh) expects GCC 16.2.0-7,
 binutils 2.47-4, NASM 3.02, zlib 1.4-2 and ffnvcodec headers 13.0.19.0-1.
-Use a build path without spaces and LF line endings for both patches.
+Use a build path without spaces and LF line endings for all patches.
+For low-motion recovery, apply the [clock patch](../patches/ffmpeg-9.0.2-window-clock.patch)
+after the two existing patches. Its optional `f10_qpc_pts=1` applies only
+to the silent selected-window reader. The ordinary recording graph retains
+the existing relative timestamps and common audio and video clock.
+The native source also reports each selected-window acquisition time at
+debug level for private diagnostics. Keep these logs out of commits.
 
 ```bash
 git -C ffmpeg-9.0.2 -c core.autocrlf=false apply --no-index \
   "$F10/patches/ffmpeg-9.0.2-queue.patch" \
   "$F10/patches/ffmpeg-9.0.2-window-stop.patch"
+git -C ffmpeg-9.0.2 -c core.autocrlf=false apply --no-index \
+  "$F10/patches/ffmpeg-9.0.2-window-clock.patch"
 bash "$F10/patches/build-window-engine.sh"
 ```
 
-The expected SHA-256 of `build/ffmpeg.exe` is
+The clock build requires SHA-256 `059e8ceecff1e2af99fe14e2f13ed613d9de5341be7dfeb9619948caf2a7eb06`.
+To reproduce the earlier shutdown build in a separate clean tree, omit
+the second patch command. Its SHA-256 remains
 `c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d`.
 From the checkout in PowerShell, set `$engine` to that file's full path.
 These commands only build and preview test effects.

@@ -1,11 +1,12 @@
 param([Parameter(Mandatory)][string]$Zig, [switch]$Plan)
 $ErrorActionPreference = 'Stop'
 if ($Plan) {
-    Write-Output 'Build unsigned x64 normal and UIAccess hosts under artifacts/notice-host. Run only offline parser/token checks with uiAccess=false. No windows, signing, installation or capture.'
+    Write-Output 'Build unsigned x64 normal and UIAccess hosts under artifacts/notice-host. Run only offline parser, token and card rendering checks with uiAccess=false. No windows, signing, installation or capture.'
     return
 }
 $compiler = (Get-Item -LiteralPath $Zig).FullName
-if ((& $compiler version) -ne '0.15.2') { throw 'Expected Zig 0.15.2.' }
+$version = & $compiler version
+if ($LASTEXITCODE -ne 0 -or $version -cne '0.15.2') { throw 'Expected Zig 0.15.2.' }
 $output = Join-Path $PSScriptRoot '../../artifacts/notice-host'
 New-Item -ItemType Directory -Force $output | Out-Null
 $flags = @('-target','x86_64-windows-gnu','-std=c++17','-Os','-nostdlib','-isystem',
@@ -33,7 +34,17 @@ try {
             }
         }
         $test = Start-Process -FilePath "$output/check-$ui.exe" -WindowStyle Hidden -PassThru
-        if (!$test.WaitForExit(12000) -or $test.ExitCode -ne 0) { throw "Offline check $ui" }
+        try {
+            if (!$test.WaitForExit(12000)) { throw "Offline check $ui timed out." }
+            if ($test.ExitCode -ne 0) { throw "Offline check $ui failed with exit code $($test.ExitCode)." }
+        } finally {
+            try {
+                if (!$test.HasExited) {
+                    $test.Kill()
+                    if (!$test.WaitForExit(5000)) { throw "Could not confirm offline check $ui stopped." }
+                }
+            } finally { $test.Dispose() }
+        }
         Write-Output "Passed offline checks for expected UIAccess $ui."
     }
 } finally { Pop-Location }

@@ -50,14 +50,15 @@ internal sealed class FullscreenNotice : IDisposable
     [DllImport("user32.dll")]
     static extern bool GetWindowRect(nint window, out Native.DesktopRectangle rectangle);
 
-    internal static bool CoversMonitor(nint window)
+    internal static bool CoversMonitor(nint window, string? target = null)
     {
         if (window == 0 || !GetWindowRect(window, out var rect))
         {
             return false;
         }
-        var bounds = Native.DisplayBounds(window);
-        return rect.Left == bounds.Left && rect.Top == bounds.Top &&
+        return Native.TryWindowDisplay(window, out var bounds, out string? name) &&
+            (target == null || name == target) &&
+            rect.Left == bounds.Left && rect.Top == bounds.Top &&
             rect.Right == bounds.Right && rect.Bottom == bounds.Bottom;
     }
 
@@ -67,11 +68,7 @@ internal sealed class FullscreenNotice : IDisposable
     {
         Dismiss();
         var foreground = Native.GetForegroundWindow();
-        if (!CoversMonitor(foreground))
-        {
-            return;
-        }
-        if (target != null && Native.MonitorName(Native.WindowMonitor(foreground)) != target)
+        if (!CoversMonitor(foreground, target))
         {
             return;
         }
@@ -141,12 +138,25 @@ internal sealed class FullscreenNotice : IDisposable
         }
     }
 
+    internal static async Task<bool> ConfirmExitAsync(Process child, CancellationToken deadline)
+    {
+        try
+        {
+            await child.WaitForExitAsync(deadline).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            // Dismissing a notice is independent of confirming process exit.
+            return false;
+        }
+    }
+
     async Task PresentAsync(nint foreground, CancellationToken token)
     {
         try
         {
-            token.ThrowIfCancellationRequested();
-            if (_exitUnconfirmed)
+            if (token.IsCancellationRequested || _exitUnconfirmed)
             {
                 return;
             }
@@ -167,14 +177,17 @@ internal sealed class FullscreenNotice : IDisposable
             }) ?? throw new IOException("Notice host did not start.");
             _exitUnconfirmed = true;
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(9));
-            await child.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
+            if (!await ConfirmExitAsync(child, deadline.Token).ConfigureAwait(false))
+            {
+                Log.Write("Fullscreen notice exit unconfirmed. Reopen F10 to restore notices and screenshots.");
+                return;
+            }
             _exitUnconfirmed = false;
             if (child.ExitCode != 0 && !token.IsCancellationRequested)
             {
                 Log.Write($"Fullscreen notice host exited with code {child.ExitCode}.");
             }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
         {
             Log.Write($"Fullscreen notice unavailable ({error.GetType().Name}).");

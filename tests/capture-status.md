@@ -23,6 +23,15 @@ reader. A nonzero exit must raise a warning and veto even a complete
 movement sample. Exercise both outcomes with memory streams and controlled
 process results.
 
+Use the [motion checks](window-capture.md#loss-and-recovery) with the same
+287 cells across the entire sample. Six distinct fresh acquisitions must
+allow recovery. A short loop, a paced replay from before launch, duplicate
+or decreasing stamps, a truncated or oversized record and a relative
+clock alone must all leave the interruption in place. Check both kinds
+of motion with old and current absolute times. A correctly framed native
+source timeout must latch even before an encoder count. An unrelated
+diagnostic or a slow startup alone must leave the ordinary deadline intact.
+
 Point the reader at a missing private engine directory. Pausing must prevent
 the attempt. When the approved engine is missing or fails verification,
 the [explicit repair action](../docs/adr/0002-managed-recording-engine.md)
@@ -104,7 +113,9 @@ The offline check exercises those deadlines with a controlled clock.
 The worker tags queued target warnings with the current selection. Explicit
 replacement invalidates that tag, even for the same title or process. Other
 events, including accepted Save results, remain deliverable. A quick restore
-updates an open minimize card in place without restarting its expiry. The UI
+updates an open minimize card in place without restarting its expiry.
+An interruption that ends before delivery retains its window identity
+and warning route. It cannot turn a generic recovery into window loss. The UI
 waits directly on the shared fullscreen host shutdown task before acknowledging
 a screenshot. A timeout or unconfirmed exit withholds that acknowledgement.
 

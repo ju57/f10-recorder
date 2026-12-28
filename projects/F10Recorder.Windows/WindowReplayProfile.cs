@@ -9,23 +9,23 @@ internal sealed class WindowReplayBinding
 {
     (long Handle, int Process, long Birth)? original;
 
-    long _retryAt;
+    long _retryAtMilliseconds;
 
-    internal void DelayEncoderRetry(long now, int failures)
+    internal void DelayEncoderRetry(long nowMilliseconds, int failures)
     {
         int seconds = ReplayEngine.RetryDelaySeconds(failures);
-        _retryAt = now + seconds * 1000;
+        _retryAtMilliseconds = nowMilliseconds + seconds * 1000;
     }
 
     // Back off encoder launches, never observation of the original window.
-    internal int RetryWaitMilliseconds(long now, bool available, bool reset)
+    internal int RetryWaitMilliseconds(long nowMilliseconds, bool available, bool reset)
     {
-        if (!available || reset || now >= _retryAt)
+        if (!available || reset || nowMilliseconds >= _retryAtMilliseconds)
         {
-            _retryAt = 0;
+            _retryAtMilliseconds = 0;
             return 0;
         }
-        return (int)Math.Min(100, _retryAt - now);
+        return (int)Math.Min(100, _retryAtMilliseconds - nowMilliseconds);
     }
 
     internal bool CheckLaunch(WindowTargetSnapshot expected, WindowTargetSnapshot actual,

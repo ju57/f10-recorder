@@ -265,7 +265,7 @@ internal static class NoticeFixture
             else if (action == "presenter")
             {
                 await Watch(3000);
-                await NoticePresenter.Exercise(Watch, note);
+                await NoticePresenter.ExerciseAsync(Watch, note);
             }
             else if (witness != null)
             {
@@ -390,7 +390,10 @@ internal static class NoticeFixture
         {
             using var unexpected = FullscreenNotice.OpenVerified(path, digest);
         }
-        catch (T) { return; }
+        catch (T)
+        {
+            return;
+        }
         throw new IOException($"Expected host rejection with {typeof(T).Name}.");
     }
 
@@ -410,6 +413,14 @@ internal static class NoticeFixture
         {
             throw new IOException("An unpackaged fixture must retain the ordinary presenter.");
         }
+        using var running = Process.GetCurrentProcess();
+        using var elapsed = new CancellationTokenSource();
+        elapsed.Cancel();
+        if (Native.TryWindowDisplay((nint)(-1234), out _, out _) ||
+            await FullscreenNotice.ConfirmExitAsync(running, elapsed.Token))
+        {
+            throw new IOException("An unavailable display or unconfirmed exit was accepted.");
+        }
         var guid = Guid.ParseExact("0123456789abcdef0123456789abcdef", "N");
         if (FullscreenNotice.RequestId(unchecked((nint)0x89abcdef), guid) !=
             "89abcdef0123456789abcdef0123456789abcdef")
@@ -428,7 +439,10 @@ internal static class NoticeFixture
         {
             using var other = FullscreenNotice.CreateStop(id);
         }
-        catch (IOException) { rejected = true; }
+        catch (IOException)
+        {
+            rejected = true;
+        }
         stop.Set();
         if (!rejected || !reader.WaitOne(0))
         {

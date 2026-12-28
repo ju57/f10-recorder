@@ -14,7 +14,7 @@ internal static class CaptureStatusChecks
     }
 
     static StringReader InputTimes() => new(string.Join("\n", Enumerable.Range(0, WindowMotion.MaximumFrames)
-        .Select(index => FormattableString.Invariant($"{index} {index * TimeSpan.TicksPerSecond / 12} 1/10000000"))));
+        .Select(index => FormattableString.Invariant($"{index} {index * TimeSpan.TicksPerSecond / 12} 1/10000000"))) + "\n");
 
     internal static int Run(string root)
     {
@@ -74,6 +74,7 @@ internal static class CaptureStatusChecks
             int graph = Array.IndexOf(args, "-i") + 1;
             Require(args.Count(a => a == "-i") == 1 && args[graph] ==
                 "gfxcapture=hwnd=123:capture_cursor=0:capture_border=0:width=160:height=90:resize_mode=scale_aspect:max_framerate=12"
+                    + (MediaDependency.SupportsWindowEpoch ? ":f10_qpc_pts=1" : "")
                 && args.Contains("-an") && args[Array.IndexOf(args, "-frames:v") + 1] == "12"
                 && args[^1] == "pipe:1" && !args.Any(a => a.Contains("ddagrab") || a.Contains("hmonitor")),
                 "Observation changed source, acquired audio or changed the frame limit.");
@@ -300,6 +301,7 @@ internal static class CaptureStatusChecks
                 "A static or single late frame allowed launch.");
             Require(!Accepted([0, 40, 80, 0], regular) && !Accepted(motion, [0, 4, 8, 12]) &&
                 !Accepted(motion, [0, 80, 160, 1100]), "Old, repeated or burst frames allowed launch.");
+            Require(!Accepted(motion, [10, 93, 176, 260]), "A partial read started after acquisition zero.");
             Require(!Accepted(motion, regular, 287) && !Accepted(motion, regular, channel: 3),
                 "Small or transparent-only changes allowed launch.");
             using var sample = new WindowMotion(original);
@@ -336,13 +338,27 @@ internal static class CaptureStatusChecks
             {
                 using var input = new MemoryStream(new byte[WindowMotion.FrameBytes * WindowMotion.MaximumFrames]);
                 using var motion = new WindowMotion(target);
-                using var times = new StringReader(row);
+                using var times = new StringReader(row + "\n");
                 var probe = new WindowReturnProbe();
                 var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
                 Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(input, motion, times), 7, false) &&
                     input.Position == WindowMotion.FrameBytes &&
                     probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
                     "Unpaired timing did not interrupt the read.");
+            }
+        });
+        Check("window-return-limits-timestamp-records", () =>
+        {
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, Generation = 7 };
+            foreach (string row in new[] { "0 0 1/10000000", new string('0', 4096) + "\n" })
+            {
+                using var input = new MemoryStream(new byte[WindowMotion.FrameBytes * WindowMotion.MaximumFrames]);
+                using var pictures = new WindowMotion(target);
+                using var times = new StringReader(row);
+                var probe = new WindowReturnProbe();
+                Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(input, pictures, times), 7, false) &&
+                    input.Position == WindowMotion.FrameBytes && (row.Length < 64 || times.Peek() == '0'),
+                    "An unterminated or oversized input record was consumed.");
             }
         });
         Check("original-window-resumes-on-sustained-small-updates", () =>
@@ -356,11 +372,13 @@ internal static class CaptureStatusChecks
                 "The stall was not latched.");
             bool Released(int[] levels, int[] milliseconds = null, int deliveryStep = 0)
             {
-                using var pictures = new WindowMotion(target);
                 var frame = new byte[WindowMotion.FrameBytes];
                 long end = System.Diagnostics.Stopwatch.GetTimestamp();
                 long step = deliveryStep == 0 ? System.Diagnostics.Stopwatch.Frequency / 12
                     : System.Diagnostics.Stopwatch.Frequency * deliveryStep / 1000;
+                long first = end - (levels.Length - 1) * step;
+                using var pictures = new WindowMotion(target, first - step);
+                var epoch = System.Diagnostics.Stopwatch.GetElapsedTime(0, first);
                 for (int i = 0; i < levels.Length; i++)
                 {
                     for (int p = 0; p < 287; p++)
@@ -371,7 +389,7 @@ internal static class CaptureStatusChecks
                     TimeSpan acquired = milliseconds == null
                         ? TimeSpan.FromTicks(i * TimeSpan.TicksPerSecond / 12)
                         : TimeSpan.FromMilliseconds(milliseconds[i]);
-                    pictures.Observe(frame, delivered, acquired);
+                    pictures.Observe(frame, delivered, epoch + acquired);
                 }
                 return WindowReplayProfile.CheckDelivery(target, ref interrupted, false, pictures).Available;
             }
@@ -383,9 +401,77 @@ internal static class CaptureStatusChecks
             Require(!Released(updates, [0, 1, 2, 3, 4, 5]), "Buffered burst looked fresh at the pipe.");
             Require(!Released(updates, [0, 83, 166, 250, 333, 416], 120), "Growing delivery delay went undetected.");
             Require(!Released(updates, deliveryStep: 2), "Rapid replay of old input looked fresh.");
-            Require(!Released(updates, [10, 93, 176, 260, 343, 426]), "A partial read started after acquisition zero.");
+            using (var relative = new WindowMotion(target))
+            {
+                var old = new byte[WindowMotion.FrameBytes];
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                for (int i = 0; i < 6; i++)
+                {
+                    for (int p = 0; p < 287; p++)
+                    {
+                        old[4 * p] = (byte)(i * 40);
+                    }
+                    relative.Observe(old, now + i * System.Diagnostics.Stopwatch.Frequency / 10,
+                        TimeSpan.FromMilliseconds(i * 100));
+                }
+                Require(!relative.Confirmed(target, now + System.Diagnostics.Stopwatch.Frequency / 2),
+                    "A relative clock alone enabled small-motion recovery.");
+            }
+            Require(!Released(updates, [60, 143, 226, 310, 393, 476]), "An uncorroborated future clock released a stall.");
             Require(Released(updates),
                 "Sustained fresh updates confined to the same 287 pixels did not release a stall.");
+        });
+        Check("window-return-rejects-paced-old-acquisitions", () =>
+        {
+            var target = new WindowTargetSnapshot
+            {
+                Phase = CapturePhase.Starting, Handle = 125, ProcessId = 44, ProcessStartedUtcTicks = 654, Generation = 7
+            };
+            long second = System.Diagnostics.Stopwatch.Frequency;
+            long launch = System.Diagnostics.Stopwatch.GetTimestamp() - second;
+            long first = launch + second / 5;
+            bool Released(TimeSpan acquisitionStart, int pixels = 287)
+            {
+                using var pictures = new WindowMotion(target, launch);
+                var raw = new byte[WindowMotion.FrameBytes];
+                for (int i = 0; i < 6; i++)
+                {
+                    for (int p = 0; p < pixels; p++)
+                    {
+                        raw[4 * p] = (byte)(i * 40);
+                    }
+                    var acquired = acquisitionStart + TimeSpan.FromMilliseconds(i * 100);
+                    pictures.Observe(raw, first + i * second / 10, acquired);
+                }
+                return pictures.Confirmed(target, first + second / 2);
+            }
+            var actual = System.Diagnostics.Stopwatch.GetElapsedTime(0, first);
+            Require(!Released(TimeSpan.Zero), "Paced relative input replayed from zero released the stall.");
+            Require(!Released(actual - TimeSpan.FromSeconds(2)), "Six old frames from before launch allowed return.");
+            Require(!Released(actual - TimeSpan.FromMilliseconds(175)), "Delayed acquisition passed as current.");
+            Require(!Released(actual + TimeSpan.FromSeconds(1)), "Acquisition from the future released a stall.");
+            Require(!Released(actual - TimeSpan.FromSeconds(2), 288), "Old broad motion released a stall.");
+            Require(Released(actual, 288), "Fresh broad motion failed on the native clock.");
+            Require(Released(actual), "Fresh native submissions could not resume a stalled source.");
+        });
+        Check("native-window-loss-precedes-first-encoder-report", () =>
+        {
+            const string Report = "[Parsed_gfxcapture_0 @ 00000130fb8aea40] F10 window acquisition interrupted";
+            var progress = new CaptureVideoProgress();
+            progress.Launched(System.Diagnostics.Stopwatch.GetTimestamp());
+            Require(!progress.ObserveWindowInput(Report + " again") &&
+                !progress.ObserveWindowInput(Report.Replace("gfxcapture", "ddagrab")) &&
+                !progress.ObserveWindowInput(Report.Replace("00000130fb8aea40", "bad address")) &&
+                !progress.Stalled(8), "An unrelated diagnostic halted a slow start.");
+            Require(progress.ObserveWindowInput(Report) && progress.Stalled(1.2) &&
+                progress.PollDelayMilliseconds(1.2) == 0,
+                "No confirmed loss while the selected window stopped before the first encoder report.");
+            progress.Observe(30, 1.3);
+            Require(progress.Stalled(1.3), "A late encoder count erased confirmed native input loss.");
+            var running = new CaptureVideoProgress();
+            running.Observe(5, 1);
+            Require(running.ObserveWindowInput(Report) && running.Stalled(1.2),
+                "A buffered frame overrode the native interruption.");
         });
         Check("unconfirmed-video-launch-is-feedback-only", () =>
         {
@@ -481,19 +567,19 @@ internal static class CaptureStatusChecks
             var binding = new WindowReplayBinding();
             foreach (int failures in new[] { 1, 2, 3, 4, 5, 25 })
             {
-                const long start = 1_000_000;
-                long deadline = start + (failures == 1 ? 2 : 4) * 1000;
-                binding.DelayEncoderRetry(start, failures);
-                Require(binding.RetryWaitMilliseconds(start, true, false) == 100 &&
+                const long StartMilliseconds = 1_000_000;
+                long deadline = StartMilliseconds + (failures == 1 ? 2 : 4) * 1000;
+                binding.DelayEncoderRetry(StartMilliseconds, failures);
+                Require(binding.RetryWaitMilliseconds(StartMilliseconds, true, false) == 100 &&
                     binding.RetryWaitMilliseconds(deadline - 1, true, false) == 1 &&
                     binding.RetryWaitMilliseconds(deadline, true, false) == 0,
                     "Healthy target lost the encoder retry deadline.");
-                binding.DelayEncoderRetry(start, failures);
-                Require(binding.RetryWaitMilliseconds(start + 100, false, false) == 0 &&
-                    binding.RetryWaitMilliseconds(start + 200, true, false) == 0,
+                binding.DelayEncoderRetry(StartMilliseconds, failures);
+                Require(binding.RetryWaitMilliseconds(StartMilliseconds + 100, false, false) == 0 &&
+                    binding.RetryWaitMilliseconds(StartMilliseconds + 200, true, false) == 0,
                     "Source loss or the original's return waited for the old encoder retry.");
-                binding.DelayEncoderRetry(start, failures);
-                Require(binding.RetryWaitMilliseconds(start + 100, true, true) == 0,
+                binding.DelayEncoderRetry(StartMilliseconds, failures);
+                Require(binding.RetryWaitMilliseconds(StartMilliseconds + 100, true, true) == 0,
                     "Pause or restart did not supersede the retry.");
             }
         });
@@ -975,6 +1061,16 @@ internal static class CaptureStatusChecks
         Delayed("delayed-ready-after-restart", c => c.Restart(), CapturePhase.Starting);
         Delayed("delayed-ready-after-source-loss", c => c.SourceUnavailable(CapturePhase.TargetClosed, "Closed"), CapturePhase.TargetClosed);
         Delayed("delayed-ready-after-shutdown", c => c.Close(), CapturePhase.Stopped);
+        static void DeliverStatus(RecorderNotifications notices, CaptureStatus current)
+        {
+            if (current.EarlierSourceLoss)
+            {
+                notices.ReportInterruption(current.EarlierWindowLoss);
+            }
+            notices.CaptureChanged(current.Phase, current.Message, current.Ready, false, new Settings(), true,
+                newTargetLoss: current.NewTargetLoss);
+        }
+
         Check("short-window-loss-before-owner-dispatch", () =>
         {
             var queue = new Queue<Action>();
@@ -985,7 +1081,9 @@ internal static class CaptureStatusChecks
             {
                 if (item.Kind == NotificationKind.TargetWarning)
                 {
-                    warnings.Add(item.Title);
+                    var delivered = WorkerEvent.Notice(item).ToNotice();
+                    Require(delivered.WindowLoss, "The confirmed window loss became a generic recorder fault.");
+                    warnings.Add(delivered.Title);
                 }
             });
             capture.TryBeginAttempt("Original", out _);
@@ -994,12 +1092,7 @@ internal static class CaptureStatusChecks
                 var current = capture.ReadCaptureStatus(presenting: true);
                 Require(current.Phase == CapturePhase.Starting && current.Message == "Restoring",
                     "An ended outage replaced the latest status.");
-                if (current.EarlierSourceLoss)
-                {
-                    notices.ReportInterruption();
-                }
-                notices.CaptureChanged(current.Phase, current.Message, current.Ready, false, new Settings(), true,
-                    newTargetLoss: current.NewTargetLoss);
+                DeliverStatus(notices, current);
             });
             capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
             capture.SourceUnavailable(CapturePhase.TargetMinimized, "Still minimized");
@@ -1044,12 +1137,7 @@ internal static class CaptureStatusChecks
             void Poll()
             {
                 var current = capture.ReadCaptureStatus(presenting: true);
-                if (current.EarlierSourceLoss)
-                {
-                    notices.ReportInterruption();
-                }
-                notices.CaptureChanged(current.Phase, current.Message, current.Ready, false, new Settings(), true,
-                    newTargetLoss: current.NewTargetLoss);
+                DeliverStatus(notices, current);
             }
             capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
             Poll();
@@ -1065,7 +1153,13 @@ internal static class CaptureStatusChecks
         {
             foreach (var command in new Action<CaptureLifecycle>[]
             {
-                c => { c.Pause(true); c.Pause(false); }, c => c.Restart(), c => c.Close()
+                c =>
+                {
+                    c.Pause(true);
+                    c.Pause(false);
+                },
+                c => c.Restart(),
+                c => c.Close()
             })
             {
                 var capture = new CaptureLifecycle(false, _ => { });
