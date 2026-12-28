@@ -68,6 +68,9 @@ public sealed partial class LoopbackAudio
         endpoint.Owner = audio;
         Require(!audio.ContinuousPlayback, "Converted playback counted as a native qualification.");
         Require(audio.MatchesStream(48000, 2, 8, "f32le"), "Changed startup format would block the microphone.");
+        Require(audio.EndpointId == probe.EndpointId &&
+            audio.LaunchFormat == (probe.SampleRate, probe.Channels, probe.FfmpegFormat),
+            "A converted cold start borrowed the native 48 kHz storage scope.");
         using var stream = new MemoryStream();
         audio.Start(stream, endpoint.Clock);
         Require(audio.worker.Join(4000) && audio.Failure == null && endpoint.Conversions == 1 &&
@@ -110,9 +113,11 @@ public sealed partial class LoopbackAudio
             endpoint.SaveClock = new ReplaySaveClock(endpoint.Clock);
             using var audio = new LoopbackAudio(Selected);
             endpoint.Owner = audio;
+            Require(audio.LaunchFormat == (48000, 2, "f32le"), "Wrong measured startup format.");
             using var stream = new MemoryStream();
             audio.Start(stream, endpoint.Clock);
             Require(audio.worker.Join(4000) && audio.ProducerAbsent, "Format recovery did not exit.");
+            Require(audio.LaunchFormat == (48000, 2, "f32le"), "A retry changed the launch scope.");
             Require(audio.Failure == null, audio.Failure?.ToString());
             Require(endpoint.Conversions == 1 && endpoint.Starts.SequenceEqual([0, 4000]) && endpoint.Stops == 2 &&
                 endpoint.States.SequenceEqual([State.Active, State.Missing, State.Missing, State.Incompatible,

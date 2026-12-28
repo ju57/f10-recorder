@@ -154,6 +154,12 @@ public sealed partial class LoopbackAudio
                 capture.Poll();
                 Block(capture, 0, 0);
                 Require(saved?.Mode == "disabled" && !control.State.Audible && mic.Activations <= 1, stage + " revoked");
+                control.Refresh();
+                Require(control.State.Access == MicrophoneAccess.Available &&
+                    control.State.Action == MicrophoneAction.Enable && control.Error?.Contains("denied") == true,
+                    stage + " denied access was hidden by a later inventory poll.");
+                Change(MicrophoneAction.Enable);
+                Require(control.Error == null && saved.Mode == "enabled", stage + " explicit enable retained a stale error.");
             });
 
         Run("denial after mute", capture =>
@@ -281,6 +287,44 @@ public sealed partial class LoopbackAudio
                 "A retry cleared an intervening disable.");
         });
 
+        foreach (bool cold in new[] { false, true })
+        {
+            Run(cold ? "cold missing input" : "missing then busy input", capture =>
+            {
+                if (!cold)
+                {
+                    Require(control.Attach(true), "Could not attach the microphone.");
+                    mic.Fail = "lost";
+                    capture.Poll();
+                }
+                mic.Active = 2;
+                control.Refresh();
+                if (cold)
+                {
+                    Require(control.Attach(true), "Could not attach a missing microphone.");
+                }
+                Require(control.State.Access == MicrophoneAccess.Missing, "Missing input appeared ready.");
+                mic.Active = 1;
+                mic.Fail = "busy";
+                control.Refresh();
+                Require(!control.State.Audible && !control.TryAcquire(out _, out _) &&
+                    control.Devices is [{ Access: MicrophoneAccess.Missing }],
+                    "The microphone became active before the returning client opened.");
+                capture.Poll();
+                Require(capture.Fault == InputFault.Disconnected && !control.State.Audible &&
+                    mic.Activations == (cold ? 1 : 2), "A busy client cleared the warning or delayed the first retry.");
+                mic.Fail = null;
+                mic.Now += Frequency;
+                mic.DuringStart = () => Require(!control.State.Audible, "Starting microphone reported active.");
+                mic.Packets.Enqueue((1000, 0, 480, .5f, 0));
+                control.Refresh();
+                capture.Poll();
+                Require(control.State.Audible && saved == null, "Returning input did not recover.");
+                Block(capture, 48000, .5f);
+                control.Detach();
+            });
+        }
+
         Run("loss and format drift on return", capture =>
         {
             mic.Fail = "lost";
@@ -328,6 +372,52 @@ public sealed partial class LoopbackAudio
             Require(capture.Fault == InputFault.Denied && saved?.Mode == "disabled" && mic.Releases == 1,
                 "A timing error masked permission revocation.");
             Block(capture, 0, 0);
+        });
+
+        Run("stale capture clock after an unplug", capture =>
+        {
+            mic.Fail = "lost";
+            capture.Poll();
+            mic.Fail = null;
+            mic.Now += Frequency;
+            capture.Poll();
+            bool reportedRecovery = control.State.Audible;
+            // The driver reports a monotonic clock 200 ms behind the session.
+            // The mixer is only 100 ms behind. No packet can reach the file.
+            for (int i = 0; i < 32; i++)
+            {
+                mic.Now = Origin + Frequency + i * (Frequency / 100);
+                mic.Packets.Enqueue((800 + i * 10, (ulong)i * 480, 480, .5f, 0));
+                capture.Poll();
+                Block(capture, (900 + i * 10) * 48, 0);
+                reportedRecovery |= control.State.Audible;
+            }
+            control.Refresh();
+            Require(!reportedRecovery && capture.Fault == InputFault.InvalidPacket && mic.Reads == mic.Releases &&
+                mic.Stops == 2 && control.Error != null && !control.State.Audible,
+                "A retry without a usable timed packet reported recovery or failed to interrupt the input.");
+        });
+
+        Run("late reset after valid recovery", capture =>
+        {
+            mic.Fail = "lost";
+            capture.Poll();
+            mic.Now += Frequency;
+            mic.Fail = null;
+            mic.Packets.Enqueue((990, 0, 480, .75f, 0));
+            mic.Packets.Enqueue((1000, 480, 480, .25f, 0));
+            capture.Poll();
+            Block(capture, 48000, .25f);
+            Require(control.State.Audible, "A current packet after a pre-open packet did not recover.");
+            for (int i = 0; i < 12; i++)
+            {
+                mic.Now = Origin + Frequency + (i + 21) * (Frequency / 100);
+                Block(capture, (1110 + i * 10) * 48, 0);
+                mic.Packets.Enqueue((1010 + i * 10, (ulong)i * 480, 480, .5f, i == 0 ? 1u : 0));
+                capture.Poll();
+            }
+            Require(!control.State.Audible && capture.Fault == InputFault.InvalidPacket &&
+                mic.Stops == 2 && mic.Reads == mic.Releases, "Continuous packets behind delivered audio appeared healthy.");
         });
 
         Run("invalid capture clock on return", capture =>

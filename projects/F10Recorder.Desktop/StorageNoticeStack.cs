@@ -363,8 +363,10 @@ internal sealed class StorageNoticeStack : IDisposable
             recorder.Phase is CapturePhase.Starting or CapturePhase.Buffering && metrics?.CaptureProcessId > 0;
         bool playback = recording && metrics.PlaybackUnavailable;
         bool denied = mic?.Access == MicrophoneAccess.Denied;
+        bool disabled = mic?.Choice.Mode == "disabled";
+        string error = worker?.MicrophoneError;
         bool microphone = recording && mic?.Choice.Id.Length > 0 &&
-            (denied || mic.Access == MicrophoneAccess.Missing && mic.Choice.Mode != "disabled");
+            (denied || error != null || mic.Access == MicrophoneAccess.Missing && !disabled);
         if (!playback && !microphone)
         {
             _audioWarning = default;
@@ -375,21 +377,18 @@ internal sealed class StorageNoticeStack : IDisposable
             return;
         }
 
-        string heading = (playback, microphone) switch
+        const string both = "Both audio inputs unavailable";
+        var (heading, detail) = (playback, microphone) switch
         {
-            (true, true) => "Both audio inputs unavailable",
-            (true, false) => metrics.PlaybackFormatMismatch
+            (true, true) when denied => (both,
+                "Check playback and allow microphone access in Windows. Then enable it in Audio."),
+            (true, true) => (both, error ?? "Video continues without sound. Check both devices in Audio."),
+            (true, false) => (metrics.PlaybackFormatMismatch
                 ? "Playback format incompatible" : "Playback device unavailable",
-            _ => denied ? "Microphone access denied" : "Microphone unavailable"
-        };
-        string detail = (playback, microphone) switch
-        {
-            (true, true) when denied =>
-                "Check playback and allow microphone access in Windows. Then enable it in Audio.",
-            (true, true) => "Video continues without sound. Check both devices in Audio.",
-            (true, false) => "System audio is silent. Retrying the selected device.",
-            _ when denied => "Allow access in Windows, then enable the microphone in Audio.",
-            _ => worker.MicrophoneError ?? "Microphone audio is silent. Reconnect the selected device."
+                "System audio is silent. Retrying the selected device."),
+            _ when denied => ("Microphone access denied", "Allow access in Windows, then enable the microphone in Audio."),
+            _ when disabled => ("Microphone disabled", error),
+            _ => ("Microphone unavailable", error ?? "Microphone audio is silent. Reconnect the selected device.")
         };
         // Dismissal lasts for this condition on these selections only.
         var warning = (playback ? recorder.Config.PlaybackEndpointId : null,

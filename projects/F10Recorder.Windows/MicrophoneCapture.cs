@@ -66,10 +66,10 @@ public sealed partial class LoopbackAudio
         MicrophoneRevision lease;
         AudioPacketClock timing;
         int _deviceRate;
+        int _lateFrames;
         IAudioClient client;
         IAudioCaptureClient reader;
         long earliest, consumed, next, permissionCheck;
-        long _retryAt;
         bool started, disposed;
         internal InputFault Fault { get; private set; }
 
@@ -79,7 +79,7 @@ public sealed partial class LoopbackAudio
         {
             RequireOwner();
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (stopping?.Invoke() == true || !control.TryOpen(out var now, out string id, out bool retry))
+            if (stopping?.Invoke() == true || !control.TryOpen(out var now, out string id, out long? retryAtQpc))
             {
                 Close();
                 return;
@@ -93,7 +93,7 @@ public sealed partial class LoopbackAudio
                     Close();
                     // A driver can remain listed as active after invalidation.
                     // Bound same-endpoint retries independently of UI polling.
-                    if (retry && counter < _retryAt)
+                    if (counter < retryAtQpc)
                     {
                         return;
                     }
@@ -111,11 +111,16 @@ public sealed partial class LoopbackAudio
                     Check(reader.GetNextPacketSize(out uint frames));
                     if (frames == 0 || !Current() || !Read()) break;
                 }
-                // Start can succeed on an already invalidated endpoint. Do
-                // not announce a return until access and the first poll pass.
-                if (!Current() || retry && !ConfirmRecovery())
+                if (!Current())
                 {
                     Close();
+                    return;
+                }
+                // Start and empty polls can succeed on a stalled endpoint.
+                // Keep this client open, but do not announce recovery until
+                // a packet (including digital silence) can reach the mixer.
+                if (retryAtQpc.HasValue && !ConfirmRecovery())
+                {
                     return;
                 }
                 Fault = InputFault.None;
@@ -133,10 +138,6 @@ public sealed partial class LoopbackAudio
                     _ => InputFault.Client
                 };
                 bool retryable = Fault is InputFault.Disconnected or InputFault.UnsupportedFormat;
-                if (retryable)
-                {
-                    _retryAt = counter + clock.QpcFrequency;
-                }
                 string error = Fault switch
                 {
                     InputFault.UnsupportedFormat => "Microphone format unavailable. Retrying the selected input.",
@@ -144,7 +145,7 @@ public sealed partial class LoopbackAudio
                     _ => null
                 };
                 control.Lost(lease, id, Fault == InputFault.Denied ? MicrophoneAccess.Denied : MicrophoneAccess.Missing,
-                    error, retryable);
+                    error, retryable ? counter + clock.QpcFrequency : null);
                 Close();
             }
         }
@@ -153,7 +154,7 @@ public sealed partial class LoopbackAudio
         {
             lock (samples)
             {
-                return control.ConfirmRecovery(ref lease);
+                return queue.Count > 0 && control.ConfirmRecovery(ref lease);
             }
         }
 
@@ -186,6 +187,7 @@ public sealed partial class LoopbackAudio
                 reader = (IAudioCaptureClient)service;
                 if (!Current()) return false;
                 earliest = Counter();
+                _lateFrames = 0;
                 timing = new AudioPacketClock(Rate);
                 Check(client.Start());
                 started = true;
@@ -254,11 +256,27 @@ public sealed partial class LoopbackAudio
                 }
             }
             Check(released);
-            if (skip >= Math.Min(count, output) || !Current()) return true;
-            var dataCopy = Fit(packet.AsSpan(skip, count - skip), output - skip);
+            if (!Current())
+            {
+                return true;
+            }
+            var dataCopy = skip >= Math.Min(count, output) ? null :
+                Fit(packet.AsSpan(skip, count - skip), output - skip);
             lock (samples)
             {
-                if (next <= consumed) return true;
+                if (dataCopy == null || next <= consumed)
+                {
+                    // A client may supply pre-open or delayed data. A full
+                    // delivery cushion of unusable frames indicates that a
+                    // monotonic clock still cannot place audio in this file.
+                    _lateFrames += count;
+                    if (_lateFrames >= Rate / 10)
+                    {
+                        throw new IOException("Microphone packets stayed behind the recording clock.");
+                    }
+                    return true;
+                }
+                _lateFrames = 0;
                 if (queue.Count >= 64 || (queue.TryPeek(out var head) && next - head.Start > Rate / 2))
                     throw new IOException("Microphone queue exceeded its time or packet limit.");
                 queue.Enqueue((first + skip, dataCopy));

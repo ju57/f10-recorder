@@ -1,6 +1,7 @@
 """Calibrate and score coded digital recovery markers in actual H.264/AAC files."""
 import argparse
 from array import array
+from contextlib import contextmanager, ExitStack
 from functools import cache
 import importlib.util
 import json
@@ -30,6 +31,38 @@ missing = {system: (2, 3, 6), microphone: (5, 7, 8)}
 uncertainty_ms = 1
 chunk = rate // 2
 radius = rate * 75 // 1000
+
+
+@contextmanager
+def pinned(path, limit, expected=None):
+    # FFmpeg and ffprobe reopen by name. Keep a Windows read lease denying
+    # write and delete from the first hash through the last consumer.
+    require(sys.platform == "win32", "Windows input leases required")
+    import _winapi as win
+    share_read = 1
+    handle = win.CreateFile(str(path), win.GENERIC_READ, share_read, 0, win.OPEN_EXISTING, 0, 0)
+    try:
+        require(path.resolve(strict=True) == path.absolute() and 0 < path.stat().st_size <= limit, "input size or link")
+        digest = video.sha(path)
+        require(expected is None or digest == expected, "changed input")
+        yield digest
+    finally:
+        win.CloseHandle(handle)
+
+
+def check_lease(output):
+    path = output / "lease.bin"
+    path.write_bytes(b"fixture")
+    digest = video.sha(path)
+    with pinned(path, 7, digest):
+        require(path.read_bytes() == b"fixture", "concurrent read")
+        try:
+            with path.open("r+b"):
+                raise ValueError("input could change during decoding")
+        except PermissionError:
+            pass
+    with path.open("r+b") as released:
+        require(released.read() == b"fixture", "input lease outlived consumer")
 
 
 def picture(frame):
@@ -124,7 +157,7 @@ def delay(source, identity):
     return (identity * 181 + (29 if source == system else 107)) % 3401 - 1700
 
 
-def score(path, layout, first, seconds, bench=False):
+def score(path, digest, layout, first, seconds, bench=False):
     media.check_streams(path, roles[layout], seconds, replay=True)
     raw = media.run("ffmpeg", "-nostdin", "-xerror", "-i", path, "-map", "0:v",
                     "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-")
@@ -161,7 +194,7 @@ def score(path, layout, first, seconds, bench=False):
                     audible = {s for s, silent in missing.items()
                                if role in ("mix", s) and identity // 2 not in silent}
                     pilots(pcm, frame * rate // fps, channel, audible)
-    return dict(sha256=video.sha(path), video_frames=seconds * fps, stereo_frames=seconds * rate,
+    return dict(sha256=digest, video_frames=seconds * fps, stereo_frames=seconds * rate,
                 flash_frames=markers, measurements=report)
 
 
@@ -233,49 +266,57 @@ def calibrate(output, layout):
         path.write_bytes(samples.tobytes())
         inputs.extend(["-f", "f32le", "-ar", str(rate), "-ac", "2", "-i", path])
     target = output / "calibration.mp4"
-    encode(target, 10, inputs)
-    return score(target, layout, 0, 10, bench=True)
+    with ExitStack() as leases:
+        for role in roles[layout]:
+            leases.enter_context(pinned(output / f"{role}.pcm", 10 * rate * 8))
+        encode(target, 10, inputs)
+    with pinned(target, 4_000_000) as digest:
+        return score(target, digest, layout, 0, 10, bench=True)
 
 
-def bounded(root, name, limit):
-    path = (root / name).resolve(strict=True)
-    require(path.parent == root and path.is_file() and 0 < path.stat().st_size <= limit, "unexpected input")
-    return path
+def read_report(path, limit):
+    with pinned(path, limit):
+        return json.loads(path.read_bytes())
 
 
 def prepare(root, output, layout):
     base = "recovery-" + layout
-    source = bounded(root, base + ".mka", 9_000_000)
-    data = json.loads(bounded(root, base + ".json", 4096).read_bytes())
+    source = root / (base + ".mka")
+    data = read_report(root / (base + ".json"), 4096)
     expected = (48000, 44100, 96000, 1) if layout == "mixed" else (44100, 96000, 44100, 2)
     require((data["InitialRate"], data["ReturnRate"], data["microphoneReturnRate"],
              data["Conversions"]) == expected, "wrong conversion schedule")
-    require(data["sha256"] == video.sha(source) and data["ProducerAbsent"] is True and
+    require(isinstance(data["sha256"], str) and data["ProducerAbsent"] is True and
             data["Starts"] == [0, 4000, 7000] and data["microphoneStarts"] == 3 and
             data["ResamplerFilter"] == video.FILTER, "unverified recovery input")
-    media.check_streams(source, roles[layout], 11, raw=True)
     target = output / "cold.mp4"
-    encode(target, 11, ["-i", source])
-    result = score(target, layout, 0, 11)
+    with pinned(source, 9_000_000, data["sha256"]):
+        media.check_streams(source, roles[layout], 11, raw=True)
+        encode(target, 11, ["-i", source])
     chunks = output / "chunks"
     chunks.mkdir()
-    media.run("ffmpeg", "-nostdin", "-xerror", "-n", "-i", target, "-map", "0:v:0", "-map", "0:a",
-              "-t", "11", "-c", "copy", "-f", "segment", "-segment_time", "1", "-segment_format", "mpegts",
-              "-reset_timestamps", "0", "-avoid_negative_ts", "disabled", "-segment_format_options",
-              "mpegts_copyts=1:avoid_negative_ts=disabled", chunks / "%06d.ts")
+    with pinned(target, 4_000_000) as digest:
+        result = score(target, digest, layout, 0, 11)
+        media.run("ffmpeg", "-nostdin", "-xerror", "-n", "-i", target, "-map", "0:v:0", "-map", "0:a",
+                  "-t", "11", "-c", "copy", "-f", "segment", "-segment_time", "1", "-segment_format", "mpegts",
+                  "-reset_timestamps", "0", "-avoid_negative_ts", "disabled", "-segment_format_options",
+                  "mpegts_copyts=1:avoid_negative_ts=disabled", chunks / "%06d.ts")
     paths = sorted(chunks.glob("*.ts"))
     require(len(paths) == 11 and sum(p.stat().st_size for p in paths) <= 8_000_000, "chunk bounds")
     (chunks / "concat.txt").write_text("".join(
         f"file '{i:06d}.ts'\nduration 1.000000\ninpoint {i}.000000\n" for i in range(11)), encoding="ascii")
-    return dict(pcm=data, chunks=[video.sha(p) for p in paths], cold=result)
+    with ExitStack() as leases:
+        hashes = [leases.enter_context(pinned(p, 8_000_000)) for p in paths]
+        return dict(pcm=data, chunks=hashes, cold=result)
 
 
 def published(root, layout):
-    receipt = json.loads(bounded(root, "result.json", 65536).read_bytes())
-    target = bounded(root / "published", receipt["published"], 8_000_000)
-    require(receipt["layout"] == layout and receipt["PublicationIdentityBound"] is True and
-            video.sha(target) == video.sha(bounded(root, "packet.mp4", 8_000_000)), "unbound publication")
-    return score(target, layout, 1, 10)
+    receipt = read_report(root / "result.json", 65536)
+    target = (root / "published" / receipt["published"]).resolve(strict=True)
+    require(target.parent == root / "published" and receipt["layout"] == layout and
+            receipt["PublicationIdentityBound"] is True, "unbound publication")
+    with pinned(root / "packet.mp4", 8_000_000) as digest, pinned(target, 8_000_000, digest):
+        return score(target, digest, layout, 1, 10)
 
 
 def main():
@@ -297,6 +338,7 @@ def main():
             and layout in roles and sys.byteorder == "little", "use artifacts, mixed or separate, little endian")
     require(shutil.disk_usage(output.parent).free >= 72_530_000_000, "space reserve")
     output.mkdir()
+    check_lease(output)
     result = dict(scope="Digital recovery only", layout=layout, uncertainty_ms=uncertainty_ms, rejected=controls())
     if args.prepare:
         result["before"] = calibrate(output, layout)

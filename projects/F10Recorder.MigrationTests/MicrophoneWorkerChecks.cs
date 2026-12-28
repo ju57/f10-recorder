@@ -385,12 +385,16 @@ internal static class MicrophoneWorkerChecks
             Check(RecordingProfile.Load(path).Settings.MicrophoneMode == "disabled", "Revocation not persisted.");
             devices = [A, B];
             await Poll();
+            Check(client.MicrophoneError?.Contains("denied") == true &&
+                client.Microphone.Action == MicrophoneAction.Enable && !client.Microphone.Audible,
+                "The worker snapshot hid the access revocation.");
             var expired = await Send(new() { Command = "microphone",
                 Microphone = new(client.Microphone.Revision, MicrophoneAction.Enable),
                 MicrophoneIssued = Stopwatch.GetTimestamp() - Stopwatch.Frequency * 6 });
             Check(expired.Error != null && !expired.Status.Microphone.Audible, "Expired command opened input.");
             await Second(true, false);
             await Click("Enable microphone");
+            Check(client.MicrophoneError == null, "Explicit Enable retained the previous access warning.");
             await Second(true, true);
             await Second(false, true);
             await client.SetMicrophoneAsync(new(client.Microphone.Revision, MicrophoneAction.Disable));

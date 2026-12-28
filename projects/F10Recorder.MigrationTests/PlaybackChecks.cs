@@ -192,6 +192,14 @@ internal static class PlaybackChecks
         Observe();
         Require(Dismiss(denied) == null && !status.Microphone.Audible,
             "Permission return retained a stale warning or enabled input.");
+        status.MicrophoneError = MicrophoneState.AccessRevoked;
+        Observe();
+        Require(Dismiss("Microphone disabled") != null && actions.GetLogicalDescendants().OfType<TextBlock>()
+            .Any(text => text.Text == "Microphone disabled · " + status.MicrophoneError),
+            "A native denial disappeared during inventory refresh.");
+        status.MicrophoneError = null;
+        Observe();
+        Require(Dismiss("Microphone disabled") == null, "Cleared denial left a warning behind.");
         status.Metrics.PlaybackUnavailable = true;
         Observe();
         Require(Dismiss(playback) != null, "Second outage did not rearm the warning.");

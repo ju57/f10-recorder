@@ -8,7 +8,7 @@ namespace F10Recorder;
 internal static partial class ReplayCalibrationRun
 {
     static GeneratedSource LayoutHistory(string input, string cache, string output, string layout, Action? gate,
-        string[]? expectedHashes = null)
+        CancellationToken token, string[]? expectedHashes = null)
     {
         Require(input.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar,
             StringComparison.OrdinalIgnoreCase), "Expected generated fixture under artifacts.");
@@ -18,10 +18,11 @@ internal static partial class ReplayCalibrationRun
         long total = 0;
         for (int i = 0; i < 11; i++)
         {
+            token.ThrowIfCancellationRequested();
             string path = Path.Combine(input, $"{i:D6}.ts");
             string name = $"chunk-{i:D9}.ts";
             using var source = expectedHashes == null
-                ? File.OpenRead(path) : TrialCopies.OpenFixture(path, expectedHashes[i]);
+                ? File.OpenRead(path) : TrialCopies.OpenFixture(path, expectedHashes[i], 8000000 - total);
             Require(source.Length > 0 && (total += source.Length) <= 8000000, "Generated history exceeds limit.");
             string retained = Path.Combine(session, name);
             using (var copy = new FileStream(retained, FileMode.CreateNew, FileAccess.Write))
@@ -92,10 +93,13 @@ internal static partial class ReplayCalibrationRun
     internal static int CheckRecoverySave(string prepared, string expected, string root, string layout)
     {
         Require(expected.Length == 64 && expected.All(char.IsAsciiHexDigitUpper), "Expected scored MP4 SHA-256.");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         string score = Path.Combine(prepared, "score.json");
         Require(prepared.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar,
-            StringComparison.OrdinalIgnoreCase) && new FileInfo(score).Length <= 131072, "Expected bounded score.");
-        using var report = JsonDocument.Parse(File.ReadAllBytes(score));
+            StringComparison.OrdinalIgnoreCase), "Expected prepared data under artifacts.");
+        using var scoreLease = File.OpenRead(score);
+        Require(scoreLease.Length is > 0 and <= 131072, "Expected bounded score.");
+        using var report = JsonDocument.Parse(scoreLease);
         var hashes = report.RootElement.GetProperty("chunks").Deserialize<string[]>() ?? [];
         Require(hashes.Length == 11 && report.RootElement.GetProperty("layout").GetString() == layout,
             "Expected scored chunks for this layout.");
@@ -127,7 +131,8 @@ internal static partial class ReplayCalibrationRun
         };
         RecordingProfile.Load(data).Commit(settings, false, false, false);
         using var source = LayoutHistory(Path.Combine(prepared, "chunks"), Private(Path.Combine("profile", "buffer")),
-            output, layout, null, hashes);
+            output, layout, null, deadline.Token, hashes);
+        deadline.Token.ThrowIfCancellationRequested();
         var volume = ReplayStorage.ObserveCapacity(root);
         var key = ReplayPlaybackKey.From(settings);
         string scope = ReplayReferenceModel.Hash(new
@@ -147,7 +152,6 @@ internal static partial class ReplayCalibrationRun
             new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes),
             catalog: () => new(model, null),
             applicable: (_, path) => ReplayStorage.ObserveCapacity(path).Volume == volume.Volume);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         var ready = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
         int starts = 0;
         var closed = new ClosedReplayCheck(storage, () => Interlocked.Increment(ref starts) == 1 ? source : null,
@@ -220,9 +224,9 @@ internal static partial class ReplayCalibrationRun
         {
             entered.Set();
             Require(release.Wait(TimeSpan.FromSeconds(15), token), "Pending layout check timed out.");
-        });
+        }, token);
         using var second = LayoutHistory(Path.Combine(fixtures, "ts-mixed"), receipts.Cache, receipts.Output,
-            "mixed", null);
+            "mixed", null, token);
         var ready = new[] { new TaskCompletionSource<Guid>(), new TaskCompletionSource<Guid>() };
         int starts = 0;
         var closed = new ClosedReplayCheck(guard, () => Interlocked.Increment(ref starts) switch

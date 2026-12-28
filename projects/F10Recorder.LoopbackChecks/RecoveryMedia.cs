@@ -153,7 +153,9 @@ public sealed partial class LoopbackAudio
             var state = control.State;
             string expected = ms is >= 7200 and < 8000 ? "muted" : ms is >= 8000 and < 9000 ? "disabled" : "enabled";
             Require(state.Choice.Id == selected.Id && state.Choice.Mode == expected, "Wrong microphone or intent.");
-            if (state.Audible)
+            // The returning device can offer its first packet before the
+            // recorder has confirmed it and reopened the microphone gate.
+            if (ms is < 5100 or >= 6000 and < 7200 or >= 9000)
             {
                 int origin = ms >= 9500 ? 9500 : ms >= 9000 ? 9000 : ms >= 6000 ? 6000 : 0;
                 ulong position = (ulong)(ms - origin) * (uint)mic.DeviceRate / 1000;

@@ -191,6 +191,13 @@ Read `microphone.json` for the scenarios completed before exit.
 - Reject pre-open audio and stale revisions, including mute during packet
   release, and persist denial even when a mute write is in flight. Bound
   queue growth and retries when the OS still lists an invalidated endpoint.
+- An enabled microphone returning after absence stays unavailable until a
+  timed packet can reach the mixer, including a packet of digital silence.
+  Keep an empty client open while waiting. Interrupt that input after
+  100 ms of consecutive packets wholly before opening or behind delivered
+  audio. Check an on-time packet after short pre-open data as the control.
+  A denial from the client can outlive an inventory reading. Preserve the
+  reason for the disabled choice and require explicit Enable.
 
 ### Mixed recording transport
 
@@ -236,6 +243,10 @@ for both a matching playback mix and a converted one. The current
 requires zero audio streams. With system audio off no microphone client
 is started. With system audio on, missing playback can still supply silence
 under the microphone. The new binaries require their own storage admission.
+On cold start, scope uses the observed native mix. The virtual tests below
+exercise the conversion directly, independent of production admission.
+In an admitted session a returning device can change rate without changing
+the launch scope, transport or acquisition epoch.
 
 The direct, unconverted 44.1 kHz and surround controls deliberately start
 a native-format stream without a microphone thread or mixer. On this path
@@ -315,8 +326,8 @@ require separate evidence.
 
 #### Recorded recovery results
 
-The Release check on 2026-12-28 used LoopbackChecks `D4F10119BD70`,
-WorkerChecks `7B2D7B5CC17F`, the scorer `3AC9CBE36EF8` and FFmpeg
+The Release check on 2026-12-28 used LoopbackChecks `7E72504B27EB`,
+WorkerChecks `693304303C94`, the scorer `438F17E99A7B` and FFmpeg
 `6E733E77A963` (SHA-256 prefixes). The original recovery path rejected
 the 44.1 kHz return. The revised path preserved every expected PCM sample
 through both losses, returns and counter resets. In both layouts the cold

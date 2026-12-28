@@ -30,6 +30,9 @@ namespace F10Recorder
         public int Channels { get; private set; }
         public string FfmpegFormat { get; private set; }
         public string EndpointId { get; private set; }
+        // Storage admission binds the mix observed at launch, even when the
+        // client can convert it. Reopening must not change this snapshot.
+        internal (int Rate, int Channels, string Format) LaunchFormat { get; }
         public Exception Failure { get { return failure; } }
         internal bool ProducerAbsent { get { lock (gate) return worker == null || !worker.IsAlive; } }
 
@@ -64,8 +67,14 @@ namespace F10Recorder
                     mix = ReadFormat(format);
                 }
             }
-            catch (COMException ex) when (!requireDevice && DeviceUnavailable(ex.ErrorCode)) { }
-            catch (NotSupportedException) when (!requireDevice) { incompatible = true; }
+            catch (COMException ex) when (!requireDevice && DeviceUnavailable(ex.ErrorCode))
+            {
+                // Start with the existing silent transport while the selected device is unavailable.
+            }
+            catch (NotSupportedException) when (!requireDevice)
+            {
+                incompatible = true;
+            }
             finally
             {
                 if (format != IntPtr.Zero) Marshal.FreeCoTaskMem(format);
@@ -77,11 +86,12 @@ namespace F10Recorder
             playbackInterrupted = unavailable = mix == null;
             // Probes must still see the native mix. A recording starts with the
             // same transport whether or not its selected endpoint is present.
-            SampleRate = recording ? 48000 : mix?.Rate ?? 48000;
-            Channels = recording ? 2 : mix?.Channels ?? 2;
-            FfmpegFormat = recording ? "f32le" : mix?.Format ?? "f32le";
+            LaunchFormat = (mix?.Rate ?? 48000, mix?.Channels ?? 2, mix?.Format ?? "f32le");
+            SampleRate = recording ? 48000 : LaunchFormat.Rate;
+            Channels = recording ? 2 : LaunchFormat.Channels;
+            FfmpegFormat = recording ? "f32le" : LaunchFormat.Format;
             blockAlign = recording ? 8 : mix?.BlockAlign ?? 8;
-            if (mix != null && !MatchesStream(mix.Rate, mix.Channels, mix.BlockAlign, mix.Format))
+            if (mix != null && !MatchesStream(mix))
             {
                 playbackInterrupted = true;
             }
@@ -156,12 +166,12 @@ namespace F10Recorder
 
         private long Position() => mediaClock.SamplesAtQpc(Counter(), SampleRate);
 
-        private static void CheckAcquisitionTime(MediaClock clock, ulong reference)
+        private static void CheckAcquisitionTime(MediaClock clock, ulong reference100ns)
         {
             // A reset has no adjacent counter to corroborate it. Arrival
             // can reject an impossible future anchor, never supply a PTS.
-            double now = Counter() * (10000000.0 / clock.QpcFrequency);
-            if (reference > now + AudioPacketClock.MaximumErrorMilliseconds * 10000L)
+            double now100ns = Counter() * (10000000.0 / clock.QpcFrequency);
+            if (reference100ns > now100ns + AudioPacketClock.MaximumErrorMilliseconds * 10000L)
             {
                 throw new IOException("Audio packet has an invalid timestamp in the future. Capture must restart.");
             }
@@ -319,7 +329,10 @@ namespace F10Recorder
                         }
                         // Do not turn a clock failure into an ordinary unplug
                         // if releasing the same packet reports invalidation.
-                        finally { released = capture.ReleaseBuffer(frames); }
+                        finally
+                        {
+                            released = capture.ReleaseBuffer(frames);
+                        }
                         Check(released);
                         Check(capture.GetNextPacketSize(out frames));
                     }
@@ -356,10 +369,13 @@ namespace F10Recorder
         internal bool MatchesStream(int rate, int channels, int align, string format) =>
             rate == SampleRate && channels == Channels && align == blockAlign && format == FfmpegFormat;
 
+        private bool MatchesStream(MixFormat mix) =>
+            MatchesStream(mix.Rate, mix.Channels, mix.BlockAlign, mix.Format);
+
         private bool InitializePlayback(IAudioClient client, MixFormat mix, IntPtr format)
         {
             int result;
-            if (MatchesStream(mix.Rate, mix.Channels, mix.BlockAlign, mix.Format))
+            if (MatchesStream(mix))
             {
                 Guid session = Guid.Empty;
                 result = client.Initialize(0, Loopback, 1000000, 0, format, ref session);
