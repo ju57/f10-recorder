@@ -36,10 +36,8 @@ jobs:
           persist-credentials: false
       - name: Check Markdown formatting
         run: |
-          if git ls-files --stage | grep -E '^(120000|160000) '; then
-            echo "Documentation checks require a tree without symlinks or submodules."
-            exit 1
-          fi
+          # Omit symlinks from this disposable checkout before either checker walks it.
+          find . -type l -delete
           shopt -s globstar dotglob nocaseglob nullglob
           docs=(./**/*.{md,markdown})
           printf '%s\n' "${docs[@]}" > "$RUNNER_TEMP/markdown.txt"

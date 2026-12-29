@@ -11,7 +11,7 @@ to run the portable suite and both [Windows groups](research/ci-inventory/migrat
 on a draft. Marking a PR ready starts a fresh full run, even for documentation
 changes. Both required gates check Markdown and their respective suite.
 
-To check a branch without a PR, use **Actions â†’ CI â†’ Run workflow** and
+To check a branch without a PR, use **Actions → CI → Run workflow** and
 select the branch, or run `gh workflow run ci.yml --ref BRANCH`.
 Dispatch requires the trigger on the default branch and the selected ref.
 Update older branches from main to pick up the new triggers.
