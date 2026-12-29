@@ -122,14 +122,36 @@ internal static class WorkerChecks
         if (args is ["--playback-t01-reuse-check", var historical, var manifest22, var manifestHash22, var review22])
             return ReplayCalibrationRun.CheckT01Reuse(Path.GetFullPath(historical), Path.GetFullPath(manifest22),
                 manifestHash22, Path.GetFullPath(review22));
+        if (args is ["--playback-input-check"])
+        {
+            try
+            {
+                using var observer = new SilentFixtureInput();
+                observer.WaitBeforeLaunch(CalibrationDesktop.RequireLocalDesktop);
+                observer.Finish();
+                Console.WriteLine("Passed automatic readiness. Observer closed. No fixture or recording.");
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error.Message);
+                return 1;
+            }
+        }
         if (args is ["--playback-t01-plan"])
             return ReplayCalibrationRun.T01Preview();
+        if (args is ["--playback-t01-prepare", var autoPlan, var autoHash, "--start-when-focused"])
+            return ReplayCalibrationRun.T01Prepare(Path.GetFullPath(autoPlan), autoHash, automatic: true);
+        if (args is ["--playback-t01-run", var autoTrial, var trialHash, "--record-primary-video-once", "--start-when-focused"])
+            return ReplayCalibrationRun.T01Run(Path.GetFullPath(autoTrial), trialHash, automatic: true);
         if (args is ["--playback-t01-prepare", var schedule, var scheduleHash])
             return ReplayCalibrationRun.T01Prepare(Path.GetFullPath(schedule), scheduleHash);
         if (args is ["--playback-t01-check", var checkT01, var checkDigest, var scratchT01])
             return ReplayCalibrationRun.T01Check(Path.GetFullPath(checkT01), checkDigest, Path.GetFullPath(scratchT01));
         if (args is ["--playback-t01-run", var liveT01, var liveDigest, "--record-primary-video-once"])
             return ReplayCalibrationRun.T01Run(Path.GetFullPath(liveT01), liveDigest);
+        if (args is ["--playback-t01-fixture", var autoRoot, var autoChallenge, "--start-when-focused"])
+            return ReplayCalibrationRun.T01Fixture(Path.GetFullPath(autoRoot), autoChallenge, automatic: true);
         if (args is ["--playback-t01-fixture", var patternRoot, var challengeT01])
             return ReplayCalibrationRun.T01Fixture(Path.GetFullPath(patternRoot), challengeT01);
         if (args is ["--playback-acquisition-plan"])

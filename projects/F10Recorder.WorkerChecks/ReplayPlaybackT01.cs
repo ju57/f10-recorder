@@ -9,15 +9,29 @@ internal sealed partial record CalibrationPlan
     // serialized plans cannot opt into the new path.
     [System.Text.Json.Serialization.JsonIgnore]
     internal bool PlaybackDiagnostic { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool AutomaticVideo { get; init; }
 }
 
 internal static partial class ReplayCalibrationRun
 {
     const string T01Challenge = "F10_T01_PATTERN";
-    const string T01Effects = "One silent topmost pattern on the primary desktop. Click the F10 replay test screen to start capture. " +
+    const string T01Intro = "One silent topmost pattern on the primary desktop. ";
+    const string T01Effects = T01Intro + "Click the F10 replay test screen to start capture. " + T01Details;
+    const string T01Details =
         "Keep foreground until it closes. Escape requests stop. One primary monitor recording (notifications may appear), " +
         "no sound or endpoint, one 60s packet save and its exact fallback from the same protected history, " +
         "two probes and two full decodes. Retain private evidence. No retries, training freeze, activation or qualification.";
+
+    const string AutomaticEffects = "Automatic silent video. Allow five seconds without buttons or keyboard before each " +
+        "fixture. Pointer motion is allowed. Recording starts after five seconds of verified focus. " +
+        "Escape, focus loss, a keystroke or a button interrupts the test. The pattern keeps the display awake. ";
+
+    const string AutomaticT01 = AutomaticEffects + T01Intro + T01Details;
+
+    const string AutomaticPreview = "For silent video only, append --start-when-focused to BOTH prepare and run. " +
+        "Keep the recording acknowledgement on run. " + AutomaticEffects;
 
     sealed record T01Contract(string ScheduleHash, string Helper, string Root, string Effects, PlaybackLimits Limits);
     sealed record PlaybackContext(PlaybackPlan Schedule, PlaybackSequence Sequence, Settings Settings)
@@ -31,6 +45,8 @@ internal static partial class ReplayCalibrationRun
             "--playback-t01-check <t01.json> <SHA256> <fresh-folder>. Host, display, binary and disk checks, " +
             "private sampler, offscreen waiting-page PNG and stop controls only. No children. Verify task recording scope before " +
             "--playback-t01-run <t01.json> <SHA256> --record-primary-video-once. " + T01Effects);
+        Console.WriteLine(AutomaticPreview);
+        Console.WriteLine("--playback-input-check observes five seconds of prelaunch readiness only. No UI or capture.");
         Console.WriteLine(JsonSerializer.Serialize(T01Limits(PlaybackBounds())));
         return 0;
     }
@@ -41,13 +57,13 @@ internal static partial class ReplayCalibrationRun
         StopBytes = 5_000_000_000, BudgetBytes = 6_000_000_000, RequiredFree = l.OutputReserve + 6_000_000_000
     };
 
-    static T01Contract ContractFor(PlaybackPlan p, string digest) =>
-        new(digest, p.Helper, Path.Combine(Path.GetDirectoryName(p.Root), "diagnostic-t01"), T01Effects, T01Limits(p.Limits));
+    static T01Contract ContractFor(PlaybackPlan p, string digest, bool automatic = false) =>
+        new(digest, p.Helper, Path.Combine(Path.GetDirectoryName(p.Root), "diagnostic-t01"), automatic ? AutomaticT01 : T01Effects, T01Limits(p.Limits));
 
-    internal static int T01Prepare(string file, string sha)
+    internal static int T01Prepare(string file, string sha, bool automatic = false)
     {
         Require(Path.GetFileName(file) == "plan.json", "Expected the reviewed plan.json.");
-        var contract = ContractFor(ReadPlaybackPlan(file, sha), sha);
+        var contract = ContractFor(ReadPlaybackPlan(file, sha), sha, automatic);
         string path = Path.Combine(Path.GetDirectoryName(file), "t01.json");
         Write(path, contract);
         Console.WriteLine("Prepared one diagnostic, disarmed. SHA256 " + HashFile(path));
@@ -63,7 +79,7 @@ internal static partial class ReplayCalibrationRun
         Require(Convert.ToHexString(SHA256.HashData(bytes)) == sha, "T01 contract bytes changed.");
         var c = contract = ReplayCalibrationCatalog.ReadEvidence<T01Contract>(bytes);
         var plan = ReadPlaybackPlan(Path.Combine(Path.GetDirectoryName(file), "plan.json"), c.ScheduleHash);
-        Require(c == ContractFor(plan, c.ScheduleHash) && !Directory.Exists(c.Root) && !File.Exists(c.Root),
+        Require(c == ContractFor(plan, c.ScheduleHash, c.Effects == AutomaticT01) && !Directory.Exists(c.Root) && !File.Exists(c.Root),
             "T01 contract mismatch or previously attempted diagnostic.");
         return plan with { Root = c.Root, Labels = ["T01"], Limits = c.Limits };
     }
@@ -156,13 +172,13 @@ internal static partial class ReplayCalibrationRun
         return new(p, sequence, settings);
     }
 
-    internal static int T01Fixture(string root, string challenge)
+    internal static int T01Fixture(string root, string challenge, bool automatic = false)
     {
         if (Environment.GetEnvironmentVariable(T01Challenge) != challenge || !Guid.TryParseExact(challenge, "N", out _)
             || !root.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             || Path.GetFileName(root) != "T01" || Path.GetFileName(Path.GetDirectoryName(root)) != "diagnostic-t01") return 2;
         return CalibrationPattern.Run(root, "T01", manualHandoff: true,
-            lifetimeSeconds: PlaybackBounds().FixtureSeconds, videoOnly: true);
+            lifetimeSeconds: PlaybackBounds().FixtureSeconds, videoOnly: true, automatic: automatic);
     }
 
     static void CheckT01Handoff(string root, bool audio = false, bool microphone = false, string hybridCase = null)
@@ -213,6 +229,14 @@ internal static partial class ReplayCalibrationRun
         using var root = PilotStorageObservation.Create(p.Root);
         BindT01Creator(controller, contract, sha, rehearsal: true);
         CheckT01Handoff(p.Root);
+        if (contract.Effects == AutomaticT01)
+        {
+            using var bitmap = new System.Drawing.Bitmap(1920, 1080);
+            using var graphics = System.Drawing.Graphics.FromImage(bitmap);
+            var prompt = new CalibrationPattern.VideoHandoff(automatic: true);
+            Require(prompt.DrawPrompt(graphics, new(0, 0, 1920, 1080)), "Missing automatic notice.");
+            bitmap.Save(Path.Combine(p.Root, "automatic-waiting.png"), System.Drawing.Imaging.ImageFormat.Png);
+        }
         cases.Add("prompt clears before release");
         using var sampler = new Sampler(controller, active: false);
         var context = BeginT01(p, sampler, 1);
@@ -264,10 +288,37 @@ internal static partial class ReplayCalibrationRun
         Require(held.Count == 0, "Both original playback owners must have transferred to inspection.");
     }
 
-    internal static int T01Run(string file, string sha)
+    static void WaitForSilentFocus(nint window, int pid, Action check)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            check();
+            Native.GetWindowThreadProcessId(window, out uint owner);
+            RequireSilentFocus(owner == pid, Native.IsWindowVisible(window), GetForegroundWindow() == window);
+            if (clock.Elapsed.TotalSeconds >= 5)
+            {
+                return;
+            }
+            Thread.Sleep(50);
+        }
+    }
+
+    static void RequireSilentFocus(bool owned, bool visible, bool focused)
+    {
+        Require(owned, "Automatic fixture owner changed.");
+        Require(visible, "Automatic fixture hidden.");
+        Require(focused, "Automatic fixture did not retain natural foreground.");
+    }
+
+    static void RequireVideoMode(bool requested, bool prepared) =>
+        Require(requested == prepared, "The --start-when-focused choice differs from the reviewed plan.");
+
+    internal static int T01Run(string file, string sha, bool automatic = false)
     {
         var p = ReadT01(file, sha, out var contract);
-        var controller = T01Controller(p);
+        RequireVideoMode(automatic, contract.Effects == AutomaticT01);
+        var controller = T01Controller(p) with { AutomaticVideo = automatic };
         CalibrationDesktop.RequireLocalDesktop();
         using var root = PilotStorageObservation.Create(p.Root);
         var previous = (MediaDependency.RootDirectory, Log.DirectoryPath, nativeChildRoot, nativeChildren, nativeChildLimit);

@@ -149,7 +149,7 @@ internal static partial class ReplayCalibrationRun
         var result = RetainedJson(Path.Combine(root, "result.json"));
         var attempt = RetainedJson(Path.Combine(root, "attempt.json"));
         string sha = files.Digest(contractFile);
-        Require(files.HasHelper(original.Helper) && contract == ContractFor(original, files.Digest(planFile))
+        Require(files.HasHelper(original.Helper) && contract == ContractFor(original, files.Digest(planFile), contract.Effects == AutomaticT01)
             && admission.GetProperty("contract").Deserialize<T01Contract>() == contract
             && admission.GetProperty("planHash").GetString() == sha && !admission.GetProperty("rehearsal").GetBoolean()
             && attempt.GetProperty("sha").GetString() == sha && attempt.GetProperty("Helper").GetString() == original.Helper

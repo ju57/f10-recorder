@@ -122,6 +122,58 @@ internal static partial class ReplayCalibrationRun
         finally { MediaDependency.RootDirectory = prior; }
     }
 
+    static void CheckSilentHandoff(string folder, PlaybackPlan plan,
+        Action<string, bool> check, Action<string, Action> reject)
+    {
+        check("mouse movement allowed", SilentFixtureInput.Interruption(0, 0) == null);
+        check("keyboard stops", SilentFixtureInput.Interruption(1, 0) != null);
+        check("unknown input stops", SilentFixtureInput.Interruption(2, 0) != null);
+        foreach (ushort flag in new ushort[] { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048 })
+        {
+            check("button or wheel stops " + flag, SilentFixtureInput.Interruption(0, flag) != null);
+        }
+        check("automatic contract distinct", ContractFor(plan, "digest") != ContractFor(plan, "digest", true)
+            && ContinuationEffects != AutomaticContinuation);
+        reject("manual plan with automatic command", () => RequireVideoMode(true, false));
+        reject("automatic plan with manual command", () => RequireVideoMode(false, true));
+        RequireSilentFocus(true, true, true);
+        reject("changed fixture owner", () => RequireSilentFocus(false, true, true));
+        reject("hidden fixture", () => RequireSilentFocus(true, false, true));
+        reject("lost fixture focus", () => RequireSilentFocus(true, true, false));
+        string stop = Path.Combine(folder, "stop.request");
+        File.WriteAllText(stop, "cancel");
+        reject("automatic cancellation", () => CheckT01Stop(folder));
+        RequireVideoMode(true, true);
+        RequireVideoMode(false, false);
+
+        var release = CalibrationForegroundRelease.Create("T01", 123, 456);
+        string ready = Path.Combine(folder, "foreground-handoff-ready.json");
+        var handoff = new CalibrationPattern.VideoHandoff(automatic: true);
+        void Unexpected() => throw new IOException("Unverified silent handoff.");
+        void TrySilent() => handoff.TryRelease(folder, "T01", 123, 456, () => true, Unexpected);
+        TrySilent();
+        Write(ready, new { release, automatic = false, captureStarted = false });
+        TrySilent();
+        File.WriteAllText(ready, JsonSerializer.Serialize(new { release, automatic = true, captureStarted = true }));
+        TrySilent();
+        File.WriteAllText(ready, JsonSerializer.Serialize(new { release, automatic = true, captureStarted = false }));
+        handoff.TryRelease(folder, "T01", 124, 456, () => true, Unexpected);
+        handoff.TryRelease(folder, "T01", 123, 457, () => true, Unexpected);
+        handoff.TryRelease(folder, "T02", 123, 456, () => true, Unexpected);
+        handoff.TryRelease(folder, "T01", 123, 456, () => false, Unexpected);
+        new CalibrationPattern.VideoHandoff().TryRelease(folder, "T01", 123, 456, () => true, Unexpected);
+        new CalibrationPattern.VideoHandoff(audio: true, automatic: true)
+            .TryRelease(folder, "T01", 123, 456, () => true, Unexpected);
+        check("manual, audio, foreign and unready handoffs remain disarmed", !release.IsReleased(folder));
+        bool focus = true;
+        handoff.TryRelease(folder, "T01", 123, 456, () => focus, () => focus = false);
+        check("focus lost during clear prevents automatic release", handoff.Waiting && !release.IsReleased(folder));
+        bool repainted = false;
+        handoff.TryRelease(folder, "T01", 123, 456, () => true, () => repainted = !release.IsReleased(folder));
+        check("automatic silent handoff without click", repainted && !handoff.Waiting && release.IsReleased(folder));
+        TrySilent();
+    }
+
     internal static int PlaybackAcquisitionChecks(string folder)
     {
         FreshPlaybackFolder(folder);
@@ -140,6 +192,7 @@ internal static partial class ReplayCalibrationRun
         }
         void Review(PlaybackPlan proposed) => CheckPlaybackPlan(proposed, plan, limits.RequiredFree, systemFree);
         Review(ReplayCalibrationCatalog.ReadEvidence<PlaybackPlan>(JsonSerializer.SerializeToUtf8Bytes(plan)));
+        CheckSilentHandoff(folder, plan, Check, Reject);
         const string Marker = "\n[Parsed_ddagrab_0 @ 000001b012345678] F10 desktop timing: delayed";
         CheckDelayedConfirmation(true, Marker);
         void Invalid(string name, string text) =>
