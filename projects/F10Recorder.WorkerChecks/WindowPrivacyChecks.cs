@@ -310,29 +310,6 @@ internal static class WindowPrivacyChecks
                 Check(firstScope == source.ReferenceScope, "Window recipe changed after restore.");
                 Note("Prepared selected-window and stereo 48 kHz reference arguments verified.");
             }
-            void CheckRejectedLaunch(WindowCaptureTarget target, WindowTargetSnapshot original, CapturePhase expected)
-            {
-                Check(!config.SystemAudio && !live && !screenshots, "Prelaunch check requires identity-only mode.");
-                var binding = new WindowReplayBinding();
-                var capture = new CaptureLifecycle(false, _ => { });
-                Check(binding.Verify(original).Available && !target.Read().Available, "Expected a lost original window.");
-                Check(capture.TryBeginAttempt("Starting", out var attempt), "Launch attempt refused.");
-                try
-                {
-                    // Independent vetoes prevent acquisition even if source validation regresses.
-                    using var unexpected = new CaptureSession(config, root, false, () => true, original,
-                        () => binding.CheckLaunch(original, target.Read(), capture, attempt),
-                        beforeLaunch: _ => throw new IOException("Lost window reached launch admission."));
-                    throw new IOException("Lost window reached capture.");
-                }
-                catch (WindowLaunchInterruptedException)
-                {
-                    var status = capture.ReadCaptureStatus();
-                    Check(!capture.IsCurrent(attempt) && !status.Ready && status.Phase == expected,
-                        "Capture startup did not publish the observed source loss.");
-                    Note($"Launch rejected before encoder admission with {status.Phase}.");
-                }
-            }
             void Observe(WindowCaptureTarget target, string transition, CapturePhase expected)
             {
                 var current = target.Read();
@@ -377,6 +354,30 @@ internal static class WindowPrivacyChecks
                     trial.ConfirmStopped(session.CaptureProducerAbsent && session.HasExited, expected,
                         target.Read().Phase);
                     watch.Arm(null);
+                }
+            }
+            void CheckRejectedLaunch(WindowCaptureTarget target, WindowTargetSnapshot original, CapturePhase expected)
+            {
+                Check(selector == "--window-identity-checks" && !config.SystemAudio && !live && !screenshots,
+                    "Prelaunch check requires identity-only mode.");
+                var binding = new WindowReplayBinding();
+                var capture = new CaptureLifecycle(false, _ => { });
+                Check(binding.Verify(original).Available && !target.Read().Available, "Expected a lost original window.");
+                Check(capture.TryBeginAttempt("Starting", out var attempt), "Launch attempt refused.");
+                try
+                {
+                    // Independent vetoes prevent acquisition even if source validation regresses.
+                    using var unexpected = new CaptureSession(config, root, false, () => true, original,
+                        () => binding.CheckLaunch(original, target.Read(), capture, attempt),
+                        beforeLaunch: _ => throw new IOException("Lost window reached launch admission."));
+                    throw new IOException("Lost window reached capture.");
+                }
+                catch (WindowLaunchInterruptedException)
+                {
+                    var status = capture.ReadCaptureStatus();
+                    Check(!capture.IsCurrent(attempt) && !status.Ready && status.Phase == expected,
+                        "Capture startup did not publish the observed source loss.");
+                    Note($"Launch rejected before encoder admission with {status.Phase}.");
                 }
             }
             if (!screenshots && !live &&

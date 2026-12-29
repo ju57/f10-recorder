@@ -22,7 +22,9 @@ evidence](../docs/storage-admission.md#selected-window-evidence). Monitor
 measurements cannot admit a window. No window measurements ship with F10.
 Without them Resume rejects capture, including the live worker route above.
 The isolated checks below cover paused worker behavior, standalone acquisition
-and export from closed inputs separately. Production recovery remains unverified.
+and export from closed inputs separately. The [reference PC recovery check](../docs/research/selected-window-recovery.md)
+used the integrated worker, an opt-in clock build and a private one-minute
+admission. Other builds need their own evidence or verified compatibility.
 
 ## Loss and recovery
 

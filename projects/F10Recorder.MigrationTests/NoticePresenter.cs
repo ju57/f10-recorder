@@ -199,7 +199,7 @@ internal static class NoticePresenter
         }
     }
 
-    internal static async Task ExerciseAsync(Func<int, Task> watch, Action<string> note)
+    internal static async Task ExerciseAsync(Func<int, Task> watchMilliseconds, Action<string> note)
     {
         var launch = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "F10Recorder.MigrationTests.exe"))
         {
@@ -224,12 +224,12 @@ internal static class NoticePresenter
             };
             async Task ExchangeAsync(byte request, byte expected)
             {
-                await watch(0);
+                await watchMilliseconds(0);
                 child.StandardInput.BaseStream.WriteByte(request);
                 child.StandardInput.BaseStream.Flush();
                 while (!Signaled(pipe) && clock.ElapsedMilliseconds < 2000)
                 {
-                    await watch(10);
+                    await watchMilliseconds(10);
                 }
                 if (clock.ElapsedMilliseconds >= 2000 || !PeekNamedPipe(pipe, 0, 0, 0, out uint available, 0) ||
                     available == 0 || replies.ReadByte() != expected)
@@ -242,7 +242,7 @@ internal static class NoticePresenter
             note($"presenter acknowledged after {clock.ElapsedMilliseconds} ms, visibility unknown");
             while (!child.HasExited && clock.ElapsedMilliseconds < 8000)
             {
-                await watch(10);
+                await watchMilliseconds(10);
             }
             if (!child.HasExited || child.ExitCode != 0)
             {

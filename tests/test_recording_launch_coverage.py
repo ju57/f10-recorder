@@ -73,6 +73,18 @@ class RecordingBoundaryChecks(unittest.TestCase):
                    "session.CaptureExitCode == 0", "trial.ConfirmStopped("]
         self.assertEqual(sorted(map(source.index, ordered)), list(map(source.index, ordered)))
 
+    def test_lost_window_can_only_attempt_a_vetoed_identity_check(self):
+        source = " ".join((WORKER / "WindowPrivacyChecks.cs").read_text().split())
+        self.assertEqual(len(DIRECT_CAPTURE.findall(source)), 2)
+        self.assertIn("if (live) { Guard(); trial.BeginCapture(); } using var session = live ? new CaptureSession(", source)
+        self.assertIn("if (!live && !screenshots) { CheckRejectedLaunch(target, current, expected); }", source)
+        rejected = source.split("void CheckRejectedLaunch(", 1)[1]
+        guard = 'Check(selector == "--window-identity-checks" && !config.SystemAudio && !live && !screenshots,'
+        self.assertIn(guard, rejected.split("new CaptureSession(", 1)[0])
+        self.assertIn("new CaptureSession(config, root, false, () => true, original, "
+                      "() => binding.CheckLaunch(original, target.Read(), capture, attempt), "
+                      "beforeLaunch: _ => throw new IOException(", rejected)
+
     def test_selected_window_lifetime_and_limits(self):
         source = (WORKER / "WindowMeasurement.cs").read_text()
         for launch in ("Process.Start(start)", "new WindowTones(", "new CaptureSession("):

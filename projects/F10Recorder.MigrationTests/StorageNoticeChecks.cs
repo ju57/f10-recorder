@@ -998,17 +998,18 @@ internal static class StorageNoticeChecks
         Require(stack.Target.HasNotice, "Missing status-only target warning.");
         // A transport timeout on this same instance does not change the
         // source, replace its outage or alter a user dismissal.
-        var activePhase = phase;
-        phase = CapturePhase.Reconnecting;
-        Poll();
-        phase = activePhase;
-        Poll();
+        void Reconnect()
+        {
+            var activePhase = phase;
+            phase = CapturePhase.Reconnecting;
+            Poll();
+            phase = activePhase;
+            Poll();
+        }
+        Reconnect();
         Require(stack.Target.HasNotice, "Reconnect lost an active warning.");
         stack.Target.Dismiss();
-        phase = CapturePhase.Reconnecting;
-        Poll();
-        phase = activePhase;
-        Poll();
+        Reconnect();
         if (stack.Target.HasNotice)
         {
             failures.Add("Reconnecting revived a dismissed " + phase + " warning.");
