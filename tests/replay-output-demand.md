@@ -8,7 +8,7 @@ using private synthetic metadata on NTFS. The consumer changes the Git
 revision, an actual notice title, the paused state heading in Core and
 the passive window flags in Windows. It exercises mixed, silent and separate
 playback, direct measurements, window admission and Resume. For both
-1920 Ã— 1080 and Native 1600 Ã— 900 the consumer must keep the original
+1920 × 1080 and Native 1600 × 900 the consumer must keep the original
 window receipt, project the scope and headroom together, and refuse a
 different endpoint, canvas or replacement file with the same model.
 The replacement check changes only a private copy. The remaining
@@ -31,7 +31,7 @@ metadata, applicable host, volume, engine and space before opening the TS
 objects or starting any export. The separate
 `--storage-revalidate-export <plan> <sha256>` operation
 requires a reviewed, hash-bound [ExportReview](../projects/F10Recorder.WorkerChecks/ReplayCoverageRetained.cs)
-plan. It exercises only the original one-minute 1920Ã—1080 mixed reference
+plan. It exercises only the original one-minute 1920×1080 mixed reference
 case, one training or held-out label at a time. Use the original label and
 both uppercase MP4 hashes. In `Pair`, bind the original v9 measurement bytes
 or the complete mixed playback envelope, including its stream inventories,
@@ -254,12 +254,13 @@ activate a catalog entry, qualify a release or launch T02.
 2. Use `--playback-t01-check <t01.json> <SHA256> <fresh-folder>` under
    private artifacts. This checks creator identity, controller bounds,
    argument normalization, the native sampler and stop controls. It renders
-   the waiting screen to a private 1920Ã—1080 PNG offline and checks that
+   the waiting screen to a private 1920×1080 PNG offline and checks that
    a focused click clears the manual instructions before release. Allow
    50 MB. Neither preparation nor checking launches a child or captures media.
 3. After verifying the exact desktop test under the [recording policy](../docs/agents/issue-tracker.md#recording-permission), use
    `--playback-t01-run <t01.json> <SHA256> --record-primary-video-once`.
-   The silent, topmost 1920Ã—1080 test keeps the display awake. Click anywhere
+   The silent, topmost 1920×1080 test keeps the display awake. Unless using
+   [automatic start](#click-free-silent-calibration), click anywhere
    on the F10 replay test screen within three minutes. The instructions
    clear before capture. Leave the pattern in front until it closes. The primary desktop can
    include notifications and the cursor. No system audio is opened.
@@ -360,7 +361,7 @@ in the account catalog or qualifies the ordinary recorder.
 
 ## Capture-disabled playback acquisition plan
 
-The first #22 plan covers **one minute, primary 1920Ã—1080 at 60 fps, H.264
+The first #22 plan covers **one minute, primary 1920×1080 at 60 fps, H.264
 NVENC at 20 Mbps, system audio off**. This isolates the previously missing
 video-only storage measurement. The stereo collector and ordinary worker
 remain separate. No plan in this section launches desktop acquisition.
@@ -493,24 +494,24 @@ Negative cases swap or duplicate tracks, omit one, add a third, supply a
 silent or mono microphone, drop or damage a packet, or delay the microphone.
 
 The v3 reference measures 440, 660 and 997 Hz on **every channel** over
-the same 0.1â€“0.9 seconds. For each frequency, retain the mean sine and
+the same 0.1–0.9 seconds. For each frequency, retain the mean sine and
 cosine projections. Twice the sum of their squares estimates marker power.
 Divide by that channel's mean square to obtain the marker share.
 
 - System audio must have 440 Hz on the left and 660 Hz on the right.
-  Keep the âˆ’60 dBFS window floor and 98â€“102% share for each digital tone.
+  Keep the −60 dBFS window floor and 98–102% share for each digital tone.
 - Both microphone channels must contain a 997 Hz marker at or above
-  âˆ’60 dBFS and within 10 dB of total channel power (10â€“102% share).
+  −60 dBFS and within 10 dB of total channel power (10–102% share).
   This allows acoustic variation and small clock offsets. The floor
   applies to the marker itself so loud unrelated sound cannot qualify
   a faint marker. The finite window can yield slightly over 100%.
 - For each unwanted marker, require power at least 20 dB below **both**
   its intended source and the destination's own marker, with an absolute
-  ceiling of âˆ’50 dBFS. Use the quieter microphone marker as the source
+  ceiling of −50 dBFS. Use the quieter microphone marker as the source
   when checking 997 Hz in either system channel. Also check for a swap
   or bleed between the two system channels. Missing measurements fail.
 
-The generated pure-tone cases still require 98â€“102% microphone share.
+The generated pure-tone cases still require 98–102% microphone share.
 A 997.5 Hz tone with a harmonic exercises acoustic tolerance. Additional
 negative cases cover one-sided leakage in each direction, unrelated
 sound, a quiet marker and a trace of 997 Hz under a much louder tone.
@@ -802,7 +803,7 @@ requires 4096-byte allocation units. Use fresh sibling directories.
 
 1. `--playback-named-prepare <fresh-folder>` inventories up to 16 active
    Windows render devices and writes `named.json`. The one-minute reference
-   uses the primary 1920Ã—1080 display, 60 fps, H.264 NVENC at 20 Mbps and
+   uses the primary 1920×1080 display, 60 fps, H.264 NVENC at 20 Mbps and
    stereo 48 kHz float32 with 8-byte block alignment. The helper queries
    the mix format for each exact ID without initializing or starting streams.
    The silence fallback cannot establish device availability. The plan
@@ -861,7 +862,7 @@ metadata private. Start with the [reviewed endpoint plan](#offline-named-playbac
    Escape in the window or `named-acquisition/stop.request` requests shutdown.
    A failed or spent run cannot be retried in that root.
 
-After each click, the fixture plays a quiet repeating 220â€“440 Hz chirp
+After each click, the fixture plays a quiet repeating 220–440 Hz chirp
 using [Windows shared-mode rendering](https://learn.microsoft.com/en-us/windows/win32/coreaudio/rendering-a-stream)
 on the selected ID. The recorder captures the primary 1080p60 display
 (20 Mbps H.264 NVENC) and **all** playback on that ID, including any
