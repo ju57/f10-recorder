@@ -13,6 +13,11 @@ from pathlib import Path
 # Reviewed 6cfb5a5 predates PacketMeasurement, Metrics and the storage generator.
 # A missing project alone could also indicate incomplete input.
 PRE_PACKET = "07fca72a9fd736f47625f715ef84207a81a1ae976321bab9e5402273ab65fb64"
+PRE_PACKET_BUILD = {
+    "build-avalonia.ps1": "112ca8f1280c0cc207e121890ad6aa0a0f350f7a",
+    "projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj": "fc2cc65927e4459a9c15898775204c219eabb352",
+    "projects/F10Recorder.Windows/F10Recorder.Windows.csproj": "9d585643681f60abb968e5bc3dd21e7c4472b33e",
+}
 PACKET = "tests/PacketMeasurement/PacketMeasurement.csproj"
 METRICS = "tests/Metrics/Metrics.csproj"
 STORAGE_BUILD = ("projects/Directory.Build.targets", "projects/ReplayStorageGenerator.cs")
@@ -90,6 +95,7 @@ def build_input(path):
 def graph(files):
     pins = reviewed_inputs()
     if PACKET not in files and snapshot_digest(files) == PRE_PACKET:
+        pins.update(PRE_PACKET_BUILD)
         del pins[PACKET]
         del pins[METRICS]
         for path in STORAGE_BUILD:

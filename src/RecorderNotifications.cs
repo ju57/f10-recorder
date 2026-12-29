@@ -18,8 +18,9 @@ namespace F10Recorder
         ReplayQueued
     }
     internal sealed record SavedReplay(string Path, Guid? RequestId);
+    internal readonly record struct SourceInterruption(Guid WarningId, bool WindowLoss);
     internal sealed record RecorderNotice(string Title, string Message, NotificationKind Kind,
-        int DurationMilliseconds, SavedReplay Saved = null);
+        int DurationMilliseconds, SavedReplay Saved = null, bool WindowLoss = false, Guid? WarningId = null);
 
     internal sealed class RecorderNotifications
     {
@@ -39,11 +40,50 @@ namespace F10Recorder
         {
             _show = present;
         }
-        internal void PauseChanged(bool paused)
+
+        // Notification identity only. Manual commands can retire warnings without
+        // authorizing a different capture target or invalidating saved results.
+        internal Guid WarningScope { get; private set; } = Guid.NewGuid();
+
+        (long Qpc, Guid? RecoveryId)? _sourceWarning;
+
+        internal void ProtectWarning(Guid? warningId, long nowQpc)
+        {
+            // Periodic reminders for the same outage do not renew the guard.
+            if (!warningId.HasValue || warningId != _sourceWarning?.RecoveryId)
+            {
+                _sourceWarning = (nowQpc, warningId);
+            }
+        }
+
+        internal bool ProtectsWarning(long nowQpc) => _sourceWarning is { } warning &&
+            System.Diagnostics.Stopwatch.GetElapsedTime(warning.Qpc, nowQpc) < TimeSpan.FromSeconds(2);
+
+        internal void ResetConfirmation()
+        {
+            WarningScope = Guid.NewGuid();
+            _sourceWarning = null;
+            ClearConfirmation();
+        }
+
+        void ClearConfirmation()
         {
             buffering = false;
             recovering = false;
             lastTargetPhase = CapturePhase.Unknown;
+        }
+
+        internal void PauseChanged(bool paused)
+        {
+            if (paused)
+            {
+                ResetConfirmation();
+            }
+            else
+            {
+                // Starting the engine can already have queued a new warning.
+                ClearConfirmation();
+            }
             _show(new(paused ? Title("Paused", "Replay recording paused")
                 : Title("Starting", "Starting replay recording"),
                 paused ? "Replay buffering is off until you resume." : "Preparing your replay buffer…",
@@ -73,7 +113,12 @@ namespace F10Recorder
                 lastRecovery = DateTime.MinValue;
                 return;
             }
-            buffering = false;
+            // Display changes can publish Starting before minimize. Keep the confirmation
+            // for the same window through automatic startup, but reset on a genuine fault.
+            if (settings.CaptureMode != "window" || phase is not (CapturePhase.Starting or CapturePhase.Buffering))
+            {
+                buffering = false;
+            }
             if (phase == CapturePhase.Recovering)
             {
                 recovering = true;
@@ -86,9 +131,11 @@ namespace F10Recorder
                 }
             }
         }
+        internal const string WindowInterruptionTitle = "Selected window was unavailable";
         internal const string InterruptionDetail = "Capture was interrupted. Check recording status for current availability.";
-        internal void ReportInterruption() =>
-            _show(new("Recording was interrupted", InterruptionDetail, NotificationKind.TargetWarning, 4000));
+        internal void ReportInterruption(SourceInterruption? loss = null) =>
+            _show(new("Recording was interrupted", InterruptionDetail, NotificationKind.TargetWarning, 4000,
+                WindowLoss: loss?.WindowLoss == true, WarningId: loss?.WarningId));
         internal static string TargetHeading(CapturePhase phase) => phase switch
         {
             CapturePhase.Recovering => Title("Recovering", "Recording is recovering"),
@@ -98,7 +145,7 @@ namespace F10Recorder
             _ => null
         };
         internal void CaptureChanged(CapturePhase phase, string message, bool ready, bool paused,
-            Settings settings, bool saveShortcutAvailable, bool newRecovery = false)
+            Settings settings, bool saveShortcutAvailable, bool newRecovery = false, bool newTargetLoss = false)
         {
             if (newRecovery)
             {
@@ -106,10 +153,14 @@ namespace F10Recorder
             }
             if (phase != CapturePhase.Recovering && TargetHeading(phase) is string heading)
             {
-                buffering = false;
-                if (!paused && phase != lastTargetPhase)
+                if (paused || phase != CapturePhase.TargetMinimized)
                 {
-                    _show(new(heading, message, NotificationKind.TargetWarning, 4000));
+                    buffering = false;
+                }
+                if (!paused && (newTargetLoss || phase != lastTargetPhase))
+                {
+                    _show(new(heading, message, NotificationKind.TargetWarning, 4000,
+                        WindowLoss: WindowTargetSnapshot.IsWindowLoss(phase)));
                 }
                 lastTargetPhase = phase;
                 return;

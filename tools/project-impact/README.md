@@ -39,9 +39,10 @@ Both are shared build inputs. The tool verifies their blob IDs without
 executing the target or generator.
 
 The tool also recognizes the 12-project snapshot at `6cfb5a5` for historical
-comparisons. It omits the PacketMeasurement, Metrics and two storage build
-pins only when the SHA-256 of
-all sorted path records outside `tools/project-impact/` matches that snapshot.
+comparisons. Only when the SHA-256 of all sorted path records outside
+`tools/project-impact/` matches that snapshot does the tool use its original
+Avalonia script, Desktop and Windows project pins and omit the PacketMeasurement,
+Metrics and two storage build pins.
 Each record is a Git blob ID, tab, repository path and LF. Any other tree
 missing either project reports drift. [PacketMeasurement.xml](PacketMeasurement.xml)
 is a test fixture matching the pinned project blob, so the three shared

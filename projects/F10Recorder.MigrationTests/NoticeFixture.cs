@@ -20,11 +20,13 @@ namespace F10Recorder;
 internal static class NoticeFixture
 {
     const string Plan = """
-        --notice-fixture <fresh-directory> <mode> <30..240 FPS> notice|overlay|loss
+        --notice-fixture <fresh-directory> <mode> <30..240 FPS> notice|overlay|loss|presenter
         Modes: windowed, borderless, borderless-chain, borderless-zero, fullscreen.
         Visible primary D3D11 source, temporary DXGI fullscreen request only in fullscreen.
         Notice: 3 s of focus then one startup card (4 s plus fade). Overlay: press O in the
         source to open the disconnected F10 overlay and close it with Esc or the close button.
+        Presenter: isolated passive simulated loss, no input, 8 s child limit. No recording.
+        Presenter requests 0x11 capture exclusion. This can interrupt NVIDIA Instant Replay.
         Loss: click the setup prompt within 8 s, then read the digits
         on the simulated warning and left-click its center once.
         Esc in source aborts. Render loop limit 18 s. Use a 25 s process-tree deadline.
@@ -35,7 +37,7 @@ internal static class NoticeFixture
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out int pid);
 
-    internal static void InitializeUi()
+    internal static void InitializeUi(bool exclude = false)
     {
         AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
         var app = Application.Current ?? throw new InvalidOperationException("Avalonia initialization failed.");
@@ -44,7 +46,7 @@ internal static class NoticeFixture
         app.Resources["SystemAccentColor"] = Color.Parse("#53C58B");
         app.Resources["SystemControlHighlightAccentBrush"] = new SolidColorBrush(Color.Parse("#53C58B"));
         Ui.AddStyles(app.Styles);
-        CaptureVisibility.Configure(new Settings { CaptureMode = "window" });
+        CaptureVisibility.Configure(new Settings { CaptureMode = "window" }, known: !exclude);
     }
 
     internal static WorkerRecorder CreateClient(string root, CapturePhase phase) => new(new WorkerStatus
@@ -83,6 +85,10 @@ internal static class NoticeFixture
 
     internal static int Run(string[] args)
     {
+        if (args is ["--notice-presenter"])
+        {
+            return NoticePresenter.Run();
+        }
         if (args is ["--notice-fixture", "--plan"])
         {
             Console.WriteLine(Plan);
@@ -90,9 +96,11 @@ internal static class NoticeFixture
         }
         if (args is ["--notice-fixture", "--check"])
             return CheckPolicy();
-        if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay" or "loss"] ||
+        if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay" or "loss" or "presenter"] ||
             string.IsNullOrWhiteSpace(path) || path.StartsWith("--", StringComparison.Ordinal))
+        {
             return 2;
+        }
         string root = Path.GetFullPath(path);
         if (Path.Exists(root))
             return 2;
@@ -255,28 +263,42 @@ internal static class NoticeFixture
                 }
                 finally { settings.PrepareExit(); settings.Close(); }
             }
-            else if (witness != null)
-            {
-                await Watch(3000);
-                witness.Show(stack, root);
-                await Watch(4500);
-                if (notice.IsVisible || !notice.HasNotice)
-                    throw new NoticeAssertionException("Loss card did not expire independently of the current problem.");
-                stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
-                if (notice.HasNotice)
-                    throw new NoticeAssertionException("Restored status left a stale warning.");
-            }
             else
             {
                 await Watch(3000);
-                PresentStart(stack, root, note);
-                if (!notice.IsVisible)
-                    throw new IOException("Notice never opened.");
-                var rect = notice.PointToScreen(new Point(notice.Bounds.Width, notice.Bounds.Height));
-                note($"notice screen={notice.Position} to {rect}");
-                await Watch(4500);
-                if (notice.IsVisible || notice.HasNotice)
-                    throw new IOException("Notice did not expire.");
+                if (action == "presenter")
+                {
+                    await NoticePresenter.ExerciseAsync(Watch, note);
+                }
+                else if (witness != null)
+                {
+                    witness.Show(stack, root);
+                    await Watch(4500);
+                    if (notice.IsVisible || !notice.HasNotice)
+                    {
+                        throw new NoticeAssertionException("Loss card did not expire independently of the current problem.");
+                    }
+                    stack.ObserveTarget(CapturePhase.Buffering, "Buffering", false, false, null);
+                    if (notice.HasNotice)
+                    {
+                        throw new NoticeAssertionException("Restored status left a stale warning.");
+                    }
+                }
+                else
+                {
+                    PresentStart(stack, root, note);
+                    if (!notice.IsVisible)
+                    {
+                        throw new IOException("Notice never opened.");
+                    }
+                    var rect = notice.PointToScreen(new Point(notice.Bounds.Width, notice.Bounds.Height));
+                    note($"notice screen={notice.Position} to {rect}");
+                    await Watch(4500);
+                    if (notice.IsVisible || notice.HasNotice)
+                    {
+                        throw new IOException("Notice did not expire.");
+                    }
+                }
             }
             await Watch(1500);
             endObservation = Stopwatch.GetTimestamp();
@@ -341,6 +363,197 @@ internal static class NoticeFixture
             throw new IOException("Source progress gap exceeded 250 ms or clock reversed.");
     }
 
+    static async Task CheckStalledScreenshotAsync()
+    {
+        int acknowledgements = 0;
+        var drain = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var recorder = new WorkerRecorder(new WorkerStatus { Instance = "held" }, _ =>
+        {
+            Interlocked.Increment(ref acknowledgements);
+            return Task.FromResult(new WorkerReply());
+        });
+        WorkerStatus Request(int sequence) => new()
+        {
+            Instance = "held",
+            ScreenshotInProgress = true,
+            CorrelatedScreenshots = true,
+            Events = [new WorkerEvent { Kind = "prepareScreenshot", Message = "pending",
+                Sequence = sequence, CreatedQpc = Stopwatch.GetTimestamp() }]
+        };
+        recorder.WaitForNoticeExit = () => drain.Task;
+        recorder.Update(Request(1));
+        recorder.Update(Request(2));
+        await Task.Delay(1700);
+        drain.SetResult(true);
+        await Task.Delay(100);
+        recorder.WaitForNoticeExit = () => Task.FromResult(false);
+        recorder.Update(Request(3));
+        recorder.Update(Request(4));
+        if (Volatile.Read(ref acknowledgements) != 0)
+        {
+            throw new IOException("A stalled or unconfirmed helper allowed a screenshot.");
+        }
+    }
+
+    static void CheckRejectedImage<T>(string path, string digest) where T : Exception
+    {
+        try
+        {
+            using var unexpected = FullscreenNotice.OpenVerified(path, digest);
+        }
+        catch (T)
+        {
+            return;
+        }
+        throw new IOException($"Expected host rejection with {typeof(T).Name}.");
+    }
+
+    static async Task CheckHostAsync()
+    {
+        // A verifier that always rejects would also pass every negative case.
+        var runtime = Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "coreclr.dll");
+        using var sample = File.OpenRead(runtime);
+        var trustedPin = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(sample));
+        using var verified = FullscreenNotice.OpenVerified(runtime, trustedPin);
+        var fixture = typeof(NoticeFixture).Assembly.Location;
+        var pin = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(fixture)));
+        CheckRejectedImage<FileNotFoundException>(fixture + Guid.NewGuid().ToString("N"), pin);
+        CheckRejectedImage<InvalidDataException>(fixture, new string('0', 64));
+        CheckRejectedImage<UnauthorizedAccessException>(fixture, pin);
+        if (FullscreenNotice.Installed() != null || FullscreenNotice.CoversMonitor(0, 1))
+        {
+            throw new IOException("An unpackaged fixture must retain the ordinary presenter.");
+        }
+        if (FullscreenNotice.DisplayId(null) != null || FullscreenNotice.DisplayId("primary") != null ||
+            FullscreenNotice.DisplayId(@"\\.\DISPLAY") != null || FullscreenNotice.DisplayId(@"\\.\DISPLAY0") != null ||
+            FullscreenNotice.DisplayId(@"\\.\DISPLAY01") != null || FullscreenNotice.DisplayId(@"\\.\DISPLAY1 ") != null ||
+            FullscreenNotice.DisplayId(@"\\.\DISPLAY4294967296") != null ||
+            FullscreenNotice.DisplayId(@"\\.\DISPLAY1") != 1 || FullscreenNotice.DisplayId(@"\\.\display2") != 2)
+        {
+            throw new IOException("Fullscreen warning display identity was ambiguous.");
+        }
+        using var running = Process.GetCurrentProcess();
+        using var elapsed = new CancellationTokenSource();
+        elapsed.Cancel();
+        if (Native.TryWindowDisplay((nint)(-1234), out _, out _) ||
+            await FullscreenNotice.ConfirmExitAsync(running, elapsed.Token))
+        {
+            throw new IOException("An unavailable display or unconfirmed exit was accepted.");
+        }
+        var guid = Guid.ParseExact("0123456789abcdef0123456789abcdef", "N");
+        if (FullscreenNotice.RequestId(unchecked((nint)0x89abcdef), 2, guid) !=
+            "89abcdef000000020123456789abcdef0123456789abcdef")
+        {
+            throw new IOException("Host request format changed.");
+        }
+        var id = FullscreenNotice.RequestId(1, 1, Guid.NewGuid());
+        using var stop = FullscreenNotice.CreateStop(id);
+        using var reader = EventWaitHandle.OpenExisting(@"Local\F10.Loss." + id);
+        if (reader.WaitOne(0))
+        {
+            throw new IOException("Host started cancelled.");
+        }
+        bool rejected = false;
+        try
+        {
+            using var other = FullscreenNotice.CreateStop(id);
+        }
+        catch (IOException)
+        {
+            rejected = true;
+        }
+        stop.Set();
+        if (!rejected || !reader.WaitOne(0))
+        {
+            throw new IOException("Cancellation was not isolated.");
+        }
+        using var image = new MemoryStream([1, 2, 3]);
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image.ToArray()));
+        if (!FullscreenNotice.Matches(image, digest))
+        {
+            throw new IOException("Matching image rejected.");
+        }
+        image.Position = 0;
+        image.WriteByte(4);
+        image.Position = 0;
+        if (FullscreenNotice.Matches(image, digest))
+        {
+            throw new IOException("Modified image accepted.");
+        }
+
+        var hidden = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var acknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var recorder = new WorkerRecorder(new WorkerStatus { Instance = "test" }, request =>
+        {
+            if (RecorderWorker.MatchesScreenshot("current", request) &&
+                !RecorderWorker.MatchesScreenshot("previous", request) &&
+                !RecorderWorker.MatchesScreenshot(null, request))
+            {
+                acknowledged.TrySetResult();
+            }
+            return Task.FromResult(new WorkerReply());
+        });
+        if (recorder.CorrelatedScreenshots || !new WorkerRequest { AttachUi = true }.ForDispatch().CorrelateScreenshots)
+        {
+            throw new IOException("Unexpected screenshot negotiation.");
+        }
+        recorder.WaitForNoticeExit = () => hidden.Task;
+        recorder.Update(new WorkerStatus
+        {
+            Instance = "test",
+            ScreenshotInProgress = true,
+            CorrelatedScreenshots = true,
+            Events = [new WorkerEvent { Kind = "prepareScreenshot", Message = "current", Sequence = 1, CreatedQpc = Stopwatch.GetTimestamp() }]
+        });
+        if (acknowledged.Task.IsCompleted)
+        {
+            throw new IOException("Screenshot acknowledged before host exit.");
+        }
+        hidden.SetResult(true);
+        await acknowledged.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        int hides = 0, drains = 0;
+        recorder.PreparingScreenshot += () => hides++;
+        recorder.WaitForNoticeExit = () =>
+        {
+            drains++;
+            return Task.FromResult(true);
+        };
+        // A source loss cancelled preparation before the first event poll.
+        // Its stale request must not hide the warning that replaced it.
+        recorder.Update(new WorkerStatus
+        {
+            Instance = "test",
+            ScreenshotInProgress = false,
+            CorrelatedScreenshots = true,
+            Events = [new WorkerEvent { Kind = "prepareScreenshot", Message = "cancelled", Sequence = 2,
+                CreatedQpc = Stopwatch.GetTimestamp() }]
+        });
+        if (hides != 0 || drains != 0)
+        {
+            throw new IOException("Cancelled screenshot preparation hid the source warning.");
+        }
+        var legacyAck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var legacy = new WorkerRecorder(new WorkerStatus { Instance = "legacy" }, request =>
+        {
+            if (RecorderWorker.MatchesScreenshot(null, request) &&
+                !RecorderWorker.MatchesScreenshot("current", request))
+            {
+                legacyAck.TrySetResult();
+            }
+            return Task.FromResult(new WorkerReply());
+        });
+        legacy.WaitForNoticeExit = () => Task.FromResult(true);
+        legacy.Update(new WorkerStatus
+        {
+            Instance = "legacy",
+            ScreenshotInProgress = true,
+            Events = [new WorkerEvent { Kind = "prepareScreenshot", Sequence = 1, CreatedQpc = Stopwatch.GetTimestamp() }]
+        });
+        await legacyAck.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await CheckStalledScreenshotAsync();
+        Console.WriteLine("Notification host fallback, digest, cancellation, legacy and correlated screenshot ordering passed.");
+    }
+
     static int CheckPolicy()
     {
         foreach (string selector in new[] { "--notice-measure-plan", "--notice-measure-close" })
@@ -359,7 +572,8 @@ internal static class NoticeFixture
         }
         NoticeMeasurement.CheckFailure().GetAwaiter().GetResult();
         NoticeWitness.CheckPolicy();
-
+        NoticePresenter.CheckProtocol();
+        CheckHostAsync().GetAwaiter().GetResult();
         // Each adjacent borderless/fullscreen comparison changes one DXGI decision.
         (string Mode, bool Fullscreen, uint Chain, uint Present)[] cases =
         [

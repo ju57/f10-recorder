@@ -196,6 +196,7 @@ namespace F10Recorder
             public int Size; public DesktopRectangle Bounds, WorkArea; public uint Flags;
             [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
         }
+        [DllImport("user32.dll")] internal static extern bool GetWindowRect(IntPtr window, out DesktopRectangle rectangle);
         [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(DesktopPoint point, uint flags);
         [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
         [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", SetLastError = true)] static extern bool GetMonitorInformation(IntPtr monitor, ref MonitorInformation info);
@@ -206,6 +207,17 @@ namespace F10Recorder
         }
         static string PrimaryDisplayName() { return Monitor(MonitorFromPoint(new DesktopPoint(), 1)).DeviceName; }
         internal static DesktopRectangle DisplayBounds(IntPtr window) => Monitor(WindowMonitor(window)).Bounds;
+        internal static bool TryWindowDisplay(IntPtr window, out DesktopRectangle bounds, out string name)
+        {
+            // The window or output can disappear between the two native reads.
+            var info = new MonitorInformation { Size = Marshal.SizeOf<MonitorInformation>() };
+            IntPtr monitor = MonitorFromWindow(window, 0);
+            bool found = monitor != IntPtr.Zero && GetMonitorInformation(monitor, ref info);
+            bounds = info.Bounds;
+            name = info.DeviceName;
+            return found;
+        }
+
         internal static IntPtr WindowMonitor(IntPtr window) => MonitorFromWindow(window, 2);
 
         // A GDI display name is shared across the worker and UI even when their

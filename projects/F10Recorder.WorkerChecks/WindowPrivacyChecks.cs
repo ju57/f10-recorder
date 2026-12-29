@@ -188,6 +188,8 @@ internal static class WindowPrivacyChecks
             using var target = new WindowCaptureTarget(config, proof);
             var applied = Apply(proof);
             Check(applied.Error == null, "Window Apply failed. " + applied.Error);
+            var selection = applied.Status.TargetSelection;
+            Check(selection != Guid.Empty && selection != proof.Marker, "Selection tag missing or exposed the window marker.");
             static bool SameDisplay(WorkerReply reply, System.Windows.Forms.Screen expected) =>
                 string.Equals(reply.Status.NotificationDisplayName, expected.DeviceName, StringComparison.OrdinalIgnoreCase);
 
@@ -286,6 +288,7 @@ internal static class WindowPrivacyChecks
             var edited = Apply(null);
             Check(edited.Error == null && edited.Status.Config.FramesPerSecond == 24, "Unrelated Apply failed. " + edited.Error);
             config.FramesPerSecond = 30; // Keep standalone video at its declared rate.
+            Check(edited.Status.TargetSelection == selection, "An unrelated edit replaced the notice selection.");
             Note("Rejected a different window after commit and applied an unrelated setting.");
             Shot(true);
             if (systemAudio)
@@ -338,6 +341,10 @@ internal static class WindowPrivacyChecks
                     "Capture closure or completed footage missing.");
                 Note(transition + (live ? " observed, test stopped standalone capture in " : " observed without capture in ") +
                     (clock.Elapsed - at).TotalMilliseconds.ToString("F1") + " ms.");
+                if (!live && !screenshots)
+                {
+                    CheckRejectedLaunch(target, current, expected);
+                }
                 // A forced stop also releases the producer and can leave valid
                 // segments. Check the exit before restoring the window.
                 if (live) Check(session.CaptureExitCode == 0,
@@ -349,13 +356,43 @@ internal static class WindowPrivacyChecks
                     watch.Arm(null);
                 }
             }
-            if (!screenshots && !live &&
-                System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => !screen.Primary) is { } second)
+            void CheckRejectedLaunch(WindowCaptureTarget target, WindowTargetSnapshot original, CapturePhase expected)
+            {
+                Check(selector == "--window-identity-checks" && !config.SystemAudio && !live && !screenshots,
+                    "Prelaunch check requires identity-only mode.");
+                var binding = new WindowReplayBinding();
+                var capture = new CaptureLifecycle(false, _ => { });
+                Check(binding.Verify(original).Available && !target.Read().Available, "Expected a lost original window.");
+                Check(capture.TryBeginAttempt("Starting", out var attempt), "Launch attempt refused.");
+                try
+                {
+                    // Independent vetoes prevent acquisition even if source validation regresses.
+                    using var unexpected = new CaptureSession(config, root, false, () => true, original,
+                        () => binding.CheckLaunch(original, target.Read(), capture, attempt),
+                        beforeLaunch: _ => throw new IOException("Lost window reached launch admission."));
+                    throw new IOException("Lost window reached capture.");
+                }
+                catch (WindowLaunchInterruptedException)
+                {
+                    var status = capture.ReadCaptureStatus();
+                    Check(!capture.IsCurrent(attempt) && !status.Ready && status.Phase == expected,
+                        "Capture startup did not publish the observed source loss.");
+                    Note($"Launch rejected before encoder admission with {status.Phase}.");
+                }
+            }
+            void FollowSecondDisplay(System.Windows.Forms.Screen expected)
             {
                 Send("secondDisplay");
-                Until(() => System.Windows.Forms.Screen.FromHandle((nint)first.Handle).Bounds == second.Bounds &&
-                    SameDisplay(Call(new()), second), "Notifications did not follow the original window.");
+                Until(() => System.Windows.Forms.Screen.FromHandle((nint)first.Handle).Bounds == expected.Bounds &&
+                    SameDisplay(Call(new()), expected), "Notifications did not follow the original window.");
                 Note("Paused worker followed the selected window to the second screen.");
+            }
+            var second = !screenshots && !live
+                ? System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => !screen.Primary)
+                : null;
+            if (second != null)
+            {
+                FollowSecondDisplay(second);
             }
             display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
             Observe(target, "minimize", CapturePhase.TargetMinimized);
@@ -364,6 +401,22 @@ internal static class WindowPrivacyChecks
             Send("restore");
             Until(() => target.Read().Available, "Original failed to restore.");
             Check(target.Read().Generation != initial.Generation, "Restore reused stale generation.");
+            if (second != null)
+            {
+                Send("moveAndMinimize");
+                Until(() => target.Read().Phase == CapturePhase.TargetMinimized, "Moved window did not minimize.");
+                var moved = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
+                Check(moved.DeviceName != display.DeviceName && SameDisplay(Call(new()), moved),
+                    "Immediate minimization lost the new display.");
+                Send("restore");
+                Until(() => target.Read().Available, "Moved window failed to restore.");
+                var restored = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
+                Check(moved.DeviceName == restored.DeviceName && SameDisplay(Call(new()), restored),
+                    "Restoration changed the selected display.");
+                FollowSecondDisplay(second);
+                Check(!display.Primary && SameDisplay(Call(new()), display),
+                    "Replacement must be checked against the original non-primary display.");
+            }
             Note("Original restored with a fresh generation.");
             Observe(target, "duplicate", CapturePhase.WaitingForTarget);
             Send("removeDuplicate");
@@ -382,6 +435,8 @@ internal static class WindowPrivacyChecks
             proof = WindowCaptureTarget.Select(next);
             var selected = Apply(proof);
             Check(selected.Error == null, "Explicit replacement failed. " + selected.Error);
+            Check(selected.Status.TargetSelection != Guid.Empty && selected.Status.TargetSelection != selection,
+                "Same-title replacement inherited the previous notice selection.");
             Check(SameDisplay(selected, System.Windows.Forms.Screen.FromHandle((nint)next.Handle)),
                 "The explicitly selected replacement did not own the notice display.");
             using var replacement = new WindowCaptureTarget(config, proof);

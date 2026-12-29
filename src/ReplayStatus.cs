@@ -26,6 +26,9 @@ namespace F10Recorder
         internal CapturePhase Phase;
         internal string Reason;
         internal Guid? RecoveryWarningId;
+        internal static bool IsWindowLoss(CapturePhase phase) =>
+            phase is CapturePhase.TargetClosed or CapturePhase.TargetMinimized or CapturePhase.WaitingForTarget;
+
         // A reset can interrupt a healthy window without making it unavailable.
         internal static ReplaySourceLoss LossCause(CapturePhase? phase) =>
             phase is CapturePhase.TargetClosed or CapturePhase.TargetMinimized

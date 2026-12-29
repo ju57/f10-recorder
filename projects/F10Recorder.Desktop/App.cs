@@ -77,6 +77,7 @@ public sealed class App : Application
         Recorder.OverlayRequested += ToggleOverlay;
         Recorder.QuitRequested += Quit;
         Recorder.Notification += PresentNotice;
+        noticeStack.AttachRecorder(Recorder);
         Recorder.PreparingScreenshot += () =>
         {
             SettingsWindow.DismissOverlayForScreenshot();

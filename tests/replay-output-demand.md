@@ -1130,7 +1130,10 @@ No child process, capture, audio, UI, normal profile or catalog action occurs.
 
 ### --replay-capacity-monitoring-plan
 
-`--replay-capacity-monitoring-plan` previews eleven private guard/ledger cases.
+`--replay-capacity-monitoring-plan` previews fourteen private guard/ledger cases.
+Three overlap a status read with startup, cold Resume or Resume on the
+same worker. A delayed poll must never attribute a real stop to a fresh
+capture guard. The original stop remains durable until explicit Resume.
 Five compare healthy shutdown, missing producer proof, late query faults with
 and without a prior stop, and an active poll consuming the fault.
 `--replay-capacity-monitoring-checks <fresh-root>` uses controlled 2,000 ms
@@ -1385,7 +1388,9 @@ an isolated paused host and checks explicit Resume intent while the previous
 durable guard is still present, later healthy buffering, an effective subsequent
 Pause command and a new storage stop. Delay notification delivery until a
 new attempt starts. The host must present the current phase and report
-the earlier display interruption once. A second private host supplies
+the earlier display interruption once. Present a failed probe on the worker
+before its queued callback. The callback must skip the same loss after a retry
+and report a subsequent failure with its own ID. A second private host supplies
 two seconds of closed nonmedia history and an in-memory storage fixture.
 While paused, repair and restart-required Apply must be refused before retirement.
 A shortcut change and a simulated commit failure must retain paused history.
@@ -1408,7 +1413,9 @@ dummy playback ID. Missing, invalid and withdrawn receipts must all refuse
 Resume without starting a producer or saving a running preference.
 An additional isolated host uses a closed source and a rejecting image
 reader. Delay the UI acknowledgement, then deliver a new loss or a
-coalesced interruption. Neither late reply can start a read. Hold a
+coalesced interruption. Neither late reply can start a read. Interrupt
+a tagged preparation before the first UI poll. Require an interruption
+notice without a reply, timeout guidance or reader access. Hold a
 controlled read through a loss and require screenshot exclusion until
 the reader finishes. Reverse the order and request an image immediately
 after a source warning, including one coalesced with recovery. Neither
@@ -1419,8 +1426,10 @@ block. Start a preparation and repeat the same recovery warning.
 Only a different warning ID in that phase should cancel it and protect
 the following two seconds from another request. Keep the image reader
 closed. Pause explicitly after a fresh warning and verify independent
-screenshot preparation. Reject these preparations before reading. No
-image or screen content is read.
+screenshot preparation. Simulate healthy Resume, then two consecutive
+failures to confirm UI exclusion. Both should reach preparation with no
+obsolete warning veto. Require actionable feedback and no additional
+image reads. No image or screen content is read.
 On a second paused profile, replace the simulated primary during the UI
 acknowledgement. Keep the output number and change its identity, then
 keep the identity and change the output number. Neither request may

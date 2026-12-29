@@ -70,10 +70,17 @@ internal sealed class WindowReturnProbe
         string size = FormattableString.Invariant($"width={WindowMotion.Width}:height={WindowMotion.Height}");
         string graph = "gfxcapture=hwnd=" + target.Handle.ToString(CultureInfo.InvariantCulture)
             + ":capture_cursor=0:capture_border=0:" + size + ":resize_mode=scale_aspect:max_framerate=12";
+        if (MediaDependency.SupportsWindowEpoch)
+        {
+            graph += ":f10_qpc_pts=1";
+        }
         return
         [
-            "-hide_banner", "-nostats", "-loglevel", "quiet", "-f", "lavfi", "-i", graph,
+            "-hide_banner", "-nostats", "-loglevel", "quiet", "-copyts", "-f", "lavfi", "-i", graph,
             "-map", "0:v:0", "-an", "-vf", "hwdownload,format=bgra", "-fps_mode", "passthrough",
+            // Input timing, before encoder or muxer rounding. Keep stderr
+            // exclusively for one flushed timestamp record per raw picture.
+            "-stats_enc_pre", "pipe:2", "-stats_enc_pre_fmt", "{n} {ptsi} {tbi}",
             "-c:v", "rawvideo", "-threads", "1", "-frames:v",
             WindowMotion.MaximumFrames.ToString(CultureInfo.InvariantCulture), "-flush_packets", "1",
             "-f", "rawvideo", "pipe:1"
@@ -142,7 +149,7 @@ internal sealed class WindowReturnProbe
                 process = CaptureSession.StartVerifiedProcess(lease, args);
                 _lastStartQpc = Stopwatch.GetTimestamp();
                 job.Add(process);
-                reading = ReadAsync(process.StandardOutput.BaseStream, motion);
+                reading = ReadAsync(process.StandardOutput.BaseStream, motion, process.StandardError);
             }
             catch (Exception error) when (IsLaunchFailure(error))
             {
@@ -165,6 +172,8 @@ internal sealed class WindowReturnProbe
             if (process != null)
             {
                 using (process)
+                using (process.StandardOutput)
+                using (process.StandardError)
                 {
                     moved = StopAndJoin(process, job, reading, generation);
                 }
@@ -238,15 +247,43 @@ internal sealed class WindowReturnProbe
         });
     }
 
-    internal static async Task<bool> ReadAsync(Stream output, WindowMotion motion)
+    // One 2-digit index, a signed-64-bit positive time, the fixed time
+    // base and the line ending. Never read a whole unknown line first.
+    static async Task<string> ReadTimestampAsync(TextReader input, char[] record)
     {
+        for (int i = 0; i < record.Length; i++)
+        {
+            if (await input.ReadAsync(record.AsMemory(i, 1)).ConfigureAwait(false) == 0)
+            {
+                throw new IOException("Incomplete window acquisition timestamp.");
+            }
+            if (record[i] == '\n')
+            {
+                int length = i > 0 && record[i - 1] == '\r' ? i - 1 : i;
+                return new string(record, 0, length);
+            }
+        }
+        throw new IOException("Window acquisition timestamp is too long.");
+    }
+
+    internal static async Task<bool> ReadAsync(Stream output, WindowMotion motion, TextReader timestamps)
+    {
+        var line = new char[40];
         var frame = new byte[WindowMotion.FrameBytes];
         try
         {
             for (int i = 0; i < WindowMotion.MaximumFrames; i++)
             {
                 await output.ReadExactlyAsync(frame).ConfigureAwait(false);
-                if (motion.Observe(frame, Stopwatch.GetTimestamp()))
+                string record = await ReadTimestampAsync(timestamps, line).ConfigureAwait(false);
+                var fields = record.Split(' ');
+                if (fields is not [var index, var pts, "1/10000000"] ||
+                    index != i.ToString(CultureInfo.InvariantCulture) ||
+                    !long.TryParse(pts, NumberStyles.None, CultureInfo.InvariantCulture, out long ticks))
+                {
+                    throw new IOException("Missing or invalid window acquisition timestamp.");
+                }
+                if (motion.Observe(frame, Stopwatch.GetTimestamp(), TimeSpan.FromTicks(ticks)))
                 {
                     return true;
                 }
@@ -261,15 +298,16 @@ internal sealed class WindowReturnProbe
 
     static bool RequestStop(Process process)
     {
-        if (process.HasExited)
-        {
-            return false;
-        }
         bool sent = false;
         try
         {
-            process.StandardInput.WriteLine("q");
-            process.StandardInput.Flush();
+            using var input = process.StandardInput;
+            if (process.HasExited)
+            {
+                return false;
+            }
+            input.WriteLine("q");
+            input.Flush();
             sent = true;
         }
         catch (IOException)

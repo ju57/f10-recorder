@@ -49,13 +49,25 @@ internal sealed class WorkerRequest
     public WindowSelection WindowSelection;
     public bool Value;
     public bool AttachUi;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CorrelateScreenshots;
     public long AfterEvent = -1;
 
     internal WorkerRequest ForDispatch()
     {
-        if (Command != "save") return this;
+        if (Command != "save" && !AttachUi)
+        {
+            return this;
+        }
         var outgoing = (WorkerRequest)MemberwiseClone();
-        outgoing.ReplayTriggerQpc = Stopwatch.GetTimestamp();
+        if (AttachUi)
+        {
+            outgoing.CorrelateScreenshots = true;
+        }
+        if (Command == "save")
+        {
+            outgoing.ReplayTriggerQpc = Stopwatch.GetTimestamp();
+        }
         return outgoing;
     }
 
@@ -72,11 +84,18 @@ internal sealed class WorkerEvent
 {
     public long Sequence;
     public long CreatedQpc;
+    // Server-only queue tag. Never expose the window handle or its lifetime marker.
+    internal Guid? WarningScope { get; set; }
+    internal bool AppliesTo(Guid scope) => !WarningScope.HasValue || WarningScope == scope;
     public string Kind, Title, Message;
     public Guid? ReplayRequestId;
     public long? ReplayRequestedQpc;
     public DateTimeOffset? ReplayRequestedUtc;
     public string ReplayOutcome;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WindowLoss;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? WarningId;
     public int NotificationKind, Duration;
     public bool Success;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -88,6 +107,8 @@ internal sealed class WorkerEvent
         Title = notice.Title,
         Message = notice.Message,
         NotificationKind = (int)notice.Kind,
+        WarningId = notice.WarningId,
+        WindowLoss = notice.WindowLoss,
         Duration = notice.DurationMilliseconds,
         PublishedReplay = notice.Kind == F10Recorder.NotificationKind.ReplaySaved ? notice.Saved : null
     };
@@ -96,7 +117,9 @@ internal sealed class WorkerEvent
     {
         var kind = (F10Recorder.NotificationKind)NotificationKind;
         return new(Title, Message, kind, Duration,
-            kind == F10Recorder.NotificationKind.ReplaySaved ? PublishedReplay : null);
+            kind == F10Recorder.NotificationKind.ReplaySaved ? PublishedReplay : null,
+            kind == F10Recorder.NotificationKind.TargetWarning && WindowLoss,
+            kind == F10Recorder.NotificationKind.TargetWarning ? WarningId : null);
     }
 
     internal static WorkerEvent Saved(string message, bool success, ReplayRequestInfo request, string state = null) =>
@@ -111,6 +134,11 @@ internal sealed record ReplayRequestStatus(Guid RequestId, Guid SessionId, long 
 internal sealed class WorkerStatus
 {
     public string Instance;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CorrelatedScreenshots;
+    // Retire deferred notices independently of the selection. No native window identity.
+    public Guid WarningScope;
+    public Guid TargetSelection;
     public string CompletedApply;
     public string EngineCapabilityContext;
     public long Revision;
@@ -220,6 +248,7 @@ internal static partial class WorkerProtocol
 {
     // Older clients omit AudioTracks and would reset a separate profile on Apply.
     internal const int Version = 10;
+    internal const int EventHistory = 64;
     internal static bool WasStopped(string data)
     {
         try { var profile = RecordingProfile.Load(data); return profile.State.UserStopped || !profile.Status.CanWrite; }

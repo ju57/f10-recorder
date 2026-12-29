@@ -9,6 +9,58 @@ internal sealed class WindowReplayBinding
 {
     (long Handle, int Process, long Birth)? original;
 
+    long? _interruptedGeneration;
+    internal long? InterruptedGeneration => _interruptedGeneration;
+    internal void ResetDelivery() => _interruptedGeneration = null;
+
+    internal WindowTargetSnapshot CheckDelivery(WindowTargetSnapshot target, bool interrupted, WindowMotion motion = null) =>
+        WindowReplayProfile.CheckDelivery(target, ref _interruptedGeneration, interrupted, motion);
+
+    internal WindowTargetSnapshot BeforeLaunch(WindowTargetSnapshot observed, long nowMilliseconds,
+        bool reset, out int waitMilliseconds)
+    {
+        // Waiting for another sample on a live window is not a new loss.
+        // Check the real target before asking for fresh motion proof.
+        waitMilliseconds = RetryWaitMilliseconds(nowMilliseconds, observed?.Available == true, reset);
+        return observed == null || waitMilliseconds > 0 ? observed : CheckDelivery(observed, false);
+    }
+
+    long _retryAtMilliseconds;
+
+    internal void DelayEncoderRetry(long nowMilliseconds, int failures)
+    {
+        int seconds = ReplayEngine.RetryDelaySeconds(failures);
+        _retryAtMilliseconds = nowMilliseconds + seconds * 1000;
+    }
+
+    // Back off encoder launches, never observation of the original window.
+    internal int RetryWaitMilliseconds(long nowMilliseconds, bool available, bool reset)
+    {
+        if (!available || reset || nowMilliseconds >= _retryAtMilliseconds)
+        {
+            _retryAtMilliseconds = 0;
+            return 0;
+        }
+        return (int)Math.Min(100, _retryAtMilliseconds - nowMilliseconds);
+    }
+
+    internal bool CheckLaunch(WindowTargetSnapshot expected, WindowTargetSnapshot actual,
+        CaptureLifecycle capture, CaptureAttempt attempt, bool inputLost = false)
+    {
+        var observed = Verify(actual);
+        if (!ScreenshotCapture.SameTarget(expected, observed))
+        {
+            throw new WindowLaunchInterruptedException(capture, attempt, observed);
+        }
+        if (inputLost)
+        {
+            // The producer can block on video before connecting the audio pipe.
+            // Keep the loss latched beyond startup cleanup on this generation.
+            throw new WindowLaunchInterruptedException(capture, attempt, CheckDelivery(observed, true));
+        }
+        return true;
+    }
+
     internal WindowTargetSnapshot Verify(WindowTargetSnapshot target)
     {
         if (target != null && !target.Available) return target;
@@ -24,6 +76,25 @@ internal sealed class WindowReplayBinding
             Reason = "Application unavailable. Select the window again to resume."
         };
     }
+}
+
+// The launch predicate can run under the producer lock. Carry the observation
+// out of that lock before notifying observers, but publish before disposal waits.
+internal sealed class WindowLaunchInterruptedException : OperationCanceledException
+{
+    readonly CaptureLifecycle _capture;
+    readonly CaptureAttempt _attempt;
+    readonly CapturePhase _phase;
+
+    internal WindowLaunchInterruptedException(CaptureLifecycle capture, CaptureAttempt attempt, WindowTargetSnapshot observed)
+        : base(observed.Available ? "The selected window changed during startup. Checking it again." : observed.Reason)
+    {
+        _capture = capture;
+        _attempt = attempt;
+        _phase = observed.Available ? CapturePhase.WaitingForTarget : observed.Phase;
+    }
+
+    internal void ReportLoss() => _capture.SourceUnavailable(_phase, Message, attempt: _attempt);
 }
 
 internal enum WindowCanvas

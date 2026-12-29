@@ -6,11 +6,20 @@ namespace F10Recorder;
 // This route never constructs a recorder, CaptureSession, window or encoder.
 internal static class CaptureStatusChecks
 {
+    const string InterruptionReport = "[Parsed_gfxcapture_0 @ 00000130fb8aea40] F10 window acquisition interrupted";
+
     static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     sealed class FailedReader : MemoryStream
     {
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
             => ValueTask.FromException<int>(new IOException("Controlled window pipe failure."));
+    }
+
+    static async Task<bool> ReadPicturesAsync(Stream input, WindowMotion motion)
+    {
+        using var times = new StringReader(string.Join("\n", Enumerable.Range(0, WindowMotion.MaximumFrames)
+            .Select(index => FormattableString.Invariant($"{index} {index * TimeSpan.TicksPerSecond / 12} 1/10000000"))) + "\n");
+        return await WindowReturnProbe.ReadAsync(input, motion, times).ConfigureAwait(false);
     }
 
     internal static int Run(string root)
@@ -71,6 +80,7 @@ internal static class CaptureStatusChecks
             int graph = Array.IndexOf(args, "-i") + 1;
             Require(args.Count(a => a == "-i") == 1 && args[graph] ==
                 "gfxcapture=hwnd=123:capture_cursor=0:capture_border=0:width=160:height=90:resize_mode=scale_aspect:max_framerate=12"
+                    + (MediaDependency.SupportsWindowEpoch ? ":f10_qpc_pts=1" : "")
                 && args.Contains("-an") && args[Array.IndexOf(args, "-frames:v") + 1] == "12"
                 && args[^1] == "pipe:1" && !args.Any(a => a.Contains("ddagrab") || a.Contains("hmonitor")),
                 "Observation changed source, acquired audio or changed the frame limit.");
@@ -79,7 +89,7 @@ internal static class CaptureStatusChecks
             Require(!probe.Observe(target, motion, () => false) && probe.Ready,
                 "A stopped observation launched a reader.");
             using var staticInput = new MemoryStream(new byte[13 * WindowMotion.FrameBytes]);
-            var still = WindowReturnProbe.ReadAsync(staticInput, motion);
+            var still = ReadPicturesAsync(staticInput, motion);
             Require(!still.GetAwaiter().GetResult() &&
                 staticInput.Position == 12 * WindowMotion.FrameBytes, "Read exceeded twelve static pictures.");
             var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
@@ -98,7 +108,7 @@ internal static class CaptureStatusChecks
                 var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
                 using var motion = new WindowMotion(waiting);
                 var probe = new WindowReturnProbe();
-                var early = WindowReturnProbe.ReadAsync(input, motion);
+                var early = ReadPicturesAsync(input, motion);
                 probe.JoinReader(early, 7, interrupted: true);
                 Require(probe.Waiting(waiting, WindowCanvas.FullHd) == waiting,
                     "A deliberate stop raised a false alarm.");
@@ -114,7 +124,7 @@ internal static class CaptureStatusChecks
         {
             using var broken = new FailedReader();
             using var motion = new WindowMotion(new WindowTargetSnapshot { Phase = CapturePhase.Starting });
-            var failure = WindowReturnProbe.ReadAsync(broken, motion);
+            var failure = ReadPicturesAsync(broken, motion);
             try
             {
                 failure.GetAwaiter().GetResult();
@@ -133,7 +143,7 @@ internal static class CaptureStatusChecks
             var warning = probe.Waiting(waiting, WindowCanvas.FullHd);
             Require(warning.Phase == CapturePhase.Recovering && !warning.Available &&
                 warning.Reason.Contains("Could not read the selected window"), "The pipe failure was not actionable.");
-            probe.JoinReader(WindowReturnProbe.ReadAsync(broken, motion), 7, interrupted: false);
+            probe.JoinReader(ReadPicturesAsync(broken, motion), 7, interrupted: false);
             Require(probe.Waiting(waiting, WindowCanvas.FullHd) == warning, "Retries repeated a read warning.");
             var next = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 8 };
             Require(probe.Waiting(next, WindowCanvas.FullHd) == next, "A new generation inherited the warning.");
@@ -208,14 +218,14 @@ internal static class CaptureStatusChecks
             using var motion = new WindowMotion(target);
             var probe = new WindowReturnProbe();
             using var truncated = new MemoryStream();
-            probe.JoinReader(WindowReturnProbe.ReadAsync(truncated, motion), 7, interrupted: false);
+            probe.JoinReader(ReadPicturesAsync(truncated, motion), 7, interrupted: false);
             var failure = probe.Waiting(waiting, WindowCanvas.FullHd);
             Require(failure.Phase == CapturePhase.Recovering, "Missing initial read error.");
             probe.JoinReader(Task.FromResult(false), 7, interrupted: true);
             Require(probe.Waiting(waiting, WindowCanvas.FullHd) == failure,
                 "An interrupted read incorrectly cleared the previous error.");
             using var complete = new MemoryStream(new byte[WindowMotion.MaximumFrames * WindowMotion.FrameBytes]);
-            Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(complete, motion), 7,
+            Require(!probe.JoinReader(ReadPicturesAsync(complete, motion), 7,
                     interrupted: false, spontaneousExitCode: 0) &&
                 probe.Waiting(waiting, WindowCanvas.FullHd) == waiting && !waiting.Available && interrupted == 7,
                 "A complete static retry left a stale error or granted a new session.");
@@ -236,7 +246,7 @@ internal static class CaptureStatusChecks
             probe.ProducerAttached();
             using var broken = new FailedReader();
             using var motion = new WindowMotion(waiting);
-            var failure = WindowReturnProbe.ReadAsync(broken, motion);
+            var failure = ReadPicturesAsync(broken, motion);
             Require(!probe.JoinReader(failure, 7, interrupted: true, spontaneousExitCode: 0) &&
                 probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
                 "A spontaneous exit masked an incomplete read during shutdown.");
@@ -286,7 +296,7 @@ internal static class CaptureStatusChecks
                     {
                         frame[4 * p + channel] = (byte)levels[i];
                     }
-                    pictures.Observe(frame, end - (times[^1] - times[i]) * tick);
+                    pictures.Observe(frame, end - (times[^1] - times[i]) * tick, TimeSpan.FromMilliseconds(times[i]));
                 }
                 return WindowReplayProfile.CheckDelivery(Target(), ref interrupted, false, pictures).Available;
             }
@@ -297,13 +307,14 @@ internal static class CaptureStatusChecks
                 "A static or single late frame allowed launch.");
             Require(!Accepted([0, 40, 80, 0], regular) && !Accepted(motion, [0, 4, 8, 12]) &&
                 !Accepted(motion, [0, 80, 160, 1100]), "Old, repeated or burst frames allowed launch.");
+            Require(!Accepted(motion, [10, 93, 176, 260]), "A partial read started after acquisition zero.");
             Require(!Accepted(motion, regular, 287) && !Accepted(motion, regular, channel: 3),
                 "Small or transparent-only changes allowed launch.");
             using var sample = new WindowMotion(original);
             foreach (int i in Enumerable.Range(0, 4))
             {
                 Array.Fill(frame, (byte)motion[i]);
-                sample.Observe(frame, now - (240 - regular[i]) * tick);
+                sample.Observe(frame, now - (240 - regular[i]) * tick, TimeSpan.FromMilliseconds(regular[i]));
             }
             Require(sample.Confirmed(Target(), now), "Four independent pictures failed the motion check.");
             foreach (var replace in new Action<WindowTargetSnapshot>[]
@@ -321,6 +332,192 @@ internal static class CaptureStatusChecks
             Require(!WindowReplayProfile.CheckDelivery(original, ref interrupted, false).Available &&
                 !WindowReplayProfile.CheckDelivery(original, ref interrupted, true, sample).Available,
                 "Uncommitted proof or another interruption erased the original latch.");
+        });
+        static void RejectTimestamp(string row)
+        {
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, Generation = 7 };
+            using var input = new MemoryStream(new byte[WindowMotion.FrameBytes * WindowMotion.MaximumFrames]);
+            using var pictures = new WindowMotion(target);
+            using var times = new StringReader(row);
+            var probe = new WindowReturnProbe();
+            var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
+            Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(input, pictures, times), 7, false) &&
+                input.Position == WindowMotion.FrameBytes &&
+                probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
+                "Unpaired timing did not interrupt the read.");
+            Require(row.Length < 64 || times.Peek() == '0', "An oversized input record was consumed.");
+        }
+
+        Check("window-return-pairs-input-times-with-raw-pictures", () =>
+        {
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, Generation = 7 };
+            var args = WindowReturnProbe.Arguments(target);
+            Require(args.Contains("-copyts") && args[Array.IndexOf(args, "-stats_enc_pre") + 1] == "pipe:2" &&
+                args[Array.IndexOf(args, "-stats_enc_pre_fmt") + 1] == "{n} {ptsi} {tbi}" &&
+                args[Array.IndexOf(args, "-fps_mode") + 1] == "passthrough", "Reader retimed its input.");
+            foreach (string row in new[] { "", "0 0 1/12", "1 0 1/10000000", "0 -1 1/10000000", "0 x 1/10000000" })
+            {
+                RejectTimestamp(row + "\n");
+            }
+        });
+        Check("window-return-limits-timestamp-records", () =>
+        {
+            foreach (string row in new[] { "0 0 1/10000000", new string('0', 4096) + "\n" })
+            {
+                RejectTimestamp(row);
+            }
+        });
+        static void SetRegion(byte[] frame, int pixels, int level, int alpha)
+        {
+            for (int p = 0; p < pixels; p++)
+            {
+                frame[4 * p] = (byte)level;
+                frame[4 * p + 3] = (byte)alpha;
+            }
+        }
+
+        Check("original-window-resumes-on-sustained-small-updates", () =>
+        {
+            var target = new WindowTargetSnapshot
+            {
+                Phase = CapturePhase.Starting, Handle = 123, ProcessId = 44, ProcessStartedUtcTicks = 654, Generation = 7
+            };
+            long? interrupted = null;
+            Require(!WindowReplayProfile.CheckDelivery(target, ref interrupted, true).Available,
+                "The stall was not latched.");
+            bool Released(int[] levels, int[] acquisitionMilliseconds = null, int deliveryStepMilliseconds = 0)
+            {
+                var frame = new byte[WindowMotion.FrameBytes];
+                long end = System.Diagnostics.Stopwatch.GetTimestamp();
+                long step = deliveryStepMilliseconds == 0 ? System.Diagnostics.Stopwatch.Frequency / 12
+                    : System.Diagnostics.Stopwatch.Frequency * deliveryStepMilliseconds / 1000;
+                long first = end - (levels.Length - 1) * step;
+                using var pictures = new WindowMotion(target, first - step);
+                var epoch = System.Diagnostics.Stopwatch.GetElapsedTime(0, first);
+                for (int i = 0; i < levels.Length; i++)
+                {
+                    SetRegion(frame, 287, levels[i], i);
+                    long delivered = end - (levels.Length - 1 - i) * step;
+                    TimeSpan acquired = acquisitionMilliseconds == null
+                        ? TimeSpan.FromTicks(i * TimeSpan.TicksPerSecond / 12)
+                        : TimeSpan.FromMilliseconds(acquisitionMilliseconds[i]);
+                    pictures.Observe(frame, delivered, epoch + acquired);
+                }
+                return WindowReplayProfile.CheckDelivery(target, ref interrupted, false, pictures).Available;
+            }
+
+            Require(!Released([0, 40, 80, 120, 0, 40, 80, 120]), "Repeating old frames released a stall.");
+            int[] updates = [0, 40, 80, 120, 160, 200];
+            Require(!Released(updates, [0, 83, 166, 166, 333, 416]), "Duplicate input time accepted.");
+            Require(!Released(updates, [0, 83, 166, 80, 333, 416]), "Backward input time accepted.");
+            Require(!Released(updates, [0, 1, 2, 3, 4, 5]), "Buffered burst looked fresh at the pipe.");
+            Require(!Released(updates, [0, 83, 166, 250, 333, 416], deliveryStepMilliseconds: 120),
+                "Growing delivery delay went undetected.");
+            Require(!Released(updates, deliveryStepMilliseconds: 2), "Rapid replay of old input looked fresh.");
+            using (var relative = new WindowMotion(target))
+            {
+                var old = new byte[WindowMotion.FrameBytes];
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                for (int i = 0; i < 6; i++)
+                {
+                    SetRegion(old, 287, i * 40, i);
+                    relative.Observe(old, now + i * System.Diagnostics.Stopwatch.Frequency / 10,
+                        TimeSpan.FromMilliseconds(i * 100));
+                }
+                Require(!relative.Confirmed(target, now + System.Diagnostics.Stopwatch.Frequency / 2),
+                    "A relative clock alone enabled small-motion recovery.");
+            }
+            Require(!Released(updates, [60, 143, 226, 310, 393, 476]), "An uncorroborated future clock released a stall.");
+            Require(!Released([0, 1, 2, 3, 4, 5]), "Subthreshold changes released a stall.");
+            Require(!Released([0, 120, 1, 121, 0, 120, 1, 121]),
+                "Alpha changes turned a four-picture loop into a return.");
+            Require(!Released([0, 120, 0, 121, 0, 122, 0, 123, 0, 120, 0, 121]),
+                "A repeating background counted toward six distinct updates.");
+            Require(Released([0, 120, 0, 121, 0, 122, 0, 123, 0, 124, 0, 125]) &&
+                Released([120, 0, 121, 0, 122, 0, 123, 0, 124, 0, 125, 0]),
+                "An unchanged background between bright updates stalled the original window.");
+            Require(Released([0, 120, 1, 121, 2, 122]),
+                "Alternating distinct bright and dark updates failed to release a stall.");
+            Require(Released(updates),
+                "Sustained fresh updates confined to the same 287 pixels did not release a stall.");
+        });
+        Check("window-return-rejects-paced-old-acquisitions", () =>
+        {
+            var target = new WindowTargetSnapshot
+            {
+                Phase = CapturePhase.Starting, Handle = 125, ProcessId = 44, ProcessStartedUtcTicks = 654, Generation = 7
+            };
+            long second = System.Diagnostics.Stopwatch.Frequency;
+            long launch = System.Diagnostics.Stopwatch.GetTimestamp() - second;
+            long first = launch + second / 5;
+            bool Released(TimeSpan acquisitionStart, int pixels = 287)
+            {
+                using var pictures = new WindowMotion(target, launch);
+                var raw = new byte[WindowMotion.FrameBytes];
+                for (int i = 0; i < 6; i++)
+                {
+                    SetRegion(raw, pixels, i * 40, i);
+                    var acquired = acquisitionStart + TimeSpan.FromMilliseconds(i * 100);
+                    pictures.Observe(raw, first + i * second / 10, acquired);
+                }
+                return pictures.Confirmed(target, first + second / 2);
+            }
+            var actual = System.Diagnostics.Stopwatch.GetElapsedTime(0, first);
+            Require(!Released(TimeSpan.Zero), "Paced relative input replayed from zero released the stall.");
+            Require(!Released(actual - TimeSpan.FromSeconds(2)), "Six old frames from before launch allowed return.");
+            Require(!Released(actual - TimeSpan.FromMilliseconds(175)), "Delayed acquisition passed as current.");
+            Require(!Released(actual + TimeSpan.FromSeconds(1)), "Acquisition from the future released a stall.");
+            Require(!Released(actual - TimeSpan.FromSeconds(2), 288), "Old broad motion released a stall.");
+            Require(Released(actual, 288), "Fresh broad motion failed on the native clock.");
+            Require(Released(actual), "Fresh native submissions could not resume a stalled source.");
+        });
+        Check("native-window-loss-precedes-first-encoder-report", () =>
+        {
+            var progress = new CaptureVideoProgress();
+            progress.Launched(System.Diagnostics.Stopwatch.GetTimestamp());
+            Require(!progress.ObserveWindowInput(InterruptionReport + " again") &&
+                !progress.ObserveWindowInput(InterruptionReport.Replace("gfxcapture", "ddagrab")) &&
+                !progress.ObserveWindowInput(InterruptionReport.Replace("00000130fb8aea40", "bad address")) &&
+                !progress.Stalled(8), "An unrelated diagnostic halted a slow start.");
+            Require(progress.ObserveWindowInput(InterruptionReport) && progress.Stalled(1.2) &&
+                progress.PollDelayMilliseconds(1.2) == 0,
+                "No confirmed loss while the selected window stopped before the first encoder report.");
+            progress.Observe(30, 1.3);
+            Require(progress.Stalled(1.3), "A late encoder count erased confirmed native input loss.");
+            var running = new CaptureVideoProgress();
+            running.Observe(5, 1);
+            Require(running.ObserveWindowInput(InterruptionReport) && running.Stalled(1.2),
+                "A buffered frame overrode the native interruption.");
+        });
+        Check("window-input-loss-during-audio-connection", () =>
+        {
+            var target = new WindowTargetSnapshot
+            {
+                Phase = CapturePhase.Starting, Handle = 123, ProcessId = 24, ProcessStartedUtcTicks = 123, Generation = 7
+            };
+            var binding = new WindowReplayBinding();
+            var progress = new CaptureVideoProgress();
+            var capture = new CaptureLifecycle(false, _ => { });
+            Require(capture.TryBeginAttempt("Starting", out var attempt), "Could not start the original window.");
+            bool SourceValid() => binding.CheckLaunch(target, target, capture, attempt, progress.WindowInputLost);
+            Require(SourceValid(), "Slow audio connection alone stopped an available source.");
+            Require(progress.ObserveWindowInput(InterruptionReport), "Native signal missed.");
+            try
+            {
+                SourceValid();
+                throw new InvalidOperationException("The audio connection kept waiting after window acquisition stopped.");
+            }
+            catch (WindowLaunchInterruptedException loss)
+            {
+                loss.ReportLoss();
+            }
+            var status = capture.ReadCaptureStatus();
+            Require(status.Phase == CapturePhase.WaitingForTarget && !status.Ready && !capture.IsCurrent(attempt),
+                "Startup loss was not published before producer cleanup.");
+            Require(binding.InterruptedGeneration == target.Generation && !binding.CheckDelivery(target, false).Available,
+                "The next launch bypassed motion proof after a startup stall.");
+            binding.ResetDelivery();
+            Require(binding.CheckDelivery(target, false).Available, "An explicit restart could not clear the stall.");
         });
         Check("unconfirmed-video-launch-is-feedback-only", () =>
         {
@@ -410,6 +607,106 @@ internal static class CaptureStatusChecks
             capture.AttachProcess(fresh, () => true);
             capture.Publish(fresh, CapturePhase.Buffering, "Fresh buffer", true);
             Require(capture.ReadCaptureStatus().Ready, "Fresh output after resume was rejected.");
+        });
+        Check("failed-encoder-after-motion-keeps-delay-and-needs-new-evidence", () =>
+        {
+            var binding = new WindowReplayBinding();
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, ProcessId = 24,
+                ProcessStartedUtcTicks = 1234, Generation = 7 };
+            Require(!binding.CheckDelivery(target, true).Available, "Missing first stall.");
+            using var motion = new WindowMotion(target);
+            var frame = new byte[WindowMotion.FrameBytes];
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long tick = System.Diagnostics.Stopwatch.Frequency / 1000;
+            for (int i = 0; i < 4; i++)
+            {
+                Array.Fill(frame, (byte)(40 * i));
+                motion.Observe(frame, now - (3 - i) * 80 * tick, TimeSpan.FromMilliseconds(i * 80));
+            }
+            Require(binding.CheckDelivery(target, false, motion).Available, "Fresh input did not permit a launch.");
+            // No producer attached. A second startup failure must wait four
+            // seconds even when another silent observation is already due.
+            binding.DelayEncoderRetry(1000, 2);
+            binding.BeforeLaunch(target, 1100, false, out int firstMilliseconds);
+            binding.BeforeLaunch(target, 3100, false, out int dueMilliseconds);
+            var pending = binding.BeforeLaunch(target, 5000, false, out int readyMilliseconds);
+            Require(firstMilliseconds == 100 && dueMilliseconds == 100 && readyMilliseconds == 0 &&
+                !pending.Available && binding.InterruptedGeneration == target.Generation,
+                "The motion gate cleared the retry or reused prior proof.");
+            binding.DelayEncoderRetry(6000, 3);
+            var lost = new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Generation = 7 };
+            Require(binding.BeforeLaunch(lost, 6100, false, out int delayMilliseconds) == lost && delayMilliseconds == 0,
+                "A genuine minimize waited for the encoder retry.");
+        });
+        Check("encoder-backoff-does-not-block-window-loss", () =>
+        {
+            var binding = new WindowReplayBinding();
+            foreach (int failures in new[] { 1, 2, 3, 4, 5, 25 })
+            {
+                const long StartMilliseconds = 1_000_000;
+                long deadline = StartMilliseconds + (failures == 1 ? 2 : 4) * 1000;
+                binding.DelayEncoderRetry(StartMilliseconds, failures);
+                Require(binding.RetryWaitMilliseconds(StartMilliseconds, true, false) == 100 &&
+                    binding.RetryWaitMilliseconds(deadline - 1, true, false) == 1 &&
+                    binding.RetryWaitMilliseconds(deadline, true, false) == 0,
+                    "Healthy target lost the encoder retry deadline.");
+                binding.DelayEncoderRetry(StartMilliseconds, failures);
+                Require(binding.RetryWaitMilliseconds(StartMilliseconds + 100, false, false) == 0 &&
+                    binding.RetryWaitMilliseconds(StartMilliseconds + 200, true, false) == 0,
+                    "Source loss or the original's return waited for the old encoder retry.");
+                binding.DelayEncoderRetry(StartMilliseconds, failures);
+                Require(binding.RetryWaitMilliseconds(StartMilliseconds + 100, true, true) == 0,
+                    "Pause or restart did not supersede the retry.");
+            }
+        });
+        Check("window-launch-loss-survives-recovery-cleanup", () =>
+        {
+            var original = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 9,
+                ProcessId = 5, ProcessStartedUtcTicks = 100, Generation = 1, ApplicationName = "same" };
+            var binding = new WindowReplayBinding();
+            binding.Verify(original);
+            var restored = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 9,
+                ProcessId = 5, ProcessStartedUtcTicks = 100, Generation = 2, ApplicationName = "same" };
+            var replacement = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 10,
+                ProcessId = 5, ProcessStartedUtcTicks = 100, Generation = 1, ApplicationName = "same" };
+            var minimized = new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Reason = "Minimized" };
+            void Lose(WindowTargetSnapshot observed, CapturePhase phase,
+                Action<CaptureLifecycle> command = null, string expectedMessage = null)
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                Require(capture.TryBeginAttempt("Starting", out var attempt), "Attempt refused.");
+                Require(binding.CheckLaunch(original, original, capture, attempt), "Original window rejected.");
+                try
+                {
+                    binding.CheckLaunch(original, observed, capture, attempt: attempt);
+                    throw new InvalidOperationException("Launch admitted a changed window.");
+                }
+                catch (WindowLaunchInterruptedException loss)
+                {
+                    Require(capture.IsCurrent(attempt), "Loss was published before ReportLoss.");
+                    command?.Invoke(capture);
+                    loss.ReportLoss();
+                    Require(!capture.IsCurrent(attempt), "Launch loss left the attempt live.");
+                    capture.Publish(attempt, CapturePhase.Recovering, "Retry", false);
+                    capture.EndAttempt(attempt);
+                    var status = capture.ReadCaptureStatus();
+                    Require(status.Phase == phase && !status.Ready, "Launch cleanup overwrote loss or a newer command.");
+                    if (expectedMessage != null)
+                    {
+                        Require(status.Message == expectedMessage, "Stale loss changed the expected status.");
+                    }
+                }
+            }
+            Lose(minimized, CapturePhase.TargetMinimized, expectedMessage: "Minimized");
+            Lose(replacement, CapturePhase.TargetClosed);
+            Lose(restored, CapturePhase.WaitingForTarget);
+            Lose(new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Ambiguous" }, CapturePhase.WaitingForTarget);
+            Lose(minimized, CapturePhase.Stopped, capture => capture.Close());
+            Lose(minimized, CapturePhase.Paused, capture => capture.Pause(true));
+            Lose(minimized, CapturePhase.Starting, capture => capture.Restart());
+            Lose(minimized, CapturePhase.Starting, capture =>
+                Require(capture.TryBeginAttempt("New", out _), "New attempt refused."), "New");
+            Require(binding.Verify(restored).Available, "A fresh attempt cannot resume the original window.");
         });
         Check("delayed-ready-after-pause", () =>
         {
@@ -571,17 +868,51 @@ internal static class CaptureStatusChecks
                 Require(checkedTarget.Available != minimize &&
                     WindowTargetSnapshot.LossCause(checkedTarget.Phase) == expected,
                     "An environment reset was mistaken for a window observation.");
-                capture.SourceUnavailable(checkedTarget.Phase, "Window stopped",
-                    producerInterrupted: true);
+                capture.WindowChanged(checkedTarget, 7, producerInterrupted: true);
                 Require(capture.RestartPending != minimize, "An observation consumed an unrelated reset.");
                 capture.CompleteReset(reset);
                 capture.TryBeginAttempt("Retry", out _);
-                Require(capture.ReadCaptureStatus(presenting: true) is
-                    { EarlierSourceLoss: true, Phase: CapturePhase.Starting, Ready: false } &&
+                var presentation = capture.ReadCaptureStatus(presenting: true);
+                Require(presentation is { EarlierSourceLoss: true, Phase: CapturePhase.Starting, Ready: false } &&
+                    presentation.EarlierLoss?.WindowLoss == minimize &&
                     !capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
                     "A display reset erased the window interruption before delivery.");
             });
         }
+        Check("window-return-between-supervisor-reads", () =>
+        {
+            static WindowTargetSnapshot Original(long generation) => new()
+            {
+                Phase = CapturePhase.Starting, Handle = 71, ProcessId = 42, ProcessStartedUtcTicks = 123,
+                Generation = generation, Reason = "Checking the original."
+            };
+            foreach (bool attached in new[] { false, true })
+            {
+                var binding = new WindowReplayBinding();
+                var start = binding.Verify(Original(7));
+                var capture = new CaptureLifecycle(false, _ => { });
+                Require(capture.TryBeginAttempt("Starting", out var attempt), "Attempt refused.");
+                if (attached)
+                {
+                    capture.AttachProcess(attempt, () => true);
+                    capture.Publish(attempt, CapturePhase.Buffering, "Buffering", true);
+                }
+                // A screenshot read saw the missing window. It returned
+                // before launch verification or the next producer poll.
+                var restored = binding.Verify(Original(8));
+                Require(restored.Available, "The original was rejected.");
+                capture.WindowChanged(restored, start.Generation, producerInterrupted: attached);
+                Require(!capture.IsCurrent(attempt) && !capture.ReadCaptureStatus().Ready, "Old producer survived.");
+                var warnings = new List<RecorderNotice>();
+                var notices = new RecorderNotifications(item => warnings.Add(WorkerEvent.Notice(item).ToNotice()));
+                var current = capture.ReadCaptureStatus(presenting: true);
+                DeliverStatus(notices, current);
+                DeliverStatus(notices, capture.ReadCaptureStatus(presenting: true));
+                Require(current.Phase == CapturePhase.Starting && current.Message == restored.Reason &&
+                    warnings is [{ WindowLoss: true, WarningId: not null, Message: RecorderNotifications.InterruptionDetail }],
+                    "A restored window lost its interruption identity or displayed stale instructions.");
+            }
+        });
         Check("late-window-failure-before-next-owner-read", () =>
         {
             var capture = new CaptureLifecycle(false, _ => { });
@@ -724,6 +1055,155 @@ internal static class CaptureStatusChecks
                 cards.GetValueOrDefault(NotificationKind.Info) == "Replay saved",
                 "A successful save replaced the display outage warning.");
         });
+        Check("queued-loss-belongs-to-selected-window", () =>
+        {
+            var original = Guid.NewGuid();
+            var replacement = Guid.NewGuid();
+            var loss = new WorkerEvent { Kind = "notification", WarningScope = original };
+            var saved = new WorkerEvent { Kind = "saved" };
+            Require(loss.AppliesTo(original) && !loss.AppliesTo(replacement) && saved.AppliesTo(replacement),
+                "A queued loss followed another selection or a Save result disappeared.");
+            var events = Enumerable.Range(1, 16).Select(i => new WorkerEvent
+            {
+                Sequence = i, Kind = "notification", WarningScope = original
+            }).ToList();
+            saved.Sequence = 17;
+            events.Add(saved);
+            Require(RecorderWorker.ReadEvents(events, 0, original).Length == 16 &&
+                RecorderWorker.ReadEvents(events, 0, replacement).SequenceEqual(new[] { saved }) &&
+                RecorderWorker.ReadEvents(events, saved.Sequence, replacement).Length == 0 &&
+                RecorderWorker.ReadEvents(events, -1, replacement).Length == 0,
+                "Old losses blocked pagination, replayed at attach or duplicated a Save.");
+            string wire = JsonSerializer.Serialize(loss, WorkerProtocol.Json);
+            Require(!wire.Contains(nameof(WorkerEvent.WarningScope), StringComparison.Ordinal),
+                "A server-only queue tag escaped into the event payload.");
+        });
+        Check("discard-ended-window-warnings-on-manual-commands-only", () =>
+        {
+            var notices = new RecorderNotifications(_ => { });
+            var saved = new WorkerEvent { Kind = "saved", Sequence = 2 };
+            WorkerEvent[] Pending() =>
+            [
+                new() { Kind = "notification", Sequence = 1, WarningScope = notices.WarningScope },
+                saved
+            ];
+            WorkerEvent[] Read(WorkerEvent[] events) => RecorderWorker.ReadEvents(events, 0, notices.WarningScope);
+            var prior = Pending();
+            notices.CaptureChanged(CapturePhase.Starting, "Display changed", false, false,
+                new Settings { CaptureMode = "window" }, true);
+            Require(Read(prior).SequenceEqual(prior), "An automatic return lost the window warning.");
+            notices.ResetConfirmation();
+            Require(Read(prior).SequenceEqual([saved]), "A queued loss survived explicit restart.");
+            var next = Pending();
+            notices.PauseChanged(true);
+            notices.PauseChanged(false);
+            Require(Read(next).SequenceEqual([saved]), "A queued loss survived Pause and Resume.");
+            Require(Read(Pending()).Length == 2, "The new warning or saved result vanished.");
+        });
+        Check("screenshot-guard-follows-warning-lifetime", () =>
+        {
+            var notices = new RecorderNotifications(_ => { });
+            long second = System.Diagnostics.Stopwatch.Frequency;
+            var id = Guid.NewGuid();
+            notices.ProtectWarning(id, second);
+            notices.CaptureChanged(CapturePhase.Buffering, "Automatic return", true, false,
+                new Settings { CaptureMode = "window" }, true);
+            notices.ProtectWarning(id, 2 * second);
+            Require(notices.ProtectsWarning(3 * second - 1) && !notices.ProtectsWarning(3 * second),
+                "Automatic return or a reminder moved the two-second deadline.");
+            notices.ProtectWarning(Guid.NewGuid(), 3 * second);
+            notices.ResetConfirmation();
+            Require(!notices.ProtectsWarning(3 * second), "A retired warning blocked the new selection.");
+            notices.ProtectWarning(id, 4 * second);
+            notices.PauseChanged(true);
+            notices.PauseChanged(false);
+            Require(!notices.ProtectsWarning(4 * second), "A resumed source inherited screenshot exclusion.");
+            notices.ProtectWarning(null, 5 * second);
+            Require(notices.ProtectsWarning(5 * second), "The current source lost the screenshot guard.");
+        });
+        Check("screenshot-cancellation-preserves-untagged-reply-isolation", () =>
+        {
+            using var interrupted = new CancellationTokenSource();
+            var ack = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var tagged = RecorderWorker.WaitForScreenshotAsync(ack.Task, "cancelled", interrupted.Token);
+            var legacy = RecorderWorker.WaitForScreenshotAsync(ack.Task, null, interrupted.Token);
+            interrupted.Cancel();
+            Require(!legacy.IsCompleted, "An untagged acknowledgement could release a newer request.");
+            ack.SetResult();
+            legacy.GetAwaiter().GetResult();
+            var timedOut = RecorderWorker.WaitForScreenshotAsync(Task.FromException(new TimeoutException()), null,
+                interrupted.Token);
+            foreach (var request in new[] { tagged, timedOut })
+            {
+                try
+                {
+                    request.GetAwaiter().GetResult();
+                    throw new IOException("Cancelled preparation succeeded.");
+                }
+                catch (OperationCanceledException error) when (error.CancellationToken == interrupted.Token)
+                {
+                    // The host can report interruption without suggesting a restart.
+                }
+            }
+        });
+        Check("notice-exit-timeout-keeps-screenshot-blocked-with-recovery", () =>
+        {
+            int reads = 0, rejected = 0;
+            for (int i = 0; i < 2; i++)
+            {
+                try
+                {
+                    RecorderWorker.WaitForScreenshotAsync(Task.FromException(new TimeoutException())).GetAwaiter().GetResult();
+                    reads++;
+                }
+                catch (IOException error) when (error.InnerException is TimeoutException &&
+                    error.Message.Contains("Reopen F10", StringComparison.Ordinal))
+                {
+                    rejected++;
+                }
+            }
+            Require(rejected == 2 && reads == 0, "A notice timeout lost the recovery action or permitted an image read.");
+            RecorderWorker.WaitForScreenshotAsync(Task.CompletedTask).GetAwaiter().GetResult();
+        });
+        Check("automatic-window-return-keeps-first-confirmation-only", () =>
+        {
+            var titles = new List<string>();
+            var notices = new RecorderNotifications(item => titles.Add(item.Title));
+            var settings = new Settings { CaptureMode = "window" };
+            void Observe(CapturePhase phase) =>
+                notices.CaptureChanged(phase, "state", phase == CapturePhase.Buffering, false, settings, true);
+            Observe(CapturePhase.Buffering);
+            for (int i = 0; i < 2; i++)
+            {
+                if (i == 1)
+                {
+                    Observe(CapturePhase.Starting); // A display change preceded the second minimize.
+                }
+                Observe(CapturePhase.TargetMinimized);
+                Observe(CapturePhase.Starting);
+                Observe(CapturePhase.Buffering);
+            }
+            notices.ReportInterruption();
+            Observe(CapturePhase.Starting);
+            Observe(CapturePhase.Buffering);
+            Observe(CapturePhase.Recovering);
+            Observe(CapturePhase.Buffering);
+            notices.SaveFinished("clip.mp4", true);
+            Require(titles.SequenceEqual(new[] { "Replay recording active", "Selected window minimized",
+                "Selected window minimized", "Recording was interrupted", "Recording is recovering",
+                "Replay recording recovered", "Replay saved" }),
+                "Automatic return repeated confirmation or suppressed a warning or Save.");
+            titles.Clear();
+            Observe(CapturePhase.TargetMinimized);
+            notices.ResetConfirmation();
+            Observe(CapturePhase.Starting);
+            Observe(CapturePhase.Buffering);
+            notices.PauseChanged(true);
+            notices.PauseChanged(false);
+            Observe(CapturePhase.Buffering);
+            Require(titles.SequenceEqual(new[] { "Selected window minimized", "Replay recording active", "Replay recording paused",
+                "Starting replay recording", "Replay recording active" }), "Explicit recording confirmation missing.");
+        });
         Check("typed-recovery-notification-does-not-parse-message", () =>
         {
             var titles = new List<string>();
@@ -761,6 +1241,282 @@ internal static class CaptureStatusChecks
         Delayed("delayed-ready-after-restart", c => c.Restart(), CapturePhase.Starting);
         Delayed("delayed-ready-after-source-loss", c => c.SourceUnavailable(CapturePhase.TargetClosed, "Closed"), CapturePhase.TargetClosed);
         Delayed("delayed-ready-after-shutdown", c => c.Close(), CapturePhase.Stopped);
+        static void DeliverStatus(RecorderNotifications notices, CaptureStatus current)
+        {
+            if (current.EarlierSourceLoss)
+            {
+                notices.ReportInterruption(current.EarlierLoss);
+            }
+            notices.CaptureChanged(current.Phase, current.Message, current.Ready, false, new Settings(), true,
+                newTargetLoss: current.NewTargetLoss);
+        }
+
+        foreach (bool discovery in new[] { false, true })
+        {
+            Check(discovery ? "repeated-discovery-failure-stays-dismissed" : "repeated-probe-failure-stays-dismissed", () =>
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                var id = Guid.NewGuid();
+                void Fail()
+                {
+                    if (discovery)
+                    {
+                        capture.DiscoveryFailed(0, "Discovery failed.");
+                    }
+                    else
+                    {
+                        capture.SourceUnavailable(CapturePhase.Recovering, "Probe failed.", recoveryWarningId: id);
+                    }
+                }
+                Fail();
+                var first = capture.ReadCaptureStatus(presenting: true);
+                Fail();
+                Require(first.RecoveryWarningId.HasValue && first.RecoveryWarningId == capture.ReadCaptureStatus().RecoveryWarningId,
+                    "The same failed probe acquired a different identity.");
+                capture.Restart(environmentChange: true);
+                Require(capture.ReadCaptureStatus().Phase == CapturePhase.Recovering &&
+                    capture.AcknowledgeUnavailableEnvironmentChange(capture.ResetRequest),
+                    "A display reset prematurely cleared a probe or discovery failure.");
+                Fail();
+                Require(capture.ReadCaptureStatus().RecoveryWarningId == first.RecoveryWarningId,
+                    "A display reset renewed a probe or discovery failure.");
+                Require(capture.TryBeginAttempt("Starting", out _), "Retry was refused.");
+                Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                    "A repeated failure renewed a delivered warning after a retry.");
+            });
+        }
+        Check("new-probe-failure-retains-identity-through-retry", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.SourceUnavailable(CapturePhase.Recovering, "Probe failed.", recoveryWarningId: Guid.NewGuid());
+            capture.ReadCaptureStatus(presenting: true);
+            var id = Guid.NewGuid();
+            capture.SourceUnavailable(CapturePhase.Recovering, "Probe failed.", recoveryWarningId: id);
+            Require(capture.TryBeginAttempt("Retry", out _), "Retry after a second failure was refused.");
+            var events = new List<RecorderNotice>();
+            var notices = new RecorderNotifications(item => events.Add(WorkerEvent.Notice(item).ToNotice()));
+            DeliverStatus(notices, capture.ReadCaptureStatus(presenting: true));
+            DeliverStatus(notices, capture.ReadCaptureStatus(presenting: true));
+            Require(events.Count == 1 && !events[0].WindowLoss && events[0].WarningId == id,
+                "A new probe failure disappeared, lost its identity or became a window failure.");
+        });
+        Check("new-retirement-wait-has-a-new-identity", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.WaitForHistoryRetirement();
+            var first = capture.ReadCaptureStatus(presenting: true).RecoveryWarningId;
+            capture.TryBeginAttempt("Starting", out var attempt);
+            capture.EndAttempt(attempt);
+            capture.WaitForHistoryRetirement();
+            var next = capture.ReadCaptureStatus(presenting: true).RecoveryWarningId;
+            Require(first.HasValue && next.HasValue && first != next,
+                "A different retirement wait inherited the old dismissal.");
+        });
+        Check("confirmed-loss-survives-reader-failure", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.SourceUnavailable(CapturePhase.WaitingForTarget, "Video stopped.", producerInterrupted: true);
+            var warning = capture.ReadCaptureStatus().RecoveryWarningId;
+            capture.SourceUnavailable(CapturePhase.Recovering, "Reader failed.", recoveryWarningId: Guid.NewGuid());
+            var status = capture.ReadCaptureStatus(presenting: true);
+            Require(status is { Phase: CapturePhase.Recovering, EarlierSourceLoss: true } &&
+                warning.HasValue && status.EarlierLoss is { WindowLoss: true } loss && warning == loss.WarningId,
+                "The pending loss disappeared behind the failed return probe.");
+            var delivered = new List<RecorderNotice>();
+            DeliverStatus(new RecorderNotifications(n => delivered.Add(WorkerEvent.Notice(n).ToNotice())), status);
+            Require(delivered.Count(n => n.WindowLoss && n.WarningId == warning) == 1,
+                "The worker event lost the original outage identity.");
+            Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss,
+                "The pending loss repeated on a second presentation read.");
+            var generic = new CaptureLifecycle(false, _ => { });
+            generic.SourceUnavailable(CapturePhase.Recovering, "Encoder", producerInterrupted: true);
+            Require(generic.ReadCaptureStatus(presenting: true).EarlierLoss is not { WindowLoss: true },
+                "Generic failure alone implied a window loss.");
+        });
+        CapturePhase[] windowLossPhases =
+        [
+            CapturePhase.TargetMinimized,
+            CapturePhase.TargetClosed,
+            CapturePhase.WaitingForTarget
+        ];
+        Check("window-loss-identity-per-outage", () =>
+        {
+            foreach (var phase in windowLossPhases)
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                capture.SourceUnavailable(phase, "Unavailable.");
+                var first = capture.ReadCaptureStatus(presenting: true);
+                capture.SourceUnavailable(phase, "Unavailable.");
+                Require(first.RecoveryWarningId.HasValue && first.RecoveryWarningId == capture.ReadCaptureStatus().RecoveryWarningId,
+                    "No stable warning identity for " + phase);
+                Require(capture.TryBeginAttempt("Starting", out _), "Retry was refused.");
+                capture.SourceUnavailable(phase, "Unavailable.");
+                var second = capture.ReadCaptureStatus(presenting: true);
+                Require(second.NewTargetLoss && second.RecoveryWarningId.HasValue && second.RecoveryWarningId != first.RecoveryWarningId,
+                    "A second loss inherited the previous warning before Buffering.");
+            }
+        });
+        Check("short-window-loss-before-owner-dispatch", () =>
+        {
+            var queue = new Queue<Action>();
+            var dispatch = new RecorderDispatch(queue.Enqueue).NextGeneration();
+            var capture = new CaptureLifecycle(false, _ => { });
+            var warnings = new List<string>();
+            var notices = new RecorderNotifications(item =>
+            {
+                if (item.Kind == NotificationKind.TargetWarning)
+                {
+                    var delivered = WorkerEvent.Notice(item).ToNotice();
+                    Require(delivered.WindowLoss, "The confirmed window loss became a generic recorder fault.");
+                    warnings.Add(delivered.Title);
+                }
+            });
+            capture.TryBeginAttempt("Original", out _);
+            capture.CaptureStatusChanged += () => dispatch(() =>
+            {
+                var current = capture.ReadCaptureStatus(presenting: true);
+                Require(current.Phase == CapturePhase.Starting && current.Message == "Restoring",
+                    "An ended outage replaced the latest status.");
+                DeliverStatus(notices, current);
+            });
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Still minimized");
+            capture.TryBeginAttempt("Restoring", out _);
+            Require(!capture.ReadCaptureStatus().Ready, "A query revived readiness.");
+            while (queue.TryDequeue(out var next))
+            {
+                next();
+            }
+            Require(warnings.SequenceEqual(new[] { "Recording was interrupted" }),
+                "The owner lost, duplicated or misrepresented a brief window interruption.");
+        });
+        Check("owner-window-loss-delivery-is-once-only", () =>
+        {
+            foreach (var phase in windowLossPhases)
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                capture.SourceUnavailable(phase, "Unavailable");
+                var live = capture.ReadCaptureStatus(presenting: true);
+                Require(live.Phase == phase && live.NewTargetLoss, "A fresh loss did not accompany its current status.");
+                capture.SourceUnavailable(phase, "Still unavailable");
+                capture.TryBeginAttempt("Retry", out var attempt);
+                Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss, "An already delivered loss was repeated on return.");
+
+                capture.SourceUnavailable(phase, "Unavailable again", attempt: attempt);
+                capture.TryBeginAttempt("Return", out var rebound);
+                capture.AttachProcess(rebound, () => true);
+                capture.Publish(rebound, CapturePhase.Buffering, "Fresh video", true);
+                Require(capture.ReadCaptureStatus().Ready && !capture.ReadCaptureStatus().NewTargetLoss,
+                    "An ordinary status query consumed a presentation event.");
+                Require(capture.ReadCaptureStatus(presenting: true) is { Ready: true, Phase: CapturePhase.Buffering, EarlierSourceLoss: true } &&
+                    !capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss, "Brief loss was lost, repeated or changed fresh readiness.");
+                capture.SourceUnavailable(phase, "Stale", attempt: attempt);
+                Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss, "A retired attempt queued another interruption.");
+            }
+        });
+        Check("display-reset-cannot-renew-an-unavailable-window", () =>
+        {
+            foreach (var phase in windowLossPhases)
+            {
+                foreach (bool pollReset in new[] { false, true })
+                {
+                    var capture = new CaptureLifecycle(false, _ => { });
+                    var delivered = new List<RecorderNotice>();
+                    var notices = new RecorderNotifications(delivered.Add);
+                    capture.SourceUnavailable(phase, "Unavailable");
+                    var first = capture.ReadCaptureStatus(presenting: true);
+                    DeliverStatus(notices, first);
+                    Require(first.NewTargetLoss && first.RecoveryWarningId.HasValue && delivered.Count == 1,
+                        "The original outage did not warn.");
+                    capture.Restart(environmentChange: true);
+                    long previous = capture.ResetRequest;
+                    if (pollReset)
+                    {
+                        DeliverStatus(notices, capture.ReadCaptureStatus(presenting: true));
+                    }
+                    capture.Restart(environmentChange: true);
+                    Require(!capture.AllowsReplaySave && !capture.AcknowledgeUnavailableEnvironmentChange(previous) &&
+                        capture.AcknowledgeUnavailableEnvironmentChange(capture.ResetRequest) && capture.AllowsReplaySave,
+                        "A display reset consumed the wrong request or lost retained Save.");
+                    capture.SourceUnavailable(phase, "Unavailable");
+                    var repeated = capture.ReadCaptureStatus(presenting: true);
+                    DeliverStatus(notices, repeated);
+                    Require(!repeated.Ready && !repeated.NewTargetLoss && !repeated.EarlierSourceLoss &&
+                        repeated.Phase == phase && repeated.RecoveryWarningId == first.RecoveryWarningId && delivered.Count == 1,
+                        $"A display reset renewed {phase} with poll={pollReset}, warnings={delivered.Count}.");
+                    Require(capture.TryBeginAttempt("Restored", out _), "The original window could not return.");
+                    capture.SourceUnavailable(phase, "Unavailable");
+                    var again = capture.ReadCaptureStatus(presenting: true);
+                    DeliverStatus(notices, again);
+                    Require(again.NewTargetLoss && again.RecoveryWarningId.HasValue &&
+                        again.RecoveryWarningId != first.RecoveryWarningId && delivered.Count == 2,
+                        "A genuine second outage was suppressed after display reset.");
+                }
+            }
+        });
+        Check("undelivered-window-loss-during-display-reset", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Unavailable");
+            var id = capture.ReadCaptureStatus().RecoveryWarningId;
+            capture.Restart(environmentChange: true);
+            var pending = capture.ReadCaptureStatus(presenting: true);
+            Require(pending is { Phase: CapturePhase.TargetMinimized, Ready: false, NewTargetLoss: true } &&
+                id.HasValue && pending.RecoveryWarningId == id && capture.RestartPending &&
+                !capture.ReadCaptureStatus(presenting: true).NewTargetLoss,
+                "The pending loss was dropped, renewed or reported as a return.");
+            Require(capture.AcknowledgeUnavailableEnvironmentChange(capture.ResetRequest), "Display reset could not settle.");
+            capture.SourceUnavailable(CapturePhase.TargetClosed, "Closed");
+            var closed = capture.ReadCaptureStatus(presenting: true);
+            Require(closed.NewTargetLoss && closed.RecoveryWarningId.HasValue && closed.RecoveryWarningId != id,
+                "A real change from minimized to closed was suppressed.");
+        });
+        Check("two-minimizations-with-rebound-between-polls", () =>
+        {
+            var capture = new CaptureLifecycle(false, _ => { });
+            var titles = new List<string>();
+            var notices = new RecorderNotifications(item => titles.Add(item.Title));
+            void Poll()
+            {
+                var current = capture.ReadCaptureStatus(presenting: true);
+                DeliverStatus(notices, current);
+            }
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            Poll();
+            capture.TryBeginAttempt("Restoring", out _);
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            Poll();
+            capture.SourceUnavailable(CapturePhase.TargetMinimized, "Minimized");
+            Poll();
+            Require(titles.SequenceEqual(new[] { "Selected window minimized", "Selected window minimized" }),
+                "A new minimize was suppressed or a persistent loss produced duplicate warnings.");
+        });
+        Check("owner-window-loss-respects-newer-commands", () =>
+        {
+            foreach (var command in new Action<CaptureLifecycle>[]
+            {
+                c =>
+                {
+                    c.Pause(true);
+                    c.Pause(false);
+                },
+                c => c.Restart(),
+                c => c.Close()
+            })
+            {
+                var capture = new CaptureLifecycle(false, _ => { });
+                capture.SourceUnavailable(CapturePhase.TargetMinimized, "Unavailable");
+                command(capture);
+                Require(!capture.ReadCaptureStatus(presenting: true).EarlierSourceLoss, "A newer command replayed an old loss.");
+            }
+            var changed = new CaptureLifecycle(false, _ => { });
+            changed.SourceUnavailable(CapturePhase.TargetMinimized, "Unavailable");
+            changed.Restart(environmentChange: true);
+            Require(changed.ReadCaptureStatus() is { Phase: CapturePhase.TargetMinimized, Ready: false } &&
+                changed.TryBeginAttempt("Restored before delivery", out _),
+                "A display change announced a return before the next attempt.");
+            Require(changed.ReadCaptureStatus(presenting: true).EarlierSourceLoss, "A display change swallowed the loss.");
+        });
         Check("old-engine-and-disposed-owner-do-not-even-read-status", () =>
         {
             var queue = new Queue<Action>(); var owner = new RecorderDispatch(queue.Enqueue);

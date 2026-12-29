@@ -7,6 +7,33 @@ namespace F10Recorder;
 
 internal static class RecorderWorker
 {
+    internal static WorkerEvent[] ReadEvents(IEnumerable<WorkerEvent> events, long after, Guid warningScope) =>
+        after < 0 ? [] : events.Where(e => e.Sequence > after && e.AppliesTo(warningScope)).Take(16).ToArray();
+
+    // Older v10 clients send an untagged acknowledgement. New clients echo
+    // a per-request ID so a late reply cannot release a subsequent capture.
+    internal static bool MatchesScreenshot(string pending, WorkerRequest reply) =>
+        reply.Command == "screenshotPrepared" && pending == reply.OperationId;
+
+    internal static async Task WaitForScreenshotAsync(Task prepared, string operationId = null,
+        CancellationToken interruption = default)
+    {
+        try
+        {
+            // Only tagged acknowledgements can be retired early. A late
+            // legacy reply must not release a subsequent screenshot.
+            var cancel = operationId != null ? interruption : CancellationToken.None;
+            await prepared.WaitAsync(TimeSpan.FromSeconds(3), cancel);
+        }
+        catch (TimeoutException error)
+        {
+            interruption.ThrowIfCancellationRequested();
+            // A stalled UI and an unconfirmed notice-host exit both withhold
+            // preparation. Neither permits the image reader to start.
+            throw new IOException("F10 could not confirm that all notices closed. Reopen F10 and try again.", error);
+        }
+    }
+
     internal static int Run(string data, bool paused, string uiExecutable = null,
         bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null,
         Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null,
@@ -36,16 +63,25 @@ internal static class RecorderWorker
         Process attachedUi = null;
         bool stopping = false;
         TaskCompletionSource screenshotPrepared = null;
+        bool correlateScreenshots = false;
+        string screenshotId = null;
         int ticks = 0;
         var metricsClock = Stopwatch.StartNew();
         double workerCpuAt = 0, workerCpuSeconds = 0, workerCpuPercent = 0;
         double uiCpuAt = 0, uiCpuSeconds = 0, uiCpuPercent = 0;
         void Enqueue(WorkerEvent item)
         {
+            if (item.Kind == "notification" && item.NotificationKind == (int)NotificationKind.TargetWarning)
+            {
+                item.WarningScope = host.WarningScope;
+            }
             item.Sequence = ++sequence;
             item.CreatedQpc = Stopwatch.GetTimestamp();
             events.Enqueue(item);
-            while (events.Count > 64) events.Dequeue();
+            while (events.Count > WorkerProtocol.EventHistory)
+            {
+                events.Dequeue();
+            }
         }
         void Event(string kind, string message = null, bool success = false, string title = null, int notificationKind = 0, int duration = 0) =>
             Enqueue(new WorkerEvent { Kind = kind, Message = message, Success = success, Title = title, NotificationKind = notificationKind, Duration = duration });
@@ -108,6 +144,7 @@ internal static class RecorderWorker
             var microphone = host.Microphone?.ReadStatus();
             return new WorkerStatus
             {
+                CorrelatedScreenshots = correlateScreenshots,
                 ReplayRequests = replay.Requests.ToArray(), CanSave = canSave, Saving = replay.Saving,
                 Instance = instance, CompletedApply = completedApply, EngineCapabilityContext = host.EngineCapabilityContext,
                 Revision = ++revision, Config = host.Config, ProfileStatus = host.ProfileStatus, Paused = host.Paused,
@@ -119,8 +156,11 @@ internal static class RecorderWorker
                 MicrophoneError = microphone?.Error,
                 MicrophoneShortcut = host.MicrophoneShortcutState,
                 SaveRegistered = host.SaveRegistered, OverlayRegistered = host.OverlayRegistered, ScreenshotRegistered = host.ScreenshotRegistered,
+                WarningScope = host.WarningScope,
+                TargetSelection = host.TargetSelection,
                 State = host.State, LastScreenshot = host.LastScreenshot, ApplicationName = host.ApplicationName, WorkerProcessId = Environment.ProcessId,
-                Sequence = sequence, Metrics = metrics, Stopping = stopping, Events = after < 0 ? [] : events.Where(e => e.Sequence > after).Take(16).ToArray() }.ForClient();
+                Sequence = sequence, Metrics = metrics, Stopping = stopping,
+                Events = ReadEvents(events, after, host.WarningScope) }.ForClient();
         }
         void Stop()
         {
@@ -133,13 +173,21 @@ internal static class RecorderWorker
         host.QuitRequested += () => { if (UiAlive()) Event("quit"); else Stop(); };
         host.ReplayOutcome += (message, success, request, state) => Enqueue(WorkerEvent.Saved(message, success, request, state));
         host.Notification += notice => Enqueue(WorkerEvent.Notice(notice));
-        host.PrepareRemoteScreenshot = async () =>
+        host.PrepareRemoteScreenshot = async interruption =>
         {
             if (!UiAlive()) return;
             screenshotPrepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Event("prepareScreenshot");
-            try { await screenshotPrepared.Task.WaitAsync(TimeSpan.FromSeconds(3)); }
-            finally { screenshotPrepared = null; }
+            screenshotId = correlateScreenshots ? Guid.NewGuid().ToString("N") : null;
+            Event("prepareScreenshot", screenshotId);
+            try
+            {
+                await WaitForScreenshotAsync(screenshotPrepared.Task, screenshotId, interruption);
+            }
+            finally
+            {
+                screenshotPrepared = null;
+                screenshotId = null;
+            }
         };
         async Task<WorkerReply> Handle(WorkerRequest request, int clientPid, CancellationToken token)
         {
@@ -154,6 +202,7 @@ internal static class RecorderWorker
                     throw new InvalidOperationException("The virtual input worker only accepts microphone checks.");
                 if (request.AttachUi)
                 {
+                    correlateScreenshots = request.CorrelateScreenshots;
                     if (attachedUi == null || attachedUi.Id != clientPid || !UiAlive())
                     {
                         attachedUi?.Dispose(); attachedUi = Process.GetProcessById(clientPid);
@@ -179,7 +228,12 @@ internal static class RecorderWorker
                     case "repairMedia": await host.RepairMediaAsync(); break;
                     case "probeMedia": capabilities = await host.ProbeMediaAsync(); break;
                     case "screenshot": host.TakeScreenshot(); break;
-                    case "screenshotPrepared": screenshotPrepared?.TrySetResult(); break;
+                    case "screenshotPrepared":
+                        if (MatchesScreenshot(screenshotId, request))
+                        {
+                            screenshotPrepared?.TrySetResult();
+                        }
+                        break;
                     case "quit": await host.StopAsync(); stopping = true; PersistPause(true); break;
                     default: throw new ArgumentException("Unknown recorder command.");
                 }

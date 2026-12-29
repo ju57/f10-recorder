@@ -22,7 +22,6 @@ internal sealed class RecorderHost : IWindowsRecorder
     readonly Func<int, string, string> captureScreenshot;
     CancellationTokenSource _screenshot;
     bool _readingScreenshot;
-    (long Qpc, Guid? RecoveryId)? _sourceWarning;
     readonly Action<bool> startupWriter;
     readonly bool customStartupWriter;
     readonly Func<int> repairMedia;
@@ -84,6 +83,8 @@ internal sealed class RecorderHost : IWindowsRecorder
     public bool ScreenshotRegistered => shortcuts.ScreenshotRegistered;
     public string ApplicationName => Config.CaptureMode == "window" ? Path.GetFileNameWithoutExtension(Config.WindowExecutable) : foreground.ApplicationName;
     public int CaptureProcessId => engine?.CaptureProcessId ?? 0;
+    public Guid WarningScope => notices.WarningScope;
+    public Guid TargetSelection { get; private set; } = Guid.NewGuid();
     public string NotificationDisplayName
     {
         get
@@ -114,7 +115,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     }
     public string EngineCapabilityContext { get; private set; }
     public bool Saving => engine?.IsSaving == true;
-    internal Func<Task> PrepareRemoteScreenshot;
+    internal Func<CancellationToken, Task> PrepareRemoteScreenshot;
     internal void ExcludeUiProcess(int id) => foreground.ExcludeProcess(id);
     public event Action Changed;
     public event Action OpenSettingsRequested;
@@ -177,12 +178,10 @@ internal sealed class RecorderHost : IWindowsRecorder
         }
         notices = new RecorderNotifications(item =>
         {
-            // A periodic reminder for the same outage does not start a new
-            // warning on the desktop. Keep the original screenshot deadline.
-            if (item.Kind == NotificationKind.TargetWarning &&
-                (!RecoveryWarningId.HasValue || RecoveryWarningId != _sourceWarning?.RecoveryId))
+            if (item.Kind == NotificationKind.TargetWarning)
             {
-                _sourceWarning = (Stopwatch.GetTimestamp(), RecoveryWarningId);
+                item = item with { WarningId = item.WarningId ?? RecoveryWarningId };
+                notices.ProtectWarning(item.WarningId, Stopwatch.GetTimestamp());
             }
             Notification?.Invoke(item);
         });
@@ -269,6 +268,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         await Task.Run(engine.Dispose);
         // A replacement may fail storage admission. Never route Save or Resume back to a closed engine.
         engine = null;
+        notices.ResetConfirmation();
     }
 
     WindowCanvas CheckAdmission(Settings next, WindowCaptureTarget pending = null, bool keepSession = false)
@@ -367,7 +367,10 @@ internal sealed class RecorderHost : IWindowsRecorder
         // even if the previous one had exactly the same phase and message.
         bool newRecovery = !capturePaused && !storageHeld && status.Phase == CapturePhase.Recovering &&
             status.RecoveryWarningId.HasValue && status.RecoveryWarningId != RecoveryWarningId;
-        if (_screenshot != null && !capturePaused && !storageHeld && (newRecovery || status.EarlierSourceLoss ||
+        // A worker status read can already have presented this same
+        // interruption before the queued owner callback reached us.
+        bool earlier = status.EarlierLoss is { } loss && loss.WarningId != RecoveryWarningId;
+        if (_screenshot != null && !capturePaused && !storageHeld && (newRecovery || earlier || status.NewTargetLoss ||
             status.Phase != Phase && RecorderNotifications.TargetHeading(status.Phase) != null))
         {
             _screenshot.Cancel();
@@ -384,6 +387,12 @@ internal sealed class RecorderHost : IWindowsRecorder
         storageWarningPresented = metrics.ReplayStorageSafetyWarning;
         if (storageHeld)
         {
+            // An automatic storage pause can bypass the Pause command.
+            // Retire queued advice once, even if Resume precedes the next poll.
+            if (capturePaused && !Paused)
+            {
+                notices.ResetConfirmation();
+            }
             // The previous guard remains durable until the replacement arms.
             // Preserve the engine's explicit Resume intent during that interval;
             // otherwise a later Pause is skipped as already satisfied.
@@ -397,11 +406,12 @@ internal sealed class RecorderHost : IWindowsRecorder
             storageHoldPresented = true;
         }
         else storageHoldPresented = false;
-        if (status.EarlierSourceLoss && !Paused && !storageHeld)
+        if (earlier && !Paused && !storageHeld)
         {
-            notices.ReportInterruption();
+            notices.ReportInterruption(status.EarlierLoss);
         }
-        notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered, newRecovery);
+        notices.CaptureChanged(status.Phase, status.Message, Ready, Paused, Config, shortcuts.SaveRegistered,
+            newRecovery: newRecovery, newTargetLoss: status.NewTargetLoss && !storageHeld);
         Changed?.Invoke();
     }
     public void SampleForeground() => foreground.Sample();
@@ -530,6 +540,10 @@ internal sealed class RecorderHost : IWindowsRecorder
         _indexedDisplay.Invalidate();
         if (Applying || disposed) return;
         if (engine == null) return;
+        if (!environmentChange)
+        {
+            notices.ResetConfirmation();
+        }
         engine.Restart(environmentChange);
         PresentCaptureStatus(engine.ReadForPresentation());
     }
@@ -651,6 +665,8 @@ internal sealed class RecorderHost : IWindowsRecorder
                 {
                     windowTarget?.Dispose();
                     windowTarget = pendingTarget;
+                    TargetSelection = Guid.NewGuid();
+                    notices.ResetConfirmation();
                     pendingTarget = null;
                 }
                 Config = next;
@@ -785,8 +801,7 @@ internal sealed class RecorderHost : IWindowsRecorder
 
         // A hotkey can arrive after the worker queued the warning but before
         // the UI polled it. Protect its first two seconds from either hide path.
-        if (!Paused && _sourceWarning is { } warning &&
-            Stopwatch.GetElapsedTime(warning.Qpc) < TimeSpan.FromSeconds(2))
+        if (!Paused && notices.ProtectsWarning(Stopwatch.GetTimestamp()))
         {
             Notification?.Invoke(new("Screenshot not saved", "Recording was interrupted. Try again in a moment.",
                 NotificationKind.Warning, 6000));
@@ -818,9 +833,9 @@ internal sealed class RecorderHost : IWindowsRecorder
             }
             if (PrepareRemoteScreenshot != null)
             {
-                // Let the pending preparation settle or time out before
-                // accepting a new request, even when the image was cancelled.
-                await PrepareRemoteScreenshot();
+                // Only the worker can tell whether a late acknowledgement
+                // is distinguishable from the next operation.
+                await PrepareRemoteScreenshot(token);
             }
             await Task.Delay(150, token);
             token.ThrowIfCancellationRequested();

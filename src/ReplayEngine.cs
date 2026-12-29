@@ -51,6 +51,7 @@ namespace F10Recorder
         double lastSegmentEnd, lastSegmentAt;
         long encodedFrames, reportedDrops, reportedDuplicates;
         readonly CaptureVideoProgress _videoProgress = new CaptureVideoProgress();
+        internal bool WindowInputLost => _videoProgress.WindowInputLost;
         internal long? PendingVideoStartQpc => stopped || disposed
             ? null : _videoProgress.PendingStartQpc(Stopwatch.GetTimestamp());
         double encodingSpeed, metricsAt, cpuSeconds, cpuPercent;
@@ -137,6 +138,19 @@ namespace F10Recorder
         // Intentional encoder shutdown can break the writer's pipe. Check
         // transport just before stopping, but keep endpoint history afterward.
         internal bool ContinuousPlayback => audio?.ContinuousPlayback == true && (stopped || audio.Failure == null);
+        internal void WaitForWindowPoll()
+        {
+            // Account for time spent maintaining the cache and publishing status.
+            lock (gate)
+            {
+                int delay = _videoProgress.PollDelayMilliseconds(clock.Elapsed.TotalSeconds);
+                if (delay > 0)
+                {
+                    // A confirmed source interruption can arrive between progress reports.
+                    Monitor.Wait(gate, delay);
+                }
+            }
+        }
         internal CaptureHealthSnapshot ReadHealth()
         {
             lock (gate)
@@ -148,6 +162,7 @@ namespace F10Recorder
                 return new CaptureHealthSnapshot(exited, exited ? CaptureExitCode : null, failure,
                     now, progress, now - progressAt, lastSegmentEnd, now - lastSegmentAt, encodedFrames, ErrorTail)
                 {
+                    WindowInputLost = _videoProgress.WindowInputLost,
                     VideoStalled = _videoProgress.Stalled(now),
                     VideoProgressQpc = _videoProgress.LastAdvanceQpc
                 };
@@ -357,6 +372,18 @@ namespace F10Recorder
                 process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
                 {
                     if (e.Data == null) { diagnosticsCompleted.TrySetResult(); return; }
+                    if (target != null && !synthetic && e.Data.EndsWith(CaptureVideoProgress.WindowTimeoutSuffix,
+                        StringComparison.Ordinal))
+                    {
+                        lock (gate)
+                        {
+                            if (_videoProgress.ObserveWindowInput(e.Data))
+                            {
+                                Monitor.PulseAll(gate);
+                                return;
+                            }
+                        }
+                    }
                     _diagnosticLines++;
                     double bridge;
                     string bridgeText = Regex.Match(e.Data, @"(?:^|\]\s+)([0-9]{15,17}(?:\.0+)?)$").Groups[1].Value;
@@ -385,7 +412,18 @@ namespace F10Recorder
                 StartedForChecks?.Invoke(this);
                 Log.Write("Capture started; PID " + process.Id + "; " + directory);
             }
-            catch { Dispose(); throw; }
+            catch (Exception error)
+            {
+                try
+                {
+                    (error as WindowLaunchInterruptedException)?.ReportLoss();
+                }
+                finally
+                {
+                    Dispose();
+                }
+                throw;
+            }
         }
         // Both the preflight and the process launch use the same maps, encoders
         // and segment writer. Only session-specific operands are normalized.
@@ -1696,7 +1734,6 @@ namespace F10Recorder
             var binding = new WindowReplayBinding();
             var recovery = new WindowReturnProbe();
             long generation = -1;
-            long? interruptedGeneration = null;
             bool capturing = false, awaitingLoss = false;
             int failures = 0;
             WindowTargetSnapshot CheckReturn(WindowTargetSnapshot expected, WindowTargetSnapshot waiting)
@@ -1738,12 +1775,13 @@ namespace F10Recorder
                 draining = true;
                 try
                 {
-                    using var pictures = new WindowMotion(expected);
+                    using var pictures = new WindowMotion(expected,
+                        MediaDependency.SupportsWindowEpoch ? Stopwatch.GetTimestamp() : null);
                     if (!recovery.Observe(expected, pictures, Current))
                     {
                         return recovery.Waiting(waiting, canvas);
                     }
-                    return WindowReplayProfile.CheckDelivery(expected, ref interruptedGeneration, false, pictures);
+                    return binding.CheckDelivery(expected, false, pictures);
                 }
                 finally
                 {
@@ -1766,26 +1804,38 @@ namespace F10Recorder
             {
                 while (!capture.Closing)
                 {
-                    long reset = capture.ResetRequest;
+                    var (paused, reset) = capture.ReadSupervisorRequest();
                     WindowTargetSnapshot target = null;
                     try
                     {
                         // Pause must drain the old session even if window discovery fails.
                         // Only a real observation can acknowledge a source change.
-                        if (!capture.Paused)
+                        if (!paused)
                         {
                             target = windowTarget == null
                                 ? new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Window capture is available only through the independent Windows worker." }
                                 : binding.Verify(windowTarget());
-                            var observed = target;
-                            bool stalled = capturing && target.Available && target.Generation == generation &&
-                                current.ReadHealth().WindowVideoInterrupted;
-                            target = WindowReplayProfile.CheckDelivery(observed, ref interruptedGeneration, stalled);
-                            if (!capturing && observed.Available && !target.Available && observed.Generation == interruptedGeneration)
+                        }
+                        if (!capturing)
+                        {
+                            var observed = target == null ? null : WindowReplayProfile.ForSession(target, null);
+                            target = binding.BeforeLaunch(observed, Environment.TickCount64,
+                                capture.Paused || capture.RestartPending, out int waitMilliseconds);
+                            if (waitMilliseconds > 0)
                             {
-                                target = CheckReturn(observed, target);
+                                Thread.Sleep(waitMilliseconds);
+                                continue;
                             }
-                            target = WindowReplayProfile.ForSession(target, capturing ? generation : null);
+                            if (observed?.Available == true && !target.Available && observed.Generation == binding.InterruptedGeneration)
+                            {
+                                target = WindowReplayProfile.ForSession(CheckReturn(observed, target), null);
+                            }
+                        }
+                        else if (target != null)
+                        {
+                            bool stalled = target.Available && target.Generation == generation &&
+                                current.ReadHealth().WindowVideoInterrupted;
+                            target = WindowReplayProfile.ForSession(binding.CheckDelivery(target, stalled), generation);
                         }
                         if (capture.Paused || capture.RestartPending || target?.Available != true || (capturing && target.Generation != generation))
                         {
@@ -1802,8 +1852,7 @@ namespace F10Recorder
                                 {
                                     capture.AcknowledgeUnavailableEnvironmentChange(reset);
                                 }
-                                capture.SourceUnavailable(target.Available ? CapturePhase.Starting : target.Phase, target.Reason,
-                                    producerInterrupted: stopping != null, recoveryWarningId: target.RecoveryWarningId);
+                                capture.WindowChanged(target, capturing ? generation : null, producerInterrupted: stopping != null);
                             }
                             if (stopping != null)
                             {
@@ -1820,7 +1869,7 @@ namespace F10Recorder
                                 {
                                     continue;
                                 }
-                                interruptedGeneration = null;
+                                binding.ResetDelivery();
                                 capturing = false;
                                 if (currentReplay.HasValue)
                                 {
@@ -1871,7 +1920,8 @@ namespace F10Recorder
                             var expected = target;
                             var starting = attempt;
                             current = new CaptureSession(settings, cache, false, () => !capture.IsCurrent(starting), target,
-                                () => ScreenshotCapture.SameTarget(expected, windowTarget()),
+                                () => binding.CheckLaunch(expected, windowTarget(), capture, starting,
+                                    Volatile.Read(ref storageSession)?.WindowInputLost == true),
                                 BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone,
                                 qualificationBinding: storage.SourceQualification);
                             currentReplay = replays.RegisterSession(current);
@@ -1879,7 +1929,7 @@ namespace F10Recorder
                             var verified = binding.Verify(windowTarget());
                             if (!verified.Available || verified.Generation != expected.Generation)
                             {
-                                capture.SourceUnavailable(verified.Available ? CapturePhase.Starting : verified.Phase, verified.Reason);
+                                capture.WindowChanged(verified, expected.Generation);
                                 // This source was never attached. The next valid
                                 // selection may never arrive to retire its guard.
                                 RetireCapture(currentReplay); current = null; currentReplay = null;
@@ -1893,7 +1943,7 @@ namespace F10Recorder
                             }
                             generation = target.Generation;
                             recovery.ProducerAttached();
-                            interruptedGeneration = null;
+                            binding.ResetDelivery();
                             capturing = true;
                             awaitingLoss = true;
                             AttachReplay(currentReplay.Value, current);
@@ -1902,8 +1952,10 @@ namespace F10Recorder
                         // Remember a stall or exit detected during maintenance, even
                         // if a late frame arrives before the next target poll.
                         var health = current.ReadHealth();
-                        if (!WindowReplayProfile.CheckDelivery(target, ref interruptedGeneration,
-                            health.WindowVideoInterrupted).Available) continue;
+                        if (!binding.CheckDelivery(target, health.WindowVideoInterrupted).Available)
+                        {
+                            continue;
+                        }
                         if (!health.Healthy)
                         {
                             throw new IOException(health.AudioInterruption ?? "Window capture stopped advancing.");
@@ -1915,11 +1967,12 @@ namespace F10Recorder
                                 "Buffering · " + (int)bufferedSeconds + "s · " + target.ApplicationName,
                                 true, health.VideoProgressQpc);
                         }
-                        Thread.Sleep(250);
+                        current.WaitForWindowPoll();
                     }
                     catch (Exception ex)
                     {
                         if (ex is ReplayCacheBudgetExceededException) storage.StopForStorageFailure(ex.Message);
+                        bool discoveryFailed = !capturing && target == null;
                         draining = true;
                         try
                         {
@@ -1931,7 +1984,7 @@ namespace F10Recorder
                             {
                                 capture.SourceUnavailable(CapturePhase.Recovering, message, producerInterrupted: true);
                             }
-                            else if (!capturing && target == null)
+                            else if (discoveryFailed)
                             {
                                 capture.DiscoveryFailed(reset, message);
                             }
@@ -1962,20 +2015,24 @@ namespace F10Recorder
                             finally { draining = false; }
                         }
                         capturing = false;
-                        lock (gate) recoveries++;
-                        Log.Write(ex.ToString()); failures++;
-                        int delay = RetryDelaySeconds(failures);
-                        // Discovery can fail before the pending reset is consumed.
-                        // Only a newer reset should interrupt this retry wait.
-                        for (int i = 0; i < delay * 10 && !capture.Closing && !capture.Paused; i++)
+                        if (ex is WindowLaunchInterruptedException)
                         {
-                            long pending = capture.ResetRequest;
-                            if (pending != 0 && pending != reset)
-                            {
-                                break;
-                            }
-                            Thread.Sleep(100);
+                            continue;
                         }
+                        lock (gate)
+                        {
+                            recoveries++;
+                        }
+                        Log.Write(ex.ToString());
+                        failures++;
+                        if (discoveryFailed)
+                        {
+                            WaitForWindowDiscoveryRetry(reset, failures);
+                            continue;
+                        }
+                        // Keep observing a known window while the encoder backs off.
+                        binding.DelayEncoderRetry(Environment.TickCount64, failures);
+                        Thread.Sleep(100);
                     }
                 }
             }
@@ -1991,6 +2048,23 @@ namespace F10Recorder
                 ReleaseHistory();
             }
         }
+
+        void WaitForWindowDiscoveryRetry(long observedReset, int failures)
+        {
+            // A pending Resume must not cancel its own retry. Only a
+            // new command may interrupt the failed provider's delay.
+            long retryAtMilliseconds = Environment.TickCount64 + RetryDelaySeconds(failures) * 1000;
+            while (!capture.Closing && !capture.Paused && capture.ResetRequest == observedReset)
+            {
+                long remainingMilliseconds = retryAtMilliseconds - Environment.TickCount64;
+                if (remainingMilliseconds <= 0)
+                {
+                    return;
+                }
+                Thread.Sleep((int)Math.Min(100, remainingMilliseconds));
+            }
+        }
+
         public void Save(string applicationName = null)
             => SubmitSave(Stopwatch.GetTimestamp(), applicationName);
         internal SaveSubmission SubmitSave(long triggerQpc, string applicationName)

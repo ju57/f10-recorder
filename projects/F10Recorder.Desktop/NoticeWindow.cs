@@ -98,6 +98,17 @@ internal sealed class NoticeWindow : Window
         _interacting.Clear();
         Publication = saved;
         _remaining = TimeSpan.FromMilliseconds(durationMilliseconds);
+        SetContent(heading, message, kind);
+    }
+
+    internal void MarkInterrupted()
+    {
+        KeepInActions = false;
+        SetContent(RecorderNotifications.WindowInterruptionTitle, RecorderNotifications.InterruptionDetail, NotificationKind.Warning);
+    }
+
+    void SetContent(string heading, string message, NotificationKind kind)
+    {
         title.Text = heading;
         detail.Text = message;
         frame.BorderBrush = kind == NotificationKind.Warning ? Ui.Warning : Ui.Accent;

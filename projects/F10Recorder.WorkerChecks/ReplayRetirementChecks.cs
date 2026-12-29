@@ -808,6 +808,21 @@ internal static class ReplayRetirementChecks
             "Paused environment reset depended on window discovery.");
     }
 
+    static void CheckResumeBeforeDiscovery()
+    {
+        var capture = new CaptureLifecycle(true, _ => { });
+        var before = capture.ReadSupervisorRequest();
+        capture.Pause(false);
+        Require(before.Paused && before.Reset == 0, "Resume changed the earlier paused poll.");
+        capture.CompleteReset(before.Reset);
+        var resumed = capture.ReadSupervisorRequest();
+        Require(!resumed.Paused && resumed.Reset != 0, "The next poll did not observe Resume.");
+        capture.DiscoveryFailed(resumed.Reset, "Resume failed");
+        Require(capture.ReadCaptureStatus() is
+            { Phase: CapturePhase.Recovering, Ready: false, Message: "Resume failed" } &&
+            capture.ResetRequest == resumed.Reset, "A discovery failure lost the pending Resume.");
+    }
+
     static void CheckDiscoveryCommands()
     {
         var capture = new CaptureLifecycle(false, _ => { });
@@ -872,6 +887,31 @@ internal static class ReplayRetirementChecks
             TimeSpan.FromSeconds(2)), "Resume did not observe the unavailable target.");
     }
 
+    static void CheckDiscoveryRestart(string root)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, "restart-window")).FullName;
+        var settings = new Settings { CaptureMode = "window", SystemAudio = false, OutputDirectory = profile };
+        int queries = 0;
+        WindowTargetSnapshot Discover()
+        {
+            if (++queries == 1)
+            {
+                throw new IOException("Controlled discovery failure.");
+            }
+            return new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Reason = "Minimized" };
+        }
+
+        using var engine = new ReplayEngine(settings, profile, true, false, Discover);
+        var capture = Field<CaptureLifecycle>(engine, "capture");
+        engine.Pause(false);
+        Require(SpinWait.SpinUntil(() => capture.ReadCaptureStatus().Phase == CapturePhase.Recovering,
+            TimeSpan.FromSeconds(5)), "No discovery failure during Resume.");
+        engine.Restart();
+        Require(SpinWait.SpinUntil(() => capture.ReadCaptureStatus() is
+            { Phase: CapturePhase.TargetMinimized, Ready: false } && !capture.RestartPending,
+            TimeSpan.FromMilliseconds(1500)), "A newer restart waited for the failed Resume.");
+    }
+
     internal static int Run(string root)
     {
         if (Directory.Exists(root)) throw new IOException("Fresh retirement evidence root required.");
@@ -891,6 +931,7 @@ internal static class ReplayRetirementChecks
                 catch (Exception error)
                 {
                     failed++;
+                    Console.Error.WriteLine($"Retirement check failed: {name}");
                     results.Add(new { name, passed = false, error = error.ToString() });
                 }
             }
@@ -914,8 +955,10 @@ internal static class ReplayRetirementChecks
             Check("empty-return-with-durable-stop", () => CheckWindowReturn(root, WindowReturn.DurableStop));
             Check("paused-window-reset-without-discovery", () => CheckPausedWindow(root));
             Check("window-discovery-command-precedence", CheckDiscoveryCommands);
+            Check("resume-before-window-discovery", CheckResumeBeforeDiscovery);
             Check("resume-window-discovery-backoff", () => CheckDiscovery(root, resume: true));
             Check("startup-window-discovery-backoff", () => CheckDiscovery(root, resume: false));
+            Check("restart-interrupts-discovery-backoff", () => CheckDiscoveryRestart(root));
             Check("pause-transient-manifest", () => CheckPausedHistory(root, null, ReadFailure.First));
             Check("pause-transient-status", () => CheckPausedHistory(root, null, ReadFailure.Second));
             Check("pause-persistent-manifest", () => CheckPausedHistory(root, null, ReadFailure.Persistent));

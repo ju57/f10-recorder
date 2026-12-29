@@ -20,7 +20,7 @@ capture launcher. Run `F10Recorder.MigrationTests.exe --notice-fixture --plan`
 for effects and `--notice-fixture --check` for offline mode and timing checks.
 Neither opens a window. The separate attended command takes a fresh output path,
 one mode from the table below, a target of 30–240 FPS and
-`notice`, `overlay` or the windowed-only `loss` action. For example, after approval and
+`notice`, `presenter`, `overlay` or the windowed-only `loss` action. For example, after approval and
 [storage preflight](artifact-lifecycle.md), run one case under a 25-second
 process-tree deadline.
 
@@ -35,6 +35,17 @@ F10Recorder.MigrationTests.exe --notice-fixture artifacts/notice-borderless-01 b
 | `borderless-chain` | Monitor-sized | Yes | No | No |
 | `borderless-zero` | Monitor-sized | No | No | No |
 | `fullscreen` | Monitor-sized | No | No | Yes |
+
+The `presenter` action starts a separate unprivileged MigrationTests process
+after three seconds of stable focus. Inherited pipes carry a fixed handshake
+and one simulated target loss. No click is needed. The child checks passive
+styles, capture affinity, warning expiry and recovery. The child requests
+capture exclusion (`0x11`), which can interrupt NVIDIA Instant Replay
+even without recording. The controller checks
+foreground ownership again before sending the loss and allows two seconds
+from launch to acknowledgement. Keep the 25-second tree deadline. The log
+cannot establish physical readability, input delivery or exclusion from
+recorded media. Check these independently before considering product use.
 
 All modes use sync interval zero. Compare adjacent monitor-sized rows to isolate
 one choice at a time. Start with `borderless-zero` when the two endpoints already

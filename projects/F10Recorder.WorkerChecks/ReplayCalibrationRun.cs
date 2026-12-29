@@ -2211,7 +2211,7 @@ internal static partial class ReplayCalibrationRun
                 intervals = maintenanceIntervals,
                 interpretation = "Qualification caller only;actual dispatch/completionQPC,completion+250ms/no catch-up;independent100ms source/foreground schedule and native Sampler guards retained. Not ordinary worker Saved latency." }, DurationQualification(plan) ? 4194304 : 131072));
             Clean(() => window?.Dispose());
-            Clean(() => SetForegroundWindow(previous));
+            Clean(() => CalibrationForeground.RestorePrevious(windowProfile != null, previous, SetForegroundWindow));
             // Preserve the triggering error after stopping owned producers. A
             // cleanup failure must not replace the original diagnostic.
             if (primaryFailure != null)

@@ -23,6 +23,8 @@ internal interface IWindowsRecorder : IDisposable
     bool OverlayRegistered { get; }
     bool ScreenshotRegistered { get; }
     string ApplicationName { get; }
+    Guid WarningScope => Guid.Empty;
+    Guid TargetSelection => Guid.Empty;
     int CaptureProcessId { get; }
     RecorderMetrics Metrics { get; }
     string EngineCapabilityContext { get; }

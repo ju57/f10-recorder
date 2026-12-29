@@ -14,6 +14,10 @@ question. Each result below belongs to the stated files and interval.
 [Q37 and G-CAP](../beta-spec.md#fullscreen-coverage) still require
 [integrated evidence for release](../../tests/beta-qualification-plan.md#source-and-presentation-rows).
 
+See [selected-window recovery](selected-window-recovery.md) for the later
+integrated worker, including a stall followed by small updates. The
+results here retain their original evidence and scope.
+
 **If fullscreen stalls**, CS2 Fullscreen Windowed delivered advancing
 video on this PC. Try borderless where the game supports it. Reassess
 before release if ordinary configurations fail. The [Legacy Flip

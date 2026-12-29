@@ -14,6 +14,9 @@ _Avoid_: FFmpeg installation
 The part of F10 responsible for recording and saving footage for a **recording profile**, independent of whether the controls are open.
 _Avoid_: Settings window
 
+**Notification host**:
+A separate Windows process for showing a passive, fixed warning when a selected window becomes unavailable. The [fullscreen design](docs/fullscreen-notification-host.md) keeps recording and interactive controls in their existing processes.
+
 **Profile ownership**:
 The exclusive right of one **recorder worker** to manage a **recording profile** and its **rolling replay cache**.
 _Avoid_: UI ownership
