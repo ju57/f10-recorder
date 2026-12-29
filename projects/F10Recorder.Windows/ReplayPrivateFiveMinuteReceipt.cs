@@ -57,7 +57,7 @@ internal static partial class ReplayCalibrationCatalog
         var cached = Volatile.Read(ref lastPrivateReceipt);
         if (cached?.Host == hostIdentity && cached.Binding.FileHash == fileHash
             && string.Equals(cached.Binding.Directory, directory, StringComparison.OrdinalIgnoreCase))
-            return cached.Availability;
+            { return cached.Availability; }
         using var key = typeof(ReplayCalibrationCatalog).Assembly.GetManifestResourceStream(PrivateIssuerResource);
         Require(key != null && key.Length is > 0 and <= 1024, "This build has no private five-minute issuer.");
         input.Position = 0;

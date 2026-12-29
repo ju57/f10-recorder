@@ -43,7 +43,7 @@ namespace F10Recorder
         };
         internal static List<EncoderOption> Probe(string executable)
         {
-            if (!File.Exists(executable)) throw new FileNotFoundException("Run the installer to repair F10 Recorder's media engine.");
+            if (!File.Exists(executable)) { throw new FileNotFoundException("Run the installer to repair F10 Recorder's media engine."); }
             // Test initialization on the actual GPU; a compiled encoder list alone does not establish hardware support.
             var results = Choices.Select(choice => Task.Run(delegate { return CanInitialize(executable, choice) ? choice : null; })).ToArray();
             Task.WaitAll(results);
@@ -57,7 +57,7 @@ namespace F10Recorder
                 Task<string> output = process.StandardOutput.ReadToEndAsync();
                 if (!process.WaitForExit(10000)) { process.Kill(); process.WaitForExit(); Log.Write("Codec probe timed out: " + option.Codec); return false; }
                 string detail = error.Result; output.Wait();
-                if (process.ExitCode != 0) Log.Write("Codec unavailable: " + option.Codec + " " + detail.Trim());
+                if (process.ExitCode != 0) { Log.Write("Codec unavailable: " + option.Codec + " " + detail.Trim()); }
                 return process.ExitCode == 0;
             }
         }

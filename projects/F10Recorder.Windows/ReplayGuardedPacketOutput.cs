@@ -15,7 +15,7 @@ internal sealed class ReplayGuardedPacketOutput(Stream destination, Action check
 
     void Run(Func<CancellationToken, Task> operation)
     {
-        if (failed) throw new IOException("Packet output has already failed.");
+        if (failed) { throw new IOException("Packet output has already failed."); }
         using var cancellation = new CancellationTokenSource();
         long started = Stopwatch.GetTimestamp();
         // Even issuing an overlapped write can synchronously stall in the OS.
@@ -25,10 +25,10 @@ internal sealed class ReplayGuardedPacketOutput(Stream destination, Action check
         {
             while (!pending.IsCompleted)
             {
-                if (((IAsyncResult)pending).AsyncWaitHandle.WaitOne(25)) break;
+                if (((IAsyncResult)pending).AsyncWaitHandle.WaitOne(25)) { break; }
                 check();
                 if (Stopwatch.GetElapsedTime(started).TotalSeconds >= 30)
-                    throw new IOException("Packet output I/O deadline exceeded.");
+                    { throw new IOException("Packet output I/O deadline exceeded."); }
             }
             pending.GetAwaiter().GetResult();
             pending = null;
@@ -39,14 +39,14 @@ internal sealed class ReplayGuardedPacketOutput(Stream destination, Action check
             cancellation.Cancel();
             // An unjoined write keeps the exact stream, buffer and native
             // creator owned. The mux must never close or publish that output.
-            if (!pending.IsCompleted) ((IAsyncResult)pending).AsyncWaitHandle.WaitOne(2000);
-            if (pending.IsFaulted) _ = pending.Exception;
+            if (!pending.IsCompleted) { ((IAsyncResult)pending).AsyncWaitHandle.WaitOne(2000); }
+            if (pending.IsFaulted) { _ = pending.Exception; }
             throw;
         }
     }
     void Drain()
     {
-        if (used == 0) return;
+        if (used == 0) { return; }
         int count = used;
         Run(token => destination.WriteAsync(buffer.AsMemory(0, count), token).AsTask());
         used = 0;
@@ -59,7 +59,7 @@ internal sealed class ReplayGuardedPacketOutput(Stream destination, Action check
             bytes[..count].CopyTo(buffer.AsSpan(used));
             used += count;
             bytes = bytes[count..];
-            if (used == buffer.Length) Drain();
+            if (used == buffer.Length) { Drain(); }
         }
     }
     public override void Write(byte[] bytes, int offset, int count) => Write(bytes.AsSpan(offset, count));

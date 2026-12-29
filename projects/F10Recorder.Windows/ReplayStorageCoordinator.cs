@@ -101,32 +101,32 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             return new(null, "Selected-window evidence cannot qualify a display.");
         }
         if (window && key.TrackLayout == AudioTrackLayout.Separate)
-            return new(null, "Window recording has no separate audio storage measurement.");
+            { return new(null, "Window recording has no separate audio storage measurement."); }
         var result = catalog?.Invoke(key) ?? ReplayCalibrationCatalog.LoadForSource(key, window, SourceQualification);
-        if (result.Model is not { } model) return result;
+        if (result.Model is not { } model) { return result; }
         // Only the isolated calibration controller supplies an in-memory
         // training binding. The ordinary catalog must have a complete receipt.
         if (key.TrackLayout == AudioTrackLayout.Separate && model.Playback?.Key != key
             && !(catalog != null && model.Playback == null && model.Training?.Key == key))
-            return new(null, "Separate audio requires a matching two-track storage measurement.");
+            { return new(null, "Separate audio requires a matching two-track storage measurement."); }
         if ((model.WindowProfile != null) != window)
-            return new(null, "Capture evidence belongs to a different source.");
+            { return new(null, "Capture evidence belongs to a different source."); }
         if (window && model.WindowProfile.Canvas != key.Canvas)
         {
             return new(null, "Selected-window evidence belongs to another window size.");
         }
         if (model.ReplayMinutes != key.Minutes
             || ((model.Playback?.Key ?? model.Training?.Key) is { } bound ? bound != key : !key.Audio))
-            return new(null, "Calibration belongs to another replay duration or playback profile.");
+            { return new(null, "Calibration belongs to another replay duration or playback profile."); }
         if (window && (model.Playback != null || model.Training != null || string.IsNullOrEmpty(key.Endpoint)
             || model.WindowProfile.EndpointHash != ReplayReferenceModel.Hash(key.Endpoint)))
-            return new(null, "Selected-window evidence belongs to another playback device.");
+            { return new(null, "Selected-window evidence belongs to another playback device."); }
         return result;
     }
     ReplayCaptureHeadroom Headroom(ReplayReferenceModel model, string actualScope, string cache, string output)
     {
         if (model?.CaptureHeadroom == null || actualScope != model.Scope
-            || !applicable(model, cache) || !applicable(model, output)) return null;
+            || !applicable(model, cache) || !applicable(model, output)) { return null; }
         return model.CaptureHeadroom;
     }
     ReplayStorageAssessment Observe(string cache, ReplayCaptureHeadroom headroom, string excludeOwner = null)
@@ -163,14 +163,14 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             throw new IOException("Capture requires matching private window calibration. Verify the selected receipt and playback device.");
         }
         if ((!key.Audio || key.TrackLayout == AudioTrackLayout.Separate) && model == null)
-            throw new IOException("Capture requires qualified capture headroom. " + qualification.Reason);
+            { throw new IOException("Capture requires qualified capture headroom. " + qualification.Reason); }
         if (model?.CaptureHeadroom == null || settings != null
             && !(window ? WindowReplayProfile.Matches(settings) : ReplayReferenceModel.ReferenceVideoSettings(settings)))
-            throw new IOException("Capture requires qualified capture headroom; this recording profile is unmeasured.");
+            { throw new IOException("Capture requires qualified capture headroom; this recording profile is unmeasured."); }
         if (!applicable(model, cache) || !applicable(model, output))
-            throw new IOException("Capture requires a qualified model matching the current cache and output volumes.");
+            { throw new IOException("Capture requires a qualified model matching the current cache and output volumes."); }
         var result = Observe(cache, model.CaptureHeadroom);
-        if (!result.SafeToResume) throw new IOException(result.Reason);
+        if (!result.SafeToResume) { throw new IOException(result.Reason); }
         if (model.Measurement is { } origin)
         {
             Log.Write($"Replay storage reused receipt {origin.ReceiptHash} from {origin.Exporter}. " +
@@ -184,11 +184,11 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         var key = ReplayPlaybackKey.From(next, canvas);
         if ((active == null && !waitingForWindow) || (key.Audio && string.IsNullOrEmpty(key.Endpoint)))
-            throw new IOException("Cannot verify the playback change while capture is starting. Current settings are unchanged.");
+            { throw new IOException("Cannot verify the playback change while capture is starting. Current settings are unchanged."); }
         bool window = next.CaptureMode == "window";
         var model = CheckBuild(key, window).Model;
         if (model == null || window && !WindowReplayProfile.Matches(next))
-            throw new IOException("This audio setting lacks matching recording storage measurements. Current settings are unchanged.");
+            { throw new IOException("This audio setting lacks matching recording storage measurements. Current settings are unchanged."); }
         return model;
     }
     internal void RequirePlaybackChange(ReplayQualificationContext active, Settings next, bool waitingForWindow = false,
@@ -204,7 +204,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         using var audio = key.Audio ? new LoopbackAudio(key.Endpoint) : null;
         if (audio != null && !audio.MatchesStream(proposed.SampleRate, proposed.Channels, 8, proposed.FfmpegFormat)
             || expected == null || expected != model.Scope)
-            throw new IOException("This audio setting lacks matching recording storage measurements. Current settings are unchanged.");
+            { throw new IOException("This audio setting lacks matching recording storage measurements. Current settings are unchanged."); }
     }
     internal void RequireResume(string cache, string output, int replayMinutes = 5) =>
         RequireResume(cache, output, ReplayPlaybackKey.Legacy(replayMinutes));
@@ -212,22 +212,22 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         var model = CheckBuild(key, window).Model;
         if (model?.CaptureHeadroom == null)
-            throw new IOException("Resume requires qualified capture headroom; this recording profile is unmeasured.");
+            { throw new IOException("Resume requires qualified capture headroom; this recording profile is unmeasured."); }
         if (!producerAbsenceConfirmed && !CapturePending && latch.ProducerAbsenceConfirmed())
         {
             var held = latch.Read();
-            if (held.HoldId == null) throw new IOException("Recovered capture hold identity is unavailable.");
+            if (held.HoldId == null) { throw new IOException("Recovered capture hold identity is unavailable."); }
             reservations.Release(held.HoldId);
             producerAbsenceConfirmed = true;
         }
         if (!producerAbsenceConfirmed)
-            throw new IOException("Resume requires confirmed absence of the previous capture producer; restart alone does not establish that proof.");
-        if (CapturePending) CompleteCapture(true); // Retry only an already confirmed closure.
-        if (CapturePending) throw new IOException("Capture growth closure remains unconfirmed; its claim and hold are retained.");
+            { throw new IOException("Resume requires confirmed absence of the previous capture producer; restart alone does not establish that proof."); }
+        if (CapturePending) { CompleteCapture(true); } // Retry only an already confirmed closure.
+        if (CapturePending) { throw new IOException("Capture growth closure remains unconfirmed; its claim and hold are retained."); }
         if (!applicable(model, cache) || !applicable(model, output))
-            throw new IOException("Resume requires a qualified model matching the current cache and output volumes.");
+            { throw new IOException("Resume requires a qualified model matching the current cache and output volumes."); }
         var result = Observe(cache, model.CaptureHeadroom);
-        if (!result.SafeToResume) throw new IOException(result.Reason);
+        if (!result.SafeToResume) { throw new IOException(result.Reason); }
     }
     internal void BeginCapture(string actualScope, string cache, string output, Action stop, bool explicitResume = false, ReplayProducerProof producerProof = null,
         int replayMinutes = 5, ReplayPlaybackKey? playback = null, string expectedRevision = null, bool window = false)
@@ -248,7 +248,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 throw new IOException(reason);
             }
             if (qualification.Model != null && qualification.Model.ReplayMinutes != replayMinutes)
-                throw new IOException("Capture calibration belongs to another replay duration.");
+                { throw new IOException("Capture calibration belongs to another replay duration."); }
             var headroom = Headroom(qualification.Model, scope, directory, destination);
             if ((window || key.TrackLayout == AudioTrackLayout.Separate) && headroom == null)
             {
@@ -261,10 +261,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             ReplayStorageAssessment resume = null;
             if (held.Held)
             {
-                if (!explicitResume) throw new IOException(held.Reason);
-                if (!producerAbsenceConfirmed) throw new IOException("Previous capture producer absence remains unconfirmed.");
+                if (!explicitResume) { throw new IOException(held.Reason); }
+                if (!producerAbsenceConfirmed) { throw new IOException("Previous capture producer absence remains unconfirmed."); }
                 resume = Observe(directory, headroom);
-                if (!resume.SafeToResume) throw new IOException("Resume rejected: " + resume.Reason);
+                if (!resume.SafeToResume) { throw new IOException("Resume rejected: " + resume.Reason); }
             }
             lock (_guardPublication)
             {
@@ -286,7 +286,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                     latch.RecordProducer(_guard.HoldId, producer);
                 }
                 assessment = Observe(directory, headroom);
-                if (assessment.ShouldStop) throw new IOException(assessment.Reason);
+                if (assessment.ShouldStop) { throw new IOException(assessment.Reason); }
                 armedModel = headroom == null ? null : qualification.Model;
                 if (headroom != null)
                 {
@@ -294,7 +294,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                         headroom.Volume, headroom.AllocationUnit, checked(headroom.PollGrowthBytes + headroom.StopGrowthBytes), ReplayVolumeClaimKind.UnmaterializedGrowth)], files, producer);
                     claimHeld = true;
                     assessment = Observe(directory, headroom, _guard.HoldId);
-                    if (assessment.ShouldStop) throw new IOException(assessment.Reason);
+                    if (assessment.ShouldStop) { throw new IOException(assessment.Reason); }
                 }
                 lastFresh = Stopwatch.GetTimestamp();
                 // Bind every asynchronous result to this exact capture. All
@@ -345,7 +345,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             // A launched producer already has an owned job. Persisting its seal
             // cannot own the lock needed to signal its stop or retain its claim.
             latch.RecordProducer(owner.HoldId, proof);
-            if (heldClaim) reservations.SetProducer(owner.HoldId, proof);
+            if (heldClaim) { reservations.SetProducer(owner.HoldId, proof); }
             lock (gate)
             {
                 if (_guard != owner || Stopped || completing)
@@ -355,7 +355,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 producer = proof;
             }
         }
-        finally { lock (gate) sealing = false; }
+        finally { lock (gate) { sealing = false; } }
     }
     internal void StartSupervision()
     {
@@ -375,7 +375,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                     // One pending query is shared; retries never queue queries
                     // behind blocked I/O. Poll itself can always request stop.
                     int remaining = observed ? Math.Max(0, 200 - (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds) : 5;
-                    if (finish.Wait(remaining)) break;
+                    if (finish.Wait(remaining)) { break; }
                 }
             }) { IsBackground = true, Name = "Capture storage safety" };
             watcher.Start();
@@ -392,7 +392,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             try
             {
                 if (Stopwatch.GetElapsedTime(lastFresh).TotalMilliseconds > MaximumObservationGapMilliseconds)
-                    throw new IOException("Capture capacity monitoring exceeded its qualified coverage; stopping with claims retained.");
+                    { throw new IOException("Capture capacity monitoring exceeded its qualified coverage; stopping with claims retained."); }
                 if (!observation.TryComplete(out var completed))
                 {
                     observation.Start();
@@ -402,13 +402,13 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 // completion tick is genuine, but it cannot erase a long query.
                 if (completed.Started < lastFresh || completed.Finished < completed.Started
                     || Stopwatch.GetElapsedTime(lastFresh, completed.Finished).TotalMilliseconds > MaximumObservationGapMilliseconds)
-                    throw new IOException("Capture capacity query exhausted its qualified cover.");
+                    { throw new IOException("Capture capacity query exhausted its qualified cover."); }
                 lastFresh = completed.Started;
                 var next = completed.Value;
                 bool notify = next.ShouldWarn && assessment?.ShouldWarn != true;
                 assessment = next;
-                if (next.ShouldStop) Stop(next.Reason);
-                else if (notify) Warning?.Invoke(next.Reason);
+                if (next.ShouldStop) { Stop(next.Reason); }
+                else if (notify) { Warning?.Invoke(next.Reason); }
             }
             catch (ReplayVolumeReservationBusyException) when (Stopwatch.GetElapsedTime(lastFresh).TotalMilliseconds < MaximumObservationGapMilliseconds)
             { return false; /* Do not refresh lastFresh on contention. */ }
@@ -416,7 +416,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             return true;
         }
     }
-    internal void StopForStorageFailure(string reason) { lock (gate) Stop(reason); }
+    internal void StopForStorageFailure(string reason) { lock (gate) { Stop(reason); } }
     void Stop(string reason)
     {
         if (Stopped)
@@ -451,7 +451,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         {
             // One closer owns this generation through its outside-lock waits.
             // A second caller must not carry old absence into a later capture.
-            if (completing) return;
+            if (completing) { return; }
             completing = true; finish.Set(); running = watcher; pending = observation;
         }
         bool supervisorClosed = running == null || running == Thread.CurrentThread || running.Join(1000);
@@ -459,10 +459,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         BeforeClosureForChecks?.Invoke();
         lock (gate)
         {
-            if (supervisorClosed) watcher = null;
+            if (supervisorClosed) { watcher = null; }
             try
             {
-                if (producerAbsent) producerAbsenceConfirmed = true;
+                if (producerAbsent) { producerAbsenceConfirmed = true; }
                 if (_guard == null)
                 {
                     return;
@@ -511,7 +511,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 try { CompleteCapture(absent); completed = true; }
                 finally
                 {
-                    if (!completed || !absent || CapturePending || Stopped || Hold.Held || preserve()) replays.PreserveSession(id);
+                    if (!completed || !absent || CapturePending || Stopped || Hold.Held || preserve()) { replays.PreserveSession(id); }
                 }
             }
         }
@@ -530,7 +530,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         finish.Set();
         bool joined = watcher == null || watcher == Thread.CurrentThread || watcher.Join(1000);
         if (!joined || observation?.Running == true || sealing)
-            StopForStorageFailure("Capacity observer disposal is incomplete; producer and growth claims remain owned.");
+            { StopForStorageFailure("Capacity observer disposal is incomplete; producer and growth claims remain owned."); }
         // Disposal never infers producer absence or releases a claim.
     }
 }

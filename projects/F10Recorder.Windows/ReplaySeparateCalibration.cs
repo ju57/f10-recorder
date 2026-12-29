@@ -123,7 +123,7 @@ internal static partial class ReplayCalibrationCatalog
         Require(sample.HybridHash == (proof.Hybrid == null ? null : ReplayReferenceModel.Hash(proof.Hybrid)),
             "The measurement and microphone method differ.");
         if (proof.Hybrid != null)
-            CheckHybridSource(sample, proof.Hybrid);
+            { CheckHybridSource(sample, proof.Hybrid); }
         long length = checked((long)Math.Round(sample.ExportSeconds * 48000));
         RequireIsolatedMarkers(proof.System, proof.Microphone, length);
         Require(sample.AudioRmsDb == proof.System.PeakChannelRmsDb, "Different system level.");

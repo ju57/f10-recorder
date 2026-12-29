@@ -16,6 +16,6 @@ internal sealed class ReplayDirectoryBuffer : IDisposable
     public void Dispose()
     {
         var returned = Interlocked.Exchange(ref buffer, null);
-        if (returned != null) pool.Return(returned, clearArray: true);
+        if (returned != null) { pool.Return(returned, clearArray: true); }
     }
 }

@@ -19,8 +19,8 @@ internal sealed class ReplaySaveNotifications
                 Start(started);
                 var result = await completion.ConfigureAwait(false);
                 if (completed != null)
-                    foreach (Action<ReplaySaveResult> observer in completed.GetInvocationList())
-                        try { observer(result); } catch (Exception ex) { Report(ex); }
+                    { foreach (Action<ReplaySaveResult> observer in completed.GetInvocationList())
+                        { try { observer(result); } catch (Exception ex) { Report(ex); } } }
                 Finish(finished, result.Succeeded ? result.File : result.Error, result.Succeeded);
             });
         }
@@ -28,16 +28,16 @@ internal sealed class ReplaySaveNotifications
 
     internal static void Start(Action observers)
     {
-        if (observers == null) return;
+        if (observers == null) { return; }
         foreach (Action observer in observers.GetInvocationList())
-            try { observer(); } catch (Exception ex) { Report(ex); }
+            { try { observer(); } catch (Exception ex) { Report(ex); } }
     }
 
     internal static void Finish(Action<string, bool> observers, string message, bool success)
     {
-        if (observers == null) return;
+        if (observers == null) { return; }
         foreach (Action<string, bool> observer in observers.GetInvocationList())
-            try { observer(message, success); } catch (Exception ex) { Report(ex); }
+            { try { observer(message, success); } catch (Exception ex) { Report(ex); } }
     }
 
     static void Report(Exception ex)

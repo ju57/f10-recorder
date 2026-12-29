@@ -24,7 +24,7 @@ internal sealed class CaptureVideoProgress
     // Called under the session lock, on FFmpeg's 250 ms progress stream.
     internal void Observe(long count, double elapsed)
     {
-        if (count <= frames) return;
+        if (count <= frames) { return; }
         if (frames <= 0 && count > 0)
         {
             Volatile.Write(ref _pendingLaunchQpc, 0);

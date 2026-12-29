@@ -53,10 +53,10 @@ namespace F10Recorder
         {
             lock (Gate)
             {
-                try { using (OpenVerifiedExecutable(ExecutablePath)) return ExecutablePath; }
+                try { using (OpenVerifiedExecutable(ExecutablePath)) { return ExecutablePath; } }
                 catch (Exception ex)
                 {
-                    if (!(ex is IOException) && !(ex is UnauthorizedAccessException) && !(ex is System.ComponentModel.Win32Exception)) throw;
+                    if (!(ex is IOException) && !(ex is UnauthorizedAccessException) && !(ex is System.ComponentModel.Win32Exception)) { throw; }
                     throw new IOException("The approved recording engine is unavailable or failed verification. Choose Repair recording engine from the tray menu.", ex);
                 }
             }
@@ -78,7 +78,7 @@ namespace F10Recorder
                 string name = Path.GetFileName(full);
                 string expectedHash = name.Equals("ffmpeg.exe", StringComparison.OrdinalIgnoreCase) ? ExecutableSha256
                     : name.Equals("ffprobe.exe", StringComparison.OrdinalIgnoreCase) ? ProbeSha256 : null;
-                if (expectedHash == null) throw new IOException("Only approved recording-engine tools may run.");
+                if (expectedHash == null) { throw new IOException("Only approved recording-engine tools may run."); }
                 var lease = new ExecutableLease();
                 try
                 {
@@ -87,7 +87,7 @@ namespace F10Recorder
                     lease.file = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
                     TrustedStorage.ValidateFile(full);
                     using (var sha = SHA256.Create())
-                        if (!BitConverter.ToString(sha.ComputeHash(lease.file)).Replace("-", "").Equals(expectedHash, StringComparison.OrdinalIgnoreCase)) throw new IOException("The recording engine failed verification. Choose Repair recording engine.");
+                        { if (!BitConverter.ToString(sha.ComputeHash(lease.file)).Replace("-", "").Equals(expectedHash, StringComparison.OrdinalIgnoreCase)) { throw new IOException("The recording engine failed verification. Choose Repair recording engine."); } }
                     lease.PathName = full;
                     return lease;
                 }
@@ -97,9 +97,9 @@ namespace F10Recorder
             {
                 lock (gate)
                 {
-                    if (disposed) throw new ObjectDisposedException(nameof(ExecutableLease));
+                    if (disposed) { throw new ObjectDisposedException(nameof(ExecutableLease)); }
                     if (!string.Equals(Path.GetFullPath(info.FileName), PathName, StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("The verified engine lease cannot start a different executable.");
+                        { throw new IOException("The verified engine lease cannot start a different executable."); }
                     return Process.Start(info);
                 }
             }
@@ -107,11 +107,11 @@ namespace F10Recorder
             {
                 lock (gate)
                 {
-                    if (disposed) return;
+                    if (disposed) { return; }
                     disposed = true;
-                    if (file != null) file.Dispose();
-                    if (parents != null) parents.Dispose();
-                    if (root != null) root.Dispose();
+                    if (file != null) { file.Dispose(); }
+                    if (parents != null) { parents.Dispose(); }
+                    if (root != null) { root.Dispose(); }
                 }
             }
         }
@@ -121,25 +121,25 @@ namespace F10Recorder
             try
             {
                 using (OpenVerifiedExecutable(path)) { }
-                if (!File.Exists(path) || !Path.GetFileName(path).Equals("ffmpeg.exe", StringComparison.OrdinalIgnoreCase)) return false;
+                if (!File.Exists(path) || !Path.GetFileName(path).Equals("ffmpeg.exe", StringComparison.OrdinalIgnoreCase)) { return false; }
                 // Reject malformed/non-console carriers before Windows can display a loader error dialog.
                 using (var reader = new BinaryReader(File.OpenRead(path)))
                 {
-                    if (reader.BaseStream.Length < 128 || reader.ReadUInt16() != 0x5A4D) return false;
+                    if (reader.BaseStream.Length < 128 || reader.ReadUInt16() != 0x5A4D) { return false; }
                     reader.BaseStream.Position = 60; int pe = reader.ReadInt32();
-                    if (pe < 64 || pe > reader.BaseStream.Length - 96) return false;
-                    reader.BaseStream.Position = pe; if (reader.ReadUInt32() != 0x4550 || reader.ReadUInt16() != 0x8664) return false;
-                    reader.BaseStream.Position = pe + 24 + 68; if (reader.ReadUInt16() != 3) return false;
+                    if (pe < 64 || pe > reader.BaseStream.Length - 96) { return false; }
+                    reader.BaseStream.Position = pe; if (reader.ReadUInt32() != 0x4550 || reader.ReadUInt16() != 0x8664) { return false; }
+                    reader.BaseStream.Position = pe + 24 + 68; if (reader.ReadUInt16() != 3) { return false; }
                 }
                 string output;
-                if (!Run(path, "-version", out output) || !output.StartsWith("ffmpeg version ")) return false;
+                if (!Run(path, "-version", out output) || !output.StartsWith("ffmpeg version ")) { return false; }
                 version = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).First();
-                if (!Run(path, "-filters", out output) || !SupportsCaptureFilters(output)) return false;
-                if (!Run(path, "-encoders", out output) || !HasWord(output, "h264_nvenc") || !HasWord(output, "aac") || !HasWord(output, "png")) return false;
-                if (!Run(path, "-muxers", out output) || !new[] { "segment", "mp4", "mpegts", "matroska" }.All(name => HasWord(output, name))) return false;
-                if (!Run(path, "-demuxers", out output) || !new[] { "concat", "matroska", "lavfi" }.All(name => HasWord(output, name))) return false;
-                if (!Run(path, "-bsfs", out output) || !HasWord(output, "setts")) return false;
-                if (!Run(path, new[] { "-h", "bsf=setts" }, out output) || !HasWord(output, "prescale")) return false;
+                if (!Run(path, "-filters", out output) || !SupportsCaptureFilters(output)) { return false; }
+                if (!Run(path, "-encoders", out output) || !HasWord(output, "h264_nvenc") || !HasWord(output, "aac") || !HasWord(output, "png")) { return false; }
+                if (!Run(path, "-muxers", out output) || !new[] { "segment", "mp4", "mpegts", "matroska" }.All(name => HasWord(output, name))) { return false; }
+                if (!Run(path, "-demuxers", out output) || !new[] { "concat", "matroska", "lavfi" }.All(name => HasWord(output, name))) { return false; }
+                if (!Run(path, "-bsfs", out output) || !HasWord(output, "setts")) { return false; }
+                if (!Run(path, new[] { "-h", "bsf=setts" }, out output) || !HasWord(output, "prescale")) { return false; }
                 return true;
             }
             catch (Exception ex) { Log.Write("FFmpeg candidate rejected: " + path + "; " + ex.Message); return false; }
@@ -183,17 +183,17 @@ namespace F10Recorder
             {
                 TrustedStorage.CreatePrivateDirectory(RootDirectory);
                 using (TrustedStorage.Acquire(RootDirectory))
-                using (var setupLock = new FileStream(Path.Combine(RootDirectory, "setup.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                { using (var setupLock = new FileStream(Path.Combine(RootDirectory, "setup.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
                 {
                     string version;
-                    if (TryValidate(ExecutablePath, out version)) return Installation(version);
-                    if (!allowDownload) throw new FileNotFoundException("The approved recording engine is unavailable. Choose Repair recording engine when online.");
+                    if (TryValidate(ExecutablePath, out version)) { return Installation(version); }
+                    if (!allowDownload) { throw new FileNotFoundException("The approved recording engine is unavailable. Choose Repair recording engine when online."); }
                     string staging = Path.Combine(RootDirectory, ".install-" + Guid.NewGuid().ToString("N"));
                     TrustedStorage.CreatePrivateDirectory(staging);
                     try
                     {
                         string archive = Path.Combine(staging, "package.zip"); acquire(new Uri(PackageUrl), archive);
-                        if (!Hash(archive).Equals(PackageSha256, StringComparison.OrdinalIgnoreCase)) throw new IOException("The downloaded recording engine failed checksum verification. Retry setup.");
+                        if (!Hash(archive).Equals(PackageSha256, StringComparison.OrdinalIgnoreCase)) { throw new IOException("The downloaded recording engine failed checksum verification. Retry setup."); }
                         string extracted = Path.Combine(staging, "extracted"); ExtractArchive(archive, extracted);
                         string binary = Path.Combine(extracted, "ffmpeg-" + PackageVersion + "-essentials_build", "bin", "ffmpeg.exe");
 #if F10_QUEUE_ENGINE
@@ -201,7 +201,7 @@ namespace F10Recorder
                         // Authenticate the bundled replacement in private staging before execution.
                         File.Copy(Path.Combine(AppContext.BaseDirectory, "engine", "ffmpeg-queue.exe"), binary, true);
 #endif
-                        if (!TryValidate(binary, out version)) throw new IOException("The approved FFmpeg package does not support this recorder.");
+                        if (!TryValidate(binary, out version)) { throw new IOException("The approved FFmpeg package does not support this recorder."); }
                         string packageRoot = Path.GetDirectoryName(Path.GetDirectoryName(binary));
                         string installedPackage = Path.Combine(RootDirectory, "ffmpeg-" + PackageVersion);
                         TrustedStorage.CreatePrivateDirectory(installedPackage);
@@ -212,41 +212,41 @@ namespace F10Recorder
                             // presets and inspection tool alongside its engine.
                             foreach (string file in Directory.GetFiles(packageRoot, "*", SearchOption.AllDirectories))
                             {
-                                if (string.Equals(file, binary, StringComparison.OrdinalIgnoreCase)) continue;
+                                if (string.Equals(file, binary, StringComparison.OrdinalIgnoreCase)) { continue; }
                                 string target = Path.Combine(installedPackage, file.Substring(packageRoot.Length + 1));
                                 CheckOwned(installedPackage, target); Directory.CreateDirectory(Path.GetDirectoryName(target)); File.Copy(file, target, true);
                             }
                             // Preserve an existing engine until a fully verified replacement exists.
                             string replacement = Path.Combine(destination, ".replacement-" + Guid.NewGuid().ToString("N"));
-                            try { File.Copy(binary, replacement); if (File.Exists(ExecutablePath)) File.Replace(replacement, ExecutablePath, null); else File.Move(replacement, ExecutablePath); }
+                            try { File.Copy(binary, replacement); if (File.Exists(ExecutablePath)) { File.Replace(replacement, ExecutablePath, null); } else { File.Move(replacement, ExecutablePath); } }
                             finally { CaptureSession.TryDeleteFile(replacement); }
                         }
                         using (OpenVerifiedExecutable(ExecutablePath)) { }
                         return Installation(version);
                     }
                     finally { CheckOwned(RootDirectory, staging); CaptureSession.TryDeleteDirectory(staging); }
-                }
+                } }
             }
         }
         static MediaInstallation Installation(string version)
         {
             return new MediaInstallation { Executable = ExecutablePath, Version = version, Source = "managed", Sha256 = ExecutableSha256, PackageUrl = PackageUrl };
         }
-        internal static string Hash(string path) { using (var sha = SHA256.Create()) using (var file = File.OpenRead(path)) return BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant(); }
-        static void CheckOwned(string root, string target) { if (!Path.GetFullPath(target).StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new IOException("Media package path is outside its installation directory."); }
+        internal static string Hash(string path) { using (var sha = SHA256.Create()) { using (var file = File.OpenRead(path)) { return BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant(); } } }
+        static void CheckOwned(string root, string target) { if (!Path.GetFullPath(target).StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) { throw new IOException("Media package path is outside its installation directory."); } }
         internal static void ExtractArchive(string archive, string destination)
         {
             Directory.CreateDirectory(destination); long total = 0;
             using (var zip = ZipFile.OpenRead(archive))
             {
-                if (zip.Entries.Count > 5000) throw new IOException("Media package contains too many files.");
+                if (zip.Entries.Count > 5000) { throw new IOException("Media package contains too many files."); }
                 foreach (var entry in zip.Entries)
                 {
-                    total += entry.Length; if (total > 1024L * 1024 * 1024) throw new IOException("Media package is too large.");
+                    total += entry.Length; if (total > 1024L * 1024 * 1024) { throw new IOException("Media package is too large."); }
                     string path = Path.GetFullPath(Path.Combine(destination, entry.FullName)); CheckOwned(destination, path);
-                    if ((entry.ExternalAttributes >> 16 & 0xF000) == 0xA000) throw new IOException("Media package contains a symbolic link.");
+                    if ((entry.ExternalAttributes >> 16 & 0xF000) == 0xA000) { throw new IOException("Media package contains a symbolic link."); }
                     if (string.IsNullOrEmpty(entry.Name)) { Directory.CreateDirectory(path); continue; }
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)); using (var input = entry.Open()) using (var output = File.Create(path)) input.CopyTo(output);
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)); using (var input = entry.Open()) { using (var output = File.Create(path)) { input.CopyTo(output); } }
                 }
             }
         }
@@ -274,7 +274,7 @@ namespace F10Recorder
                 idle.CancelAfter(TimeSpan.FromMinutes(5));
                 int count = await input.ReadAsync(buffer.AsMemory(), idle.Token).ConfigureAwait(false);
                 idle.CancelAfter(Timeout.InfiniteTimeSpan);
-                if (count == 0) break;
+                if (count == 0) { break; }
                 output.Write(buffer, 0, count);
             }
         }

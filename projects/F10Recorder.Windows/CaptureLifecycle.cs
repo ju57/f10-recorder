@@ -34,9 +34,9 @@ internal sealed class CaptureLifecycle
         status = new(paused ? CapturePhase.Paused : CapturePhase.Starting, false,
             paused ? "Paused" : "Starting replay buffer…");
     }
-    internal bool Paused { get { lock (gate) return paused; } }
-    internal bool Closing { get { lock (gate) return closing; } }
-    internal bool RestartPending { get { lock (gate) return restart; } }
+    internal bool Paused { get { lock (gate) { return paused; } } }
+    internal bool Closing { get { lock (gate) { return closing; } } }
+    internal bool RestartPending { get { lock (gate) { return restart; } } }
     // Source loss leaves completed footage available. A reset instead blocks
     // the attached replay until the supervisor has detached the old session.
     internal bool AllowsReplaySave
@@ -128,7 +128,7 @@ internal sealed class CaptureLifecycle
         }
     }
     bool Current(CaptureAttempt attempt) => active && !paused && !closing && attempt.Value == generation;
-    internal bool IsCurrent(CaptureAttempt attempt) { lock (gate) return Current(attempt); }
+    internal bool IsCurrent(CaptureAttempt attempt) { lock (gate) { return Current(attempt); } }
 
     internal bool TryBeginAttempt(string message, out CaptureAttempt attempt)
     {
@@ -136,7 +136,7 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             attempt = default;
-            if (paused || closing) return false;
+            if (paused || closing) { return false; }
             attempt = new(++generation);
             active = true;
             _observedExitQpc = null;
@@ -150,7 +150,7 @@ internal sealed class CaptureLifecycle
     {
         lock (gate)
         {
-            if (!Current(attempt)) return false;
+            if (!Current(attempt)) { return false; }
             processAlive = alive; return true;
         }
     }
@@ -195,7 +195,7 @@ internal sealed class CaptureLifecycle
         string log;
         lock (gate)
         {
-            if (!Current(attempt)) return;
+            if (!Current(attempt)) { return; }
             Invalidate();
             log = Set(status.Ready ? new(CapturePhase.Starting, false, "Restarting replay buffer…") : status, "end attempt");
         }
@@ -278,7 +278,7 @@ internal sealed class CaptureLifecycle
                     recoveryWarningId ??= status.RecoveryWarningId;
                 }
             }
-            if (invalidated) Invalidate();
+            if (invalidated) { Invalidate(); }
             log = Set(new(phase, false, message) { RecoveryWarningId = recoveryWarningId },
                 invalidated ? "source unavailable" : null, interrupted: producerInterrupted || invalidated,
                 windowReturned: windowReturned);
@@ -290,7 +290,7 @@ internal sealed class CaptureLifecycle
         string log;
         lock (gate)
         {
-            if (closing) return;
+            if (closing) { return; }
             closing = true; Invalidate();
             log = Set(new(CapturePhase.Stopped, false, "Recorder is stopping."), "shutdown");
         }
@@ -301,7 +301,7 @@ internal sealed class CaptureLifecycle
         string log;
         lock (gate)
         {
-            if (closing) return;
+            if (closing) { return; }
             if (!environmentChange)
             {
                 _pendingLoss = null;
@@ -389,7 +389,7 @@ internal sealed class CaptureLifecycle
                 _pendingLoss = null;
             }
         }
-        if (log != null) Notify(log);
+        if (log != null) { Notify(log); }
         return result;
     }
     string Set(CaptureStatus next, string reason = null, bool interrupted = false, bool windowReturned = false)
@@ -422,11 +422,11 @@ internal sealed class CaptureLifecycle
     void Notify(string log)
     {
         // Diagnostics and subscriber callbacks never execute under the state lock.
-        if (log != null) Report(log);
+        if (log != null) { Report(log); }
         var observers = CaptureStatusChanged;
-        if (observers == null) return;
+        if (observers == null) { return; }
         foreach (Action observer in observers.GetInvocationList())
-            try { observer(); } catch (Exception ex) { Report("Capture status observer failed: " + ex); }
+            { try { observer(); } catch (Exception ex) { Report("Capture status observer failed: " + ex); } }
     }
     void Report(string message) { try { diagnostic(message); } catch (Exception) { } }
 }

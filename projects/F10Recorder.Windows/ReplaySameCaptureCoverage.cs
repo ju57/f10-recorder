@@ -49,7 +49,7 @@ internal static partial class ReplayCalibrationCatalog
             && inputs.Select(i => i.Extent.Volume + "/" + i.Extent.Identity).Distinct().Count() == inputs.Length
             && inputs.Sum(i => i.Extent.Length) == packet.InputBytes, "Complete protected C00 input digests/identities are required.");
         for (int n = 1; n < inputs.Length; n++)
-            Require(Math.Abs(inputs[n - 1].End - inputs[n].Start) <= .000001, "C00 complete input continuity changed.");
+            { Require(Math.Abs(inputs[n - 1].End - inputs[n].Start) <= .000001, "C00 complete input continuity changed."); }
         string selection = ReplayReferenceModel.Hash(new {
             scope = packet.Scope, Interval = new ReplayInterval(packet.OutputStart, packet.OutputEnd, 300), FramesPerSecond = 60,
             Codec = "h264_nvenc", RecordAudio = true,
@@ -114,7 +114,7 @@ internal static partial class ReplayCalibrationCatalog
             var a = r.Acceptances.Where(a => a?.ConfirmationHash == c.ConfirmationHash).ToArray();
             Require(a.Length == 1, "Both same-acquisition confirmations need distinct acceptance.");
             ValidateSameAcceptance(a[0], c, r.Manifest);
-            if (c == r.C00) Require(a[0].AcceptedUtc < r.Retained.StartedUtc, "C00 acceptance must precede retained execution.");
+            if (c == r.C00) { Require(a[0].AcceptedUtc < r.Retained.StartedUtc, "C00 acceptance must precede retained execution."); }
         }
     }
     internal static ReplayCalibrationAvailability LoadSameCaptureFrom(string directory, string hostIdentity, int minutes)

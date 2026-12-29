@@ -27,10 +27,10 @@ internal sealed class HotkeyWindow : IDisposable
     {
         module = GetModuleHandle(null); procedure = Dispatch;
         var definition = new WindowClass { Size = (uint)Marshal.SizeOf<WindowClass>(), Procedure = Marshal.GetFunctionPointerForDelegate(procedure), Instance = module, ClassName = className };
-        if (RegisterClass(ref definition) == 0) throw new Win32Exception();
+        if (RegisterClass(ref definition) == 0) { throw new Win32Exception(); }
         window = CreateWindow(0, className, title, 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, module, IntPtr.Zero);
         if (window == IntPtr.Zero) { UnregisterClass(className, module); throw new Win32Exception(); }
-        if (!RegisterSessionNotifications(window, 0)) Log.Write("Session-change notifications unavailable: " + Marshal.GetLastWin32Error());
+        if (!RegisterSessionNotifications(window, 0)) { Log.Write("Session-change notifications unavailable: " + Marshal.GetLastWin32Error()); }
     }
     IntPtr Dispatch(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam)
     {
@@ -63,12 +63,12 @@ internal sealed class HotkeyWindow : IDisposable
         SaveRegistered = Native.RegisterHotKey(window, 1, (uint)settings.SaveModifiers | 0x4000, (uint)settings.SaveKey);
         OverlayRegistered = Native.RegisterHotKey(window, 2, (uint)settings.OverlayModifiers | 0x4000, (uint)settings.OverlayKey);
         ScreenshotRegistered = Native.RegisterHotKey(window, 3, (uint)settings.ScreenshotModifiers | 0x4000, (uint)settings.ScreenshotKey);
-        var failures = new List<string>(); if (!SaveRegistered) failures.Add(settings.HotkeyText + " (save replay)"); if (!OverlayRegistered) failures.Add(settings.OverlayHotkeyText + " (overlay)"); if (!ScreenshotRegistered) failures.Add(settings.ScreenshotHotkeyText + " (screenshot)");
-        if (failures.Count > 0) throw new InvalidOperationException("These shortcuts are already in use: " + string.Join(", ", failures) + ". Choose different combinations in Controls.");
+        var failures = new List<string>(); if (!SaveRegistered) { failures.Add(settings.HotkeyText + " (save replay)"); } if (!OverlayRegistered) { failures.Add(settings.OverlayHotkeyText + " (overlay)"); } if (!ScreenshotRegistered) { failures.Add(settings.ScreenshotHotkeyText + " (screenshot)"); }
+        if (failures.Count > 0) { throw new InvalidOperationException("These shortcuts are already in use: " + string.Join(", ", failures) + ". Choose different combinations in Controls."); }
     }
     public void Dispose()
     {
-        if (window == IntPtr.Zero) return;
+        if (window == IntPtr.Zero) { return; }
         Microphone?.Dispose();
         Native.UnregisterHotKey(window, 1); Native.UnregisterHotKey(window, 2); Native.UnregisterHotKey(window, 3);
         UnregisterSessionNotifications(window);

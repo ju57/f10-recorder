@@ -25,20 +25,20 @@ namespace F10Recorder
         {
             path = Path.GetFullPath(path);
             string parent = Path.GetDirectoryName(path);
-            if (!Directory.Exists(parent)) throw new IOException("The private storage parent is unavailable.");
+            if (!Directory.Exists(parent)) { throw new IOException("The private storage parent is unavailable."); }
             using (var parents = PinDirectories(parent))
-            using (var identity = WindowsIdentity.GetCurrent())
+            { using (var identity = WindowsIdentity.GetCurrent())
             {
                 string sid = identity.User.Value; IntPtr descriptor; uint size;
-                if (!ConvertStringSecurityDescriptorToSecurityDescriptor("O:" + sid + "D:P(A;OICI;FA;;;" + sid + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", 1, out descriptor, out size)) throw new Win32Exception();
+                if (!ConvertStringSecurityDescriptorToSecurityDescriptor("O:" + sid + "D:P(A;OICI;FA;;;" + sid + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", 1, out descriptor, out size)) { throw new Win32Exception(); }
                 try
                 {
                     var attributes = new SecurityAttributes { Length = Marshal.SizeOf(typeof(SecurityAttributes)), Descriptor = descriptor };
-                    if (!CreateDirectory(path, ref attributes) && Marshal.GetLastWin32Error() != 183) throw new Win32Exception();
+                    if (!CreateDirectory(path, ref attributes) && Marshal.GetLastWin32Error() != 183) { throw new Win32Exception(); }
                 }
                 finally { LocalFree(descriptor); }
-                using (var pinned = PinDirectories(path)) Validate(new DirectoryInfo(path).GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access));
-            }
+                using (var pinned = PinDirectories(path)) { Validate(new DirectoryInfo(path).GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access)); }
+            } }
         }
         internal static IDisposable Acquire(string root)
         {
@@ -49,20 +49,20 @@ namespace F10Recorder
         internal static void ValidateFile(string path)
         {
             Validate(new FileInfo(path).GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access));
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("Private storage cannot contain reparse points.");
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) { throw new IOException("Private storage cannot contain reparse points."); }
         }
         static void Validate(FileSystemSecurity security)
         {
             if (new RawSecurityDescriptor(security.GetSecurityDescriptorBinaryForm(), 0).DiscretionaryAcl == null)
-                throw new IOException("Private storage has an unrestricted access list. Repair it in a private user location.");
+                { throw new IOException("Private storage has an unrestricted access list. Repair it in a private user location."); }
             using (var identity = WindowsIdentity.GetCurrent())
             {
                 string sid = identity.User.Value;
-                if (!TrustedSid(security.GetOwner(typeof(SecurityIdentifier)).Value, sid)) throw new IOException("Private storage has an unexpected owner. Repair it in a private user location.");
+                if (!TrustedSid(security.GetOwner(typeof(SecurityIdentifier)).Value, sid)) { throw new IOException("Private storage has an unexpected owner. Repair it in a private user location."); }
                 const FileSystemRights writes = FileSystemRights.Write | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
                 foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
-                    if (rule.AccessControlType == AccessControlType.Allow && !TrustedSid(rule.IdentityReference.Value, sid) && (((int)rule.FileSystemRights & ((int)writes | 0x50000000)) != 0))
-                        throw new IOException("Private storage grants write access to another account. Repair it in a private user location.");
+                    { if (rule.AccessControlType == AccessControlType.Allow && !TrustedSid(rule.IdentityReference.Value, sid) && (((int)rule.FileSystemRights & ((int)writes | 0x50000000)) != 0))
+                        { throw new IOException("Private storage grants write access to another account. Repair it in a private user location."); } }
             }
         }
         static bool TrustedSid(string value, string current) { return value == current || value == "S-1-5-18" || value == "S-1-5-32-544"; }
@@ -84,11 +84,11 @@ namespace F10Recorder
                     parents = PinDirectories(DirectoryPath, true);
                     if (Native.DirectoryIdentity(anchor) != Native.DirectoryIdentity(DirectoryPath)
                         || !string.Equals(DirectoryPath, Native.FinalDirectoryPath(anchor), StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("The recording profile changed while ownership was being established.");
+                        { throw new IOException("The recording profile changed while ownership was being established."); }
                 }
                 catch { Dispose(); throw; }
             }
-            public void Dispose() { if (parents != null) parents.Dispose(); if (anchor != null) anchor.Dispose(); }
+            public void Dispose() { if (parents != null) { parents.Dispose(); } if (anchor != null) { anchor.Dispose(); } }
         }
         static IDisposable PinDirectories(string path, bool profile)
         {
@@ -96,7 +96,7 @@ namespace F10Recorder
             try
             {
                 string full = Path.GetFullPath(path), current = Path.GetPathRoot(full);
-                if (!profile && full.StartsWith(@"\\", StringComparison.Ordinal)) throw new IOException("Private storage must be on a local drive.");
+                if (!profile && full.StartsWith(@"\\", StringComparison.Ordinal)) { throw new IOException("Private storage must be on a local drive."); }
                 pinned.Add(current);
                 foreach (string part in full.Substring(current.Length).Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries))
                 { current = Path.Combine(current, part); pinned.Add(current); }
@@ -116,16 +116,16 @@ namespace F10Recorder
                 var handle = CreateFile(path, 0x81, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
                 if (handle.IsInvalid) { handle.Dispose(); throw new Win32Exception(); }
                 handles.Add(handle);
-                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("A resolved storage path cannot contain reparse points.");
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) { throw new IOException("A resolved storage path cannot contain reparse points."); }
             }
-            public void Dispose() { for (int i = handles.Count - 1; i >= 0; i--) handles[i].Dispose(); handles.Clear(); }
+            public void Dispose() { for (int i = handles.Count - 1; i >= 0; i--) { handles[i].Dispose(); } handles.Clear(); }
         }
         sealed class LockLease : IDisposable
         {
             internal IDisposable Storage, Parents;
             internal ProfileDirectoryLease Profile;
             internal FileStream File;
-            public void Dispose() { if (File != null) File.Dispose(); if (Profile != null) Profile.Dispose(); if (Parents != null) Parents.Dispose(); if (Storage != null) Storage.Dispose(); }
+            public void Dispose() { if (File != null) { File.Dispose(); } if (Profile != null) { Profile.Dispose(); } if (Parents != null) { Parents.Dispose(); } if (Storage != null) { Storage.Dispose(); } }
         }
         internal static bool IsSharingViolation(IOException error) { int code = error.HResult & 65535; return code == 32 || code == 33; }
         // Request-owned directory capabilities; the shared file lock still
@@ -154,21 +154,21 @@ namespace F10Recorder
                 catch{Dispose();throw;}
             }
             internal IDisposable AcquireOperation()
-            {lock(lifecycle)return AcquireOperationCore();}
+            {lock(lifecycle){ return AcquireOperationCore(); }}
             IDisposable AcquireOperationCore()
             {
-                if(disposed||uncertain)throw new IOException("Authority session closure is uncertain.");
-                using(var identity=WindowsIdentity.GetCurrent())if(identity.User.Value!=sid)throw new IOException("Authority user changed inside request.");
+                if(disposed||uncertain){ throw new IOException("Authority session closure is uncertain."); }
+                using(var identity=WindowsIdentity.GetCurrent()){ if(identity.User.Value!=sid){ throw new IOException("Authority user changed inside request."); } }
                 if(Native.DirectoryIdentity(root)!=rootIdentity||Native.DirectoryIdentity(profiles)!=profilesIdentity
                     ||(File.GetAttributes(root)&FileAttributes.ReparsePoint)!=0||(File.GetAttributes(profiles)&FileAttributes.ReparsePoint)!=0)
-                    throw new IOException("Authority directory identity or namespace changed.");
+                    { throw new IOException("Authority directory identity or namespace changed."); }
                 Validate(new DirectoryInfo(root).GetAccessControl(AccessControlSections.Owner|AccessControlSections.Access));
                 Validate(new DirectoryInfo(profiles).GetAccessControl(AccessControlSections.Owner|AccessControlSections.Access));
                 ReplayGuardDirectory.FileTicket file=null;
                 try
                 {
                     file=profilesOwner.OpenAuthorityLock(name);var observed=file.Observe();
-                    if(observed.Links!=1||lockIdentity!=null&&observed.Extent.Identity!=lockIdentity)throw new IOException("Authority lock object changed or is linked.");
+                    if(observed.Links!=1||lockIdentity!=null&&observed.Extent.Identity!=lockIdentity){ throw new IOException("Authority lock object changed or is linked."); }
                     ValidateFile(Path.Combine(profiles,name));lockIdentity??=observed.Extent.Identity;
                     active++;var result=new Operation(this,file);file=null;return result;
                 }
@@ -180,18 +180,18 @@ namespace F10Recorder
                 public void Dispose()
                 {
                     lock(owner.lifecycle){
-                    if(closed)return;
+                    if(closed){ return; }
                     try{file.Dispose();closed=true;owner.active--;}
                     catch{owner.uncertain=true;throw;}
                     }
                 }
             }
             public void Dispose()
-            {lock(lifecycle)DisposeCore();}
+            {lock(lifecycle){ DisposeCore(); }}
             void DisposeCore()
             {
-                if(disposed)return;
-                if(active!=0||uncertain)throw new IOException("Authority operations remain owned.");
+                if(disposed){ return; }
+                if(active!=0||uncertain){ throw new IOException("Authority operations remain owned."); }
                 try{profilesOwner?.Dispose();rootPins?.Dispose();disposed=true;}
                 catch{uncertain=true;throw;}
             }
@@ -210,27 +210,27 @@ namespace F10Recorder
                 string locks = Path.Combine(root, "profiles"); CreatePrivateDirectory(locks); lease.Parents = PinDirectories(locks);
                 if (profile != null) { lease.Profile = new ProfileDirectoryLease(profile); bound = lease.Profile.DirectoryPath; }
                 using (var identity = WindowsIdentity.GetCurrent())
-                using (var sha = SHA256.Create())
+                { using (var sha = SHA256.Create())
                 {
                     string key = identity.User.Value + ":" + purpose + (profile == null ? "" : ":" + Native.DirectoryIdentity(bound));
                     string name = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(key))).Replace("-", "");
                     string file = Path.Combine(locks, name + ".lock");
                     lease.File = new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                     ValidateFile(file); return lease;
-                }
+                } }
             }
             catch { lease.Dispose(); throw; }
         }
         internal static IDisposable TryAcquireLock(string root, string purpose, string profile = null)
         {
             try { return AcquireLock(root, purpose, profile); }
-            catch (IOException ex) { if (IsSharingViolation(ex)) return null; throw; }
+            catch (IOException ex) { if (IsSharingViolation(ex)) { return null; } throw; }
         }
         internal static IDisposable TryAcquireLock(string root, string purpose, string profile, out string bound)
         {
             bound = null;
             try { return AcquireLock(root, purpose, profile, out bound); }
-            catch (IOException ex) { if (IsSharingViolation(ex)) return null; throw; }
+            catch (IOException ex) { if (IsSharingViolation(ex)) { return null; } throw; }
         }
     }
 }

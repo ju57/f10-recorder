@@ -33,15 +33,15 @@ internal sealed record ReplayPlaybackTraining(string Root, ReplayPlaybackKey Key
         bool separate = Key is { Minutes: 1, Audio: true, TrackLayout: AudioTrackLayout.Separate };
         if (separate && (string.IsNullOrWhiteSpace(Key.Endpoint) || DisplayOutput is < 0 or > 31
             || model.Scope != CaptureSession.ReferenceRecipe(Key, DisplayOutput).Scope(ReplayReferenceModel.ExporterIdentity, 1)))
-            return false;
+            { return false; }
         if ((!separate && Key != new ReplayPlaybackKey(1, false, "")) || model.ReplayMinutes != Key.Minutes
             || model.Playback != null || model.Coverage != null || model.PrivateReceipt != null
             || model.WindowProfile != null
             || model.Revision != ReplayCalibrationCatalog.PlaybackModelRevision(model, Key.Audio, host, Key.TrackLayout)
-            || FrozenHash != ReplayReferenceModel.Hash(model)) return false;
+            || FrozenHash != ReplayReferenceModel.Hash(model)) { return false; }
         // Only the three held-out directories and their cache descendants.
         string relative = Path.GetRelativePath(Root, Path.GetFullPath(destination));
-        if (relative.Split(Path.DirectorySeparatorChar)[0] is not ("H02" or "H01" or "H03")) return false;
+        if (relative.Split(Path.DirectorySeparatorChar)[0] is not ("H02" or "H01" or "H03")) { return false; }
         using var owner = TrustedStorage.Acquire(Root);
         string path = Path.Combine(Root, FileName);
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -69,7 +69,7 @@ internal static partial class ReplayCalibrationCatalog
 
     internal static ReplayCalibrationAvailability LoadPlayback(ReplayPlaybackKey key)
     {
-        if (key.Audio && key.TrackLayout == AudioTrackLayout.Mixed && CandidateForChecks is { } candidate) return candidate(key.Minutes);
+        if (key.Audio && key.TrackLayout == AudioTrackLayout.Mixed && CandidateForChecks is { } candidate) { return candidate(key.Minutes); }
         return LoadPlaybackFrom(Path.Combine(TrustedStorage.DefaultRoot, "storage-calibration"), key);
     }
 
@@ -81,9 +81,9 @@ internal static partial class ReplayCalibrationCatalog
         {
             Require(Enum.IsDefined(key.TrackLayout), "Invalid audio layout.");
             if (key.Audio && (string.IsNullOrEmpty(key.Endpoint) || !ReplayReferenceModel.SupportedMinutes(key.Minutes)))
-                return Missing();
+                { return Missing(); }
             Require(ReplayReferenceModel.SupportedMinutes(key.Minutes), "This duration needs independent video-only evidence.");
-            if (!Directory.Exists(directory)) return Missing();
+            if (!Directory.Exists(directory)) { return Missing(); }
             byte[] bytes;
             try { bytes = ReadPlaybackFile(directory, key); }
             catch (FileNotFoundException) { return Missing(); }
@@ -106,17 +106,17 @@ internal static partial class ReplayCalibrationCatalog
         ReplayCalibrationAvailability Missing()
         {
             if (key.TrackLayout == AudioTrackLayout.Separate)
-                return new(null, "Separate audio tracks require a matching two-track storage measurement.");
-            if (!key.Audio) return new(null, "Video-only capture requires a matching storage measurement.");
+                { return new(null, "Separate audio tracks require a matching two-track storage measurement."); }
+            if (!key.Audio) { return new(null, "Video-only capture requires a matching storage measurement."); }
             var legacy = LoadFrom(directory, host, key.Minutes, playback: key);
-            if (legacy.Model is not { } model || string.IsNullOrEmpty(key.Endpoint)) return legacy;
+            if (legacy.Model is not { } model || string.IsNullOrEmpty(key.Endpoint)) { return legacy; }
             // Legacy direct receipts carry only the scope digest. Match the
             // exact selected ID without enumerating devices during preflight.
             if (model.Coverage is { } coverage
                 ? coverage.Frozen.Context.Endpoint == key.Endpoint
                 : Enumerable.Range(0, 32).Any(index => CaptureSession.ReferenceRecipe(key, index)
                     .Scope(ReplayReferenceModel.ExporterIdentity, key.Minutes) == model.Scope))
-                return legacy;
+                { return legacy; }
             return new(null, "The existing audio measurement does not cover the selected playback device.");
         }
     }
@@ -257,14 +257,14 @@ internal static partial class ReplayCalibrationCatalog
     {
         var measurement = receipt.Measurement;
         bool separate = key.TrackLayout == AudioTrackLayout.Separate;
-        if (separate) ValidateSeparateBatch(receipt.Separate, measurement);
+        if (separate) { ValidateSeparateBatch(receipt.Separate, measurement); }
         Require(measurement.Sources.Select(s => (s.Capture.ProcessId, s.Capture.StartedUtcTicks)).Distinct().Count() == 6,
             "Each acquisition requires an independent capture.");
         foreach (var sample in measurement.Sources)
-            Require(IdentifiedProcess(sample.Capture) && IdentifiedProcess(sample.Source)
+            { Require(IdentifiedProcess(sample.Capture) && IdentifiedProcess(sample.Source)
                 && sample.AcquisitionIdentity == ReplayReferenceModel.Hash(new { sample.Scope,
                     capture = sample.Capture.EvidenceHash, source = sample.Source.EvidenceHash }),
-                "The acquisition is not bound to this scope and source.");
+                "The acquisition is not bound to this scope and source."); }
 
         // Absence is an observed stream inventory, never inferred from -an,
         // zero RMS or the decoder reporting success while ignoring extra tracks.
@@ -278,7 +278,7 @@ internal static partial class ReplayCalibrationCatalog
             Require(inventory.SampleHash == output.SampleHash && inventory.DecodeHash == output.Decode.EvidenceHash
                 && inventory.InventoryHash == PlaybackInventory(output, inventory.Probe).InventoryHash,
                 "Substituted output stream evidence.");
-            if (separate) RequireSeparateOutput(output, inventory, receipt.Separate.Proofs[i]);
+            if (separate) { RequireSeparateOutput(output, inventory, receipt.Separate.Proofs[i]); }
         }
     }
 }

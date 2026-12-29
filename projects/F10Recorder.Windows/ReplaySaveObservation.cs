@@ -53,14 +53,14 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
         try
         {
             bool complete;
-            if (current == null) complete = conservativeGlobal();
+            if (current == null) { complete = conservativeGlobal(); }
             else if (current.RequiresConservative)
             {
                 conservativeLocal();
                 RequireNotPoisoned();
                 complete = conservativeGlobal();
             }
-            else complete = observeGlobal(current);
+            else { complete = observeGlobal(current); }
             RequireNotPoisoned(); return complete;
         }
         finally { DisposeScope(); RequireNotPoisoned(); }
@@ -69,21 +69,21 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
     {
         var scope = current; current = null;
         try { scope?.Dispose(); }
-        catch { if (scope != null) uncertainScopes.Add(scope); poisoned = true; throw; }
+        catch { if (scope != null) { uncertainScopes.Add(scope); } poisoned = true; throw; }
     }
     void Require()
     {
-        if (poisoned || active) throw new IOException("Accepted-save observation is uncertain or reentrant.");
+        if (poisoned || active) { throw new IOException("Accepted-save observation is uncertain or reentrant."); }
     }
     void RequireNotPoisoned()
     {
-        if (poisoned) throw new IOException("An inner observation failure cannot be swallowed or repaired.");
+        if (poisoned) { throw new IOException("An inner observation failure cannot be swallowed or repaired."); }
     }
     // Ownership may close after claim release. Assert the same completed
     // evidence epoch without running callbacks or renewing its timestamp.
     internal void RequireFreshness()=>Serialized(()=>
     {
-        if(!hasCompletedEvidence)throw new IOException("No completed accepted-save evidence.");
+        if(!hasCompletedEvidence){ throw new IOException("No completed accepted-save evidence."); }
         freshness.RequireFreshness();
     });
     void Serialized(Action body)
@@ -98,15 +98,15 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
                 try
                 {
                     if (Environment.CurrentManagedThreadId != thread || Interlocked.Increment(ref calls) != 1)
-                        throw new IOException("Observation serializer must invoke synchronously, once, on this thread.");
+                        { throw new IOException("Observation serializer must invoke synchronously, once, on this thread."); }
                     Require(); active = true; entered = true;
                     body(); RequireNotPoisoned(); completed = true;
                 }
                 catch { poisoned = true; throw; }
-                finally { if (entered) active = false; }
+                finally { if (entered) { active = false; } }
             });
             RequireNotPoisoned();
-            if (calls != 1 || !completed) throw new IOException("Observation serializer returned without completing its operation.");
+            if (calls != 1 || !completed) { throw new IOException("Observation serializer returned without completing its operation."); }
         }
         catch { poisoned = true; throw; }
     }
@@ -118,13 +118,13 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
         Serialized(() =>
         {
             bool supportedContext = eligible(); RequireNotPoisoned();
-            if (!supportedContext) return;
+            if (!supportedContext) { return; }
             try
             {
                 freshness.RequireFreshness();
                 current = observeLocal() ?? throw new IOException("Eligible observation returned no scoped output evidence.");
                 RequireNotPoisoned();
-                if (force || current.RequiresConservative || !hasCompletedEvidence) freshness.CheckNow(); else freshness.Check();
+                if (force || current.RequiresConservative || !hasCompletedEvidence) { freshness.CheckNow(); } else { freshness.Check(); }
                 hasCompletedEvidence = true;
                 freshness.RequireFreshness(); supported = true;
             }
@@ -141,7 +141,7 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
     }
     internal void Check(bool force = false)
     {
-        if (!TryCheck(force)) CheckConservative(force);
+        if (!TryCheck(force)) { CheckConservative(force); }
     }
     internal void CheckConservative(bool force = false)
     {
@@ -152,7 +152,7 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
                 freshness.RequireFreshness();
                 conservativeLocal(); // Every callback; no scoped snapshot sharing.
                 RequireNotPoisoned();
-                if (force || !hasCompletedEvidence) freshness.CheckNow(); else freshness.Check();
+                if (force || !hasCompletedEvidence) { freshness.CheckNow(); } else { freshness.Check(); }
                 hasCompletedEvidence = true;
                 freshness.RequireFreshness();
             }

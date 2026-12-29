@@ -25,37 +25,37 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
         if ((listed.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0
             || listed.Extent.Volume != expected.Volume || listed.Extent.Identity != expected.Identity
             || listed.Extent.AllocationUnit != expected.AllocationUnit)
-            throw new ReplayOutputIdentityException("Replay output namespace identity or attributes changed; evidence is retained.");
+            { throw new ReplayOutputIdentityException("Replay output namespace identity or attributes changed; evidence is retained."); }
     }
 
     internal override ReplayFileExtent Observe(string candidate)
     {
-        if (!Path.GetFullPath(candidate).Equals(path, StringComparison.OrdinalIgnoreCase)) return files.Observe(candidate);
+        if (!Path.GetFullPath(candidate).Equals(path, StringComparison.OrdinalIgnoreCase)) { return files.Observe(candidate); }
         try { return ObserveOwned(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ObjectDisposedException)
         {
-            if (error is ReplayOutputIdentityException) throw;
+            if (error is ReplayOutputIdentityException) { throw; }
             throw new ReplayOutputIdentityException("Replay output metadata observation is uncertain; evidence is retained.", error);
         }
     }
 
     ReplayFileExtent ObserveOwned()
     {
-        if (disposed) throw new ObjectDisposedException(nameof(ReplayActiveOutputObservation));
+        if (disposed) { throw new ObjectDisposedException(nameof(ReplayActiveOutputObservation)); }
         // Pin directory ancestry before observing/opening the leaf. The file
         // remains delete-sharing; disappearance/replacement is a failed proof.
-        if (!completed) parents ??= TrustedStorage.PinDirectories(Path.GetDirectoryName(path));
+        if (!completed) { parents ??= TrustedStorage.PinDirectories(Path.GetDirectoryName(path)); }
         var before = ReplayStorage.DirectoryLeaf(path);
         if ((before.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-            throw new ReplayOutputIdentityException("Replay output is not an ordinary file.");
+            { throw new ReplayOutputIdentityException("Replay output is not an ordinary file."); }
         ReplayFileExtent current;
         if (completed)
         {
-            if (validated == null) throw new ReplayOutputIdentityException("Closed output observer has no validated owner.");
+            if (validated == null) { throw new ReplayOutputIdentityException("Closed output observer has no validated owner."); }
             Match(before, validated.CheckedIdentity);
             current = ReplayStorage.ObserveInventory(validated.Stream.SafeFileHandle, validated.CheckedIdentity);
             if (current.Length != validated.CheckedIdentity.Length)
-                throw new ReplayOutputIdentityException("Validated output length changed after metadata observer closure.");
+                { throw new ReplayOutputIdentityException("Validated output length changed after metadata observer closure."); }
         }
         else if (owned == null)
         {
@@ -83,17 +83,17 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
     // owner for post-close accounting. The borrowed owner is never disposed here.
     internal void Complete(ReplayPublicationLease output)
     {
-        if (completed || disposed || output == null) throw new ReplayOutputIdentityException("Output observation completion requires one validated owner.");
+        if (completed || disposed || output == null) { throw new ReplayOutputIdentityException("Output observation completion requires one validated owner."); }
         var current = Observe(path);
         if (current.Volume != output.CheckedIdentity.Volume || current.Identity != output.CheckedIdentity.Identity
             || current.AllocationUnit != output.CheckedIdentity.AllocationUnit || current.Length != output.CheckedIdentity.Length)
-            throw new ReplayOutputIdentityException("Validated owner differs from the observed output.");
+            { throw new ReplayOutputIdentityException("Validated owner differs from the observed output."); }
         try
         {
             var handle = output.Stream.SafeFileHandle;
-            if (handle.IsClosed || handle.IsInvalid) throw new IOException("Validated read owner is closed.");
+            if (handle.IsClosed || handle.IsInvalid) { throw new IOException("Validated read owner is closed."); }
             var actual = ReplayStorage.ObserveInventory(handle, output.CheckedIdentity);
-            if (actual.Length != current.Length) throw new IOException("Validated read owner has a different EOF.");
+            if (actual.Length != current.Length) { throw new IOException("Validated read owner has a different EOF."); }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ObjectDisposedException)
         { throw new ReplayOutputIdentityException("Validated read ownership is unconfirmed before observer closure.", error); }
@@ -109,7 +109,7 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
         {
             ClosingForChecks?.Invoke(ClosePhase.BeforeHandle);
             owned?.Dispose();
-            if (owned != null && !owned.IsClosed) throw new IOException("Replay output metadata observer closure is unconfirmed.");
+            if (owned != null && !owned.IsClosed) { throw new IOException("Replay output metadata observer closure is unconfirmed."); }
             ClosingForChecks?.Invoke(ClosePhase.AfterHandle);
             owned = null;
             ClosingForChecks?.Invoke(ClosePhase.BeforeParents);
@@ -122,7 +122,7 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
 
     public void Dispose()
     {
-        if (disposed) return;
+        if (disposed) { return; }
         CloseOwned(); validated = null; disposed = true;
     }
 }

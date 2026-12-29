@@ -8,8 +8,8 @@ internal sealed class RecorderDispatch(Action<Action> post)
     internal Action<Action> NextGeneration()
     {
         int current = ++generation;
-        return action => post(() => { if (!disposed && generation == current) action(); });
+        return action => post(() => { if (!disposed && generation == current) { action(); } });
     }
     internal void Dispose() => disposed = true;
-    internal void PostAcceptedOutcome(Action outcome) => post(() => { if (!disposed) outcome(); });
+    internal void PostAcceptedOutcome(Action outcome) => post(() => { if (!disposed) { outcome(); } });
 }

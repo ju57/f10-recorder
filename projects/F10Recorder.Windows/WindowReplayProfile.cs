@@ -63,12 +63,12 @@ internal sealed class WindowReplayBinding
 
     internal WindowTargetSnapshot Verify(WindowTargetSnapshot target)
     {
-        if (target != null && !target.Available) return target;
+        if (target != null && !target.Available) { return target; }
         if (target is { Available: true, ProcessId: > 0, ProcessStartedUtcTicks: > 0, Generation: > 0 })
         {
             var identity = (target.Handle, target.ProcessId, target.ProcessStartedUtcTicks);
             original ??= identity;
-            if (original.Value == identity) return target;
+            if (original.Value == identity) { return target; }
         }
         return new WindowTargetSnapshot
         {
@@ -212,12 +212,12 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
     internal static ReplayQualificationContext BindContext(string[] args, WindowTargetSnapshot target, string directory,
         string clockFilter, string endpoint, int sampleRate, int channels, string format, WindowCanvas canvas = WindowCanvas.FullHd)
     {
-        if (target?.Available != true || string.IsNullOrEmpty(clockFilter) || string.IsNullOrEmpty(directory)) return null;
+        if (target?.Available != true || string.IsNullOrEmpty(clockFilter) || string.IsNullOrEmpty(directory)) { return null; }
         string graph = CaptureSession.WindowVideoSource(target, 120, true, canvas) + "," + clockFilter + ",fps=fps=60:round=near";
         string chunk = Path.Combine(directory, "chunk-%09d.ts");
         const string pipe = @"\\.\pipe\F10Recorder-";
         bool AudioPipe(string a) => a.StartsWith(pipe, StringComparison.Ordinal) && Guid.TryParseExact(a[pipe.Length..], "N", out _);
-        if (args.Count(a => a == graph) != 1 || args.Count(a => a == chunk) != 1 || args.Count(AudioPipe) != 1) return null;
+        if (args.Count(a => a == graph) != 1 || args.Count(a => a == chunk) != 1 || args.Count(AudioPipe) != 1) { return null; }
         string normalizedGraph = "gfxcapture=hwnd=<window>" + graph[graph.IndexOf(':')..].Replace(clockFilter, "<common-clock-filter>");
         var normalized = args.Select(a => a == graph ? normalizedGraph : a == chunk ? "<session>/chunk-%09d.ts"
             : AudioPipe(a) ? "<audio-pipe>" : a).ToArray();

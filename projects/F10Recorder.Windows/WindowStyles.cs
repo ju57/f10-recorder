@@ -10,8 +10,8 @@ internal static class WindowStyles
     public static bool SetCaptureExclusion(nint window, bool exclude)
     {
         // Earlier Windows versions turn this value into an opaque capture mask.
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)) return false;
-        if (SetWindowDisplayAffinity(window, exclude ? 0x11u : 0u)) return true;
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)) { return false; }
+        if (SetWindowDisplayAffinity(window, exclude ? 0x11u : 0u)) { return true; }
         Log.Write("UI capture exclusion could not be applied; Win32 error " + Marshal.GetLastWin32Error());
         return false;
     }

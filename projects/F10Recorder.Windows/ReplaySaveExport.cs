@@ -34,7 +34,7 @@ internal sealed record ReplayExportRequest(ReplaySessionInfo Info, ReplayInterva
     internal void SelectRecipe(string recipe)
     {
         if (recipe != ReplayExactExport.Recipe && !ReplaySaveExport.IsHybridRecipe(recipe))
-            throw new IOException("Unregistered replay export recipe.");
+            { throw new IOException("Unregistered replay export recipe."); }
         Recipe = recipe;
         Timing.ExportRecipe = recipe;
     }
@@ -48,34 +48,34 @@ internal sealed record ReplayExportRequest(ReplaySessionInfo Info, ReplayInterva
         if (open == null || nativePublication != null || ValidatedOutput != null || Integrity == null
             || ManagedMux is not { Closed: true, InputHashesComplete: true, State: "Completed", Error: null, CloseError: null, ObservationError: null, FinalOutput: not null }
             || Recipe != ReplaySaveExport.PacketRecipe)
-            throw new IOException("Native publication requires one closed packet producer and its independent frozen proof.");
+            { throw new IOException("Native publication requires one closed packet producer and its independent frozen proof."); }
         nativePublication = open;
     }
     internal ReplayPublicationLease OpenPublication(ReplayPublicationLease.OpenTiming timing)
     {
-        if (nativePublication == null) return new ReplayPublicationLease(Partial, timing);
+        if (nativePublication == null) { return new ReplayPublicationLease(Partial, timing); }
         if (nativePublicationUsed)
-            throw new IOException("Native publication ownership is single-use and packet-only.");
+            { throw new IOException("Native publication ownership is single-use and packet-only."); }
         nativePublicationUsed = true;
         if (Recipe != ReplaySaveExport.PacketRecipe
             || ManagedMux is not { Closed: true, InputHashesComplete: true, State: "Completed", Error: null, CloseError: null, ObservationError: null, FinalOutput: not null })
-            throw new IOException("Native publication ownership is single-use and packet-only.");
+            { throw new IOException("Native publication ownership is single-use and packet-only."); }
         return nativePublication() ?? throw new IOException("Native publication factory returned no checked-object capability.");
     }
     internal ReplayManagedMuxReceipt ManagedMux { get; private set; }
     internal void FreezeManagedMux(ReplayManagedMuxReceipt receipt)
     {
-        if (ManagedMux != null || receipt == null) throw new IOException("Replay managed producer receipt must be set exactly once.");
+        if (ManagedMux != null || receipt == null) { throw new IOException("Replay managed producer receipt must be set exactly once."); }
         ManagedMux = receipt;
     }
     internal void FreezeValidatedOutput(ReplayPublicationLease lease)
     {
-        if (ValidatedOutput != null || lease == null || PacketRead is { Joined: false }) throw new IOException("Replay validated-output lease must be set exactly once.");
+        if (ValidatedOutput != null || lease == null || PacketRead is { Joined: false }) { throw new IOException("Replay validated-output lease must be set exactly once."); }
         ValidatedOutput = lease;
     }
     internal void FreezeIntegrity(ReplayMp4Expectation expectation)
     {
-        if (Integrity != null || expectation == null) throw new IOException("Replay coded-byte expectation must be set exactly once.");
+        if (Integrity != null || expectation == null) { throw new IOException("Replay coded-byte expectation must be set exactly once."); }
         Integrity = expectation;
     }
     internal string WorkDirectory => Partial + ".work";
@@ -121,7 +121,7 @@ internal static class ReplaySaveExport
         bool separate = request.Info.SeparateAudio;
         if (!Enum.IsDefined(request.Info.TrackLayout) || separate &&
             (!request.Info.RecordAudio || request.Info.Codec != "h264_nvenc" || request.Info.Extension != ".ts"))
-            throw new IOException("Separate audio requires protected H.264 TS sources.");
+            { throw new IOException("Separate audio requires protected H.264 TS sources."); }
         request.Timing.ExportConstruction = construction.ToString();
         bool cancellableIndex = construction == Construction.PacketCopyBatchCancellable;
         long inputBytes = request.Inputs.Sum(i => i.Extent.Length);
@@ -141,10 +141,10 @@ internal static class ReplaySaveExport
                 allocated = checked(allocated + Math.Max(entry.Value.Length, entry.Value.AllocatedBytes));
                 if (Path.GetFileName(entry.Key).StartsWith("boundary-", StringComparison.Ordinal)
                     && Math.Max(entry.Value.Length, entry.Value.AllocatedBytes) > BoundaryLimit)
-                    throw new IOException("Growing replay boundary exceeded its recipe envelope.");
+                    { throw new IOException("Growing replay boundary exceeded its recipe envelope."); }
             }
             long unit = work.Count == 0 ? 4096 : work.First().Value.AllocationUnit;
-            if (allocated > WorkDemand(inputBytes, unit).Total) throw new IOException("Growing replay workspace exceeded its recipe envelope.");
+            if (allocated > WorkDemand(inputBytes, unit).Total) { throw new IOException("Growing replay workspace exceeded its recipe envelope."); }
             }
             finally
             {
@@ -169,7 +169,7 @@ internal static class ReplaySaveExport
                 enteredChild = true;
                 runChild(arguments, guard);
                 if (request.ExternalProducersAbsent?.Invoke() != true)
-                    throw new IOException("External replay producer absence is unconfirmed.");
+                    { throw new IOException("External replay producer absence is unconfirmed."); }
                 request.NativeFiles.CompleteExternal(path);
             }
             catch
@@ -187,22 +187,22 @@ internal static class ReplaySaveExport
             {
                 // Exact export can be selected before any packet planning.
                 // Never let an unvalidated or incomplete second stream through.
-                if (request.PreparedInputs == null && indices.Count == streams.Count && indices.All(i => i.Microphone != null)) return;
-                foreach (var stream in streams) stream.Position = 0;
+                if (request.PreparedInputs == null && indices.Count == streams.Count && indices.All(i => i.Microphone != null)) { return; }
+                foreach (var stream in streams) { stream.Position = 0; }
                 var fresh = ReplayTransportBatchIndex.Read(streams.Select((s,n) => new ReplayTransportSource(s, request.Inputs[n].Extent.Length)).ToArray(),
                     request.Info.FramesPerSecond, true, 4, checkStorage, new(), cancellableReads: cancellableIndex,
                     readDeadline: TimeSpan.FromSeconds(30), lifetime: request.FallbackIndexReaders, layout: request.Info.TrackLayout);
                 // Cached metadata alone cannot attest any payload, including
                 // protected preroll which the final audio edit may omit.
                 for (int n = 0; n < fresh.Length; n++)
-                    if (request.PreparedInputs?.Index(request.Inputs[n].Path) is { } cached)
-                        ReplayPreparedIndexAcquisition.RequireFreshSeparate(cached, fresh[n]);
+                    { if (request.PreparedInputs?.Index(request.Inputs[n].Path) is { } cached)
+                        { ReplayPreparedIndexAcquisition.RequireFreshSeparate(cached, fresh[n]); } }
                 return;
             }
             bool mixedTs = request.Info.RecordAudio && request.Info.Codec == "h264_nvenc" && request.Info.Extension == ".ts";
             if (fallbackSourcesChecked || request.PreparedInputs == null &&
-                (!mixedTs || request.IndexBatch?.Joined == true)) return;
-            foreach(var stream in streams)stream.Position=0;
+                (!mixedTs || request.IndexBatch?.Joined == true)) { return; }
+            foreach(var stream in streams){ stream.Position=0; }
             try
             {
                 ReplayTransportBatchIndex.Read(streams.Select((s,n)=>new ReplayTransportSource(s,request.Inputs[n].Extent.Length)).ToArray(),
@@ -219,7 +219,7 @@ internal static class ReplaySaveExport
             run(request.LegacyArguments);
         }
         request.SourceProtection = new();
-        if(request.PreparedInputs!=null)request.SourceProtection.Depend(request.PreparedInputs);
+        if(request.PreparedInputs!=null){ request.SourceProtection.Depend(request.PreparedInputs); }
         Exception primaryFailure = null;
         try
         {
@@ -230,7 +230,7 @@ internal static class ReplaySaveExport
                 request.SourceProtection.Add(concatInput); request.Closure.SourceOpened();
                 if (request.NativeFiles != null && request.ConcatSha256 == null
                     || request.ConcatSha256 != null && Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(concatInput)) != request.ConcatSha256)
-                    throw new IOException("Immutable replay concat metadata differs from its accepted selection.");
+                    { throw new IOException("Immutable replay concat metadata differs from its accepted selection."); }
             }
             // Open EVERY completed input before any codec/fallback decision.
             // Valid unsupported layouts can otherwise bypass later source pins.
@@ -238,15 +238,15 @@ internal static class ReplaySaveExport
             {
                 checkStorage?.Invoke();
                 if ((File.GetAttributes(input.Path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
-                    throw new IOException("Replay snapshot is not a regular protected input.");
+                    { throw new IOException("Replay snapshot is not a regular protected input."); }
                 var stream = request.NativeFiles?.OpenInput(input.Path, input.Extent, cancellableIndex)
                     ?? new FileStream(input.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536,
                         FileOptions.SequentialScan | (cancellableIndex ? FileOptions.Asynchronous : FileOptions.None));
                 streams.Add(stream); request.SourceProtection.Add(stream); request.Closure.SourceOpened();
-                if (stream.IsAsync) request.Timing.AsynchronousInputs++;
-                if (stream.IsAsync != cancellableIndex) throw new IOException("Replay protected source handle mode differs from its construction policy.");
+                if (stream.IsAsync) { request.Timing.AsynchronousInputs++; }
+                if (stream.IsAsync != cancellableIndex) { throw new IOException("Replay protected source handle mode differs from its construction policy."); }
                 if (ReplayStorage.ObserveInventory(stream.SafeFileHandle, input.Extent).Length != input.Extent.Length)
-                    throw new IOException("Protected replay input length changed.");
+                    { throw new IOException("Protected replay input length changed."); }
             }
             request.SelectRecipe(ReplayExactExport.Recipe);
             if (construction == Construction.ExactFallback || !Supports(request.Info)) { RunFallback(); return; }
@@ -258,10 +258,10 @@ internal static class ReplaySaveExport
             {
                 request.Timing.IndexStarted = Stopwatch.GetTimestamp();
                 if (request.Inputs.Any(input => input.End - input.Start > 2.001))
-                    throw new NotSupportedException("Long replay GOPs require the existing exporter.");
+                    { throw new NotSupportedException("Long replay GOPs require the existing exporter."); }
                 if (request.Preparation != null)
                 {
-                    if (!cancellableIndex) throw new IOException("Staged preparation requires the bounded cancellable construction.");
+                    if (!cancellableIndex) { throw new IOException("Staged preparation requires the bounded cancellable construction."); }
                     preparedInput = request.Preparation.CandidateInput(request);
                     try
                     {
@@ -269,7 +269,7 @@ internal static class ReplaySaveExport
                         ?? ReplayTransportReader.ReadForExport(streams[preparedInput], request.Inputs[preparedInput].Extent.Length,
                             request.Info.FramesPerSecond, request.Info.RecordAudio, request.Info.TrackLayout, checkStorage);
                     if ((preparedIndex.Microphone != null) != separate)
-                        throw new IOException("Staged replay audio layout differs from its session.");
+                        { throw new IOException("Staged replay audio layout differs from its session."); }
                     request.Preparation.Feed(request, preparedInput, preparedIndex);
                     }
                     catch (NotSupportedException error) { preparedUnsupported = error; }
@@ -284,13 +284,13 @@ internal static class ReplaySaveExport
                     request.IndexBatch = new();
                     var sources=streams.Select((s,n)=>new ReplayTransportSource(s,request.Inputs[n].Extent.Length)).ToArray();
                     if(request.PreparedInputs==null)
-                        indices.AddRange(ReplayTransportBatchIndex.Read(sources,request.Info.FramesPerSecond,request.Info.RecordAudio,4,
+                        { indices.AddRange(ReplayTransportBatchIndex.Read(sources,request.Info.FramesPerSecond,request.Info.RecordAudio,4,
                             checkStorage,request.IndexBatch,cancellableReads:cancellableIndex,readDeadline:TimeSpan.FromSeconds(30),lifetime:request.IndexReaders,
-                            layout:request.Info.TrackLayout));
+                            layout:request.Info.TrackLayout)); }
                     else
-                        indices.AddRange(request.PreparedAcquisition.Read(sources,request.Inputs.Select(i=>request.PreparedInputs.Index(i.Path)).ToArray(),
+                        { indices.AddRange(request.PreparedAcquisition.Read(sources,request.Inputs.Select(i=>request.PreparedInputs.Index(i.Path)).ToArray(),
                             request.Info.FramesPerSecond,request.Info.RecordAudio,checkStorage,request.IndexBatch,request.IndexReaders,
-                            request.Info.TrackLayout));
+                            request.Info.TrackLayout)); }
                     request.Timing.PreparedIndexHits=request.PreparedAcquisition.Hits;
                     request.Timing.PreparedIndexMisses=request.PreparedInputs==null?sources.Length:request.PreparedAcquisition.Misses;
                     request.Timing.IndexAcquisitionComplete=request.PreparedInputs==null
@@ -298,7 +298,7 @@ internal static class ReplaySaveExport
                     request.Timing.IndexReadersStarted=request.IndexReaders.Started;
                     request.Timing.IndexReadersJoined=request.IndexReaders.Joined;
                 }
-                if (preparedUnsupported != null) throw preparedUnsupported;
+                if (preparedUnsupported != null) { throw preparedUnsupported; }
                 var indexed = request.Inputs.Select((s, n) => new ReplayTransportInput(s.Start, s.End, indices[n])).ToArray();
                 plan = ReplayHybridPlan.Create(indexed,
                     request.Interval, request.Info.FramesPerSecond, request.Info.RecordAudio);
@@ -311,7 +311,7 @@ internal static class ReplaySaveExport
                     {
                         microphone = ReplayAacCopyPlan.Create(indexed, plan, request.Interval, planning.Check, microphone: true);
                         if (microphone.PrimingSamples != audio.PrimingSamples || microphone.LogicalSamples != audio.LogicalSamples)
-                            throw new IOException("Replay audio tracks have different edit boundaries.");
+                            { throw new IOException("Replay audio tracks have different edit boundaries."); }
                     }
                     planning.CheckNow();
                 }
@@ -323,32 +323,32 @@ internal static class ReplaySaveExport
                 // path. Recognized corruption/storage/identity failures escape.
                 Log.Write("Replay hybrid ineligible: " + ex.Message);
                 request.Preparation?.Cancel();
-                if (request.Preparation != null) request.NativeFiles.AdoptPreparedBoundary();
+                if (request.Preparation != null) { request.NativeFiles.AdoptPreparedBoundary(); }
                 request.SelectRecipe(ReplayExactExport.Recipe);
                 RunFallback(); return;
             }
             if (request.Preparation == null && (Directory.Exists(request.WorkDirectory) || File.Exists(request.WorkDirectory)))
-                throw new IOException("Replay construction workspace already exists.");
+                { throw new IOException("Replay construction workspace already exists."); }
             if (request.Preparation != null)
             {
                 request.Preparation.Complete(request, plan, indices[preparedInput]);
                 request.NativeFiles.AdoptPreparedBoundary();
             }
-            else if (request.NativeFiles != null) request.NativeFiles.CreateWorkspace();
-            else if (!CreateWorkDirectory(request.WorkDirectory, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot create an exclusive replay workspace.");
+            else if (request.NativeFiles != null) { request.NativeFiles.CreateWorkspace(); }
+            else if (!CreateWorkDirectory(request.WorkDirectory, IntPtr.Zero)) { throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot create an exclusive replay workspace."); }
             request.OwnWorkDirectory = true;
             request.SelectRecipe(RecipeFor(construction));
             var boundaries = new Dictionary<int, (string Path, ReplayTransportIndex Index)>();
             request.Timing.BoundaryStarted = Stopwatch.GetTimestamp();
             foreach (var part in plan.Parts.Where(p => p.Count > 0 && p.First != 0))
             {
-                if (boundaries.Count >= 2) throw new IOException("Replay construction exceeds two partial boundaries.");
+                if (boundaries.Count >= 2) { throw new IOException("Replay construction exceeds two partial boundaries."); }
                 string path = ReplayOutputWorkspace.BoundaryPath(request.Partial, boundaries.Count);
-                if (part.Input != preparedInput) run(BoundaryArguments(request.Info, request.Inputs[part.Input].Path, part.First, part.Count, path));
+                if (part.Input != preparedInput) { run(BoundaryArguments(request.Info, request.Inputs[part.Input].Path, part.First, part.Count, path)); }
                 using var source = request.NativeFiles?.OpenInput(path, request.NativeFiles.Extent(path), false) ?? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
-                if (source.Length > BoundaryLimit) throw new IOException("Replay boundary exceeds its recipe envelope.");
+                if (source.Length > BoundaryLimit) { throw new IOException("Replay boundary exceeds its recipe envelope."); }
                 var index = ReplayTransportReader.Read(source, source.Length, request.Info.FramesPerSecond, false, checkStorage);
-                if (index.Pictures.Count != part.Count) throw new IOException("Replay boundary encoder changed its physical picture count.");
+                if (index.Pictures.Count != part.Count) { throw new IOException("Replay boundary encoder changed its physical picture count."); }
                 if (!index.Sps.Span.SequenceEqual(indices[part.Input].Sps.Span) || !index.Pps.Span.SequenceEqual(indices[part.Input].Pps.Span))
                 {
                     // This is a legal codec incompatibility, before assembly or
@@ -373,7 +373,7 @@ internal static class ReplaySaveExport
         {
             request.ClosingProducers = true;
             Exception preparationCloseFailure = null;
-            try { if (request.Preparation != null && !request.Preparation.Joined) request.Preparation.Cancel(); }
+            try { if (request.Preparation != null && !request.Preparation.Joined) { request.Preparation.Cancel(); } }
             catch (Exception error) { preparationCloseFailure = error; }
             if(!request.IndexReaders.Joined || !request.FallbackIndexReaders.Joined || !request.PacketReaders.Joined)
             {
@@ -397,7 +397,7 @@ internal static class ReplaySaveExport
             }
             request.ClosingProducers = false;
             if (preparationCloseFailure != null && primaryFailure is null or ReplayRequestCanceledException)
-                throw new IOException("Staged producer cleanup failed.", preparationCloseFailure);
+                { throw new IOException("Staged producer cleanup failed.", preparationCloseFailure); }
         }
         // No catch/retry after any assembly/write/hash/producer failure. Its
         // entire unpublished workspace is invalid; ReplayCache owns cleanup.
@@ -421,7 +421,7 @@ internal static class ReplaySaveExport
         {
             try { stream.Dispose(); }
             catch (Exception error) { handlesClosed = false; timing.SourceHandlesClosed = false; closingFailure ??= error; }
-            if (Stopwatch.GetElapsedTime(checkedAt).TotalMilliseconds >= 50) CheckClosure();
+            if (Stopwatch.GetElapsedTime(checkedAt).TotalMilliseconds >= 50) { CheckClosure(); }
         }
         CheckClosure();
         timing.SourceCloseCompleted = Stopwatch.GetTimestamp();
@@ -432,7 +432,7 @@ internal static class ReplaySaveExport
             // Close every remaining handle and retain the original cause.
             // A successful construction still fails on closure/guard loss.
             if (primaryFailure is null or ReplayRequestCanceledException)
-                throw new IOException("Replay source closure or storage handoff failed.", closingFailure);
+                { throw new IOException("Replay source closure or storage handoff failed.", closingFailure); }
         }
     }
     static void FreezeProof(ReplayExportRequest request, ReplayHybridPlan plan, IReadOnlyList<ReplayTransportIndex> indices,
@@ -447,9 +447,9 @@ internal static class ReplaySaveExport
             {
                 planning.Check();
                 var pictures = part.First == 0 ? indices[part.Input].Pictures.Take(part.Count) : boundaries[part.Input].Index.Pictures;
-                foreach (var picture in pictures) expected.Add(new(picture.Idr, picture.CodedSha256, picture.PacketSha256));
+                foreach (var picture in pictures) { expected.Add(new(picture.Idr, picture.CodedSha256, picture.PacketSha256)); }
             }
-            if (expected.Count != plan.EndFrame - plan.FirstFrame) throw new IOException("Replay source proof lost physical pictures.");
+            if (expected.Count != plan.EndFrame - plan.FirstFrame) { throw new IOException("Replay source proof lost physical pictures."); }
             request.FreezeIntegrity(new ReplayMp4Expectation(request.Info.FramesPerSecond,
                 plan.FirstFrame / (double)request.Info.FramesPerSecond - request.Interval.Start,
                 indices[0].Sps.Span, indices[0].Pps.Span, expected, audio?.PrimingSamples ?? 0, audio?.Expected, microphone?.Expected));

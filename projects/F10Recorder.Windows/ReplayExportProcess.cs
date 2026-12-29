@@ -33,7 +33,7 @@ internal sealed class ReplayExportProcessReceipt
     internal void ThrowIfRequestCanceled()
     {
         if (Failure == "request-canceled" && ProducerAbsent && (!ProcessId.HasValue || ActualExitObserved))
-            throw new ReplayRequestCanceledException();
+            { throw new ReplayRequestCanceledException(); }
     }
     public bool Success => Failure == null && ProducerAbsent && ActualExitObserved && ExitCode == 0 && CaptureComplete;
 }
@@ -54,8 +54,8 @@ internal static class ReplayExportProcess
         // stop transfers strong ownership to the exact-child exit registry;
         // the caller must then retain it rather than dispose on return/failure.
         ArgumentNullException.ThrowIfNull(arguments);
-        if (timeoutMilliseconds <= 0) throw new ArgumentOutOfRangeException(nameof(timeoutMilliseconds));
-        if (outputLimitBytes <= 0 || outputLimitBytes > MaximumOutputBytes) throw new ArgumentOutOfRangeException(nameof(outputLimitBytes));
+        if (timeoutMilliseconds <= 0) { throw new ArgumentOutOfRangeException(nameof(timeoutMilliseconds)); }
+        if (outputLimitBytes <= 0 || outputLimitBytes > MaximumOutputBytes) { throw new ArgumentOutOfRangeException(nameof(outputLimitBytes)); }
         var receipt = new ReplayExportProcessReceipt();
         var elapsed = Stopwatch.StartNew();
         Process process = null;
@@ -82,17 +82,17 @@ internal static class ReplayExportProcess
                 receipt.LastStorageCheckWorkMilliseconds = Stopwatch.GetElapsedTime(storageObservationStarted, storageObservationFinished).TotalMilliseconds;
             }
             if (process != null)
-                try
+                { try
                 {
                     if (!process.HasExited)
                     {
                         if (GetProcessMemoryInfo(process.SafeHandle.DangerousGetHandle(), out var memory, (uint)Marshal.SizeOf<MemoryCounters>()))
-                            receipt.SampledPeakWorkingSetBytes = Math.Max(receipt.SampledPeakWorkingSetBytes ?? 0, (long)memory.PeakWorkingSet);
-                        else receipt.ResourceError = "Process memory query failed: " + Marshal.GetLastWin32Error();
+                            { receipt.SampledPeakWorkingSetBytes = Math.Max(receipt.SampledPeakWorkingSetBytes ?? 0, (long)memory.PeakWorkingSet); }
+                        else { receipt.ResourceError = "Process memory query failed: " + Marshal.GetLastWin32Error(); }
                     }
                 }
                 catch (Exception error) when (ExpectedFailure(error))
-                { receipt.ResourceError = ReplayOutputDemand.Bounded(error.Message, 512); }
+                { receipt.ResourceError = ReplayOutputDemand.Bounded(error.Message, 512); } }
         }
         void ObservedWork(Action work)
         {
@@ -124,7 +124,7 @@ internal static class ReplayExportProcess
             // child: cleanup needs its actual handle, never an orphaned Task/PID.
             try { pendingWork.GetAwaiter().GetResult(); }
             catch (Exception error) { failure ??= error; }
-            if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
+            if (failure != null) { ExceptionDispatchInfo.Capture(failure).Throw(); }
             ObserveStorage();
         }
         try
@@ -149,12 +149,12 @@ internal static class ReplayExportProcess
             while (true)
             {
                 if (Stopwatch.GetElapsedTime(storageObservationStarted).TotalMilliseconds >= 200)
-                    ObserveStorage();
+                    { ObserveStorage(); }
                 for (int i = 0; i < streams.Length; i++)
                 {
-                    if (ended[i]) continue;
+                    if (ended[i]) { continue; }
                     reads[i] ??= streams[i].ReadAsync(buffers[i], 0, buffers[i].Length, cancellation.Token);
-                    if (!reads[i].IsCompleted) continue;
+                    if (!reads[i].IsCompleted) { continue; }
                     int count = reads[i].GetAwaiter().GetResult();
                     reads[i] = null;
                     if (count == 0) { ended[i] = true; continue; }
@@ -169,7 +169,7 @@ internal static class ReplayExportProcess
                         break;
                     }
                 }
-                if (receipt.Failure != null) break;
+                if (receipt.Failure != null) { break; }
                 if (ended[0] && ended[1] && process.WaitForExit(0))
                 {
                     receipt.CaptureComplete = true;
@@ -201,8 +201,8 @@ internal static class ReplayExportProcess
                         process.Kill(); // Exact owned child only; never a PID/name lookup.
                         receipt.ActualExitObserved = process.WaitForExit(StopWaitMilliseconds);
                     }
-                    else receipt.ActualExitObserved = true;
-                    if (receipt.ActualExitObserved) receipt.ExitCode = process.ExitCode;
+                    else { receipt.ActualExitObserved = true; }
+                    if (receipt.ActualExitObserved) { receipt.ExitCode = process.ExitCode; }
                 }
                 catch (Exception error) when (ExpectedFailure(error))
                 {
@@ -212,7 +212,7 @@ internal static class ReplayExportProcess
                     try
                     {
                         receipt.ActualExitObserved = process.WaitForExit(0);
-                        if (receipt.ActualExitObserved) receipt.ExitCode = process.ExitCode;
+                        if (receipt.ActualExitObserved) { receipt.ExitCode = process.ExitCode; }
                     }
                     catch (Exception observation) when (ExpectedFailure(observation)) { }
                 }
@@ -222,7 +222,7 @@ internal static class ReplayExportProcess
                     receipt.CpuMilliseconds = process.TotalProcessorTime.TotalMilliseconds;
                     if (GetProcessIoCounters(process.SafeHandle.DangerousGetHandle(), out var io))
                     { receipt.ReadBytes = io.ReadBytes; receipt.WriteBytes = io.WriteBytes; }
-                    else receipt.ResourceError = "Process I/O query failed: " + Marshal.GetLastWin32Error();
+                    else { receipt.ResourceError = "Process I/O query failed: " + Marshal.GetLastWin32Error(); }
                     receipt.ResourcesFinal = receipt.ActualExitObserved;
                 }
                 catch (Exception error) when (ExpectedFailure(error))
@@ -233,7 +233,7 @@ internal static class ReplayExportProcess
                     receipt.Error = JoinError(receipt.Error, "The owned recording-engine process did not confirm exit within five seconds.");
                 }
             }
-            else receipt.ProducerAbsent = true;
+            else { receipt.ProducerAbsent = true; }
 
             // Cancel incomplete pipe reads without awaiting an inherited/open pipe.
             cancellation.Cancel();
@@ -242,19 +242,19 @@ internal static class ReplayExportProcess
                 try { streams[i]?.Dispose(); }
                 catch (IOException) { }
                 if (reads[i] != null)
-                    _ = reads[i].ContinueWith(task => { _ = task.Exception; }, CancellationToken.None,
-                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    { _ = reads[i].ContinueWith(task => { _ = task.Exception; }, CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default); }
             }
             if (receipt.ProducerAbsent)
             {
                 process?.Dispose();
                 lease?.Dispose();
             }
-            else RetainUntilExit(process, lease, inputLease);
+            else { RetainUntilExit(process, lease, inputLease); }
             try { producerStopped?.Invoke(receipt.ProducerAbsent); }
             catch (Exception error) when (ExpectedFailure(error))
             {
-                if (receipt.Failure is null or "request-canceled") receipt.Failure = "process-failed";
+                if (receipt.Failure is null or "request-canceled") { receipt.Failure = "process-failed"; }
                 receipt.Error = JoinError(receipt.Error, "Producer-state callback failed: " + error.Message);
             }
             receipt.StandardOutput = Encoding.UTF8.GetString(stdout.GetBuffer(), 0, checked((int)stdout.Length));
@@ -288,7 +288,7 @@ internal static class ReplayExportProcess
     {
         current = 0;
         if (!GetProcessMemoryInfo(process.SafeHandle.DangerousGetHandle(), out var counters, (uint)Marshal.SizeOf<MemoryCounters>())
-            || (ulong)counters.WorkingSet > long.MaxValue) return false;
+            || (ulong)counters.WorkingSet > long.MaxValue) { return false; }
         current = (long)counters.WorkingSet; return true;
     }
     static string JoinError(string before, string next) => string.IsNullOrEmpty(before) ? next : before + " " + next;
@@ -300,22 +300,22 @@ internal static class ReplayExportProcess
     static readonly Dictionary<Process, IDisposable[]> pending = new();
     static readonly List<IDisposable> uncertainClosures = [];
     internal static bool RetainsFailedLeaseForChecks(IDisposable lease)
-    { lock(pendingGate) return uncertainClosures.Any(item => ReferenceEquals(item, lease)); }
+    { lock(pendingGate) { return uncertainClosures.Any(item => ReferenceEquals(item, lease)); } }
     internal static void CloseRetainedLeases(IEnumerable<IDisposable> leases)
     {
         foreach (var lease in leases)
         {
-            if (lease == null) continue;
+            if (lease == null) { continue; }
             // Exit proves producer absence, not successful handle closure.
             // Root the owner BEFORE Dispose and keep it on every exception,
             // including a composite input lease's AggregateException.
-            lock(pendingGate) uncertainClosures.Add(lease);
+            lock(pendingGate) { uncertainClosures.Add(lease); }
             try { lease.Dispose(); }
             catch (Exception error) { Log.Write("Exited replay child retained uncertain input closure: " + ReplayOutputDemand.Bounded(error.Message, 512)); continue; }
             lock(pendingGate)
             {
                 int index = uncertainClosures.FindIndex(item => ReferenceEquals(item, lease));
-                if (index >= 0) uncertainClosures.RemoveAt(index);
+                if (index >= 0) { uncertainClosures.RemoveAt(index); }
             }
         }
     }

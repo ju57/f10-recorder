@@ -19,7 +19,7 @@ internal static class ReplayPacketMuxExport
         ReplayAacCopyPlan audio, Action check, ReplayAacCopyPlan microphone = null)
     {
         if (request.Info.SeparateAudio != (microphone != null) || microphone != null && audio == null)
-            throw new IOException("Frozen AAC plans disagree with the replay session.");
+            { throw new IOException("Frozen AAC plans disagree with the replay session."); }
         long started = Stopwatch.GetTimestamp(); using var parent = Process.GetCurrentProcess();
         double initialCpu = parent.TotalProcessorTime.TotalMilliseconds;
         long initialAllocation = GC.GetAllocatedBytesForCurrentThread();
@@ -48,12 +48,12 @@ internal static class ReplayPacketMuxExport
         long sourceCapacityBound=checked(Math.Min(4,plan.Parts.Count)*(workspaceBound+16777216)+workspaceBound);
         pipeline&=sourceCapacityBound+ReplayGuardedPacketOutput.Capacity<=167772160;
         request.PacketPipelineSelected=pipeline;
-        if(pipeline)request.Timing.ExportConstruction+="+BoundedPacketPipeline";
+        if(pipeline){ request.Timing.ExportConstruction+="+BoundedPacketPipeline"; }
         try
         {
             output = request.NativeFiles?.CreateMain(asynchronous: pipeline)
                 ?? new(request.Partial, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 65536, FileOptions.SequentialScan);
-            if (pipeline) guardedOutput = new(output, Check);
+            if (pipeline) { guardedOutput = new(output, Check); }
             writer = new((Stream)guardedOutput ?? output, request.Info.FramesPerSecond, plan.FirstFrame / (double)request.Info.FramesPerSecond - request.Interval.Start,
                 indices[0].Sps.Span, indices[0].Pps.Span, checked((int)(plan.EndFrame - plan.FirstFrame)),
                 audio?.PrimingSamples ?? 0, audio?.LogicalSamples ?? 0, audio?.Expected, Check, writing, request.Info.TrackLayout);
@@ -64,21 +64,21 @@ internal static class ReplayPacketMuxExport
                 CopyAudio(microphone, ref nextMic, frame, payload, true);
             void CopyAudio(ReplayAacCopyPlan lane, ref int next, ReplayTransportAudioFrame frame, ReadOnlySpan<byte> payload, bool mic)
             {
-                if (lane == null) throw new IOException("Unexpected source audio in packet mux.");
+                if (lane == null) { throw new IOException("Unexpected source audio in packet mux."); }
                 long pts = (frame.Pts + plan.ClockShift) % ReplayTransportReader.TimestampModulus;
-                if (pts < 0) pts += ReplayTransportReader.TimestampModulus;
+                if (pts < 0) { pts += ReplayTransportReader.TimestampModulus; }
                 long position = checked((long)Math.Round(pts * 48000d / 90000) - ReplayHybridPlan.OutputEpoch * 48000L / 90000);
-                if (position < lane.Frames[0].StartSamples || position >= lane.LogicalSamples) return;
+                if (position < lane.Frames[0].StartSamples || position >= lane.LogicalSamples) { return; }
                 if (next >= lane.Frames.Count || position != lane.Frames[next].StartSamples
                     || frame.PayloadSha256 != lane.Frames[next].PayloadSha256 || payload.Length != lane.Frames[next].Bytes)
-                    throw new IOException("Packet mux changed the frozen source AAC sequence.");
-                if (mic) writer.Microphone(payload); else writer.Audio(payload);
+                    { throw new IOException("Packet mux changed the frozen source AAC sequence."); }
+                if (mic) { writer.Microphone(payload); } else { writer.Audio(payload); }
                 next++;
             }
             if(pipeline)
             {
                 var jobs=plan.Parts.Select(part=>new ReplayPacketPrepareInput(originals[part.Input],indices[part.Input],part.First==0&&part.Count>0,part.Audio)).ToArray();
-                foreach(var job in jobs)job.Stream.Position=0;
+                foreach(var job in jobs){ job.Stream.Position=0; }
                 var workers=Enumerable.Range(0,Math.Min(4,jobs.Length)).Select(_=>new ReplayPacketPrepareWorker()).ToArray();
                 int ordinal=0;request.PacketMuxWork=new();
                 try
@@ -91,7 +91,7 @@ internal static class ReplayPacketMuxExport
                             try
                             {
                                 var part=plan.Parts[ordinal++];Check();
-                                if(!body.SourceHashComplete||body.SourceBytes!=indices[part.Input].Bytes)throw new IOException("Packet preparation omitted a complete source hash.");
+                                if(!body.SourceHashComplete||body.SourceBytes!=indices[part.Input].Bytes){ throw new IOException("Packet preparation omitted a complete source hash."); }
                                 if(part.Count>0&&part.First>0)
                                 {
                                     var boundary=boundaries[part.Input];
@@ -103,25 +103,25 @@ internal static class ReplayPacketMuxExport
                                 for(int n=0;n<body.Count;n++)
                                 {
                                     pump();var item=body.Event(n);
-                                    if(item.Picture!=null){if(pictureOrdinal++<part.Count)writer.Video(body.Payload(item),item.Picture.Idr);}
-                                    else if(item.Microphone) Microphone(item.Audio,body.Payload(item));
-                                    else Audio(item.Audio,body.Payload(item));
+                                    if(item.Picture!=null){if(pictureOrdinal++<part.Count){ writer.Video(body.Payload(item),item.Picture.Idr); }}
+                                    else if(item.Microphone) { Microphone(item.Audio,body.Payload(item)); }
+                                    else { Audio(item.Audio,body.Payload(item)); }
                                 }
                                 sources++;bytes=checked(bytes+body.SourceBytes);
                             }
                             finally{servicePending=null;}
                         },BaseCheck,request.PacketMuxWork,TimeSpan.FromSeconds(30),request.PacketReaders);
-                    if(!request.PacketReaders.Joined)throw new IOException("Packet producer has unjoined/incomplete source work.");
+                    if(!request.PacketReaders.Joined){ throw new IOException("Packet producer has unjoined/incomplete source work."); }
                 }
                 finally
                 {
                     // Run never returns before joins, including guard/IO failure.
                     // No packet workspace may close while its reader is active.
-                    if(!request.PacketReaders.Joined)throw new IOException("Packet source ownership has not drained.");
+                    if(!request.PacketReaders.Joined){ throw new IOException("Packet source ownership has not drained."); }
                     long workspace=workers.Sum(w=>w.PeakWorkspaceBytes);
                     request.PacketPipelineBufferBytes=checked(workspace+request.PacketMuxWork.PeakOwnedBytes+samples.CapacityBytes+(workers.Length+1)*262144L+ReplayGuardedPacketOutput.Capacity);
                     foreach(var worker in workers){Add(extraction,worker.Extraction);worker.Dispose();}
-                    if(request.PacketPipelineBufferBytes>167772160)throw new IOException("Packet source buffers exceeded160MiB allowance.");
+                    if(request.PacketPipelineBufferBytes>167772160){ throw new IOException("Packet source buffers exceeded160MiB allowance."); }
                 }
             }
             else
@@ -139,7 +139,7 @@ internal static class ReplayPacketMuxExport
                 }
                 int pictureOrdinal = 0; var source = originals[part.Input]; source.Position = 0;
                 ReplayTransportPacketSamples.Read(source, indices[part.Input], part.First == 0 && part.Count > 0
-                    ? (picture, payload) => { if (pictureOrdinal++ < part.Count) writer.Video(payload, picture.Idr); } : null,
+                    ? (picture, payload) => { if (pictureOrdinal++ < part.Count) { writer.Video(payload, picture.Idr); } } : null,
                     part.Audio ? Audio : null, Check, samples, extraction,
                     microphone: part.Audio && microphone != null ? Microphone : null);
                 sources++; bytes = checked(bytes + indices[part.Input].Bytes);
@@ -151,15 +151,15 @@ internal static class ReplayPacketMuxExport
                 // freshly checked even when no packet from them is emitted.
                 var used=plan.Parts.Select(p=>p.Input).ToHashSet();
                 for(int n=0;n<originals.Count;n++)
-                    if(!used.Contains(n))
+                    { if(!used.Contains(n))
                     {
                         originals[n].Position=0;
                         ReplayTransportPacketSamples.Read(originals[n],indices[n],null,null,Check,samples,extraction);
                         sources++;bytes=checked(bytes+indices[n].Bytes);
-                    }
+                    } }
             }
             if (nextAudio != (audio?.Frames.Count ?? 0) || nextMic != (microphone?.Frames.Count ?? 0))
-                throw new IOException("Packet mux omitted frozen source AAC frames.");
+                { throw new IOException("Packet mux omitted frozen source AAC frames."); }
             inputComplete = true; writer.Complete();
         }
         catch (Exception error) { failure = error; writer?.Abort(); }
@@ -171,7 +171,7 @@ internal static class ReplayPacketMuxExport
             if (output != null)
             {
                 if (guardedOutput is { Joined: false })
-                    throw new IOException("Packet write has not joined; its output remains owned.");
+                    { throw new IOException("Packet write has not joined; its output remains owned."); }
                 output.Dispose();
                 closed = true;
             }
@@ -203,13 +203,13 @@ internal static class ReplayPacketMuxExport
             // The frozen receipt describes the closed producer, independently
             // of a later export-to-validation handoff failure.
             request.Timing.ManagedHandoffError = ReplayOutputDemand.Bounded(error.ToString(), 1024);
-            if (failure is null or ReplayRequestCanceledException) failure = error;
+            if (failure is null or ReplayRequestCanceledException) { failure = error; }
         }
         if (failure is ReplayRequestCanceledException && closed && closeError == null && observationError == null)
-            throw failure;
-        if (failure != null) throw new IOException("Managed replay packet mux failed; per-request producer receipt retained.", failure);
+            { throw failure; }
+        if (failure != null) { throw new IOException("Managed replay packet mux failed; per-request producer receipt retained.", failure); }
         if (!closed || !inputComplete || writer?.State != ReplayMp4WriterState.Completed || final == null)
-            throw new IOException("Managed replay packet mux has no complete closed producer evidence.");
+            { throw new IOException("Managed replay packet mux has no complete closed producer evidence."); }
         CompletedInputProofForChecks?.Invoke(request, indices);
     }
     static void Add(ReplayPacketExtractionTiming target,ReplayPacketExtractionTiming part)

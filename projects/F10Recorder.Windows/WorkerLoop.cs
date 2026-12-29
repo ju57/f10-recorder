@@ -21,9 +21,9 @@ internal sealed class WorkerLoop : SynchronizationContext
     public override void Post(SendOrPostCallback callback, object state) => Post(() => callback(state));
     internal void Post(Action action)
     {
-        if (stopped) return;
+        if (stopped) { return; }
         actions.Enqueue(action);
-        if (!PostThreadMessage(thread, Dispatch, UIntPtr.Zero, IntPtr.Zero)) throw new Win32Exception();
+        if (!PostThreadMessage(thread, Dispatch, UIntPtr.Zero, IntPtr.Zero)) { throw new Win32Exception(); }
     }
     internal Task<T> InvokeAsync<T>(Func<Task<T>> action)
     {
@@ -35,15 +35,15 @@ internal sealed class WorkerLoop : SynchronizationContext
     internal void Run()
     {
         UIntPtr timer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 250, IntPtr.Zero);
-        if (timer == UIntPtr.Zero) throw new Win32Exception();
+        if (timer == UIntPtr.Zero) { throw new Win32Exception(); }
         try
         {
             int result;
             while ((result = GetMessage(out var message, IntPtr.Zero, 0, 0)) != 0)
             {
-                if (result < 0) throw new Win32Exception();
-                if (message.Window == IntPtr.Zero && message.Id == Dispatch) { while (actions.TryDequeue(out var action)) action(); }
-                else if (message.Window == IntPtr.Zero && message.Id == 0x113) Tick?.Invoke();
+                if (result < 0) { throw new Win32Exception(); }
+                if (message.Window == IntPtr.Zero && message.Id == Dispatch) { while (actions.TryDequeue(out var action)) { action(); } }
+                else if (message.Window == IntPtr.Zero && message.Id == 0x113) { Tick?.Invoke(); }
                 else { TranslateMessage(ref message); DispatchMessage(ref message); }
             }
         }

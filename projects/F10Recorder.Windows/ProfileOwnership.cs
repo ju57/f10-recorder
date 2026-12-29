@@ -16,8 +16,8 @@ internal static class ProfileOwnership
         while (true)
         {
             var lease = TrustedStorage.TryAcquireLock(RootDirectory, "launch-" + Process.GetCurrentProcess().SessionId, data, out bound);
-            if (lease != null) return lease;
-            if (deadline.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException("Recorder startup is already in progress.");
+            if (lease != null) { return lease; }
+            if (deadline.Elapsed > TimeSpan.FromSeconds(10)) { throw new TimeoutException("Recorder startup is already in progress."); }
             Thread.Sleep(50);
         }
     }

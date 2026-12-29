@@ -22,9 +22,9 @@ internal sealed record ReplayCalibrationAvailability(ReplayReferenceModel Model,
     internal ReplayBuildProblem BuildProblem { get; init; }
     internal ReplayOutputDemand Estimate(ReplayOutputSelection selection, string scope, string sourceDirectory, string hostIdentity = null)
     {
-        if (Model == null) return ReplayOutputDemand.Unmeasured(Reason ?? "Reference calibration is absent.");
+        if (Model == null) { return ReplayOutputDemand.Unmeasured(Reason ?? "Reference calibration is absent."); }
         if (!ReplayCalibrationCatalog.IsApplicableToDestination(Model, selection.Destination, hostIdentity))
-            return ReplayOutputDemand.Unmeasured("Reference calibration no longer applies to this environment or output volume.");
+            { return ReplayOutputDemand.Unmeasured("Reference calibration no longer applies to this environment or output volume."); }
         return Model.Estimate(selection, scope, sourceDirectory);
     }
 }
@@ -118,9 +118,9 @@ internal static partial class ReplayCalibrationCatalog
             || a.Hits<0 || a.PreparedOwners<a.Hits || a.PreparedOwners>inputs || a.Misses<0 || a.Misses>inputs
             || a.Hits!=inputs-a.Misses || index.Construction!=ReplaySaveExport.BoundedPacketConstruction
             || index.AsynchronousInputs!=inputs || index.UnsupportedSources!=0 || index.DeadlineExceeded
-            || index.DrainError!=null || !index.SourceHandlesClosed)return false;
-        if(a.Misses==0)return !a.ReadersStarted && index.Workers==0 && index.PeakActive==0 && index.FinishedSources==0
-            && !index.Joined && !index.CancellableReads && index.ReadDeadlineMilliseconds==0;
+            || index.DrainError!=null || !index.SourceHandlesClosed){ return false; }
+        if(a.Misses==0){ return !a.ReadersStarted && index.Workers==0 && index.PeakActive==0 && index.FinishedSources==0
+            && !index.Joined && !index.CancellableReads && index.ReadDeadlineMilliseconds==0; }
         return a.ReadersStarted && index.Workers==Math.Min(4,a.Misses) && index.PeakActive>=1 && index.PeakActive<=index.Workers
             && index.FinishedSources==a.Misses && index.Joined && index.CancellableReads && index.ReadDeadlineMilliseconds==30000;
     }
@@ -137,7 +137,7 @@ internal static partial class ReplayCalibrationCatalog
                 {
                     break;
                 }
-                if (!display.Identity.StartsWith(@"PCI\", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!display.Identity.StartsWith(@"PCI\", StringComparison.OrdinalIgnoreCase)) { continue; }
                 const string prefix = @"\Registry\Machine\";
                 Require(display.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
                 using var key = Registry.LocalMachine.OpenSubKey(display.Key[prefix.Length..], false);
@@ -229,18 +229,18 @@ internal static partial class ReplayCalibrationCatalog
         try
         {
             Require(window || canvas == WindowCanvas.FullHd, "Only window receipts have a Native canvas.");
-            if (!Directory.Exists(protectedDirectory)) return new(null, "Reference calibration is absent.");
+            if (!Directory.Exists(protectedDirectory)) { return new(null, "Reference calibration is absent."); }
             if (window && !ReplayReferenceModel.SupportedMinutes(replayMinutes))
-                return new(null, "Selected-window replay duration is unmeasured.");
+                { return new(null, "Selected-window replay duration is unmeasured."); }
             if (!window && File.Exists(Path.Combine(protectedDirectory, PrivateFiveMinuteFile)))
             {
                 Require(!HasSharedCoverage(protectedDirectory), "Conflicting private and shared coverage receipts.");
-                if (replayMinutes == 5) return LoadPrivateFiveMinute(protectedDirectory, hostIdentity ?? HostIdentity);
+                if (replayMinutes == 5) { return LoadPrivateFiveMinute(protectedDirectory, hostIdentity ?? HostIdentity); }
             }
             if (!window && File.Exists(Path.Combine(protectedDirectory, SameCaptureFileName)))
-                return LoadSameCaptureFrom(protectedDirectory, hostIdentity, replayMinutes);
+                { return LoadSameCaptureFrom(protectedDirectory, hostIdentity, replayMinutes); }
             if (!window && File.Exists(Path.Combine(protectedDirectory, CoverageFileName)))
-                return LoadCoverageFrom(protectedDirectory, hostIdentity, replayMinutes);
+                { return LoadCoverageFrom(protectedDirectory, hostIdentity, replayMinutes); }
             using var directory = TrustedStorage.Acquire(protectedDirectory);
             string file = Path.Combine(protectedDirectory, window ? WindowReceiptName(replayMinutes, canvas) : FileNameFor(replayMinutes));
             // A read lease denies replacement, deletion and writers through validation.
@@ -347,16 +347,16 @@ internal static partial class ReplayCalibrationCatalog
                 model.WindowProfile?.Canvas ?? WindowCanvas.FullHd);
             if (model.Training is { } training)
             {
-                if (!training.Applies(model, destination, hostIdentity)) return false;
+                if (!training.Applies(model, destination, hostIdentity)) { return false; }
             }
             else if (model.Playback is { } playback)
             {
-                if (!PlaybackApplicable(model, playback, hostIdentity)) return false;
+                if (!PlaybackApplicable(model, playback, hostIdentity)) { return false; }
             }
             else if (model.PrivateReceipt is { } binding)
             {
                 if (model.ReplayMinutes != 5 || model.Revision != PrivateRevision(revision, binding.FileHash)
-                    || !PrivateReceiptStillPresent(binding)) return false;
+                    || !PrivateReceiptStillPresent(binding)) { return false; }
             }
             else if (model.Revision != RuntimeRevision(revision, model.Measurement))
             {
@@ -364,10 +364,10 @@ internal static partial class ReplayCalibrationCatalog
             }
             var capacity = ReplayStorage.ObserveCapacity(destination);
             if (capacity.Volume != model.Volume || capacity.AllocationUnit != model.AllocationUnit
-                || GetDriveType(capacity.Volume) != 3) return false; // DRIVE_FIXED
+                || GetDriveType(capacity.Volume) != 3) { return false; } // DRIVE_FIXED
             string existing = Path.GetFullPath(destination);
-            while (!Directory.Exists(existing)) existing = Path.GetDirectoryName(existing) ?? throw new IOException("Destination ancestor is unavailable.");
-            if ((File.GetAttributes(existing) & (FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.ReparsePoint)) != 0) return false;
+            while (!Directory.Exists(existing)) { existing = Path.GetDirectoryName(existing) ?? throw new IOException("Destination ancestor is unavailable."); }
+            if ((File.GetAttributes(existing) & (FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.ReparsePoint)) != 0) { return false; }
             var format = new StringBuilder(32);
             return GetVolumeInformation(capacity.Volume, null, 0, out _, out _, out _, format, (uint)format.Capacity)
                 && format.ToString().Equals("NTFS", StringComparison.OrdinalIgnoreCase);
@@ -439,7 +439,7 @@ internal static partial class ReplayCalibrationCatalog
         origin == null ? revision : ReplayReferenceModel.Hash(new { revision, origin });
 
     static string HashReceipt(ReplayCalibrationReceipt receipt) => ReplayReferenceModel.Hash(receipt with { ReceiptHash = null });
-    static void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool condition, string reason = null) { if (!condition) throw new IOException("Incomplete reference qualification." + (reason == null ? "" : " " + reason)); }
+    static void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool condition, string reason = null) { if (!condition) { throw new IOException("Incomplete reference qualification." + (reason == null ? "" : " " + reason)); } }
     static bool Hash(string value) => value?.Length == 64 && value.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
     static bool Gap(double value) => double.IsFinite(value) && value > 0 && value <= ReplayCapacityPolicy.CoverageMilliseconds;
     static bool Process(ReplayCalibrationProcessReceipt process) => process != null && Hash(process.EvidenceHash)
@@ -450,7 +450,7 @@ internal static partial class ReplayCalibrationCatalog
     internal static string PairHash(ReplayCalibrationSourceReceipt packet, ReplayCalibrationSourceReceipt legacy)
     {
         string pair = ReplayReferenceModel.Hash(new { packet.Label, packet = packet.SampleHash, legacy = legacy.SampleHash });
-        if (packet.HybridHash == null && legacy.HybridHash == null) return pair;
+        if (packet.HybridHash == null && legacy.HybridHash == null) { return pair; }
         Require(Hash(packet.HybridHash) && legacy.HybridHash == packet.HybridHash, "Hybrid pair source changed.");
         return ReplayReferenceModel.Hash(new { pair, packet.HybridHash });
     }
@@ -536,7 +536,7 @@ internal static partial class ReplayCalibrationCatalog
                 throw new ReplayBuildException(ReplayBuildProblem.Incompatible, "Revalidate storage for this build.");
             }
         }
-        if (receipt.HostFacts != null) Require(receipt.HostFacts.Valid() && receipt.HostFacts.Identity == receipt.HostIdentity, "Raw host operands changed.");
+        if (receipt.HostFacts != null) { Require(receipt.HostFacts.Valid() && receipt.HostFacts.Identity == receipt.HostIdentity, "Raw host operands changed."); }
         Require(original != null && receipt.Revision != ReceiptRevision || receipt.HostFacts != null, "New measurement evidence requires exact raw host operands.");
         var model = receipt.Model;
         Require(model != null && ReplayReferenceModel.SupportedMinutes(model.ReplayMinutes)
@@ -662,8 +662,8 @@ internal static partial class ReplayCalibrationCatalog
                 && native.PipelineSelected == packet,
                 "Native-v2 qualification requires actual owned export entry, selected pipeline/fallback and closed scope evidence.");
             if (!packet)
-                Require(!native.PreparationSelected && !native.PreparationJoined && native.PreparedInputHash == null && native.PreparedInputBytes == 0,
-                    "Exact fallback must retain its unstaged qualification path.");
+                { Require(!native.PreparationSelected && !native.PreparationJoined && native.PreparedInputHash == null && native.PreparedInputBytes == 0,
+                    "Exact fallback must retain its unstaged qualification path."); }
             if (packet)
             {
                 bool stagedHeldout = source.Label.StartsWith("H", StringComparison.Ordinal);
@@ -729,7 +729,7 @@ internal static partial class ReplayCalibrationCatalog
             }
         }
         else if (element.ValueKind == JsonValueKind.Array)
-            foreach (var item in element.EnumerateArray()) UniqueProperties(item);
+            { foreach (var item in element.EnumerateArray()) { UniqueProperties(item); } }
     }
 }
 

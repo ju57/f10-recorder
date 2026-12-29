@@ -17,22 +17,22 @@ internal sealed record ReplayHostFacts(string CanonicalJson, string Identity)
     internal static string Digest(string json) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     internal bool Valid()
     {
-        if (CanonicalJson == null || Encoding.UTF8.GetByteCount(CanonicalJson) > 32768 || Identity != Digest(CanonicalJson)) return false;
+        if (CanonicalJson == null || Encoding.UTF8.GetByteCount(CanonicalJson) > 32768 || Identity != Digest(CanonicalJson)) { return false; }
         using var doc = JsonDocument.Parse(CanonicalJson);
         ReplayCalibrationCatalog.CheckUniqueProperties(doc.RootElement);
         var root = doc.RootElement;
-        if (!Names(root, "os", "machine", "account", "architecture", "adapters")) return false;
+        if (!Names(root, "os", "machine", "account", "architecture", "adapters")) { return false; }
         foreach (string name in new[] { "os", "machine", "account", "architecture" })
-            if (!Text(root.GetProperty(name), 256)) return false;
+            { if (!Text(root.GetProperty(name), 256)) { return false; } }
         var adapters = root.GetProperty("adapters");
-        if (adapters.ValueKind != JsonValueKind.Array || adapters.GetArrayLength() is < 1 or > 32) return false;
+        if (adapters.ValueKind != JsonValueKind.Array || adapters.GetArrayLength() is < 1 or > 32) { return false; }
         foreach (var adapter in adapters.EnumerateArray())
         {
-            if (!Names(adapter, "Name", "Identity", "Key", "version")) return false;
+            if (!Names(adapter, "Name", "Identity", "Key", "version")) { return false; }
             foreach (string name in new[] { "Name", "Identity", "Key", "version" })
-                if (!Text(adapter.GetProperty(name), 256)) return false;
+                { if (!Text(adapter.GetProperty(name), 256)) { return false; } }
             if (!adapter.GetProperty("Identity").GetString().StartsWith(@"PCI\", StringComparison.OrdinalIgnoreCase)
-                || !adapter.GetProperty("Key").GetString().StartsWith(@"\Registry\Machine\", StringComparison.OrdinalIgnoreCase)) return false;
+                || !adapter.GetProperty("Key").GetString().StartsWith(@"\Registry\Machine\", StringComparison.OrdinalIgnoreCase)) { return false; }
         }
         return true;
     }
@@ -137,7 +137,7 @@ internal static partial class ReplayCalibrationCatalog
         Require(v7 || receipt.Revision == DurationReceiptRevision || receipt.Revision == ReceiptRevision, "Unsupported parent measurement revision.");
         Require(receipt.RecipeHash == (v7 ? LegacyRecipeHash : RecipeHash), "Parent capture/export recipe changed.");
         Require(parent.OriginalModelHash == OriginalModelHash(parent.ReceiptBytes), "Original model bytes changed.");
-        if (v7) Require(!JsonNode.Parse(parent.ReceiptBytes)["Model"].AsObject().ContainsKey("ReplayMinutes"), "v7 original schema changed.");
+        if (v7) { Require(!JsonNode.Parse(parent.ReceiptBytes)["Model"].AsObject().ContainsKey("ReplayMinutes"), "v7 original schema changed."); }
         Validate(receipt, receipt.HostIdentity, new(receipt.Revision, receipt.RecipeHash, receipt.ExporterIdentity, format));
         bool missing = receipt.Sources.Concat(receipt.LegacyOutputs).Any(s => !IdentifiedProcess(s.Capture) || !IdentifiedProcess(s.Source));
         Require(!missing || Hash(parent.MissingProcessIdentityReviewHash), "Historical process identity omissions need an explicit review; never invent identities.");
@@ -192,7 +192,7 @@ internal static partial class ReplayCalibrationCatalog
             && review.AcceptedUtc.Kind == DateTimeKind.Utc && review.AcceptedUtc > DateTime.UnixEpoch && review.AcceptedUtc <= f.FrozenUtc
             && review.ParentReceiptHashes != null && review.ParentReceiptHashes.SequenceEqual(f.Parents.Select(p => p.Sha256)),
             "An explicit source-change applicability review must precede the frozen union.");
-        foreach (int minutes in Enumerable.Range(1, 30)) _ = ResolveFrozen(f, minutes, null, null).PeakBytes(ReplayReferenceModel.InputLimit(minutes));
+        foreach (int minutes in Enumerable.Range(1, 30)) { _ = ResolveFrozen(f, minutes, null, null).PeakBytes(ReplayReferenceModel.InputLimit(minutes)); }
         return parents;
     }
     internal static ReplayReferenceModel ResolveFrozen(ReplayCoverageFreeze f, int minutes, string receiptHash, string catalogDirectory)
@@ -301,10 +301,10 @@ internal static partial class ReplayCalibrationCatalog
         ValidateConfirmation(r.RetainedMinute, r.Frozen, parents[1], "retained-30m-H03-final-1m-pair");
         Require(r.Acceptances is { Length: 2 }, "Both genuine confirmations require explicit independent acceptance.");
         foreach (var c in new[] { r.CurrentContext, r.RetainedMinute })
-            Require(r.Acceptances.Count(a => a != null && a.ConfirmationHash == c.ConfirmationHash && Hash(a.EvidenceHash)
+            { Require(r.Acceptances.Count(a => a != null && a.ConfirmationHash == c.ConfirmationHash && Hash(a.EvidenceHash)
                 && Hash(a.SourceClockEndpointEvidenceHash) && a.SourceClockEndpointsVerified
                 && !string.IsNullOrWhiteSpace(a.Reviewer) && a.Reviewer.Length <= 256 && a.AcceptedUtc.Kind == DateTimeKind.Utc
-                && a.AcceptedUtc >= c.CompletedUtc && a.AcceptedUtc <= DateTime.UtcNow) == 1, "Confirmation acceptance is missing or changed.");
+                && a.AcceptedUtc >= c.CompletedUtc && a.AcceptedUtc <= DateTime.UtcNow) == 1, "Confirmation acceptance is missing or changed."); }
     }
     internal static ReplayCalibrationAvailability LoadCoverageFrom(string directory, string hostIdentity = null, int replayMinutes = 5)
     {
@@ -328,14 +328,14 @@ internal static partial class ReplayCalibrationCatalog
     static bool CoverageApplicable(ReplayReferenceModel model, string destination, string hostIdentity)
     {
         var binding = model.Coverage;
-        if (string.IsNullOrWhiteSpace(binding.CatalogDirectory) || binding.ReceiptHash == null) return false;
+        if (string.IsNullOrWhiteSpace(binding.CatalogDirectory) || binding.ReceiptHash == null) { return false; }
         var current = LoadFrom(binding.CatalogDirectory, hostIdentity, model.ReplayMinutes).Model;
-        if (current?.Revision != model.Revision) return false;
+        if (current?.Revision != model.Revision) { return false; }
         var capacity = ReplayStorage.ObserveCapacity(destination);
-        if (capacity.Volume != model.Volume || capacity.AllocationUnit != model.AllocationUnit || GetDriveType(capacity.Volume) != 3) return false;
+        if (capacity.Volume != model.Volume || capacity.AllocationUnit != model.AllocationUnit || GetDriveType(capacity.Volume) != 3) { return false; }
         string existing = Path.GetFullPath(destination);
-        while (!Directory.Exists(existing)) existing = Path.GetDirectoryName(existing) ?? throw new IOException("Destination ancestor unavailable.");
-        if ((File.GetAttributes(existing) & (FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.ReparsePoint)) != 0) return false;
+        while (!Directory.Exists(existing)) { existing = Path.GetDirectoryName(existing) ?? throw new IOException("Destination ancestor unavailable."); }
+        if ((File.GetAttributes(existing) & (FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.ReparsePoint)) != 0) { return false; }
         var format = new StringBuilder(32);
         return GetVolumeInformation(capacity.Volume, null, 0, out _, out _, out _, format, (uint)format.Capacity)
             && format.ToString().Equals("NTFS", StringComparison.OrdinalIgnoreCase);

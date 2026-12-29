@@ -18,16 +18,16 @@ public sealed partial class LoopbackAudio
 
         internal static MicrophoneTrack Start(LoopbackAudio playback, WorkerMicrophone control)
         {
-            if (control == null) return null;
+            if (control == null) { return null; }
             bool supported = playback.MatchesStream(s_recordingFormat);
-            if (!control.Attach(supported)) return null;
+            if (!control.Attach(supported)) { return null; }
             var track = new MicrophoneTrack(playback, control);
             try
             {
                 track.calibration = control.SelectCalibrationMixer(supported, playback.trackLayout);
                 // Unsupported playback owns only the warning. A calibration
                 // mixer owns the second lane without opening any input device.
-                if (!supported || track.calibration != null) return track;
+                if (!supported || track.calibration != null) { return track; }
                 track.owner = new Thread(track.Run) { IsBackground = true, Name = "F10 WASAPI microphone" };
                 track.owner.SetApartmentState(ApartmentState.MTA);
                 track.owner.Start();
@@ -49,15 +49,15 @@ public sealed partial class LoopbackAudio
                 while (!Stopping())
                 {
                     input.Poll();
-                    if (!Stopping()) WaitForMicrophone();
+                    if (!Stopping()) { WaitForMicrophone(); }
                 }
             }
             catch (Exception ex)
             {
                 // Unexpected device failures are local to the optional source.
                 if (!Stopping() && control.TryAcquire(out var lease, out var id))
-                    control.Lost(lease, id, ex is UnauthorizedAccessException ? MicrophoneAccess.Denied :
-                        MicrophoneAccess.Missing, "Microphone stopped. Restart capture to try again.");
+                    { control.Lost(lease, id, ex is UnauthorizedAccessException ? MicrophoneAccess.Denied :
+                        MicrophoneAccess.Missing, "Microphone stopped. Restart capture to try again."); }
                 Log.Write("Microphone input stopped: " + ex.GetType().Name);
             }
             finally { capture = null; }
@@ -71,7 +71,7 @@ public sealed partial class LoopbackAudio
         internal void Mix(byte[] data, int offset, int count, long start)
         {
             var input = capture;
-            if (input == null || Stopping()) return;
+            if (input == null || Stopping()) { return; }
             var stereo = MemoryMarshal.Cast<byte, float>(data.AsSpan(offset, count));
             // Playback PTS can advance by slightly less than a packet. Keep the
             // original PTS and all render bytes. Never reuse consumed mic frames.

@@ -76,7 +76,7 @@ internal sealed class WorkerRequest
         long now = Stopwatch.GetTimestamp();
         if (ReplayTriggerQpc <= 0 || ReplayTriggerQpc > now ||
             Stopwatch.GetElapsedTime(ReplayTriggerQpc, now) > WorkerProtocol.CommandTimeout)
-            throw new InvalidDataException("The replay request timestamp is missing, expired or invalid.");
+            { throw new InvalidDataException("The replay request timestamp is missing, expired or invalid."); }
         return ReplayTriggerQpc;
     }
 }
@@ -206,7 +206,7 @@ internal sealed class WorkerStatus
         if (Config != null)
         {
             result.Config = new Settings();
-            foreach (var field in Settings.StoredFields) field.SetValue(result.Config, field.GetValue(Config));
+            foreach (var field in Settings.StoredFields) { field.SetValue(result.Config, field.GetValue(Config)); }
             result.RetainedPreferenceCount = Math.Max(RetainedPreferenceCount, Config.AdditionalPreferences?.Count ?? 0);
         }
         return result;
@@ -260,7 +260,7 @@ internal static partial class WorkerProtocol
     {
         byte[] header = new byte[4]; await stream.ReadExactlyAsync(header, cancellation).ConfigureAwait(false);
         int bytes = BinaryPrimitives.ReadInt32LittleEndian(header);
-        if (bytes <= 0 || bytes > MaxBytes) throw new InvalidDataException("Recorder message length is invalid.");
+        if (bytes <= 0 || bytes > MaxBytes) { throw new InvalidDataException("Recorder message length is invalid."); }
         byte[] body = new byte[bytes]; await stream.ReadExactlyAsync(body, cancellation).ConfigureAwait(false);
         return JsonSerializer.Deserialize<T>(body, Json) ?? throw new InvalidDataException("Empty recorder message.");
     }
@@ -276,11 +276,11 @@ internal static partial class WorkerProtocol
             {
                 int middle = low + (high - low) / 2;
                 byte[] page = JsonSerializer.SerializeToUtf8Bytes(reply.WithEventPage(middle), Json);
-                if (page.Length > MaxBytes) high = middle - 1;
+                if (page.Length > MaxBytes) { high = middle - 1; }
                 else { body = page; low = middle + 1; }
             }
         }
-        if (body.Length > MaxBytes) throw new InvalidDataException("Recorder message is too large.");
+        if (body.Length > MaxBytes) { throw new InvalidDataException("Recorder message is too large."); }
         byte[] header = new byte[4]; BinaryPrimitives.WriteInt32LittleEndian(header, body.Length);
         await stream.WriteAsync(header, cancellation).ConfigureAwait(false);
         await stream.WriteAsync(body, cancellation).ConfigureAwait(false);
@@ -297,7 +297,7 @@ internal static partial class WorkerProtocol
         await pipe.ConnectAsync(deadline.Token).ConfigureAwait(false);
         await WriteAsync(pipe, request, deadline.Token).ConfigureAwait(false);
         var reply = await ReadAsync<WorkerReply>(pipe, deadline.Token).ConfigureAwait(false);
-        if (reply.Version != Version) throw new WorkerProtocolMismatchException("Recorder protocol version mismatch. Quit the older recorder before opening this build.");
+        if (reply.Version != Version) { throw new WorkerProtocolMismatchException("Recorder protocol version mismatch. Quit the older recorder before opening this build."); }
         return reply;
     }
     internal static WorkerReply EnsureWorker(string data, bool paused, string executable = null, bool attachUi = true)
@@ -312,7 +312,7 @@ internal static partial class WorkerProtocol
         catch (Exception ex) when (ex is not WorkerProtocolMismatchException && (ex is IOException or OperationCanceledException or TimeoutException)) { }
         var info = new ProcessStartInfo(executable ?? Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
         info.ArgumentList.Add("--recorder-worker"); info.ArgumentList.Add("--data-dir"); info.ArgumentList.Add(data);
-        if (paused) info.ArgumentList.Add("--paused");
+        if (paused) { info.ArgumentList.Add("--paused"); }
         using var child = Process.Start(info) ?? throw new IOException("Recorder worker did not start.");
         using var startup = new CancellationTokenSource(10000);
         return CallAsync(data, new WorkerRequest { AttachUi = attachUi }, startup.Token).GetAwaiter().GetResult();

@@ -59,7 +59,7 @@ internal sealed class ReplayStagedProcess : IDisposable
         Action requireAccepted, Action guard, Action<Process> started, Action<bool> producerStopped,
         object retainedOwner, int timeoutMilliseconds = 20000, int outputLimitBytes = 65536)
         : this((check, ready, retained) => ReplayExportProcess.Run(executable, arguments, directory, job,
-            started: process => { started?.Invoke(process); ready(process.StandardInput.BaseStream, () => { if (!process.HasExited) process.Kill(); }); },
+            started: process => { started?.Invoke(process); ready(process.StandardInput.BaseStream, () => { if (!process.HasExited) { process.Kill(); } }); },
             producerStopped: producerStopped, timeoutMilliseconds: timeoutMilliseconds, outputLimitBytes: outputLimitBytes,
             checkStorage: check, inputLease: retained), requireAccepted, guard, timeoutMilliseconds, retainedOwner) { }
 
@@ -69,16 +69,16 @@ internal sealed class ReplayStagedProcess : IDisposable
     {
         ArgumentNullException.ThrowIfNull(launch); ArgumentNullException.ThrowIfNull(requireAccepted); ArgumentNullException.ThrowIfNull(guard);
         ArgumentNullException.ThrowIfNull(retainedOwner);
-        if (timeoutMilliseconds <= 0 || cleanupTimeoutMilliseconds <= 0 || cleanupTimeoutMilliseconds > 10000) throw new ArgumentOutOfRangeException(nameof(timeoutMilliseconds));
+        if (timeoutMilliseconds <= 0 || cleanupTimeoutMilliseconds <= 0 || cleanupTimeoutMilliseconds > 10000) { throw new ArgumentOutOfRangeException(nameof(timeoutMilliseconds)); }
         requireAccepted(); // Must prove the actual accepted request/claim, not a timestamp or a check-mode flag.
         borrowed.Add(retainedOwner);
         check = guard; deadlineMilliseconds = timeoutMilliseconds; cleanupMilliseconds = cleanupTimeoutMilliseconds; Timing.Started = Stopwatch.GetTimestamp();
         execution = Task.Run(() => {
             try { return launch(RequestGuard, (stream, stop) => {
                 ArgumentNullException.ThrowIfNull(stream); ArgumentNullException.ThrowIfNull(stop);
-                if (Interlocked.CompareExchange(ref stopChild, stop, null) != null) throw new IOException("Staged process became ready twice.");
+                if (Interlocked.CompareExchange(ref stopChild, stop, null) != null) { throw new IOException("Staged process became ready twice."); }
                 Timing.Ready = Stopwatch.GetTimestamp();
-                if (!input.TrySetResult(stream)) throw new IOException("Staged input became ready twice.");
+                if (!input.TrySetResult(stream)) { throw new IOException("Staged input became ready twice."); }
             }, new Retention(this)); }
             finally { Timing.RunCompleted = Stopwatch.GetTimestamp(); }
         });
@@ -86,7 +86,7 @@ internal sealed class ReplayStagedProcess : IDisposable
 
     void Owner()
     {
-        if (Environment.CurrentManagedThreadId != ownerThread || disposed) throw new IOException("Staged operation requires its live original Save owner.");
+        if (Environment.CurrentManagedThreadId != ownerThread || disposed) { throw new IOException("Staged operation requires its live original Save owner."); }
     }
     void Fail(Exception error)
     {
@@ -94,12 +94,12 @@ internal sealed class ReplayStagedProcess : IDisposable
     }
     void ThrowFailure()
     {
-        Exception error; lock (failureGate) error = failure;
-        if (error != null) ExceptionDispatchInfo.Capture(error).Throw();
+        Exception error; lock (failureGate) { error = failure; }
+        if (error != null) { ExceptionDispatchInfo.Capture(error).Throw(); }
     }
     void RequestGuard()
     {
-        if (Environment.CurrentManagedThreadId == ownerThread) throw new IOException("Launcher guard did not use its worker transport.");
+        if (Environment.CurrentManagedThreadId == ownerThread) { throw new IOException("Launcher guard did not use its worker transport."); }
         var request = new GuardRequest(); Interlocked.Increment(ref Timing.GuardRequests); guards.Enqueue(request);
         while (!request.Completion.Task.IsCompleted)
         {
@@ -116,7 +116,7 @@ internal sealed class ReplayStagedProcess : IDisposable
     void Pump(bool cleanup)
     {
         Owner();
-        if (pumping) throw new IOException("Reentrant staged owner pump.");
+        if (pumping) { throw new IOException("Reentrant staged owner pump."); }
         pumping = true;
         try
         {
@@ -124,22 +124,22 @@ internal sealed class ReplayStagedProcess : IDisposable
             {
                 // A timed-out/skipped request never invokes a healthy check and
                 // never renews its evidence. The first failure remains sticky.
-                if (request.Completion.Task.IsCompleted) continue;
+                if (request.Completion.Task.IsCompleted) { continue; }
                 try
                 {
-                    if (Stopwatch.GetElapsedTime(request.Started).TotalMilliseconds >= 500) throw new IOException("Staged guard was already expired before observation.");
+                    if (Stopwatch.GetElapsedTime(request.Started).TotalMilliseconds >= 500) { throw new IOException("Staged guard was already expired before observation."); }
                     ThrowFailure(); check(); Timing.OwnerCallbacks++;
                     double elapsed = Stopwatch.GetElapsedTime(request.Started).TotalMilliseconds;
                     Timing.MaximumGuardRoundTripMilliseconds = Math.Max(Timing.MaximumGuardRoundTripMilliseconds, elapsed);
-                    if (elapsed >= 500) throw new IOException("Staged guard exceeded500ms including actual checking.");
+                    if (elapsed >= 500) { throw new IOException("Staged guard exceeded500ms including actual checking."); }
                     request.Completion.TrySetResult();
                 }
                 catch (Exception error) { Fail(error); request.Completion.TrySetException(error); }
             }
-            if (!joinedSuccessfully && clock.ElapsedMilliseconds >= deadlineMilliseconds) Fail(new IOException("Staged process whole operation deadline exceeded."));
+            if (!joinedSuccessfully && clock.ElapsedMilliseconds >= deadlineMilliseconds) { Fail(new IOException("Staged process whole operation deadline exceeded.")); }
             if (feeder?.IsFaulted == true) { try { feeder.GetAwaiter().GetResult(); } catch (Exception error) { Fail(error); } }
             if (execution.IsFaulted) { try { execution.GetAwaiter().GetResult(); } catch (Exception error) { Fail(error); } }
-            if (!cleanup) ThrowFailure();
+            if (!cleanup) { ThrowFailure(); }
         }
         finally { pumping = false; }
     }
@@ -150,7 +150,7 @@ internal sealed class ReplayStagedProcess : IDisposable
         while (!input.Task.IsCompleted)
         {
             Pump();
-            if (execution.IsCompleted) throw new IOException("Boundary process exited before input became ready.");
+            if (execution.IsCompleted) { throw new IOException("Boundary process exited before input became ready."); }
             check(); Thread.Sleep(2);
         }
         Pump(); input.Task.GetAwaiter().GetResult();
@@ -164,15 +164,15 @@ internal sealed class ReplayStagedProcess : IDisposable
         ThrowFailure(); ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(verifyProtectedCandidate);
         if (feeding || Timing.Aborted || length <= 0 || length > 8388608 || !source.CanRead || !source.CanSeek || source.Length != length || source.Position != 0
             || expectedSha256 == null || expectedSha256.Length != 64 || expectedSha256.Any(c => !Uri.IsHexDigit(c)))
-            throw new IOException("Staged input requires one bounded immutable independently indexed source.");
+            { throw new IOException("Staged input requires one bounded immutable independently indexed source."); }
         verifyProtectedCandidate();
         while (!input.Task.IsCompleted)
         {
-            Pump(); if (execution.IsCompleted) throw new IOException("Boundary process exited before input became ready.");
+            Pump(); if (execution.IsCompleted) { throw new IOException("Boundary process exited before input became ready."); }
             Thread.Sleep(2);
         }
         Pump(); verifyProtectedCandidate(); // Recheck after launch waiting, before releasing any byte.
-        if (execution.IsCompleted) throw new IOException("Boundary process exited before feed.");
+        if (execution.IsCompleted) { throw new IOException("Boundary process exited before feed."); }
         Stream sink = input.Task.GetAwaiter().GetResult();
         borrowed.Add(source); feeding = true; Timing.FeedAuthorized = Stopwatch.GetTimestamp();
         feeder = Task.Run(async () => {
@@ -184,14 +184,14 @@ internal sealed class ReplayStagedProcess : IDisposable
                 while (total < length)
                 {
                     int count = await source.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, length - total)), feedCancellation.Token).ConfigureAwait(false);
-                    if (count == 0) throw new IOException("Protected staged input was truncated.");
+                    if (count == 0) { throw new IOException("Protected staged input was truncated."); }
                     hash.AppendData(buffer, 0, count);
                     await sink.WriteAsync(buffer.AsMemory(0, count), feedCancellation.Token).ConfigureAwait(false);
                     total = checked(total + count); Interlocked.Exchange(ref Timing.FedBytes, total);
                 }
-                if (source.Length != length) throw new IOException("Protected staged input extent changed.");
+                if (source.Length != length) { throw new IOException("Protected staged input extent changed."); }
                 Timing.FeedSha256 = Convert.ToHexString(hash.GetHashAndReset());
-                if (!Timing.FeedSha256.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase)) throw new IOException("Staged bytes differ from the protected source index.");
+                if (!Timing.FeedSha256.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase)) { throw new IOException("Staged bytes differ from the protected source index."); }
                 await sink.FlushAsync(feedCancellation.Token).ConfigureAwait(false);
             }
             // Fallback abandons the speculative feed. Its private cancellation
@@ -214,12 +214,12 @@ internal sealed class ReplayStagedProcess : IDisposable
         Owner();
         try
         {
-            if (!feeding || Timing.Aborted) throw new IOException("Unfed or aborted staged process cannot certify a boundary.");
+            if (!feeding || Timing.Aborted) { throw new IOException("Unfed or aborted staged process cannot certify a boundary."); }
             while (!execution.IsCompleted || feeder is { IsCompleted: false }) { Pump(); Thread.Sleep(2); }
             Pump(); feeder.GetAwaiter().GetResult();
             var receipt = execution.GetAwaiter().GetResult();
-            if (Stopped) receipt.ThrowIfRequestCanceled();
-            if (!Stopped || !receipt.Success) throw new IOException("Staged boundary failed: " + receipt.Error + " " + receipt.StandardError);
+            if (Stopped) { receipt.ThrowIfRequestCanceled(); }
+            if (!Stopped || !receipt.Success) { throw new IOException("Staged boundary failed: " + receipt.Error + " " + receipt.StandardError); }
             joinedSuccessfully = true;
             Timing.FeedJoined = true; Timing.Joined = Stopwatch.GetTimestamp(); return receipt;
         }
@@ -249,13 +249,13 @@ internal sealed class ReplayStagedProcess : IDisposable
         if (!Stopped) { var error = new IOException("Staged producer absence is unconfirmed."); Fail(error); Retain(); throw error; }
         Timing.FeedJoined = true; Timing.Joined = Stopwatch.GetTimestamp();
     }
-    void Retain() { lock (uncertain) if (!uncertain.Contains(this)) uncertain.Add(this); }
-    internal bool RetainedForChecks { get { lock (uncertain) return uncertain.Contains(this); } }
+    void Retain() { lock (uncertain) { if (!uncertain.Contains(this)) { uncertain.Add(this); } } }
+    internal bool RetainedForChecks { get { lock (uncertain) { return uncertain.Contains(this); } } }
     public void Dispose()
     {
-        if (disposed) return;
+        if (disposed) { return; }
         Owner();
-        try { if (!Stopped || !Timing.FeedJoined) AbortAndJoin(); }
+        try { if (!Stopped || !Timing.FeedJoined) { AbortAndJoin(); } }
         catch { Retain(); throw; }
         feedCancellation.Dispose(); disposed = true; borrowed.Clear();
     }

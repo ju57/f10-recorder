@@ -31,7 +31,7 @@ internal sealed class ReplayExportLifetime
         && Volatile.Read(ref managedUncertain) == 0;
     internal IDisposable Begin()
     {
-        if (Interlocked.CompareExchange(ref active, 1, 0) != 0) throw new IOException("Replay export already owns this source.");
+        if (Interlocked.CompareExchange(ref active, 1, 0) != 0) { throw new IOException("Replay export already owns this source."); }
         if (Volatile.Read(ref childAbsent) == 0 || Volatile.Read(ref managedUncertain) != 0)
         {
             Volatile.Write(ref active, 0);
@@ -43,7 +43,7 @@ internal sealed class ReplayExportLifetime
     internal void ObserveManaged(bool started, bool closed, bool readersJoined)
     {
         // No subsequent request/receipt can clear an uncertain writer or reader.
-        if (started && !closed || !readersJoined) Volatile.Write(ref managedUncertain, 1);
+        if (started && !closed || !readersJoined) { Volatile.Write(ref managedUncertain, 1); }
     }
     internal void ObserveRequest(ReplayExportRequest request)
     {
@@ -60,7 +60,7 @@ internal sealed class ReplayExportLifetime
         public void Dispose()
         {
             var owned = Interlocked.Exchange(ref current, null);
-            if (owned != null) Volatile.Write(ref owned.active, 0);
+            if (owned != null) { Volatile.Write(ref owned.active, 0); }
         }
     }
 }

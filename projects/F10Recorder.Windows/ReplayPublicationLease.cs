@@ -41,11 +41,11 @@ internal sealed class ReplayPublicationLease : IDisposable
         {
             if (published || nativeDirectory != null || publication == null || directory == null
                 || !Path.GetDirectoryName(partial).Equals(directory.OriginalPath, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Checked output already owns publication or has a different parent.");
+                { throw new IOException("Checked output already owns publication or has a different parent."); }
             var actual = publication.Observe().Extent;
             if (actual.Volume != identity.Volume || actual.Identity != identity.Identity || actual.Length != identity.Length
                 || actual.AllocationUnit != identity.AllocationUnit || !Stream.CanRead)
-                throw new IOException("Rooted publication differs from the immutable decoded object.");
+                { throw new IOException("Rooted publication differs from the immutable decoded object."); }
             nativeDirectory = directory; nativePublication = publication;
         }
         catch { publication?.Dispose(); throw; }
@@ -56,12 +56,12 @@ internal sealed class ReplayPublicationLease : IDisposable
     // independently prevents writes and survives this pin through publication.
     internal SafeFileHandle PinDecoderPath(string decoderPath = null)
     {
-        if (nativeChecked != null) throw new IOException("Rooted packet-validation ownership cannot be used by a pathname decoder.");
+        if (nativeChecked != null) { throw new IOException("Rooted packet-validation ownership cannot be used by a pathname decoder."); }
         var pin = ReplayStorage.OpenPinnedInventory(decoderPath ?? partial);
         try
         {
             var current = ReplayStorage.ObserveInventory(pin, identity);
-            if (current.Length != identity.Length) throw new IOException("Decode input extent changed before pathname protection.");
+            if (current.Length != identity.Length) { throw new IOException("Decode input extent changed before pathname protection."); }
             return pin;
         }
         catch { pin.Dispose(); throw; }
@@ -72,21 +72,21 @@ internal sealed class ReplayPublicationLease : IDisposable
         this.partial = Path.GetFullPath(partial);
         long at = Stopwatch.GetTimestamp(); ReplayFileExtent listed;
         try { listed = ReplayStorage.Observe(this.partial); }
-        finally { if (timing != null) timing.ExtentObservationMilliseconds = (timing.ExtentObservationMilliseconds ?? 0) + Stopwatch.GetElapsedTime(at).TotalMilliseconds; }
+        finally { if (timing != null) { timing.ExtentObservationMilliseconds = (timing.ExtentObservationMilliseconds ?? 0) + Stopwatch.GetElapsedTime(at).TotalMilliseconds; } }
         at = Stopwatch.GetTimestamp();
         try { Stream = new(this.partial, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 65536, FileOptions.SequentialScan); }
-        finally { if (timing != null) timing.ReadHandleOpenMilliseconds = (timing.ReadHandleOpenMilliseconds ?? 0) + Stopwatch.GetElapsedTime(at).TotalMilliseconds; }
+        finally { if (timing != null) { timing.ReadHandleOpenMilliseconds = (timing.ReadHandleOpenMilliseconds ?? 0) + Stopwatch.GetElapsedTime(at).TotalMilliseconds; } }
         try
         {
             at = Stopwatch.GetTimestamp();
             try { identity = ReplayStorage.ObserveInventory(Stream.SafeFileHandle, listed); }
-            finally { if (timing != null) timing.IdentityMilliseconds = (timing.IdentityMilliseconds ?? 0) + Stopwatch.GetElapsedTime(at).TotalMilliseconds; }
+            finally { if (timing != null) { timing.IdentityMilliseconds = (timing.IdentityMilliseconds ?? 0) + Stopwatch.GetElapsedTime(at).TotalMilliseconds; } }
         }
         catch
         {
             at = Stopwatch.GetTimestamp();
             try { Stream.Dispose(); }
-            finally { if (timing != null) timing.FailureCloseMilliseconds = (timing.FailureCloseMilliseconds ?? 0) + Stopwatch.GetElapsedTime(at).TotalMilliseconds; }
+            finally { if (timing != null) { timing.FailureCloseMilliseconds = (timing.FailureCloseMilliseconds ?? 0) + Stopwatch.GetElapsedTime(at).TotalMilliseconds; } }
             throw;
         }
     }
@@ -102,11 +102,11 @@ internal sealed class ReplayPublicationLease : IDisposable
             this.partial = Path.GetFullPath(partial);
             if (directory == null || checkedRead == null || !checkedRead.IsImmutablePublicationReader
                 || !Path.GetDirectoryName(this.partial).Equals(directory.OriginalPath, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Rooted publication requires a compatible immutable reader and admitted parent.");
+                { throw new IOException("Rooted publication requires a compatible immutable reader and admitted parent."); }
             var actual = checkedRead.Observe().Extent;
             if (producerOutput == null || actual.Volume != producerOutput.Volume || actual.Identity != producerOutput.Identity
                 || actual.Length != producerOutput.Length || actual.AllocationUnit != producerOutput.AllocationUnit)
-                throw new IOException("Rooted checked reader differs from the completed producer.");
+                { throw new IOException("Rooted checked reader differs from the completed producer."); }
             nativeDirectory = directory; nativeChecked = checkedRead; identity = actual;
             nativePublication = directory.OpenForRemoval(Path.GetFileName(this.partial), identity);
             Stream = checkedRead.Data();
@@ -119,12 +119,12 @@ internal sealed class ReplayPublicationLease : IDisposable
     }
     internal void Publish(string destination, Action requireFreshness = null)
     {
-        if (published) throw new IOException("Validated replay output was already published.");
+        if (published) { throw new IOException("Validated replay output was already published."); }
         destination = Path.GetFullPath(destination);
         if (nativePublication != null)
         {
             if (!Path.GetDirectoryName(destination).Equals(nativeDirectory.OriginalPath, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Rooted replay publication cannot change its admitted output parent.");
+                { throw new IOException("Rooted replay publication cannot change its admitted output parent."); }
             nativePublication.RenameTo(nativeDirectory, Path.GetFileName(destination), requireFreshness);
             published = true;
             return;
@@ -133,13 +133,13 @@ internal sealed class ReplayPublicationLease : IDisposable
         // long-lived read lease still denies writes. Metadata/storage readers
         // need no delete access during validation or durable claim release.
         using var file = CreateFile(partial, 0x10080, 3, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
-        if (file.IsInvalid) throw new Win32Exception();
+        if (file.IsInvalid) { throw new Win32Exception(); }
         var current = ReplayStorage.ObserveInventory(file, identity);
-        if (current.Length != identity.Length) throw new IOException("Validated replay output changed before publication.");
+        if (current.Length != identity.Length) { throw new IOException("Validated replay output changed before publication."); }
         string directory = Path.GetDirectoryName(destination);
         using var anchor = Native.AnchorDirectory(directory);
         if (Native.DirectoryIdentity(anchor) != Native.DirectoryIdentity(directory))
-            throw new IOException("Replay publication destination changed.");
+            { throw new IOException("Replay publication destination changed."); }
         byte[] name = Encoding.Unicode.GetBytes(destination);
         int rootOffset = IntPtr.Size, lengthOffset = rootOffset + IntPtr.Size, nameOffset = lengthOffset + 4;
         byte[] information = new byte[checked(nameOffset + name.Length + 2)];
@@ -147,23 +147,23 @@ internal sealed class ReplayPublicationLease : IDisposable
         // absolute-path form while anchoring the admitted target directory.
         BitConverter.GetBytes(name.Length).CopyTo(information, lengthOffset); name.CopyTo(information, nameOffset);
         requireFreshness?.Invoke();
-        if (!SetFileInformationByHandle(file, 3, information, (uint)information.Length)) throw new Win32Exception();
+        if (!SetFileInformationByHandle(file, 3, information, (uint)information.Length)) { throw new Win32Exception(); }
         published = true;
     }
     internal ReplayPacketReadWork OpenPacketReadWork()
     {
-        if(nativeChecked==null||!nativeChecked.IsImmutablePublicationReader||!Stream.IsAsync)return null;
-        if(packetRead!=null)throw new IOException("Checked offset-read borrow is single-use.");
+        if(nativeChecked==null||!nativeChecked.IsImmutablePublicationReader||!Stream.IsAsync){ return null; }
+        if(packetRead!=null){ throw new IOException("Checked offset-read borrow is single-use."); }
         var handle=Stream.SafeFileHandle;
         return packetRead=new((memory,offset,token)=>
         {
-            if(published||!Stream.CanRead)throw new IOException("Checked offset-read object is closed or published.");
+            if(published||!Stream.CanRead){ throw new IOException("Checked offset-read object is closed or published."); }
             return RandomAccess.ReadAsync(handle,memory,offset,token);
         });
     }
     public void Dispose()
     {
-        if(packetRead is {Joined:false})throw new IOException("Checked readers have not joined; immutable lease remains retained.");
+        if(packetRead is {Joined:false}){ throw new IOException("Checked readers have not joined; immutable lease remains retained."); }
         if (nativeChecked == null) { try { nativePublication?.Dispose(); } finally { Stream.Dispose(); } return; }
         try { nativePublication?.Dispose(); } finally { nativeChecked.Dispose(); }
     }

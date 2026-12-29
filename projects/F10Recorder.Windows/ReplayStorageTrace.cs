@@ -43,7 +43,7 @@ internal sealed partial class ReplayCache
         internal void Phase(string next)
         {
             long now = Stopwatch.GetTimestamp();
-            if (phase != null) AddPhase(phase, phaseAt, now);
+            if (phase != null) { AddPhase(phase, phaseAt, now); }
             phase = next; phaseAt = now;
         }
         internal void Failed(Exception error) => trace.Error = error.ToString();

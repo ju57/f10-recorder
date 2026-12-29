@@ -31,34 +31,34 @@ internal sealed class ReplayOwnedFileSystem : IDisposable
     bool disposed, closing;
     int operations, directories, files;
     internal Action<DirectoryOwner> BeforeEmptyDirectoryDeleteForChecks, AfterEmptyDirectoryDeleteForChecks;
-    void Require() { if (disposed || closing) throw new ObjectDisposedException(nameof(ReplayOwnedFileSystem)); }
+    void Require() { if (disposed || closing) { throw new ObjectDisposedException(nameof(ReplayOwnedFileSystem)); } }
     void Require(DirectoryOwner owner)
     {
         Require();
-        if (owner == null || owner.Retired || owner.Uncertain || !Contains(owner)) throw new IOException("Operation directory is not live and certain in this request.");
+        if (owner == null || owner.Retired || owner.Uncertain || !Contains(owner)) { throw new IOException("Operation directory is not live and certain in this request."); }
     }
     bool Contains(DirectoryOwner owner)
     {
         var root = owner;
-        while (root.Parent != null) root = root.Parent;
+        while (root.Parent != null) { root = root.Parent; }
         return roots.Contains(root);
     }
     void DirectoryRoom(DirectoryOwner parent = null)
     {
         int depth = 0;
         for (var node = parent; node != null; node = node.Parent)
-            if (++depth >= MaximumDepth) throw new IOException("Owned directory depth exceeded its supported bound.");
-        if (directories >= MaximumDirectories) throw new IOException("Owned directory count exceeded its supported bound.");
+            { if (++depth >= MaximumDepth) { throw new IOException("Owned directory depth exceeded its supported bound."); } }
+        if (directories >= MaximumDirectories) { throw new IOException("Owned directory count exceeded its supported bound."); }
     }
     void FileRoom()
     {
-        if (files >= MaximumFiles) throw new IOException("Owned file count exceeded its supported bound.");
+        if (files >= MaximumFiles) { throw new IOException("Owned file count exceeded its supported bound."); }
     }
     FileOwner File(DirectoryOwner owner, string leaf)
     {
         Require(owner); ReplayGuardDirectory.ValidateLeaf(leaf);
         if (!owner.Files.TryGetValue(leaf, out var file) || file.Retired || file.Uncertain || file.Writing)
-            throw new IOException("Operation file is not registered, live and certain.");
+            { throw new IOException("Operation file is not registered, live and certain."); }
         return file;
     }
     internal DirectoryOwner AdmitRoot(string path, string expectedIdentity, string expectedVolume)
@@ -77,7 +77,7 @@ internal sealed class ReplayOwnedFileSystem : IDisposable
         {
             Require(parent);
             DirectoryRoom(parent);
-            if (parent.Directories.ContainsKey(leaf)) throw new IOException("Directory was already admitted.");
+            if (parent.Directories.ContainsKey(leaf)) { throw new IOException("Directory was already admitted."); }
             var child = new DirectoryOwner(parent.Native.OpenDirectory(leaf, expectedIdentity), parent, leaf, retirable);
             parent.Directories.Add(leaf, child); directories++; return child;
         }
@@ -88,7 +88,7 @@ internal sealed class ReplayOwnedFileSystem : IDisposable
         {
             Require(parent);
             DirectoryRoom(parent);
-            if (parent.Directories.ContainsKey(leaf)) throw new IOException("Directory name already has an owner.");
+            if (parent.Directories.ContainsKey(leaf)) { throw new IOException("Directory name already has an owner."); }
             var child = new DirectoryOwner(parent.Native.CreateDirectory(leaf), parent, leaf, true);
             parent.Directories.Add(leaf, child); directories++; return child;
         }
@@ -113,7 +113,7 @@ internal sealed class ReplayOwnedFileSystem : IDisposable
             string leaf=Path.GetFileName(path);ReplayGuardDirectory.ValidateLeaf(leaf);
             var extent=snapshot.Admit(path,directory.Native);
             if(extent.Volume!=expected.Volume || extent.Identity!=expected.Identity || extent.Length!=expected.Length
-                || extent.AllocationUnit!=expected.AllocationUnit)throw new IOException("Prepared replay input differs from fresh admission inventory.");
+                || extent.AllocationUnit!=expected.AllocationUnit){ throw new IOException("Prepared replay input differs from fresh admission inventory."); }
             directory.Files.Add(leaf,new(extent,false));files++;
         }
     }
@@ -140,7 +140,7 @@ internal sealed class ReplayOwnedFileSystem : IDisposable
         {
             var admitted = File(source, sourceLeaf); Require(target); ReplayGuardDirectory.ValidateLeaf(targetLeaf);
             FileRoom();
-            if (target.Files.ContainsKey(targetLeaf)) throw new IOException("Link target already has an owner.");
+            if (target.Files.ContainsKey(targetLeaf)) { throw new IOException("Link target already has an owner."); }
             using var input = source.Native.OpenRead(sourceLeaf, admitted.Extent);
             input.LinkTo(target.Native, targetLeaf);
             target.Files.Add(targetLeaf, new(admitted.Extent, true)); files++;
@@ -154,7 +154,7 @@ internal sealed class ReplayOwnedFileSystem : IDisposable
         {
             Require(directory); ReplayGuardDirectory.ValidateLeaf(leaf);
             FileRoom();
-            if (directory.Files.ContainsKey(leaf)) throw new IOException("Output name already has an owner.");
+            if (directory.Files.ContainsKey(leaf)) { throw new IOException("Output name already has an owner."); }
             output = directory.Native.CreateNew(leaf);
             try { owner = new FileOwner(output.Observe().Extent, true) { Writing = true }; }
             catch { output.Dispose(); throw; }
@@ -164,12 +164,12 @@ internal sealed class ReplayOwnedFileSystem : IDisposable
         {
             write(output.Data()); output.Data().Flush();
             var actual = output.Observe().Extent;
-            lock (sync) owner.Extent = actual;
+            lock (sync) { owner.Extent = actual; }
         }
         catch
         {
-            try { var actual = output.Observe().Extent; lock (sync) owner.Extent = actual; }
-            catch { lock (sync) owner.Uncertain = true; }
+            try { var actual = output.Observe().Extent; lock (sync) { owner.Extent = actual; } }
+            catch { lock (sync) { owner.Uncertain = true; } }
             throw;
         }
         finally { CloseOperation(output, owner); }
@@ -195,14 +195,14 @@ internal sealed class ReplayOwnedFileSystem : IDisposable
             operations--; owner.Writing = false;
             if (failure != null) { owner.Uncertain = true; closing = true; retained.Add(ticket); }
         }
-        if (failure != null) throw new IOException("Native data owner closure is uncertain; no further operations are admitted.", failure);
+        if (failure != null) { throw new IOException("Native data owner closure is uncertain; no further operations are admitted.", failure); }
     }
     internal void RemoveFile(DirectoryOwner directory, string leaf)
     {
         lock (sync)
         {
             var admitted = File(directory, leaf);
-            if (!admitted.Retirable) throw new IOException("Original input is not owned for retirement.");
+            if (!admitted.Retirable) { throw new IOException("Original input is not owned for retirement."); }
             using var removal = directory.Native.OpenForRemoval(leaf, admitted.Extent);
             // From issuance onward, unknown completion cannot be re-admitted
             // by another scan. Keep the registry uncertain unless it succeeds.
@@ -215,10 +215,10 @@ internal sealed class ReplayOwnedFileSystem : IDisposable
         lock (sync)
         {
             Require(directory);
-            if (!directory.Retirable || directory.Parent == null) throw new IOException("Root/original directory is not owned for retirement.");
-            if (operations != 0) throw new IOException("A registered data operation still owns resources.");
-            foreach (var child in directory.Directories.Values.Where(child => !child.Retired)) RemoveRegisteredTree(child);
-            foreach (var file in directory.Files.Where(file => !file.Value.Retired).ToArray()) RemoveFile(directory, file.Key);
+            if (!directory.Retirable || directory.Parent == null) { throw new IOException("Root/original directory is not owned for retirement."); }
+            if (operations != 0) { throw new IOException("A registered data operation still owns resources."); }
+            foreach (var child in directory.Directories.Values.Where(child => !child.Retired)) { RemoveRegisteredTree(child); }
+            foreach (var file in directory.Files.Where(file => !file.Value.Retired).ToArray()) { RemoveFile(directory, file.Key); }
             directory.Uncertain = true;
             directory.Native.Dispose();
             // No recursive pathname deletion: unexpected members, injected
@@ -232,19 +232,19 @@ internal sealed class ReplayOwnedFileSystem : IDisposable
     {
         lock (sync)
         {
-            if (disposed) return;
-            if (operations != 0) throw new IOException("Cannot close the operation registry with active data users.");
+            if (disposed) { return; }
+            if (operations != 0) { throw new IOException("Cannot close the operation registry with active data users."); }
             closing = true;
             List<Exception> failures = [];
             foreach (var ticket in retained)
-                try { ticket.Dispose(); } catch (Exception error) { failures.Add(error); }
+                { try { ticket.Dispose(); } catch (Exception error) { failures.Add(error); } }
             void Close(DirectoryOwner directory)
             {
-                foreach (var child in directory.Directories.Values) Close(child);
+                foreach (var child in directory.Directories.Values) { Close(child); }
                 try { directory.Native.Dispose(); } catch (Exception error) { failures.Add(error); }
             }
-            foreach (var root in roots) Close(root);
-            if (failures.Count != 0) throw new AggregateException("Owned filesystem closure is uncertain; every directory was attempted.", failures);
+            foreach (var root in roots) { Close(root); }
+            if (failures.Count != 0) { throw new AggregateException("Owned filesystem closure is uncertain; every directory was attempted.", failures); }
             disposed = true;
         }
     }

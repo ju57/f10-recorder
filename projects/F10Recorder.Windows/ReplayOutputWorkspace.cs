@@ -24,21 +24,21 @@ internal static class ReplayOutputWorkspace
         internal Dictionary<string, ReplayFileExtent> Observe()
         {
             string directory = partial + ".work";
-            if (!Directory.Exists(directory)) throw new IOException("Owned replay workspace disappeared.");
+            if (!Directory.Exists(directory)) { throw new IOException("Owned replay workspace disappeared."); }
             if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0 || Directory.GetDirectories(directory).Length != 0)
-                throw new IOException("Replay workspace contains an unsupported directory or reparse point.");
+                { throw new IOException("Replay workspace contains an unsupported directory or reparse point."); }
             if (anchor == null) { anchor = Native.AnchorDirectory(directory); identity = Native.DirectoryIdentity(anchor); }
-            if (Native.DirectoryIdentity(directory) != identity) throw new IOException("Replay workspace directory identity changed.");
+            if (Native.DirectoryIdentity(directory) != identity) { throw new IOException("Replay workspace directory identity changed."); }
             string[] paths = Directory.GetFiles(directory);
             if (paths.Length > 3 || handles.Keys.Any(path => !paths.Contains(path, StringComparer.OrdinalIgnoreCase)))
-                throw new IOException("Replay workspace members changed outside construction.");
+                { throw new IOException("Replay workspace members changed outside construction."); }
             var result = new Dictionary<string, ReplayFileExtent>(StringComparer.OrdinalIgnoreCase);
             foreach (string path in paths)
             {
                 if (Classify(partial, path) == null)
-                    throw new IOException("Replay workspace contains an unregistered output.");
+                    { throw new IOException("Replay workspace contains an unregistered output."); }
                 if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Compressed | FileAttributes.SparseFile)) != 0)
-                    throw new IOException("Replay workspace output has unsupported allocation attributes.");
+                    { throw new IOException("Replay workspace output has unsupported allocation attributes."); }
                 if (!handles.TryGetValue(path, out var entry))
                 {
                     var initial = ReplayStorage.Observe(path);
@@ -52,12 +52,12 @@ internal static class ReplayOutputWorkspace
                 }
                 result.Add(path, ReplayStorage.RefreshInventoryAllocation(entry.Handle, entry.Identity));
             }
-            if (Native.DirectoryIdentity(directory) != identity) throw new IOException("Replay workspace directory identity changed during observation.");
+            if (Native.DirectoryIdentity(directory) != identity) { throw new IOException("Replay workspace directory identity changed during observation."); }
             return result;
         }
         public void Dispose()
         {
-            foreach (var entry in handles.Values) entry.Handle.Dispose();
+            foreach (var entry in handles.Values) { entry.Handle.Dispose(); }
             handles.Clear(); anchor?.Dispose(); anchor = null;
         }
     }
@@ -69,19 +69,19 @@ internal static class ReplayOutputWorkspace
         var result = new Dictionary<string, ReplayFileExtent>(StringComparer.OrdinalIgnoreCase);
         if (!Directory.Exists(directory))
         {
-            if (File.Exists(directory)) throw new IOException("Replay workspace is not a directory.");
+            if (File.Exists(directory)) { throw new IOException("Replay workspace is not a directory."); }
             return result;
         }
         if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0 || Directory.GetDirectories(directory).Length != 0)
-            throw new IOException("Replay workspace contains an unsupported directory or reparse point.");
+            { throw new IOException("Replay workspace contains an unsupported directory or reparse point."); }
         string[] paths = Directory.GetFiles(directory);
-        if (paths.Length > 3) throw new IOException("Replay workspace exceeds its file envelope.");
+        if (paths.Length > 3) { throw new IOException("Replay workspace exceeds its file envelope."); }
         foreach (string path in paths)
         {
             if (Classify(partial, path) == null)
-                throw new IOException("Replay workspace contains an unregistered output.");
+                { throw new IOException("Replay workspace contains an unregistered output."); }
             if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Compressed | FileAttributes.SparseFile)) != 0)
-                throw new IOException("Replay workspace output has unsupported allocation attributes.");
+                { throw new IOException("Replay workspace output has unsupported allocation attributes."); }
             result.Add(path, ReplayStorage.Validate(files.Observe(path)));
         }
         return result;

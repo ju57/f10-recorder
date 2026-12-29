@@ -17,7 +17,7 @@ public sealed partial class LoopbackAudio
             string current = DefaultId(enumerator, CaptureFlow);
             Check(enumerator.EnumAudioEndpoints(CaptureFlow, 1, out devices));
             Check(devices.GetCount(out uint count));
-            if (count > 64) throw new IOException("Too many microphone endpoints.");
+            if (count > 64) { throw new IOException("Too many microphone endpoints."); }
             var result = new List<MicrophoneDevice>();
             for (uint i = 0; i < count; i++)
             {
@@ -26,19 +26,19 @@ public sealed partial class LoopbackAudio
                 {
                     Check(devices.Item(i, out device));
                     Check(device.GetId(out string id));
-                    if (!ValidId(id) || !ActiveInput(device)) continue;
+                    if (!ValidId(id) || !ActiveInput(device)) { continue; }
                     result.Add(new(id, FriendlyName(device, "Microphone"),
                         allowed ? MicrophoneAccess.Available : MicrophoneAccess.Denied, id == current));
                 }
                 catch (COMException) { /* Endpoint disappeared during discovery. */ }
                 finally { Release(device); }
             }
-            if (!allowed && result.Count == 0) throw new UnauthorizedAccessException();
+            if (!allowed && result.Count == 0) { throw new UnauthorizedAccessException(); }
             return result.ToArray();
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or IOException)
         {
-            if (!allowed) throw new UnauthorizedAccessException("Microphone access unavailable.", ex);
+            if (!allowed) { throw new UnauthorizedAccessException("Microphone access unavailable.", ex); }
             throw new IOException("Cannot enumerate microphones.", ex);
         }
         finally { Release(devices); Release(enumerator); }
@@ -123,12 +123,12 @@ public sealed partial class LoopbackAudio
                     {
                         return;
                     }
-                    lock (samples) lease = now;
+                    lock (samples) { lease = now; }
                     if (!Open(id)) { Close(); return; }
                 }
                 if (counter >= permissionCheck)
                 {
-                    if (!MicrophoneAllowed()) throw new UnauthorizedAccessException();
+                    if (!MicrophoneAllowed()) { throw new UnauthorizedAccessException(); }
                     permissionCheck = checked(counter + clock.QpcFrequency / 4);
                 }
                 bool recovering = retryAtQpc.HasValue;
@@ -198,15 +198,15 @@ public sealed partial class LoopbackAudio
             IntPtr format = default;
             try
             {
-                if (!MicrophoneAllowed()) throw new UnauthorizedAccessException();
+                if (!MicrophoneAllowed()) { throw new UnauthorizedAccessException(); }
                 enumerator = CreateEnumerator();
                 Check(enumerator.GetDevice(id, out device));
                 Check(device.GetId(out string actual));
                 if (!ValidId(id) || actual != id || !ActiveInput(device))
-                    throw new COMException("Selected input unavailable.", unchecked((int)0x80070490));
-                if (!Current()) return false;
+                    { throw new COMException("Selected input unavailable.", unchecked((int)0x80070490)); }
+                if (!Current()) { return false; }
                 client = Activate(device);
-                if (!Current()) return false;
+                if (!Current()) { return false; }
                 Check(client.GetMixFormat(out format));
                 _deviceRate = ReadFormat(format).Rate;
                 if (!Current())
@@ -214,11 +214,11 @@ public sealed partial class LoopbackAudio
                     return false;
                 }
                 Check(InitializeConverted(client, loopback: false));
-                if (!Current()) return false;
+                if (!Current()) { return false; }
                 Guid iid = typeof(IAudioCaptureClient).GUID;
                 Check(client.GetService(ref iid, out object service));
                 reader = (IAudioCaptureClient)service;
-                if (!Current()) return false;
+                if (!Current()) { return false; }
                 earliest = Counter();
                 _lateSinceQpc = null;
                 timing = new AudioPacketClock(Rate);
@@ -241,7 +241,7 @@ public sealed partial class LoopbackAudio
         bool Read(ref bool recovering)
         {
             int hr = reader.GetBuffer(out IntPtr data, out uint size, out uint flags, out ulong position, out ulong reference);
-            if (hr == Empty) return false;
+            if (hr == Empty) { return false; }
             Check(hr);
             int count, output, released;
             long first, readQpc;
@@ -254,13 +254,13 @@ public sealed partial class LoopbackAudio
                 }
                 readQpc = CheckAcquisitionTime(clock, reference);
                 count = (int)size;
-                if ((flags & Silent) != 0) Array.Clear(packet, 0, count);
+                if ((flags & Silent) != 0) { Array.Clear(packet, 0, count); }
                 else
                 {
-                    if (data == default) throw new IOException("Missing microphone samples.");
+                    if (data == default) { throw new IOException("Missing microphone samples."); }
                     Marshal.Copy(data, packet, 0, count);
                     for (int i = 0; i < count; i++)
-                        if (!float.IsFinite(packet[i])) throw new IOException("Invalid microphone sample.");
+                        { if (!float.IsFinite(packet[i])) { throw new IOException("Invalid microphone sample."); } }
                 }
                 long observation = clock.SamplesAtReferenceTime(reference, Rate);
                 var mapped = timing.Map(position, count, observation, true, (flags & 1) != 0, _deviceRate);
@@ -279,7 +279,7 @@ public sealed partial class LoopbackAudio
                 // QPC frequency. Discard pre-open samples even on a delayed read.
                 decimal delta = (decimal)earliest * Rate / clock.QpcFrequency - (decimal)reference * Rate / 10000000;
                 skip = (int)Math.Clamp(Math.Ceiling(delta), 0, count);
-                if (first < 0) skip = Math.Max(skip, (int)Math.Min(count, checked(-first)));
+                if (first < 0) { skip = Math.Max(skip, (int)Math.Min(count, checked(-first))); }
             }
             finally
             {
@@ -335,7 +335,7 @@ public sealed partial class LoopbackAudio
 
         static float[] Fit(ReadOnlySpan<float> source, int length)
         {
-            if (length == source.Length) return source.ToArray();
+            if (length == source.Length) { return source.ToArray(); }
             var result = new float[length];
             result[^1] = source[^1];
             for (int i = 0; i < length - 1; i++)
@@ -352,7 +352,7 @@ public sealed partial class LoopbackAudio
         {
             int frames = stereo.Length / 2;
             if (frames is 0 or > MaxFrames || stereo.Length % 2 != 0 || start < 0)
-                throw new ArgumentException("Expected up to 100 ms of stereo playback.");
+                { throw new ArgumentException("Expected up to 100 ms of stereo playback."); }
             Span<float> mono = stackalloc float[frames];
             mono.Clear();
             bool present = false;
@@ -368,7 +368,7 @@ public sealed partial class LoopbackAudio
                         item.Data.AsSpan((int)(from - item.Start), (int)(until - from)).CopyTo(mono[(int)(from - start)..]);
                         present = true;
                     }
-                    if (until == end && item.Start + item.Data.Length > end) break;
+                    if (until == end && item.Start + item.Data.Length > end) { break; }
                     queue.Dequeue();
                 }
                 control.Mix(stereo, start, present ? mono : default, start, lease);
@@ -378,7 +378,7 @@ public sealed partial class LoopbackAudio
 
         void RequireOwner()
         {
-            if (Thread.CurrentThread != owner) throw new InvalidOperationException("Wrong microphone thread.");
+            if (Thread.CurrentThread != owner) { throw new InvalidOperationException("Wrong microphone thread."); }
         }
 
         void Close()
@@ -389,7 +389,7 @@ public sealed partial class LoopbackAudio
                 queue.Clear();
                 _bufferedEndSample = 0;
             }
-            try { if (started) client.Stop(); }
+            try { if (started) { client.Stop(); } }
             finally
             {
                 started = false;

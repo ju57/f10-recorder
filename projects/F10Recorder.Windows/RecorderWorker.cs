@@ -164,18 +164,18 @@ internal static class RecorderWorker
         }
         void Stop()
         {
-            if (stopping) return;
+            if (stopping) { return; }
             try { host.StopAsync().GetAwaiter().GetResult(); stopping = true; PersistPause(true); loop.Stop(); }
             catch (Exception ex) { Log.Write(ex.ToString()); }
         }
         host.OpenSettingsRequested += () => UiAction("settings", "--settings");
         host.OverlayRequested += () => UiAction("overlay", "--overlay");
-        host.QuitRequested += () => { if (UiAlive()) Event("quit"); else Stop(); };
+        host.QuitRequested += () => { if (UiAlive()) { Event("quit"); } else { Stop(); } };
         host.ReplayOutcome += (message, success, request, state) => Enqueue(WorkerEvent.Saved(message, success, request, state));
         host.Notification += notice => Enqueue(WorkerEvent.Notice(notice));
         host.PrepareRemoteScreenshot = async interruption =>
         {
-            if (!UiAlive()) return;
+            if (!UiAlive()) { return; }
             screenshotPrepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             screenshotId = correlateScreenshots ? Guid.NewGuid().ToString("N") : null;
             Event("prepareScreenshot", screenshotId);
@@ -196,10 +196,10 @@ internal static class RecorderWorker
             SaveSubmission replay = null;
             try
             {
-                if (request.Version != WorkerProtocol.Version) throw new InvalidDataException("Unsupported recorder protocol version.");
+                if (request.Version != WorkerProtocol.Version) { throw new InvalidDataException("Unsupported recorder protocol version."); }
                 if (virtualInput != null && (request.AttachUi || request.Command is not ("status" or "microphone" or "quit" or "apply")
                     || request.Command == "apply" && request.SelectMicrophone == null))
-                    throw new InvalidOperationException("The virtual input worker only accepts microphone checks.");
+                    { throw new InvalidOperationException("The virtual input worker only accepts microphone checks."); }
                 if (request.AttachUi)
                 {
                     correlateScreenshots = request.CorrelateScreenshots;
@@ -210,13 +210,13 @@ internal static class RecorderWorker
                         host.ExcludeUiProcess(clientPid);
                     }
                 }
-                if (stopping && request.Command != "status") throw new InvalidOperationException("Recorder is stopping.");
-                if (host.Applying && request.Command is "save" or "pause" or "restart" or "apply" or "repairMedia" or "probeMedia" or "screenshot" or "quit" or "microphone") throw new InvalidOperationException("Wait for the current settings change.");
+                if (stopping && request.Command != "status") { throw new InvalidOperationException("Recorder is stopping."); }
+                if (host.Applying && request.Command is "save" or "pause" or "restart" or "apply" or "repairMedia" or "probeMedia" or "screenshot" or "quit" or "microphone") { throw new InvalidOperationException("Wait for the current settings change."); }
                 switch (request.Command)
                 {
                     case "status": break;
                     case "microphone":
-                        if (host.Microphone == null) throw new InvalidOperationException("Microphone capture is unavailable.");
+                        if (host.Microphone == null) { throw new InvalidOperationException("Microphone capture is unavailable."); }
                         host.Microphone.Change(request.Microphone, request.MicrophoneIssued, token);
                         break;
                     case "apply" when request.SelectMicrophone != null: await host.SelectMicrophoneAsync(request, token); break;
@@ -239,13 +239,13 @@ internal static class RecorderWorker
                 }
             }
             catch (Exception ex) { error = ex.Message; Log.Write(ex.ToString()); }
-            if (request.Command is "apply" or "repairMedia") completedApply = request.OperationId;
+            if (request.Command is "apply" or "repairMedia") { completedApply = request.OperationId; }
             return WorkerReply.FromAdmission(replay, Snapshot(request.AfterEvent), error, capabilities);
         }
         loop.Tick = () =>
         {
             host.SampleForeground();
-            if (++ticks % 4 != 0) return;
+            if (++ticks % 4 != 0) { return; }
             try
             {
                 string status = Path.Combine(data, "worker-status.json");
@@ -258,23 +258,23 @@ internal static class RecorderWorker
         {
             bool stopAfterReply = false;
             using (pipe)
-            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token))
+            { using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token))
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(5));
                 try
                 {
                     var request = await WorkerProtocol.ReadAsync<WorkerRequest>(pipe, deadline.Token).ConfigureAwait(false);
-                    if (request.Command is "apply" or "quit" or "probeMedia") deadline.CancelAfter(TimeSpan.FromSeconds(40));
-                    if (request.Command == "repairMedia") deadline.CancelAfter(TimeSpan.FromSeconds(180));
-                    if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out uint pid)) throw new IOException("Recorder client identity unavailable.");
+                    if (request.Command is "apply" or "quit" or "probeMedia") { deadline.CancelAfter(TimeSpan.FromSeconds(40)); }
+                    if (request.Command == "repairMedia") { deadline.CancelAfter(TimeSpan.FromSeconds(180)); }
+                    if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out uint pid)) { throw new IOException("Recorder client identity unavailable."); }
                     var token = deadline.Token;
                     var reply = await loop.InvokeAsync(() => Handle(request, checked((int)pid), token)).WaitAsync(token).ConfigureAwait(false);
                     stopAfterReply = request.Command == "quit" && reply.Error == null;
                     await WorkerProtocol.WriteAsync(pipe, reply, deadline.Token).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is IOException or OperationCanceledException or JsonException or ArgumentException) { Log.Write("Recorder connection ended: " + ex.Message); }
-                finally { if (stopAfterReply) loop.Stop(); }
-            }
+                finally { if (stopAfterReply) { loop.Stop(); } }
+            } }
         }
         async Task Accept()
         {

@@ -8,7 +8,7 @@ internal sealed class ReplayReservationEvidence(string owner,Func<ReplayVolumeCl
     bool active=true;
     internal ReplayReservationFact Observe(ReplayVolumeClaim claim,string anchor,string anchorIdentity)
     {
-        if(!active||Environment.CurrentManagedThreadId!=thread)throw new IOException("Reservation evidence escaped its callback lifetime/thread.");
+        if(!active||Environment.CurrentManagedThreadId!=thread){ throw new IOException("Reservation evidence escaped its callback lifetime/thread."); }
         return observe(claim,anchor,anchorIdentity);
     }
     public void Dispose()=>active=false;

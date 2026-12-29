@@ -41,7 +41,7 @@ internal static class ReplayOutputIntegrity
         if (producer is not { Closed: true, InputHashesComplete: true, State: "Completed", Error: null, CloseError: null, ObservationError: null }
             || reported == null || inspected == null || reported.Volume != inspected.Volume || reported.Identity != inspected.Identity
             || reported.Length != inspected.Length || reported.AllocationUnit != inspected.AllocationUnit)
-            throw new ReplayOutputIdentityException("Replay checked output differs from the completed producer's reported file identity or extent.");
+            { throw new ReplayOutputIdentityException("Replay checked output differs from the completed producer's reported file identity or extent."); }
         // Allocation can trim after close; it is capacity evidence, not identity.
         // This binds the producer's observation to the gate, not an earlier
         // original-writer-handle observation that this receipt does not contain.
@@ -50,7 +50,7 @@ internal static class ReplayOutputIntegrity
     internal static ReplayIntegrityResult Read(ReplayExportRequest request, Action checkStorage, bool retainForPublication = false)
     {
         if (request.Integrity == null || !ReplaySaveExport.IsHybridRecipe(request.Recipe))
-            throw new IOException("Replay output lacks a frozen source-byte expectation for its recipe.");
+            { throw new IOException("Replay output lacks a frozen source-byte expectation for its recipe."); }
         long started = Stopwatch.GetTimestamp();
         var timing = request.IntegrityGateTiming; timing.Attempts++;
         double deadline = Math.Max(5000, request.Interval.Seconds * 100);
@@ -58,7 +58,7 @@ internal static class ReplayOutputIntegrity
         {
             checkStorage?.Invoke();
             if (Stopwatch.GetElapsedTime(started).TotalMilliseconds > deadline)
-                throw new IOException("Replay packet-integrity validation deadline exceeded.");
+                { throw new IOException("Replay packet-integrity validation deadline exceeded."); }
         }
         ReplayPublicationLease lease = null; bool transferred = false;
         try
@@ -66,20 +66,20 @@ internal static class ReplayOutputIntegrity
         ReplayIntegrityGateTiming.Measure(ref timing.InitialGuardMilliseconds, Check);
         var attributes = ReplayIntegrityGateTiming.Measure(ref timing.AttributesMilliseconds, () => File.GetAttributes(request.Partial));
         if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-            throw new IOException("Replay output is not an ordinary closed file.");
+            { throw new IOException("Replay output is not an ordinary closed file."); }
         lease = ReplayIntegrityGateTiming.Measure(ref timing.LeaseMilliseconds, () => request.OpenPublication(timing.LeaseOpen));
-        if (request.ManagedMux != null) RequireReportedOutput(request.ManagedMux, lease.CheckedIdentity);
+        if (request.ManagedMux != null) { RequireReportedOutput(request.ManagedMux, lease.CheckedIdentity); }
         var output = lease.Stream;
-        if(request.PacketPipelineSelected)request.PacketRead=lease.OpenPacketReadWork();
+        if(request.PacketPipelineSelected){ request.PacketRead=lease.OpenPacketReadWork(); }
         long length = ReplayIntegrityGateTiming.Measure(ref timing.InitialExtentMilliseconds, () => output.Length);
         var index = ReplayIntegrityGateTiming.Measure(ref timing.ReaderMilliseconds, () => ReplayMp4Reader.Read(output, length, request.Interval,
             request.Info.FramesPerSecond, request.Info.RecordAudio, Check, request.IntegrityReadTiming, includeVideoPayloadDigest: false,
             packetWork:request.PacketRead, layout:request.Info.TrackLayout));
-        if(request.PacketRead is {Joined:false})throw new IOException("Independent checked reads have not joined.");
+        if(request.PacketRead is {Joined:false}){ throw new IOException("Independent checked reads have not joined."); }
         var result = ReplayIntegrityGateTiming.Measure(ref timing.ExpectationMilliseconds, () => request.Integrity.Verify(index, Check));
         ReplayIntegrityGateTiming.Measure(ref timing.FinalExtentMilliseconds, () =>
         {
-            if (output.Length != length) throw new IOException("Replay output extent changed during packet validation.");
+            if (output.Length != length) { throw new IOException("Replay output extent changed during packet validation."); }
         });
         ReplayIntegrityGateTiming.Measure(ref timing.FinalGuardMilliseconds, Check);
         if (retainForPublication)

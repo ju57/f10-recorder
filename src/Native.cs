@@ -19,14 +19,14 @@ namespace F10Recorder
         {
             string full = System.IO.Path.GetFullPath(path);
             if (full.Length < 260 || full.StartsWith(@"\\?\", StringComparison.Ordinal)
-                || full.StartsWith(@"\\.\", StringComparison.Ordinal)) return full;
+                || full.StartsWith(@"\\.\", StringComparison.Ordinal)) { return full; }
             return full.StartsWith(@"\\", StringComparison.Ordinal)
                 ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
         }
         internal static string FinalDirectoryPath(string path)
         {
             using (var file = CreateFile(FullPathForNativeOpen(path), 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero))
-                return FinalDirectoryPath(file);
+                { return FinalDirectoryPath(file); }
         }
         internal static string FinalDirectoryPath(Microsoft.Win32.SafeHandles.SafeFileHandle file)
         {
@@ -38,9 +38,9 @@ namespace F10Recorder
                 name.EnsureCapacity(checked((int)length));
                 length = GetFinalPathNameByHandle(file, name, (uint)name.Capacity, 0);
             }
-            if (length == 0 || length >= name.Capacity) throw new System.ComponentModel.Win32Exception();
+            if (length == 0 || length >= name.Capacity) { throw new System.ComponentModel.Win32Exception(); }
             string final = name.ToString();
-            if (final.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + final.Substring(8);
+            if (final.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) { return @"\\" + final.Substring(8); }
             return final.StartsWith(@"\\?\", StringComparison.Ordinal) ? final.Substring(4) : final;
         }
         internal static Microsoft.Win32.SafeHandles.SafeFileHandle AnchorDirectory(string path)
@@ -59,7 +59,7 @@ namespace F10Recorder
         internal static string DirectoryIdentity(Microsoft.Win32.SafeHandles.SafeFileHandle file)
         {
             FileInformation info;
-            if (file.IsInvalid || !GetFileInformationByHandle(file, out info)) throw new System.ComponentModel.Win32Exception();
+            if (file.IsInvalid || !GetFileInformationByHandle(file, out info)) { throw new System.ComponentModel.Win32Exception(); }
             return info.Volume.ToString("X8") + ":" + info.IndexHigh.ToString("X8") + info.IndexLow.ToString("X8");
         }
         [DllImport("user32.dll", SetLastError = true)] internal static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
@@ -79,7 +79,7 @@ namespace F10Recorder
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageName(IntPtr process, uint flags, System.Text.StringBuilder path, ref uint size);
         internal static string ProcessImagePath(uint processId)
         {
-            IntPtr process = OpenProcess(0x1000, false, processId); if (process == IntPtr.Zero) return null;
+            IntPtr process = OpenProcess(0x1000, false, processId); if (process == IntPtr.Zero) { return null; }
             try { var path = new System.Text.StringBuilder(32768); uint length = (uint)path.Capacity; return QueryFullProcessImageName(process, 0, path, ref length) ? path.ToString() : null; }
             finally { CloseHandle(process); }
         }
@@ -203,7 +203,7 @@ namespace F10Recorder
         static MonitorInformation Monitor(IntPtr handle)
         {
             var info = new MonitorInformation(); info.Size = Marshal.SizeOf(typeof(MonitorInformation));
-            if (!GetMonitorInformation(handle, ref info)) throw new System.ComponentModel.Win32Exception(); return info;
+            if (!GetMonitorInformation(handle, ref info)) { throw new System.ComponentModel.Win32Exception(); } return info;
         }
         static string PrimaryDisplayName() { return Monitor(MonitorFromPoint(new DesktopPoint(), 1)).DeviceName; }
         internal static DesktopRectangle DisplayBounds(IntPtr window) => Monitor(WindowMonitor(window)).Bounds;
@@ -252,16 +252,16 @@ namespace F10Recorder
             {
                 Name = recoverable ? ReplayProducerProof.JobPrefix + Guid.NewGuid().ToString("N") : null;
                 handle = CreateJobObject(IntPtr.Zero, Name);
-                if (handle == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+                if (handle == IntPtr.Zero) { throw new System.ComponentModel.Win32Exception(); }
                 if (Name != null && Marshal.GetLastWin32Error() == 183)
                 { CloseHandle(handle); handle = IntPtr.Zero; throw new System.IO.IOException("Producer job name already exists."); }
                 var info = new ExtendedLimit(); info.Basic.Flags = 0x2000;
                 IntPtr p = Marshal.AllocHGlobal(Marshal.SizeOf(info));
-                try { Marshal.StructureToPtr(info, p, false); if (!SetInformationJobObject(handle, 9, p, (uint)Marshal.SizeOf(info))) throw new System.ComponentModel.Win32Exception(); }
+                try { Marshal.StructureToPtr(info, p, false); if (!SetInformationJobObject(handle, 9, p, (uint)Marshal.SizeOf(info))) { throw new System.ComponentModel.Win32Exception(); } }
                 catch { CloseHandle(handle); handle = IntPtr.Zero; throw; }
                 finally { Marshal.FreeHGlobal(p); }
             }
-            public void Add(Process process) { if (!AssignProcessToJobObject(handle, process.Handle)) throw new System.ComponentModel.Win32Exception(); }
+            public void Add(Process process) { if (!AssignProcessToJobObject(handle, process.Handle)) { throw new System.ComponentModel.Win32Exception(); } }
             public void Dispose() { if (handle != IntPtr.Zero) { CloseHandle(handle); handle = IntPtr.Zero; } }
         }
     }

@@ -43,7 +43,7 @@ internal sealed class ReplayStorageStopLatch
                 using var lease = AcquireExisting();
                 BeforeReadForChecks?.Invoke();
                 var result = ReadHold(lease.BasePath, lease.Identity, out _);
-                if (result.Held) return result;
+                if (result.Held) { return result; }
                 return observedFailure ?? result;
             }
             catch (Exception error) when (StorageFailure(error)) { return Fail("Cannot verify the storage stop hold: " + error.Message); }
@@ -55,11 +55,11 @@ internal sealed class ReplayStorageStopLatch
         {
             try
             {
-                if (!ValidReason(reason)) throw new IOException("A storage stop needs a bounded, nonempty reason.");
+                if (!ValidReason(reason)) { throw new IOException("A storage stop needs a bounded, nonempty reason."); }
                 using var lease = TrustedStorage.AcquireLock(securityRoot, Purpose, profileDirectory, out string bound);
                 string identity = Native.DirectoryIdentity(bound), path = BasePath(identity);
                 var previous = ReadHold(path, identity, out var document);
-                if (previous.Held && (document == null || document.Mode != "guard")) return previous;
+                if (previous.Held && (document == null || document.Mode != "guard")) { return previous; }
                 // Converting an owned capture guard to a stop may fail on a full
                 // volume. Its existing durable record still prevents restart.
                 // Only the current owner can attest that rejection preceded any
@@ -76,13 +76,13 @@ internal sealed class ReplayStorageStopLatch
     {
         lock (gate)
         {
-            if (observedFailure != null) return new(null, observedFailure);
+            if (observedFailure != null) { return new(null, observedFailure); }
             try
             {
                 using var lease = TrustedStorage.AcquireLock(securityRoot, Purpose, profileDirectory, out string bound);
                 string identity = Native.DirectoryIdentity(bound), path = BasePath(identity);
                 var previous = ReadHold(path, identity, out _);
-                if (previous.Held) return new(null, previous);
+                if (previous.Held) { return new(null, previous); }
                 string id = Guid.NewGuid().ToString("N");
                 var held = Persist(path, identity, id, UnconfirmedCaptureReason, "guard");
                 return new(new ReplayStorageCaptureGuard(this, id), held);
@@ -99,13 +99,13 @@ internal sealed class ReplayStorageStopLatch
         {
             var checkedAssessment = assessment == null ? null : ReplayStorageSafety.Assess(assessment.Capacity, assessment.Headroom);
             if (checkedAssessment == null || !checkedAssessment.HeadroomKnown || !checkedAssessment.SafeToResume)
-                return new(null, new(true, "Explicit Resume requires current, matching qualified capacity above the stop boundary.", false));
+                { return new(null, new(true, "Explicit Resume requires current, matching qualified capacity above the stop boundary.", false)); }
             try
             {
                 using var lease = AcquireExisting();
                 var held = ReadHold(lease.BasePath, lease.Identity, out var document);
                 if (document == null)
-                    return new(null, held.Held ? held : new(true, "Explicit Resume replacement requires a valid existing durable hold.", false));
+                    { return new(null, held.Held ? held : new(true, "Explicit Resume replacement requires a valid existing durable hold.", false)); }
                 string id = Guid.NewGuid().ToString("N");
                 var guarded = Persist(lease.BasePath, lease.Identity, id, UnconfirmedCaptureReason, "guard");
                 return new(new ReplayStorageCaptureGuard(this, id), guarded);
@@ -122,7 +122,7 @@ internal sealed class ReplayStorageStopLatch
                 using var lease = AcquireExisting();
                 var held = ReadHold(lease.BasePath, lease.Identity, out var document);
                 if (document == null || document.Mode != "guard" || document.HoldId != holdId)
-                    return new(true, "The current hold is not this capture's valid owned guard.", held.Durable, held.HoldId);
+                    { return new(true, "The current hold is not this capture's valid owned guard.", held.Durable, held.HoldId); }
                 DeleteHold(lease.BasePath);
                 observedFailure = null;
                 return new(false, null, true);
@@ -134,10 +134,10 @@ internal sealed class ReplayStorageStopLatch
     {
         lock (gate)
         {
-            if (producer != null && !ReplayProducerProof.Valid(producer)) throw new IOException("Capture producer identity is invalid.");
+            if (producer != null && !ReplayProducerProof.Valid(producer)) { throw new IOException("Capture producer identity is invalid."); }
             using var lease = AcquireExisting();
             ReadHold(lease.BasePath, lease.Identity, out var document);
-            if (document == null || document.HoldId != holdId) throw new IOException("Capture producer evidence no longer owns the durable hold.");
+            if (document == null || document.HoldId != holdId) { throw new IOException("Capture producer evidence no longer owns the durable hold."); }
             Persist(lease.BasePath, lease.Identity, holdId, document.Reason, document.Mode ?? "stop", producer, absent);
         }
     }
@@ -159,7 +159,7 @@ internal sealed class ReplayStorageStopLatch
     {
         var document = new HoldDocument(3, identity, holdId, reason, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture), mode, producer, absent);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document);
-        if (bytes.Length > MaximumDocumentBytes) throw new IOException("The storage stop hold exceeds its byte limit.");
+        if (bytes.Length > MaximumDocumentBytes) { throw new IOException("The storage stop hold exceeds its byte limit."); }
         // A crash or failure before atomic publication leaves this named pending
         // file. Existing guards survive a failed stop update or a full volume.
         using (var file = new FileStream(path + ".pending", FileMode.CreateNew, FileAccess.Write, FileShare.None, MaximumDocumentBytes, FileOptions.WriteThrough))
@@ -174,7 +174,7 @@ internal sealed class ReplayStorageStopLatch
     static void DeleteHold(string path)
     {
         File.Delete(path + ".json");
-        if (Exists(path + ".json")) throw new IOException("The storage stop hold was not removed.");
+        if (Exists(path + ".json")) { throw new IOException("The storage stop hold was not removed."); }
     }
     internal ReplayStorageHold ClearAfterSafeResume(ReplayStorageAssessment assessment)
     {
@@ -182,18 +182,18 @@ internal sealed class ReplayStorageStopLatch
         {
             var checkedAssessment = assessment == null ? null : ReplayStorageSafety.Assess(assessment.Capacity, assessment.Headroom);
             if (checkedAssessment == null || !checkedAssessment.HeadroomKnown || !checkedAssessment.SafeToResume)
-                return new(true, "Explicit Resume requires current, matching qualified capacity above the stop boundary.", false);
+                { return new(true, "Explicit Resume requires current, matching qualified capacity above the stop boundary.", false); }
             try
             {
                 using var lease = AcquireExisting();
                 var held = ReadHold(lease.BasePath, lease.Identity, out var document);
-                if (held.Held && document == null) return held;
+                if (held.Held && document == null) { return held; }
                 if (document != null)
                 {
                     // Only the exact, validated named hold is removed. Unknown,
                     // pending and malformed state is retained for explicit repair.
                     File.Delete(lease.BasePath + ".json");
-                    if (Exists(lease.BasePath + ".json")) throw new IOException("The storage stop hold was not removed.");
+                    if (Exists(lease.BasePath + ".json")) { throw new IOException("The storage stop hold was not removed."); }
                 }
                 observedFailure = null;
                 return new(false, null, true);
@@ -208,10 +208,10 @@ internal sealed class ReplayStorageStopLatch
         {
             var profile = new TrustedStorage.ProfileDirectoryLease(profileDirectory); lease.Profile = profile;
             lease.Identity = Native.DirectoryIdentity(profile.DirectoryPath);
-            if (!Exists(securityRoot)) return lease;
+            if (!Exists(securityRoot)) { return lease; }
             lease.Storage = TrustedStorage.Acquire(securityRoot);
             string profiles = Path.Combine(securityRoot, "profiles");
-            if (!Exists(profiles)) return lease;
+            if (!Exists(profiles)) { return lease; }
             lease.Parents = TrustedStorage.PinDirectories(profiles);
             lease.BasePath = BasePath(lease.Identity);
             string lockPath = lease.BasePath + ".lock";
@@ -221,7 +221,7 @@ internal sealed class ReplayStorageStopLatch
                 TrustedStorage.ValidateFile(lockPath);
             }
             else if (Exists(lease.BasePath + ".json") || Exists(lease.BasePath + ".pending"))
-                throw new IOException("The storage stop hold has no corresponding protected lock.");
+                { throw new IOException("The storage stop hold has no corresponding protected lock."); }
             return lease;
         }
         catch { lease.Dispose(); throw; }
@@ -235,12 +235,12 @@ internal sealed class ReplayStorageStopLatch
     static ReplayStorageHold ReadHold(string path, string identity, out HoldDocument document)
     {
         document = null;
-        if (path == null) return new(false, null, true);
-        if (Exists(path + ".pending")) return new(true, "A storage stop write is pending or incomplete; the hold requires repair.", true);
-        if (!Exists(path + ".json")) return new(false, null, true);
+        if (path == null) { return new(false, null, true); }
+        if (Exists(path + ".pending")) { return new(true, "A storage stop write is pending or incomplete; the hold requires repair.", true); }
+        if (!Exists(path + ".json")) { return new(false, null, true); }
         TrustedStorage.ValidateFile(path + ".json");
         using var file = new FileStream(path + ".json", FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (file.Length <= 0 || file.Length > MaximumDocumentBytes) return new(true, "The storage stop hold has an invalid document length.", true);
+        if (file.Length <= 0 || file.Length > MaximumDocumentBytes) { return new(true, "The storage stop hold has an invalid document length.", true); }
         byte[] bytes = new byte[checked((int)file.Length)]; file.ReadExactly(bytes);
         using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 4 });
         var root = json.RootElement;
@@ -251,14 +251,14 @@ internal sealed class ReplayStorageStopLatch
             : ["Version", "ProfileIdentity", "HoldId", "Reason", "StoppedAtUtc", "Mode"];
         if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != names.Length
             || names.Any(name => root.EnumerateObject().Count(property => property.Name == name) != 1))
-            return new(true, "The storage stop hold has an unknown or malformed schema.", true);
+            { return new(true, "The storage stop hold has an unknown or malformed schema.", true); }
         var candidate = JsonSerializer.Deserialize<HoldDocument>(bytes);
         if (candidate == null || (candidate.Version != 1 && candidate.Version != 2 && candidate.Version != 3) || candidate.ProfileIdentity != identity
             || (candidate.Version >= 2 && candidate.Mode != "guard" && candidate.Mode != "stop")
             || candidate.Producer != null && !ReplayProducerProof.Valid(candidate.Producer)
             || !Guid.TryParseExact(candidate.HoldId, "N", out _) || !ValidReason(candidate.Reason)
             || !DateTimeOffset.TryParseExact(candidate.StoppedAtUtc, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
-            return new(true, "The storage stop hold has invalid or mismatched fields.", true);
+            { return new(true, "The storage stop hold has invalid or mismatched fields.", true); }
         document = candidate;
         return new(true, candidate.Reason, true, candidate.HoldId);
     }
@@ -281,14 +281,14 @@ internal sealed class ReplayStorageCaptureGuard
     readonly object gate = new();
     bool stopped, completed;
     internal string HoldId { get; }
-    internal bool Stopped { get { lock (gate) return stopped; } }
+    internal bool Stopped { get { lock (gate) { return stopped; } } }
     internal ReplayStorageCaptureGuard(ReplayStorageStopLatch latch, string holdId) { this.latch = latch; HoldId = holdId; }
-    internal void RequestStop() { lock (gate) stopped = true; }
+    internal void RequestStop() { lock (gate) { stopped = true; } }
     internal ReplayStorageHold Stop(string reason)
     {
         lock (gate)
         {
-            if (completed) return new(true, "This capture guard has already completed.", false);
+            if (completed) { return new(true, "This capture guard has already completed.", false); }
             stopped = true; // Set before any I/O; failed persistence cannot permit normal completion.
             return latch.Stop(reason);
         }
@@ -297,11 +297,11 @@ internal sealed class ReplayStorageCaptureGuard
     {
         lock (gate)
         {
-            if (stopped) return new(true, "A stopped capture guard requires explicit qualified Resume.", false, HoldId);
-            if (completed) return latch.Read();
-            if (!producerAbsent) return new(true, "Capture producer absence is unconfirmed; the guard is retained.", true, HoldId);
+            if (stopped) { return new(true, "A stopped capture guard requires explicit qualified Resume.", false, HoldId); }
+            if (completed) { return latch.Read(); }
+            if (!producerAbsent) { return new(true, "Capture producer absence is unconfirmed; the guard is retained.", true, HoldId); }
             var result = latch.CompleteCaptureGuard(HoldId);
-            if (!result.Held) completed = true;
+            if (!result.Held) { completed = true; }
             return result;
         }
     }

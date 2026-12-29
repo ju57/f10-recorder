@@ -23,12 +23,12 @@ internal sealed class MicrophoneShortcut(WorkerMicrophone input, Func<int, uint,
     internal void Validate(Settings next)
     {
         if (owned && Assigned(next))
-            throw new InvalidOperationException("Alt+F2 is in use for microphone mute. Choose another shortcut.");
+            { throw new InvalidOperationException("Alt+F2 is in use for microphone mute. Choose another shortcut."); }
     }
 
     internal void Sync(Settings settings, bool active, bool retry = false)
     {
-        if (disposed) return;
+        if (disposed) { return; }
         var state = input.State;
         bool conflict = Assigned(settings);
         if (!active || !settings.SystemAudio || conflict || !state.CanMix ||
@@ -40,27 +40,27 @@ internal sealed class MicrophoneShortcut(WorkerMicrophone input, Func<int, uint,
         }
         if (!owned)
         {
-            if (!retry && Status == MicrophoneShortcutStatus.Unavailable && revision == state.Revision) return;
+            if (!retry && Status == MicrophoneShortcutStatus.Unavailable && revision == state.Revision) { return; }
             owned = register(Id, Alt | NoRepeat, F2);
             since = milliseconds();
         }
         Status = owned ? MicrophoneShortcutStatus.Ready : MicrophoneShortcutStatus.Unavailable;
-        if (revision != state.Revision || retry) since = milliseconds();
+        if (revision != state.Revision || retry) { since = milliseconds(); }
         revision = state.Revision;
     }
 
     internal bool Dispatch(nint id, nint payload, uint messageTime)
     {
         if (disposed || dispatching || !owned || Status != MicrophoneShortcutStatus.Ready ||
-            id != Id || payload != (nint)((F2 << 16) | Alt)) return false;
+            id != Id || payload != (nint)((F2 << 16) | Alt)) { return false; }
         long now = milliseconds();
         // MSG.time wraps at 32 bits. Subtract before widening to reconstruct
         // the original press, including the time spent waiting in the queue.
         uint age = unchecked((uint)now - messageTime);
-        if (age >= WorkerProtocol.CommandTimeout.TotalMilliseconds || now - age <= since) return false;
+        if (age >= WorkerProtocol.CommandTimeout.TotalMilliseconds || now - age <= since) { return false; }
         var state = input.State;
         if (revision != state.Revision || !state.CanMix ||
-            state.Choice.Mode is not ("enabled" or "muted")) return false;
+            state.Choice.Mode is not ("enabled" or "muted")) { return false; }
         var action = state.Choice.Mode == "enabled" ? MicrophoneAction.Mute : MicrophoneAction.Unmute;
         long issued = Stopwatch.GetTimestamp() - age * Stopwatch.Frequency / 1000;
         dispatching = true;
@@ -80,7 +80,7 @@ internal sealed class MicrophoneShortcut(WorkerMicrophone input, Func<int, uint,
 
     void Release()
     {
-        if (owned && unregister(Id)) owned = false;
+        if (owned && unregister(Id)) { owned = false; }
         revision = default;
     }
 

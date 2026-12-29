@@ -28,13 +28,13 @@ internal sealed class ReplayVolumeReservations
     internal Action BeforeReleasePersistForChecks;
     internal IDisposable BeginRequestSession()
     {
-        if(requestDirectory!=null)throw new IOException("An authority request session is already owned.");
+        if(requestDirectory!=null){ throw new IOException("An authority request session is already owned."); }
         requestDirectory=new(root,LockPurpose);return new RequestSession(this,requestDirectory);
     }
     sealed class RequestSession(ReplayVolumeReservations owner,TrustedStorage.LockDirectoryLease directory):IDisposable
     {
         bool closed;
-        public void Dispose(){if(closed)return;owner.BeforeRequestCloseForChecks?.Invoke();directory.Dispose();if(owner.requestDirectory!=directory)throw new IOException("Authority request session changed owner.");owner.requestDirectory=null;closed=true;}
+        public void Dispose(){if(closed){ return; }owner.BeforeRequestCloseForChecks?.Invoke();directory.Dispose();if(owner.requestDirectory!=directory){ throw new IOException("Authority request session changed owner."); }owner.requestDirectory=null;closed=true;}
     }
     static readonly JsonSerializerOptions Json = new() { MaxDepth = 16 };
 
@@ -52,7 +52,7 @@ internal sealed class ReplayVolumeReservations
         internal string Pin(string path)
         {
             path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-            if (directories.TryGetValue(path, out var prior)) return prior.Identity;
+            if (directories.TryGetValue(path, out var prior)) { return prior.Identity; }
             var pins = TrustedStorage.PinDirectories(path);
             try
             {
@@ -64,7 +64,7 @@ internal sealed class ReplayVolumeReservations
         }
         public void Dispose()
         {
-            foreach (var directory in directories.Values.Reverse()) directory.Pins.Dispose();
+            foreach (var directory in directories.Values.Reverse()) { directory.Pins.Dispose(); }
             directories.Clear();
         }
     }
@@ -73,7 +73,7 @@ internal sealed class ReplayVolumeReservations
     ReplayVolumeReservations(string storageRoot, long minimumUnreservedBytes,
         ReplayReservationObservations observations)
     {
-        if (minimumUnreservedBytes < 0) throw new ArgumentOutOfRangeException(nameof(minimumUnreservedBytes));
+        if (minimumUnreservedBytes < 0) { throw new ArgumentOutOfRangeException(nameof(minimumUnreservedBytes)); }
         this.minimumUnreservedBytes = minimumUnreservedBytes;
         this.observations = observations;
         root = Path.GetFullPath(storageRoot);
@@ -100,14 +100,14 @@ internal sealed class ReplayVolumeReservations
                 // observation budget, including all lock and filesystem time.
                 long remaining = AcceptedWorkLockWaitMilliseconds - wait.ElapsedMilliseconds;
                 if (!acceptedWork || remaining <= 0)
-                    throw new ReplayVolumeReservationBusyException("Replay volume reservation lock is busy.", ex);
+                    { throw new ReplayVolumeReservationBusyException("Replay volume reservation lock is busy.", ex); }
                 Thread.Sleep((int)Math.Min(5, remaining));
             }
         }
     }
     static void ValidateOwner(string owner)
     {
-        if (!Guid.TryParseExact(owner, "N", out _)) throw new IOException("Replay volume reservation owner must be a bounded random identifier.");
+        if (!Guid.TryParseExact(owner, "N", out _)) { throw new IOException("Replay volume reservation owner must be a bounded random identifier."); }
     }
 
     static ReplayVolumeClaim ValidateClaim(ReplayVolumeClaim claim)
@@ -115,12 +115,12 @@ internal sealed class ReplayVolumeReservations
         if (claim == null || string.IsNullOrWhiteSpace(claim.Path) || string.IsNullOrWhiteSpace(claim.Directory)
             || string.IsNullOrWhiteSpace(claim.Volume) || claim.Volume.Length > 256 || claim.AllocationUnit <= 0
             || claim.PeakAllocatedBytes < 0 || claim.Kind == ReplayVolumeClaimKind.FilePeak && claim.PeakAllocatedBytes % claim.AllocationUnit != 0 || !Enum.IsDefined(claim.Kind))
-            throw new IOException("Replay volume reservation claim is incomplete.");
+            { throw new IOException("Replay volume reservation claim is incomplete."); }
         string path = Path.GetFullPath(claim.Path), directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(claim.Directory));
         if (path.Length > 32767 || directory.Length > 32767 || path.StartsWith(@"\\", StringComparison.Ordinal)
             || directory.StartsWith(@"\\", StringComparison.Ordinal) || path[2..].Contains(':') || directory[2..].Contains(':')
             || !path.StartsWith(Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new IOException("Replay volume reservation needs an ordinary local descendant path.");
+            { throw new IOException("Replay volume reservation needs an ordinary local descendant path."); }
         return claim with { Path = path, Directory = directory };
     }
 
@@ -132,7 +132,7 @@ internal sealed class ReplayVolumeReservations
         {
             TrustedStorage.ValidateFile(ledgerPath);
             using var stream = new FileStream(ledgerPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (stream.Length <= 0 || stream.Length > MaximumBytes) throw new IOException("Replay volume reservation ledger size is invalid.");
+            if (stream.Length <= 0 || stream.Length > MaximumBytes) { throw new IOException("Replay volume reservation ledger size is invalid."); }
             byte[] bytes = readBytes = new byte[checked((int)stream.Length)];
             stream.ReadExactly(bytes);
             var ledger = JsonSerializer.Deserialize<Ledger>(bytes, Json);
@@ -147,17 +147,17 @@ internal sealed class ReplayVolumeReservations
     {
         if (ledger == null || ledger.Version is not (1 or 2 or 3) || ledger.Owners == null || ledger.Owners.Count > MaximumOwners
             || ledger.Version == 3 && !Guid.TryParseExact(ledger.Revision, "N", out _))
-            throw new IOException("Replay volume reservation ledger is invalid.");
+            { throw new IOException("Replay volume reservation ledger is invalid."); }
         var owners = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int count = 0;
         foreach (var holder in ledger.Owners)
         {
-            if (holder == null || holder.Claims == null) throw new IOException("Replay volume reservation holder is invalid.");
+            if (holder == null || holder.Claims == null) { throw new IOException("Replay volume reservation holder is invalid."); }
             ValidateOwner(holder.Owner);
             if (holder.Producer != null && !ReplayProducerProof.Valid(holder.Producer))
-                throw new IOException("Replay reservation producer identity is invalid.");
+                { throw new IOException("Replay reservation producer identity is invalid."); }
             if (!owners.Add(holder.Owner) || (count = checked(count + holder.Claims.Count)) > MaximumClaims)
-                throw new IOException("Replay volume reservation ledger bound exceeded.");
+                { throw new IOException("Replay volume reservation ledger bound exceeded."); }
             var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var held in holder.Claims)
             {
@@ -165,12 +165,12 @@ internal sealed class ReplayVolumeReservations
                     || string.IsNullOrWhiteSpace(held.AnchorIdentity) || held.AnchorIdentity.Length > 256
                     || held.Identity != null && (string.IsNullOrWhiteSpace(held.Identity) || held.Identity.Length > 256)
                     || held.Claim?.Kind == ReplayVolumeClaimKind.UnmaterializedGrowth && held.Identity != null)
-                    throw new IOException("Replay volume reservation identity is incomplete.");
+                    { throw new IOException("Replay volume reservation identity is incomplete."); }
                 var claim = ValidateClaim(held.Claim);
-                if (!paths.Add(claim.Path)) throw new IOException("Replay volume reservation repeats a path.");
+                if (!paths.Add(claim.Path)) { throw new IOException("Replay volume reservation repeats a path."); }
                 string anchor = Path.TrimEndingDirectorySeparator(Path.GetFullPath(held.Anchor));
                 if (!claim.Path.StartsWith(Path.EndsInDirectorySeparator(anchor) ? anchor : anchor + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("Replay volume reservation anchor is unrelated to its claim.");
+                    { throw new IOException("Replay volume reservation anchor is unrelated to its claim."); }
             }
         }
     }
@@ -183,7 +183,7 @@ internal sealed class ReplayVolumeReservations
         ledger = ledger with { Version = 3, Revision = Guid.NewGuid().ToString("N") };
         ValidateLedger(ledger);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(ledger, Json);
-        if (bytes.Length > MaximumBytes) throw new IOException("Replay volume reservation ledger byte bound exceeded.");
+        if (bytes.Length > MaximumBytes) { throw new IOException("Replay volume reservation ledger byte bound exceeded."); }
         // The caller owns the shared ledger lock through durable publication.
         string temporary = Path.Combine(root, "replay-volume-reservations-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
@@ -212,7 +212,7 @@ internal sealed class ReplayVolumeReservations
         {
             try
             {
-                if ((File.GetAttributes(directory) & FileAttributes.Directory) == 0) throw new IOException("Replay reservation ancestor is not a directory.");
+                if ((File.GetAttributes(directory) & FileAttributes.Directory) == 0) { throw new IOException("Replay reservation ancestor is not a directory."); }
                 return directory;
             }
             catch (FileNotFoundException) { }
@@ -233,14 +233,14 @@ internal sealed class ReplayVolumeReservations
             if(prior!=null&&claim.Kind!=prior.Claim.Kind||claim.Kind!=ReplayVolumeClaimKind.FilePeak
                 ||extent.Volume!=claim.Volume||extent.AllocationUnit!=claim.AllocationUnit
                 ||prior?.Identity!=null&&prior.Identity!=extent.Identity || extent.AllocatedBytes>claim.PeakAllocatedBytes)
-                throw new IOException("Owned reservation native evidence changed identity/kind/volume/unit.");
+                { throw new IOException("Owned reservation native evidence changed identity/kind/volume/unit."); }
             return new(new(claim,extent.Identity,fact.Anchor,fact.AnchorIdentity),extent.AllocatedBytes);
         }
         if (prior != null)
         {
-            if (claim.Kind != prior.Claim.Kind) throw new IOException("Replay reservation kind changed without explicit release.");
+            if (claim.Kind != prior.Claim.Kind) { throw new IOException("Replay reservation kind changed without explicit release."); }
             if (!string.Equals(pins.Pin(prior.Anchor), prior.AnchorIdentity, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Replay reservation directory identity changed; obligations are retained.");
+                { throw new IOException("Replay reservation directory identity changed; obligations are retained."); }
         }
         string anchor = ExistingDirectory(Path.GetDirectoryName(claim.Path));
         string anchorIdentity = pins.Pin(anchor);
@@ -249,7 +249,7 @@ internal sealed class ReplayVolumeReservations
         // scalar only after native snapshot inputs have actually materialized.
         // Old values overreserve conservatively until that explicit update.
         if (claim.Kind == ReplayVolumeClaimKind.UnmaterializedGrowth)
-            return new(new(claim, null, prior?.Anchor ?? anchor, prior?.AnchorIdentity ?? anchorIdentity), 0);
+            { return new(new(claim, null, prior?.Anchor ?? anchor, prior?.AnchorIdentity ?? anchorIdentity), 0); }
         string identity = prior?.Identity;
         long allocated = 0;
         FileAttributes? attributes = null;
@@ -258,18 +258,18 @@ internal sealed class ReplayVolumeReservations
         catch (DirectoryNotFoundException) { }
         if (attributes == null)
         {
-            if (identity != null) throw new IOException("Materialized replay reservation disappeared; obligations are retained.");
+            if (identity != null) { throw new IOException("Materialized replay reservation disappeared; obligations are retained."); }
         }
         else
         {
             if ((attributes.Value & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-                throw new IOException("Replay reservation leaf is not an ordinary file.");
+                { throw new IOException("Replay reservation leaf is not an ordinary file."); }
             // A metadata-open failure after observing a leaf is uncertainty, not
             // proof that a never-materialized claim is still absent.
             var extent = ReplayStorage.Validate(files.Observe(claim.Path));
             if (!string.Equals(extent.Volume, claim.Volume, StringComparison.OrdinalIgnoreCase) || extent.AllocationUnit != claim.AllocationUnit
                 || identity != null && !string.Equals(identity, extent.Identity, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Replay reservation file identity or volume changed; obligations are retained.");
+                { throw new IOException("Replay reservation file identity or volume changed; obligations are retained."); }
             allocated = extent.AllocatedBytes;
             identity = extent.Identity;
         }
@@ -282,17 +282,17 @@ internal sealed class ReplayVolumeReservations
         // other worker processes. Unknown metadata never releases a promise.
         var refreshed = new List<(string Owner, List<Observation> Claims)>();
         foreach (var holder in ledger.Owners)
-            refreshed.Add((holder.Owner, holder.Claims.Select(h => Observe(h.Claim, h, files, pins,holder.Owner==evidenceOwner?evidence:null,
-                observations,holder.Owner)).ToList()));
+            { refreshed.Add((holder.Owner, holder.Claims.Select(h => Observe(h.Claim, h, files, pins,holder.Owner==evidenceOwner?evidence:null,
+                observations,holder.Owner)).ToList())); }
         // First appearance is durable evidence even when the incoming
         // proposal later fails. Checkpoint only existing holders, preserving
         // every obligation; proposed owners never enter this checkpoint.
         bool materialized = false;
         for (int i = 0; i < ledger.Owners.Count; i++)
-            for (int j = 0; j < ledger.Owners[i].Claims.Count; j++)
-                materialized |= ledger.Owners[i].Claims[j].Identity == null && refreshed[i].Claims[j].Held.Identity != null;
+            { for (int j = 0; j < ledger.Owners[i].Claims.Count; j++)
+                { materialized |= ledger.Owners[i].Claims[j].Identity == null && refreshed[i].Claims[j].Held.Identity != null; } }
         if (materialized)
-            Persist(new(1, refreshed.Select(h => new Holder(h.Owner, h.Claims.Select(o => o.Held).ToList(), ledger.Owners.First(o => o.Owner == h.Owner).Producer)).ToList()));
+            { Persist(new(1, refreshed.Select(h => new Holder(h.Owner, h.Claims.Select(o => o.Held).ToList(), ledger.Owners.First(o => o.Owner == h.Owner).Producer)).ToList())); }
         return refreshed;
     }
 
@@ -304,7 +304,7 @@ internal sealed class ReplayVolumeReservations
         foreach (var observation in all)
         {
             var held = observation.Held; var claim = held.Claim;
-            if (!paths.Add(claim.Path)) throw new IOException("Replay reservation paths overlap between owners.");
+            if (!paths.Add(claim.Path)) { throw new IOException("Replay reservation paths overlap between owners."); }
             long remaining = claim.Kind == ReplayVolumeClaimKind.UnmaterializedGrowth ? claim.PeakAllocatedBytes : Math.Max(0, claim.PeakAllocatedBytes - observation.Allocated);
             if (held.Identity != null)
             {
@@ -312,7 +312,7 @@ internal sealed class ReplayVolumeReservations
                 if (identities.TryGetValue(key, out var alias))
                 {
                     if (alias.Allocated != observation.Allocated || remaining != 0 || alias.Held.Claim.PeakAllocatedBytes > alias.Allocated)
-                        throw new IOException("Replay reservation aliases have ambiguous future growth.");
+                        { throw new IOException("Replay reservation aliases have ambiguous future growth."); }
                     continue;
                 }
                 identities.Add(key, observation);
@@ -326,7 +326,7 @@ internal sealed class ReplayVolumeReservations
     {
         var capacity = ReplayStorage.ValidateCapacity(files.ObserveCapacity(claim.Directory));
         if (!string.Equals(capacity.Volume, claim.Volume, StringComparison.OrdinalIgnoreCase) || capacity.AllocationUnit != claim.AllocationUnit)
-            throw new IOException("Replay reservation capacity volume or allocation unit changed.");
+            { throw new IOException("Replay reservation capacity volume or allocation unit changed."); }
         return capacity;
     }
     // Prefixes are refreshed first. One native capacity query per identical
@@ -337,28 +337,28 @@ internal sealed class ReplayVolumeReservations
     {
         // Discharge future growth only. Materialized files stay in place, charged
         // by caller-free and the retained cache inventory. Unknown/old owners stay.
-        if (ledger.Owners.RemoveAll(h => h.Producer?.ConfirmedAbsent() == true) != 0) Persist(ledger);
+        if (ledger.Owners.RemoveAll(h => h.Producer?.ConfirmedAbsent() == true) != 0) { Persist(ledger); }
         return ledger;
     }
     internal void SetProducer(string owner, ReplayProducerProof producer, bool acceptedWork = false)
     {
         ValidateOwner(owner);
-        if (!ReplayProducerProof.Valid(producer)) throw new IOException("Replay reservation producer identity is invalid.");
+        if (!ReplayProducerProof.Valid(producer)) { throw new IOException("Replay reservation producer identity is invalid."); }
         using var lease = Acquire(acceptedWork);
         BeforeSetProducerForChecks?.Invoke();
         var ledger = Read();
         int index = ledger.Owners.FindIndex(h => h.Owner == owner);
-        if (index < 0) return;
+        if (index < 0) { return; }
         var prior = ledger.Owners[index].Producer;
         if (prior != null && prior with { Sealed = producer.Sealed } != producer)
-            throw new IOException("Replay reservation producer identity changed without closure.");
+            { throw new IOException("Replay reservation producer identity changed without closure."); }
         ledger.Owners[index] = ledger.Owners[index] with { Producer = producer };
         Persist(ledger);
     }
     internal ReplayProducerProof ReserveWaiting(string owner, IReadOnlyList<ReplayVolumeClaim> claims, ReplayFiles files)
     {
         if (claims.Count == 0 || claims.Any(c => c.Kind != ReplayVolumeClaimKind.UnmaterializedGrowth))
-            throw new IOException("A waiting replay may reserve only future growth.");
+            { throw new IOException("A waiting replay may reserve only future growth."); }
         using var emptyJob = new Native.ProcessJob(recoverable: true);
         var proof = ReplayProducerProof.Current(emptyJob.Name, true);
         Update(owner, claims, files, proof);
@@ -373,10 +373,10 @@ internal sealed class ReplayVolumeReservations
         bool acceptedWork, ReplayReservationEvidence evidence, ReplayProducerProof waitingProof)
     {
         ValidateOwner(owner);
-        if (claims == null || files == null || claims.Count > MaximumClaims) throw new IOException("Replay reservation update is incomplete or exceeds its bound.");
-        if(evidence!=null&&evidence.Owner!=owner)throw new IOException("Reservation evidence belongs to another request owner.");
+        if (claims == null || files == null || claims.Count > MaximumClaims) { throw new IOException("Replay reservation update is incomplete or exceeds its bound."); }
+        if(evidence!=null&&evidence.Owner!=owner){ throw new IOException("Reservation evidence belongs to another request owner."); }
         using var lease = Acquire(acceptedWork);
-        if (producer != null && !ReplayProducerProof.Valid(producer)) throw new IOException("Replay reservation producer identity is invalid.");
+        if (producer != null && !ReplayProducerProof.Valid(producer)) { throw new IOException("Replay reservation producer identity is invalid."); }
         var ledger = Read();
         ledger = RecoverExited(ledger);
         var pins = new DirectoryObservations();
@@ -392,10 +392,10 @@ internal sealed class ReplayVolumeReservations
                 if (waitingProof != oldProducer || !waitingProof.Sealed
                     || waitingProof != ReplayProducerProof.Current(waitingProof.JobName, true)
                     || ledger.Owners.Single(h => h.Owner == owner).Claims.Any(h => h.Claim.Kind != ReplayVolumeClaimKind.UnmaterializedGrowth))
-                    throw new IOException("Waiting replay reservation owner changed before promotion.");
+                    { throw new IOException("Waiting replay reservation owner changed before promotion."); }
             }
             else if (producer != null && oldProducer != null && (oldProducer with { Sealed = producer.Sealed }) != producer)
-                throw new IOException("Replay reservation producer identity changed without closure.");
+                { throw new IOException("Replay reservation producer identity changed without closure."); }
             var prior = refreshed.FirstOrDefault(h => string.Equals(h.Owner, owner, StringComparison.OrdinalIgnoreCase)).Claims ?? [];
             var incoming = new List<Observation>();
             foreach (var claim in claims)
@@ -405,7 +405,7 @@ internal sealed class ReplayVolumeReservations
                 incoming.Add(Observe(claim, old?.Held, files, pins,evidence,observations,owner));
             }
             refreshed.RemoveAll(h => string.Equals(h.Owner, owner, StringComparison.OrdinalIgnoreCase));
-            if (incoming.Count != 0) refreshed.Add((owner, incoming));
+            if (incoming.Count != 0) { refreshed.Add((owner, incoming)); }
             var proposed = new Ledger(1, refreshed.Select(h => new Holder(h.Owner, h.Claims.Select(o => o.Held).ToList(),
                 // Routine capacity refresh must not change launch state. Only
                 // SetProducer's ordered creation/assignment callbacks may seal.
@@ -423,8 +423,8 @@ internal sealed class ReplayVolumeReservations
                 available[claim.Volume] = available.TryGetValue(claim.Volume, out long priorFree) ? Math.Min(priorFree, capacity.AvailableBytes) : capacity.AvailableBytes;
             }
             foreach (var volume in growth)
-                if (volume.Value > available[volume.Key] - minimumUnreservedBytes)
-                    throw new IOException("Shared replay storage capacity cannot hold remaining growth and its minimum unreserved floor on the target volume.");
+                { if (volume.Value > available[volume.Key] - minimumUnreservedBytes)
+                    { throw new IOException("Shared replay storage capacity cannot hold remaining growth and its minimum unreserved floor on the target volume."); } }
             Persist(proposed);
             AfterUpdatePersistForChecks?.Invoke();
         }
@@ -433,8 +433,8 @@ internal sealed class ReplayVolumeReservations
 
     internal (string Volume, long AllocationUnit, long Bytes) ObserveUnreserved(string directory, ReplayFiles files, string excludeOwner = null)
     {
-        if (excludeOwner != null) ValidateOwner(excludeOwner);
-        if (files == null) throw new IOException("Replay capacity observation needs a filesystem provider.");
+        if (excludeOwner != null) { ValidateOwner(excludeOwner); }
+        if (files == null) { throw new IOException("Replay capacity observation needs a filesystem provider."); }
         using var pins = new DirectoryObservations();
         directory = Path.GetFullPath(directory);
         pins.Pin(ExistingDirectory(directory));
@@ -460,15 +460,15 @@ internal sealed class ReplayVolumeReservations
         {
             _ = Read(out var current);
             if (current == null || !checkpoint.AsSpan().SequenceEqual(current))
-                throw new ReplayVolumeReservationBusyException("Replay commitments changed during capacity sampling; no fresh evidence.", null);
+                { throw new ReplayVolumeReservationBusyException("Replay commitments changed during capacity sampling; no fresh evidence.", null); }
         }
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var growth = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var holder in ledger.Owners)
-            foreach (var held in holder.Claims)
+            { foreach (var held in holder.Claims)
             {
                 var claim = held.Claim;
-                if (!paths.Add(claim.Path)) throw new IOException("Replay reservation paths overlap between owners.");
+                if (!paths.Add(claim.Path)) { throw new IOException("Replay reservation paths overlap between owners."); }
                 // Periodic capacity needs no holder metadata or recovery I/O.
                 // Charge the WHOLE promise, even if already partly allocated or
                 // aliased. Caller-free already charges those bytes too: this
@@ -476,8 +476,8 @@ internal sealed class ReplayVolumeReservations
                 // Admission/materialization still do full identity/allocation
                 // validation in Update; release still requires owner closure.
                 if (!string.Equals(holder.Owner, excludeOwner, StringComparison.OrdinalIgnoreCase))
-                    growth[claim.Volume] = checked(growth.GetValueOrDefault(claim.Volume) + claim.PeakAllocatedBytes);
-            }
+                    { growth[claim.Volume] = checked(growth.GetValueOrDefault(claim.Volume) + claim.PeakAllocatedBytes); }
+            } }
         // The capture owner applies its own growth+stop threshold separately.
         // One fresh target-volume sample follows the protected ledger read.
         // Other volumes cannot subsidize this one; negative cover is a stop.

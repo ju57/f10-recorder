@@ -71,36 +71,36 @@ internal sealed record ReplayReferenceModel(string Revision, string Scope, strin
     {
         if (!(Coverage == null ? SupportedMinutes(ReplayMinutes) : CoveredMinutes(ReplayMinutes))
             || actualScope != Scope || selection.ExporterIdentity != ExporterIdentity)
-            return ReplayOutputDemand.Unmeasured("Reference recipe or exporter changed.");
+            { return ReplayOutputDemand.Unmeasured("Reference recipe or exporter changed."); }
         double duration = selection.End - selection.Start;
         double inputSpan = selection.Inputs.Count == 0 ? 0 : selection.End - selection.Inputs[0].Start;
         if (!double.IsFinite(duration) || duration < 1 - 0.000000001 || duration > Seconds(ReplayMinutes) + 0.000001
             || inputSpan < duration - 0.000001 || inputSpan > duration + 1.1
             || selection.Inputs.Count < 1 || selection.Inputs.Count > InputCountLimit(ReplayMinutes)
             || !selection.Closed && selection.End <= selection.Inputs[^1].End)
-            return ReplayOutputDemand.Unmeasured("Selection is outside its duration-specific reference envelope.");
+            { return ReplayOutputDemand.Unmeasured("Selection is outside its duration-specific reference envelope."); }
         if (FinalResidual < 0 || SampledFinalizationExtra < 0 || AllocationUnit <= 0
             || (Coverage == null ? TrainingReceipts?.Length != 3 : TrainingReceipts?.Length != 0)
             || string.IsNullOrWhiteSpace(Revision))
-            throw new IOException("Reference model is incomplete.");
+            { throw new IOException("Reference model is incomplete."); }
         long bytes = 0;
         foreach (var input in selection.Inputs)
         {
             if (!Path.GetFullPath(input.Path).StartsWith(Path.GetFullPath(sourceDirectory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || !input.Path.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)
                 || (File.GetAttributes(input.Path) & (FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.ReparsePoint)) != 0)
-                return ReplayOutputDemand.Unmeasured("Input provenance or allocation attributes are outside the reference envelope.");
+                { return ReplayOutputDemand.Unmeasured("Input provenance or allocation attributes are outside the reference envelope."); }
             bytes = checked(bytes + input.Extent.Length);
         }
-        if (bytes < 1 || bytes > InputByteLimit) return ReplayOutputDemand.Unmeasured("Selected input bytes exceed the frozen duration-specific reference range.");
+        if (bytes < 1 || bytes > InputByteLimit) { return ReplayOutputDemand.Unmeasured("Selected input bytes exceed the frozen duration-specific reference range."); }
         var target = ReplayStorage.ObserveCapacity(selection.Destination);
         if (target.Volume != Volume || target.AllocationUnit != AllocationUnit)
-            return ReplayOutputDemand.Unmeasured("Destination volume/unit has not been calibrated.");
+            { return ReplayOutputDemand.Unmeasured("Destination volume/unit has not been calibrated."); }
         var readiness = new ReplayOutputReadiness(Hash(this),
             !selection.Closed && selection.End - selection.Inputs[^1].End > 1.25);
         if (readiness.AwaitingCompletedTail)
-            return ReplayOutputDemand.Unmeasured("Selection is outside its duration-specific reference envelope.")
-                with { Readiness = readiness };
+            { return ReplayOutputDemand.Unmeasured("Selection is outside its duration-specific reference envelope.")
+                with { Readiness = readiness }; }
         return new(ReplayOutputEvidenceKind.CalibratedEstimate, Revision, selection.Identity, selection.ExporterIdentity,
             Volume, AllocationUnit, PeakBytes(selection.Closed ? bytes : InputByteLimit), !selection.Closed, null,
             selection.Closed ? null : SnapshotEnvelope(AllocationUnit, ReplayMinutes),

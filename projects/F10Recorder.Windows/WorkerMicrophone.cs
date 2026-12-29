@@ -21,8 +21,8 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     RecordingProfile firstSetup;
     Dictionary<string, string> setupInputs;
     MicrophoneDevice[] Devices { get; set; } = [];
-    internal MicrophoneState State { get { lock (gate) return input.State; } }
-    internal bool Attached { get { lock (gate) return attached; } }
+    internal MicrophoneState State { get { lock (gate) { return input.State; } } }
+    internal bool Attached { get { lock (gate) { return attached; } } }
     // The isolated calibration controller observes the final microphone-only
     // lane synchronously. Ordinary workers have no observer.
     internal Action<ReadOnlySpan<float>, long> CalibrationSamples { get; init; }
@@ -33,7 +33,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     {
         if (CalibrationMixer != null && (!supported || layout != AudioTrackLayout.Separate ||
             CalibrationSamples == null || !Attached))
-            throw new IOException("Invalid calibration microphone transport.");
+            { throw new IOException("Invalid calibration microphone transport."); }
         return CalibrationMixer;
     }
     string saveError, inputError;
@@ -75,7 +75,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     {
         lock (gate)
         {
-            if (closed || attached) return false;
+            if (closed || attached) { return false; }
             // Report the stream format even when no microphone thread will run.
             // Keep this separate from access and the user's saved preference.
             frame = 0;
@@ -158,7 +158,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         lock (gate)
         {
             var state = input.State;
-            if (closed || state.Choice.Id != id || revision.Session != state.Revision.Session) return;
+            if (closed || state.Choice.Id != id || revision.Session != state.Revision.Session) { return; }
             // A denial applies to the selected device even across a concurrent
             // mute. A stale packet or transport fault carries no such authority.
             if (access != MicrophoneAccess.Denied &&
@@ -192,7 +192,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
             profile.Status.ExistingProfile && profile.Settings.MicrophoneMode != choice.Mode;
         // Never create a profile from a poll of the setup screen.
         if (profile.Status.Outcome == "current" && profile.Status.ExistingProfile && profile.Status.CanWrite &&
-            profile.Settings.MicrophoneMode != choice.Mode) Save();
+            profile.Settings.MicrophoneMode != choice.Mode) { Save(); }
     }
 
     MicrophoneDevice[] ReadDevices(MicrophoneChoice selected)
@@ -205,19 +205,19 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
                     d.Name is not { Length: > 0 and <= 512 } || d.Name.Any(char.IsControl) ||
                     d.Id.Any(char.IsControl) || !Enum.IsDefined(d.Access)) ||
                 list.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count() != list.Length)
-                return [];
+                { return []; }
             if (list.Length > 0 && list.All(d => d.Access == MicrophoneAccess.Denied) &&
                 selected.Id.Length > 0 && !list.Any(d => d.Id == selected.Id))
-                return [.. list, new(selected.Id, selected.Name, MicrophoneAccess.Denied)];
+                { return [.. list, new(selected.Id, selected.Name, MicrophoneAccess.Denied)]; }
             return list.ToArray();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Access failure is never reported as a physical unplug.
-            if (ex is IOException) return [];
+            if (ex is IOException) { return []; }
             var denied = Devices.Select(d => d with { Access = MicrophoneAccess.Denied }).ToList();
             if (selected.Id.Length > 0 && !denied.Any(d => d.Id == selected.Id))
-                denied.Add(new(selected.Id, selected.Name, MicrophoneAccess.Denied));
+                { denied.Add(new(selected.Id, selected.Name, MicrophoneAccess.Denied)); }
             return denied.ToArray();
         }
     }
@@ -225,7 +225,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     void UpdateDevices(MicrophoneChoice selected)
     {
         Devices = ReadDevices(selected);
-        if (firstSetup == null) return;
+        if (firstSetup == null) { return; }
         if (!firstSetup.IsFirstSetup)
         {
             firstSetup = null;
@@ -240,7 +240,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
             if (setupInputs.Count >= 64 && !setupInputs.ContainsKey(device.Id))
             {
                 var absent = setupInputs.Keys.FirstOrDefault(id => !Devices.Any(d => d.Id == id));
-                if (absent == null) continue;
+                if (absent == null) { continue; }
                 setupInputs.Remove(absent);
             }
             setupInputs[device.Id] = device.Name;
@@ -249,7 +249,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
 
     internal void Refresh()
     {
-        if (closed) return;
+        if (closed) { return; }
         UpdateDevices(State.Choice);
         bool revoke;
         lock (gate)
@@ -287,7 +287,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
             revoke = before.Choice.Mode != input.State.Choice.Mode;
             _accessRevoked |= revoke;
         }
-        if (revoke || pending) Save();
+        if (revoke || pending) { Save(); }
     }
 
     void Save(bool releasing = true)
@@ -302,7 +302,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
                 {
                     // A denial during the write supersedes its old preference.
                     // The input thread can only revoke, never enable.
-                    if (choice != input.State.Choice) continue;
+                    if (choice != input.State.Choice) { continue; }
                     pending = !releasing;
                     saveError = null;
                     return;
@@ -311,7 +311,7 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            lock (gate) input.Apply(new(input.State.Revision, MicrophoneAction.Disable), frame);
+            lock (gate) { input.Apply(new(input.State.Revision, MicrophoneAction.Disable), frame); }
             pending = true;
             saveError = "Microphone disabled. Could not save the microphone preference.";
         }
@@ -334,14 +334,14 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
         lock (gate)
         {
             if (input.State.UnsupportedPlayback && command?.TargetMode == "enabled")
-                throw new InvalidOperationException(MicrophoneState.PlaybackRequirement);
-            if (!input.Apply(command, frame)) throw new InvalidOperationException("Microphone state changed. Check the current device.");
+                { throw new InvalidOperationException(MicrophoneState.PlaybackRequirement); }
+            if (!input.Apply(command, frame)) { throw new InvalidOperationException("Microphone state changed. Check the current device."); }
             BeginChoiceSave();
         }
         bool opening = command.TargetMode == "enabled";
         Save(releasing: !opening);
-        if (saveError != null) throw new IOException(saveError);
-        if (!opening) return;
+        if (saveError != null) { throw new IOException(saveError); }
+        if (!opening) { return; }
 
         // The disk write may have outlived the request or the access grant.
         // Keep the sample gate shut until both have been checked again.
@@ -372,21 +372,21 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
             var choices = Devices;
             if (setup && id != null && setupInputs != null && setupInputs.TryGetValue(id, out var name) &&
                 !Devices.Any(d => d.Id == id))
-                choices = [new(id, name, MicrophoneAccess.Missing)];
+                { choices = [new(id, name, MicrophoneAccess.Missing)]; }
             if (!input.Select(expected, id, choices, frame))
-                throw new InvalidOperationException("Microphone selection changed. Choose an available input.");
+                { throw new InvalidOperationException("Microphone selection changed. Choose an available input."); }
             _accessRevoked = false;
             BeginChoiceSave();
         }
         Save();
-        if (pending) throw new IOException(Error);
+        if (pending) { throw new IOException(Error); }
     }
 
     void RequireReady(long issued, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (closed || pending || !Current(issued, token))
-            throw new InvalidOperationException(Error ?? "The microphone request expired.");
+            { throw new InvalidOperationException(Error ?? "The microphone request expired."); }
     }
 
     static bool Current(long issued, CancellationToken token)
@@ -400,16 +400,16 @@ internal sealed class WorkerMicrophone(Func<MicrophoneDevice[]> inventory)
     {
         lock (gate)
         {
-            if (closed) return;
+            if (closed) { return; }
             input.Mix(stereo, start, mono, acquiredAt, pending ? default : lease);
-            if (attached) CalibrationSamples?.Invoke(stereo, start);
+            if (attached) { CalibrationSamples?.Invoke(stereo, start); }
             frame = checked(start + stereo.Length / 2);
         }
     }
 
     internal void Stop()
     {
-        lock (gate) closed = true;
-        if (pending) Save();
+        lock (gate) { closed = true; }
+        if (pending) { Save(); }
     }
 }

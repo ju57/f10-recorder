@@ -52,7 +52,7 @@ internal static partial class ReplayCalibrationCatalog
     static void CheckHybridBatch(SeparateProof[] proofs, ReplayCalibrationReceipt measurement)
     {
         if (proofs.All(p => p.Hybrid == null))
-            return;
+            { return; }
         var sources = proofs.Select(p => p.Hybrid ?? throw new IOException("Missing hybrid microphone source.")).ToArray();
         var first = sources[0];
         Require(measurement.Model.ReplayMinutes == 1 &&

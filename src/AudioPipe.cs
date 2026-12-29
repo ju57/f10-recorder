@@ -21,7 +21,7 @@ namespace F10Recorder
             using (var identity = WindowsIdentity.GetCurrent())
             {
                 IntPtr descriptor; uint size;
-                if (!ConvertStringSecurityDescriptorToSecurityDescriptor("O:" + identity.User.Value + "D:P(A;;GA;;;" + identity.User.Value + ")", 1, out descriptor, out size)) throw new Win32Exception();
+                if (!ConvertStringSecurityDescriptorToSecurityDescriptor("O:" + identity.User.Value + "D:P(A;;GA;;;" + identity.User.Value + ")", 1, out descriptor, out size)) { throw new Win32Exception(); }
                 try
                 {
                     var attributes = new SecurityAttributes { Length = Marshal.SizeOf(typeof(SecurityAttributes)), Descriptor = descriptor };
@@ -43,14 +43,14 @@ namespace F10Recorder
                 var deadline = Stopwatch.StartNew();
                 while (!connected.AsyncWaitHandle.WaitOne(50))
                 {
-                    if (cancelled != null && cancelled()) throw new OperationCanceledException();
-                    if (encoder.HasExited || deadline.ElapsedMilliseconds >= timeoutMilliseconds) throw new IOException("The recording engine did not connect to system audio.");
+                    if (cancelled != null && cancelled()) { throw new OperationCanceledException(); }
+                    if (encoder.HasExited || deadline.ElapsedMilliseconds >= timeoutMilliseconds) { throw new IOException("The recording engine did not connect to system audio."); }
                 }
                 pipe.EndWaitForConnection(connected);
                 uint pid;
-                if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out pid)) throw new Win32Exception();
-                if (encoder.HasExited || pid != (uint)encoder.Id) throw new IOException("An unexpected process connected to system audio. No audio was delivered.");
-                if (cancelled != null && cancelled()) throw new OperationCanceledException();
+                if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out pid)) { throw new Win32Exception(); }
+                if (encoder.HasExited || pid != (uint)encoder.Id) { throw new IOException("An unexpected process connected to system audio. No audio was delivered."); }
+                if (cancelled != null && cancelled()) { throw new OperationCanceledException(); }
             }
             catch { pipe.Dispose(); throw; }
             finally { connected.AsyncWaitHandle.Close(); }
