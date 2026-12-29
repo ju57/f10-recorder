@@ -390,7 +390,10 @@ internal static class WindowPrivacyChecks
             var second = !screenshots && !live
                 ? System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => !screen.Primary)
                 : null;
-            if (second != null) FollowSecondDisplay(second);
+            if (second != null)
+            {
+                FollowSecondDisplay(second);
+            }
             display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
             Observe(target, "minimize", CapturePhase.TargetMinimized);
             Check(SameDisplay(Call(new()), display), "Minimization moved the notification to another display.");

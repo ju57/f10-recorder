@@ -15,7 +15,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     internal ReplayQualificationBinding SourceQualification { get; }
     readonly Func<ReplayReferenceModel, string, bool> applicable;
     readonly object gate = new();
-    readonly object guardPublication = new();
+    readonly object _guardPublication = new();
     readonly ManualResetEventSlim finish = new(false);
     volatile ReplayStorageCaptureGuard _guard;
     ReplayReferenceModel armedModel;
@@ -57,13 +57,16 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         get
         {
-            if (LocalHold() is { } current) return current;
+            if (LocalHold() is { } current)
+            {
+                return current;
+            }
 
             // An idle poll can span the next launch. Read the durable record
             // only while no capture owns it. Active and stopped polls must
             // never wait behind a stalled storage query.
             BeforeInactiveReadForChecks?.Invoke();
-            lock (guardPublication)
+            lock (_guardPublication)
             {
                 return LocalHold() ?? latch.Read();
             }
@@ -267,7 +270,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 resume = Observe(directory, headroom);
                 if (!resume.SafeToResume) throw new IOException("Resume rejected: " + resume.Reason);
             }
-            lock (guardPublication)
+            lock (_guardPublication)
             {
                 var armed = held.Held ? latch.BeginCaptureGuardAfterSafeResume(resume) : latch.BeginCaptureGuard();
                 _guard = armed.Guard;

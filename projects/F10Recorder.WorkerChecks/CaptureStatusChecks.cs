@@ -356,12 +356,16 @@ internal static class CaptureStatusChecks
                 args[Array.IndexOf(args, "-stats_enc_pre_fmt") + 1] == "{n} {ptsi} {tbi}" &&
                 args[Array.IndexOf(args, "-fps_mode") + 1] == "passthrough", "Reader retimed its input.");
             foreach (string row in new[] { "", "0 0 1/12", "1 0 1/10000000", "0 -1 1/10000000", "0 x 1/10000000" })
+            {
                 RejectTimestamp(row + "\n");
+            }
         });
         Check("window-return-limits-timestamp-records", () =>
         {
             foreach (string row in new[] { "0 0 1/10000000", new string('0', 4096) + "\n" })
+            {
                 RejectTimestamp(row);
+            }
         });
         static void SetRegion(byte[] frame, int pixels, int level, int alpha)
         {
