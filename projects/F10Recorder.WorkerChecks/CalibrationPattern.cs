@@ -33,8 +33,12 @@ internal static class CalibrationPattern
     internal static int Run(string root, string label, bool manualHandoff = false, int? lifetimeSeconds = null,
         bool sourceReference = false, PresentationPlanBinding presentation = null, bool videoOnly = false,
         string namedEndpoint = null, bool microphone = false,
-        WindowCanvas canvas = WindowCanvas.FullHd)
+        WindowCanvas canvas = WindowCanvas.FullHd, bool automatic = false)
     {
+        if (automatic && (!videoOnly || !manualHandoff || namedEndpoint != null || microphone))
+        {
+            return 2;
+        }
         if (canvas != WindowCanvas.FullHd && (canvas != WindowCanvas.Native900 || !manualHandoff || sourceReference
             || presentation != null || videoOnly || namedEndpoint != null || microphone))
         {
@@ -54,7 +58,7 @@ internal static class CalibrationPattern
             display.AwaitDisplayOn();
             File.WriteAllText(Path.Combine(root, "fixture-desktop-admitted.json"), JsonSerializer.Serialize(display.Snapshot()));
             using var form = new Pattern(root, label, lifetimeSeconds ?? (manualHandoff ? ManualLifetimeSeconds : 350),
-                activate: !manualHandoff, sourceReference, presentation, videoOnly, namedEndpoint, microphone, canvas);
+                activate: !manualHandoff, sourceReference, presentation, videoOnly, namedEndpoint, microphone, canvas, automatic);
             Forms.Application.Run(form);
             return 0;
         }
@@ -72,9 +76,10 @@ internal static class CalibrationPattern
     }
 
     // The full-screen diagnostic hides any instructions outside its window.
-    // The operator must explicitly release each acquisition.
-    internal sealed class VideoHandoff(bool audio = false, bool microphone = false, string hybridCase = null)
+    // Only the explicit silent mode may release without a click.
+    internal sealed class VideoHandoff(bool audio = false, bool microphone = false, string hybridCase = null, bool automatic = false)
     {
+        readonly bool _automatic = automatic && !audio && !microphone && hybridCase == null;
         internal bool Waiting { get; private set; } = true;
         internal bool Clicked { get; set; }
 
@@ -100,18 +105,27 @@ internal static class CalibrationPattern
                 : microphone ? "Start 997 Hz on your phone. Keep it still near the unmuted microphone and keep this screen focused."
                 : audio ? "Notifications may appear. Keep the pattern in front until it closes."
                 : "Keep the pattern in front until it closes.", body, secondary, x, y - 32, center);
-            graphics.DrawString("Click anywhere to start recording", action, green, x, y + 22, center);
+            graphics.DrawString(_automatic ? "Recording starts after five seconds of focus" : "Click anywhere to start recording",
+                action, green, x, y + 22, center);
             graphics.DrawString("Press Esc to cancel", body, secondary, x, y + 62, center);
             return true;
         }
 
         internal void TryRelease(string root, string label, int pid, long hwnd, Func<bool> focused, Action repaint, Action beforeRelease = null)
         {
-            if (!Waiting || !Clicked || !focused()) return;
+            if (!Waiting || (!_automatic && !Clicked) || !focused())
+            {
+                return;
+            }
             string ready = Path.Combine(root, "foreground-handoff-ready.json");
             string response = Path.Combine(root, CalibrationForegroundRelease.FileName);
             if (!File.Exists(ready) || File.Exists(response)) return;
             using var document = JsonDocument.Parse(File.ReadAllBytes(ready));
+            if (_automatic && (!document.RootElement.TryGetProperty("automatic", out var mode) || !mode.GetBoolean()
+                || document.RootElement.GetProperty("captureStarted").GetBoolean()))
+            {
+                return;
+            }
             var release = document.RootElement.GetProperty("release").Deserialize<CalibrationForegroundRelease>();
             if (release?.Label != label || release.Pid != pid || release.Hwnd != hwnd) return;
             Clicked = false;
@@ -148,7 +162,7 @@ internal static class CalibrationPattern
         int frame;
         internal Pattern(string root, string label, int lifetimeSeconds, bool activate, bool sourceReference,
             PresentationPlanBinding presentationBinding, bool videoOnly, string namedEndpoint, bool microphone,
-            WindowCanvas canvas)
+            WindowCanvas canvas, bool automatic)
         {
             if(presentationBinding!=null)PresentationMethod.ValidateFixture(label,sourceReference,lifetimeSeconds);
             this.root = root; this.label = label;
@@ -174,12 +188,35 @@ internal static class CalibrationPattern
             Text = "F10 bounded storage calibration " + label;
             if (videoOnly || namedEndpoint != null)
             {
-                handoff = new VideoHandoff(namedEndpoint != null, microphone, microphone ? label : null);
+                handoff = new VideoHandoff(namedEndpoint != null, microphone, microphone ? label : null, automatic);
+                bool closing = false;
+                string stop = Path.Combine(Path.GetDirectoryName(root), "stop.request");
+                if (automatic)
+                {
+                    MouseDown += (_, _) => File.WriteAllText(stop, "Mouse button during automatic fixture.");
+                    MouseWheel += (_, _) => File.WriteAllText(stop, "Wheel during automatic fixture.");
+                    KeyDown += (_, _) => File.WriteAllText(stop, "Keyboard during automatic fixture.");
+                    FormClosing += (_, _) => closing = true;
+                    Deactivate += (_, _) =>
+                    {
+                        if (!closing)
+                        {
+                            File.WriteAllText(stop, "Automatic fixture lost foreground.");
+                        }
+                    };
+                }
                 MouseClick += (_, e) => handoff.Clicked = e.Button == Forms.MouseButtons.Left && ContainsFocus;
                 Deactivate += (_, _) => handoff.Clicked = false;
                 timer.Tick += (_, _) => {
                     tone?.Pump();
-                    if (!handoff.Waiting || !handoff.Clicked) return;
+                    if (!handoff.Waiting || (!automatic && !handoff.Clicked))
+                    {
+                        return;
+                    }
+                    if (automatic && File.Exists(stop))
+                    {
+                        return;
+                    }
                     handoff.TryRelease(root, label, Environment.ProcessId, Handle.ToInt64(), () => ContainsFocus, () => {
                         Refresh();
                         Marshal.ThrowExceptionForHR(DwmFlush());

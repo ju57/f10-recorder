@@ -1372,6 +1372,10 @@ internal static partial class ReplayCalibrationRun
         Require(dualCapture == (diagnostic?.Schedule.Key.TrackLayout == AudioTrackLayout.Separate),
             "Separate capture requires its attended microphone contract.");
         var previous = GetForegroundWindow();
+        Require(!plan.AutomaticVideo || (diagnostic != null && !diagnostic.Schedule.Key.Audio
+            && plan.CompositeManualForegroundHandoff && plan.CompositeExplicitForegroundRelease),
+            "Automatic release requires a silent playback diagnostic.");
+        SilentFixtureInput activity = null;
         using var fixtureJob = new Native.ProcessJob();
         Process fixture = null; CaptureSession capture = null; ReplayCache cache = null;
         Issue14WorkerCase workerCase = null;
@@ -1563,6 +1567,17 @@ internal static partial class ReplayCalibrationRun
                     : label == "T01" ? "--playback-t01-fixture" : "--playback-continuation-fixture";
                 foreach (string value in new[] { mode, root, challenge }) start.ArgumentList.Add(value);
                 if (diagnostic.Schedule.Key.Audio) start.ArgumentList.Add(CreatorPlanHash(plan));
+                if (plan.AutomaticVideo)
+                {
+                    start.ArgumentList.Add("--start-when-focused");
+                    activity = new SilentFixtureInput();
+                    activity.WaitBeforeLaunch(() =>
+                    {
+                        CalibrationDesktop.RequireLocalDesktop();
+                        sampler.Check();
+                        CheckT01Stop(plan.Root);
+                    });
+                }
             }
             else if (DurationQualification(plan))
             {
@@ -1610,7 +1625,11 @@ internal static partial class ReplayCalibrationRun
                             ((IReplaySessionSource)capture).Stopped, capture.ReadHealth());
                 }
                 if (diagnostic == null) return;
-                if (dualCapture) CheckT01Stop(plan.Root);
+                activity?.Check();
+                if (dualCapture || plan.AutomaticVideo)
+                {
+                    CheckT01Stop(plan.Root);
+                }
                 if (diagnostic.Schedule.Key.Audio && capture != null &&
                     (health || Stopwatch.GetElapsedTime(lastAudioCheck).TotalMilliseconds >= 250))
                 {
@@ -1643,23 +1662,44 @@ internal static partial class ReplayCalibrationRun
             beforeForeground?.Invoke(fixture.Id, hwnd);
             if (plan.CompositeManualForegroundHandoff)
             {
+                var handoffClock = Stopwatch.StartNew();
                 var release = plan.CompositeExplicitForegroundRelease
                     ? CalibrationForegroundRelease.Create(label, fixture.Id, hwnd.ToInt64()) : null;
+                if (plan.AutomaticVideo)
+                {
+                    WaitForSilentFocus(hwnd, fixture.Id, () =>
+                    {
+                        activity.Check();
+                        sampler.Check();
+                        CheckT01Stop(plan.Root);
+                        Require(!fixture.HasExited, "Automatic fixture exited.");
+                    });
+                }
                 string handoff = Path.Combine(root, "foreground-handoff-ready.json");
                 Write(diagnostic != null ? handoff + ".tmp" : handoff, new { label, pid = fixture.Id, hwnd = hwnd.ToInt64(),
                     maximumSeconds = CalibrationForeground.UserHandoffSeconds, captureStarted = false,
                     release,
-                    instruction = diagnostic != null ? "Click anywhere on the F10 replay test screen to start. Escape requests stop."
+                    automatic = plan.AutomaticVideo,
+                    instruction = plan.AutomaticVideo ? "Automatic silent recording after verified focus. Escape requests stop."
+                        : diagnostic != null ? "Click anywhere on the F10 replay test screen to start. Escape requests stop."
                         : release == null
                         ? "Click the controlled pattern and keep it foreground while recording. No capture starts before verified foreground."
                         : "Finish all UI permission/activation calls, then atomically publish the matching release. Foreground alone cannot start capture. Keep the pattern foreground afterward." });
                 if (diagnostic != null) File.Move(handoff + ".tmp", handoff);
-                var handoffClock = Stopwatch.StartNew();
                 CalibrationForeground.WaitForUserHandoff(() => { Native.GetWindowThreadProcessId(hwnd, out uint owner);
                         return owner == fixture.Id && Native.IsWindowVisible(hwnd) && GetForegroundWindow() == hwnd
                             && (release == null || release.IsReleased(root)); },
                     () => { Native.GetWindowThreadProcessId(hwnd, out uint owner); return fixture.HasExited || owner != fixture.Id; },
-                    () => sampler.Check(), () => Thread.Sleep(50), () => handoffClock.Elapsed.TotalSeconds);
+                    () => {
+                        sampler.Check();
+                        if (plan.AutomaticVideo)
+                        {
+                            activity.Check();
+                            CheckT01Stop(plan.Root);
+                            Require(GetForegroundWindow() == hwnd && Native.IsWindowVisible(hwnd),
+                                "Automatic handoff lost foreground.");
+                        }
+                    }, () => Thread.Sleep(50), () => handoffClock.Elapsed.TotalSeconds);
                 Write(Path.Combine(root, "foreground-handoff-complete.json"), new { label, pid = fixture.Id, hwnd = hwnd.ToInt64(),
                     waitedMilliseconds = handoffClock.Elapsed.TotalMilliseconds, captureStarted = false, release });
                 total.Restart(); // The declared operator wait precedes the unchanged acquisition deadline.
@@ -2044,6 +2084,7 @@ internal static partial class ReplayCalibrationRun
                 {
                     Require(capture.CaptureProducerAbsent, "T01 capture producer still present.");
                     CalibrationReferencePhase.RequireNormalFixtureExit(CloseFixture());
+                    activity?.Finish();
                     if (diagnostic.Schedule.Key.Audio)
                         NamedCalibrationTone.VerifyClosure(root, diagnostic.Schedule.Key.Endpoint, stereoMarkers: dualCapture);
                     sampler.RequireTime(ExportControllerLimit(plan));
@@ -2162,6 +2203,7 @@ internal static partial class ReplayCalibrationRun
             Clean(() => { if (!successful || cleanupErrors.Count != 0) { workerCase?.AbortCapture(); capture?.Dispose(); } });
             Clean(() => { if (workerCase != null) workerCase.Dispose(); else if (cache != null) cache.CloseAsync().GetAwaiter().GetResult(); else capture?.Dispose(); });
             Clean(() => dualInput?.Dispose());
+            Clean(() => activity?.Dispose());
             Clean(() => {
                 if (primaryFailure == null && cleanupErrors.Count == 0) return;
                 // Actual state after the close/drain attempt. Late publication
@@ -2211,7 +2253,10 @@ internal static partial class ReplayCalibrationRun
                 intervals = maintenanceIntervals,
                 interpretation = "Qualification caller only;actual dispatch/completionQPC,completion+250ms/no catch-up;independent100ms source/foreground schedule and native Sampler guards retained. Not ordinary worker Saved latency." }, DurationQualification(plan) ? 4194304 : 131072));
             Clean(() => window?.Dispose());
-            Clean(() => CalibrationForeground.RestorePrevious(windowProfile != null, previous, SetForegroundWindow));
+            if (!plan.AutomaticVideo)
+            {
+                Clean(() => CalibrationForeground.RestorePrevious(windowProfile != null, previous, SetForegroundWindow));
+            }
             // Preserve the triggering error after stopping owned producers. A
             // cleanup failure must not replace the original diagnostic.
             if (primaryFailure != null)

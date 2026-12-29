@@ -209,6 +209,38 @@ unexpected addition. On failure original files and partial/full archives remain.
 tamper, changed-original and owned-path controls. Archives preserve evidence;
 they do not alter the exported video or establish calibration acceptance.
 
+## Click-free silent calibration
+
+For assigned, supervised video-only T01 and continuation runs, prefer
+`--start-when-focused`. Append it as the last argument to **both** the
+prepare and run commands below. Keep the recording acknowledgement on run.
+Preview and check commands stay unchanged. Review the resulting plan hash
+and effects. A mismatched run refuses before spending the trial directory.
+Omit the option from both commands for the original click workflow.
+Each continuation has its own choice for all five cases.
+
+Before committing a trial, WorkerChecks `--playback-input-check` can test
+readiness on the local Windows desktop. It runs the five-second observation
+and shuts down without showing a pattern, launching a child or recording.
+This cannot establish that Windows will give the pattern foreground.
+
+- Before each pattern the controller requires five seconds of stable
+  foreground without keyboard, button or wheel activity. Its temporary
+  Windows Raw Input listener classifies mouse flags and keyboard headers.
+  It stores no keys or coordinates. Pointer movement alone is fine.
+- The pattern must come to the front naturally and remain visible, owned
+  and focused for five seconds. The controller and pattern then verify
+  the handoff and clear the instructions before recording. No operator
+  click, simulated input, forced focus or repeated attempts to gain focus.
+- Leave the pattern in front. Escape or the documented stop file cancels.
+  A click, scroll, keystroke, unavailable observer or loss of focus ends
+  the attempt. Preserve the failure and check the reported input category,
+  window ownership and foreground before planning any further work.
+  Never retry automatically. Keep other automation off the desktop.
+- Keep the [experiment limits](experiment-contract.md), recording scope,
+  review and existing holds. Audio, microphone and physical interaction
+  procedures retain their own handoffs.
+
 ## Single video-only T01 diagnostic
 
 Use WorkerChecks `--playback-t01-plan` first. The diagnostic exercises the
@@ -223,11 +255,12 @@ activate a catalog entry, qualify a release or launch T02.
    private artifacts. This checks creator identity, controller bounds,
    argument normalization, the native sampler and stop controls. It renders
    the waiting screen to a private 1920×1080 PNG offline and checks that
-   a focused click clears the instructions before release. Allow
+   a focused click clears the manual instructions before release. Allow
    50 MB. Neither preparation nor checking launches a child or captures media.
 3. After verifying the exact desktop test under the [recording policy](../docs/agents/issue-tracker.md#recording-permission), use
    `--playback-t01-run <t01.json> <SHA256> --record-primary-video-once`.
-   The silent, topmost 1920×1080 test keeps the display awake. Click anywhere
+   The silent, topmost 1920×1080 test keeps the display awake. Unless using
+   [automatic start](#click-free-silent-calibration), click anywhere
    on the F10 replay test screen within three minutes. The instructions
    clear before capture. Leave the pattern in front until it closes. The primary desktop can
    include notifications and the cursor. No system audio is opened.
@@ -308,7 +341,8 @@ time, storage and child counts once, and creates the reserved directory
 exclusively. A spent root, changed binding or failed case ends the attempt.
 There is no retry or automatic resume.
 
-Click the silent, full-screen pattern once per case within 180 seconds.
+Unless using [automatic start](#click-free-silent-calibration), click the
+silent, full-screen pattern once per case within 180 seconds.
 Keep it in front until it closes. Notifications and other visible desktop
 content can appear in the recording. Escape in the pattern or a
 `continuation/stop.request` file requests shutdown. T02 and T03 finish

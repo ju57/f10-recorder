@@ -17,16 +17,28 @@ internal static partial class ReplayCalibrationRun
         _ => .75
     };
 
-    const string ContinuationEffects = "T02, T03, then guarded H02, H01, H03. Five silent primary-monitor recordings " +
-        "with a separate topmost pattern and focused click for each. Notifications may appear. Keep the pattern in " +
+    const string ContinuationIntro = "T02, T03, then guarded H02, H01, H03. Five silent primary-monitor recordings " +
+        "with a separate topmost pattern ";
+    const string ContinuationEffects = ContinuationIntro + "and focused click " + ContinuationDetails;
+    const string ContinuationDetails = "for each. Notifications may appear. Keep the pattern in " +
         "foreground until it closes. Escape or continuation/stop.request requests stop. Each case saves one minute " +
         "twice from the same history, then probes and fully decodes both files. Retain all evidence privately. " +
         "No retries, account changes, activation or qualification.";
 
+    const string AutomaticContinuation = AutomaticEffects + ContinuationIntro + ContinuationDetails;
+
     sealed record ContinuationPlan(string Revision, string Parent, string Manifest, string ManifestHash,
-        PlaybackHistory History, PlaybackPlan Schedule, string Effects);
+        PlaybackHistory History, PlaybackPlan Schedule, string Effects)
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal bool Automatic => Effects == AutomaticContinuation;
+    }
 
     internal static int ContinuationCommand(string[] args) => args switch {
+        ["--playback-continuation-prepare", var parent, var manifest, var sha, var folder, "--start-when-focused"] =>
+            PrepareContinuation(Path.GetFullPath(parent), Path.GetFullPath(manifest), sha, Path.GetFullPath(folder), true),
+        ["--playback-continuation-run", var file, var sha, "--record-five-primary-video-cases", "--start-when-focused"] =>
+            Continuation(Path.GetFullPath(file), sha, null, true),
         ["--playback-continuation-plan"] => ContinuationPreview(),
         ["--playback-continuation-prepare", var parent, var manifest, var sha, var folder] =>
             PrepareContinuation(Path.GetFullPath(parent), Path.GetFullPath(manifest), sha, Path.GetFullPath(folder)),
@@ -34,6 +46,8 @@ internal static partial class ReplayCalibrationRun
             Continuation(Path.GetFullPath(file), sha, Path.GetFullPath(scratch)),
         ["--playback-continuation-run", var file, var sha, "--record-five-primary-video-cases"] =>
             Continuation(Path.GetFullPath(file), sha, null),
+        ["--playback-continuation-fixture", var root, var challenge, "--start-when-focused"] =>
+            ContinuationFixture(Path.GetFullPath(root), challenge, true),
         ["--playback-continuation-fixture", var root, var challenge] =>
             ContinuationFixture(Path.GetFullPath(root), challenge),
         _ => 2
@@ -46,21 +60,22 @@ internal static partial class ReplayCalibrationRun
             "host, display, binaries, budget and private storage. Synthetic rehearsal only. No children or windows. " +
             "Verify task recording scope before --playback-continuation-run <continuation.json> <SHA256> --record-five-primary-video-cases. " +
             ContinuationEffects);
+        Console.WriteLine(AutomaticPreview);
         Console.WriteLine(JsonSerializer.Serialize(PlaybackBounds()));
         return 0;
     }
 
-    static int ContinuationFixture(string root, string challenge)
+    static int ContinuationFixture(string root, string challenge, bool automatic = false)
     {
         string label = Path.GetFileName(root);
         if (!Guid.TryParseExact(challenge, "N", out _) || Environment.GetEnvironmentVariable(T01Challenge) != challenge
             || !root.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             || !Order.Skip(1).Contains(label) || Path.GetFileName(Path.GetDirectoryName(root)) != "continuation") return 2;
         return CalibrationPattern.Run(root, label, manualHandoff: true,
-            lifetimeSeconds: PlaybackBounds().FixtureSeconds, videoOnly: true);
+            lifetimeSeconds: PlaybackBounds().FixtureSeconds, videoOnly: true, automatic: automatic);
     }
 
-    static ContinuationPlan BindContinuation(VerifiedT01 prior, string parent, string manifest, string digest, string folder)
+    static ContinuationPlan BindContinuation(VerifiedT01 prior, string parent, string manifest, string digest, string folder, bool automatic = false)
     {
         var p = prior.Plan with { Root = Path.Combine(folder, "continuation") };
         var capacity = ReplayStorage.ObserveCapacity(folder);
@@ -68,10 +83,10 @@ internal static partial class ReplayCalibrationRun
             && prior.History.Charge <= p.Limits.ExistingBytes && p.Labels.SequenceEqual(Order),
             "Continuation volume, history or order changed.");
         CheckPlaybackPlan(p, p, capacity.AvailableBytes, ReplayStorage.ObserveCapacity(Environment.SystemDirectory).AvailableBytes);
-        return new("issue22-video-continuation-v1", parent, manifest, digest, prior.History, p, ContinuationEffects);
+        return new("issue22-video-continuation-v1", parent, manifest, digest, prior.History, p, automatic ? AutomaticContinuation : ContinuationEffects);
     }
 
-    static int PrepareContinuation(string parent, string manifest, string digest, string folder)
+    static int PrepareContinuation(string parent, string manifest, string digest, string folder, bool automatic = false)
     {
         using var files = new RetainedFiles(manifest, digest);
         var prior = ReadRetainedT01(parent, manifest, folder, files);
@@ -79,7 +94,7 @@ internal static partial class ReplayCalibrationRun
         FreshPlaybackFolder(folder);
         using var owner = TrustedStorage.Acquire(folder);
         string file = Path.Combine(folder, "continuation.json");
-        Write(file, BindContinuation(prior, parent, manifest, digest, folder));
+        Write(file, BindContinuation(prior, parent, manifest, digest, folder, automatic));
         TrustedStorage.ValidateFile(file);
         Console.WriteLine("Prepared five cases after verified T01. Disarmed. SHA256 " + HashFile(file));
         return 0;
@@ -97,7 +112,7 @@ internal static partial class ReplayCalibrationRun
     static void CheckContinuationBinding(ContinuationPlan c, ContinuationPlan expected) =>
         Require(ReplayReferenceModel.Hash(c) == ReplayReferenceModel.Hash(expected), "Continuation inputs or helper changed.");
 
-    static int Continuation(string file, string sha, string scratch)
+    static int Continuation(string file, string sha, string scratch, bool automatic = false)
     {
         var wall = Stopwatch.StartNew();
         string folder = Path.GetDirectoryName(file);
@@ -109,7 +124,7 @@ internal static partial class ReplayCalibrationRun
         var c = ReadContinuation(file, sha, input);
         using var files = new RetainedFiles(c.Manifest, c.ManifestHash);
         var prior = ReadRetainedT01(c.Parent, c.Manifest, folder, files);
-        var expected = BindContinuation(prior, c.Parent, c.Manifest, c.ManifestHash, folder);
+        var expected = BindContinuation(prior, c.Parent, c.Manifest, c.ManifestHash, folder, c.Automatic);
         CheckContinuationBinding(c, expected);
         if (scratch != null)
         {
@@ -118,6 +133,7 @@ internal static partial class ReplayCalibrationRun
             FreshPlaybackFolder(scratch);
             return CheckContinuation(expected, sha, prior, scratch, wall);
         }
+        RequireVideoMode(automatic, c.Automatic);
         CalibrationDesktop.RequireLocalDesktop();
         return RunContinuation(expected, sha, prior, wall, null);
     }
@@ -245,6 +261,11 @@ internal static partial class ReplayCalibrationRun
                 Order = Order.ToArray(), RetainedElapsedSeconds = preflight,
                 RetainedOfflineSeconds = preflight, OutsideBuildAllowanceBytes = p.Limits.BuildBytes
             };
+            if (contract is ContinuationPlan video && video.Automatic)
+            {
+                Require(!p.Key.Audio && h != null, "Automatic start requires the silent continuation.");
+                controller = controller with { AutomaticVideo = true };
+            }
             Write(Path.Combine(p.Root, "admitted-plan.json"), new { planHash = sha, synthetic, c = contract, controller.Order });
             Require(CreatorPlanHash(controller) == sha, "Continuation creator binding changed.");
             (nativeChildRoot, nativeChildren, nativeChildLimit) = (p.Root, h?.Children ?? 0, p.Limits.Children);
