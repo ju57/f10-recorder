@@ -7,11 +7,11 @@ namespace F10Recorder;
 // never supplies capacity evidence; the callback owns the real freshness check.
 internal sealed class ReplayPlanningGuard
 {
-    readonly Action check;
-    readonly Func<long> timestamp;
-    readonly long frequency;
-    long lastRead, started;
-    bool checkedOnce, failed;
+    readonly Action _check;
+    readonly Func<long> _timestamp;
+    readonly long _frequency;
+    long _lastRead, _started;
+    bool _hasCheckedOnce, _hasFailed;
 
     internal ReplayPlanningGuard(Action check, Func<long> timestamp = null, long frequency = 0)
     {
@@ -19,47 +19,47 @@ internal sealed class ReplayPlanningGuard
         {
             throw new ArgumentOutOfRangeException(nameof(frequency));
         }
-        this.check = check;
-        this.timestamp = timestamp ?? Stopwatch.GetTimestamp;
-        this.frequency = frequency == 0 ? Stopwatch.Frequency : frequency;
-        lastRead = this.timestamp();
+        _check = check;
+        _timestamp = timestamp ?? Stopwatch.GetTimestamp;
+        _frequency = frequency == 0 ? Stopwatch.Frequency : frequency;
+        _lastRead = _timestamp();
     }
 
     internal void Check() => Observe(false);
     internal void CheckNow() => Observe(true);
     void Observe(bool force)
     {
-        if (failed)
+        if (_hasFailed)
         {
             throw new IOException("Replay planning cannot resume after a failed guard.");
         }
         try
         {
-            long now = timestamp();
-            if (now < lastRead)
+            long now = _timestamp();
+            if (now < _lastRead)
             {
                 throw new IOException("Replay planning clock moved backwards.");
             }
-            lastRead = now;
-            if (!force && checkedOnce && (now - (double)started) * 1000 / frequency < 100)
+            _lastRead = now;
+            if (!force && _hasCheckedOnce && (now - (double)_started) * 1000 / _frequency < 100)
             {
                 return;
             }
             // Start cadence includes the callback's lock/filesystem work. A
             // skipped call does not renew either this clock or storage evidence.
-            started = now;
-            check?.Invoke();
-            long completed = timestamp();
-            if (completed < lastRead)
+            _started = now;
+            _check?.Invoke();
+            long completed = _timestamp();
+            if (completed < _lastRead)
             {
                 throw new IOException("Replay planning clock moved backwards during observation.");
             }
-            lastRead = completed;
-            checkedOnce = true;
+            _lastRead = completed;
+            _hasCheckedOnce = true;
         }
         catch
         {
-            failed = true;
+            _hasFailed = true;
             throw;
         }
     }

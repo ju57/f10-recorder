@@ -6,51 +6,51 @@ namespace F10Recorder
     // FFmpeg's display-progress origin. A stopped session retains its first cutoff.
     internal sealed class ReplaySaveClock
     {
-        readonly MediaClock clock;
-        readonly object gate = new object();
+        readonly MediaClock _clock;
+        readonly object _gate = new object();
         internal long EpochQpc
         {
             get
             {
-                return clock.QpcEpoch;
+                return _clock.QpcEpoch;
             }
         }
         internal long Frequency
         {
             get
             {
-                return clock.QpcFrequency;
+                return _clock.QpcFrequency;
             }
         }
-        long? stoppedAt;
+        long? _stoppedAt;
         internal ReplaySaveClock(MediaClock mediaClock)
         {
             if (mediaClock == null)
             {
                 throw new ArgumentNullException("mediaClock");
             }
-            clock = mediaClock;
+            _clock = mediaClock;
         }
         internal double PositionAt(long triggerQpc)
         {
-            lock (gate)
+            lock (_gate)
             {
                 // A trigger predating a replacement session cannot save its footage.
-                if (triggerQpc < clock.QpcEpoch)
+                if (triggerQpc < _clock.QpcEpoch)
                 {
                     return 0;
                 }
-                long end = stoppedAt.HasValue ? Math.Min(triggerQpc, stoppedAt.Value) : triggerQpc;
-                return (end - clock.QpcEpoch) / (double)clock.QpcFrequency;
+                long end = _stoppedAt.HasValue ? Math.Min(triggerQpc, _stoppedAt.Value) : triggerQpc;
+                return (end - _clock.QpcEpoch) / (double)_clock.QpcFrequency;
             }
         }
         internal void StopAt(long qpc)
         {
-            lock (gate)
+            lock (_gate)
             {
-                if (!stoppedAt.HasValue)
+                if (!_stoppedAt.HasValue)
                 {
-                    stoppedAt = Math.Max(clock.QpcEpoch, qpc);
+                    _stoppedAt = Math.Max(_clock.QpcEpoch, qpc);
                 }
             }
         }

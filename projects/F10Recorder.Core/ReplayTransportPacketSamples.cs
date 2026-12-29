@@ -63,13 +63,13 @@ internal sealed class ReplayPacketSampleWorkspace : IDisposable
     // One request, one serial reader at a time. Borrowed spans must be consumed
     // before their callback returns; never share/reenter this workspace.
     internal readonly MemoryStream Video = new(), Audio = new(), Microphone = new();
-    byte[] coded;
-    bool poisoned, disposed;
-    internal long CapacityBytes => Video.Capacity + (long)Audio.Capacity + Microphone.Capacity + (coded?.Length ?? 0);
-    internal int CodedCapacityBytes => coded?.Length ?? 0;
+    byte[] _coded;
+    bool _isPoisoned, _isDisposed;
+    internal long CapacityBytes => Video.Capacity + (long)Audio.Capacity + Microphone.Capacity + (_coded?.Length ?? 0);
+    internal int CodedCapacityBytes => _coded?.Length ?? 0;
     internal void Begin()
     {
-        if (poisoned || disposed)
+        if (_isPoisoned || _isDisposed)
         {
             throw new IOException("Packet sample workspace cannot resume after failure or disposal.");
         }
@@ -77,38 +77,38 @@ internal sealed class ReplayPacketSampleWorkspace : IDisposable
         Audio.SetLength(0);
         Microphone.SetLength(0);
     }
-    internal void Abort() => poisoned = true;
+    internal void Abort() => _isPoisoned = true;
     internal Span<byte> Coded(int bytes)
     {
         if (bytes is < 1 or > 16777216)
         {
             throw new IOException("Packet sample workspace extent.");
         }
-        if (coded == null || coded.Length < bytes)
+        if (_coded == null || _coded.Length < bytes)
         {
             byte[] next = ArrayPool<byte>.Shared.Rent(bytes);
-            if (coded != null)
+            if (_coded != null)
             {
-                ArrayPool<byte>.Shared.Return(coded);
+                ArrayPool<byte>.Shared.Return(_coded);
             }
-            coded = next;
+            _coded = next;
         }
-        return coded.AsSpan(0, bytes);
+        return _coded.AsSpan(0, bytes);
     }
     public void Dispose()
     {
-        if (disposed)
+        if (_isDisposed)
         {
             return;
         }
-        disposed = true;
+        _isDisposed = true;
         Video.Dispose();
         Audio.Dispose();
         Microphone.Dispose();
-        if (coded != null)
+        if (_coded != null)
         {
-            ArrayPool<byte>.Shared.Return(coded);
-            coded = null;
+            ArrayPool<byte>.Shared.Return(_coded);
+            _coded = null;
         }
     }
 }

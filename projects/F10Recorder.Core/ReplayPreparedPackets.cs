@@ -9,9 +9,9 @@ internal readonly record struct ReplayPreparedPacketEvent(ReplayTransportPicture
 // synchronously, then returns this single bounded result exactly once.
 internal sealed class ReplayPreparedPackets : IDisposable
 {
-    byte[] body;
-    readonly ReplayPreparedPacketEvent[] events;
-    int used, count;
+    byte[] _body;
+    readonly ReplayPreparedPacketEvent[] _events;
+    int _used, _count;
     internal bool SourceHashComplete
     {
         get; private set;
@@ -20,8 +20,8 @@ internal sealed class ReplayPreparedPackets : IDisposable
     {
         get;
     }
-    internal long CapacityBytes => body == null ? 0 : body.Length + (long)events.Length * 64 + 64;
-    internal int Count => count;
+    internal long CapacityBytes => _body == null ? 0 : _body.Length + (long)_events.Length * 64 + 64;
+    internal int Count => _count;
     internal ReplayPreparedPackets(ReplayPacketPrepareInput input)
     {
         SourceBytes = input.Index.Bytes;
@@ -30,8 +30,8 @@ internal sealed class ReplayPreparedPackets : IDisposable
         int limit = ContentBound(input.Index);
         try
         {
-            body = ArrayPool<byte>.Shared.Rent(Math.Max(1, limit));
-            events = new ReplayPreparedPacketEvent[samples];
+            _body = ArrayPool<byte>.Shared.Rent(Math.Max(1, limit));
+            _events = new ReplayPreparedPacketEvent[samples];
             if (CapacityBytes > 16777216)
             {
                 throw new IOException("Rented packet result exceeds bounded slot.");
@@ -39,10 +39,10 @@ internal sealed class ReplayPreparedPackets : IDisposable
         }
         catch
         {
-            if (body != null)
+            if (_body != null)
             {
-                ArrayPool<byte>.Shared.Return(body);
-                body = null;
+                ArrayPool<byte>.Shared.Return(_body);
+                _body = null;
             }
             throw;
         }
@@ -61,29 +61,29 @@ internal sealed class ReplayPreparedPackets : IDisposable
     }
     internal void AddAudio(ReplayTransportAudioFrame audio, ReadOnlySpan<byte> payload, bool microphone)
     {
-        if (body == null || SourceHashComplete || count >= events.Length || payload.Length <= 0 ||
-            payload.Length > body.Length - used)
+        if (_body == null || SourceHashComplete || _count >= _events.Length || payload.Length <= 0 ||
+            payload.Length > _body.Length - _used)
         {
             throw new IOException("Prepared packet body extent/ownership changed.");
         }
-        payload.CopyTo(body.AsSpan(used));
-        events[count++] = new(null, audio, used, payload.Length, microphone);
-        used += payload.Length;
+        payload.CopyTo(_body.AsSpan(_used));
+        _events[_count++] = new(null, audio, _used, payload.Length, microphone);
+        _used += payload.Length;
     }
     internal int AddVideo(ReplayTransportPicture picture, ReadOnlySpan<byte> annex, Action check)
     {
-        if (body == null || SourceHashComplete || count >= events.Length || picture == null || annex.IsEmpty)
+        if (_body == null || SourceHashComplete || _count >= _events.Length || picture == null || annex.IsEmpty)
         {
             throw new IOException("Prepared video packet extent/ownership changed.");
         }
-        int length = ReplayTransportPacketSamples.WriteAvcc(annex, body.AsSpan(used), check);
-        events[count++] = new(picture, null, used, length);
-        used = checked(used + length);
+        int length = ReplayTransportPacketSamples.WriteAvcc(annex, _body.AsSpan(_used), check);
+        _events[_count++] = new(picture, null, _used, length);
+        _used = checked(_used + length);
         return length;
     }
     internal void Complete()
     {
-        if (body == null || count != events.Length)
+        if (_body == null || _count != _events.Length)
         {
             throw new IOException("Prepared packet sequence is incomplete.");
         }
@@ -91,24 +91,24 @@ internal sealed class ReplayPreparedPackets : IDisposable
     }
     internal ReplayPreparedPacketEvent Event(int ordinal)
     {
-        if (body == null || !SourceHashComplete || ordinal < 0 || ordinal >= count)
+        if (_body == null || !SourceHashComplete || ordinal < 0 || ordinal >= _count)
         {
             throw new IOException("Prepared packet result is unavailable.");
         }
-        return events[ordinal];
+        return _events[ordinal];
     }
     internal ReadOnlySpan<byte> Payload(ReplayPreparedPacketEvent item)
     {
-        if (body == null || !SourceHashComplete || item.Offset < 0 || item.Length <= 0 ||
-            item.Offset > used - item.Length)
+        if (_body == null || !SourceHashComplete || item.Offset < 0 || item.Length <= 0 ||
+            item.Offset > _used - item.Length)
         {
             throw new IOException("Expired prepared packet body.");
         }
-        return body.AsSpan(item.Offset, item.Length);
+        return _body.AsSpan(item.Offset, item.Length);
     }
     public void Dispose()
     {
-        var owned = Interlocked.Exchange(ref body, null);
+        var owned = Interlocked.Exchange(ref _body, null);
         if (owned != null)
         {
             ArrayPool<byte>.Shared.Return(owned);
@@ -120,7 +120,7 @@ internal sealed class ReplayPacketPrepareWorker : IDisposable
 {
     // One video PES and up to two independently buffered AAC PES bodies.
     internal const int MaximumWorkspaceBytes = 16 * 1024 * 1024 + 2 * 65536;
-    readonly ReplayPacketSampleWorkspace workspace = new();
+    readonly ReplayPacketSampleWorkspace _workspace = new();
     internal long PeakWorkspaceBytes
     {
         get; private set;
@@ -144,12 +144,12 @@ internal sealed class ReplayPacketPrepareWorker : IDisposable
             using var access = new ReplayPacketCancellableStream(input.Stream, context.Cancellation);
             ReplayTransportPacketSamples.Read(access, input.Index, null,
                 input.Audio ? (frame, bytes) => result.AddAudio(frame, bytes, false) : null, context.Check,
-                    workspace, Extraction,
+                    _workspace, Extraction,
                 input.Video ? (picture, annex, throttledCheck) => Extraction.DirectAvccBytes =
                     checked(Extraction.DirectAvccBytes + result.AddVideo(picture, annex, throttledCheck)) : null,
                 input.Audio && input.Index.Microphone != null ? (frame, bytes) => result.AddAudio(frame, bytes,
                     true) : null);
-            if (workspace.CapacityBytes > MaximumWorkspaceBytes)
+            if (_workspace.CapacityBytes > MaximumWorkspaceBytes)
             {
                 throw new IOException("Packet worker workspace exceeded its PES allowance.");
             }
@@ -160,14 +160,14 @@ internal sealed class ReplayPacketPrepareWorker : IDisposable
         }
         finally
         {
-            PeakWorkspaceBytes = Math.Max(PeakWorkspaceBytes, workspace.CapacityBytes);
-            PeakIntermediateVideoBytes = Math.Max(PeakIntermediateVideoBytes, workspace.CodedCapacityBytes);
+            PeakWorkspaceBytes = Math.Max(PeakWorkspaceBytes, _workspace.CapacityBytes);
+            PeakIntermediateVideoBytes = Math.Max(PeakIntermediateVideoBytes, _workspace.CodedCapacityBytes);
             Extraction.IntermediateVideoBufferBytes = Math.Max(Extraction.IntermediateVideoBufferBytes,
-                workspace.CodedCapacityBytes);
+                _workspace.CodedCapacityBytes);
             result?.Dispose();
         }
     }
-    public void Dispose() => workspace.Dispose();
+    public void Dispose() => _workspace.Dispose();
 }
 
 // A synchronous parser borrows actual cancellable asynchronous reads. This

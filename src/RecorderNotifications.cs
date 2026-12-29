@@ -33,9 +33,9 @@ namespace F10Recorder
         static string Title(string key, string fallback) => s_titles?.GetString(key) ?? fallback;
 
         readonly Action<RecorderNotice> _show;
-        bool buffering, recovering;
+        bool _isBuffering, _isRecovering;
         DateTime lastRecovery = DateTime.MinValue;
-        CapturePhase lastTargetPhase = CapturePhase.Unknown;
+        CapturePhase _lastTargetPhase = CapturePhase.Unknown;
         internal RecorderNotifications(Action<RecorderNotice> present)
         {
             _show = present;
@@ -68,9 +68,9 @@ namespace F10Recorder
 
         void ClearConfirmation()
         {
-            buffering = false;
-            recovering = false;
-            lastTargetPhase = CapturePhase.Unknown;
+            _isBuffering = false;
+            _isRecovering = false;
+            _lastTargetPhase = CapturePhase.Unknown;
         }
 
         internal void PauseChanged(bool paused)
@@ -94,21 +94,21 @@ namespace F10Recorder
         {
             if (paused)
             {
-                buffering = false;
-                recovering = false;
+                _isBuffering = false;
+                _isRecovering = false;
                 return;
             }
             if (ready)
             {
-                if (!buffering)
+                if (!_isBuffering)
                 {
-                    _show(new(recovering ? Title("Recovered", "Replay recording recovered")
+                    _show(new(_isRecovering ? Title("Recovered", "Replay recording recovered")
                         : Title("Active", "Replay recording active"), "Up to " +
                         settings.ReplayMinutes + " minutes · " + (saveShortcutAvailable ? settings.HotkeyText +
                         " to save" : "Save from the overlay"), NotificationKind.RecordingReady, 4000));
                 }
-                buffering = true;
-                recovering = false;
+                _isBuffering = true;
+                _isRecovering = false;
                 // Throttle retries within one outage, never the next loss.
                 lastRecovery = DateTime.MinValue;
                 return;
@@ -117,11 +117,11 @@ namespace F10Recorder
             // for the same window through automatic startup, but reset on a genuine fault.
             if (settings.CaptureMode != "window" || phase is not (CapturePhase.Starting or CapturePhase.Buffering))
             {
-                buffering = false;
+                _isBuffering = false;
             }
             if (phase == CapturePhase.Recovering)
             {
-                recovering = true;
+                _isRecovering = true;
                 if (DateTime.UtcNow - lastRecovery > TimeSpan.FromMinutes(2))
                 {
                     lastRecovery = DateTime.UtcNow;
@@ -155,17 +155,17 @@ namespace F10Recorder
             {
                 if (paused || phase != CapturePhase.TargetMinimized)
                 {
-                    buffering = false;
+                    _isBuffering = false;
                 }
-                if (!paused && (newTargetLoss || phase != lastTargetPhase))
+                if (!paused && (newTargetLoss || phase != _lastTargetPhase))
                 {
                     _show(new(heading, message, NotificationKind.TargetWarning, 4000,
                         WindowLoss: WindowTargetSnapshot.IsWindowLoss(phase)));
                 }
-                lastTargetPhase = phase;
+                _lastTargetPhase = phase;
                 return;
             }
-            lastTargetPhase = phase;
+            _lastTargetPhase = phase;
             StateChanged(phase, message, ready, paused, settings, saveShortcutAvailable);
         }
         internal void SaveQueued()

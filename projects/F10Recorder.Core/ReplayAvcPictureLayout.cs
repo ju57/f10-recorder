@@ -6,9 +6,9 @@ namespace F10Recorder;
 // outside this subset must use the existing exporter, never guessed offsets.
 internal sealed class ReplayAvcPictureLayout
 {
-    int spsId = -1, ppsId = -1, frameBits, pocType, pocBits;
-    int previousFrame = -1, previousPoc;
-    bool bottomPoc;
+    int _spsId = -1, _ppsId = -1, _frameBits, _pocType, _pocBits;
+    int _previousFrame = -1, _previousPoc;
+    bool _hasBottomPoc;
     internal int Width
     {
         get; private set;
@@ -38,8 +38,8 @@ internal sealed class ReplayAvcPictureLayout
             {
                 throw new IOException("Replay AVC SPS reserved bits are invalid.");
             }
-            spsId = bits.Ue();
-            if (spsId > 31)
+            _spsId = bits.Ue();
+            if (_spsId > 31)
             {
                 throw new IOException("Invalid replay AVC SPS identity.");
             }
@@ -59,22 +59,22 @@ internal sealed class ReplayAvcPictureLayout
             {
                 throw new IOException("Invalid replay AVC frame-number width.");
             }
-            frameBits = frameMinus4 + 4;
-            pocType = bits.Ue();
-            if (pocType == 0)
+            _frameBits = frameMinus4 + 4;
+            _pocType = bits.Ue();
+            if (_pocType == 0)
             {
                 int pocMinus4 = bits.Ue();
                 if (pocMinus4 > 12)
                 {
                     throw new IOException("Invalid replay AVC picture-order width.");
                 }
-                pocBits = pocMinus4 + 4;
+                _pocBits = pocMinus4 + 4;
             }
-            else if (pocType == 1)
+            else if (_pocType == 1)
             {
                 throw new NotSupportedException("Replay AVC picture-order layout requires the existing exporter.");
             }
-            else if (pocType != 2)
+            else if (_pocType != 2)
             {
                 throw new IOException("Invalid replay AVC picture-order type.");
             }
@@ -112,14 +112,14 @@ internal sealed class ReplayAvcPictureLayout
             {
                 throw new IOException("Replay AVC PPS is not a reference NAL.");
             }
-            ppsId = bits.Ue();
+            _ppsId = bits.Ue();
             int referencedSps = bits.Ue();
-            if (ppsId > 255 || spsId < 0 || referencedSps != spsId)
+            if (_ppsId > 255 || _spsId < 0 || referencedSps != _spsId)
             {
                 throw new IOException("Replay AVC PPS references an unavailable SPS.");
             }
             bits.Read(1);
-            bottomPoc = bits.Read(1) != 0;
+            _hasBottomPoc = bits.Read(1) != 0;
             if (bits.Ue() != 0)
             {
                 throw new NotSupportedException("Replay AVC slice groups require the existing exporter.");
@@ -172,20 +172,20 @@ internal sealed class ReplayAvcPictureLayout
         {
             throw new NotSupportedException("Replay AVC slice prediction requires the existing exporter.");
         }
-        if (ppsId < 0 || bits.Ue() != ppsId)
+        if (_ppsId < 0 || bits.Ue() != _ppsId)
         {
             throw new IOException("Replay AVC picture references an unavailable PPS.");
         }
-        int frameNumber = bits.Read(frameBits);
+        int frameNumber = bits.Read(_frameBits);
         if (idr && frameNumber != 0)
         {
             throw new IOException("Replay AVC IDR frame number is invalid.");
         }
-        if (!idr && previousFrame < 0)
+        if (!idr && _previousFrame < 0)
         {
             throw new IOException("Replay AVC chunk starts without an independent picture.");
         }
-        if (!idr && frameNumber != (previousFrame + 1) % (1 << frameBits))
+        if (!idr && frameNumber != (_previousFrame + 1) % (1 << _frameBits))
         {
             throw new NotSupportedException("Replay AVC reference picture order requires the existing exporter.");
         }
@@ -193,10 +193,10 @@ internal sealed class ReplayAvcPictureLayout
         {
             bits.Ue();
         }
-        if (pocType == 0)
+        if (_pocType == 0)
         {
-            int poc = bits.Read(pocBits);
-            if (bottomPoc && bits.Ue() != 0)
+            int poc = bits.Read(_pocBits);
+            if (_hasBottomPoc && bits.Ue() != 0)
             {
                 throw new NotSupportedException("Replay AVC field-order offsets require the existing exporter.");
             }
@@ -204,21 +204,21 @@ internal sealed class ReplayAvcPictureLayout
             {
                 throw new IOException("Replay AVC IDR picture-order count is invalid.");
             }
-            if (!idr && poc != (previousPoc + 2) % (1 << pocBits))
+            if (!idr && poc != (_previousPoc + 2) % (1 << _pocBits))
             {
                 throw new NotSupportedException("Replay AVC presentation reordering requires the existing exporter.");
             }
-            previousPoc = poc;
+            _previousPoc = poc;
         }
         // Type2 reference pictures derive their progressive POC from the proven
         // increasing frame_num. Type0 additionally requires successive even POC.
-        previousFrame = frameNumber;
+        _previousFrame = frameNumber;
     }
 
     sealed class Bits
     {
-        readonly byte[] bytes;
-        int position;
+        readonly byte[] _bytes;
+        int _position;
         internal Bits(byte[] nal, bool prefix = false)
         {
             var rbsp = new List<byte>(nal.Length);
@@ -242,18 +242,18 @@ internal sealed class ReplayAvcPictureLayout
                 rbsp.Add(value);
                 zeros = value == 0 ? zeros + 1 : 0;
             }
-            bytes = rbsp.ToArray();
+            _bytes = rbsp.ToArray();
         }
         internal int Read(int count)
         {
-            if (count < 0 || count > 30 || bytes.Length * 8 - position < count)
+            if (count < 0 || count > 30 || _bytes.Length * 8 - _position < count)
             {
                 throw new IOException("Replay AVC picture/configuration header is truncated.");
             }
             int value = 0;
-            for (int n = 0; n < count; n++, position++)
+            for (int n = 0; n < count; n++, _position++)
             {
-                value = (value << 1) | (bytes[position / 8] >> (7 - position % 8) & 1);
+                value = (value << 1) | (_bytes[_position / 8] >> (7 - _position % 8) & 1);
             }
             return value;
         }

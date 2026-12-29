@@ -23,15 +23,15 @@ internal sealed class ReplayPacketReadResult(ReplayPacketReadOutcome[] rows) : I
 // by already parsed sample extents and complete contiguous mdat coverage.
 internal sealed class ReplayPacketReadWork(ReplayPacketReadAt readAt)
 {
-    int active;
-    internal bool Joined => Volatile.Read(ref active) == 0;
+    int _active;
+    internal bool Joined => Volatile.Read(ref _active) == 0;
     internal bool Used
     {
         get; private set;
     }
     internal readonly List<ReplayPacketWorkTiming> Batches = [];
     internal long ReadBytes, PeakReadBufferBytes, PlannedCapacityBytes, PeakAccountedCapacityBytes;
-    long liveReadBytes;
+    long _liveReadBytes;
     internal double ReadMilliseconds, NalHashMilliseconds, SampleHashMilliseconds;
     internal object Report() => new
     {
@@ -86,7 +86,7 @@ internal sealed class ReplayPacketReadWork(ReplayPacketReadAt readAt)
         var timing = new ReplayPacketWorkTiming();
         var lifetime = new ReplayWorkerLifetime();
         Used = true;
-        Volatile.Write(ref active, 1);
+        Volatile.Write(ref _active, 1);
         Batches.Add(timing);
         try
         {
@@ -103,7 +103,7 @@ internal sealed class ReplayPacketReadWork(ReplayPacketReadAt readAt)
                     {
                         throw new IOException("Checked-read buffer exceeded4MiB.");
                     }
-                    long total = checked(metadataAllowance + Interlocked.Add(ref liveReadBytes, buffer.Length));
+                    long total = checked(metadataAllowance + Interlocked.Add(ref _liveReadBytes, buffer.Length));
                     charged = true;
                     long peak;
                     do
@@ -171,7 +171,7 @@ internal sealed class ReplayPacketReadWork(ReplayPacketReadAt readAt)
                     ArrayPool<byte>.Shared.Return(buffer);
                     if (charged)
                     {
-                        Interlocked.Add(ref liveReadBytes, -buffer.Length);
+                        Interlocked.Add(ref _liveReadBytes, -buffer.Length);
                     }
                 }
             }, result => result.CapacityBytes, (result, pump) =>
@@ -192,7 +192,7 @@ internal sealed class ReplayPacketReadWork(ReplayPacketReadAt readAt)
             SampleHashMilliseconds = totals.Sum(t => t.Sample);
             if (lifetime.Joined)
             {
-                Volatile.Write(ref active, 0);
+                Volatile.Write(ref _active, 0);
             }
         }
     }
