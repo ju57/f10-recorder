@@ -56,6 +56,20 @@ audio and video track boundaries after edit lists was 14.19 ms at
 either end across the twelve files. This is a track timing check.
 It does not measure optical display latency or acoustic sync.
 
+### Collecting acquisition times
+
+For the numbered source and the two games, the private launcher set
+`FFREPORT` only on the test worker. Its FFmpeg children wrote a debug
+report (level 48) to a random, current-user-only named pipe. The reader
+checked the client process ID and executable path and kept a separate
+log per process. The normal warning-level output stayed in place.
+
+Use the capture process for each session. Pair its native timestamps
+in 100 ns units with the input indices and output decisions of FFmpeg's
+frame-rate filter. Keep the report, segment list and presentation log
+together. The timing results include this instrumentation. They do
+not measure capture overhead or establish a performance baseline.
+
 ## Which window is recorded
 
 [Window selection](../../src/WindowCaptureTarget.cs) keeps the
@@ -305,8 +319,22 @@ with [#106](https://github.com/ju57/f10-recorder/issues/106).
 
 ## Evidence identifiers
 
-The calibration receipt and media stay private. These SHA-256 values
-identify the retained inputs for rechecking the results.
+The five Saves, segment inventories, timing traces, private build and
+calibration receipt were available on the reference PC on 29 December
+2026. Keep them private and preserve the failed attempts alongside
+the successful trials. They are needed to reproduce the frame joins,
+recheck storage compatibility and review the disputed display events.
+
+To recheck a trial, match the build and inventory hashes below, then
+verify each file against the inventory. Decode both tracks to the end
+and repeat the joins and marker checks above. A missing or changed
+input leaves the affected observation unverified on a new candidate.
+
+Keep the originals until the owner releases the hold after independent
+review and any dependent comparisons. Follow the [artifact lifecycle](../../tests/artifact-lifecycle.md)
+and [scoped cleanup](../agents/operations.md#scoped-cleanup) before
+retiring any copy. Preserve the audit record permanently. A merge alone
+does not release these files.
 
 | Item | SHA-256 |
 | --- | --- |

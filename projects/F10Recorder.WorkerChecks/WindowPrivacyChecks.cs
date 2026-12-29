@@ -380,14 +380,17 @@ internal static class WindowPrivacyChecks
                     Note($"Launch rejected before encoder admission with {status.Phase}.");
                 }
             }
-            if (!screenshots && !live &&
-                System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => !screen.Primary) is { } second)
+            void FollowSecondDisplay(System.Windows.Forms.Screen expected)
             {
                 Send("secondDisplay");
-                Until(() => System.Windows.Forms.Screen.FromHandle((nint)first.Handle).Bounds == second.Bounds &&
-                    SameDisplay(Call(new()), second), "Notifications did not follow the original window.");
+                Until(() => System.Windows.Forms.Screen.FromHandle((nint)first.Handle).Bounds == expected.Bounds &&
+                    SameDisplay(Call(new()), expected), "Notifications did not follow the original window.");
                 Note("Paused worker followed the selected window to the second screen.");
             }
+            var second = !screenshots && !live
+                ? System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => !screen.Primary)
+                : null;
+            if (second != null) FollowSecondDisplay(second);
             display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
             Observe(target, "minimize", CapturePhase.TargetMinimized);
             Check(SameDisplay(Call(new()), display), "Minimization moved the notification to another display.");
@@ -395,7 +398,7 @@ internal static class WindowPrivacyChecks
             Send("restore");
             Until(() => target.Read().Available, "Original failed to restore.");
             Check(target.Read().Generation != initial.Generation, "Restore reused stale generation.");
-            if (!screenshots && !live && System.Windows.Forms.Screen.AllScreens.Length > 1)
+            if (second != null)
             {
                 Send("moveAndMinimize");
                 Until(() => target.Read().Phase == CapturePhase.TargetMinimized, "Moved window did not minimize.");
@@ -404,9 +407,12 @@ internal static class WindowPrivacyChecks
                     "Immediate minimization lost the new display.");
                 Send("restore");
                 Until(() => target.Read().Available, "Moved window failed to restore.");
-                display = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
-                Check(moved.DeviceName == display.DeviceName && SameDisplay(Call(new()), display),
+                var restored = System.Windows.Forms.Screen.FromHandle((nint)first.Handle);
+                Check(moved.DeviceName == restored.DeviceName && SameDisplay(Call(new()), restored),
                     "Restoration changed the selected display.");
+                FollowSecondDisplay(second);
+                Check(!display.Primary && SameDisplay(Call(new()), display),
+                    "Replacement must be checked against the original non-primary display.");
             }
             Note("Original restored with a fresh generation.");
             Observe(target, "duplicate", CapturePhase.WaitingForTarget);

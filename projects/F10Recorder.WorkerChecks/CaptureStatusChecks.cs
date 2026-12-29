@@ -333,6 +333,21 @@ internal static class CaptureStatusChecks
                 !WindowReplayProfile.CheckDelivery(original, ref interrupted, true, sample).Available,
                 "Uncommitted proof or another interruption erased the original latch.");
         });
+        static void RejectTimestamp(string row)
+        {
+            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, Generation = 7 };
+            using var input = new MemoryStream(new byte[WindowMotion.FrameBytes * WindowMotion.MaximumFrames]);
+            using var pictures = new WindowMotion(target);
+            using var times = new StringReader(row);
+            var probe = new WindowReturnProbe();
+            var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
+            Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(input, pictures, times), 7, false) &&
+                input.Position == WindowMotion.FrameBytes &&
+                probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
+                "Unpaired timing did not interrupt the read.");
+            Require(row.Length < 64 || times.Peek() == '0', "An oversized input record was consumed.");
+        }
+
         Check("window-return-pairs-input-times-with-raw-pictures", () =>
         {
             var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, Generation = 7 };
@@ -341,31 +356,12 @@ internal static class CaptureStatusChecks
                 args[Array.IndexOf(args, "-stats_enc_pre_fmt") + 1] == "{n} {ptsi} {tbi}" &&
                 args[Array.IndexOf(args, "-fps_mode") + 1] == "passthrough", "Reader retimed its input.");
             foreach (string row in new[] { "", "0 0 1/12", "1 0 1/10000000", "0 -1 1/10000000", "0 x 1/10000000" })
-            {
-                using var input = new MemoryStream(new byte[WindowMotion.FrameBytes * WindowMotion.MaximumFrames]);
-                using var motion = new WindowMotion(target);
-                using var times = new StringReader(row + "\n");
-                var probe = new WindowReturnProbe();
-                var waiting = new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Generation = 7 };
-                Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(input, motion, times), 7, false) &&
-                    input.Position == WindowMotion.FrameBytes &&
-                    probe.Waiting(waiting, WindowCanvas.FullHd).Phase == CapturePhase.Recovering,
-                    "Unpaired timing did not interrupt the read.");
-            }
+                RejectTimestamp(row + "\n");
         });
         Check("window-return-limits-timestamp-records", () =>
         {
-            var target = new WindowTargetSnapshot { Phase = CapturePhase.Starting, Handle = 123, Generation = 7 };
             foreach (string row in new[] { "0 0 1/10000000", new string('0', 4096) + "\n" })
-            {
-                using var input = new MemoryStream(new byte[WindowMotion.FrameBytes * WindowMotion.MaximumFrames]);
-                using var pictures = new WindowMotion(target);
-                using var times = new StringReader(row);
-                var probe = new WindowReturnProbe();
-                Require(!probe.JoinReader(WindowReturnProbe.ReadAsync(input, pictures, times), 7, false) &&
-                    input.Position == WindowMotion.FrameBytes && (row.Length < 64 || times.Peek() == '0'),
-                    "An unterminated or oversized input record was consumed.");
-            }
+                RejectTimestamp(row);
         });
         static void SetRegion(byte[] frame, int pixels, int level, int alpha)
         {
@@ -385,12 +381,12 @@ internal static class CaptureStatusChecks
             long? interrupted = null;
             Require(!WindowReplayProfile.CheckDelivery(target, ref interrupted, true).Available,
                 "The stall was not latched.");
-            bool Released(int[] levels, int[] milliseconds = null, int deliveryStep = 0)
+            bool Released(int[] levels, int[] acquisitionMilliseconds = null, int deliveryStepMilliseconds = 0)
             {
                 var frame = new byte[WindowMotion.FrameBytes];
                 long end = System.Diagnostics.Stopwatch.GetTimestamp();
-                long step = deliveryStep == 0 ? System.Diagnostics.Stopwatch.Frequency / 12
-                    : System.Diagnostics.Stopwatch.Frequency * deliveryStep / 1000;
+                long step = deliveryStepMilliseconds == 0 ? System.Diagnostics.Stopwatch.Frequency / 12
+                    : System.Diagnostics.Stopwatch.Frequency * deliveryStepMilliseconds / 1000;
                 long first = end - (levels.Length - 1) * step;
                 using var pictures = new WindowMotion(target, first - step);
                 var epoch = System.Diagnostics.Stopwatch.GetElapsedTime(0, first);
@@ -398,9 +394,9 @@ internal static class CaptureStatusChecks
                 {
                     SetRegion(frame, 287, levels[i], i);
                     long delivered = end - (levels.Length - 1 - i) * step;
-                    TimeSpan acquired = milliseconds == null
+                    TimeSpan acquired = acquisitionMilliseconds == null
                         ? TimeSpan.FromTicks(i * TimeSpan.TicksPerSecond / 12)
-                        : TimeSpan.FromMilliseconds(milliseconds[i]);
+                        : TimeSpan.FromMilliseconds(acquisitionMilliseconds[i]);
                     pictures.Observe(frame, delivered, epoch + acquired);
                 }
                 return WindowReplayProfile.CheckDelivery(target, ref interrupted, false, pictures).Available;
@@ -411,8 +407,9 @@ internal static class CaptureStatusChecks
             Require(!Released(updates, [0, 83, 166, 166, 333, 416]), "Duplicate input time accepted.");
             Require(!Released(updates, [0, 83, 166, 80, 333, 416]), "Backward input time accepted.");
             Require(!Released(updates, [0, 1, 2, 3, 4, 5]), "Buffered burst looked fresh at the pipe.");
-            Require(!Released(updates, [0, 83, 166, 250, 333, 416], 120), "Growing delivery delay went undetected.");
-            Require(!Released(updates, deliveryStep: 2), "Rapid replay of old input looked fresh.");
+            Require(!Released(updates, [0, 83, 166, 250, 333, 416], deliveryStepMilliseconds: 120),
+                "Growing delivery delay went undetected.");
+            Require(!Released(updates, deliveryStepMilliseconds: 2), "Rapid replay of old input looked fresh.");
             using (var relative = new WindowMotion(target))
             {
                 var old = new byte[WindowMotion.FrameBytes];
