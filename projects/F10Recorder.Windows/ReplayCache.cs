@@ -735,11 +735,10 @@ internal sealed partial class ReplayCache : IDisposable
                         throw new OutputEvidenceInvalid("Replay scratch exceeded its declared per-file peak.");
                     }
                 }
-                else
-                    if (volumeReservations != null)
-                    {
-                        throw new OutputEvidenceInvalid("Replay scratch has no declared shared-storage claims.");
-                    }
+                else if (volumeReservations != null)
+                {
+                    throw new OutputEvidenceInvalid("Replay scratch has no declared shared-storage claims.");
+                }
                 RequireTarget(output.Target, new(extent.Volume, extent.AllocationUnit, 0));
                 if (!workIdentities.Add(extent.Identity) ||
                     namespaces.Values.Any(e => e.Volume == extent.Volume && e.Identity == extent.Identity))
@@ -811,11 +810,10 @@ internal sealed partial class ReplayCache : IDisposable
                         AvailableBytes = Math.Min(capacity.AvailableBytes, outputCapacity.AvailableBytes)
                     };
                 }
-                else
-                    if (outputRemaining > outputCapacity.AvailableBytes)
-                    {
-                        throw new IOException("Replay output capacity cannot hold remaining output/finalization demand on its target volume.");
-                    }
+                else if (outputRemaining > outputCapacity.AvailableBytes)
+                {
+                    throw new IOException("Replay output capacity cannot hold remaining output/finalization demand on its target volume.");
+                }
             }
             if (remaining > capacity.AvailableBytes)
             {
@@ -1340,30 +1338,29 @@ internal sealed partial class ReplayCache : IDisposable
                 if (RetainSourceNamespaceForQualificationChecks && session.PreserveEvidence)
                 { /* Explicit bounded qualification retention; budgets/health still run below. */
                 }
+                else if (useOwnedProductionFiles)
+                {
+                    if (Directory.GetFiles(session.Info.Directory, "chunk-*" + session.Info.Extension)
+                        .Any(path => StringComparer.OrdinalIgnoreCase.Compare(path, oldest) < 0 &&
+                            !pruningPins.Contains(path)))
+                    {
+                        Cleanup(() => ReplayCacheFileOperations.Prune(session.Info.Directory,
+                            session.Info.Extension, oldest, pruningPins,
+                            () => nativeNamespaceChanged?.Invoke()), session.Info.Directory);
+                    }
+                }
                 else
-                    if (useOwnedProductionFiles)
+                {
+                    foreach (string path in Directory.GetFiles(session.Info.Directory,
+                        "chunk-*" + session.Info.Extension))
                     {
-                        if (Directory.GetFiles(session.Info.Directory, "chunk-*" + session.Info.Extension)
-                            .Any(path => StringComparer.OrdinalIgnoreCase.Compare(path, oldest) < 0 &&
-                                !pruningPins.Contains(path)))
+                        if (StringComparer.OrdinalIgnoreCase.Compare(path, oldest) < 0 &&
+                            !pruningPins.Contains(path))
                         {
-                            Cleanup(() => ReplayCacheFileOperations.Prune(session.Info.Directory,
-                                session.Info.Extension, oldest, pruningPins,
-                                () => nativeNamespaceChanged?.Invoke()), session.Info.Directory);
+                            Cleanup(() => files.DeleteFile(path), path);
                         }
                     }
-                    else
-                    {
-                        foreach (string path in Directory.GetFiles(session.Info.Directory,
-                            "chunk-*" + session.Info.Extension))
-                        {
-                            if (StringComparer.OrdinalIgnoreCase.Compare(path, oldest) < 0 &&
-                                !pruningPins.Contains(path))
-                            {
-                                Cleanup(() => files.DeleteFile(path), path);
-                            }
-                        }
-                    }
+                }
                 Phase("lengths");
                 long limit = (long)((session.Info.ReplaySeconds + 30) * session.Info.NominalBitsPerSecond / 8 * 1.5);
                 // Pruning is finished. One fresh native inventory supplies both EOF

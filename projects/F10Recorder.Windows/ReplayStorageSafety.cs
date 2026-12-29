@@ -308,11 +308,10 @@ internal sealed class ReplayStorageStopLatch
                 lease.Lock = new FileStream(lockPath, FileMode.Open, FileAccess.Read, FileShare.None);
                 TrustedStorage.ValidateFile(lockPath);
             }
-            else
-                if (Exists(lease.BasePath + ".json") || Exists(lease.BasePath + ".pending"))
-                {
-                    throw new IOException("The storage stop hold has no corresponding protected lock.");
-                }
+            else if (Exists(lease.BasePath + ".json") || Exists(lease.BasePath + ".pending"))
+            {
+                throw new IOException("The storage stop hold has no corresponding protected lock.");
+            }
             return lease;
         }
         catch

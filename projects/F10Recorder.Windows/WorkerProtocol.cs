@@ -225,22 +225,21 @@ internal sealed class WorkerStatus
             }
             result.State = ReplayRejections.StorageHold;
         }
-        else
-            if (Paused)
-            {
-                result.Ready = false;
-                result.CanSave = CanSave && Phase == CapturePhase.Paused && !Ready && !Applying && !Stopping &&
-                    Metrics is
-                    {
-                        CaptureProcessId: 0, ReplayStorageSafetyHeld: false,
-                        BufferedSeconds: >= ReplayCache.MinimumSaveSeconds
-                    };
-                if (Phase == CapturePhase.Buffering || Phase == CapturePhase.Paused && Ready)
+        else if (Paused)
+        {
+            result.Ready = false;
+            result.CanSave = CanSave && Phase == CapturePhase.Paused && !Ready && !Applying && !Stopping &&
+                Metrics is
                 {
-                    result.State = "Replay paused.";
-                    result.Phase = CapturePhase.Paused;
-                }
+                    CaptureProcessId: 0, ReplayStorageSafetyHeld: false,
+                    BufferedSeconds: >= ReplayCache.MinimumSaveSeconds
+                };
+            if (Phase == CapturePhase.Buffering || Phase == CapturePhase.Paused && Ready)
+            {
+                result.State = "Replay paused.";
+                result.Phase = CapturePhase.Paused;
             }
+        }
         if (Config != null)
         {
             result.Config = new Settings();

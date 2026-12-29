@@ -72,16 +72,15 @@ internal sealed class WorkerLoop : SynchronizationContext
                         action();
                     }
                 }
+                else if (message.Window == IntPtr.Zero && message.Id == 0x113)
+                {
+                    Tick?.Invoke();
+                }
                 else
-                    if (message.Window == IntPtr.Zero && message.Id == 0x113)
-                    {
-                        Tick?.Invoke();
-                    }
-                    else
-                    {
-                        TranslateMessage(ref message);
-                        DispatchMessage(ref message);
-                    }
+                {
+                    TranslateMessage(ref message);
+                    DispatchMessage(ref message);
+                }
             }
         }
         finally

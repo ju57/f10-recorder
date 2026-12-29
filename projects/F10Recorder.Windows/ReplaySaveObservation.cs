@@ -64,17 +64,16 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
             {
                 complete = conservativeGlobal();
             }
+            else if (current.RequiresConservative)
+            {
+                conservativeLocal();
+                RequireNotPoisoned();
+                complete = conservativeGlobal();
+            }
             else
-                if (current.RequiresConservative)
-                {
-                    conservativeLocal();
-                    RequireNotPoisoned();
-                    complete = conservativeGlobal();
-                }
-                else
-                {
-                    complete = observeGlobal(current);
-                }
+            {
+                complete = observeGlobal(current);
+            }
             RequireNotPoisoned();
             return complete;
         }

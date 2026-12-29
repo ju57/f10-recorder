@@ -485,17 +485,15 @@ internal static class ReplaySaveExport
                 request.Preparation.Complete(request, plan, indices[preparedInput]);
                 request.NativeFiles.AdoptPreparedBoundary();
             }
-            else
-                if (request.NativeFiles != null)
-                {
-                    request.NativeFiles.CreateWorkspace();
-                }
-                else
-                    if (!CreateWorkDirectory(request.WorkDirectory, IntPtr.Zero))
-                    {
-                        throw new Win32Exception(Marshal.GetLastWin32Error(),
-                            "Cannot create an exclusive replay workspace.");
-                    }
+            else if (request.NativeFiles != null)
+            {
+                request.NativeFiles.CreateWorkspace();
+            }
+            else if (!CreateWorkDirectory(request.WorkDirectory, IntPtr.Zero))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(),
+                    "Cannot create an exclusive replay workspace.");
+            }
             request.OwnWorkDirectory = true;
             request.SelectRecipe(RecipeFor(construction));
             var boundaries = new Dictionary<int, (string Path, ReplayTransportIndex Index)>();

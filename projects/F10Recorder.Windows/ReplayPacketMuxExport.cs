@@ -182,15 +182,14 @@ internal static class ReplayPacketMuxExport
                                             writer.Video(body.Payload(item), item.Picture.Idr);
                                         }
                                     }
+                                    else if (item.Microphone)
+                                    {
+                                        Microphone(item.Audio, body.Payload(item));
+                                    }
                                     else
-                                        if (item.Microphone)
-                                        {
-                                            Microphone(item.Audio, body.Payload(item));
-                                        }
-                                        else
-                                        {
-                                            Audio(item.Audio, body.Payload(item));
-                                        }
+                                    {
+                                        Audio(item.Audio, body.Payload(item));
+                                    }
                                 }
                                 sources++;
                                 bytes = checked(bytes + body.SourceBytes);

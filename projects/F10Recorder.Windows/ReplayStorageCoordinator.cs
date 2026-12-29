@@ -522,11 +522,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 {
                     Stop(next.Reason);
                 }
-                else
-                    if (notify)
-                    {
-                        Warning?.Invoke(next.Reason);
-                    }
+                else if (notify)
+                {
+                    Warning?.Invoke(next.Reason);
+                }
             }
             catch (ReplayVolumeReservationBusyException) when (Stopwatch.GetElapsedTime(lastFresh).TotalMilliseconds < MaximumObservationGapMilliseconds)
             {

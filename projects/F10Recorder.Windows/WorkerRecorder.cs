@@ -146,15 +146,14 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             status = next;
             sequence = next.Sequence;
         }
+        else if (next.Revision >= status.Revision)
+        {
+            status = next;
+        }
         else
-            if (next.Revision >= status.Revision)
-            {
-                status = next;
-            }
-            else
-            {
-                return;
-            }
+        {
+            return;
+        }
         if (previousContext != EngineCapabilityContext || status.Applying ||
             status.Phase is CapturePhase.Recovering or CapturePhase.Reconnecting or CapturePhase.Unknown)
         {

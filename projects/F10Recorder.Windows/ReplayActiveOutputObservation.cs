@@ -85,27 +85,26 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
                 throw new ReplayOutputIdentityException("Validated output length changed after metadata observer closure.");
             }
         }
+        else if (owned == null)
+        {
+            var handle = ReplayStorage.OpenInventory(path);
+            try
+            {
+                current = ReplayStorage.ObserveInventory(handle, before.Extent);
+                identity = current;
+                owned = handle;
+            }
+            catch
+            {
+                handle.Dispose();
+                throw;
+            }
+        }
         else
-            if (owned == null)
-            {
-                var handle = ReplayStorage.OpenInventory(path);
-                try
-                {
-                    current = ReplayStorage.ObserveInventory(handle, before.Extent);
-                    identity = current;
-                    owned = handle;
-                }
-                catch
-                {
-                    handle.Dispose();
-                    throw;
-                }
-            }
-            else
-            {
-                Match(before, identity);
-                current = ReplayStorage.RefreshInventoryAllocation(owned, identity);
-            }
+        {
+            Match(before, identity);
+            current = ReplayStorage.RefreshInventoryAllocation(owned, identity);
+        }
         Match(ReplayStorage.DirectoryLeaf(path), current);
         return current;
     }

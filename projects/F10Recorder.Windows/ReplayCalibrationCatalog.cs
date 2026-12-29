@@ -439,28 +439,25 @@ internal static partial class ReplayCalibrationCatalog
                     return false;
                 }
             }
-            else
-                if (model.Playback is { } playback)
+            else if (model.Playback is { } playback)
+            {
+                if (!PlaybackApplicable(model, playback, hostIdentity))
                 {
-                    if (!PlaybackApplicable(model, playback, hostIdentity))
-                    {
-                        return false;
-                    }
+                    return false;
                 }
-                else
-                    if (model.PrivateReceipt is { } binding)
-                    {
-                        if (model.ReplayMinutes != 5 || model.Revision != PrivateRevision(revision, binding.FileHash)
-                            || !PrivateReceiptStillPresent(binding))
-                        {
-                            return false;
-                        }
-                    }
-                    else
-                        if (model.Revision != RuntimeRevision(revision, model.Measurement))
-                        {
-                            return false;
-                        }
+            }
+            else if (model.PrivateReceipt is { } binding)
+            {
+                if (model.ReplayMinutes != 5 || model.Revision != PrivateRevision(revision, binding.FileHash)
+                    || !PrivateReceiptStillPresent(binding))
+                {
+                    return false;
+                }
+            }
+            else if (model.Revision != RuntimeRevision(revision, model.Measurement))
+            {
+                return false;
+            }
             var capacity = ReplayStorage.ObserveCapacity(destination);
             if (capacity.Volume != model.Volume || capacity.AllocationUnit != model.AllocationUnit
                 || GetDriveType(capacity.Volume) != 3)
@@ -677,43 +674,42 @@ internal static partial class ReplayCalibrationCatalog
         {
             Require(receipt.ExporterIdentity == original.Exporter, "Original exporter changed.");
         }
-        else
-            if (receipt.ExporterIdentity == ReplayReferenceModel.ExporterIdentity)
+        else if (receipt.ExporterIdentity == ReplayReferenceModel.ExporterIdentity)
+        {
+            if (receipt.Build != null && receipt.Build != ReplayBuildEvidence.ExactOnly)
             {
-                if (receipt.Build != null && receipt.Build != ReplayBuildEvidence.ExactOnly)
-                {
-                    RequireBuildFiles();
-                }
-                Require(receipt.Build == null || receipt.Build == ReplayBuildEvidence.ExactOnly
-                    || receipt.Build == ReplayBuildEvidence.Current, "Build evidence changed.");
-            }
-            else
-            {
-                var exporter = ReplayExporterIdentity.ForCurrentEngine(receipt.ExporterIdentity);
-                if (exporter?.Policy != ReplaySaveExport.PolicyIdentity ||
-                    receipt.Build == ReplayBuildEvidence.ExactOnly)
-                {
-                    throw new ReplayBuildException(ReplayBuildProblem.Incompatible,
-                        "Revalidate storage for this build.");
-                }
                 RequireBuildFiles();
-                if (ReplayBuildEvidence.Current == null)
-                {
-                    throw new ReplayBuildException(ReplayBuildProblem.Incompatible,
-                        "Revalidate storage for this build.");
-                }
-                var proof = BuildProof(receipt, exporter, directory);
-                if (proof == null)
-                {
-                    throw new ReplayBuildException(ReplayBuildProblem.MissingProof,
-                        "Supply historical build evidence.");
-                }
-                if (!proof.Matches(exporter))
-                {
-                    throw new ReplayBuildException(ReplayBuildProblem.Incompatible,
-                        "Revalidate storage for this build.");
-                }
             }
+            Require(receipt.Build == null || receipt.Build == ReplayBuildEvidence.ExactOnly
+                || receipt.Build == ReplayBuildEvidence.Current, "Build evidence changed.");
+        }
+        else
+        {
+            var exporter = ReplayExporterIdentity.ForCurrentEngine(receipt.ExporterIdentity);
+            if (exporter?.Policy != ReplaySaveExport.PolicyIdentity ||
+                receipt.Build == ReplayBuildEvidence.ExactOnly)
+            {
+                throw new ReplayBuildException(ReplayBuildProblem.Incompatible,
+                    "Revalidate storage for this build.");
+            }
+            RequireBuildFiles();
+            if (ReplayBuildEvidence.Current == null)
+            {
+                throw new ReplayBuildException(ReplayBuildProblem.Incompatible,
+                    "Revalidate storage for this build.");
+            }
+            var proof = BuildProof(receipt, exporter, directory);
+            if (proof == null)
+            {
+                throw new ReplayBuildException(ReplayBuildProblem.MissingProof,
+                    "Supply historical build evidence.");
+            }
+            if (!proof.Matches(exporter))
+            {
+                throw new ReplayBuildException(ReplayBuildProblem.Incompatible,
+                    "Revalidate storage for this build.");
+            }
+        }
         if (receipt.HostFacts != null)
         {
             Require(receipt.HostFacts.Valid() && receipt.HostFacts.Identity == receipt.HostIdentity,
@@ -947,14 +943,13 @@ internal static partial class ReplayCalibrationCatalog
                 UniqueProperties(property.Value);
             }
         }
-        else
-            if (element.ValueKind == JsonValueKind.Array)
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
             {
-                foreach (var item in element.EnumerateArray())
-                {
-                    UniqueProperties(item);
-                }
+                UniqueProperties(item);
             }
+        }
     }
 }
 

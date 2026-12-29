@@ -498,20 +498,19 @@ internal sealed class ReplayNativeExportScope : IDisposable
             {
                 main = lease.ObserveNative();
             }
+            else if (members.TryGetValue(request.Partial, out var member))
+            {
+                main = member.Observer.Observe();
+            }
             else
-                if (members.TryGetValue(request.Partial, out var member))
+            {
+                // Absence is checked anew; a foreign reserved name is not
+                // silently adopted as a created output or allocation credit.
+                if (OutputLeafExists(request.Partial))
                 {
-                    main = member.Observer.Observe();
+                    throw new IOException("Unowned file appeared at the reserved output name.");
                 }
-                else
-                {
-                    // Absence is checked anew; a foreign reserved name is not
-                    // silently adopted as a created output or allocation credit.
-                    if (OutputLeafExists(request.Partial))
-                    {
-                        throw new IOException("Unowned file appeared at the reserved output name.");
-                    }
-                }
+            }
             if (main != null)
             {
                 conservative |= main.Links != 1;

@@ -345,38 +345,37 @@ internal static partial class ReplayCalibrationCatalog
                     || s.Source.EvidenceHash == c.Packet.Source.EvidenceHash),
                         "C00 needs a new current acquisition and fixture after the freeze.");
         }
+        else if (same)
+        {
+            source = c00.Packet;
+            Require(c.ParentReceiptHash == c00.ConfirmationHash &&
+                c.ParentAcquisitionIdentity == source.AcquisitionIdentity
+                && c.Packet.AcquisitionIdentity == source.AcquisitionIdentity &&
+                    c.Packet.Capture == source.Capture && c.Packet.Source == source.Source
+                && c.Packet.Scope == source.Scope && c.Packet.CaptureArgumentsHash == source.CaptureArgumentsHash
+                && Math.Abs(c.Packet.OutputEnd - source.OutputEnd) <= .000001
+                && Math.Abs(c.Packet.OutputStart - (source.OutputEnd - 60)) <= .000001,
+                "v10 retained minute must derive from the SAME genuine C00 final [b-60,b].");
+            model = model with
+            {
+                Scope = source.Scope
+            };
+        }
         else
-            if (same)
+        {
+            Require(c.ParentReceiptHash == f.Parents[1].Sha256 &&
+                c.ParentAcquisitionIdentity == source.AcquisitionIdentity
+                && c.Packet.AcquisitionIdentity == source.AcquisitionIdentity &&
+                    c.Packet.Capture == source.Capture && c.Packet.Source == source.Source
+                && c.Packet.Scope == source.Scope && c.Packet.CaptureArgumentsHash == source.CaptureArgumentsHash
+                && Math.Abs(c.Packet.OutputEnd - source.OutputEnd) <= 0.000001
+                && Math.Abs(c.Packet.OutputStart - (source.OutputEnd - 60)) <= 0.000001,
+                "Retained confirmation must use original successful 30m H03's fixed final [b−60,b] selection.");
+            model = model with
             {
-                source = c00.Packet;
-                Require(c.ParentReceiptHash == c00.ConfirmationHash &&
-                    c.ParentAcquisitionIdentity == source.AcquisitionIdentity
-                    && c.Packet.AcquisitionIdentity == source.AcquisitionIdentity &&
-                        c.Packet.Capture == source.Capture && c.Packet.Source == source.Source
-                    && c.Packet.Scope == source.Scope && c.Packet.CaptureArgumentsHash == source.CaptureArgumentsHash
-                    && Math.Abs(c.Packet.OutputEnd - source.OutputEnd) <= .000001
-                    && Math.Abs(c.Packet.OutputStart - (source.OutputEnd - 60)) <= .000001,
-                    "v10 retained minute must derive from the SAME genuine C00 final [b-60,b].");
-                model = model with
-                {
-                    Scope = source.Scope
-                };
-            }
-            else
-            {
-                Require(c.ParentReceiptHash == f.Parents[1].Sha256 &&
-                    c.ParentAcquisitionIdentity == source.AcquisitionIdentity
-                    && c.Packet.AcquisitionIdentity == source.AcquisitionIdentity &&
-                        c.Packet.Capture == source.Capture && c.Packet.Source == source.Source
-                    && c.Packet.Scope == source.Scope && c.Packet.CaptureArgumentsHash == source.CaptureArgumentsHash
-                    && Math.Abs(c.Packet.OutputEnd - source.OutputEnd) <= 0.000001
-                    && Math.Abs(c.Packet.OutputStart - (source.OutputEnd - 60)) <= 0.000001,
-                    "Retained confirmation must use original successful 30m H03's fixed final [b−60,b] selection.");
-                model = model with
-                {
-                    Scope = source.Scope
-                }; // output provenance stays in the ORIGINAL 30m context
-            }
+                Scope = source.Scope
+            }; // output provenance stays in the ORIGINAL 30m context
+        }
         ValidatePair(c.Packet, c.Exact);
         foreach (var output in new[] { c.Packet, c.Exact })
         {

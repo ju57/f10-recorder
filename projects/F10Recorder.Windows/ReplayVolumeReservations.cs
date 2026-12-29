@@ -590,14 +590,13 @@ internal sealed class ReplayVolumeReservations
                     throw new IOException("Waiting replay reservation owner changed before promotion.");
                 }
             }
-            else
-                if (producer != null && oldProducer != null && (oldProducer with
-                {
-                    Sealed = producer.Sealed
-                }) != producer)
-                {
-                    throw new IOException("Replay reservation producer identity changed without closure.");
-                }
+            else if (producer != null && oldProducer != null && (oldProducer with
+            {
+                Sealed = producer.Sealed
+            }) != producer)
+            {
+                throw new IOException("Replay reservation producer identity changed without closure.");
+            }
             var prior = refreshed.FirstOrDefault(h => string.Equals(h.Owner, owner,
                 StringComparison.OrdinalIgnoreCase)).Claims ?? [];
             var incoming = new List<Observation>();

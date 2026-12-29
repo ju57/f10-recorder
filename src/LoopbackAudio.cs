@@ -661,15 +661,14 @@ namespace F10Recorder
                 {
                     tag = 1;
                 }
+                else if (subformat == new Guid("00000003-0000-0010-8000-00aa00389b71"))
+                {
+                    tag = 3;
+                }
                 else
-                    if (subformat == new Guid("00000003-0000-0010-8000-00aa00389b71"))
-                    {
-                        tag = 3;
-                    }
-                    else
-                    {
-                        throw new NotSupportedException("The audio mix format is not PCM or IEEE float.");
-                    }
+                {
+                    throw new NotSupportedException("The audio mix format is not PCM or IEEE float.");
+                }
             }
             string raw = null;
             if (tag == 3 && bits == 32)

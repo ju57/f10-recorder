@@ -468,14 +468,13 @@ internal sealed class CaptureLifecycle
                         EarlierLoss = loss
                     };
                 }
-                else
-                    if (WindowTargetSnapshot.IsWindowLoss(status.Phase))
+                else if (WindowTargetSnapshot.IsWindowLoss(status.Phase))
+                {
+                    result = status with
                     {
-                        result = status with
-                        {
-                            NewTargetLoss = true
-                        };
-                    }
+                        NewTargetLoss = true
+                    };
+                }
                 _pendingLoss = null;
             }
         }
@@ -497,11 +496,10 @@ internal sealed class CaptureLifecycle
                 RecoveryWarningId = _attemptWarningId
             };
         }
-        else
-            if (next.Phase != CapturePhase.Recovering || next.RecoveryWarningId != _attemptWarningId)
-            {
-                _attemptWarningId = null;
-            }
+        else if (next.Phase != CapturePhase.Recovering || next.RecoveryWarningId != _attemptWarningId)
+        {
+            _attemptWarningId = null;
+        }
         // Compare resolved IDs, including generated discovery failures. A
         // repeated observation is not a new loss. If both events arrive
         // before delivery, the window loss is still the more specific one.

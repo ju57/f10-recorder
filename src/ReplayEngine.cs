@@ -384,12 +384,11 @@ namespace F10Recorder
                         throw new IOException("Private qualification requires the measured window recipe.");
                     }
                 }
-                else
-                    if (_sourceQualification != null && delayedCalibration?.Model == null)
-                    {
-                        throw new IOException(delayedCalibration?.Reason ??
-                            "Private qualification requires the measured desktop recipe.");
-                    }
+                else if (_sourceQualification != null && delayedCalibration?.Model == null)
+                {
+                    throw new IOException(delayedCalibration?.Reason ??
+                        "Private qualification requires the measured desktop recipe.");
+                }
                 bool requireDelayedSurface = qualifyDesktopTiming || delayedCalibration?.Model != null;
                 MediaClock mediaClock = synthetic ? null : MediaClock.Capture();
                 AcquisitionClock = mediaClock;
@@ -553,23 +552,20 @@ namespace F10Recorder
                                     _videoProgress.Observe(count, clock.Elapsed.TotalSeconds);
                                 }
                             }
-                            else
-                                if (key == "drop_frames" && long.TryParse(value, out count))
-                                {
-                                    reportedDrops = count;
-                                }
-                                else
-                                    if (key == "dup_frames" && long.TryParse(value, out count))
-                                    {
-                                        reportedDuplicates = count;
-                                    }
-                                    else
-                                        if (key == "speed" &&
-                                            double.TryParse(value.TrimEnd('x'), NumberStyles.Float,
-                                            CultureInfo.InvariantCulture, out speed))
-                                        {
-                                            encodingSpeed = speed;
-                                        }
+                            else if (key == "drop_frames" && long.TryParse(value, out count))
+                            {
+                                reportedDrops = count;
+                            }
+                            else if (key == "dup_frames" && long.TryParse(value, out count))
+                            {
+                                reportedDuplicates = count;
+                            }
+                            else if (key == "speed" &&
+                                double.TryParse(value.TrimEnd('x'), NumberStyles.Float,
+                                    CultureInfo.InvariantCulture, out speed))
+                            {
+                                encodingSpeed = speed;
+                            }
                         }
                     }
                 };
@@ -712,34 +708,32 @@ namespace F10Recorder
             // Output-only CFR resampling still showed intermittent motion loss.
             // Audio/video use independent input queues but still share the
             // FFmpeg scheduler; delayed audio can throttle video acquisition.
-            else
-                if (!settings.SystemAudio)
-                {
-                    args.AddRange(new[] { "-filter_complex", videoGraph + "[video]" });
-                }
+            else if (!settings.SystemAudio)
+            {
+                args.AddRange(new[] { "-filter_complex", videoGraph + "[video]" });
+            }
             if (synthetic)
             {
                 args.AddRange(new[] { "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000" });
             }
-            else
-                if (settings.SystemAudio)
-                {
-                    args.AddRange(new[] { "-copyts", "-thread_queue_size", "64", "-probesize", "32", "-analyzeduration",
+            else if (settings.SystemAudio)
+            {
+                args.AddRange(new[] { "-copyts", "-thread_queue_size", "64", "-probesize", "32", "-analyzeduration",
                         "0" });
-                    // The two-channel PCM bridge has a known stereo layout.
-                    // Declare it instead of asking FFmpeg to guess and warn.
-                    if (channels == 2)
-                    {
-                        args.AddRange(new[] { "-ch_layout", "stereo" });
-                    }
-                    args.AddRange(new[] { "-f", "matroska", "-i", audioInput });
-                    // A separate video input queues frames while the audio jitter
-                    // buffer delays delivery, subject to shared scheduler limits.
-                    // gfxcapture 7fd2be97b9 subtracts its first SystemRelativeTime.
-                    // Re-anchor that relative timeline once at first delivery;
-                    // its unknown first-frame delivery delay needs live A/V qualification.
-                    args.AddRange(new[] { "-thread_queue_size", "32", "-f", "lavfi", "-i", videoGraph });
+                // The two-channel PCM bridge has a known stereo layout.
+                // Declare it instead of asking FFmpeg to guess and warn.
+                if (channels == 2)
+                {
+                    args.AddRange(new[] { "-ch_layout", "stereo" });
                 }
+                args.AddRange(new[] { "-f", "matroska", "-i", audioInput });
+                // A separate video input queues frames while the audio jitter
+                // buffer delays delivery, subject to shared scheduler limits.
+                // gfxcapture 7fd2be97b9 subtracts its first SystemRelativeTime.
+                // Re-anchor that relative timeline once at first delivery;
+                // its unknown first-frame delivery delay needs live A/V qualification.
+                args.AddRange(new[] { "-thread_queue_size", "32", "-f", "lavfi", "-i", videoGraph });
+            }
             args.AddRange(new[] { "-map", synthetic ? "0:v:0" : !settings.SystemAudio ? "[video]" : "1:v:0" });
             if (synthetic || settings.SystemAudio)
             {
@@ -919,11 +913,10 @@ namespace F10Recorder
                 {
                     saveClock.StopAt(timestamp);
                 }
-                else
-                    if (!stoppedPosition.HasValue)
-                    {
-                        stoppedPosition = Position;
-                    }
+                else if (!stoppedPosition.HasValue)
+                {
+                    stoppedPosition = Position;
+                }
             }
         }
         internal void CheckCaptureHealth(double completedEnd)
@@ -1675,11 +1668,10 @@ namespace F10Recorder
                 {
                     RequireStorageResume();
                 }
-                else
-                    if (capture.Paused && storage.Hold.Held)
-                    {
-                        throw new IOException("Storage safety changed. Check storage before resuming.");
-                    }
+                else if (capture.Paused && storage.Hold.Held)
+                {
+                    throw new IOException("Storage safety changed. Check storage before resuming.");
+                }
             }
             Action notify;
             lock (gate)
@@ -2456,14 +2448,13 @@ namespace F10Recorder
                                 target = WindowReplayProfile.ForSession(CheckReturn(observed, target), null);
                             }
                         }
-                        else
-                            if (target != null)
-                            {
-                                bool stalled = target.Available && target.Generation == generation &&
-                                    current.ReadHealth().WindowVideoInterrupted;
-                                target = WindowReplayProfile.ForSession(binding.CheckDelivery(target, stalled),
-                                    generation);
-                            }
+                        else if (target != null)
+                        {
+                            bool stalled = target.Available && target.Generation == generation &&
+                                current.ReadHealth().WindowVideoInterrupted;
+                            target = WindowReplayProfile.ForSession(binding.CheckDelivery(target, stalled),
+                                generation);
+                        }
                         if (capture.Paused || capture.RestartPending || target?.Available != true ||
                             (capturing && target.Generation != generation))
                         {
@@ -2622,15 +2613,14 @@ namespace F10Recorder
                             {
                                 capture.SourceUnavailable(CapturePhase.Recovering, message, producerInterrupted: true);
                             }
+                            else if (discoveryFailed)
+                            {
+                                capture.DiscoveryFailed(reset, message);
+                            }
                             else
-                                if (discoveryFailed)
-                                {
-                                    capture.DiscoveryFailed(reset, message);
-                                }
-                                else
-                                {
-                                    capture.Publish(attempt, CapturePhase.Recovering, message, false);
-                                }
+                            {
+                                capture.Publish(attempt, CapturePhase.Recovering, message, false);
+                            }
                             capture.EndAttempt(attempt);
                             if (stopping != null)
                             {
@@ -2728,29 +2718,26 @@ namespace F10Recorder
                     {
                         submission = new SaveSubmission("Recorder is stopping.", null);
                     }
+                    else if (held || storage.Stopped)
+                    {
+                        submission = new SaveSubmission(ReplayRejections.StorageHold, null);
+                    }
+                    else if (!AllowsSave(expectedId, paused))
+                    {
+                        submission = new SaveSubmission(capture.Paused
+                            ? ReplayRejections.PausedEmpty
+                            : "The replay buffer is warming up or recovering.", null);
+                    }
+                    else if (paused && replays.IsSaving)
+                    {
+                        submission = new SaveSubmission("Wait for the accepted replay to finish before saving again.", null);
+                    }
                     else
-                        if (held || storage.Stopped)
-                        {
-                            submission = new SaveSubmission(ReplayRejections.StorageHold, null);
-                        }
-                        else
-                            if (!AllowsSave(expectedId, paused))
-                            {
-                                submission = new SaveSubmission(capture.Paused
-                                    ? ReplayRejections.PausedEmpty
-                                    : "The replay buffer is warming up or recovering.", null);
-                            }
-                            else
-                                if (paused && replays.IsSaving)
-                                {
-                                    submission = new SaveSubmission("Wait for the accepted replay to finish before saving again.", null);
-                                }
-                                else
-                                {
-                                    submission = replays.TrySave(sessionId.Value, triggerQpc,
-                                        ApplicationFolders.Destination(settings.OutputDirectory, applicationName),
-                                        settings.OnlyNewFootage);
-                                }
+                    {
+                        submission = replays.TrySave(sessionId.Value, triggerQpc,
+                            ApplicationFolders.Destination(settings.OutputDirectory, applicationName),
+                            settings.OnlyNewFootage);
+                    }
                     // Preserve admission order even when consecutive Save calls
                     // arrive on different threads and the first export is fast.
                     if (submission.Queued)

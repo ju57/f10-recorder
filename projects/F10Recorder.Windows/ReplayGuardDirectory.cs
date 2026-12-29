@@ -157,11 +157,10 @@ internal sealed class ReplayGuardDirectory : IDisposable
                     throw new IOException("Malformed UTF16 leaf name.");
                 }
             }
-            else
-                if (char.IsLowSurrogate(leaf[n]))
-                {
-                    throw new IOException("Malformed UTF16 leaf name.");
-                }
+            else if (char.IsLowSurrogate(leaf[n]))
+            {
+                throw new IOException("Malformed UTF16 leaf name.");
+            }
         }
     }
     static void Status(int value)
