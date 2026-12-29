@@ -3,7 +3,7 @@
 This procedure defines evidence for source-picture lineage, controlled gaming
 overhead and NVIDIA-parity claims. A diagnostic observer result alone does not
 justify installation or a performance claim. Early prototype source integration
-is separate; see [prototype status](../docs/prototype-status.md). Preserve the
+is separate; see [prototype status](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/prototype-status.md). Preserve the
 installed recorder, recordings and game/NVIDIA preferences. Restore temporary
 changes to their recorded baseline after each control window.
 

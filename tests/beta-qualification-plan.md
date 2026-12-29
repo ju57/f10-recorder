@@ -8,7 +8,7 @@ open in G-MATRIX. Observer calibration, candidate identity and exact run admissi
 Collection requires authorization for the declared effects.
 [Issue #52](https://github.com/ju57/f10-recorder/issues/52) ·
 [Accepted gates](../docs/beta-spec.md#accepted-numerical-gates) ·
-[Published ticket context](../docs/beta-implementation-tickets.md#published-ticket-graph)
+[Published ticket context](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/beta-implementation-tickets.md#published-ticket-graph)
 
 ## Platform and ownership
 
@@ -47,7 +47,7 @@ Append an edition identifier to a platform ID with multiple planned editions. An
 edition's evidence for another needs an independently reviewed applicability decision. Unavailable
 required devices, images, accounts and entitlements leave open cells. ju57 owns changes to Q59.
 Publish exact tested combinations and open cells in the compatibility matrix.
-[Platform policy](../docs/release-plan.md#11-verification-and-retrospective-follow-through)
+[Platform policy](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/release-plan.md#11-verification-and-retrospective-follow-through)
 
 | Hardware role | Minimum inventory to fill it | Available host, controller and validation |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ references and pass/fail/inconclusive/not-run status. A run can supply evidence 
 it includes every required witness.
 [Native capture contract](window-capture.md) ·
 [Beta scenarios](../docs/beta-spec.md#required-scenario-coverage) ·
-[Release decisions](../docs/release-plan.md)
+[Release decisions](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/release-plan.md)
 
 ### Source and presentation rows
 
@@ -355,7 +355,7 @@ into the active slot and record export and total request-to-file times separatel
 feedback gate independently. Use the 3 s median and 5 s p95 for the unqueued five-minute cohort.
 For the one- and thirty-minute endpoints, set an operation watchdog within the declared session
 limit and leave time for safe shutdown. Record closure and queue stages for scaling analysis.
-[Save budget decision](../docs/release-plan.md#7-faster-replay-saving)
+[Save budget decision](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/release-plan.md#7-faster-replay-saving)
 
 ### Gaming and combined recorder resources
 

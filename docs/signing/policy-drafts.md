@@ -1,6 +1,6 @@
 # Signing and privacy policy drafts
 
-Prepared 25 October 2026 for [issue #48](https://github.com/ju57/f10-recorder/issues/48). **Unapproved text; signing service not active or confirmed.** This file does not change the application's behavior or publish a policy on the homepage. Approval, publication and implementation remain separate prerequisites. Source references are in the [official register](official-sources.md); evidence and gaps are in the [dossier](dossier.md).
+Prepared 25 October 2026 for [issue #48](https://github.com/ju57/f10-recorder/issues/48). **Unapproved text; signing service not active or confirmed.** This file does not change the application's behavior or publish a policy on the homepage. Approval, publication and implementation remain separate prerequisites. Source references are in the [official register](https://github.com/ju57/f10-recorder/blob/1e2c5f385af98406f969c489d9197c7ebb7c30a9/docs/signing/official-sources.md); evidence and gaps are in the [dossier](dossier.md).
 
 ## Code signing policy — proposed public copy
 

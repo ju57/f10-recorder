@@ -15,7 +15,7 @@ The part of F10 responsible for recording and saving footage for a **recording p
 _Avoid_: Settings window
 
 **Notification host**:
-A separate Windows process for showing a passive, fixed warning when a selected window becomes unavailable. The [fullscreen design](docs/fullscreen-notification-host.md) keeps recording and interactive controls in their existing processes.
+A separate Windows process for showing a passive, fixed warning when a selected window becomes unavailable. The [fullscreen design](docs/architecture.md#fullscreen-notification-host) keeps recording and interactive controls in their existing processes.
 
 **Profile ownership**:
 The exclusive right of one **recorder worker** to manage a **recording profile** and its **rolling replay cache**.

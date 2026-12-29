@@ -21,11 +21,11 @@ The screen's question is: **What will F10 record when I finish setup?** Its dist
 
 The product name is **F10**, without Recorder as an alternate product name. Explain its purpose through the user journey. Internal project names, namespaces, executables and existing user folders are implementation identities, not automatically renamed by this decision.
 
-![Approved F10 logo](m0-review/assets/f10-logo.png)
+![Approved F10 logo](design/assets/f10-logo.png)
 
 The user selected the **realistic dark F10 keycap, option B**, by attaching the exact artwork again on 24 October 2026. This closes Q87's provisional-logo review. Preserve the selected image's shape, perspective, green F10 legend, dark material and highlights. The illustrated and softened-edge versions, abstract monograms and reviewer-preferred compact hybrid are not the approved logo.
 
-Canonical asset: [f10-logo.png](m0-review/assets/f10-logo.png). [Approval record and SHA-256](m0-review/assets/f10-logo-approved.json). The attachment is copied unchanged; no recolouring, letter replacement or redesign was performed. The generated lettering is not certified as an exact Segoe UI match, nor is the logo's green certified as the exact interface token. The selected visual remains approved without silently changing its pixels. The interface still uses the colour and type rules below.
+Canonical asset: [f10-logo.png](design/assets/f10-logo.png). [Approval record and SHA-256](design/assets/f10-logo-approved.json). The attachment is copied unchanged; no recolouring, letter replacement or redesign was performed. The generated lettering is not certified as an exact Segoe UI match, nor is the logo's green certified as the exact interface token. The selected visual remains approved without silently changing its pixels. The interface still uses the colour and type rules below.
 
 Use the selected asset in the review screens. Small tray/export variants, Windows scaling and native integration still require their own work; preserve the identity when preparing them. No vendor logo is substituted for F10.
 
@@ -71,7 +71,7 @@ Use neutral UI surfaces without green casts, gradients, glow, glass, decorative 
 
 ## Assets and implementation boundary
 
-The preview uses a locally served [Hanken Grotesk font under OFL 1.1](https://github.com/google/fonts/tree/main/ofl/hankengrotesk), Phosphor icons under MIT, the attributed Lucide hourglass and the approved realistic F10 keycap. Sources, licences and downloaded hashes are in [the preview asset record](m0-review/assets/ASSETS.md). Runtime browsing, device monitoring, native folder selection and audio recording are not part of the HTML preview.
+The preview uses a locally served [Hanken Grotesk font under OFL 1.1](https://github.com/google/fonts/tree/main/ofl/hankengrotesk), Phosphor icons under MIT, the attributed Lucide hourglass and the approved realistic F10 keycap. Sources, licences and downloaded hashes are in [the preview asset record](design/assets/ASSETS.md). Runtime browsing, device monitoring, native folder selection and audio recording are not part of the HTML preview.
 
 Taste Skill 2.1.4 app-screen run: `true-black-flat`, seed `2001345957`, with palette/type retained. The accepted form supersedes its generic dashboard shell; the user-selected NVIDIA green action, rounded controls and solid icons supersede its white primary and outline-icon defaults. The saved direction sheet is under ignored `artifacts/m0-review/taste-brand/`. No marketing-page imagery or motion requirements apply.
 

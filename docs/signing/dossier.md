@@ -6,10 +6,10 @@ The preferred free route is plausible enough to prepare, but **application readi
 
 ## Package contents and authority
 
-- [Dated official-source register](official-sources.md): exact primary URLs, source categories and access limitations.
+- [Dated official-source register](https://github.com/ju57/f10-recorder/blob/1e2c5f385af98406f969c489d9197c7ebb7c30a9/docs/signing/official-sources.md): exact primary URLs, source categories and access limitations.
 - This dossier: requirement-to-evidence assessment, submission outline, role checklist and prerequisite owners.
 - [Policy drafts](policy-drafts.md): text requiring ju57 approval and publication in the required locations; no claim that signing is already provided.
-- [Hosted provenance and artifact plan](provenance-plan.md): inert design only, with no workflow, credentials or permissions enabled.
+- [Hosted provenance and artifact plan](#proposed-hosted-signing-controls): inert design only, with no workflow, credentials or permissions enabled.
 
 No application, account, key, provider contact, identity submission, purchase, permission/MFA change, installation or signing is authorized by this dossier. No identity documents, private contact details, credentials or vendor binaries belong in its public attachments.
 
@@ -93,3 +93,20 @@ The coordinating chat supplied an independently derived requirements baseline on
 Checks for this lane: primary-source retrieval and claim mapping, baseline file/metadata inspection, read-only GitHub queries, local Markdown-link/content/whitespace checks, scope diff review. No build, capture, GPU, recorder, installer or signing run is needed for these documentation changes. Source facts are inspected facts; future pipeline/policy wording is a proposal. The `.github` workflow is read as source, not evidence of a successful exact-candidate run.
 
 The delegated researcher authored the official-source register. That is research authorship, not independent acceptance. **Independent source/claims and standards/spec review is assigned by the coordinating chat and remains pending at initial candidate handoff.** The review receipt must name the reviewer, exact candidate SHA, independently checked consequential claim, findings and resolutions; any corrective revision needs affected review again. No independent pass is asserted here.
+
+## Proposed hosted signing controls
+
+The [full October proposal](https://github.com/ju57/f10-recorder/blob/1e2c5f385af98406f969c489d9197c7ebb7c30a9/docs/signing/provenance-plan.md)
+describes artifact coverage and negative cases. No signing workflow,
+credentials or permission are enabled by this proposal.
+
+1. Bind the release version to a reviewed commit and dependency set.
+   Record the hosted build identity, tools, per-file hashes and ownership.
+2. Select only approved F10 deliverables from that build. Reject unknown
+   files, substitutions and development payloads. Preserve upstream bytes
+   and signatures. Keep third-party binaries outside the F10 signing set.
+3. Require provider acceptance and human approval. Verify each required
+   signature and the final installer and uninstaller. Reject post-signing
+   changes and keep the evidence with the exact release candidate.
+4. If signing fails, hold publication for a maintainer decision. Signature
+   checks cannot replace installation, security or product qualification.

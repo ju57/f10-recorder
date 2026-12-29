@@ -1,7 +1,7 @@
 # R1 pilot preparation and supplied storage observations
 
 This is a **non-executing preparation slice**, based on the reviewed
-[output-demand report](../docs/research/replay-output-demand.md). It describes
+[output-demand report](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/research/replay-output-demand.md). It describes
 one generated 304-second 1920x1080/60 H.264 NVENC 20 Mbps source with generated
 stereo 48 kHz AAC 192 kbps and one 300-second stream-copy MP4 export. Generated
 audio is not the actual system-audio reference. No production estimator or save

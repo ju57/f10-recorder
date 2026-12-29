@@ -11,14 +11,14 @@ decisions to the existing reviewers in the same pass.
 
 ## Resolve the relevant source
 
-- For the approved logo and provenance, check the [asset record](../../../docs/m0-review/assets/ASSETS.md) and [approval](../../../docs/m0-review/assets/f10-logo-approved.json).
-- Use [accepted layouts](../../../docs/m0-review/README.md), the [beta spec](../../../docs/beta-spec.md), its approved amendments and the issue criteria. Consult the [release plan](../../../docs/release-plan.md) for dated rationale. A later proposal alone cannot supersede an accepted decision.
-- The [HTML examples](../../../docs/m0-review/wireframes.html) and [theme](../../../docs/m0-review/f10-theme.css) illustrate visual intent only.
+- For the approved logo and provenance, check the [asset record](../../../docs/design/assets/ASSETS.md) and [approval](../../../docs/design/assets/f10-logo-approved.json).
+- Use [accepted layouts](../../../docs/design/README.md), the [beta spec](../../../docs/beta-spec.md), its approved amendments and the issue criteria. Consult the [release plan](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/release-plan.md) for dated rationale. A later proposal alone cannot supersede an accepted decision.
+- The [HTML examples](../../../docs/design/wireframes.html) and [theme](../../../docs/design/f10-theme.css) illustrate visual intent only.
 
 ## Apply the approved decisions
 
 - Keep **F10** visible without renaming code, executables, folders or user media.
-  Preserve the [approved keycap](../../../docs/m0-review/assets/f10-logo.png)
+  Preserve the [approved keycap](../../../docs/design/assets/f10-logo.png)
   and its alpha, geometry, shading and lettering. Its material treatment is
   unique to the logo. Redesign or recolor only by explicit request.
 - Follow the guide for typography, surfaces, icons and controls. Compare the

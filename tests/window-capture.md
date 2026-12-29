@@ -369,7 +369,7 @@ after close. Decode both clips even when the shutdown check fails.
   display is unavailable, the primary screen keeps warnings reachable.
   This changes only notice placement. Capture never follows the warning.
 - Ordinary window-mode UI uses affinity-zero surfaces. The optional
-  [fullscreen host](../docs/fullscreen-notification-host.md) and attended
+  [fullscreen host](../docs/architecture.md#fullscreen-notification-host) and attended
   presenter require capture exclusion (`0x11`). This can interrupt NVIDIA
   Instant Replay even without recording (issue #44). Monitor mode retains its
   experimental exclusion policy and unresolved NVIDIA coexistence gate. The app
@@ -684,7 +684,7 @@ Local machine-specific reports and third-party source extracts remain in ignored
 `artifacts/`. Binary release and installation acceptance remain incomplete until
 clean-footage/coexistence and applicable acceptance gates are met. Early prototype
 source integration does not assert those gates passed; see
-[prototype status](../docs/prototype-status.md).
+[prototype status](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/prototype-status.md).
 
 ## Retained display replay
 

@@ -11,6 +11,6 @@ patches/*.sh text eol=lf
 *.png binary
 
 # Preserve the exact downloaded preview bytes recorded in the asset manifest.
-docs/m0-review/assets/*.txt -text
-docs/m0-review/assets/*.svg -text
-docs/m0-review/assets/*.ttf binary
+docs/design/assets/*.txt -text
+docs/design/assets/*.svg -text
+docs/design/assets/*.ttf binary

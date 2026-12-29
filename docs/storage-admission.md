@@ -1,7 +1,9 @@
 # Storage admission and producer commitments
 
-For issue #83, the [paused checkpoint](agents/issue-83-checkpoint.md) records
-current task authority. The versioned procedures below preserve their original
+[Issue #83](https://github.com/ju57/f10-recorder/issues/83) is closed.
+Its [paused checkpoint](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/agents/issue-83-checkpoint.md) still requires
+explicit user direction before resuming execution or recordings.
+Preserve the handoff, receipts and failed evidence. The versioned procedures below preserve their original
 bounds; documentation maintenance does not resume execution or authorize recording.
 
 ## Reuse after rebuilding the recorder
@@ -354,7 +356,7 @@ The exact local approval pack is ignored evidence, not a release qualification.
 
 That first-fault rule records this original plan's execution policy. The later
 user instruction permits routine recovery within authorized limits, as recorded
-in the [paused checkpoint](agents/issue-83-checkpoint.md). Failed results remain
+in the [paused checkpoint](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/agents/issue-83-checkpoint.md). Failed results remain
 failed; scope limits, permission decisions and the current pause remain binding.
 
 ## Versioned retained-evidence coverage (issue 83, local implementation)
@@ -413,7 +415,7 @@ on `69b5f50` supplies the implementation result.
 one- and thirty-minute endpoint sessions and the integrated five-minute benchmark.
 The thirteen sessions/~91 minutes figure and first-fault stop describe the
 earlier proposal; subsequent user decisions are recorded in the
-[paused checkpoint](agents/issue-83-checkpoint.md). That proposal held recording
+[paused checkpoint](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/agents/issue-83-checkpoint.md). That proposal held recording
 until separately authorized and required stop/report at a failed confirmation,
 without refit, substitution, alternate window or automatic retry. The current
 pause remains in force.

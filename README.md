@@ -61,7 +61,7 @@ See the [beta coverage decision](docs/beta-spec.md#fullscreen-coverage) and [pos
 
 ## Verify
 
-Select checks by changed behavior and their [documented launch effects](tests/test-effects.md). Preview supported `-Plan` routes before execution. Follow the [recording policy](docs/agents/issue-tracker.md#recording-permission) and [maintenance and integration procedures](docs/agents/operations.md).
+Select checks by changed behavior and their [documented launch effects](tests/test-effects.md). Preview supported `-Plan` routes before execution. Follow the [recording policy](docs/agents/issue-tracker.md#recording-permission) and [artifact cleanup procedures](tests/artifact-lifecycle.md#scoped-cleanup).
 
 Portable checks need no GPU or capture:
 
@@ -81,13 +81,45 @@ Use a feature branch and open a pull request against `main`. Every PR requires [
 
 Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. The maintainer can authorize an agent to merge the reviewed revision by voice or text in chat. [Protected changes](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes) require explicit consent in that chat. One message may authorize both the change and its merge.
 
-[CI](docs/ci-events.md) checks Markdown formatting with markdownlint-cli2 and local links with Lychee. Every ready PR runs the portable core checks on Linux and the Windows suites, including documentation changes. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
+[CI](.github/workflows/ci.yml) checks Markdown formatting with markdownlint-cli2 and local links with Lychee. Every ready PR runs the portable core checks on Linux and the Windows suites, including documentation changes. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
+
+For concurrent PRs, follow the [integration procedure](docs/agents/issue-tracker.md#final-integration).
+Keep the [ten-session review](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/agents/operations.md#review-after-ten-relevant-sessions)
+in existing checkpoints.
+
+### CI events and merge checks
+
+Drafts run Markdown, artifact and review checks. Add the `full-ci` label
+to run both build suites on a draft. Marking a PR ready starts a fresh
+full run. Label changes and new commits replace earlier automatic runs.
+Main pushes, tags and manual dispatches also run both suites.
+
+For merge, check the latest automatic ready PR event on the current head
+and labels. Require both gates from attempt one and a separate current
+Codex review. Reject cancelled runs, missing jobs and stale or partial
+reruns. Diagnose failures from the original job logs. Manual runs and
+retries are diagnostic only. Test event changes with
+`python -B .github/scripts/test_ci_events.py` and verify hosted results.
+Keep tag testing offline. Test manual dispatch only with separate
+authorization. After merge, check the main push by merge SHA.
+If a required event disappears, pause merges, repair the workflow through
+review and recheck affected events before resuming. Never bypass missing
+checks. See the [archived rollout procedure](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/ci-events.md#verify-a-rollout).
 
 ## Public release milestones
 
-The near-term target is a **Windows + NVIDIA public beta**, with Linux following separately. The [beta specification](docs/beta-spec.md) owns accepted behavior and mandatory release gates; the [release plan](docs/release-plan.md) retains milestone ordering and the dated planning decisions. Current delivery scope and completion are recorded in GitHub issues. Source integration, planning closeout and passing CI do not establish binary-release acceptance.
+The near-term target is a **Windows + NVIDIA public beta**, with Linux following separately. The [beta specification](docs/beta-spec.md) owns accepted behavior and mandatory release gates; the [release plan](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/release-plan.md) retains milestone ordering and the dated planning decisions. Current delivery scope and completion are recorded in GitHub issues. Source integration, planning closeout and passing CI do not establish binary-release acceptance.
 
-Remaining beta work includes faster qualified replay saves, new-footage save policy and queues, manual recording, audio/device integration, the accepted interface, supported hardware/game qualification, trusted offline packaging, signing and external-beta acceptance. The [ticket graph](docs/beta-implementation-tickets.md) is the publication-time map; follow its live issue links for current dependencies and state.
+Remaining beta work includes faster qualified replay saves, new-footage save policy and queues, manual recording, audio/device integration, the accepted interface, supported hardware/game qualification, trusted offline packaging, signing and external-beta acceptance. The [ticket graph](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/beta-implementation-tickets.md) is the publication-time map; follow its live issue links for current dependencies and state.
+
+The [beta work packages](https://github.com/ju57/f10-recorder/issues/10)
+progress from approved scope through security and capture, recording
+features, integrated UI, frozen candidate qualification and external
+validation. Only the maintainer can approve the exact public artifacts.
+For historical paths cited in the beta specification, see the
+[planning archive](https://github.com/ju57/f10-recorder/tree/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs).
+The current [design references](docs/design/README.md) include the
+approved logo and layouts.
 
 ## Cross-platform direction
 

@@ -51,13 +51,3 @@ Upstream icon geometry: Lucide Icons and Contributors, [ISC licence](https://git
 ## Approved F10 logo, 24 October 2026
 
 The user closed logo selection by attaching the realistic option B keycap again. [f10-logo.png](f10-logo.png) is that exact attachment, copied unchanged (1254 x 1254 RGBA). SHA-256: `576d2f1d12c11f0ee24d185fc1815d3adbbcd3dcac385d9149e471edb899e163`. See [approval metadata](f10-logo-approved.json). It supersedes the mint placeholder for the review UI. Later illustrated/softened variants and the agent-preferred hybrid were not selected. Original generated concept, prompts and comparisons remain in local ignored artifacts; the accepted attachment is authoritative. No claim of exact font, token colour, vendor provenance or native tray validation follows from raster selection.
-
-## Historical keycap comparison assets
-
-The historical A/B/C comparison page previously embedded the same three generated PNGs thirteen times each. They are now referenced as external assets with exactly the original decoded bytes, retaining every preview and transform while avoiding repeated base64 payloads. These historical alternatives do not replace the approved f10-logo.png. Original concepts/prompts remain in ignored local evidence.
-
-| File | SHA-256 |
-| --- | --- |
-| [keycap-comparison-a.png](keycap-comparison-a.png) | 6aaaa8b78dcbf12fd18ca1da290a41ca2aa2ad30656521b4c8a4a7d725029ea9 |
-| [keycap-comparison-b.png](keycap-comparison-b.png) | ab73f9678e841d522898de9b2431f452c4fa68606862414cb3db194409d09124 |
-| [keycap-comparison-c.png](keycap-comparison-c.png) | dbb92180e6bc0f20b9cbfe8e904ddc257c7959862aea77358417169e5ffb377c |

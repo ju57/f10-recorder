@@ -30,11 +30,9 @@ Preview report creates a redacted sample snapshot; Refresh replaces it and Hide 
 
 Verified Ready has no current problems, disconnected states remain Unknown, a dismissed notice leaves its problem visible, microphone permission failure is conditional, and Review save folder focuses the unchanged Recordings folder field. Checked restart blocking during recording/finalization/queued exports, cancellation preserving 5:00 history, paused restart retaining Paused with 0:00, and active restart showing Filling with 0:00. The downloaded sample matched the inspected preview exactly; simulated export failure retained that preview. Native report collection/redaction/export, reconnect and replay restart are not implemented or qualified by this board.
 
-Review draft v4, 22 October 2026 (Europe/Lisbon). Grounded in the [release decisions](../release-plan.md) and [displayed-presentation ADR 0006](../adr/0006-match-displayed-presentation.md). Q69-Q72 and Q74-Q76 are accepted, with round 13 refinements to setup identity, microphone default and folder selection. Q73 is resolved by Q92 in the Overview review.
+Review draft v4, 22 October 2026 (Europe/Lisbon). Grounded in the [release decisions](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/release-plan.md) and [displayed-presentation ADR 0006](../adr/0006-match-displayed-presentation.md). Q69-Q72 and Q74-Q76 are accepted, with round 13 refinements to setup identity, microphone default and folder selection. Q73 is resolved by Q92 in the Overview review.
 
 Open [wireframes.html](wireframes.html) for the visual review board. Navigation and scenario selection operate on sample UI only. Audio level meters show static sample levels inspired by the supplied segmented-meter reference; they do not listen to devices. Disabled/missing inputs show inactive meters. It does not connect to F10, capture pixels/audio, register shortcuts, read media, change settings/startup, upload diagnostics or represent hardware acceptance. Example devices, folders, filenames, durations and storage figures are illustrative. Screen arrangement and wording are proposals; accepted behavior remains the contract. Print the board to review the current screen; use the screen selector for other views.
-
-The completed [three-reviewer Taste Skill audit](taste-audit.md) records the frozen inputs, evidence, prioritized findings and review recommendations. The audit covers the frozen v3 inputs. The current v4 board applies accepted follow-up refinements and a new brand exploration; its HTML intentionally differs from that audit snapshot.
 
 The first-run layout is accepted in round 15. Q77-Q83 are applied in v4 as appropriate to the review stage; the [F10 visual direction](../brand-guidelines.md) is a draft shown on that accepted layout. Apply the audit according to the review stage: capture-scope clarity and coherent microphone/error states matter to the design; focus and breakpoint defects affect the sample artifact; final visual tuning and real native/device/scaling behavior need later work. The basic layout can be approved without implementing every simulated failure. Define error/recovery semantics before freezing behavior, and preserve the audit's original evidence and stated limits.
 
@@ -424,22 +422,12 @@ Accepted on 24 October 2026: disjoint usable portions become separate playable c
 
 ### Session output dimensions accepted, Q157
 
-Accepted on 24 October 2026: keep initial output dimensions for each recording/replay session, with Native resolved to displayed size at its start. Fit source resizes without cropping/new stretching; allow padding only when the actual displayed aspect ratio changes mid-session. This explicitly refines Q52's no-added-borders rule; visible 4:3-to-16:9 stretching remains preserved. See release-plan round 40 and ADR 0006. The HTML does not capture frames or qualify presentation transforms.
+Accepted on 24 October 2026: keep initial output dimensions for each recording/replay session, with Native resolved to displayed size at its start. Fit source resizes without cropping/new stretching; allow padding only when the actual displayed aspect ratio changes mid-session. This explicitly refines Q52's no-added-borders rule; visible 4:3-to-16:9 stretching remains preserved. See [round 40](https://github.com/ju57/f10-recorder/blob/1e2c5f385af98406f969c489d9197c7ebb7c30a9/docs/release-plan.md) and [ADR 0006](../adr/0006-match-displayed-presentation.md). The HTML does not capture frames or qualify presentation transforms.
 
-### Engineering research after Q157
+### M0 closeout
 
-The [engineering closeout report](engineering-closeout.md) consolidates the remaining M0 register, migration/Apply proposal, qualification definitions, matrix/ownership gaps and finite work packages. Supporting primary-source investigations cover [capture/presentation/overlay/FPS](engineering-capture.md), [replay/manual/audio/storage/recovery](engineering-engine.md) and [packaging/dependency provenance/signing](engineering-release.md).
-
-Research confirms significant gaps between the native prototype and accepted beta requirements. Exact replay boundaries plus export speed, clean exclusive-fullscreen/coexistence and the shared-versus-additional encoding design require bounded feasibility evidence; Foundation approval and exact package/source provenance remain conditional. Proposed engineering contracts are explicitly separate from accepted Q decisions. M0 stays open. No capture, native app/engine execution, builds, installation, provider contact or runtime acceptance occurred during this research.
-
-### Controlled E1 prototype after research
-
-Separately authorized generated-media trials exercised frame-precise export strategies and timing on the pinned engine. See [prototype reproduction/effects](../../tests/precision-export-prototype.md) and the subsequent E1 section in [engineering closeout](engineering-closeout.md). Controlled video precision was demonstrated; the joint latency gate remains open. Machine-specific measurements and complete media/command/source/validation evidence stay in ignored `artifacts/precision-export-results-20261024/` and its experiment directories. No production recorder integration or fullscreen/coexistence experiment was performed.
-
-### Bounded capture investigation deferred, 25 October 2026
-
-Subsequent evidence is consolidated in [engineering closeout](engineering-closeout.md). The latest [monitor WGC comparison](wgc-monitor-comparison-20261025.md) captures fresh windowed footage but stalls against a qualified traditional-exclusive source. Per the maintainer's stopping rule, further live capture retries are deferred in [issue #9](https://github.com/ju57/f10-recorder/issues/9), retaining reproduction and acceptance criteria for later spec work. Product/visual decisions through Q157 stand; this is not a fullscreen requirement reduction or native acceptance.
-
-### Consolidated spec and Q158 accepted, 25 October 2026
-
-Q158 permits M0 planning closeout with the completed [consolidated beta spec](../beta-spec.md) and owned mandatory engineering/release-gate register. Testing boundaries are confirmed: existing recorder/worker operations plus actual saved media, portable-core checks and separate hardware qualification. There is no pending product question blocking consolidation. The accepted screen/brand decisions remain inputs, with latest refinements taking precedence; historical HTML/research limitations are not overridden as runtime facts. Implementation milestones and all release gates remain open until their own evidence passes.
+Q158 closed planning on 25 October 2026. The [engineering closeout](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/m0-review/engineering-closeout.md)
+summarizes the dependencies. The [beta specification](../beta-spec.md)
+and its amendments own behavior and release criteria. Verification uses
+the existing recorder and worker, saved media, portable checks and separate
+hardware qualification. The review board supplies no runtime evidence.

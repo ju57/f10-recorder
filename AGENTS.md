@@ -52,7 +52,16 @@ Check [integration turns](docs/agents/issue-tracker.md#final-integration) when P
 
 - For recordings or large outputs, follow the [artifact lifecycle and preflight](tests/artifact-lifecycle.md#before-a-trial). Use isolated `artifacts/` paths. Declare output, scratch, retention, per-volume write budgets and free-space reserves. Check bytes written and free space before each trial and periodically during long runs. Refuse an unsafe start or stop through supported shutdown before a limit is reached.
 - [Coordinate disk reservations](tests/artifact-lifecycle.md#shared-disk-reservations) across sessions. Update the manifest after every trial before another starts. Preserve failure, partial and inconclusive records, active dependencies and user files.
-- Check [cleanup authority](docs/agents/operations.md#scoped-cleanup) before retiring generated evidence, inventoried test recordings or a merged branch's linked worktree. A verified grant can cover these operations without a new prompt. Preserve branches and all work outside the grant.
+- Check [cleanup authority](tests/artifact-lifecycle.md#scoped-cleanup) before retiring generated evidence, inventoried test recordings or a merged branch's linked worktree. A verified grant can cover these operations without a new prompt. Preserve branches and all work outside the grant.
+
+## Documentation
+
+Update the document that owns a requirement, decision or procedure. Create a
+new document only for lasting guidance that has no suitable home. Put
+issue-specific findings, delivery summaries and verification results in the
+issue or PR. Keep machine-specific evidence in ignored `artifacts/`.
+Create separate completion reports, workflow evidence, training exercises
+or historical snapshots only when explicitly requested.
 
 ## Read for the task
 
