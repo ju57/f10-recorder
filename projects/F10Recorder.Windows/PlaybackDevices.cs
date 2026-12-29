@@ -10,11 +10,17 @@ public sealed partial class LoopbackAudio
     // settings commit. Loading a paused profile does not consult the hardware.
     internal static void PreselectPlayback(Settings settings)
     {
-        if (!settings.SystemAudio || settings.PlaybackEndpointId.Length != 0) return;
+        if (!settings.SystemAudio || settings.PlaybackEndpointId.Length != 0)
+        {
+            return;
+        }
         try
         {
             var initial = PlaybackDevices().FirstOrDefault(d => d.IsDefault);
-            if (initial == null) return;
+            if (initial == null)
+            {
+                return;
+            }
             settings.PlaybackEndpointId = initial.Id;
             settings.PlaybackEndpointName = initial.Name;
         }
@@ -43,21 +49,36 @@ public sealed partial class LoopbackAudio
                 {
                     Check(devices.Item(i, out device));
                     Check(device.GetId(out string id));
-                    if (ValidId(id)) result.Add(new(id, FriendlyName(device), current == id));
+                    if (ValidId(id))
+                    {
+                        result.Add(new(id, FriendlyName(device), current == id));
+                    }
                 }
-                catch (COMException) { /* Reconcile disappearing devices on the next refresh. */ }
-                finally { Release(device); }
+                catch (COMException)
+                { /* Reconcile disappearing devices on the next refresh. */
+                }
+                finally
+                {
+                    Release(device);
+                }
             }
             return result.ToArray();
         }
-        finally { Release(devices); Release(enumerator); }
+        finally
+        {
+            Release(devices);
+            Release(enumerator);
+        }
     }
 
     // Render signal for the Audio page, independent of recorder activity. No
     // loopback client, sample delivery or Windows volume writes are involved.
     public static float? PlaybackPeak(string id)
     {
-        if (!ValidId(id)) return null;
+        if (!ValidId(id))
+        {
+            return null;
+        }
         IMMDeviceEnumerator enumerator = null;
         IMMDevice device = null;
         object meter = null;
@@ -65,13 +86,21 @@ public sealed partial class LoopbackAudio
         {
             enumerator = CreateEnumerator();
             device = OpenRenderDevice(enumerator, id);
-            if (device == null) return null;
+            if (device == null)
+            {
+                return null;
+            }
             Guid iid = typeof(IAudioMeterInformation).GUID;
             Check(device.Activate(ref iid, 23, IntPtr.Zero, out meter));
             Check(((IAudioMeterInformation)meter).GetPeakValue(out float peak));
             return float.IsFinite(peak) ? Math.Clamp(peak, 0, 1) : null;
         }
-        finally { Release(meter); Release(device); Release(enumerator); }
+        finally
+        {
+            Release(meter);
+            Release(device);
+            Release(enumerator);
+        }
     }
 
     static bool ValidId(string id) => !string.IsNullOrWhiteSpace(id) && id.Length <= 2048 && !id.Any(char.IsControl);
@@ -82,33 +111,51 @@ public sealed partial class LoopbackAudio
         try
         {
             int hr = enumerator.GetDefaultAudioEndpoint(flow, 0, out device);
-            if (hr == unchecked((int)0x80070490)) return "";
+            if (hr == unchecked((int)0x80070490))
+            {
+                return "";
+            }
             Check(hr);
             Check(device.GetId(out string id));
             return id;
         }
-        finally { Release(device); }
+        finally
+        {
+            Release(device);
+        }
     }
 
     // Even a manually edited profile must never activate a capture endpoint.
     static IMMDevice OpenRenderDevice(IMMDeviceEnumerator enumerator, string id)
     {
-        if (!ValidId(id)) return null;
+        if (!ValidId(id))
+        {
+            return null;
+        }
         IMMDevice device = null;
         try
         {
             int hr = enumerator.GetDevice(id, out device);
-            if (hr == unchecked((int)0x80070490)) return null;
+            if (hr == unchecked((int)0x80070490))
+            {
+                return null;
+            }
             Check(hr);
             Check(device.GetId(out string actual));
             Check(device.GetState(out uint state));
             Check(((IMMEndpoint)device).GetDataFlow(out int flow));
-            if (!SelectedRender(id, actual, state, flow)) return null;
+            if (!SelectedRender(id, actual, state, flow))
+            {
+                return null;
+            }
             var result = device;
             device = null;
             return result;
         }
-        finally { Release(device); }
+        finally
+        {
+            Release(device);
+        }
     }
 
     internal static bool SelectedRender(string expected, string actual, uint state, int flow) =>
@@ -127,11 +174,19 @@ public sealed partial class LoopbackAudio
             return !string.IsNullOrWhiteSpace(name) && name.Length <= 512 && !name.Any(char.IsControl)
                 ? name : fallback;
         }
-        finally { PropVariantClear(ref value); Release(properties); }
+        finally
+        {
+            PropVariantClear(ref value);
+            Release(properties);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    struct PropertyKey { public Guid Format; public uint Id; }
+    struct PropertyKey
+    {
+        public Guid Format;
+        public uint Id;
+    }
 
     [StructLayout(LayoutKind.Explicit, Size = 24)]
     struct PropVariant
@@ -150,7 +205,10 @@ public sealed partial class LoopbackAudio
         [PreserveSig] int Item(uint index, out IMMDevice device);
     }
     [ComImport, Guid("1BE09788-6894-4089-8586-9A2A6C265AC5"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMEndpoint { [PreserveSig] int GetDataFlow(out int flow); }
+    interface IMMEndpoint
+    {
+        [PreserveSig] int GetDataFlow(out int flow);
+    }
 
     [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IPropertyStore
@@ -160,5 +218,8 @@ public sealed partial class LoopbackAudio
         [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
     }
     [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IAudioMeterInformation { [PreserveSig] int GetPeakValue(out float peak); }
+    interface IAudioMeterInformation
+    {
+        [PreserveSig] int GetPeakValue(out float peak);
+    }
 }

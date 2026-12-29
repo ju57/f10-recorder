@@ -13,7 +13,8 @@ internal sealed class WindowReplayBinding
     internal long? InterruptedGeneration => _interruptedGeneration;
     internal void ResetDelivery() => _interruptedGeneration = null;
 
-    internal WindowTargetSnapshot CheckDelivery(WindowTargetSnapshot target, bool interrupted, WindowMotion motion = null) =>
+    internal WindowTargetSnapshot CheckDelivery(WindowTargetSnapshot target, bool interrupted,
+        WindowMotion motion = null) =>
         WindowReplayProfile.CheckDelivery(target, ref _interruptedGeneration, interrupted, motion);
 
     internal WindowTargetSnapshot BeforeLaunch(WindowTargetSnapshot observed, long nowMilliseconds,
@@ -63,12 +64,18 @@ internal sealed class WindowReplayBinding
 
     internal WindowTargetSnapshot Verify(WindowTargetSnapshot target)
     {
-        if (target != null && !target.Available) return target;
+        if (target != null && !target.Available)
+        {
+            return target;
+        }
         if (target is { Available: true, ProcessId: > 0, ProcessStartedUtcTicks: > 0, Generation: > 0 })
         {
             var identity = (target.Handle, target.ProcessId, target.ProcessStartedUtcTicks);
             original ??= identity;
-            if (original.Value == identity) return target;
+            if (original.Value == identity)
+            {
+                return target;
+            }
         }
         return new WindowTargetSnapshot
         {
@@ -86,7 +93,8 @@ internal sealed class WindowLaunchInterruptedException : OperationCanceledExcept
     readonly CaptureAttempt _attempt;
     readonly CapturePhase _phase;
 
-    internal WindowLaunchInterruptedException(CaptureLifecycle capture, CaptureAttempt attempt, WindowTargetSnapshot observed)
+    internal WindowLaunchInterruptedException(CaptureLifecycle capture, CaptureAttempt attempt,
+        WindowTargetSnapshot observed)
         : base(observed.Available ? "The selected window changed during startup. Checking it again." : observed.Reason)
     {
         _capture = capture;
@@ -128,7 +136,10 @@ internal static class WindowGeometry
 internal sealed record WindowReplayProfile(string ArgumentsHash, string EndpointHash)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public WindowCanvas Canvas { get; init; }
+    public WindowCanvas Canvas
+    {
+        get; init;
+    }
 
     internal static bool Matches(Settings settings) => settings.CaptureMode == "window"
         && !string.IsNullOrWhiteSpace(settings.WindowExecutable) && !string.IsNullOrWhiteSpace(settings.WindowClass)
@@ -137,7 +148,10 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         && settings.BitrateMbps == 20 && ReplayReferenceModel.SupportedMinutes(settings.ReplayMinutes);
 
     [StructLayout(LayoutKind.Sequential)]
-    struct Rect { internal int Left, Top, Right, Bottom; }
+    struct Rect
+    {
+        internal int Left, Top, Right, Bottom;
+    }
     [DllImport("user32.dll")]
     static extern bool GetClientRect(nint handle, out Rect bounds);
     internal static WindowCanvas? ClientCanvas(WindowTargetSnapshot target)
@@ -178,7 +192,8 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         }
         return new WindowTargetSnapshot
         {
-            Generation = target.Generation, Phase = CapturePhase.WaitingForTarget,
+            Generation = target.Generation,
+            Phase = CapturePhase.WaitingForTarget,
             Reason = "Video stopped. Waiting for movement. You can also minimize and restore the window."
         };
     }
@@ -210,15 +225,25 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
     }
 
     internal static ReplayQualificationContext BindContext(string[] args, WindowTargetSnapshot target, string directory,
-        string clockFilter, string endpoint, int sampleRate, int channels, string format, WindowCanvas canvas = WindowCanvas.FullHd)
+        string clockFilter, string endpoint, int sampleRate, int channels, string format,
+        WindowCanvas canvas = WindowCanvas.FullHd)
     {
-        if (target?.Available != true || string.IsNullOrEmpty(clockFilter) || string.IsNullOrEmpty(directory)) return null;
-        string graph = CaptureSession.WindowVideoSource(target, 120, true, canvas) + "," + clockFilter + ",fps=fps=60:round=near";
+        if (target?.Available != true || string.IsNullOrEmpty(clockFilter) || string.IsNullOrEmpty(directory))
+        {
+            return null;
+        }
+        string graph = CaptureSession.WindowVideoSource(target, 120, true, canvas) + "," + clockFilter +
+            ",fps=fps=60:round=near";
         string chunk = Path.Combine(directory, "chunk-%09d.ts");
         const string pipe = @"\\.\pipe\F10Recorder-";
-        bool AudioPipe(string a) => a.StartsWith(pipe, StringComparison.Ordinal) && Guid.TryParseExact(a[pipe.Length..], "N", out _);
-        if (args.Count(a => a == graph) != 1 || args.Count(a => a == chunk) != 1 || args.Count(AudioPipe) != 1) return null;
-        string normalizedGraph = "gfxcapture=hwnd=<window>" + graph[graph.IndexOf(':')..].Replace(clockFilter, "<common-clock-filter>");
+        bool AudioPipe(string a) => a.StartsWith(pipe, StringComparison.Ordinal) &&
+            Guid.TryParseExact(a[pipe.Length..], "N", out _);
+        if (args.Count(a => a == graph) != 1 || args.Count(a => a == chunk) != 1 || args.Count(AudioPipe) != 1)
+        {
+            return null;
+        }
+        string normalizedGraph = "gfxcapture=hwnd=<window>" +
+            graph[graph.IndexOf(':')..].Replace(clockFilter, "<common-clock-filter>");
         var normalized = args.Select(a => a == graph ? normalizedGraph : a == chunk ? "<session>/chunk-%09d.ts"
             : AudioPipe(a) ? "<audio-pipe>" : a).ToArray();
         var (width, height) = canvas.Size();
@@ -232,11 +257,15 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         {
             return null;
         }
-        return new(ReplayReferenceModel.Hash(context.Arguments), ReplayReferenceModel.Hash(context.Endpoint)) { Canvas = canvas };
+        return new(ReplayReferenceModel.Hash(context.Arguments), ReplayReferenceModel.Hash(context.Endpoint))
+        {
+            Canvas = canvas
+        };
     }
 
     internal static WindowReplayProfile Bind(string[] args, WindowTargetSnapshot target, string directory,
-        string clockFilter, string endpoint, int sampleRate, int channels, string format, WindowCanvas canvas = WindowCanvas.FullHd) =>
+        string clockFilter, string endpoint, int sampleRate, int channels, string format,
+        WindowCanvas canvas = WindowCanvas.FullHd) =>
         FromContext(BindContext(args, target, directory, clockFilter, endpoint, sampleRate, channels, format, canvas));
 
     // Bind the observed launch geometry separately from the fixed output canvas.
@@ -251,7 +280,10 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         string recipe = Scope(minutes);
         return (width, height) == Canvas.Size() ? recipe : ReplayReferenceModel.Hash(new
         {
-            source = "selected-window-client", recipe, width, height
+            source = "selected-window-client",
+            recipe,
+            width,
+            height
         });
     }
 
@@ -265,8 +297,15 @@ internal sealed record WindowReplayProfile(string ArgumentsHash, string Endpoint
         return ReplayReferenceModel.Hash(new
         {
             source = Canvas == WindowCanvas.FullHd ? "selected-window-v1" : "selected-window-native-v2",
-            ArgumentsHash, EndpointHash, width, height, sampleRate = 48000, channels = 2, format = "f32le",
-            exporter = measuredExporter ?? ReplayReferenceModel.ExporterIdentity, minutes
+            ArgumentsHash,
+            EndpointHash,
+            width,
+            height,
+            sampleRate = 48000,
+            channels = 2,
+            format = "f32le",
+            exporter = measuredExporter ?? ReplayReferenceModel.ExporterIdentity,
+            minutes
         });
     }
 }
@@ -276,5 +315,8 @@ internal sealed record WindowReplayReceipt(WindowReplayProfile Profile, ReplayCa
 internal sealed record WindowReceiptBinding(string Directory, int Minutes, string FileHash)
     : ReplayQualificationBinding(Directory, FileHash)
 {
-    internal WindowCanvas Canvas { get; init; }
+    internal WindowCanvas Canvas
+    {
+        get; init;
+    }
 }

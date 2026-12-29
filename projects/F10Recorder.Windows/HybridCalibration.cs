@@ -4,7 +4,8 @@ namespace F10Recorder;
 // Storage evidence only. Never used as microphone consent or as evidence
 // of physical input quality. Each source is shared by its two decoded saves.
 internal sealed record HybridSource(string Label, string Kind, string PlanHash, string HelperHash, string? Acquisition,
-    string? InputHash, string? ObservedInputHash, uint Seed, string? ReferenceHash, string? DeliveredHash, long Frames, long Cursor,
+    string? InputHash, string? ObservedInputHash, uint Seed, string? ReferenceHash, string? DeliveredHash, long Frames,
+    long Cursor,
     string? ClosureHash, bool Simulated);
 
 internal static partial class ReplayCalibrationCatalog
@@ -52,11 +53,15 @@ internal static partial class ReplayCalibrationCatalog
     static void CheckHybridBatch(SeparateProof[] proofs, ReplayCalibrationReceipt measurement)
     {
         if (proofs.All(p => p.Hybrid == null))
+        {
             return;
-        var sources = proofs.Select(p => p.Hybrid ?? throw new IOException("Missing hybrid microphone source.")).ToArray();
+        }
+        var sources = proofs.Select(p => p.Hybrid ??
+            throw new IOException("Missing hybrid microphone source.")).ToArray();
         var first = sources[0];
         Require(measurement.Model.ReplayMinutes == 1 &&
-            sources.All(h => h.PlanHash == first.PlanHash && h.HelperHash == first.HelperHash && h.Simulated == first.Simulated) &&
+            sources.All(h => h.PlanHash == first.PlanHash && h.HelperHash == first.HelperHash &&
+                h.Simulated == first.Simulated) &&
             sources.Take(6).SequenceEqual(sources.Skip(6)) &&
             sources.Take(6).Select(h => h.ClosureHash).Distinct().Count() == 6 &&
             sources.Take(6).Where(h => h.Label != "H02").Select(h => h.DeliveredHash).Distinct().Count() == 5,

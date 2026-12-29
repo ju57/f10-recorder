@@ -22,7 +22,10 @@ internal sealed record ReplayProducerProof(int WorkerId, long WorkerStartedUtcTi
 
     internal bool ConfirmedAbsent()
     {
-        if (!Valid(this) || !Sealed) return false;
+        if (!Valid(this) || !Sealed)
+        {
+            return false;
+        }
         try
         {
             try
@@ -30,13 +33,21 @@ internal sealed record ReplayProducerProof(int WorkerId, long WorkerStartedUtcTi
                 using var worker = Process.GetProcessById(WorkerId);
                 // Read the identity from this process handle. PID reuse is not
                 // confused with the original worker's continuing lifetime.
-                if (worker.StartTime.ToUniversalTime().Ticks == WorkerStartedUtcTicks && !worker.HasExited) return false;
+                if (worker.StartTime.ToUniversalTime().Ticks == WorkerStartedUtcTicks && !worker.HasExited)
+                {
+                    return false;
+                }
             }
-            catch (ArgumentException) { /* No process currently has that PID. */ }
+            catch (ArgumentException)
+            { /* No process currently has that PID. */
+            }
             return JobEmpty(JobName);
         }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or UnauthorizedAccessException or IOException)
-        { return false; }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or UnauthorizedAccessException or
+            IOException)
+        {
+            return false;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -48,17 +59,24 @@ internal sealed record ReplayProducerProof(int WorkerId, long WorkerStartedUtcTi
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern IntPtr OpenJobObject(uint access, bool inherit, string name);
     [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool QueryInformationJobObject(IntPtr job, int infoClass, out Accounting info, uint size, out uint returned);
+    static extern bool QueryInformationJobObject(IntPtr job, int infoClass, out Accounting info, uint size,
+        out uint returned);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     static bool JobEmpty(string name)
     {
         IntPtr job = OpenJobObject(4 /* JOB_OBJECT_QUERY */, false, name);
-        if (job == IntPtr.Zero) return Marshal.GetLastWin32Error() == 2; // Every other error is uncertainty.
+        if (job == IntPtr.Zero)
+        {
+            return Marshal.GetLastWin32Error() == 2;
+        } // Every other error is uncertainty.
         try
         {
             return QueryInformationJobObject(job, 1, out var info, (uint)Marshal.SizeOf<Accounting>(), out _)
                 && info.ActiveProcesses == 0;
         }
-        finally { CloseHandle(job); }
+        finally
+        {
+            CloseHandle(job);
+        }
     }
 }

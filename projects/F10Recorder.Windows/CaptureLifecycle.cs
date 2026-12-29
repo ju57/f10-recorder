@@ -4,10 +4,19 @@ namespace F10Recorder;
 
 internal sealed record CaptureStatus(CapturePhase Phase, bool Ready, string Message)
 {
-    internal bool NewTargetLoss { get; init; }
-    internal SourceInterruption? EarlierLoss { get; init; }
+    internal bool NewTargetLoss
+    {
+        get; init;
+    }
+    internal SourceInterruption? EarlierLoss
+    {
+        get; init;
+    }
     internal bool EarlierSourceLoss => EarlierLoss.HasValue;
-    internal Guid? RecoveryWarningId { get; init; }
+    internal Guid? RecoveryWarningId
+    {
+        get; init;
+    }
 }
 internal readonly record struct CaptureAttempt(long Value);
 
@@ -34,9 +43,36 @@ internal sealed class CaptureLifecycle
         status = new(paused ? CapturePhase.Paused : CapturePhase.Starting, false,
             paused ? "Paused" : "Starting replay buffer…");
     }
-    internal bool Paused { get { lock (gate) return paused; } }
-    internal bool Closing { get { lock (gate) return closing; } }
-    internal bool RestartPending { get { lock (gate) return restart; } }
+    internal bool Paused
+    {
+        get
+        {
+            lock (gate)
+            {
+                return paused;
+            }
+        }
+    }
+    internal bool Closing
+    {
+        get
+        {
+            lock (gate)
+            {
+                return closing;
+            }
+        }
+    }
+    internal bool RestartPending
+    {
+        get
+        {
+            lock (gate)
+            {
+                return restart;
+            }
+        }
+    }
     // Source loss leaves completed footage available. A reset instead blocks
     // the attached replay until the supervisor has detached the old session.
     internal bool AllowsReplaySave
@@ -128,7 +164,13 @@ internal sealed class CaptureLifecycle
         }
     }
     bool Current(CaptureAttempt attempt) => active && !paused && !closing && attempt.Value == generation;
-    internal bool IsCurrent(CaptureAttempt attempt) { lock (gate) return Current(attempt); }
+    internal bool IsCurrent(CaptureAttempt attempt)
+    {
+        lock (gate)
+        {
+            return Current(attempt);
+        }
+    }
 
     internal bool TryBeginAttempt(string message, out CaptureAttempt attempt)
     {
@@ -136,7 +178,10 @@ internal sealed class CaptureLifecycle
         lock (gate)
         {
             attempt = default;
-            if (paused || closing) return false;
+            if (paused || closing)
+            {
+                return false;
+            }
             attempt = new(++generation);
             active = true;
             _observedExitQpc = null;
@@ -144,14 +189,19 @@ internal sealed class CaptureLifecycle
             processAlive = null;
             log = Set(new(CapturePhase.Starting, false, message), "begin attempt");
         }
-        Notify(log); return true;
+        Notify(log);
+        return true;
     }
     internal bool AttachProcess(CaptureAttempt attempt, Func<bool> alive)
     {
         lock (gate)
         {
-            if (!Current(attempt)) return false;
-            processAlive = alive; return true;
+            if (!Current(attempt))
+            {
+                return false;
+            }
+            processAlive = alive;
+            return true;
         }
     }
     // Only called by the supervisor after its existing health/progress checks.
@@ -195,9 +245,13 @@ internal sealed class CaptureLifecycle
         string log;
         lock (gate)
         {
-            if (!Current(attempt)) return;
+            if (!Current(attempt))
+            {
+                return;
+            }
             Invalidate();
-            log = Set(status.Ready ? new(CapturePhase.Starting, false, "Restarting replay buffer…") : status, "end attempt");
+            log = Set(status.Ready ? new(CapturePhase.Starting, false, "Restarting replay buffer…") : status,
+                "end attempt");
         }
         Notify(log);
     }
@@ -237,7 +291,8 @@ internal sealed class CaptureLifecycle
         Notify(log);
     }
 
-    internal void WindowChanged(WindowTargetSnapshot observed, long? previousGeneration, bool producerInterrupted = false)
+    internal void WindowChanged(WindowTargetSnapshot observed, long? previousGeneration,
+        bool producerInterrupted = false)
     {
         // A screenshot read can observe the outage and advance the window
         // generation before supervision sees the restored original.
@@ -278,8 +333,14 @@ internal sealed class CaptureLifecycle
                     recoveryWarningId ??= status.RecoveryWarningId;
                 }
             }
-            if (invalidated) Invalidate();
-            log = Set(new(phase, false, message) { RecoveryWarningId = recoveryWarningId },
+            if (invalidated)
+            {
+                Invalidate();
+            }
+            log = Set(new(phase, false, message)
+            {
+                RecoveryWarningId = recoveryWarningId
+            },
                 invalidated ? "source unavailable" : null, interrupted: producerInterrupted || invalidated,
                 windowReturned: windowReturned);
         }
@@ -290,8 +351,12 @@ internal sealed class CaptureLifecycle
         string log;
         lock (gate)
         {
-            if (closing) return;
-            closing = true; Invalidate();
+            if (closing)
+            {
+                return;
+            }
+            closing = true;
+            Invalidate();
             log = Set(new(CapturePhase.Stopped, false, "Recorder is stopping."), "shutdown");
         }
         Notify(log);
@@ -301,7 +366,10 @@ internal sealed class CaptureLifecycle
         string log;
         lock (gate)
         {
-            if (closing) return;
+            if (closing)
+            {
+                return;
+            }
             if (!environmentChange)
             {
                 _pendingLoss = null;
@@ -343,12 +411,26 @@ internal sealed class CaptureLifecycle
         }
         return () => Notify(log);
     }
-    void Invalidate() { generation++; active = false; processAlive = null; }
+    void Invalidate()
+    {
+        generation++;
+        active = false;
+        processAlive = null;
+    }
     bool ProcessAlive()
     {
-        try { return processAlive != null && processAlive(); }
-        catch (InvalidOperationException) { return false; }
-        catch (System.ComponentModel.Win32Exception) { return false; }
+        try
+        {
+            return processAlive != null && processAlive();
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
     }
     // Called with the lifecycle lock held by either source of the first observation.
     string ObserveExit()
@@ -360,7 +442,8 @@ internal sealed class CaptureLifecycle
 
     internal CaptureStatus ReadCaptureStatus(bool presenting = false)
     {
-        CaptureStatus result; string log = null;
+        CaptureStatus result;
+        string log = null;
         lock (gate)
         {
             // This read may reject readiness, never establish it. A later live
@@ -380,16 +463,25 @@ internal sealed class CaptureLifecycle
                 if (status.Phase is CapturePhase.Starting or CapturePhase.Buffering ||
                     status.Phase == CapturePhase.Recovering && loss.WindowLoss)
                 {
-                    result = status with { EarlierLoss = loss };
+                    result = status with
+                    {
+                        EarlierLoss = loss
+                    };
                 }
                 else if (WindowTargetSnapshot.IsWindowLoss(status.Phase))
                 {
-                    result = status with { NewTargetLoss = true };
+                    result = status with
+                    {
+                        NewTargetLoss = true
+                    };
                 }
                 _pendingLoss = null;
             }
         }
-        if (log != null) Notify(log);
+        if (log != null)
+        {
+            Notify(log);
+        }
         return result;
     }
     string Set(CaptureStatus next, string reason = null, bool interrupted = false, bool windowReturned = false)
@@ -399,7 +491,10 @@ internal sealed class CaptureLifecycle
         if (next.Phase == CapturePhase.Recovering && !next.RecoveryWarningId.HasValue)
         {
             _attemptWarningId ??= Guid.NewGuid();
-            next = next with { RecoveryWarningId = _attemptWarningId };
+            next = next with
+            {
+                RecoveryWarningId = _attemptWarningId
+            };
         }
         else if (next.Phase != CapturePhase.Recovering || next.RecoveryWarningId != _attemptWarningId)
         {
@@ -417,16 +512,41 @@ internal sealed class CaptureLifecycle
         }
         bool meaningful = reason != null || changed || status.Ready != next.Ready;
         status = next;
-        return meaningful ? $"Capture transition {++transition}; attempt={generation}; phase={next.Phase}; ready={next.Ready}; reason={reason ?? next.Message}" : null;
+        return meaningful ?
+            $"Capture transition {++transition}; attempt={generation}; phase={next.Phase}; ready={next.Ready}; reason={reason ?? next.Message}" : null;
     }
     void Notify(string log)
     {
         // Diagnostics and subscriber callbacks never execute under the state lock.
-        if (log != null) Report(log);
+        if (log != null)
+        {
+            Report(log);
+        }
         var observers = CaptureStatusChanged;
-        if (observers == null) return;
+        if (observers == null)
+        {
+            return;
+        }
         foreach (Action observer in observers.GetInvocationList())
-            try { observer(); } catch (Exception ex) { Report("Capture status observer failed: " + ex); }
+        {
+            try
+            {
+                observer();
+            }
+            catch (Exception ex)
+            {
+                Report("Capture status observer failed: " + ex);
+            }
+        }
     }
-    void Report(string message) { try { diagnostic(message); } catch (Exception) { } }
+    void Report(string message)
+    {
+        try
+        {
+            diagnostic(message);
+        }
+        catch (Exception)
+        {
+        }
+    }
 }

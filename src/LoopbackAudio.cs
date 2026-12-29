@@ -30,15 +30,45 @@ namespace F10Recorder
         private WorkerMicrophone microphone;
         private AudioTrackLayout trackLayout;
 
-        public int SampleRate { get; private set; }
-        public int Channels { get; private set; }
-        public string FfmpegFormat { get; private set; }
-        public string EndpointId { get; private set; }
+        public int SampleRate
+        {
+            get; private set;
+        }
+        public int Channels
+        {
+            get; private set;
+        }
+        public string FfmpegFormat
+        {
+            get; private set;
+        }
+        public string EndpointId
+        {
+            get; private set;
+        }
         // Storage admission binds the mix observed at launch, even when the
         // client can convert it. Reopening must not change this snapshot.
-        internal (int Rate, int Channels, string Format) LaunchFormat { get; }
-        public Exception Failure { get { return failure; } }
-        internal bool ProducerAbsent { get { lock (gate) return worker == null || !worker.IsAlive; } }
+        internal (int Rate, int Channels, string Format) LaunchFormat
+        {
+            get;
+        }
+        public Exception Failure
+        {
+            get
+            {
+                return failure;
+            }
+        }
+        internal bool ProducerAbsent
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return worker == null || !worker.IsAlive;
+                }
+            }
+        }
 
         private volatile bool unavailable;
         internal bool Unavailable => unavailable;
@@ -50,7 +80,9 @@ namespace F10Recorder
         internal bool Incompatible => incompatible;
 
         // Qualification tools still require a real format, never the silence fallback.
-        public LoopbackAudio() : this("", true) { }
+        public LoopbackAudio() : this("", true)
+        {
+        }
         internal LoopbackAudio(string selectedId, bool requireDevice = false, bool recording = false)
         {
             MixFormat mix = null;
@@ -62,7 +94,10 @@ namespace F10Recorder
             try
             {
                 enumerator = CreateEnumerator();
-                if (requireDevice && selectedId == "") EndpointId = DefaultId(enumerator);
+                if (requireDevice && selectedId == "")
+                {
+                    EndpointId = DefaultId(enumerator);
+                }
                 device = OpenRenderDevice(enumerator, EndpointId);
                 if (device != null)
                 {
@@ -81,12 +116,18 @@ namespace F10Recorder
             }
             finally
             {
-                if (format != IntPtr.Zero) Marshal.FreeCoTaskMem(format);
+                if (format != IntPtr.Zero)
+                {
+                    Marshal.FreeCoTaskMem(format);
+                }
                 Release(client);
                 Release(device);
                 Release(enumerator);
             }
-            if (mix == null && requireDevice) throw new IOException("No active playback device.");
+            if (mix == null && requireDevice)
+            {
+                throw new IOException("No active playback device.");
+            }
             playbackInterrupted = unavailable = mix == null;
             // Probes must still see the native mix. A recording starts with the
             // same transport whether or not its selected endpoint is present.
@@ -118,18 +159,36 @@ namespace F10Recorder
         internal void Start(Stream output, MediaClock clock, WorkerMicrophone input = null,
             AudioTrackLayout layout = AudioTrackLayout.Mixed)
         {
-            if (output == null) throw new ArgumentNullException("output");
-            if (clock == null) throw new ArgumentNullException("clock");
-            if (!output.CanWrite) throw new ArgumentException("Audio output must be writable.", "output");
-            if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
+            if (output == null)
+            {
+                throw new ArgumentNullException("output");
+            }
+            if (clock == null)
+            {
+                throw new ArgumentNullException("clock");
+            }
+            if (!output.CanWrite)
+            {
+                throw new ArgumentException("Audio output must be writable.", "output");
+            }
+            if (!Enum.IsDefined(layout))
+            {
+                throw new ArgumentOutOfRangeException(nameof(layout));
+            }
             if (layout == AudioTrackLayout.Separate && (input == null || !MatchesStream(s_recordingFormat)))
             {
                 throw new NotSupportedException("Separate tracks require a microphone controller and 48 kHz stereo float playback.");
             }
             lock (gate)
             {
-                if (disposed) throw new ObjectDisposedException("LoopbackAudio");
-                if (worker != null) throw new InvalidOperationException("Loopback audio has already started.");
+                if (disposed)
+                {
+                    throw new ObjectDisposedException("LoopbackAudio");
+                }
+                if (worker != null)
+                {
+                    throw new InvalidOperationException("Loopback audio has already started.");
+                }
                 destination = output;
                 mediaClock = clock;
                 microphone = input;
@@ -149,26 +208,38 @@ namespace F10Recorder
             Stream close;
             lock (gate)
             {
-                if (disposed) return;
+                if (disposed)
+                {
+                    return;
+                }
                 disposed = true;
                 stopping = true;
                 join = worker;
                 close = destination;
             }
             // NamedPipeServerStream.Dispose interrupts a synchronous blocked write.
-            try { close?.Dispose(); }
+            try
+            {
+                close?.Dispose();
+            }
             catch (Exception error)
             {
                 // CaptureSession retains its pipe for final disposal. Worker exit
                 // alone says nothing about whether this close succeeded.
                 ReportCleanup(ref closeReported, "destination close", error.HResult);
             }
-            if (join != null && join != Thread.CurrentThread) join.Join(1500);
+            if (join != null && join != Thread.CurrentThread)
+            {
+                join.Join(1500);
+            }
         }
 
         private static long Counter()
         {
-            if (!QueryPerformanceCounter(out long ticks)) throw new IOException("Audio clock unavailable.");
+            if (!QueryPerformanceCounter(out long ticks))
+            {
+                throw new IOException("Audio clock unavailable.");
+            }
             return ticks;
         }
 
@@ -211,7 +282,13 @@ namespace F10Recorder
                     }
                 }
             }
-            catch (Exception error) { if (!stopping) failure ??= error; }
+            catch (Exception error)
+            {
+                if (!stopping)
+                {
+                    failure ??= error;
+                }
+            }
         }
 
         // The WASAPI thread can block during setup or teardown.
@@ -259,8 +336,18 @@ namespace F10Recorder
                             }
                         }
                     }
-                    catch (Exception error) { if (!owner.stopping) owner.failure = error; }
-                }) { IsBackground = true, Name = "F10 playback recovery" };
+                    catch (Exception error)
+                    {
+                        if (!owner.stopping)
+                        {
+                            owner.failure = error;
+                        }
+                    }
+                })
+                {
+                    IsBackground = true,
+                    Name = "F10 playback recovery"
+                };
                 writer.Start();
             }
 
@@ -381,14 +468,23 @@ namespace F10Recorder
                 if (started && client != null)
                 {
                     int result;
-                    try { result = client.Stop(); }
-                    catch (Exception error) { result = error.HResult; }
+                    try
+                    {
+                        result = client.Stop();
+                    }
+                    catch (Exception error)
+                    {
+                        result = error.HResult;
+                    }
                     if (result < 0 && !DeviceLost(result))
                     {
                         ReportCleanup(ref stopReported, "endpoint stop", result);
                     }
                 }
-                if (format != IntPtr.Zero) Marshal.FreeCoTaskMem(format);
+                if (format != IntPtr.Zero)
+                {
+                    Marshal.FreeCoTaskMem(format);
+                }
                 Release(capture);
                 Release(client);
                 Release(device);
@@ -545,7 +641,10 @@ namespace F10Recorder
 
         private static MixFormat ReadFormat(IntPtr pointer)
         {
-            if (pointer == IntPtr.Zero) throw new IOException("Audio output returned no mix format.");
+            if (pointer == IntPtr.Zero)
+            {
+                throw new IOException("Audio output returned no mix format.");
+            }
             int tag = (ushort)Marshal.ReadInt16(pointer, 0);
             int channels = (ushort)Marshal.ReadInt16(pointer, 2);
             int rate = Marshal.ReadInt32(pointer, 4);
@@ -554,20 +653,49 @@ namespace F10Recorder
             if (tag == 0xFFFE)
             {
                 if ((ushort)Marshal.ReadInt16(pointer, 16) < 22)
+                {
                     throw new IOException("Invalid extensible audio mix format.");
+                }
                 Guid subformat = (Guid)Marshal.PtrToStructure(IntPtr.Add(pointer, 24), typeof(Guid));
-                if (subformat == new Guid("00000001-0000-0010-8000-00aa00389b71")) tag = 1;
-                else if (subformat == new Guid("00000003-0000-0010-8000-00aa00389b71")) tag = 3;
-                else throw new NotSupportedException("The audio mix format is not PCM or IEEE float.");
+                if (subformat == new Guid("00000001-0000-0010-8000-00aa00389b71"))
+                {
+                    tag = 1;
+                }
+                else if (subformat == new Guid("00000003-0000-0010-8000-00aa00389b71"))
+                {
+                    tag = 3;
+                }
+                else
+                {
+                    throw new NotSupportedException("The audio mix format is not PCM or IEEE float.");
+                }
             }
             string raw = null;
-            if (tag == 3 && bits == 32) raw = "f32le";
-            if (tag == 1 && bits == 8) raw = "u8";
-            if (tag == 1 && bits == 16) raw = "s16le";
-            if (tag == 1 && bits == 24) raw = "s24le";
-            if (tag == 1 && bits == 32) raw = "s32le";
-            if (raw == null || channels < 1 || channels > 32 || rate < 8000 || rate > 384000 || align != channels * (bits / 8))
+            if (tag == 3 && bits == 32)
+            {
+                raw = "f32le";
+            }
+            if (tag == 1 && bits == 8)
+            {
+                raw = "u8";
+            }
+            if (tag == 1 && bits == 16)
+            {
+                raw = "s16le";
+            }
+            if (tag == 1 && bits == 24)
+            {
+                raw = "s24le";
+            }
+            if (tag == 1 && bits == 32)
+            {
+                raw = "s32le";
+            }
+            if (raw == null || channels < 1 || channels > 32 || rate < 8000 || rate > 384000 ||
+                align != channels * (bits / 8))
+            {
                 throw new NotSupportedException("Unsupported audio output mix format.");
+            }
             return new MixFormat(rate, channels, align, raw);
         }
 
@@ -578,11 +706,23 @@ namespace F10Recorder
             Check(device.Activate(ref id, 23, IntPtr.Zero, out client));
             return (IAudioClient)client;
         }
-        private static void Check(int result) { if (result < 0) Marshal.ThrowExceptionForHR(result); }
+        private static void Check(int result)
+        {
+            if (result < 0)
+            {
+                Marshal.ThrowExceptionForHR(result);
+            }
+        }
         private static void Release(object instance)
         {
-            if (instance == null) return;
-            try { ReleaseReference(instance); }
+            if (instance == null)
+            {
+                return;
+            }
+            try
+            {
+                ReleaseReference(instance);
+            }
             catch (Exception error)
             {
                 ReportCleanup(ref releaseReported, "interface release", error.HResult);
@@ -614,7 +754,9 @@ namespace F10Recorder
         [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IMMDevice
         {
-            [PreserveSig] int Activate(ref Guid id, uint context, IntPtr activation, [MarshalAs(UnmanagedType.IUnknown)] out object result);
+            [PreserveSig]
+            int Activate(ref Guid id, uint context, IntPtr activation,
+                [MarshalAs(UnmanagedType.IUnknown)] out object result);
             [PreserveSig] int OpenPropertyStore(uint access, out IPropertyStore properties);
             [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
             [PreserveSig] int GetState(out uint state);
@@ -622,7 +764,9 @@ namespace F10Recorder
         [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IAudioClient
         {
-            [PreserveSig] int Initialize(int shareMode, uint flags, long duration, long periodicity, IntPtr format, ref Guid session);
+            [PreserveSig]
+            int Initialize(int shareMode, uint flags, long duration, long periodicity, IntPtr format,
+                ref Guid session);
             [PreserveSig] int GetBufferSize(out uint frames);
             [PreserveSig] int GetStreamLatency(out long latency);
             [PreserveSig] int GetCurrentPadding(out uint frames);
@@ -638,7 +782,9 @@ namespace F10Recorder
         [ComImport, Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IAudioCaptureClient
         {
-            [PreserveSig] int GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong devicePosition, out ulong qpcPosition);
+            [PreserveSig]
+            int GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong devicePosition,
+                out ulong qpcPosition);
             [PreserveSig] int ReleaseBuffer(uint frames);
             [PreserveSig] int GetNextPacketSize(out uint frames);
         }

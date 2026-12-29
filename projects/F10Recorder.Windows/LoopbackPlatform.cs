@@ -8,7 +8,10 @@ public sealed partial class LoopbackAudio
 {
     static void ReleaseReference(object instance)
     {
-        if (Marshal.IsComObject(instance)) Marshal.ReleaseComObject(instance);
+        if (Marshal.IsComObject(instance))
+        {
+            Marshal.ReleaseComObject(instance);
+        }
     }
 
     static IMMDeviceEnumerator CreateEnumerator() =>

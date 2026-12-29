@@ -26,7 +26,8 @@ namespace F10Recorder
         // Count before bridge parsing, redaction and tail truncation. EOF makes
         // the count final even when the process exits ahead of its reader.
         long _diagnosticLines;
-        internal bool HasSingleDiagnosticLine => diagnosticsCompleted.Task.IsCompletedSuccessfully && _diagnosticLines == 1;
+        internal bool HasSingleDiagnosticLine => diagnosticsCompleted.Task.IsCompletedSuccessfully &&
+            _diagnosticLines == 1;
         bool stdoutStarted, stderrStarted;
         readonly object gate = new object();
         readonly object producerGate = new object();
@@ -47,7 +48,10 @@ namespace F10Recorder
         NamedPipeServerStream pipe;
         double progress, progressAt;
         ReplaySaveClock saveClock;
-        internal MediaClock AcquisitionClock { get; private set; }
+        internal MediaClock AcquisitionClock
+        {
+            get; private set;
+        }
         double lastSegmentEnd, lastSegmentAt;
         long encodedFrames, reportedDrops, reportedDuplicates;
         readonly CaptureVideoProgress _videoProgress = new CaptureVideoProgress();
@@ -62,7 +66,10 @@ namespace F10Recorder
         double? stoppedPosition;
         internal ReplayReferenceModel OutputCalibration;
         readonly ReplayQualificationBinding _sourceQualification;
-        internal ReplayPlaybackKey PlaybackKey { get; private set; }
+        internal ReplayPlaybackKey PlaybackKey
+        {
+            get; private set;
+        }
         internal bool ObserveOutputDemand;
         string outputCalibrationReason = "Output/finalization calibration is not available for this recording profile.";
         internal ReplayOutputSelection LastOutputSelection;
@@ -71,21 +78,53 @@ namespace F10Recorder
         readonly List<ReplayExportProcessReceipt> exportProcesses = new();
         internal IReadOnlyList<ReplayExportProcessReceipt> LastExportProcesses => exportProcesses.ToArray();
         internal ReplayExportProcessReceipt LastValidation;
-        internal ReplayManagedMuxReceipt LastManagedMux { get; private set; }
-        internal ReplayTransportBatchTiming LastIndexBatch { get; private set; }
-        internal ReplayIntegrityGateTiming LastIntegrityGate { get; private set; }
-        internal ReplaySaveTiming LastExportTiming { get; private set; }
-        internal string[] ValidationArguments { get; private set; }
+        internal ReplayManagedMuxReceipt LastManagedMux
+        {
+            get; private set;
+        }
+        internal ReplayTransportBatchTiming LastIndexBatch
+        {
+            get; private set;
+        }
+        internal ReplayIntegrityGateTiming LastIntegrityGate
+        {
+            get; private set;
+        }
+        internal ReplaySaveTiming LastExportTiming
+        {
+            get; private set;
+        }
+        internal string[] ValidationArguments
+        {
+            get; private set;
+        }
         internal Action<IReadOnlyList<string>> ValidationArgumentObserver;
-        internal string ReferenceScope { get; private set; }
-        internal ReplayQualificationContext ReferenceContext { get; private set; }
-        internal WindowReplayProfile WindowProfile { get; private set; }
-        internal string[] CaptureArguments { get; private set; }
-        internal string[] ExportArguments { get; private set; }
+        internal string ReferenceScope
+        {
+            get; private set;
+        }
+        internal ReplayQualificationContext ReferenceContext
+        {
+            get; private set;
+        }
+        internal WindowReplayProfile WindowProfile
+        {
+            get; private set;
+        }
+        internal string[] CaptureArguments
+        {
+            get; private set;
+        }
+        internal string[] ExportArguments
+        {
+            get; private set;
+        }
         readonly ReplayExportLifetime exportLifetime = new();
-        string IReplaySessionSource.OutputDemandIdentity => ObserveOutputDemand || OutputCalibration != null ? ReplayReferenceModel.ExporterIdentity : null;
+        string IReplaySessionSource.OutputDemandIdentity => ObserveOutputDemand || OutputCalibration != null ?
+            ReplayReferenceModel.ExporterIdentity : null;
         bool IReplaySessionSource.OutputProducerStopped => exportLifetime.Stopped && (preparation?.Joined ?? true);
-        ReplayOutputDemand IReplaySessionSource.OutputDemandStatus => LastOutputDemand ?? ReplayOutputDemand.Unmeasured(outputCalibrationReason);
+        ReplayOutputDemand IReplaySessionSource.OutputDemandStatus => LastOutputDemand ??
+            ReplayOutputDemand.Unmeasured(outputCalibrationReason);
         ReplayOutputDemand IReplaySessionSource.EstimateOutput(ReplayOutputSelection selection)
         {
             LastOutputSelection = selection;
@@ -96,44 +135,110 @@ namespace F10Recorder
         {
             var qualification = ObserveOutputDemand
                 ? new ReplayCalibrationAvailability(OutputCalibration, outputCalibrationReason)
-                : ReplayCalibrationCatalog.LoadForSource(PlaybackKey, settings.CaptureMode == "window", _sourceQualification);
-            if (!ObserveOutputDemand && OutputCalibration != null && !OutputCalibration.SameMeasurement(qualification.Model))
+                :
+                    ReplayCalibrationCatalog.LoadForSource(PlaybackKey, settings.CaptureMode == "window",
+                    _sourceQualification);
+            if (!ObserveOutputDemand && OutputCalibration != null &&
+                !OutputCalibration.SameMeasurement(qualification.Model))
             {
                 return ReplayOutputDemand.Unmeasured(qualification.Reason
                     ?? "Reference calibration changed after this capture session started.");
             }
             return qualification.Estimate(selection, ReferenceScope, directory);
         }
-        ReplaySessionInfo IReplaySessionSource.ReplayInfo { get { return replayInfo; } }
-        bool IReplaySessionSource.Stopped { get { return stopped; } }
-        string IReplaySessionSource.Diagnostics { get { return ErrorTail; } }
-        double IReplaySessionSource.SaveCutoffAt(long trigger) { return SaveCutoffAt(trigger); }
-        void IReplaySessionSource.FreezeAt(long timestamp) { FreezeAt(timestamp); }
-        void IReplaySessionSource.StopCapture() { StopCapture(); }
-        void IReplaySessionSource.CheckCaptureHealth(double end) { CheckCaptureHealth(end); }
+        ReplaySessionInfo IReplaySessionSource.ReplayInfo
+        {
+            get
+            {
+                return replayInfo;
+            }
+        }
+        bool IReplaySessionSource.Stopped
+        {
+            get
+            {
+                return stopped;
+            }
+        }
+        string IReplaySessionSource.Diagnostics
+        {
+            get
+            {
+                return ErrorTail;
+            }
+        }
+        double IReplaySessionSource.SaveCutoffAt(long trigger)
+        {
+            return SaveCutoffAt(trigger);
+        }
+        void IReplaySessionSource.FreezeAt(long timestamp)
+        {
+            FreezeAt(timestamp);
+        }
+        void IReplaySessionSource.StopCapture()
+        {
+            StopCapture();
+        }
+        void IReplaySessionSource.CheckCaptureHealth(double end)
+        {
+            CheckCaptureHealth(end);
+        }
         List<Segment> IReplaySessionSource.ReadSegments() => manifestStream.Read();
         double IReplaySessionSource.InputPrerollSeconds => ReplaySaveExport.Preroll(replayInfo);
         public string ErrorTail = "";
-        public string DirectoryPath { get { return directory; } }
-        internal int ProcessId { get { return process == null || stopped || process.HasExited ? 0 : process.Id; } }
-        public bool HasExited { get { return disposed ? captureProducerAbsent : process == null || process.HasExited; } }
-        internal int? CaptureExitCode => stopped || disposed ? completedCaptureExitCode : process != null && process.HasExited ? process.ExitCode : null;
-        public double Position { get { lock (gate) return progress > 0 ? progress + Math.Min(0.5, clock.Elapsed.TotalSeconds - progressAt) : 0; } }
+        public string DirectoryPath
+        {
+            get
+            {
+                return directory;
+            }
+        }
+        internal int ProcessId
+        {
+            get
+            {
+                return process == null || stopped || process.HasExited ? 0 : process.Id;
+            }
+        }
+        public bool HasExited
+        {
+            get
+            {
+                return disposed ? captureProducerAbsent : process == null || process.HasExited;
+            }
+        }
+        internal int? CaptureExitCode => stopped || disposed ? completedCaptureExitCode :
+            process != null && process.HasExited ? process.ExitCode : null;
+        public double Position
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return progress > 0 ? progress + Math.Min(0.5, clock.Elapsed.TotalSeconds - progressAt) : 0;
+                }
+            }
+        }
         internal double SaveCutoffAt(long triggerQpc)
         {
             lock (gate)
             {
                 double cutoff = saveClock == null ? stoppedPosition ?? Position : saveClock.PositionAt(triggerQpc);
-                Log.Write("Replay save trigger: QPC=" + triggerQpc + "; session=" + directory + "; cutoff=" + cutoff.ToString("R", CultureInfo.InvariantCulture)
+                Log.Write("Replay save trigger: QPC=" + triggerQpc + "; session=" + directory + "; cutoff=" +
+                    cutoff.ToString("R", CultureInfo.InvariantCulture)
                     + "; timeline=" + (saveClock == null ? "reported-progress" : "media-clock")
-                    + "; epoch=" + (saveClock == null ? 0 : saveClock.EpochQpc) + "; frequency=" + (saveClock == null ? 0 : saveClock.Frequency)
+                    + "; epoch=" + (saveClock == null ? 0 : saveClock.EpochQpc) + "; frequency=" +
+                        (saveClock == null ? 0 : saveClock.Frequency)
                     + "; reported progress=" + progress.ToString("R", CultureInfo.InvariantCulture));
                 return cutoff;
             }
         }
         public bool Healthy
         {
-            get { return ReadHealth().Healthy; }
+            get
+            {
+                return ReadHealth().Healthy;
+            }
         }
         // Intentional encoder shutdown can break the writer's pipe. Check
         // transport just before stopping, but keep endpoint history afterward.
@@ -158,7 +263,10 @@ namespace F10Recorder
                 double now = clock.Elapsed.TotalSeconds;
                 string failure = audio?.Failure?.ToString();
                 bool exited = HasExited;
-                if (failure?.Length > 3000) failure = failure.Substring(0, 3000);
+                if (failure?.Length > 3000)
+                {
+                    failure = failure.Substring(0, 3000);
+                }
                 return new CaptureHealthSnapshot(exited, exited ? CaptureExitCode : null, failure,
                     now, progress, now - progressAt, lastSegmentEnd, now - lastSegmentAt, encodedFrames, ErrorTail)
                 {
@@ -168,15 +276,23 @@ namespace F10Recorder
                 };
             }
         }
-        public CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled = null) : this(config, root, synthetic, cancelled, null) { }
+        public CaptureSession(Settings config, string root, bool synthetic,
+            Func<bool> cancelled = null) : this(config, root, synthetic, cancelled, null)
+        {
+        }
         // Closed, task-private replay of retained inputs for qualification. No
         // acquisition/device/probe path is entered; all exports/validation still
         // use the same owned jobs, request scopes and publication gates below.
-        internal static CaptureSession OpenRetainedForQualification(ReplaySessionInfo info, string originalScope, double end)
+        internal static CaptureSession OpenRetainedForQualification(ReplaySessionInfo info, string originalScope,
+            double end)
         {
-            if (info.ReplaySeconds != 60 || info.Codec != "h264_nvenc" || info.FramesPerSecond != 60 || !info.RecordAudio
-                || info.Extension != ".ts" || !double.IsFinite(end) || end < 60 || string.IsNullOrWhiteSpace(originalScope))
+            if (info.ReplaySeconds != 60 || info.Codec != "h264_nvenc" || info.FramesPerSecond != 60 ||
+                !info.RecordAudio
+                || info.Extension != ".ts" || !double.IsFinite(end) || end < 60 ||
+                    string.IsNullOrWhiteSpace(originalScope))
+            {
                 throw new IOException("Retained qualification requires the fixed one-minute reference pair.");
+            }
             return new(info, originalScope, end);
         }
         // A closed short sample has no measured scope or acquisition path.
@@ -191,12 +307,27 @@ namespace F10Recorder
         }
         CaptureSession(ReplaySessionInfo info, string originalScope, double end)
         {
-            settings = new Settings { ReplayMinutes = 1, FramesPerSecond = info.FramesPerSecond, BitrateMbps = info.BitrateMbps,
-                VideoCodec = info.Codec, SystemAudio = info.RecordAudio, AudioTracks = info.SeparateAudio ? "separate" : "mixed" };
-            directory = info.Directory; manifest = info.Manifest; replayInfo = info; recordAudio = info.RecordAudio;
-            manifestStream = new ReplayManifestStream(directory, ".ts", 65); manifestStream.Complete();
-            stopped = true; stoppedPosition = end; producerLaunchSealed = true; RetainEvidence = true;
-            ReferenceScope = originalScope; ObserveOutputDemand = true;
+            settings = new Settings
+            {
+                ReplayMinutes = 1,
+                FramesPerSecond = info.FramesPerSecond,
+                BitrateMbps = info.BitrateMbps,
+                VideoCodec = info.Codec,
+                SystemAudio = info.RecordAudio,
+                AudioTracks = info.SeparateAudio ? "separate" : "mixed"
+            };
+            directory = info.Directory;
+            manifest = info.Manifest;
+            replayInfo = info;
+            recordAudio = info.RecordAudio;
+            manifestStream = new ReplayManifestStream(directory, ".ts", 65);
+            manifestStream.Complete();
+            stopped = true;
+            stoppedPosition = end;
+            producerLaunchSealed = true;
+            RetainEvidence = true;
+            ReferenceScope = originalScope;
+            ObserveOutputDemand = true;
         }
         internal CaptureSession(Settings config, string root, bool synthetic, Func<bool> cancelled,
             WindowTargetSnapshot target, Func<bool> sourceStillValid = null, Action<CaptureSession> beforeLaunch = null,
@@ -209,20 +340,27 @@ namespace F10Recorder
             recordAudio = synthetic || settings.SystemAudio;
             // Leave window acquisition headroom before the downstream output-FPS filter.
             // The requested rate is a ceiling, not a guarantee of fresh pictures.
-            captureRateLimit = synthetic ? settings.FramesPerSecond : settings.FramesPerSecond * (settings.CaptureMode == "window" ? 2 : 4);
+            captureRateLimit = synthetic ? settings.FramesPerSecond :
+                settings.FramesPerSecond * (settings.CaptureMode == "window" ? 2 : 4);
             directory = Path.Combine(root, "session-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             manifest = Path.Combine(directory, "segments.csv");
-            manifestStream = new ReplayManifestStream(directory, settings.SegmentExtension, settings.ReplayMinutes * 60 + 20);
+            manifestStream = new ReplayManifestStream(directory, settings.SegmentExtension,
+                settings.ReplayMinutes * 60 + 20);
             replayInfo = new ReplaySessionInfo(directory, manifest, settings.ReplayMinutes * 60, settings.BitrateMbps,
                 settings.FramesPerSecond, settings.VideoCodec, settings.SegmentExtension, !synthetic, recordAudio)
-                { TrackLayout = settings.AppliedAudioLayout };
+            {
+                TrackLayout = settings.AppliedAudioLayout
+            };
             try
             {
                 // Resolve/validate the engine and audio format before taking the
                 // epoch so dependency discovery is not part of media startup.
                 string executable = MediaDependency.ResolveExecutable();
-                if (settings.CaptureMode == "window" && !synthetic && (target == null || !target.Available)) throw new InvalidOperationException("A validated window target is required; monitor fallback is disabled.");
+                if (settings.CaptureMode == "window" && !synthetic && (target == null || !target.Available))
+                {
+                    throw new InvalidOperationException("A validated window target is required; monitor fallback is disabled.");
+                }
                 // Standalone qualification fixtures may explicitly probe the default.
                 // A supervised restart must never resolve it again, even after absence.
                 if (!synthetic && settings.SystemAudio)
@@ -248,24 +386,37 @@ namespace F10Recorder
                 }
                 else if (_sourceQualification != null && delayedCalibration?.Model == null)
                 {
-                    throw new IOException(delayedCalibration?.Reason ?? "Private qualification requires the measured desktop recipe.");
+                    throw new IOException(delayedCalibration?.Reason ??
+                        "Private qualification requires the measured desktop recipe.");
                 }
                 bool requireDelayedSurface = qualifyDesktopTiming || delayedCalibration?.Model != null;
                 MediaClock mediaClock = synthetic ? null : MediaClock.Capture();
                 AcquisitionClock = mediaClock;
-                if (mediaClock != null) saveClock = new ReplaySaveClock(mediaClock);
-                if (mediaClock != null) Log.Write("Media clock: QPC=" + mediaClock.QpcEpoch + "; frequency=" + mediaClock.QpcFrequency + "; UTC microseconds=" + mediaClock.UnixMicroseconds + "; bridge bracket ticks=" + mediaClock.BridgeUncertaintyTicks);
+                if (mediaClock != null)
+                {
+                    saveClock = new ReplaySaveClock(mediaClock);
+                }
+                if (mediaClock != null)
+                {
+                    Log.Write("Media clock: QPC=" + mediaClock.QpcEpoch + "; frequency=" + mediaClock.QpcFrequency +
+                        "; UTC microseconds=" + mediaClock.UnixMicroseconds + "; bridge bracket ticks=" +
+                        mediaClock.BridgeUncertaintyTicks);
+                }
                 string videoGraph = null;
                 int output = -1;
                 if (!synthetic)
                 {
                     string source = settings.CaptureMode == "window" ? WindowVideoSource(target, captureRateLimit,
                         referenceWindow, PlaybackKey.Canvas) : null;
-                    output = source != null ? -1 : settings.DisplayIndex < 0 ? Native.PrimaryOutputIndex() : settings.DisplayIndex;
+                    output = source != null ? -1 :
+                        settings.DisplayIndex < 0 ? Native.PrimaryOutputIndex() : settings.DisplayIndex;
                     source ??= "ddagrab=framerate=" + captureRateLimit + ":output_idx=" + output + ":draw_mouse=1";
                     videoGraph = delayedDesktop ? DelayedDesktopGraph(output.ToString(CultureInfo.InvariantCulture),
-                        mediaClock.QpcEpoch.ToString(CultureInfo.InvariantCulture), mediaClock.UnixMicroseconds.ToString(CultureInfo.InvariantCulture), requireDelayedSurface)
-                        : source + "," + mediaClock.VideoTimestampFilter + ",fps=fps=" + settings.FramesPerSecond + ":round=near";
+                        mediaClock.QpcEpoch.ToString(CultureInfo.InvariantCulture),
+                        mediaClock.UnixMicroseconds.ToString(CultureInfo.InvariantCulture), requireDelayedSurface)
+                        :
+                            source + "," + mediaClock.VideoTimestampFilter + ",fps=fps=" + settings.FramesPerSecond +
+                            ":round=near";
                 }
                 string audioInput = null;
                 if (audio != null)
@@ -276,7 +427,10 @@ namespace F10Recorder
                 }
                 var args = CaptureCommand(settings, synthetic, videoGraph, directory, audioInput, audio?.Channels ?? 0);
                 var argumentProbe = RecorderRuntime.CaptureArgumentProbe;
-                if (argumentProbe != null) args = argumentProbe(args);
+                if (argumentProbe != null)
+                {
+                    args = argumentProbe(args);
+                }
                 CaptureArguments = args.ToArray();
                 RecorderRuntime.CaptureArgumentObserver?.Invoke(CaptureArguments);
                 var launchFormat = audio?.LaunchFormat ?? (Rate: 0, Channels: 0, Format: "");
@@ -284,31 +438,41 @@ namespace F10Recorder
                 {
                     var normalized = args.Select(a => NormalizeDelayedGraph(a).Replace(directory, "<session>")
                         .Replace(mediaClock.VideoTimestampFilter, "<common-clock-filter>"))
-                        .Select(a => a.StartsWith(@"\\.\pipe\F10Recorder-", StringComparison.Ordinal) ? "<audio-pipe>" : a).ToArray();
+                        .Select(a => a.StartsWith(@"\\.\pipe\F10Recorder-", StringComparison.Ordinal) ? "<audio-pipe>" :
+                            a).ToArray();
                     ReferenceContext = new ReplayQualificationContext(normalized, 1920, 1080,
                         audio?.EndpointId ?? "", launchFormat.Rate, launchFormat.Channels, launchFormat.Format);
-                    ReferenceScope = ReferenceContext.Scope(ReplayReferenceModel.ExporterIdentity, settings.ReplayMinutes);
+                    ReferenceScope = ReferenceContext.Scope(ReplayReferenceModel.ExporterIdentity,
+                        settings.ReplayMinutes);
                 }
                 if (referenceWindow && argumentProbe == null)
                 {
-                    ReferenceContext = WindowReplayProfile.BindContext(CaptureArguments, target, directory, mediaClock.VideoTimestampFilter,
-                        audio.EndpointId, launchFormat.Rate, launchFormat.Channels, launchFormat.Format, PlaybackKey.Canvas);
+                    ReferenceContext = WindowReplayProfile.BindContext(CaptureArguments, target, directory,
+                        mediaClock.VideoTimestampFilter,
+                        audio.EndpointId, launchFormat.Rate, launchFormat.Channels, launchFormat.Format,
+                        PlaybackKey.Canvas);
                     WindowProfile = WindowReplayProfile.FromContext(ReferenceContext);
                     ReferenceScope = WindowProfile?.Scope(settings.ReplayMinutes);
                 }
                 if (ReferenceScope != null)
                 {
-                    var qualification = delayedCalibration ?? ReplayCalibrationCatalog.LoadForSource(PlaybackKey, referenceWindow, _sourceQualification);
+                    var qualification = delayedCalibration ??
+                        ReplayCalibrationCatalog.LoadForSource(PlaybackKey, referenceWindow, _sourceQualification);
                     OutputCalibration = qualification.Model;
-                    outputCalibrationReason = qualification.Reason ?? "Waiting for a closed reference replay selection.";
+                    outputCalibrationReason = qualification.Reason ??
+                        "Waiting for a closed reference replay selection.";
                 }
-                else outputCalibrationReason = "This recording profile is outside the measured reference envelope.";
+                else
+                {
+                    outputCalibrationReason = "This recording profile is outside the measured reference envelope.";
+                }
                 // The same HWND can resize while storage admission is in progress.
                 // Recheck the launch scope without constraining later in-session resizes.
                 void VerifyLaunchSource()
                 {
                     if (sourceStillValid?.Invoke() == false ||
-                        WindowProfile != null && !WindowProfile.MatchesLaunch(target, settings.ReplayMinutes, ReferenceScope))
+                        WindowProfile != null &&
+                            !WindowProfile.MatchesLaunch(target, settings.ReplayMinutes, ReferenceScope))
                     {
                         throw new OperationCanceledException("The selected window changed before capture could start.");
                     }
@@ -327,7 +491,10 @@ namespace F10Recorder
                 }
                 lock (producerGate)
                 {
-                    if (stopped || cancelled?.Invoke() == true) throw new OperationCanceledException("Capture was cancelled before acquisition.");
+                    if (stopped || cancelled?.Invoke() == true)
+                    {
+                        throw new OperationCanceledException("Capture was cancelled before acquisition.");
+                    }
                     VerifyLaunchSource();
                     // Unknown creation outcomes retain the guard and growth claim.
                     captureProducerAbsent = false;
@@ -338,20 +505,43 @@ namespace F10Recorder
                 {
                     _videoProgress.Launched(Stopwatch.GetTimestamp());
                 }
-                process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
+                process.OutputDataReceived += delegate (object sender, DataReceivedEventArgs e)
                 {
-                    if (e.Data == null) { manifestStream.Complete(); return; }
-                    if (manifestStream.Accept(e.Data)) return;
+                    if (e.Data == null)
+                    {
+                        manifestStream.Complete();
+                        return;
+                    }
+                    if (manifestStream.Accept(e.Data))
+                    {
+                        return;
+                    }
                     if (e.Data.StartsWith("out_time_us="))
                     {
                         long value;
-                        if (long.TryParse(e.Data.Substring(12), out value)) lock (gate) { double next = value / 1000000.0; if (next > progress) { progress = next; progressAt = clock.Elapsed.TotalSeconds; } }
+                        if (long.TryParse(e.Data.Substring(12), out value))
+                        {
+                            lock (gate)
+                            {
+                                double next = value / 1000000.0;
+                                if (next > progress)
+                                {
+                                    progress = next;
+                                    progressAt = clock.Elapsed.TotalSeconds;
+                                }
+                            }
+                        }
                     }
                     else
                     {
-                        int split = e.Data.IndexOf('='); if (split <= 0) return;
+                        int split = e.Data.IndexOf('=');
+                        if (split <= 0)
+                        {
+                            return;
+                        }
                         string key = e.Data.Substring(0, split), value = e.Data.Substring(split + 1);
-                        long count; double speed;
+                        long count;
+                        double speed;
                         lock (gate)
                         {
                             if (key == "frame" && long.TryParse(value, out count))
@@ -362,16 +552,31 @@ namespace F10Recorder
                                     _videoProgress.Observe(count, clock.Elapsed.TotalSeconds);
                                 }
                             }
-                            else if (key == "drop_frames" && long.TryParse(value, out count)) reportedDrops = count;
-                            else if (key == "dup_frames" && long.TryParse(value, out count)) reportedDuplicates = count;
-                            else if (key == "speed" && double.TryParse(value.TrimEnd('x'), NumberStyles.Float, CultureInfo.InvariantCulture, out speed)) encodingSpeed = speed;
+                            else if (key == "drop_frames" && long.TryParse(value, out count))
+                            {
+                                reportedDrops = count;
+                            }
+                            else if (key == "dup_frames" && long.TryParse(value, out count))
+                            {
+                                reportedDuplicates = count;
+                            }
+                            else if (key == "speed" &&
+                                double.TryParse(value.TrimEnd('x'), NumberStyles.Float,
+                                    CultureInfo.InvariantCulture, out speed))
+                            {
+                                encodingSpeed = speed;
+                            }
                         }
                     }
                 };
                 bool videoBridgeLogged = false;
-                process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
+                process.ErrorDataReceived += delegate (object sender, DataReceivedEventArgs e)
                 {
-                    if (e.Data == null) { diagnosticsCompleted.TrySetResult(); return; }
+                    if (e.Data == null)
+                    {
+                        diagnosticsCompleted.TrySetResult();
+                        return;
+                    }
                     if (target != null && !synthetic && e.Data.EndsWith(CaptureVideoProgress.WindowTimeoutSuffix,
                         StringComparison.Ordinal))
                     {
@@ -387,23 +592,43 @@ namespace F10Recorder
                     _diagnosticLines++;
                     double bridge;
                     string bridgeText = Regex.Match(e.Data, @"(?:^|\]\s+)([0-9]{15,17}(?:\.0+)?)$").Groups[1].Value;
-                    if (mediaClock != null && !videoBridgeLogged && double.TryParse(bridgeText, NumberStyles.Float, CultureInfo.InvariantCulture, out bridge) && bridge > 1000000000000000)
+                    if (mediaClock != null && !videoBridgeLogged &&
+                        double.TryParse(bridgeText, NumberStyles.Float, CultureInfo.InvariantCulture, out bridge) &&
+                        bridge > 1000000000000000)
                     {
                         videoBridgeLogged = true;
-                        Log.Write("Video first-frame RTC microseconds=" + bridge.ToString("F0", CultureInfo.InvariantCulture) + (settings.CaptureMode == "window" ? "; experimental delivery anchor offset ms=" : "; acquisition offset ms=") + ((bridge - mediaClock.UnixMicroseconds) / 1000).ToString("F3", CultureInfo.InvariantCulture));
+                        Log.Write("Video first-frame RTC microseconds=" +
+                            bridge.ToString("F0", CultureInfo.InvariantCulture) +
+                            (settings.CaptureMode == "window" ? "; experimental delivery anchor offset ms=" :
+                            "; acquisition offset ms=") +
+                            ((bridge - mediaClock.UnixMicroseconds) / 1000).ToString("F3",
+                            CultureInfo.InvariantCulture));
                         return;
                     }
                     var message = WindowCaptureTarget.RedactHandle(e.Data);
-                    lock (gate) { ErrorTail = (ErrorTail + "\n" + message); if (ErrorTail.Length > 3000) ErrorTail = ErrorTail.Substring(ErrorTail.Length - 3000); }
+                    lock (gate)
+                    {
+                        ErrorTail = (ErrorTail + "\n" + message);
+                        if (ErrorTail.Length > 3000)
+                        {
+                            ErrorTail = ErrorTail.Substring(ErrorTail.Length - 3000);
+                        }
+                    }
                 };
-                process.BeginOutputReadLine(); stdoutStarted = true; process.BeginErrorReadLine(); stderrStarted = true;
+                process.BeginOutputReadLine();
+                stdoutStarted = true;
+                process.BeginErrorReadLine();
+                stderrStarted = true;
                 if (pipe != null)
                 {
                     bool CancelAudio() => cancelled?.Invoke() == true || sourceStillValid?.Invoke() == false;
                     AudioPipe.Accept(pipe, process, CancelAudio, 10000);
                     lock (producerGate)
                     {
-                        if (stopped || CancelAudio()) throw new OperationCanceledException("Capture was cancelled before audio acquisition.");
+                        if (stopped || CancelAudio())
+                        {
+                            throw new OperationCanceledException("Capture was cancelled before audio acquisition.");
+                        }
                         audio.Start(pipe, mediaClock, microphone, replayInfo.TrackLayout);
                     }
                 }
@@ -429,12 +654,18 @@ namespace F10Recorder
         // and segment writer. Only session-specific operands are normalized.
         internal static ReplayQualificationContext ReferenceRecipe(ReplayPlaybackKey key, int output)
         {
-            var profile = new Settings { ReplayMinutes = key.Minutes, SystemAudio = key.Audio,
-                AudioTracks = key.TrackLayout == AudioTrackLayout.Separate ? "separate" : "mixed" };
+            var profile = new Settings
+            {
+                ReplayMinutes = key.Minutes,
+                SystemAudio = key.Audio,
+                AudioTracks = key.TrackLayout == AudioTrackLayout.Separate ? "separate" : "mixed"
+            };
             string index = output.ToString(CultureInfo.InvariantCulture);
             string graph = MediaDependency.SupportsDelayedDesktop
                 ? DelayedDesktopGraph(index, "<qpc-epoch>", "<utc-us>", true)
-                : "ddagrab=framerate=240:output_idx=" + index + ":draw_mouse=1,<common-clock-filter>,fps=fps=60:round=near";
+                :
+                    "ddagrab=framerate=240:output_idx=" + index +
+                    ":draw_mouse=1,<common-clock-filter>,fps=fps=60:round=near";
             var arguments = CaptureCommand(profile, false, graph, "<session>", "<audio-pipe>", key.Audio ? 2 : 0);
             return new(arguments.ToArray(), 1920, 1080, key.Endpoint, key.Audio ? 48000 : 0,
                 key.Audio ? 2 : 0, key.Audio ? "f32le" : "");
@@ -446,8 +677,14 @@ namespace F10Recorder
         // A preflight has no live HWND. Only the actual launch can bind a verified target.
         internal static ReplayQualificationContext WindowReferenceRecipe(ReplayPlaybackKey key)
         {
-            if (key.TrackLayout != AudioTrackLayout.Mixed) throw new IOException("Window recording requires mixed audio.");
-            if (!key.Audio || string.IsNullOrEmpty(key.Endpoint)) throw new IOException("A measured window requires a playback endpoint.");
+            if (key.TrackLayout != AudioTrackLayout.Mixed)
+            {
+                throw new IOException("Window recording requires mixed audio.");
+            }
+            if (!key.Audio || string.IsNullOrEmpty(key.Endpoint))
+            {
+                throw new IOException("A measured window requires a playback endpoint.");
+            }
             var profile = new Settings { CaptureMode = "window", ReplayMinutes = key.Minutes, SystemAudio = true };
             string graph = WindowReferenceGraph(key.Canvas);
             var arguments = CaptureCommand(profile, false, graph, "<session>", "<audio-pipe>", 2);
@@ -459,21 +696,36 @@ namespace F10Recorder
         static List<string> CaptureCommand(Settings settings, bool synthetic, string videoGraph, string directory,
             string audioInput, int channels)
         {
-            var args = new List<string> { "-hide_banner", "-loglevel", "warning", "-y", "-stats_period", "0.25", "-progress", "pipe:1" };
-            if (synthetic) args.AddRange(new[] { "-re", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=" + settings.FramesPerSecond });
+            var args = new List<string> { "-hide_banner", "-loglevel", "warning", "-y", "-stats_period", "0.25",
+                "-progress", "pipe:1" };
+            if (synthetic)
+            {
+                args.AddRange(new[] { "-re", "-f", "lavfi", "-i",
+                    "testsrc2=size=640x360:rate=" + settings.FramesPerSecond });
+            }
             // ddagrab's rate is a polling ceiling, not a guaranteed output clock.
             // Allow acquisition headroom, then pace the GPU frames in the graph.
             // Output-only CFR resampling still showed intermittent motion loss.
             // Audio/video use independent input queues but still share the
             // FFmpeg scheduler; delayed audio can throttle video acquisition.
-            else if (!settings.SystemAudio) args.AddRange(new[] { "-filter_complex", videoGraph + "[video]" });
-            if (synthetic) args.AddRange(new[] { "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000" });
+            else if (!settings.SystemAudio)
+            {
+                args.AddRange(new[] { "-filter_complex", videoGraph + "[video]" });
+            }
+            if (synthetic)
+            {
+                args.AddRange(new[] { "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000" });
+            }
             else if (settings.SystemAudio)
             {
-                args.AddRange(new[] { "-copyts", "-thread_queue_size", "64", "-probesize", "32", "-analyzeduration", "0" });
+                args.AddRange(new[] { "-copyts", "-thread_queue_size", "64", "-probesize", "32", "-analyzeduration",
+                        "0" });
                 // The two-channel PCM bridge has a known stereo layout.
                 // Declare it instead of asking FFmpeg to guess and warn.
-                if (channels == 2) args.AddRange(new[] { "-ch_layout", "stereo" });
+                if (channels == 2)
+                {
+                    args.AddRange(new[] { "-ch_layout", "stereo" });
+                }
                 args.AddRange(new[] { "-f", "matroska", "-i", audioInput });
                 // A separate video input queues frames while the audio jitter
                 // buffer delays delivery, subject to shared scheduler limits.
@@ -489,15 +741,27 @@ namespace F10Recorder
                 if (settings.AppliedAudioLayout == AudioTrackLayout.Separate)
                 {
                     if (synthetic || channels != 2 || settings.VideoCodec != "h264_nvenc")
+                    {
                         throw new IOException("Separate audio requires stereo playback and H.264 recording.");
+                    }
                     args.AddRange(["-map", "0:a:1"]);
                 }
                 args.AddRange(["-af", synthetic ? "aresample=async=1:first_pts=0" : AudioPacketClock.ResamplerFilter,
                     "-ac", "2", "-ar", "48000", "-c:a", "aac", "-b:a", "192k"]);
             }
-            else args.Add("-an");
-            if (!synthetic) args.AddRange(new[] { "-fps_mode", "passthrough" });
-            args.AddRange(new[] { "-c:v", settings.VideoCodec, "-preset", "p3", "-tune", "ll", "-rc", "cbr", "-b:v", settings.BitrateMbps + "M", "-maxrate", settings.BitrateMbps + "M", "-bufsize", (settings.BitrateMbps * 2) + "M", "-g", settings.FramesPerSecond.ToString(), "-bf", "0", "-forced-idr", "1", "-force_key_frames", "expr:gte(t,n_forced*1)", "-flags", "+cgop", "-f", "segment", "-segment_time", "1", "-segment_format", settings.SegmentFormat, "-reset_timestamps", "0" });
+            else
+            {
+                args.Add("-an");
+            }
+            if (!synthetic)
+            {
+                args.AddRange(new[] { "-fps_mode", "passthrough" });
+            }
+            args.AddRange(new[] { "-c:v", settings.VideoCodec, "-preset", "p3", "-tune", "ll", "-rc", "cbr", "-b:v",
+                settings.BitrateMbps + "M", "-maxrate", settings.BitrateMbps + "M", "-bufsize",
+                (settings.BitrateMbps * 2) + "M", "-g", settings.FramesPerSecond.ToString(), "-bf", "0", "-forced-idr",
+                "1", "-force_key_frames", "expr:gte(t,n_forced*1)", "-flags", "+cgop", "-f", "segment", "-segment_time",
+                "1", "-segment_format", settings.SegmentFormat, "-reset_timestamps", "0" });
             // Keep the session clock in every closed file. Explicit concat
             // inpoints then preserve the same audio/video origin at export.
             args.AddRange(new[] { "-avoid_negative_ts", "disabled" });
@@ -510,14 +774,19 @@ namespace F10Recorder
 
         // A supported surface already emits epoch-relative 1/60 PTS. If the native
         // probe falls back to microsecond desktop frames, use the original RTC bridge and FPS filter.
-        internal static string DelayedDesktopGraph(string output, string epoch, string utcMicroseconds, bool requireDelayedSurface) =>
-            "ddagrab=f10_delay_epoch=" + epoch + (requireDelayedSurface ? ":f10_require_delay=1" : "") + ":framerate=240:output_idx=" + output + ":draw_mouse=1,"
+        internal static string DelayedDesktopGraph(string output, string epoch, string utcMicroseconds,
+            bool requireDelayedSurface) =>
+            "ddagrab=f10_delay_epoch=" + epoch + (requireDelayedSurface ? ":f10_require_delay=1" : "") +
+                ":framerate=240:output_idx=" + output + ":draw_mouse=1,"
             + "setpts='if(eq(TB,1/60),PTS," + MediaClock.VideoTimestampExpression(utcMicroseconds)
             + ")',fps=fps=60:round=near:f10_passthrough_clocked=1";
 
         internal static string NormalizeDelayedGraph(string graph)
         {
-            if (!graph.StartsWith("ddagrab=f10_delay_epoch=", StringComparison.Ordinal)) return graph;
+            if (!graph.StartsWith("ddagrab=f10_delay_epoch=", StringComparison.Ordinal))
+            {
+                return graph;
+            }
             // Mask only the dynamic operands. Preserve the entire fallback expression and option set.
             graph = Regex.Replace(graph, @"(?<=^ddagrab=f10_delay_epoch=)[1-9][0-9]{0,18}(?=:)", "<qpc-epoch>");
             return Regex.Replace(graph, @"(?<=print\(RTCTIME,24\)-)[1-9][0-9]{0,18}(?=[)]/1000000/TB)", "<utc-us>");
@@ -526,15 +795,20 @@ namespace F10Recorder
         internal static string WindowVideoSource(WindowTargetSnapshot target, int rate, bool referenceWindow = false,
             WindowCanvas canvas = WindowCanvas.FullHd)
         {
-            if (target == null || !target.Available) throw new InvalidOperationException("A live selected window is required.");
-            return WindowVideoSource(target.Handle.ToString(CultureInfo.InvariantCulture), rate, referenceWindow, canvas);
+            if (target == null || !target.Available)
+            {
+                throw new InvalidOperationException("A live selected window is required.");
+            }
+            return WindowVideoSource(target.Handle.ToString(CultureInfo.InvariantCulture), rate, referenceWindow,
+                canvas);
         }
         static string WindowVideoSource(string handle, int rate, bool referenceWindow, WindowCanvas canvas)
         {
             // A resize between checking the client and opening gfxcapture must
             // not expand the measured canvas. Screenshots retain native sizing.
             var (width, height) = canvas.Size();
-            string size = referenceWindow ? FormattableString.Invariant($"width={width}:height={height}") : "width=-2:height=-2";
+            string size = referenceWindow ? FormattableString.Invariant($"width={width}:height={height}") :
+                "width=-2:height=-2";
             return "gfxcapture=hwnd=" + handle + ":capture_cursor=1:capture_border=0:"
                 + size + ":resize_mode=scale_aspect:max_framerate=" + rate.ToString(CultureInfo.InvariantCulture);
         }
@@ -542,7 +816,10 @@ namespace F10Recorder
         {
             lock (producerGate)
             {
-                if (stopped) return;
+                if (stopped)
+                {
+                    return;
+                }
                 FreezeAt(Stopwatch.GetTimestamp());
                 bool absent = captureProducerAbsent;
                 Exception drainFailure = null;
@@ -552,42 +829,94 @@ namespace F10Recorder
                     {
                         if (!process.HasExited)
                         {
-                            process.StandardInput.WriteLine("q"); process.StandardInput.Flush();
-                            if (!process.WaitForExit(1500)) { process.Kill(); absent = process.WaitForExit(5000); }
-                            else absent = true;
+                            process.StandardInput.WriteLine("q");
+                            process.StandardInput.Flush();
+                            if (!process.WaitForExit(1500))
+                            {
+                                process.Kill();
+                                absent = process.WaitForExit(5000);
+                            }
+                            else
+                            {
+                                absent = true;
+                            }
                         }
-                        else absent = true;
+                        else
+                        {
+                            absent = true;
+                        }
                     }
-                    catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+                    catch (Exception ex) when (ex is InvalidOperationException or IOException or
+                        System.ComponentModel.Win32Exception)
                     {
                         // Failure to request a graceful stop is not proof of exit.
-                        try { if (!process.HasExited) process.Kill(); absent = process.WaitForExit(5000); }
-                        catch (Exception failure) when (failure is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { absent = false; }
+                        try
+                        {
+                            if (!process.HasExited)
+                            {
+                                process.Kill();
+                            }
+                            absent = process.WaitForExit(5000);
+                        }
+                        catch (Exception failure) when (failure is InvalidOperationException or IOException or
+                            System.ComponentModel.Win32Exception)
+                        {
+                            absent = false;
+                        }
                     }
                 }
                 if (absent && stdoutStarted)
                 {
-                    try { manifestStream.WaitForCompletion(2000); }
-                    catch (IOException ex) { drainFailure = ex; }
+                    try
+                    {
+                        manifestStream.WaitForCompletion(2000);
+                    }
+                    catch (IOException ex)
+                    {
+                        drainFailure = ex;
+                    }
                 }
                 if (absent && stderrStarted && !diagnosticsCompleted.Task.Wait(2000))
+                {
                     drainFailure ??= new IOException("Capture diagnostics did not drain before the shutdown deadline.");
-                try { audio?.Dispose(); pipe?.Dispose(); }
-                catch { absent = false; throw; }
+                }
+                try
+                {
+                    audio?.Dispose();
+                    pipe?.Dispose();
+                }
+                catch
+                {
+                    absent = false;
+                    throw;
+                }
                 finally
                 {
-                    if (absent && process != null) completedCaptureExitCode = process.ExitCode;
-                    captureProducerAbsent = absent; stopped = true;
+                    if (absent && process != null)
+                    {
+                        completedCaptureExitCode = process.ExitCode;
+                    }
+                    captureProducerAbsent = absent;
+                    stopped = true;
                 }
-                if (drainFailure != null) throw drainFailure;
+                if (drainFailure != null)
+                {
+                    throw drainFailure;
+                }
             }
         }
         void FreezeAt(long timestamp)
         {
             lock (gate)
             {
-                if (saveClock != null) saveClock.StopAt(timestamp);
-                else if (!stoppedPosition.HasValue) stoppedPosition = Position;
+                if (saveClock != null)
+                {
+                    saveClock.StopAt(timestamp);
+                }
+                else if (!stoppedPosition.HasValue)
+                {
+                    stoppedPosition = Position;
+                }
             }
         }
         internal void CheckCaptureHealth(double completedEnd)
@@ -595,10 +924,17 @@ namespace F10Recorder
             manifestStream.CheckHealthy();
             var probe = RecorderRuntime.CaptureHealthProbe;
             string controlledFailure = probe == null ? null : probe();
-            if (controlledFailure != null) throw new IOException(controlledFailure);
+            if (controlledFailure != null)
+            {
+                throw new IOException(controlledFailure);
+            }
             lock (gate)
             {
-                if (completedEnd > lastSegmentEnd) { lastSegmentEnd = completedEnd; lastSegmentAt = clock.Elapsed.TotalSeconds; }
+                if (completedEnd > lastSegmentEnd)
+                {
+                    lastSegmentEnd = completedEnd;
+                    lastSegmentAt = clock.Elapsed.TotalSeconds;
+                }
             }
         }
         internal RecorderMetrics Metrics
@@ -608,26 +944,42 @@ namespace F10Recorder
                 lock (gate)
                 {
                     var result = new RecorderMetrics();
-                    if (disposed || process == null) return result;
-                    result.CaptureProcessId = ProcessId; result.CaptureProgressSeconds = progress;
+                    if (disposed || process == null)
+                    {
+                        return result;
+                    }
+                    result.CaptureProcessId = ProcessId;
+                    result.CaptureProgressSeconds = progress;
                     result.PlaybackUnavailable = audio?.Unavailable == true;
                     result.PlaybackFormatMismatch = audio?.Incompatible == true;
-                    result.ConfiguredCaptureRateLimit = captureRateLimit; result.ConfiguredOutputFramesPerSecond = settings.FramesPerSecond;
-                    result.EncodedFrames = encodedFrames; result.EncoderReportedDrops = reportedDrops; result.EncoderReportedDuplicates = reportedDuplicates; result.EncodingSpeed = encodingSpeed;
+                    result.ConfiguredCaptureRateLimit = captureRateLimit;
+                    result.ConfiguredOutputFramesPerSecond = settings.FramesPerSecond;
+                    result.EncodedFrames = encodedFrames;
+                    result.EncoderReportedDrops = reportedDrops;
+                    result.EncoderReportedDuplicates = reportedDuplicates;
+                    result.EncodingSpeed = encodingSpeed;
                     double now = clock.Elapsed.TotalSeconds;
                     try
                     {
-                        process.Refresh(); result.CaptureWorkingSetBytes = process.WorkingSet64;
+                        process.Refresh();
+                        result.CaptureWorkingSetBytes = process.WorkingSet64;
                         if (now - metricsAt >= 1)
                         {
                             double total = process.TotalProcessorTime.TotalSeconds;
                             cpuPercent = (total - cpuSeconds) / (now - metricsAt) / Environment.ProcessorCount * 100;
-                            metricsAt = now; cpuSeconds = total;
+                            metricsAt = now;
+                            cpuSeconds = total;
                         }
                     }
-                    catch (InvalidOperationException) { }
-                    catch (System.ComponentModel.Win32Exception) { }
-                    catch (IOException) { }
+                    catch (InvalidOperationException)
+                    {
+                    }
+                    catch (System.ComponentModel.Win32Exception)
+                    {
+                    }
+                    catch (IOException)
+                    {
+                    }
                     result.CaptureCpuPercent = cpuPercent;
                     return result;
                 }
@@ -635,58 +987,105 @@ namespace F10Recorder
         }
         void IReplaySessionSource.Export(IReadOnlyList<string> arguments, string snapshot)
             => ExportSingle(arguments, snapshot, null, null);
-        void IReplaySessionSource.Export(ReplayExportRequest request, string snapshot, Action<ReplayProducerProof> producerChanged, Action checkStorage)
+        void IReplaySessionSource.Export(ReplayExportRequest request, string snapshot,
+            Action<ReplayProducerProof> producerChanged, Action checkStorage)
             => ExportRequest(request, snapshot, producerChanged, checkStorage, ReplaySaveExport.DefaultConstruction);
-        ReplaySavePreparation IReplaySessionSource.BeginPreparation(ReplayRootedFiles files, ReplayInterval interval, Segment candidate,
-            string partial, Action requireAccepted, Action<ReplayProducerProof> producerChanged, Action checkStorage, Action<ReplaySavePreparation> takeOwnership)
+        ReplaySavePreparation IReplaySessionSource.BeginPreparation(ReplayRootedFiles files, ReplayInterval interval,
+            Segment candidate,
+            string partial, Action requireAccepted, Action<ReplayProducerProof> producerChanged, Action checkStorage,
+            Action<ReplaySavePreparation> takeOwnership)
         {
-            if (!StagedPreparationEnabled || preparation is { Joined: false }) throw new IOException("Staged preparation is unavailable or still owned.");
+            if (!StagedPreparationEnabled || preparation is { Joined: false })
+            {
+                throw new IOException("Staged preparation is unavailable or still owned.");
+            }
             requireAccepted();
-            exportProcesses.Clear(); LastExport = LastValidation = null;
+            exportProcesses.Clear();
+            LastExport = LastValidation = null;
             ExportArguments = ValidationArguments = null;
             var owned = new ReplaySavePreparation(files, replayInfo, interval, candidate, partial, checkStorage);
-            owned.RecordReceipt = receipt => { LastExport = receipt; exportProcesses.Add(receipt); };
+            owned.RecordReceipt = receipt =>
+            {
+                LastExport = receipt;
+                exportProcesses.Add(receipt);
+            };
             preparation = owned;
             takeOwnership(owned);
-            owned.Start((arguments, retained) => {
+            owned.Start((arguments, retained) =>
+            {
                 ExportArguments = arguments.ToArray();
                 producerLaunchSealed = false;
                 producerChanged?.Invoke(ProducerProof);
                 RecorderRuntime.ExportArgumentObserver?.Invoke(ExportArguments);
-                return new ReplayStagedProcess(MediaDependency.ExecutablePath, arguments, Path.GetDirectoryName(partial), job,
+                return new ReplayStagedProcess(MediaDependency.ExecutablePath, arguments,
+                    Path.GetDirectoryName(partial), job,
                     requireAccepted, checkStorage,
-                    started: _ => { producerLaunchSealed = true; producerChanged?.Invoke(ProducerProof); },
-                    producerStopped: absent => { if (!absent) { producerLaunchSealed = false; producerChanged?.Invoke(ProducerProof); } },
+                    started: _ =>
+                    {
+                        producerLaunchSealed = true;
+                        producerChanged?.Invoke(ProducerProof);
+                    },
+                    producerStopped: absent =>
+                    {
+                        if (!absent)
+                        {
+                            producerLaunchSealed = false;
+                            producerChanged?.Invoke(ProducerProof);
+                        }
+                    },
                     retainedOwner: new object[] { this, retained, files });
             });
             return owned;
         }
-        internal void ExportRequest(ReplayExportRequest request, string snapshot, Action<ReplayProducerProof> producerChanged,
+        internal void ExportRequest(ReplayExportRequest request, string snapshot,
+            Action<ReplayProducerProof> producerChanged,
             Action checkStorage, ReplaySaveExport.Construction construction)
         {
             using var activity = exportLifetime.Begin();
-            if (request.Preparation == null) { exportProcesses.Clear(); LastExport = null; ExportArguments = null; }
-            LastValidation = null; ValidationArguments = null;
-            LastManagedMux = null; LastIndexBatch = null;
-            LastIntegrityGate = request.IntegrityGateTiming; LastExportTiming = request.Timing;
-            request.ExternalProducersAbsent = () => exportLifetime.ChildrenAbsent && (request.Preparation?.Stopped ?? true);
-            try { ReplaySaveExport.Run(request, (arguments, guard) => Export(arguments, snapshot, producerChanged, guard, inputLease: request.SourceProtection), checkStorage, construction); }
+            if (request.Preparation == null)
+            {
+                exportProcesses.Clear();
+                LastExport = null;
+                ExportArguments = null;
+            }
+            LastValidation = null;
+            ValidationArguments = null;
+            LastManagedMux = null;
+            LastIndexBatch = null;
+            LastIntegrityGate = request.IntegrityGateTiming;
+            LastExportTiming = request.Timing;
+            request.ExternalProducersAbsent = () => exportLifetime.ChildrenAbsent &&
+                (request.Preparation?.Stopped ?? true);
+            try
+            {
+                ReplaySaveExport.Run(request,
+                    (arguments, guard) => Export(arguments, snapshot, producerChanged, guard,
+                    inputLease: request.SourceProtection), checkStorage, construction);
+            }
             finally
             {
-                LastManagedMux = request.ManagedMux; LastIndexBatch = request.IndexBatch;
+                LastManagedMux = request.ManagedMux;
+                LastIndexBatch = request.IndexBatch;
                 exportLifetime.ObserveRequest(request);
             }
         }
-        void IReplaySessionSource.Export(IReadOnlyList<string> arguments, string snapshot, Action<ReplayProducerProof> producerChanged)
+        void IReplaySessionSource.Export(IReadOnlyList<string> arguments, string snapshot,
+            Action<ReplayProducerProof> producerChanged)
             => ExportSingle(arguments, snapshot, producerChanged, null);
-        void IReplaySessionSource.Export(IReadOnlyList<string> arguments, string snapshot, Action<ReplayProducerProof> producerChanged, Action checkStorage)
+        void IReplaySessionSource.Export(IReadOnlyList<string> arguments, string snapshot,
+            Action<ReplayProducerProof> producerChanged, Action checkStorage)
             => ExportSingle(arguments, snapshot, producerChanged, checkStorage);
-        void ExportSingle(IReadOnlyList<string> arguments, string snapshot, Action<ReplayProducerProof> producerChanged, Action checkStorage)
+        void ExportSingle(IReadOnlyList<string> arguments, string snapshot, Action<ReplayProducerProof> producerChanged,
+            Action checkStorage)
         {
             using var activity = exportLifetime.Begin();
-            exportProcesses.Clear(); LastExport = LastValidation = null;
+            exportProcesses.Clear();
+            LastExport = LastValidation = null;
             ExportArguments = ValidationArguments = null;
-            LastManagedMux = null; LastIndexBatch = null; LastIntegrityGate = null; LastExportTiming = null;
+            LastManagedMux = null;
+            LastIndexBatch = null;
+            LastIntegrityGate = null;
+            LastExportTiming = null;
             Export(arguments, snapshot, producerChanged, checkStorage);
         }
         ReplayValidation IReplaySessionSource.ValidateOutput(string path, ReplayInterval interval,
@@ -701,25 +1100,35 @@ namespace F10Recorder
             using var activity = exportLifetime.Begin();
             try
             {
-            if (request.Integrity == null)
+                if (request.Integrity == null)
+                {
+                    if (request.Recipe != ReplayExactExport.Recipe)
+                    {
+                        throw new IOException("Replay exporter failed to supply the required source-byte proof.");
+                    }
+                    return ValidateFullOutput(request.Partial, request.Interval, producerChanged, checkStorage,
+                        request);
+                }
+                LastValidation = null;
+                ValidationArguments = null;
+                LastIntegrityGate = request.IntegrityGateTiming;
+                long started = Stopwatch.GetTimestamp();
+                var result = ReplayOutputIntegrity.Read(request, checkStorage, retainForPublication: true);
+                return new(ReplayOutputIntegrity.Kind, 0, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                    result.CodedPictures, result.AudioPackets, request.Recipe, request.Integrity.Fingerprint,
+                    request.ValidatedOutput?.CheckedIdentity);
+            }
+            finally
             {
-                if (request.Recipe != ReplayExactExport.Recipe)
-                    throw new IOException("Replay exporter failed to supply the required source-byte proof.");
-                return ValidateFullOutput(request.Partial, request.Interval, producerChanged, checkStorage, request);
+                exportLifetime.ObserveRequest(request);
             }
-            LastValidation = null; ValidationArguments = null; LastIntegrityGate = request.IntegrityGateTiming;
-            long started = Stopwatch.GetTimestamp();
-            var result = ReplayOutputIntegrity.Read(request, checkStorage, retainForPublication: true);
-            return new(ReplayOutputIntegrity.Kind, 0, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-                result.CodedPictures, result.AudioPackets, request.Recipe, request.Integrity.Fingerprint,
-                request.ValidatedOutput?.CheckedIdentity);
-            }
-            finally { exportLifetime.ObserveRequest(request); }
         }
-        ReplayValidation ValidateFullOutput(string path, ReplayInterval interval, Action<ReplayProducerProof> producerChanged,
+        ReplayValidation ValidateFullOutput(string path, ReplayInterval interval,
+            Action<ReplayProducerProof> producerChanged,
             Action checkStorage, ReplayExportRequest request = null)
         {
-            LastValidation = null; ValidationArguments = null;
+            LastValidation = null;
+            ValidationArguments = null;
             LastIntegrityGate = request?.IntegrityGateTiming;
             long started = Stopwatch.GetTimestamp();
             var input = new ReplayDecodeLease(path);
@@ -728,28 +1137,53 @@ namespace F10Recorder
                 input.BindObservation(request);
                 var info = request?.Info ?? replayInfo;
                 bool separate = info.SeparateAudio;
-                Export(ReplayExactExport.DecodeArguments(path, info.RecordAudio, info.FramesPerSecond, separate ? interval : null), Path.GetDirectoryName(path), producerChanged, checkStorage,
+                Export(ReplayExactExport.DecodeArguments(path, info.RecordAudio, info.FramesPerSecond,
+                    separate ? interval : null), Path.GetDirectoryName(path), producerChanged, checkStorage,
                     ReplayExactExport.Deadline(interval), validation: true, inputLease: input);
-                if (!exportLifetime.ChildrenAbsent) throw new IOException("Full decoder closure is unconfirmed; its input remains pinned.");
+                if (!exportLifetime.ChildrenAbsent)
+                {
+                    throw new IOException("Full decoder closure is unconfirmed; its input remains pinned.");
+                }
                 var result = ReplayExactExport.ReadValidation(LastValidation, interval, info.FramesPerSecond, separate);
-                input.VerifyUnchanged(); checkStorage?.Invoke();
+                input.VerifyUnchanged();
+                checkStorage?.Invoke();
                 var checkedOutput = input.CheckedIdentity;
-                if (request != null) input.TransferTo(request);
-                return result with { Milliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-                    ExportRecipe = request?.Recipe, CheckedOutput = checkedOutput };
+                if (request != null)
+                {
+                    input.TransferTo(request);
+                }
+                return result with
+                {
+                    Milliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                    ExportRecipe = request?.Recipe,
+                    CheckedOutput = checkedOutput
+                };
             }
             finally
             {
                 // Run retains this exact input together with its child handle
                 // on unknown exit. A later exit cannot certify this failed save.
                 input.EndObservation(uncertain: !exportLifetime.ChildrenAbsent);
-                if (exportLifetime.ChildrenAbsent) input.Dispose();
+                if (exportLifetime.ChildrenAbsent)
+                {
+                    input.Dispose();
+                }
             }
         }
-        void Export(IReadOnlyList<string> arguments, string snapshot, Action<ReplayProducerProof> producerChanged, Action checkStorage = null, int timeoutMilliseconds = 3_600_000, bool validation = false, IDisposable inputLease = null)
+        void Export(IReadOnlyList<string> arguments, string snapshot, Action<ReplayProducerProof> producerChanged,
+            Action checkStorage = null, int timeoutMilliseconds = 3_600_000, bool validation = false,
+            IDisposable inputLease = null)
         {
-            if (validation) { ValidationArguments = arguments.ToArray(); ValidationArgumentObserver?.Invoke(ValidationArguments); }
-            else { ExportArguments = arguments.ToArray(); RecorderRuntime.ExportArgumentObserver?.Invoke(ExportArguments); }
+            if (validation)
+            {
+                ValidationArguments = arguments.ToArray();
+                ValidationArgumentObserver?.Invoke(ValidationArguments);
+            }
+            else
+            {
+                ExportArguments = arguments.ToArray();
+                RecorderRuntime.ExportArgumentObserver?.Invoke(ExportArguments);
+            }
             var receipt = ReplayExportProcess.Run(MediaDependency.ExecutablePath, arguments, snapshot, job,
                 started: _ =>
                 {
@@ -767,13 +1201,22 @@ namespace F10Recorder
                     }
                     exportLifetime.ChildStopped(absent);
                 }, timeoutMilliseconds: timeoutMilliseconds, checkStorage: checkStorage, inputLease: inputLease);
-            if (validation) LastValidation = receipt;
-            else { LastExport = receipt; exportProcesses.Add(receipt); }
+            if (validation)
+            {
+                LastValidation = receipt;
+            }
+            else
+            {
+                LastExport = receipt;
+                exportProcesses.Add(receipt);
+            }
             if (!receipt.Success)
             {
                 receipt.ThrowIfRequestCanceled();
                 if (receipt.ProducerAbsent)
+                {
                     Log.Write(FormattableString.Invariant($"Replay export guard invocation: work={receipt.LastStorageCheckWorkMilliseconds:F3}ms; preceding idle={receipt.LastStorageCheckIdleMilliseconds:F3}ms; producer absent=True."));
+                }
                 throw new IOException("Replay save failed (" + receipt.Failure + "): "
                     + receipt.Error + " " + receipt.StandardError[..Math.Min(4096, receipt.StandardError.Length)]);
             }
@@ -783,28 +1226,71 @@ namespace F10Recorder
             // Every FFmpeg sink authenticates bytes and retains a read-only lease
             // through CreateProcess, including callers that retained an older path.
             using (var lease = MediaDependency.OpenVerifiedExecutable(executable))
+            {
                 return StartVerifiedProcess(lease, args);
+            }
         }
         internal static Process StartVerifiedProcess(MediaDependency.ExecutableLease lease, IEnumerable<string> args)
         {
             ArgumentNullException.ThrowIfNull(lease);
-            var info = new ProcessStartInfo(lease.PathName, string.Join(" ", args.Select(Quote))) { UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardInput = true, RedirectStandardError = true, RedirectStandardOutput = true,
-                WorkingDirectory = Path.GetDirectoryName(lease.PathName) };
+            var info = new ProcessStartInfo(lease.PathName, string.Join(" ", args.Select(Quote)))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true,
+                WorkingDirectory = Path.GetDirectoryName(lease.PathName)
+            };
             info.EnvironmentVariables["PATH"] = Environment.SystemDirectory;
             return lease.Start(info);
         }
         public static string Quote(string argument)
         {
             // CommandLineToArgvW quoting, including trailing backslashes before the closing quote.
-            return "\"" + Regex.Replace(argument, "(\\\\*)\"", "$1$1\\\"").Replace("\0", "") + new string('\\', argument.Reverse().TakeWhile(c => c == '\\').Count()) + "\"";
+            return "\"" + Regex.Replace(argument, "(\\\\*)\"", "$1$1\\\"").Replace("\0", "") +
+                new string('\\', argument.Reverse().TakeWhile(c => c == '\\').Count()) + "\"";
         }
-        internal static void TryDeleteFile(string path) { try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
-        internal static void TryDeleteDirectory(string path) { try { Directory.Delete(path, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        internal static void TryDeleteFile(string path)
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+        internal static void TryDeleteDirectory(string path)
+        {
+            try
+            {
+                Directory.Delete(path, true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
         public void Dispose()
         {
-            lock (gate) { if (disposed) return; disposed = true; }
-            try { StopCapture(); }
+            lock (gate)
+            {
+                if (disposed)
+                {
+                    return;
+                }
+                disposed = true;
+            }
+            try
+            {
+                StopCapture();
+            }
             finally
             {
                 job.Dispose();
@@ -814,12 +1300,28 @@ namespace F10Recorder
                     // queries a disposed Process as a substitute for an exit receipt.
                     if (!captureProducerAbsent && process != null)
                     {
-                        try { captureProducerAbsent = process.WaitForExit(5000); if (captureProducerAbsent) completedCaptureExitCode = process.ExitCode; }
-                        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                        try
+                        {
+                            captureProducerAbsent = process.WaitForExit(5000);
+                            if (captureProducerAbsent)
+                            {
+                                completedCaptureExitCode = process.ExitCode;
+                            }
+                        }
+                        catch (Exception ex) when (ex is InvalidOperationException or
+                            System.ComponentModel.Win32Exception)
+                        {
+                        }
                     }
-                    if (process != null) process.Dispose();
+                    if (process != null)
+                    {
+                        process.Dispose();
+                    }
                 }
-                if (!string.IsNullOrWhiteSpace(ErrorTail)) Log.Write("Capture diagnostics: " + ErrorTail);
+                if (!string.IsNullOrWhiteSpace(ErrorTail))
+                {
+                    Log.Write("Capture diagnostics: " + ErrorTail);
+                }
             }
         }
     }
@@ -960,7 +1462,8 @@ namespace F10Recorder
             paused && (!_pauseConfirmed || _pauseRequest?.Id != sessionId) ? null : sessionId;
 
         static bool HasAvailableReplay(ReplaySnapshot replay, bool paused) =>
-            replay.HasCapacity && (!paused || !replay.Saving) && replay.EligibleSeconds >= ReplayCache.MinimumSaveSeconds;
+            replay.HasCapacity && (!paused || !replay.Saving) &&
+                replay.EligibleSeconds >= ReplayCache.MinimumSaveSeconds;
 
         internal bool CanSave
         {
@@ -1063,12 +1566,24 @@ namespace F10Recorder
             storage.WriteMetrics(result);
         }
 
-        internal bool IsSaving { get { return replays.IsSaving; } }
+        internal bool IsSaving
+        {
+            get
+            {
+                return replays.IsSaving;
+            }
+        }
         internal void ValidateReplayCacheBudget(long proposedBudgetBytes) => replays.ValidateBudget(proposedBudgetBytes);
         internal event Action CaptureStatusChanged
         {
-            add { capture.CaptureStatusChanged += value; }
-            remove { capture.CaptureStatusChanged -= value; }
+            add
+            {
+                capture.CaptureStatusChanged += value;
+            }
+            remove
+            {
+                capture.CaptureStatusChanged -= value;
+            }
         }
         internal CaptureStatus ReadCaptureStatus() => capture.ReadCaptureStatus();
         internal CaptureStatus ReadForPresentation() => capture.ReadCaptureStatus(presenting: true);
@@ -1080,8 +1595,14 @@ namespace F10Recorder
         internal event Action<ReplaySaveResult> SaveCompleted;
         public event Action SaveStarted;
         internal event Action SaveQueued;
-        public ReplayEngine(Settings config, string dataDirectory, bool startPaused = false) : this(config, dataDirectory, startPaused, false) { }
-        internal ReplayEngine(Settings config, string dataDirectory, bool startPaused, bool syntheticSource) : this(config, dataDirectory, startPaused, syntheticSource, null) { }
+        public ReplayEngine(Settings config, string dataDirectory,
+            bool startPaused = false) : this(config, dataDirectory, startPaused, false)
+        {
+        }
+        internal ReplayEngine(Settings config, string dataDirectory, bool startPaused,
+            bool syntheticSource) : this(config, dataDirectory, startPaused, syntheticSource, null)
+        {
+        }
         internal ReplayEngine(Settings config, string dataDirectory, bool startPaused, bool syntheticSource,
             Func<WindowTargetSnapshot> targetProvider, ReplayStorageCoordinator storageCoordinator = null,
             bool explicitStorageResume = false, ClosedReplayCheck closed = null, WorkerMicrophone microphone = null,
@@ -1094,8 +1615,14 @@ namespace F10Recorder
             resumeStorage = explicitStorageResume;
             _monitorBinding = syntheticSource ? null : MonitorReplayBinding.ForSelection(config, monitor);
             storage.Warning += ForwardStorageWarning;
-            settings = config; capture = new CaptureLifecycle(startPaused || !explicitStorageResume && storage.Hold.Held); synthetic = syntheticSource; cache = ReplayCacheLocations.Current(config, dataDirectory);
-            if (!synthetic && closed == null) LoopbackAudio.PreselectPlayback(settings);
+            settings = config;
+            capture = new CaptureLifecycle(startPaused || !explicitStorageResume && storage.Hold.Held);
+            synthetic = syntheticSource;
+            cache = ReplayCacheLocations.Current(config, dataDirectory);
+            if (!synthetic && closed == null)
+            {
+                LoopbackAudio.PreselectPlayback(settings);
+            }
             Directory.CreateDirectory(cache);
             cacheLease = new TrustedStorage.ProfileDirectoryLease(cache);
             cache = ((TrustedStorage.ProfileDirectoryLease)cacheLease).DirectoryPath;
@@ -1103,11 +1630,21 @@ namespace F10Recorder
             // budget. Startup must not erase it merely to admit new capture.
             try
             {
-                replays = new ReplayCache(cacheDirectory: cache, cacheBudgetBytes: config.ReplayCacheBudgetBytes, retainedDirectories: ReplayCacheLocations.Roots(config, dataDirectory),
+                replays = new ReplayCache(cacheDirectory: cache, cacheBudgetBytes: config.ReplayCacheBudgetBytes,
+                    retainedDirectories: ReplayCacheLocations.Roots(config, dataDirectory),
                     volumeReservations: storage.CreateExportReservations());
-                worker = new Thread(closed == null ? Run : () => RunClosed(closed)) { IsBackground = true, Name = "Capture supervisor" }; worker.Start();
+                worker = new Thread(closed == null ? Run : () => RunClosed(closed))
+                {
+                    IsBackground = true,
+                    Name = "Capture supervisor"
+                };
+                worker.Start();
             }
-            catch { cacheLease.Dispose(); throw; }
+            catch
+            {
+                cacheLease.Dispose();
+                throw;
+            }
         }
         public void Restart(bool environmentChange = false) => capture.Restart(environmentChange);
         public void Pause(bool value)
@@ -1183,10 +1720,16 @@ namespace F10Recorder
         }
         internal void RequireResumeReady()
         {
-            if (draining || IsSaving) throw new IOException("Wait for capture and accepted replay saves to finish stopping.");
+            if (draining || IsSaving)
+            {
+                throw new IOException("Wait for capture and accepted replay saves to finish stopping.");
+            }
             if (storageSession != null)
             {
-                if (!storageSession.CaptureProducerAbsent) throw new IOException("Wait for capture producer absence to be confirmed.");
+                if (!storageSession.CaptureProducerAbsent)
+                {
+                    throw new IOException("Wait for capture producer absence to be confirmed.");
+                }
                 CompleteStorageCapture();
             }
         }
@@ -1210,7 +1753,8 @@ namespace F10Recorder
                 }
                 Volatile.Write(ref storageSession, source);
             }
-            bool resume = resumeStorage; resumeStorage = false;
+            bool resume = resumeStorage;
+            resumeStorage = false;
             Interlocked.Exchange(ref preserveForStorage, 0);
             storage.BeginCapture(source.ReferenceScope, source.DirectoryPath, settings.OutputDirectory, () =>
             {
@@ -1220,13 +1764,27 @@ namespace F10Recorder
                 Interlocked.Exchange(ref preserveForStorage, 1);
                 _ = Task.Run(() =>
                 {
-                    try { source.StopCapture(); }
-                    catch (Exception ex) { Log.Write("Storage stop could not confirm capture closure: " + ex); }
+                    try
+                    {
+                        source.StopCapture();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Write("Storage stop could not confirm capture closure: " + ex);
+                    }
                 });
-            }, resume, source.ProducerProof, settings.ReplayMinutes, source.PlaybackKey, source.OutputCalibration?.Revision,
+            }, resume, source.ProducerProof, settings.ReplayMinutes, source.PlaybackKey,
+                source.OutputCalibration?.Revision,
                 settings.CaptureMode == "window");
-            try { replays.ValidateBudget(settings.ReplayCacheBudgetBytes); }
-            catch (ReplayCacheBudgetExceededException ex) { storage.StopForStorageFailure(ex.Message); throw; }
+            try
+            {
+                replays.ValidateBudget(settings.ReplayCacheBudgetBytes);
+            }
+            catch (ReplayCacheBudgetExceededException ex)
+            {
+                storage.StopForStorageFailure(ex.Message);
+                throw;
+            }
             storage.StartSupervision();
         }
         void AfterCaptureLaunch(CaptureSession source) => storage.SealProducer(source.ProducerProof);
@@ -1239,10 +1797,16 @@ namespace F10Recorder
         }
         void CompleteStorageCapture()
         {
-            if (storageSession == null) return;
+            if (storageSession == null)
+            {
+                return;
+            }
             bool absent = storageSession.CaptureProducerAbsent;
             storage.CompleteCapture(absent);
-            if (storage.Stopped || storage.Hold.Held) capture.Pause(true);
+            if (storage.Stopped || storage.Hold.Held)
+            {
+                capture.Pause(true);
+            }
             // Retain the latched process proof and actual audio-thread observer
             // while closure is unknown; a later explicit Resume may recheck it.
             if (absent)
@@ -1329,24 +1893,48 @@ namespace F10Recorder
                         CompleteStorageCapture();
                         PreserveStorageSession(id);
                     }
-                    catch (Exception error) { RetirementFailed(id, error); }
+                    catch (Exception error)
+                    {
+                        RetirementFailed(id, error);
+                    }
                     // Even a failed metadata/producer drain must join accepted
                     // saves before disposing their source/job. Its faulted stop
                     // task is retained by ReplayCache and can be reported again.
-                    try { replays.RetireSessionAsync(id.Value).GetAwaiter().GetResult(); }
-                    catch (Exception error) { RetirementFailed(id, error); }
+                    try
+                    {
+                        replays.RetireSessionAsync(id.Value).GetAwaiter().GetResult();
+                    }
+                    catch (Exception error)
+                    {
+                        RetirementFailed(id, error);
+                    }
                 }
                 else
                 {
-                    try { storageSession?.Dispose(); }
-                    catch (Exception error) { RetirementFailed(id, error); }
+                    try
+                    {
+                        storageSession?.Dispose();
+                    }
+                    catch (Exception error)
+                    {
+                        RetirementFailed(id, error);
+                    }
                 }
             }
             finally
             {
-                try { CompleteStorageCapture(); }
-                catch (Exception error) { RetirementFailed(id, error); }
-                finally { draining = false; }
+                try
+                {
+                    CompleteStorageCapture();
+                }
+                catch (Exception error)
+                {
+                    RetirementFailed(id, error);
+                }
+                finally
+                {
+                    draining = false;
+                }
             }
         }
         void RetirementFailed(ReplaySessionId? id, Exception error) =>
@@ -1369,7 +1957,16 @@ namespace F10Recorder
             }
             Log.Write(operation + " retained its session: " + error);
         }
-        internal int CaptureProcessId { get { lock (gate) return session == null ? 0 : session.ProcessId; } }
+        internal int CaptureProcessId
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return session == null ? 0 : session.ProcessId;
+                }
+            }
+        }
         // Only the supervisor moves a stopped session through a replacement.
         // Save reads the nominated id under gate, never the incoming producer.
         ReplaySessionId? _retainedReplay;
@@ -1535,7 +2132,11 @@ namespace F10Recorder
 
         void Run()
         {
-            if (!synthetic && settings.CaptureMode == "window") { RunWindow(); return; }
+            if (!synthetic && settings.CaptureMode == "window")
+            {
+                RunWindow();
+                return;
+            }
             int failures = 0;
             while (!capture.Closing)
             {
@@ -1545,7 +2146,8 @@ namespace F10Recorder
                     Thread.Sleep(250);
                     continue;
                 }
-                CaptureSession current = null; ReplaySessionId? currentReplay = null;
+                CaptureSession current = null;
+                ReplaySessionId? currentReplay = null;
                 Task stopping = null;
                 bool videoStalled = false;
                 try
@@ -1558,7 +2160,10 @@ namespace F10Recorder
                     currentReplay = replays.RegisterSession(current);
                     PreserveStorageSession(currentReplay);
                     var observed = current;
-                    if (!capture.AttachProcess(attempt, () => observed.ProcessId != 0)) continue;
+                    if (!capture.AttachProcess(attempt, () => observed.ProcessId != 0))
+                    {
+                        continue;
+                    }
                     AttachReplay(currentReplay.Value, current);
                     bool maintenanceDue = true;
                     while (capture.IsCurrent(attempt))
@@ -1601,7 +2206,10 @@ namespace F10Recorder
                 }
                 catch (Exception ex)
                 {
-                    if (ex is ReplayCacheBudgetExceededException) storage.StopForStorageFailure(ex.Message);
+                    if (ex is ReplayCacheBudgetExceededException)
+                    {
+                        storage.StopForStorageFailure(ex.Message);
+                    }
                     failures++;
                     lock (gate)
                     {
@@ -1681,7 +2289,8 @@ namespace F10Recorder
             var result = replays.ConfirmStoppedHistory(id);
             if (result == ReplayHistoryConfirmation.Unverified)
             {
-                RetirementFailed(id, new IOException("Completed footage could not be verified. The recording files were retained."));
+                RetirementFailed(id,
+                    new IOException("Completed footage could not be verified. The recording files were retained."));
             }
             return result == ReplayHistoryConfirmation.Available;
         }
@@ -1729,7 +2338,8 @@ namespace F10Recorder
         // session starts a new buffer; discontinuous timelines are never joined.
         void RunWindow()
         {
-            CaptureSession current = null; ReplaySessionId? currentReplay = null;
+            CaptureSession current = null;
+            ReplaySessionId? currentReplay = null;
             CaptureAttempt attempt = default;
             var binding = new WindowReplayBinding();
             var recovery = new WindowReturnProbe();
@@ -1749,7 +2359,8 @@ namespace F10Recorder
                         return false;
                     }
                     var actual = binding.Verify(windowTarget());
-                    return ScreenshotCapture.SameTarget(expected, actual) && WindowReplayProfile.ClientCanvas(actual) == canvas;
+                    return ScreenshotCapture.SameTarget(expected, actual) &&
+                        WindowReplayProfile.ClientCanvas(actual) == canvas;
                 }
 
                 if (!recovery.Ready || !Available() || !canvas.HasValue)
@@ -1813,7 +2424,12 @@ namespace F10Recorder
                         if (!paused)
                         {
                             target = windowTarget == null
-                                ? new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Window capture is available only through the independent Windows worker." }
+                                ?
+                                    new WindowTargetSnapshot
+                                    {
+                                        Phase = CapturePhase.WaitingForTarget,
+                                        Reason = "Window capture is available only through the independent Windows worker."
+                                    }
                                 : binding.Verify(windowTarget());
                         }
                         if (!capturing)
@@ -1826,7 +2442,8 @@ namespace F10Recorder
                                 Thread.Sleep(waitMilliseconds);
                                 continue;
                             }
-                            if (observed?.Available == true && !target.Available && observed.Generation == binding.InterruptedGeneration)
+                            if (observed?.Available == true && !target.Available &&
+                                observed.Generation == binding.InterruptedGeneration)
                             {
                                 target = WindowReplayProfile.ForSession(CheckReturn(observed, target), null);
                             }
@@ -1835,9 +2452,11 @@ namespace F10Recorder
                         {
                             bool stalled = target.Available && target.Generation == generation &&
                                 current.ReadHealth().WindowVideoInterrupted;
-                            target = WindowReplayProfile.ForSession(binding.CheckDelivery(target, stalled), generation);
+                            target = WindowReplayProfile.ForSession(binding.CheckDelivery(target, stalled),
+                                generation);
                         }
-                        if (capture.Paused || capture.RestartPending || target?.Available != true || (capturing && target.Generation != generation))
+                        if (capture.Paused || capture.RestartPending || target?.Available != true ||
+                            (capturing && target.Generation != generation))
                         {
                             Task stopping = null;
                             if (capturing && !capture.Paused)
@@ -1852,7 +2471,8 @@ namespace F10Recorder
                                 {
                                     capture.AcknowledgeUnavailableEnvironmentChange(reset);
                                 }
-                                capture.WindowChanged(target, capturing ? generation : null, producerInterrupted: stopping != null);
+                                capture.WindowChanged(target, capturing ? generation : null,
+                                    producerInterrupted: stopping != null);
                             }
                             if (stopping != null)
                             {
@@ -1919,10 +2539,12 @@ namespace F10Recorder
                             settings.Validate();
                             var expected = target;
                             var starting = attempt;
-                            current = new CaptureSession(settings, cache, false, () => !capture.IsCurrent(starting), target,
+                            current = new CaptureSession(settings, cache, false, () => !capture.IsCurrent(starting),
+                                target,
                                 () => binding.CheckLaunch(expected, windowTarget(), capture, starting,
                                     Volatile.Read(ref storageSession)?.WindowInputLost == true),
-                                BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true, microphone: microphone,
+                                BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true,
+                                microphone: microphone,
                                 qualificationBinding: storage.SourceQualification);
                             currentReplay = replays.RegisterSession(current);
                             PreserveStorageSession(currentReplay);
@@ -1932,13 +2554,17 @@ namespace F10Recorder
                                 capture.WindowChanged(verified, expected.Generation);
                                 // This source was never attached. The next valid
                                 // selection may never arrive to retire its guard.
-                                RetireCapture(currentReplay); current = null; currentReplay = null;
+                                RetireCapture(currentReplay);
+                                current = null;
+                                currentReplay = null;
                                 continue;
                             }
                             var observed = current;
                             if (!capture.AttachProcess(attempt, () => observed.ProcessId != 0))
                             {
-                                RetireCapture(currentReplay); current = null; currentReplay = null;
+                                RetireCapture(currentReplay);
+                                current = null;
+                                currentReplay = null;
                                 continue;
                             }
                             generation = target.Generation;
@@ -1971,7 +2597,10 @@ namespace F10Recorder
                     }
                     catch (Exception ex)
                     {
-                        if (ex is ReplayCacheBudgetExceededException) storage.StopForStorageFailure(ex.Message);
+                        if (ex is ReplayCacheBudgetExceededException)
+                        {
+                            storage.StopForStorageFailure(ex.Message);
+                        }
                         bool discoveryFailed = !capturing && target == null;
                         draining = true;
                         try
@@ -2006,13 +2635,23 @@ namespace F10Recorder
                         {
                             RetirementFailed(currentReplay, closure);
                             RetireCapture(currentReplay);
-                            current = null; currentReplay = null;
+                            current = null;
+                            currentReplay = null;
                         }
                         finally
                         {
-                            try { CompleteStorageCapture(); }
-                            catch (Exception closure) { RetirementFailed(currentReplay, closure); }
-                            finally { draining = false; }
+                            try
+                            {
+                                CompleteStorageCapture();
+                            }
+                            catch (Exception closure)
+                            {
+                                RetirementFailed(currentReplay, closure);
+                            }
+                            finally
+                            {
+                                draining = false;
+                            }
                         }
                         capturing = false;
                         if (ex is WindowLaunchInterruptedException)
@@ -2101,12 +2740,26 @@ namespace F10Recorder
                     }
                     // Preserve admission order even when consecutive Save calls
                     // arrive on different threads and the first export is fast.
-                    if (submission.Queued) ReplaySaveNotifications.Start(SaveQueued);
-                    if (submission.Accepted) _ = saveNotifications.Observe(submission.Completion, submission.Queued ? null : SaveStarted, SaveFinished, SaveCompleted);
+                    if (submission.Queued)
+                    {
+                        ReplaySaveNotifications.Start(SaveQueued);
+                    }
+                    if (submission.Accepted)
+                    {
+                        _ = saveNotifications.Observe(submission.Completion, submission.Queued ? null : SaveStarted,
+                            SaveFinished, SaveCompleted);
+                    }
                 }
             }
-            catch (Exception ex) { NotifySave(ex.Message, false); return new SaveSubmission(ex.Message, null); }
-            if (!submission.Accepted) NotifySave(submission.Rejection, false);
+            catch (Exception ex)
+            {
+                NotifySave(ex.Message, false);
+                return new SaveSubmission(ex.Message, null);
+            }
+            if (!submission.Accepted)
+            {
+                NotifySave(submission.Rejection, false);
+            }
             return submission;
         }
         void NotifySave(string message, bool success)

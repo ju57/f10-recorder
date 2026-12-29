@@ -8,7 +8,10 @@ namespace F10Recorder;
 internal sealed record ClosedReplayCheck(ReplayStorageCoordinator Storage,
     Func<IReplaySessionSource> Next, Action<ReplayCache, ReplaySessionId, Func<bool>> WaitForReplacement)
 {
-    internal Func<PrimaryMonitor> ReadPrimary { get; init; }
+    internal Func<PrimaryMonitor> ReadPrimary
+    {
+        get; init;
+    }
 }
 
 // All members except encoder callbacks run on the host's owner thread.
@@ -29,7 +32,10 @@ internal sealed class RecorderHost : IWindowsRecorder
     readonly ForegroundApplicationTracker foreground;
     readonly RecorderNotifications notices;
     readonly ReplayStorageCoordinator storage;
-    internal WorkerMicrophone Microphone { get; }
+    internal WorkerMicrophone Microphone
+    {
+        get;
+    }
     internal MicrophoneShortcutStatus MicrophoneShortcutState =>
         shortcuts.Microphone?.Status ?? MicrophoneShortcutStatus.Inactive;
     readonly bool virtualMicrophone;
@@ -41,13 +47,28 @@ internal sealed class RecorderHost : IWindowsRecorder
     bool disposed, ready;
     bool savedPauseIntent;
     bool storageWarningPresented, storageHoldPresented;
-    public Settings Config { get; private set; }
+    public Settings Config
+    {
+        get; private set;
+    }
     public ProfileStatus ProfileStatus => profile.Status;
-    public string DataDirectory { get; }
-    public bool Paused { get; private set; }
-    public bool Ready { get => ready && !storage.Stopped; private set => ready = value; }
+    public string DataDirectory
+    {
+        get;
+    }
+    public bool Paused
+    {
+        get; private set;
+    }
+    public bool Ready
+    {
+        get => ready && !storage.Stopped; private set => ready = value;
+    }
     public CapturePhase Phase { get; private set; } = CapturePhase.Starting;
-    public Guid? RecoveryWarningId { get; private set; }
+    public Guid? RecoveryWarningId
+    {
+        get; private set;
+    }
     public ReplayRequestStatus[] ReplayRequests => engine?.ReplayRequests ?? [];
     internal string CancelReplay(Guid id) => engine == null ? "The recorder is unavailable." : engine.CancelReplay(id);
     public Task CancelReplayAsync(Guid id) => CancelReplay(id) is string error
@@ -71,17 +92,24 @@ internal sealed class RecorderHost : IWindowsRecorder
         }
         return (replay, SaveEnabled && canSave, metrics);
     }
-    public bool Applying { get; private set; }
+    public bool Applying
+    {
+        get; private set;
+    }
     public bool CaptureModeKnown => !Applying && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection;
     // A cancelled preparation cannot read an image. Once reading has begun,
     // keep the UI hidden until the reader has actually joined.
     public bool ScreenshotInProgress => _readingScreenshot || _screenshot is { IsCancellationRequested: false };
-    public string LastScreenshot { get; private set; }
+    public string LastScreenshot
+    {
+        get; private set;
+    }
     public string State { get; private set; } = "Starting replay buffer…";
     public bool SaveRegistered => shortcuts.SaveRegistered;
     public bool OverlayRegistered => shortcuts.OverlayRegistered;
     public bool ScreenshotRegistered => shortcuts.ScreenshotRegistered;
-    public string ApplicationName => Config.CaptureMode == "window" ? Path.GetFileNameWithoutExtension(Config.WindowExecutable) : foreground.ApplicationName;
+    public string ApplicationName => Config.CaptureMode == "window" ?
+        Path.GetFileNameWithoutExtension(Config.WindowExecutable) : foreground.ApplicationName;
     public int CaptureProcessId => engine?.CaptureProcessId ?? 0;
     public Guid WarningScope => notices.WarningScope;
     public Guid TargetSelection { get; private set; } = Guid.NewGuid();
@@ -113,7 +141,10 @@ internal sealed class RecorderHost : IWindowsRecorder
             return result;
         }
     }
-    public string EngineCapabilityContext { get; private set; }
+    public string EngineCapabilityContext
+    {
+        get; private set;
+    }
     public bool Saving => engine?.IsSaving == true;
     internal Func<CancellationToken, Task> PrepareRemoteScreenshot;
     internal void ExcludeUiProcess(int id) => foreground.ExcludeProcess(id);
@@ -128,7 +159,8 @@ internal sealed class RecorderHost : IWindowsRecorder
 
     internal static void Initialize(string data)
     {
-        Directory.CreateDirectory(data); Log.DirectoryPath = data;
+        Directory.CreateDirectory(data);
+        Log.DirectoryPath = data;
     }
 
     public RecorderHost(string data, Action<Action> dispatch, bool paused, string controlTitle,
@@ -143,52 +175,105 @@ internal sealed class RecorderHost : IWindowsRecorder
         customStartupWriter = setStartup != null;
         startupWriter = setStartup ?? WindowsStartup.SetEnabled;
         captureScreenshot = screenshotSource;
-        DataDirectory = data; settingsPath = Path.Combine(data, "settings.json"); profile = RecordingProfile.Load(data); Config = profile.Settings;
+        DataDirectory = data;
+        settingsPath = Path.Combine(data, "settings.json");
+        profile = RecordingProfile.Load(data);
+        Config = profile.Settings;
         if (qualification != null && (closed != null || syntheticSource || nativeMicrophone || virtualInput != null))
         {
             throw new InvalidOperationException("Private qualification requires a dedicated worker.");
         }
         if (virtualInput != null && (!paused || !synthetic || closed != null))
+        {
             throw new InvalidOperationException("Virtual microphone checks require a paused synthetic worker.");
+        }
         if (nativeMicrophone && (synthetic || closed != null || virtualInput != null))
+        {
             throw new InvalidOperationException("Native input is unavailable to test workers.");
+        }
         virtualMicrophone = virtualInput != null;
         Microphone = nativeMicrophone ? new WorkerMicrophone(LoopbackAudio.MicrophoneDevices) : virtualInput;
         Microphone?.Start(profile, SaveMicrophone);
-        if (nativeMicrophone && StageMicrophone(profile.Status)) Microphone.State.Choice.Store(Config);
+        if (nativeMicrophone && StageMicrophone(profile.Status))
+        {
+            Microphone.State.Choice.Store(Config);
+        }
         this.closed = closed;
         storage = closed?.Storage ?? new ReplayStorageCoordinator(new ReplayStorageStopLatch(data),
-            new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes), qualification: qualification);
-        Paused = storage.Hold.Held || paused || profile.State.Paused || profile.State.UserStopped || ProfileStatus.ActivationRequired;
+            new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes),
+            qualification: qualification);
+        Paused = storage.Hold.Held || paused || profile.State.Paused || profile.State.UserStopped ||
+            ProfileStatus.ActivationRequired;
         savedPauseIntent = paused || profile.State.Paused;
         repairMedia = repairEngine ?? (() => MediaDependency.Install(DataDirectory, true));
-        shortcuts = new HotkeyWindow(controlTitle); foreground = new ForegroundApplicationTracker();
+        shortcuts = new HotkeyWindow(controlTitle);
+        foreground = new ForegroundApplicationTracker();
         if (nativeMicrophone)
         {
             shortcuts.BindMicrophone(Microphone);
             shortcuts.MicrophonePressed += (time, payload) => ShortcutAction(() =>
             {
-                if (Applying || disposed) return;
+                if (Applying || disposed)
+                {
+                    return;
+                }
                 try
                 {
-                    if (shortcuts.Microphone.Dispatch(MicrophoneShortcut.Id, payload, time)) Changed?.Invoke();
+                    if (shortcuts.Microphone.Dispatch(MicrophoneShortcut.Id, payload, time))
+                    {
+                        Changed?.Invoke();
+                    }
                 }
-                finally { SyncMicrophoneShortcut(); }
+                finally
+                {
+                    SyncMicrophoneShortcut();
+                }
             });
         }
         notices = new RecorderNotifications(item =>
         {
             if (item.Kind == NotificationKind.TargetWarning)
             {
-                item = item with { WarningId = item.WarningId ?? RecoveryWarningId };
+                item = item with
+                {
+                    WarningId = item.WarningId ?? RecoveryWarningId
+                };
                 notices.ProtectWarning(item.WarningId, Stopwatch.GetTimestamp());
             }
             Notification?.Invoke(item);
         });
-        shortcuts.Pressed += () => ShortcutAction(SaveReplay); shortcuts.OverlayPressed += () => OverlayRequested?.Invoke(); shortcuts.ScreenshotPressed += TakeScreenshot;
+        shortcuts.Pressed += () => ShortcutAction(SaveReplay);
+        shortcuts.OverlayPressed += () => OverlayRequested?.Invoke();
+        shortcuts.ScreenshotPressed += TakeScreenshot;
         shortcuts.EnvironmentChanged += () => Restart(environmentChange: true);
-        shortcuts.CommandRequested += command => ShortcutAction(() => { switch (command) { case 1: OpenSettingsRequested?.Invoke(); break; case 2: Pause(true); break; case 3: Pause(false); break; case 4: QuitRequested?.Invoke(); break; case 5: OverlayRequested?.Invoke(); break; case 6: TakeScreenshot(); break; } });
-        if (closed == null && !virtualMicrophone && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection) Register(Config);
+        shortcuts.CommandRequested += command => ShortcutAction(() =>
+        {
+            switch (command)
+            {
+                case 1:
+                    OpenSettingsRequested?.Invoke();
+                    break;
+                case 2:
+                    Pause(true);
+                    break;
+                case 3:
+                    Pause(false);
+                    break;
+                case 4:
+                    QuitRequested?.Invoke();
+                    break;
+                case 5:
+                    OverlayRequested?.Invoke();
+                    break;
+                case 6:
+                    TakeScreenshot();
+                    break;
+            }
+        });
+        if (closed == null && !virtualMicrophone && ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection)
+        {
+            Register(Config);
+        }
         StartEngine();
     }
     internal static bool StageMicrophone(ProfileStatus status) =>
@@ -205,7 +290,9 @@ internal sealed class RecorderHost : IWindowsRecorder
             return;
         }
         if (current.Status.Outcome != "current" || !current.Status.CanWrite || !current.Status.ExistingProfile)
+        {
             throw new IOException("No writable microphone profile.");
+        }
         choice.Store(current.Settings);
         current.Settings.Save(settingsPath);
         choice.Store(Config);
@@ -216,7 +303,10 @@ internal sealed class RecorderHost : IWindowsRecorder
     {
         bool setup = !virtualMicrophone && StageMicrophone(ProfileStatus);
         PrepareMicrophoneSelection(Microphone, Config, request, setup, token);
-        if (setup) await ApplyAsync(request.Settings, request.Value);
+        if (setup)
+        {
+            await ApplyAsync(request.Settings, request.Value);
+        }
     }
 
     internal static void PrepareMicrophoneSelection(WorkerMicrophone microphone, Settings config,
@@ -225,7 +315,9 @@ internal sealed class RecorderHost : IWindowsRecorder
         var next = request.Settings;
         if (microphone == null || request.SelectMicrophone == null || next == null ||
             request.WindowSelection != null)
+        {
             throw new InvalidOperationException("Check the microphone selection.");
+        }
         // A setup draft also contains the preselected playback device. Commit
         // both together, with the new input disabled. A virtual worker can
         // never apply unrelated changes or register shortcuts.
@@ -233,13 +325,19 @@ internal sealed class RecorderHost : IWindowsRecorder
             Settings.StoredFields.Any(f => f.Name is not (nameof(Settings.MicrophoneEndpointId) or
                 nameof(Settings.MicrophoneEndpointName) or nameof(Settings.MicrophoneMode)) &&
                 !Equals(f.GetValue(config), f.GetValue(next)))))
+        {
             throw new InvalidOperationException("Apply the microphone selection separately.");
-        microphone.Select(request.SelectMicrophone.Value, next.MicrophoneEndpointId, request.MicrophoneIssued, token, setup);
+        }
+        microphone.Select(request.SelectMicrophone.Value, next.MicrophoneEndpointId, request.MicrophoneIssued, token,
+            setup);
         microphone.State.Choice.Store(next);
     }
     void ShortcutAction(Action action)
     {
-        try { action(); }
+        try
+        {
+            action();
+        }
         catch (Exception ex)
         {
             Notification?.Invoke(new("Recording profile needs attention", ex.Message, NotificationKind.Warning, 6000));
@@ -248,16 +346,25 @@ internal sealed class RecorderHost : IWindowsRecorder
     }
     void Register(Settings settings)
     {
-        try { shortcuts.Register(settings); }
-        catch (Exception ex) { State = ex.Message; Log.Write(ex.Message); }
+        try
+        {
+            shortcuts.Register(settings);
+        }
+        catch (Exception ex)
+        {
+            State = ex.Message;
+            Log.Write(ex.Message);
+        }
         SyncMicrophoneShortcut(retry: true);
     }
 
     internal void SyncMicrophoneShortcut(bool retry = false)
     {
         if (!Applying && !disposed)
+        {
             shortcuts.Microphone?.Sync(Config, ProfileStatus.CanWrite && !ProfileStatus.RequiresCorrection &&
                 !ProfileStatus.ActivationRequired, retry);
+        }
     }
     async Task RetireEngineAsync()
     {
@@ -300,26 +407,44 @@ internal sealed class RecorderHost : IWindowsRecorder
         _indexedDisplay.Invalidate();
         _monitorBinding = MonitorReplayBinding.ForSelection(Config, _monitorBinding);
         // An engine restart, pause or repair does not authorize another window.
-        if (Config.CaptureMode == "window" && !synthetic) windowTarget ??= new WindowCaptureTarget(Config);
+        if (Config.CaptureMode == "window" && !synthetic)
+        {
+            windowTarget ??= new WindowCaptureTarget(Config);
+        }
         var hold = storage.Hold;
-        if (!explicitStorageResume && hold.Held) Paused = true;
+        if (!explicitStorageResume && hold.Held)
+        {
+            Paused = true;
+        }
         if (ProfileStatus.ActivationRequired || Paused)
         {
-            engine = null; Paused = true; Ready = false; Phase = CapturePhase.Paused; State = hold.Held ? "Storage safety hold: " + hold.Reason : ProfileStatus.ActivationRequired ? ProfileStatus.Message : "Paused";
-            Changed?.Invoke(); return;
+            engine = null;
+            Paused = true;
+            Ready = false;
+            Phase = CapturePhase.Paused;
+            State = hold.Held ? "Storage safety hold: " + hold.Reason :
+                ProfileStatus.ActivationRequired ? ProfileStatus.Message : "Paused";
+            Changed?.Invoke();
+            return;
         }
         try
         {
             PrepareWindowPlayback(Config);
             CheckAdmission(Config);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or OverflowException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            System.ComponentModel.Win32Exception or OverflowException)
         {
             storage.StopForStorageFailure(error.Message);
-            Paused = true; Ready = false; Phase = CapturePhase.Paused; State = "Storage safety hold: " + error.Message;
-            Changed?.Invoke(); return;
+            Paused = true;
+            Ready = false;
+            Phase = CapturePhase.Paused;
+            State = "Storage safety hold: " + error.Message;
+            Changed?.Invoke();
+            return;
         }
-        engine = new ReplayEngine(Config, DataDirectory, Paused, synthetic, windowTarget == null ? null : windowTarget.Read,
+        engine = new ReplayEngine(Config, DataDirectory, Paused, synthetic,
+            windowTarget == null ? null : windowTarget.Read,
             storage, explicitStorageResume, closed, Microphone, _monitorBinding);
         var current = engine;
         current.StorageWarning += reason => Dispatch(() =>
@@ -336,11 +461,19 @@ internal sealed class RecorderHost : IWindowsRecorder
         engine.SaveStarted += () => Dispatch(notices.SaveStarted);
         engine.SaveRejected += (message, success) =>
         {
-            Dispatch(() => { notices.SaveFinished(message, success); ReportReplayOutcome(message, success, null, "Rejected"); });
+            Dispatch(() =>
+            {
+                notices.SaveFinished(message, success);
+                ReportReplayOutcome(message, success, null, "Rejected");
+            });
         };
         engine.SaveCompleted += result =>
         {
-            var savedMetrics = new RecorderMetrics { ReplaySaveState = result.State ?? (result.Succeeded ? "Saved" : "Failed") };
+            var savedMetrics = new RecorderMetrics
+            {
+                ReplaySaveState = result.State ??
+                (result.Succeeded ? "Saved" : "Failed")
+            };
             result.WriteInterval(savedMetrics);
             string message = result.Succeeded ? result.File : result.Error;
             string detail = result.State is "Skipped" or "Canceled" && result.Request != null
@@ -361,7 +494,8 @@ internal sealed class RecorderHost : IWindowsRecorder
     }
     void PresentCaptureStatus(CaptureStatus status)
         => PresentCaptureStatus(status, Metrics, engine?.StorageHeld == true, engine?.Paused ?? Paused);
-    internal void PresentCaptureStatus(CaptureStatus status, RecorderMetrics metrics, bool storageHeld, bool capturePaused)
+    internal void PresentCaptureStatus(CaptureStatus status, RecorderMetrics metrics, bool storageHeld,
+        bool capturePaused)
     {
         // A complete retry can occur between polls. Protect the new warning
         // even if the previous one had exactly the same phase and message.
@@ -396,7 +530,9 @@ internal sealed class RecorderHost : IWindowsRecorder
             // The previous guard remains durable until the replacement arms.
             // Preserve the engine's explicit Resume intent during that interval;
             // otherwise a later Pause is skipped as already satisfied.
-            Paused = capturePaused; Ready = false; Phase = CapturePhase.Paused;
+            Paused = capturePaused;
+            Ready = false;
+            Phase = CapturePhase.Paused;
             State = "Storage safety hold: " + metrics.ReplayStorageSafetyReason;
             if (!storageHoldPresented)
             {
@@ -405,7 +541,10 @@ internal sealed class RecorderHost : IWindowsRecorder
             }
             storageHoldPresented = true;
         }
-        else storageHoldPresented = false;
+        else
+        {
+            storageHoldPresented = false;
+        }
         if (earlier && !Paused && !storageHeld)
         {
             notices.ReportInterruption(status.EarlierLoss);
@@ -457,7 +596,10 @@ internal sealed class RecorderHost : IWindowsRecorder
 
     internal SaveSubmission SubmitReplay(long triggerQpc)
     {
-        if (Applying || disposed) return new("Wait for the current recorder operation.", null);
+        if (Applying || disposed)
+        {
+            return new("Wait for the current recorder operation.", null);
+        }
         if (engine == null)
         {
             return new(InactiveSaveRejection().Reason, null);
@@ -469,42 +611,79 @@ internal sealed class RecorderHost : IWindowsRecorder
     void PrepareWindowPlayback(Settings settings)
     {
         if (settings.CaptureMode == "window" && !synthetic && closed == null)
+        {
             LoopbackAudio.PreselectPlayback(settings);
+        }
     }
 
     public void Pause(bool value)
     {
-        if (virtualMicrophone && !value) throw new InvalidOperationException("Virtual input cannot start capture.");
-        if (Applying || disposed) return;
+        if (virtualMicrophone && !value)
+        {
+            throw new InvalidOperationException("Virtual input cannot start capture.");
+        }
+        if (Applying || disposed)
+        {
+            return;
+        }
         bool held = storage.Hold.Held;
         var canvas = WindowCanvas.FullHd;
         if (!value && (Paused || held))
         {
-            if (Saving || ScreenshotInProgress) throw new IOException("Wait for the accepted replay or screenshot to finish saving.");
+            if (Saving || ScreenshotInProgress)
+            {
+                throw new IOException("Wait for the accepted replay or screenshot to finish saving.");
+            }
             engine?.RequireResumeReady();
             PrepareWindowPlayback(Config);
             canvas = CheckAdmission(Config);
         }
         if (!value && held)
         {
-            if (engine != null) engine.RequireStorageResume();
+            if (engine != null)
+            {
+                engine.RequireStorageResume();
+            }
             else
             {
                 storage.RequireResume(ReplayCacheLocations.Current(Config, DataDirectory), Config.OutputDirectory,
                     ReplayPlaybackKey.From(Config, canvas), Config.CaptureMode == "window");
             }
         }
-        if (value) savedPauseIntent = true;
-        if (Paused == value && !held) return;
+        if (value)
+        {
+            savedPauseIntent = true;
+        }
+        if (Paused == value && !held)
+        {
+            return;
+        }
         if (!value && ProfileStatus.ActivationRequired)
         {
-            if (!ProfileStatus.CanWrite || ProfileStatus.RequiresCorrection) throw new InvalidOperationException(ProfileStatus.Message);
-            if (!synthetic && closed == null) LoopbackAudio.PreselectPlayback(Config);
+            if (!ProfileStatus.CanWrite || ProfileStatus.RequiresCorrection)
+            {
+                throw new InvalidOperationException(ProfileStatus.Message);
+            }
+            if (!synthetic && closed == null)
+            {
+                LoopbackAudio.PreselectPlayback(Config);
+            }
             Microphone?.Refresh();
             Microphone?.State.Choice.Store(Config);
-            try { profile.Commit(Config, paused: false, userStopped: false, activationRequired: false); }
-            catch { profile = RecordingProfile.Load(DataDirectory); State = ProfileStatus.Message; Changed?.Invoke(); throw; }
-            Config = profile.Settings; Paused = false; StartEngine(held);
+            try
+            {
+                profile.Commit(Config, paused: false, userStopped: false, activationRequired: false);
+            }
+            catch
+            {
+                profile = RecordingProfile.Load(DataDirectory);
+                State = ProfileStatus.Message;
+                Changed?.Invoke();
+                throw;
+            }
+            Config = profile.Settings;
+            Paused = false;
+            StartEngine(held);
         }
         else
         {
@@ -531,15 +710,24 @@ internal sealed class RecorderHost : IWindowsRecorder
         {
             PresentCaptureStatus(engine.ReadForPresentation());
         }
-        else Changed?.Invoke();
+        else
+        {
+            Changed?.Invoke();
+        }
         notices.PauseChanged(value);
     }
     public void Restart() => Restart(environmentChange: false);
     void Restart(bool environmentChange)
     {
         _indexedDisplay.Invalidate();
-        if (Applying || disposed) return;
-        if (engine == null) return;
+        if (Applying || disposed)
+        {
+            return;
+        }
+        if (engine == null)
+        {
+            return;
+        }
         if (!environmentChange)
         {
             notices.ResetConfirmation();
@@ -547,7 +735,13 @@ internal sealed class RecorderHost : IWindowsRecorder
         engine.Restart(environmentChange);
         PresentCaptureStatus(engine.ReadForPresentation());
     }
-    internal void PersistState(bool userStopped) { if (!ProfileStatus.ActivationRequired) profile.PersistState(savedPauseIntent, userStopped || Paused && profile.State.UserStopped); }
+    internal void PersistState(bool userStopped)
+    {
+        if (!ProfileStatus.ActivationRequired)
+        {
+            profile.PersistState(savedPauseIntent, userStopped || Paused && profile.State.UserStopped);
+        }
+    }
     internal static bool RequiresPlaybackCheck(Settings current, Settings next) =>
         next.CaptureMode != current.CaptureMode || next.ReplayMinutes != current.ReplayMinutes
         || next.SystemAudio != current.SystemAudio || next.AppliedAudioLayout != current.AppliedAudioLayout
@@ -559,7 +753,8 @@ internal sealed class RecorderHost : IWindowsRecorder
         Settings.StoredFields.All(field => field.Name is
             nameof(Settings.OnlyNewFootage) or nameof(Settings.OutputDirectory) or nameof(Settings.PlaybackEndpointName)
             or nameof(Settings.SaveKey) or nameof(Settings.SaveModifiers) or nameof(Settings.OverlayKey)
-            or nameof(Settings.OverlayModifiers) or nameof(Settings.ScreenshotKey) or nameof(Settings.ScreenshotModifiers)
+            or nameof(Settings.OverlayModifiers) or nameof(Settings.ScreenshotKey) or
+                nameof(Settings.ScreenshotModifiers)
             or nameof(Settings.ScreenshotDirectory) || Equals(field.GetValue(current), field.GetValue(next)));
 
     internal static void CheckWindowApply(WindowTargetSnapshot target, bool keepSession)
@@ -574,14 +769,25 @@ internal sealed class RecorderHost : IWindowsRecorder
 
     public async Task ApplyAsync(Settings next, bool startup, WindowSelection selection = null)
     {
-        if (Applying || disposed) throw new InvalidOperationException("Wait for the current settings change.");
-        if (ScreenshotInProgress) throw new InvalidOperationException("Wait for the screenshot to finish saving.");
-        if (!ProfileStatus.CanWrite) throw new InvalidOperationException(ProfileStatus.Message);
+        if (Applying || disposed)
+        {
+            throw new InvalidOperationException("Wait for the current settings change.");
+        }
+        if (ScreenshotInProgress)
+        {
+            throw new InvalidOperationException("Wait for the screenshot to finish saving.");
+        }
+        if (!ProfileStatus.CanWrite)
+        {
+            throw new InvalidOperationException(ProfileStatus.Message);
+        }
         // A stale settings draft cannot change microphone consent.
         MicrophoneChoice.From(Config, ProfileStatus.RequiresCorrection).Store(next);
         next.Validate();
-        if (selection == null && !ProfileStatus.ActivationRequired && !ProfileStatus.RequiresCorrection && startup == WindowsStartup.Enabled
-            && Settings.StoredFields.Where(f => f.Name is not (nameof(Settings.OnlyNewFootage) or nameof(Settings.OutputDirectory) or nameof(Settings.PlaybackEndpointName)))
+        if (selection == null && !ProfileStatus.ActivationRequired && !ProfileStatus.RequiresCorrection &&
+            startup == WindowsStartup.Enabled
+            && Settings.StoredFields.Where(f => f.Name is not (nameof(Settings.OnlyNewFootage) or
+                nameof(Settings.OutputDirectory) or nameof(Settings.PlaybackEndpointName)))
                 .All(f => Equals(f.GetValue(Config), f.GetValue(next))))
         {
             if (Config.OutputDirectory != next.OutputDirectory && !Paused)
@@ -596,7 +802,10 @@ internal sealed class RecorderHost : IWindowsRecorder
             Changed?.Invoke();
             return;
         }
-        if (Saving) throw new InvalidOperationException("Wait for accepted replays before applying capture settings.");
+        if (Saving)
+        {
+            throw new InvalidOperationException("Wait for accepted replays before applying capture settings.");
+        }
         bool pausedHistory = engine?.HasPausedHistory == true;
         bool keepSession = engine != null && selection == null && !ProfileStatus.ActivationRequired &&
             !ProfileStatus.RequiresCorrection && KeepsSession(Config, next);
@@ -605,8 +814,12 @@ internal sealed class RecorderHost : IWindowsRecorder
             throw new InvalidOperationException(PausedHistoryMessage);
         }
         using var cacheSelection = ReplayCacheLocations.PinSelection(next);
-        if (next.ReplayCacheBudgetBytes < Config.ReplayCacheBudgetBytes || !string.Equals(ReplayCacheLocations.Current(next, DataDirectory), ReplayCacheLocations.Current(Config, DataDirectory), StringComparison.OrdinalIgnoreCase))
+        if (next.ReplayCacheBudgetBytes < Config.ReplayCacheBudgetBytes ||
+            !string.Equals(ReplayCacheLocations.Current(next, DataDirectory),
+            ReplayCacheLocations.Current(Config, DataDirectory), StringComparison.OrdinalIgnoreCase))
+        {
             ValidateBudgetReduction(next.ReplayCacheBudgetBytes, next);
+        }
         var pendingTarget = selection == null ? null : new WindowCaptureTarget(next, selection);
         try
         {
@@ -631,8 +844,16 @@ internal sealed class RecorderHost : IWindowsRecorder
             pendingTarget?.Dispose();
             throw;
         }
-        try { shortcuts.Register(next); }
-        catch { pendingTarget?.Dispose(); Register(Config); throw; }
+        try
+        {
+            shortcuts.Register(next);
+        }
+        catch
+        {
+            pendingTarget?.Dispose();
+            Register(Config);
+            throw;
+        }
         Applying = true;
         try
         {
@@ -655,10 +876,20 @@ internal sealed class RecorderHost : IWindowsRecorder
                 // preferences/device identities rather than dropping them on correction.
                 next.AdditionalPreferences = new(profile.Settings.AdditionalPreferences);
                 ReplayCacheLocations.PreservePrevious(next, Config, DataDirectory);
-                if (ProfileStatus.ActivationRequired) profile.Commit(next, paused: profile.State.Paused, userStopped: profile.State.UserStopped, activationRequired: true);
-                else next.Save(settingsPath);
+                if (ProfileStatus.ActivationRequired)
+                {
+                    profile.Commit(next, paused: profile.State.Paused, userStopped: profile.State.UserStopped,
+                        activationRequired: true);
+                }
+                else
+                {
+                    next.Save(settingsPath);
+                }
                 settingsCommitted = true;
-                if (customStartupWriter || startup != previousStartup) startupWriter(startup);
+                if (customStartupWriter || startup != previousStartup)
+                {
+                    startupWriter(startup);
+                }
                 var committed = RecordingProfile.Load(DataDirectory);
                 if (pendingTarget != null || Config.CaptureMode != next.CaptureMode ||
                     Config.WindowExecutable != next.WindowExecutable || Config.WindowClass != next.WindowClass)
@@ -682,8 +913,14 @@ internal sealed class RecorderHost : IWindowsRecorder
                 profile = RecordingProfile.Load(DataDirectory);
                 // A failed pre-commit check must not rewrite the original profile
                 // using salvaged/defaulted in-memory values as a "rollback".
-                if (settingsCommitted && ProfileStatus.CanWrite) Config.Save(settingsPath);
-                if (WindowsStartup.Enabled != previousStartup) startupWriter(previousStartup);
+                if (settingsCommitted && ProfileStatus.CanWrite)
+                {
+                    Config.Save(settingsPath);
+                }
+                if (WindowsStartup.Enabled != previousStartup)
+                {
+                    startupWriter(previousStartup);
+                }
                 throw;
             }
             finally
@@ -694,24 +931,40 @@ internal sealed class RecorderHost : IWindowsRecorder
                 }
             }
         }
-        finally { pendingTarget?.Dispose(); Applying = false; Register(Config); Changed?.Invoke(); }
+        finally
+        {
+            pendingTarget?.Dispose();
+            Applying = false;
+            Register(Config);
+            Changed?.Invoke();
+        }
     }
     void ValidateBudgetReduction(long proposedBudgetBytes, Settings next)
     {
         try
         {
-            if (engine != null) engine.ValidateReplayCacheBudget(proposedBudgetBytes);
+            if (engine != null)
+            {
+                engine.ValidateReplayCacheBudget(proposedBudgetBytes);
+            }
             // Opaque history is worker-owned; a client supplies only the newly
             // selected represented folder, never extra roots to inspect.
-            using var retained = new ReplayCache(retainedDirectories: ReplayCacheLocations.Roots(Config, DataDirectory).Append(ReplayCacheLocations.Current(next, DataDirectory)));
+            using var retained = new ReplayCache(retainedDirectories: ReplayCacheLocations.Roots(Config,
+                DataDirectory).Append(ReplayCacheLocations.Current(next, DataDirectory)));
             retained.ValidateBudget(proposedBudgetBytes);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or OverflowException)
-        { throw new IOException("Replay-cache budget reduction could not be validated: " + ex.Message, ex); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.ComponentModel.Win32Exception or OverflowException)
+        {
+            throw new IOException("Replay-cache budget reduction could not be validated: " + ex.Message, ex);
+        }
     }
     public async Task RepairMediaAsync()
     {
-        if (Applying || disposed || Saving || ScreenshotInProgress) throw new InvalidOperationException("Wait for settings or saving to finish before repairing the recording engine.");
+        if (Applying || disposed || Saving || ScreenshotInProgress)
+        {
+            throw new InvalidOperationException("Wait for settings or saving to finish before repairing the recording engine.");
+        }
         if (engine?.HasPausedHistory == true)
         {
             throw new InvalidOperationException(PausedHistoryMessage);
@@ -774,10 +1027,16 @@ internal sealed class RecorderHost : IWindowsRecorder
     }
     public async Task<RecordingEngineCapabilities> ProbeMediaAsync()
     {
-        if (Applying || disposed) throw new InvalidOperationException("Wait for the current recording engine operation.");
+        if (Applying || disposed)
+        {
+            throw new InvalidOperationException("Wait for the current recording engine operation.");
+        }
         string current = EngineCapabilityContext;
         var receipt = await Task.Run(EncoderCapabilities.ProbeManaged);
-        if (disposed || Applying || current != EngineCapabilityContext) throw new IOException("Recording engine changed during the check. Check again.");
+        if (disposed || Applying || current != EngineCapabilityContext)
+        {
+            throw new IOException("Recording engine changed during the check. Check again.");
+        }
         return receipt;
     }
     public async void TakeScreenshot()
@@ -862,7 +1121,8 @@ internal sealed class RecorderHost : IWindowsRecorder
                 string source = CaptureSession.WindowVideoSource(verified, 1)
                     .Replace(":capture_cursor=1", ":capture_cursor=0");
                 return ScreenshotCapture.CaptureSource(source, folder, true,
-                    () => !disposed && ScreenshotCapture.SameTarget(verified, windowTarget?.ReadForScreenshot()), token);
+                    () => !disposed && ScreenshotCapture.SameTarget(verified, windowTarget?.ReadForScreenshot()),
+                    token);
             }, token);
             if (!disposed)
             {
@@ -897,17 +1157,34 @@ internal sealed class RecorderHost : IWindowsRecorder
         }
     }
 
-    public static void OpenFolder(string path) { Directory.CreateDirectory(path); Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+    public static void OpenFolder(string path)
+    {
+        Directory.CreateDirectory(path);
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+    }
     public void Dispose()
     {
-        if (disposed) return; disposed = true; owner.Dispose();
+        if (disposed)
+        {
+            return;
+        }
+        disposed = true;
+        owner.Dispose();
         Microphone?.Stop();
-        shortcuts.Dispose(); foreground.Dispose(); engine?.Dispose(); storage.Dispose(); windowTarget?.Dispose();
+        shortcuts.Dispose();
+        foreground.Dispose();
+        engine?.Dispose();
+        storage.Dispose();
+        windowTarget?.Dispose();
     }
     public Task StopAsync()
     {
-        if (!disposed && (Applying || Saving || ScreenshotInProgress)) throw new InvalidOperationException("Wait for settings, replay or screenshot saving to finish before quitting.");
-        Dispose(); return Task.CompletedTask;
+        if (!disposed && (Applying || Saving || ScreenshotInProgress))
+        {
+            throw new InvalidOperationException("Wait for settings, replay or screenshot saving to finish before quitting.");
+        }
+        Dispose();
+        return Task.CompletedTask;
     }
 }
 
@@ -918,15 +1195,31 @@ internal static class WindowsStartup
     {
         get
         {
-            try { using var key = Registry.CurrentUser.OpenSubKey(Key); return key?.GetValue("F10Recorder") != null; }
-            catch (System.Security.SecurityException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(Key);
+                return key?.GetValue("F10Recorder") != null;
+            }
+            catch (System.Security.SecurityException)
+            {
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
     }
     public static void SetEnabled(bool enabled)
     {
         using var key = Registry.CurrentUser.CreateSubKey(Key);
-        if (enabled) key.SetValue("F10Recorder", CaptureSession.Quote(Environment.ProcessPath), RegistryValueKind.String);
-        else key.DeleteValue("F10Recorder", false);
+        if (enabled)
+        {
+            key.SetValue("F10Recorder", CaptureSession.Quote(Environment.ProcessPath), RegistryValueKind.String);
+        }
+        else
+        {
+            key.DeleteValue("F10Recorder", false);
+        }
     }
 }

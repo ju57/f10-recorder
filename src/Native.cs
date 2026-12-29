@@ -6,9 +6,11 @@ namespace F10Recorder
 {
     internal static class Native
     {
-        [StructLayout(LayoutKind.Sequential)] struct FileInformation
+        [StructLayout(LayoutKind.Sequential)]
+        struct FileInformation
         {
-            internal uint Attributes; internal System.Runtime.InteropServices.ComTypes.FILETIME Creation, Access, Write;
+            internal uint Attributes;
+            internal System.Runtime.InteropServices.ComTypes.FILETIME Creation, Access, Write;
             internal uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
         }
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
@@ -19,14 +21,19 @@ namespace F10Recorder
         {
             string full = System.IO.Path.GetFullPath(path);
             if (full.Length < 260 || full.StartsWith(@"\\?\", StringComparison.Ordinal)
-                || full.StartsWith(@"\\.\", StringComparison.Ordinal)) return full;
+                || full.StartsWith(@"\\.\", StringComparison.Ordinal))
+            {
+                return full;
+            }
             return full.StartsWith(@"\\", StringComparison.Ordinal)
                 ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
         }
         internal static string FinalDirectoryPath(string path)
         {
             using (var file = CreateFile(FullPathForNativeOpen(path), 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero))
+            {
                 return FinalDirectoryPath(file);
+            }
         }
         internal static string FinalDirectoryPath(Microsoft.Win32.SafeHandles.SafeFileHandle file)
         {
@@ -38,15 +45,25 @@ namespace F10Recorder
                 name.EnsureCapacity(checked((int)length));
                 length = GetFinalPathNameByHandle(file, name, (uint)name.Capacity, 0);
             }
-            if (length == 0 || length >= name.Capacity) throw new System.ComponentModel.Win32Exception();
+            if (length == 0 || length >= name.Capacity)
+            {
+                throw new System.ComponentModel.Win32Exception();
+            }
             string final = name.ToString();
-            if (final.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + final.Substring(8);
+            if (final.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+            {
+                return @"\\" + final.Substring(8);
+            }
             return final.StartsWith(@"\\?\", StringComparison.Ordinal) ? final.Substring(4) : final;
         }
         internal static Microsoft.Win32.SafeHandles.SafeFileHandle AnchorDirectory(string path)
         {
             var file = CreateFile(FullPathForNativeOpen(path), 0x81, 3, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
-            if (file.IsInvalid) { file.Dispose(); throw new System.ComponentModel.Win32Exception(); }
+            if (file.IsInvalid)
+            {
+                file.Dispose();
+                throw new System.ComponentModel.Win32Exception();
+            }
             return file;
         }
         internal static string DirectoryIdentity(string path)
@@ -59,41 +76,77 @@ namespace F10Recorder
         internal static string DirectoryIdentity(Microsoft.Win32.SafeHandles.SafeFileHandle file)
         {
             FileInformation info;
-            if (file.IsInvalid || !GetFileInformationByHandle(file, out info)) throw new System.ComponentModel.Win32Exception();
+            if (file.IsInvalid || !GetFileInformationByHandle(file, out info))
+            {
+                throw new System.ComponentModel.Win32Exception();
+            }
             return info.Volume.ToString("X8") + ":" + info.IndexHigh.ToString("X8") + info.IndexLow.ToString("X8");
         }
-        [DllImport("user32.dll", SetLastError = true)] internal static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool RegisterHotKey(IntPtr hWnd, int id,
+            uint modifiers, uint key);
         [DllImport("user32.dll")] internal static extern bool UnregisterHotKey(IntPtr hWnd, int id);
         [DllImport("user32.dll")] internal static extern bool SetProcessDPIAware();
         [DllImport("user32.dll")] internal static extern bool ShowWindow(IntPtr window, int command);
-        [DllImport("user32.dll")] internal static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+        [DllImport("user32.dll")]
+        internal static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x,
+            int y, int width, int height, uint flags);
         [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] internal static extern bool IsWindow(IntPtr window);
         [DllImport("user32.dll")] internal static extern bool IsChild(IntPtr parent, IntPtr child);
         [DllImport("user32.dll")] internal static extern bool IsWindowVisible(IntPtr window);
-        [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int maximum);
+        [DllImport("user32.dll")]
+        internal static extern uint GetWindowThreadProcessId(IntPtr window,
+            out uint processId);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern int GetClassName(IntPtr window,
+            System.Text.StringBuilder name, int maximum);
         [DllImport("user32.dll")] internal static extern IntPtr GetShellWindow();
-        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr OpenProcess(uint access, bool inherit,
+            uint processId);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageName(IntPtr process, uint flags, System.Text.StringBuilder path, ref uint size);
         internal static string ProcessImagePath(uint processId)
         {
-            IntPtr process = OpenProcess(0x1000, false, processId); if (process == IntPtr.Zero) return null;
-            try { var path = new System.Text.StringBuilder(32768); uint length = (uint)path.Capacity; return QueryFullProcessImageName(process, 0, path, ref length) ? path.ToString() : null; }
-            finally { CloseHandle(process); }
+            IntPtr process = OpenProcess(0x1000, false, processId);
+            if (process == IntPtr.Zero)
+            {
+                return null;
+            }
+            try
+            {
+                var path = new System.Text.StringBuilder(32768);
+                uint length = (uint)path.Capacity;
+                return QueryFullProcessImageName(process, 0, path, ref length) ? path.ToString() : null;
+            }
+            finally
+            {
+                CloseHandle(process);
+            }
         }
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern IntPtr FindWindow(string className, string title);
-        [DllImport("user32.dll")] internal static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern IntPtr FindWindow(string className,
+            string title);
+        [DllImport("user32.dll")]
+        internal static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam,
+            IntPtr lParam);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] internal static extern bool CreateHardLink(string link, string existing, IntPtr reserved);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr attributes, string name);
-        [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint size);
+        [DllImport("kernel32.dll")]
+        static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info,
+            uint size);
         [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
         [DllImport("dxgi.dll")] static extern int CreateDXGIFactory1(ref Guid iid, out IntPtr factory);
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Enumerate(IntPtr self, uint index, out IntPtr result);
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int GetDescription(IntPtr self, out OutputDescription description);
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct OutputDescription
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        delegate int Enumerate(IntPtr self, uint index,
+            out IntPtr result);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        delegate int GetDescription(IntPtr self,
+            out OutputDescription description);
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct OutputDescription
         {
             [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
             public int Left, Top, Right, Bottom;
@@ -103,7 +156,8 @@ namespace F10Recorder
         }
         static T Method<T>(IntPtr self, int slot) where T : class
         {
-            return Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(Marshal.ReadIntPtr(self), slot * IntPtr.Size), typeof(T)) as T;
+            return Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(Marshal.ReadIntPtr(self),
+                slot * IntPtr.Size), typeof(T)) as T;
         }
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         internal struct DisplayDevice
@@ -116,7 +170,8 @@ namespace F10Recorder
             [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Key;
         }
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        internal static extern bool EnumDisplayDevices(string device, uint index, ref DisplayDevice display, uint flags);
+        internal static extern bool EnumDisplayDevices(string device, uint index, ref DisplayDevice display,
+            uint flags);
         // FFmpeg ddagrab uses adapter 0. Match its outputs to Windows' actual primary display.
         internal static int PrimaryOutputIndex() => PrimaryOutputIndex(out _, out _);
 
@@ -189,23 +244,58 @@ namespace F10Recorder
                 }
             }
         }
-        [StructLayout(LayoutKind.Sequential)] internal struct DesktopPoint { public int X, Y; }
-        [StructLayout(LayoutKind.Sequential)] internal struct DesktopRectangle { public int Left, Top, Right, Bottom; public int Width { get { return Right - Left; } } public int Height { get { return Bottom - Top; } } }
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct MonitorInformation
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct DesktopPoint
         {
-            public int Size; public DesktopRectangle Bounds, WorkArea; public uint Flags;
+            public int X, Y;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct DesktopRectangle
+        {
+            public int Left, Top, Right, Bottom;
+            public int Width
+            {
+                get
+                {
+                    return Right - Left;
+                }
+            }
+            public int Height
+            {
+                get
+                {
+                    return Bottom - Top;
+                }
+            }
+        }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct MonitorInformation
+        {
+            public int Size;
+            public DesktopRectangle Bounds, WorkArea;
+            public uint Flags;
             [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
         }
-        [DllImport("user32.dll")] internal static extern bool GetWindowRect(IntPtr window, out DesktopRectangle rectangle);
+        [DllImport("user32.dll")]
+        internal static extern bool GetWindowRect(IntPtr window,
+            out DesktopRectangle rectangle);
         [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(DesktopPoint point, uint flags);
         [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
         [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", SetLastError = true)] static extern bool GetMonitorInformation(IntPtr monitor, ref MonitorInformation info);
         static MonitorInformation Monitor(IntPtr handle)
         {
-            var info = new MonitorInformation(); info.Size = Marshal.SizeOf(typeof(MonitorInformation));
-            if (!GetMonitorInformation(handle, ref info)) throw new System.ComponentModel.Win32Exception(); return info;
+            var info = new MonitorInformation();
+            info.Size = Marshal.SizeOf(typeof(MonitorInformation));
+            if (!GetMonitorInformation(handle, ref info))
+            {
+                throw new System.ComponentModel.Win32Exception();
+            }
+            return info;
         }
-        static string PrimaryDisplayName() { return Monitor(MonitorFromPoint(new DesktopPoint(), 1)).DeviceName; }
+        static string PrimaryDisplayName()
+        {
+            return Monitor(MonitorFromPoint(new DesktopPoint(), 1)).DeviceName;
+        }
         internal static DesktopRectangle DisplayBounds(IntPtr window) => Monitor(WindowMonitor(window)).Bounds;
         internal static bool TryWindowDisplay(IntPtr window, out DesktopRectangle bounds, out string name)
         {
@@ -230,7 +320,8 @@ namespace F10Recorder
             var info = new MonitorInformation { Size = Marshal.SizeOf<MonitorInformation>() };
             return monitor != IntPtr.Zero && GetMonitorInformation(monitor, ref info) ? info.DeviceName : null;
         }
-        [StructLayout(LayoutKind.Sequential)] struct BasicLimit
+        [StructLayout(LayoutKind.Sequential)]
+        struct BasicLimit
         {
             public long PerProcess, PerJob;
             public uint Flags;
@@ -239,30 +330,76 @@ namespace F10Recorder
             public UIntPtr Affinity;
             public uint Priority, Scheduling;
         }
-        [StructLayout(LayoutKind.Sequential)] struct IoCounters { public ulong R, W, O, RB, WB, OB; }
-        [StructLayout(LayoutKind.Sequential)] struct ExtendedLimit
+        [StructLayout(LayoutKind.Sequential)]
+        struct IoCounters
         {
-            public BasicLimit Basic; public IoCounters Io; public UIntPtr ProcessMemory, JobMemory, PeakProcess, PeakJob;
+            public ulong R, W, O, RB, WB, OB;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct ExtendedLimit
+        {
+            public BasicLimit Basic;
+            public IoCounters Io;
+            public UIntPtr ProcessMemory, JobMemory, PeakProcess, PeakJob;
         }
         internal sealed class ProcessJob : IDisposable
         {
             IntPtr handle;
-            internal string Name { get; }
+            internal string Name
+            {
+                get;
+            }
             public ProcessJob(bool recoverable = false)
             {
                 Name = recoverable ? ReplayProducerProof.JobPrefix + Guid.NewGuid().ToString("N") : null;
                 handle = CreateJobObject(IntPtr.Zero, Name);
-                if (handle == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+                if (handle == IntPtr.Zero)
+                {
+                    throw new System.ComponentModel.Win32Exception();
+                }
                 if (Name != null && Marshal.GetLastWin32Error() == 183)
-                { CloseHandle(handle); handle = IntPtr.Zero; throw new System.IO.IOException("Producer job name already exists."); }
-                var info = new ExtendedLimit(); info.Basic.Flags = 0x2000;
+                {
+                    CloseHandle(handle);
+                    handle = IntPtr.Zero;
+                    throw new System.IO.IOException("Producer job name already exists.");
+                }
+                var info = new ExtendedLimit();
+                info.Basic.Flags = 0x2000;
                 IntPtr p = Marshal.AllocHGlobal(Marshal.SizeOf(info));
-                try { Marshal.StructureToPtr(info, p, false); if (!SetInformationJobObject(handle, 9, p, (uint)Marshal.SizeOf(info))) throw new System.ComponentModel.Win32Exception(); }
-                catch { CloseHandle(handle); handle = IntPtr.Zero; throw; }
-                finally { Marshal.FreeHGlobal(p); }
+                try
+                {
+                    Marshal.StructureToPtr(info, p, false);
+                    if (!SetInformationJobObject(handle, 9, p, (uint)Marshal.SizeOf(info)))
+                    {
+                        throw new System.ComponentModel.Win32Exception();
+                    }
+                }
+                catch
+                {
+                    CloseHandle(handle);
+                    handle = IntPtr.Zero;
+                    throw;
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(p);
+                }
             }
-            public void Add(Process process) { if (!AssignProcessToJobObject(handle, process.Handle)) throw new System.ComponentModel.Win32Exception(); }
-            public void Dispose() { if (handle != IntPtr.Zero) { CloseHandle(handle); handle = IntPtr.Zero; } }
+            public void Add(Process process)
+            {
+                if (!AssignProcessToJobObject(handle, process.Handle))
+                {
+                    throw new System.ComponentModel.Win32Exception();
+                }
+            }
+            public void Dispose()
+            {
+                if (handle != IntPtr.Zero)
+                {
+                    CloseHandle(handle);
+                    handle = IntPtr.Zero;
+                }
+            }
         }
     }
 }

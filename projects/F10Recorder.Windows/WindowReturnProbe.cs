@@ -172,10 +172,14 @@ internal sealed class WindowReturnProbe
             if (process != null)
             {
                 using (process)
-                using (process.StandardOutput)
-                using (process.StandardError)
                 {
-                    moved = StopAndJoin(process, job, reading, generation);
+                    using (process.StandardOutput)
+                    {
+                        using (process.StandardError)
+                        {
+                            moved = StopAndJoin(process, job, reading, generation);
+                        }
+                    }
                 }
             }
         }

@@ -8,20 +8,35 @@ internal sealed class ReplayExportInputLease : IDisposable
     readonly List<IDisposable> inputs = [];
     readonly List<IDisposable> dependencies = [];
     internal IReadOnlyList<IDisposable> Inputs => inputs;
-    internal bool DependenciesClosed=>dependencies.Count==0;
+    internal bool DependenciesClosed => dependencies.Count == 0;
     internal void Add(IDisposable input) => inputs.Add(input);
     internal void Depend(IDisposable input) => dependencies.Add(input);
     internal void ReleaseDependencies()
     {
-        foreach(var dependency in dependencies)dependency.Dispose();
+        foreach (var dependency in dependencies)
+        {
+            dependency.Dispose();
+        }
         dependencies.Clear();
     }
     public void Dispose()
     {
         List<Exception> errors = [];
         foreach (var input in inputs)
-            try { input.Dispose(); } catch (Exception error) { errors.Add(error); }
-        if (errors.Count != 0) throw new AggregateException("Replay input closure is uncertain.", errors);
+        {
+            try
+            {
+                input.Dispose();
+            }
+            catch (Exception error)
+            {
+                errors.Add(error);
+            }
+        }
+        if (errors.Count != 0)
+        {
+            throw new AggregateException("Replay input closure is uncertain.", errors);
+        }
         ReleaseDependencies();
     }
 }
