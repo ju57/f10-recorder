@@ -20,6 +20,35 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 
 jobs:
+  route:
+    name: Select CI suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.paths.outputs.docs_only || 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check documentation paths
+        id: paths
+        if: >-
+          (github.event_name == 'pull_request' && github.event.pull_request.draft == false
+          && !contains(github.event.pull_request.labels.*.name, 'full-ci')) ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Use the base revision's policy. The rollout itself needs full CI.
+          policy=.github/scripts/ci_docs.py
+          entry=$(git ls-tree "$BASE" -- "$policy")
+          if [[ -n "$entry" ]]; then
+            git show "$BASE:$policy" | python3 -I -B -
+          fi
+        shell: bash
+
   markdown:
     name: Markdown and local links
     runs-on: ubuntu-latest
@@ -64,7 +93,7 @@ jobs:
           python3 -I -B -m unittest discover -s .github/scripts -p 'test_codex_review.py' -v
 
   required:
-    needs: [markdown, core-ubuntu, windows-build]
+    needs: [route, markdown, core-ubuntu, windows-build]
     if: always()
     strategy:
       fail-fast: false
@@ -84,13 +113,18 @@ jobs:
     steps:
       - name: Require Markdown and the expected suite outcome
         env:
+          ROUTE: ${{ needs.route.result }}
+          DOCS_ONLY: ${{ needs.route.outputs.docs_only }}
+          FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           MARKDOWN: ${{ needs.markdown.result }}
           LIGHTWEIGHT: ${{ github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           RESULT: ${{ needs[matrix.suite].result }}
         shell: bash
         run: |
-          [[ "$MARKDOWN" == success ]]
-          if [[ "$LIGHTWEIGHT" == true ]]; then
+          [[ "$ROUTE" == success && "$MARKDOWN" == success ]]
+          [[ "$DOCS_ONLY" == true || "$DOCS_ONLY" == false ]]
+          if [[ "$LIGHTWEIGHT" == true || "$DOCS_ONLY" == true ]]; then
+            [[ "$FORCE_FULL" == false ]]
             [[ "$RESULT" == skipped ]]
           else
             [[ "$RESULT" == success ]]
@@ -101,7 +135,11 @@ jobs:
 
   core-ubuntu:
     name: Portable suite
-    if: ${{ !(github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'full-ci')) }}
+    needs: route
+    if: >-
+      always() && !cancelled() && (needs.route.result != 'success' ||
+      (needs.route.outputs.docs_only != 'true' &&
+      !(github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'full-ci'))))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -141,7 +179,11 @@ jobs:
       fail-fast: false
       matrix:
         group: [desktop-calibration, worker-storage-audio]
-    if: ${{ !(github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'full-ci')) }}
+    needs: route
+    if: >-
+      always() && !cancelled() && (needs.route.result != 'success' ||
+      (needs.route.outputs.docs_only != 'true' &&
+      !(github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'full-ci'))))
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
