@@ -40,7 +40,7 @@ class CiEvents(unittest.TestCase):
         jobs = CI["jobs"]
         gate = jobs["required"]
         self.assertEqual(gate["if"], "always()")
-        self.assertEqual(gate["needs"], ["markdown", "core-ubuntu", "windows-build"])
+        self.assertEqual(gate["needs"], ["route", "markdown", "core-ubuntu", "windows-build"])
         self.assertEqual(gate["strategy"]["fail-fast"], "false")
         self.assertEqual(gate["name"], "${{ github.event_name == 'pull_request' && github.run_attempt == '1' "
                          "&& toJSON(github.event.pull_request.draft) == 'false' && matrix.context "
@@ -62,8 +62,17 @@ class CiEvents(unittest.TestCase):
             self.assertNotIn("dotnet", str(jobs[job]))
         # tests/lint_csharp.py compares against a fixed historical tree.
         self.assertEqual(jobs["core-ubuntu"]["steps"][0]["with"]["fetch-depth"], "0")
+        route = jobs["route"]
+        self.assertEqual(route["steps"][0]["with"]["fetch-depth"], "0")
+        self.assertEqual(route["steps"][1]["if"],
+                         "(github.event_name == 'pull_request' && github.event.pull_request.draft == false "
+                         "&& !contains(github.event.pull_request.labels.*.name, 'full-ci')) || "
+                         "(github.event_name == 'push' && github.ref == 'refs/heads/main')")
+        self.assertEqual(gate["steps"][0]["env"]["DOCS_ONLY"], "${{ needs.route.outputs.docs_only }}")
         for suite in ("core-ubuntu", "windows-build"):
-            self.assertEqual(jobs[suite]["if"], "${{ !(" + draft + ") }}")
+            self.assertEqual(jobs[suite]["needs"], "route")
+            self.assertEqual(jobs[suite]["if"], "always() && !cancelled() && (needs.route.result != 'success' || "
+                             "(needs.route.outputs.docs_only != 'true' && !(" + draft + ")))")
 
     def test_concurrency(self):
         # Pin the expression, then exercise its truth table without evaluating YAML as code.

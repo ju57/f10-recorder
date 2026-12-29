@@ -81,7 +81,7 @@ Use a feature branch and open a pull request against `main`. Every PR requires [
 
 Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. The maintainer can authorize an agent to merge the reviewed revision by voice or text in chat. [Protected changes](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes) require explicit consent in that chat. One message may authorize both the change and its merge.
 
-[CI](.github/workflows/ci.yml) checks Markdown formatting with markdownlint-cli2 and local links with Lychee. Every ready PR runs the portable core checks on Linux and the Windows suites, including documentation changes. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
+[CI](.github/workflows/ci.yml) checks Markdown formatting with markdownlint-cli2 and local links with Lychee. Ready PRs run the portable Linux and Windows suites unless they qualify for the documentation shortcut below. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
 
 For concurrent PRs, follow the [integration procedure](docs/agents/issue-tracker.md#final-integration).
 Keep the [ten-session review](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/agents/operations.md#review-after-ten-relevant-sessions)
@@ -89,10 +89,14 @@ in existing checkpoints.
 
 ### CI events and merge checks
 
-Drafts run Markdown, artifact and review checks. Add the `full-ci` label
-to run both build suites on a draft. Marking a PR ready starts a fresh
-full run. Label changes and new commits replace earlier automatic runs.
-Main pushes, tags and manual dispatches also run both suites.
+Drafts run Markdown, artifact and review checks. Marking a PR ready starts
+a fresh run. Label changes and new commits replace earlier automatic runs.
+Ready PRs and main pushes that change only regular Markdown documents under
+`docs/`, `README.md` or `GLOSSARY.md` can skip the portable and Windows suites.
+Markdown and local links must pass. Both required gates verify the routing
+decision and expected suite results. CI changes and mixed changes run both
+suites. Add `full-ci` to force both suites on any PR, including drafts.
+Tags and manual dispatches always run both suites.
 
 For merge, check the latest automatic ready PR event on the current head
 and labels. Require both gates from attempt one and a separate current
