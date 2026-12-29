@@ -1,6 +1,6 @@
 # Monitor WGC comparison and investigation deferral
 
-25 October 2026. The maintainer authorized one bounded next comparison after the [capture-recovery prototype](capture-recovery-20261025.md), with explicit direction to defer deeper investigation if it did not materially unblock capture. That stopping condition is met. **No further live capture trial is planned in this round.**
+25 October 2026. The maintainer authorized one bounded next comparison after the [capture-recovery prototype](https://github.com/ju57/f10-recorder/blob/1e2c5f385af98406f969c489d9197c7ebb7c30a9/docs/m0-review/capture-recovery-20261025.md), with explicit direction to defer deeper investigation if it did not materially unblock capture. That stopping condition is met. **No further live capture trial is planned in this round.**
 
 ## Outcome
 
@@ -29,7 +29,7 @@ gfxcapture=hmonitor=<validated source-monitor handle>:max_framerate=30:capture_c
 
 Both used H264 NVENC, no audio/B frames, passthrough timestamps, a microsecond MP4 time base and a six-second output limit. No CFR/FPS duplication stage, affinity change, source substitution, engine replacement or production edit was introduced. A wall-clock watchdog bounds a stalled media clock. PresentMon is scoped to the owned source PID and a unique session. Exact commands, source/build/tool hashes, source samples and acknowledgements are retained in the prospective plan and receipts.
 
-The [primary-source API research](wgc-monitor-api-20261025.md) establishes that this pinned filter subtracts the first WGC `SystemRelativeTime` before emission. Controller launch time is not substituted for that missing acquisition epoch. Matching decoded source IDs and their relative intervals can detect changing staleness; a constant entire-clip offset remains a limitation of that comparison. The source's first/last IDs also lie within the bounded capture window, but that is not an absolute per-picture latency measurement.
+The [primary-source API research](https://github.com/ju57/f10-recorder/blob/1e2c5f385af98406f969c489d9197c7ebb7c30a9/docs/m0-review/wgc-monitor-api-20261025.md) establishes that this pinned filter subtracts the first WGC `SystemRelativeTime` before emission. Controller launch time is not substituted for that missing acquisition epoch. Matching decoded source IDs and their relative intervals can detect changing staleness; a constant entire-clip offset remains a limitation of that comparison. The source's first/last IDs also lie within the bounded capture window, but that is not an absolute per-picture latency measurement.
 
 The first offline validator rejected the windowed control because it compared all showinfo frames with the output packet count. The fixed `-t 6` command deliberately excludes a logged frame at 6.0176725 s: 172 upstream reports yield 171 in-range output pictures. The retained offline v2 validator compares the complete pre-cutoff sequence, without changing any capture command, threshold, media or exclusive failure. Original validator/analysis remain retained; there was no additional live trial. The final comparison remains failed.
 

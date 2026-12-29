@@ -1,6 +1,6 @@
 # Traditional exclusive fullscreen: qualification and capture failure
 
-25 October 2026. This continues the [overlay/exclusion investigation](overlay-exclusion-followup-20261025.md). All new capture and native code is disposable ignored fixture code. No production F10 code was changed.
+25 October 2026. This continues the [overlay/exclusion investigation](https://github.com/ju57/f10-recorder/blob/1e2c5f385af98406f969c489d9197c7ebb7c30a9/docs/m0-review/overlay-exclusion-followup-20261025.md). All new capture and native code is disposable ignored fixture code. No production F10 code was changed.
 
 ## Findings
 
@@ -46,7 +46,7 @@ New native/API traces are diagnostic observations and have observer cost. The tw
 
 ## Next bounded experiment
 
-**Follow-up completed:** the separately authorized [capture-recovery prototype](capture-recovery-20261025.md) did not pass sustained fullscreen or whole-recording freshness. It recovered fresh recording after returning to windowed presentation, preserving one clock, but found stale transition pictures with newer timestamps. That report supersedes the proposed next step below; no alternative backend has yet been tested in this follow-up.
+**Follow-up completed:** the separately authorized [capture-recovery prototype](https://github.com/ju57/f10-recorder/blob/1e2c5f385af98406f969c489d9197c7ebb7c30a9/docs/m0-review/capture-recovery-20261025.md) did not pass sustained fullscreen or whole-recording freshness. It recovered fresh recording after returning to windowed presentation, preserving one clock, but found stale transition pictures with newer timestamps. That report supersedes the proposed next step below; no alternative backend has yet been tested in this follow-up.
 
 Build an isolated duplication-recreation prototype that records the original acquire/release HRESULT, destroys the invalid duplication object and reconstructs it within a prospectively bounded retry/time budget. Require fresh source pictures after recovery, preserved acquisition clock/timestamps and explicit failure when recovery does not converge. Measure repeated invalidations; merely reacquiring one frame is not a stable recording pass. Compare NVIDIA On/Off only under a separate matched finite plan with final On restoration, rather than assuming NVIDIA caused this invalidation.
 

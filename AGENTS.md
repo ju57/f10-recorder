@@ -52,6 +52,15 @@ Check [integration turns](docs/agents/issue-tracker.md#final-integration) when P
 - [Coordinate disk reservations](tests/artifact-lifecycle.md#shared-disk-reservations) across sessions. Update the manifest after every trial before another starts. Preserve failure, partial and inconclusive records, active dependencies and user files.
 - Check [cleanup authority](docs/agents/operations.md#scoped-cleanup) before retiring generated evidence, inventoried test recordings or a merged branch's linked worktree. A verified grant can cover these operations without a new prompt. Preserve branches and all work outside the grant.
 
+## Documentation
+
+Update the document that owns a requirement, decision or procedure. Create a
+new document only for lasting guidance that has no suitable home. Put
+issue-specific findings, delivery summaries and verification results in the
+issue or PR. Keep machine-specific evidence in ignored `artifacts/`.
+Create separate completion reports, workflow evidence, training exercises
+or historical snapshots only when explicitly requested.
+
 ## Read for the task
 
 - Scope and document roles: [README](README.md#documentation), current issue and [beta spec](docs/beta-spec.md). Check settings/code for implemented behavior and defaults; historical reports describe their bound candidates.

@@ -32,6 +32,21 @@ Window recording and screenshots share one worker-owned lifetime marker. Setting
 
 The recorder uses protocol version 7, including configurable replay-cache locations, authenticated engine capability responses and profile compatibility/activation results. Quit older recorder processes before opening this build; mixed versions are rejected so an older editor cannot reset a cache location it does not understand, or a new UI delegate to a worker without the current settings contract.
 
+### Security boundaries
+
+Apply the [account boundary](adr/0001-windows-account-security-boundary.md),
+[managed engine](adr/0002-managed-recording-engine.md) and
+[profile ownership](adr/0003-protected-profile-ownership.md) decisions.
+Only the launched encoder may receive audio. A failed recipient or window
+identity check must fail the affected operation. Preserve UI exclusion while
+the active settings are uncertain. A window screenshot checks a private
+lifetime marker as well as tracking generation because Windows can reuse a
+handle. The marker detects replacement within the trusted-owner boundary.
+
+The [original security review](https://github.com/ju57/f10-recorder/blob/1e2c5f385af98406f969c489d9197c7ebb7c30a9/docs/security-remediation.md)
+did not exercise a different account. Use the [security checks](../tests/security.md)
+and final candidate review before claiming cross-account coverage.
+
 ## Storage controls and admission
 
 Storage provides separate inset folder pickers for recordings, screenshots and replay cache, plus an editable decimal-GB cache budget and Reset edits. New profiles keep Videos/F10 Recorder, Pictures/F10 Recorder and a 10 GB budget; valid existing choices are retained. Apply preserves unrelated preferences and pause, and rejects invalid budgets without discarding the draft. Cache-folder changes use a separate per-profile child in the selected folder, leave existing media/cache in place and keep retained old cache charged to the budget. See [Storage controls and integration checks](../tests/storage-controls.md). [Replay output admission](../tests/replay-output-demand.md) now connects a protected reference-model catalog, explicit unmeasured status and shared finite replay commitments to ordinary workers. Ordinary capture now has a durable storage stop and explicit Resume checks, including shared qualified growth claims. No qualified empirical model is shipped: unmeasured acquisition and production output admission reject before unsafe work. The reference unfinished-tail envelope and export supervision are documented in [storage admission and producer commitments](storage-admission.md); other profiles, queued/manual/recovery writers and the native failure matrix remain unqualified.
@@ -81,3 +96,16 @@ The candidate selects bounded cancellable batch indexing and direct packet writi
 The rolling buffer uses disk, not RAM. At 20 Mbps, five minutes is about 760 MB plus approximately ten seconds of retention headroom. A bounded segment manifest, time pruning, a byte limit, per-session cache directories, and Windows process jobs control temporary storage and encoder lifetime. Clips are never automatically deleted. No recording or telemetry is uploaded.
 
 Configuration and rotating diagnostic logs live in `%LOCALAPPDATA%\F10Recorder`. Settings changes rebuild the buffer. Only one interactive instance runs for your Windows user. If another app owns F10, choose a different hotkey; the tool reports the conflict. Windows startup is at **user sign-in**, when the desktop becomes available.
+
+### Cleanup after a failure
+
+A capacity poll owns the stop decision until fenced. Draining an obsolete
+query during shutdown can release growth only after producer absence,
+supervisor and query closure, and completion of outstanding seals.
+If staged export Join and abort both fail, preserve the original failure
+and retain the uncertain operation through cleanup. This protects borrowed
+inputs without proving the operation can be reclaimed.
+
+See the [capacity controls](../projects/F10Recorder.WorkerChecks/ReplayCapacityMonitoringChecks.cs),
+[staged process](../projects/F10Recorder.Windows/ReplayStagedProcess.cs)
+and [original exception audit](https://github.com/ju57/f10-recorder/blob/1e2c5f385af98406f969c489d9197c7ebb7c30a9/docs/exception-handler-audit.md).
