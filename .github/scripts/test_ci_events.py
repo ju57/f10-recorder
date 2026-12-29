@@ -40,18 +40,16 @@ class CiEvents(unittest.TestCase):
         jobs = CI["jobs"]
         gate = jobs["required"]
         self.assertEqual(gate["if"], "always()")
-        self.assertEqual(gate["needs"], ["route", "core-ubuntu", "windows-build"])
+        self.assertEqual(gate["needs"], ["markdown", "core-ubuntu", "windows-build"])
         self.assertEqual(gate["strategy"]["fail-fast"], "false")
         self.assertEqual(gate["name"], "${{ github.event_name == 'pull_request' && github.run_attempt == '1' "
                          "&& toJSON(github.event.pull_request.draft) == 'false' && matrix.context "
                          "|| format('Diagnostic / {0}', matrix.context) }}")
-        route = jobs["route"]
-        self.assertEqual(route["outputs"]["lightweight"], "${{ steps.select.outputs.lightweight }}")
-        self.assertEqual(jobs["draft-quality"]["if"], "needs.route.outputs.lightweight == 'true'")
-        for step in (route["steps"][1], gate["steps"][0]):
-            self.assertEqual(step["env"]["DRAFT"], "${{ toJSON(github.event.pull_request.draft) }}")
-            self.assertEqual(step["env"]["FORCE_FULL"],
-                             "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}")
+        draft = "github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        self.assertEqual(jobs["draft-quality"]["if"], draft)
+        self.assertEqual(gate["steps"][0]["env"]["LIGHTWEIGHT"], "${{ " + draft + " }}")
+        self.assertEqual(gate["steps"][0]["env"]["MARKDOWN"], "${{ needs.markdown.result }}")
+        self.assertNotIn("if", jobs["markdown"])
         self.assertEqual(gate["strategy"]["matrix"]["include"], [
             {"context": "Core checks (Ubuntu)", "suite": "core-ubuntu"},
             {"context": "Windows build", "suite": "windows-build"},
@@ -59,15 +57,11 @@ class CiEvents(unittest.TestCase):
         self.assertEqual(gate["steps"][-1]["if"], "cancelled()")
         self.assertEqual(gate["steps"][-1]["run"], "exit 1")
         self.assertEqual(gate["steps"][0]["env"]["RESULT"], "${{ needs[matrix.suite].result }}")
-        for job in ("route", "required"):
+        for job in ("markdown", "required"):
             self.assertEqual(jobs[job]["runs-on"], "ubuntu-latest")
             self.assertNotIn("dotnet", str(jobs[job]))
         for suite in ("core-ubuntu", "windows-build"):
-            self.assertEqual(jobs[suite]["needs"], "route")
-            self.assertEqual(jobs[suite]["if"], "always() && !cancelled() && "
-                             "needs.route.outputs.selection != 'invalid-docs' && "
-                             "(needs.route.result != 'success' || (needs.route.outputs.lightweight != 'true' "
-                             "&& needs.route.outputs.selection != 'docs-only'))")
+            self.assertEqual(jobs[suite]["if"], "${{ !(" + draft + ") }}")
 
     def test_concurrency(self):
         # Pin the expression, then exercise its truth table without evaluating YAML as code.

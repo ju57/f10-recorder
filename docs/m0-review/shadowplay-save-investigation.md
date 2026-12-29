@@ -32,7 +32,7 @@ Read-only native analysis of the installed NVIDIA app **11.0.9.565**, using REA 
 
 The focused selection contains **31 distinct function dossiers: 23 capcore and eight nvmf**. Their selected high-p-code records report no truncation. This does not eliminate decompiler type errors, unresolved indirect calls, function-boundary assumptions, alias/ownership uncertainty or incomplete whole-program coverage. Exported bundles contain 54 capcore records and 20 nvmf records, including imported capcore evidence and navigation/search records; those counts are not all newly analyzed functions. A zero unknown-registry count is bookkeeping, not proof of complete recovery.
 
-Two independent reviews compared current F10 source and challenged the native ownership/timing interpretation. Raw bundles, exact evidence IDs, function extracts, hashes and reviewer notes remain under ignored [local evidence](../../artifacts/shadowplay-save-focused-20261024/). They are not shipping code or dependencies. No NVIDIA source/pseudocode is added to production.
+Two independent reviews compared current F10 source and challenged the native ownership/timing interpretation. Raw bundles, exact evidence IDs, function extracts, hashes and reviewer notes remain under ignored local evidence (`artifacts/shadowplay-save-focused-20261024/`). They are not shipping code or dependencies. No NVIDIA source/pseudocode is added to production.
 
 No application build, target execution, process attachment, desktop/system-audio capture, live performance trace, NVIDIA control command, settings change or fullscreen/coexistence trial was performed. Production F10 source and installed applications were unchanged. Each native analysis session was exported and closed.
 
@@ -90,9 +90,9 @@ The current writer finalization stops tracks, checks track duration, patches med
 
 F10 already knows segment start/end, pins sources, snapshots inputs and **stream-copies** its export. The application does not run a separate ffprobe for every segment. Its concat manifest includes explicit duration lines. Repeated stream discovery occurs inside the FFmpeg concat demuxer: tagged 9.0.2 `open_file` invokes both `avformat_open_input` and `avformat_find_stream_info` per child, even when duration is supplied. [Primary concat source](https://raw.githubusercontent.com/FFmpeg/FFmpeg/n9.0.2/libavformat/concatdec.c).
 
-The [controlled precision/export report](../../artifacts/precision-export-results-20261024/report.md) measured hybrid median 11.265 s / p95 12.123 s, and direct-copy/edit median 10.209 s / p95 10.768 s, with twenty observations in each group. Both passed their exact-video checks and failed median <=3 s / p95 <=5 s. One indexed control spent 8.745 s assembling segmented input and 0.521 s on a subsequent monolithic-input copy. This localizes a promising cost area, without isolating per-file probing, I/O, decoding or CPU as the sole cause. No new latency experiment was run here.
+The controlled precision/export report (`artifacts/precision-export-results-20261024/report.md`) measured hybrid median 11.265 s / p95 12.123 s, and direct-copy/edit median 10.209 s / p95 10.768 s, with twenty observations in each group. Both passed their exact-video checks and failed median <=3 s / p95 <=5 s. One indexed control spent 8.745 s assembling segmented input and 0.521 s on a subsequent monolithic-input copy. This localizes a promising cost area, without isolating per-file probing, I/O, decoding or CPU as the sole cause. No new latency experiment was run here.
 
-F10's current source locations are `src/ReplayEngine.cs:115` (segmentation), `src/ReplaySelection.cs:17`/`:37` (validated manifest and current whole-GOP selection), `projects/F10Recorder.Windows/ReplayCache.cs:159` (accepted-save ownership), `:285` (snapshots), `:297` (duration-bearing concat), and `:310` (publication after exit/size check). Current production validation is weaker than the throwaway prototype's structural probe, and durable recovery is not established by a disposable-cache index. See the [F10 source comparison](../../artifacts/shadowplay-save-focused-20261024/f10-comparison.md) for hashes and details.
+F10's current source locations are `src/ReplayEngine.cs:115` (segmentation), `src/ReplaySelection.cs:17`/`:37` (validated manifest and current whole-GOP selection), `projects/F10Recorder.Windows/ReplayCache.cs:159` (accepted-save ownership), `:285` (snapshots), `:297` (duration-bearing concat), and `:310` (publication after exit/size check). Current production validation is weaker than the throwaway prototype's structural probe, and durable recovery is not established by a disposable-cache index. See the F10 source comparison (`artifacts/shadowplay-save-focused-20261024/f10-comparison.md`) for hashes and details.
 
 ## Recommended next prototype
 
@@ -120,11 +120,11 @@ Before integration, exercise pruning during overlapping requests, session retire
 
 REA's native Windows static provider worked. Its relevant native runtime-observation/process-capture tools remain unsupported on Windows; IDA is optional and unconfigured, not a blocker for this completed static pass. A future runtime trace must use a declared Windows tracing method, finite workload/storage plan and restoration receipts. No runtime approval, access or tool configuration was silently broadened here.
 
-Historical testing attributed one desktop protection failure to a task-owned Computer Use helper and recovered after normal helper cleanup. Avoid creating that helper during a prospective replay measurement. The preserved successful reference report is [here](../../artifacts/nvidia-isolation-retry-20261014-215249/assessment.md); this is historical evidence, not a current NVIDIA status check.
+Historical testing attributed one desktop protection failure to a task-owned Computer Use helper and recovered after normal helper cleanup. Avoid creating that helper during a prospective replay measurement. The preserved successful reference report is here (`artifacts/nvidia-isolation-retry-20261014-215249/assessment.md`); this is historical evidence, not a current NVIDIA status check.
 
 ## Evidence ledger
 
-All addresses below are **current 11.0.9.565**, bound to the hashes above. Full selected entries, complete analyzed body ranges, native limitations and corresponding `.c` extracts are in the [index](../../artifacts/shadowplay-save-focused-20261024/evidence-index.json).
+All addresses below are **current 11.0.9.565**, bound to the hashes above. Full selected entries, complete analyzed body ranges, native limitations and corresponding `.c` extracts are in the index (`artifacts/shadowplay-save-focused-20261024/evidence-index.json`).
 
 | Finding | Native entry | REA Evidence ID |
 | --- | --- | --- |
@@ -140,4 +140,4 @@ All addresses below are **current 11.0.9.565**, bound to the hashes above. Full 
 | Writer chunk ordering | nvmf `0x180052120` | `ev_e6f543ac4c20888a28077ff016dc3d7eec40db4ee082be471182e5b693013a41` |
 | MP4 finalization / stream completion | nvmf `0x180055230`, `0x1800353d0` | `ev_a58bc6b90b613dbaa9b6e24948b89e6a3653eaaa3434aa69488cc7bcdaabd498`, `ev_32158a080cab7d151da28fdab2c110bcbaf91a41d3a9da926d349bc1aa8f1a87` |
 
-Local supporting material: [prospective scope](../../artifacts/shadowplay-save-focused-20261024/plan.md), [old-build review](../../artifacts/shadowplay-save-focused-20261024/retained-review.md), [current-build skeptical review](../../artifacts/shadowplay-save-focused-20261024/current565-skeptical-review.md), [closure](../../artifacts/shadowplay-save-focused-20261024/closure.json). Original vendor binaries, raw bundles and derived third-party extracts remain excluded from commits.
+Local supporting material: prospective scope (`artifacts/shadowplay-save-focused-20261024/plan.md`), old-build review (`artifacts/shadowplay-save-focused-20261024/retained-review.md`), current-build skeptical review (`artifacts/shadowplay-save-focused-20261024/current565-skeptical-review.md`), closure (`artifacts/shadowplay-save-focused-20261024/closure.json`). Original vendor binaries, raw bundles and derived third-party extracts remain excluded from commits.

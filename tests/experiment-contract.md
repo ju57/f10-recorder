@@ -82,9 +82,8 @@ a sample, extend a fixed batch or treat a passing retry as a diagnosis.
 
 ## Before new recordings
 
-Choose the least costly route that answers each open criterion. Consult the
-[verification planner](../tools/verification-plan/README.md#choose-an-observation)
-for supported cases. Skip any step whose evidence is already sufficient.
+Choose the least costly route that answers each open criterion.
+Skip any step whose evidence is already sufficient.
 
 | Level | Use when | Evidence boundary |
 | --- | --- | --- |

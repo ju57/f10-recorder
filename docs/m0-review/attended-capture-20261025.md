@@ -20,9 +20,9 @@ Both successful conditions ran with NVIDIA reporting Replay On, and their newly 
 
 Exact plans, leased input hashes, source/build files, recordings, source-ID receipts and cleanup records stay under ignored artifacts:
 
-- [Foreground qualification analysis](../../artifacts/foreground-check-20261025/analysis.json), [frozen plan](../../artifacts/foreground-check-20261025/frozen-plan.json), [restoration](../../artifacts/foreground-check-20261025/preservation-after.json).
-- [Rejected overlay A](../../artifacts/coexistence-attended-20261025/failure.json) and [rejected overlay B](../../artifacts/coexistence-attended-20261025-b/failure.json). Their foreground gates and rejection records remain intact.
-- [Independent fullscreen analysis](../../artifacts/fullscreen-attended-20261025/analysis.json), [mode analysis](../../artifacts/fullscreen-attended-20261025/mode-analysis.json), [fullscreen acknowledgement](../../artifacts/fullscreen-attended-20261025/fullscreen-ack.json), [frozen plan](../../artifacts/fullscreen-attended-20261025/frozen-plan.json), [restoration](../../artifacts/fullscreen-attended-20261025/preservation-after.json).
+- Foreground qualification analysis (`artifacts/foreground-check-20261025/analysis.json`), frozen plan (`artifacts/foreground-check-20261025/frozen-plan.json`), restoration (`artifacts/foreground-check-20261025/preservation-after.json`).
+- Rejected overlay A (`artifacts/coexistence-attended-20261025/failure.json`) and rejected overlay B (`artifacts/coexistence-attended-20261025-b/failure.json`). Their foreground gates and rejection records remain intact.
+- Independent fullscreen analysis (`artifacts/fullscreen-attended-20261025/analysis.json`), mode analysis (`artifacts/fullscreen-attended-20261025/mode-analysis.json`), fullscreen acknowledgement (`artifacts/fullscreen-attended-20261025/fullscreen-ack.json`), frozen plan (`artifacts/fullscreen-attended-20261025/frozen-plan.json`), restoration (`artifacts/fullscreen-attended-20261025/preservation-after.json`).
 
 All four controllers stopped their owned source/capture/trace processes. The final NVIDIA state is Replay On, matching the user's explicit restoration choice. Saved settings, the F10 startup entry and pre-existing gallery file size/mtime metadata match each trial's baseline. Two new diagnostic replays remain in NVIDIA's gallery with hashed local copies. Microphone was required Off; vendor system-audio settings were preserved. Task-era rolling buffers were deliberately reset while the controlled source was visible. No user app was closed, no game/display/driver/security preference changed, no administrator elevation obtained, and no install, commit or publication occurred.
 
@@ -34,7 +34,7 @@ For genuine exclusive coverage, first identify and verify a workload/configurati
 
 ## Artifact retirement during this session
 
-The user also requested substantial cleanup. [The cleanup report](../../artifacts/cleanup-20261025/REPORT.md) records 44,477 deletions, logical size reduced from about 261.3 to 18.6 GB and observed free-space recovery about 120.7 GB. Existing source/worktrees/reports, current capture evidence, selected reference media and pending review inputs remain; old repeated media/builds were explicitly retired. Historical links may be unavailable and original full-batch revalidation is no longer possible for deleted files. These retained findings are not freshly revalidated claims about retired outputs.
+The user also requested substantial cleanup. The cleanup report (`artifacts/cleanup-20261025/REPORT.md`) records 44,477 deletions, logical size reduced from about 261.3 to 18.6 GB and observed free-space recovery about 120.7 GB. Existing source/worktrees/reports, current capture evidence, selected reference media and pending review inputs remain; old repeated media/builds were explicitly retired. Historical links may be unavailable and original full-batch revalidation is no longer possible for deleted files. These retained findings are not freshly revalidated claims about retired outputs.
 
 ## Subsequent passive-popup correction
 

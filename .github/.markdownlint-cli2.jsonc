@@ -1,0 +1,9 @@
+{
+  "config": {
+    "default": false,
+    "MD009": true,
+    "MD047": true,
+    "MD051": true
+  },
+  "noInlineConfig": true
+}

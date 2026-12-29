@@ -113,9 +113,6 @@ dispatcher and the profile fixture entry point stayed the same.
   overlapping failures, retaining evidence under `artifacts/notice-offline`.
   Neither route runs in the portable suite.
 
-The [#185 planner](../../tools/verification-plan/README.md) previews a Git
-range without executing tests. For this change it flagged a missing
-`docs/research/ci-inventory/commands.md` and supplied no project impact.
 The inventory above uses the workflow, project references and dispatchers
 directly. The profile file belongs only to CoreChecks.
 

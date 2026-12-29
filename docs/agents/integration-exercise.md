@@ -77,7 +77,7 @@ Use fictional assignments only. Record each choice and any disagreement.
 
 ## Parallel sessions
 
-Use the same blind exercise with [parallel dispatch](../../.agents/skills/f10-orchestrator/SKILL.md#parallel-dispatch).
+Use the same blind exercise with [parallel sessions](issue-tracker.md#scope-and-ownership).
 The user asks C to launch parallel sessions for eligible issues in epic E
 and coordinate them by message, with two slots. Each row is independent.
 

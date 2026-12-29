@@ -35,12 +35,12 @@ The status-reader correction permits six reads over at most25ms for transient sh
 
 ## Evidence
 
-- [Default dedicated-apphost baseline](../../artifacts/exclusive-probe-20261025/baseline/result.json).
-- [First interrupted/rejected mode trial](../../artifacts/exclusive-probe-20261025/optimizations-disabled/result.json).
-- [Accepted B mode qualification](../../artifacts/exclusive-probe-20261025-b/optimizations-disabled/result.json).
-- [B input-route failure](../../artifacts/exclusive-probe-20261025-b/capture/display.log).
-- [C graph-route failure](../../artifacts/exclusive-probe-20261025-c/capture/display.log), [DDA rejection](../../artifacts/exclusive-probe-20261025-c/capture/dda-rejected.json), [NVIDIA full decode/IDs](../../artifacts/exclusive-probe-20261025-c/capture/analysis.json), [exact-ID source-clock/mode interval](../../artifacts/exclusive-probe-20261025-c/capture/mode-content-span.json).
-- [Corrected native API returns](../../artifacts/native-duplication-20261025-b/legacy/native/analysis.json), [raw calls](../../artifacts/native-duplication-20261025-b/legacy/native/native.jsonl), [mode/source result](../../artifacts/native-duplication-20261025-b/legacy/result.json), [independent ABI verification](../../artifacts/native-duplication-20261025-b/abi-verification.json).
+- Default dedicated-apphost baseline (`artifacts/exclusive-probe-20261025/baseline/result.json`).
+- First interrupted/rejected mode trial (`artifacts/exclusive-probe-20261025/optimizations-disabled/result.json`).
+- Accepted B mode qualification (`artifacts/exclusive-probe-20261025-b/optimizations-disabled/result.json`).
+- B input-route failure (`artifacts/exclusive-probe-20261025-b/capture/display.log`).
+- C graph-route failure (`artifacts/exclusive-probe-20261025-c/capture/display.log`), DDA rejection (`artifacts/exclusive-probe-20261025-c/capture/dda-rejected.json`), NVIDIA full decode/IDs (`artifacts/exclusive-probe-20261025-c/capture/analysis.json`), exact-ID source-clock/mode interval (`artifacts/exclusive-probe-20261025-c/capture/mode-content-span.json`).
+- Corrected native API returns (`artifacts/native-duplication-20261025-b/legacy/native/analysis.json`), raw calls (`artifacts/native-duplication-20261025-b/legacy/native/native.jsonl`), mode/source result (`artifacts/native-duplication-20261025-b/legacy/result.json`), independent ABI verification (`artifacts/native-duplication-20261025-b/abi-verification.json`).
 
 New native/API traces are diagnostic observations and have observer cost. The two duplication APIs ran sequentially in one source run, not a counterbalanced performance comparison. The probe intentionally performs no GPU pixel copy, encoding or media publication.
 

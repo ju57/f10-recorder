@@ -2,7 +2,7 @@
 
 23 October 2026 (Europe/Lisbon). Research and proposals only, awaiting selection.
 
-Ten distinct rendered components were inspected in the built-in browser and captured. The [local comparison board](../../artifacts/m0-review/component-references/board.html) contains the numbered images, observed behavior, separate proposals, HTML/Avalonia mappings, source authors, stack evidence, licensing and inspection limits. [The manifest](../../artifacts/m0-review/component-references/manifest.json) records exact URLs, bookmark origins, capture timestamps, hashes and crop rectangles. These ignored local artifacts are not portable repository assets.
+Ten distinct rendered components were inspected in the built-in browser and captured. The local comparison board (`artifacts/m0-review/component-references/board.html`) contains the numbered images, observed behavior, separate proposals, HTML/Avalonia mappings, source authors, stack evidence, licensing and inspection limits. The manifest (`artifacts/m0-review/component-references/manifest.json`) records exact URLs, bookmark origins, capture timestamps, hashes and crop rectangles. These ignored local artifacts are not portable repository assets.
 
 The question remains: **What will F10 record when I finish setup?** Apply Taste Skill's APP-SCREEN guidance within the accepted `true-black-flat` direction, seed `2001345957`. No direction redraw, new shell, type or palette is proposed. Hanken Grotesk 24/14/12px, neutral surfaces, `#76B900`, 8px controls, 12px dialogs, Phosphor solid icons and the two-column layout remain fixed. The placeholder logo and final brand skill remain separate decisions.
 

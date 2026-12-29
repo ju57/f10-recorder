@@ -2,8 +2,8 @@
 
 Refs #145 · [Epic and scope decisions](https://github.com/ju57/f10-recorder/issues/136) · [Operating guide](../ci-events.md)
 
-Keep event and reviewed-documentation selection. Run all applicable groups
-for code. The two CI gates and independent Codex review remain required.
+At this revision CI selected suites by event and reviewed documentation.
+See the [operating guide](../ci-events.md) for current checks.
 **No measured 30% saving.** The two simplification PRs removed maintenance
 work, with no product checks removed. One storage failure remains unexplained.
 
@@ -17,7 +17,7 @@ rows share their children's evidence.
 |---|---|---|
 | [137](https://github.com/ju57/f10-recorder/issues/137) | 151 → d283bf3 | [Baseline and job ledger](ci-baseline/README.md) |
 | [138](https://github.com/ju57/f10-recorder/issues/138) | 159 → 6cfb5a5 | No feature push CI. Superseded PR updates cancel. Main selects over the push range. Dispatch and tags run full |
-| [139](https://github.com/ju57/f10-recorder/issues/139) with 160, 161, 162 | 166 → e8a9f1c, 168 → aa96962, 188 → fd92457 | [Full diff classification](../../tools/ci-classifier/README.md), [Markdown validation](../../tools/markdown-validator/README.md) and visible routing decisions |
+| [139](https://github.com/ju57/f10-recorder/issues/139) with 160, 161, 162 | 166 → e8a9f1c, 168 → aa96962, 188 → fd92457 | Full diff classification, Markdown validation and visible routing decisions |
 | [140](https://github.com/ju57/f10-recorder/issues/140) | 197 → 96623df | Lightweight drafts, fresh Ready runs and label overrides |
 | [141](https://github.com/ju57/f10-recorder/issues/141) | 157 → 127258c | [Cache probe](ci-package-cache.md) took 11 s on reuse versus 9 s direct. No cache deployed |
 | [142](https://github.com/ju57/f10-recorder/issues/142) with 172, 173 | 174 → a967f66, 201 → 361fecb | [Windows isolation](ci-inventory/migration.md). One comparison cut Windows elapsed time from 389 to 223 s at 389 runner seconds in both runs |
@@ -35,9 +35,8 @@ runner setup. Portable retains lint, locked restore, Core checks, artifact
 and review controls and [119's advisory metrics](https://github.com/ju57/f10-recorder/issues/119)
 (PR 170, 46c1412). Tool failures still matter. Routing tests also run graph tests.
 
-Check [event fixtures](../../.github/scripts/test_ci_events.py),
-[migration parity](ci-inventory/test_migration.py) and [planner tests](../../tools/verification-plan/test_plan.py)
-offline. These complement hosted routing and do not establish live freshness.
+At the migration revision, check [event fixtures](../../.github/scripts/test_ci_events.py)
+and [migration parity](ci-inventory/test_migration.py) offline. These complement hosted routing and do not establish live freshness.
 [PR 205](https://github.com/ju57/f10-recorder/issues/144#issuecomment-7871946472)
 had green draft and Ready runs with different coverage on one SHA.
 PR 210 had green diagnostic gates on a cancelled draft. Match both
@@ -133,7 +132,7 @@ PRs, including those before PR 206 required both local roles.
 and 838 deletions. The intermediate observer pin edit disappears in the
 net diff. Compare each of the 39 first-parent changes in
 `d283bf3..9ba3467` with its parent using path and blob IDs and the
-[historical script filter](https://github.com/ju57/f10-recorder/blob/9ba3467/tools/project-impact/shadow.py).
+historical script filter from PR 211.
 Three touched script inputs, six touched ci.yml, one touched both
 (PR 170). Eight distinct changes would have exposed pins to review,
 including PRs 158 and 179 without workflow edits. The predictor no

@@ -26,7 +26,7 @@ Minimal reproduction: `artifacts/overlay-focus-20261025-c/run.py original <fresh
 
 ## Corrected full capture comparison
 
-The [frozen C plan](../../artifacts/coexistence-attended-20261025-c/frozen-plan.json) retains the original strict source foreground gate. Its setup and in-capture samples confirm main foreground for both six-second acquisitions. Failure setup samples now persist before rejection. No traditional fullscreen request is part of this comparison.
+The frozen C plan (`artifacts/coexistence-attended-20261025-c/frozen-plan.json`) retains the original strict source foreground gate. Its setup and in-capture samples confirm main foreground for both six-second acquisitions. Failure setup samples now persist before rejection. No traditional fullscreen request is part of this comparison.
 
 | Phase | Content validation | Overlay / NVIDIA result |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ The [frozen C plan](../../artifacts/coexistence-attended-20261025-c/frozen-plan.
 
 All four saved clips fully decode; packet DTS is present and strictly increasing for all streams. The two monitor files are six seconds; NVIDIA containers are approximately 9.797289 and 7.847356 seconds. Source membership, source-color ordering and packet checks establish different properties; no loss-free cadence, calibrated color fidelity, audio-marker alignment, overhead, request latency, game, product or release acceptance follows.
 
-Evidence: [content analysis](../../artifacts/coexistence-attended-20261025-c/analysis.json), [underlying-region/recovery audit](../../artifacts/coexistence-attended-20261025-c/phase-audit.json), [native affinity events](../../artifacts/coexistence-attended-20261025-c/source-exclusive-request/events.jsonl), [NVIDIA Off status](../../artifacts/coexistence-attended-20261025-c/excluded-status.json), [final preservation](../../artifacts/coexistence-attended-20261025-c/preservation-after.json). New media remains ignored with original/copy hashes. Earlier rejected A/B trials remain unchanged.
+Evidence: content analysis (`artifacts/coexistence-attended-20261025-c/analysis.json`), underlying-region/recovery audit (`artifacts/coexistence-attended-20261025-c/phase-audit.json`), native affinity events (`artifacts/coexistence-attended-20261025-c/source-exclusive-request/events.jsonl`), NVIDIA Off status (`artifacts/coexistence-attended-20261025-c/excluded-status.json`), final preservation (`artifacts/coexistence-attended-20261025-c/preservation-after.json`). New media remains ignored with original/copy hashes. Earlier rejected A/B trials remain unchanged.
 
 ## Product implication
 
@@ -46,7 +46,7 @@ The public global window-affinity method must not be described as clean coexiste
 
 A dedicated disposable `F10FullscreenProbe.exe` now runs from the existing pinned runtime through child-only runtime-root environment variables. It requires no installation or system runtime change. A mode-only baseline collected 514 events, including 507 Independent Flip events and **zero Legacy Flip**; foreground, progressing successful Presents and API fullscreen state were qualified. No capture or NVIDIA control occurred in that baseline.
 
-The remaining qualification route uses Microsoft's [per-executable fullscreen-optimization control](https://devblogs.microsoft.com/directx/demystifying-full-screen-optimizations/), applied only to this disposable executable. Original per-user state is absent and recorded in [the compatibility snapshot](../../artifacts/exclusive-probe-20261025/compatibility-original.json). Properties were opened and the user was asked to enable the checkbox. At this report's initial close, the change had not been applied and the adjusted-mode trial had not run. `compatibility.py` can arm the exact user-applied value and restore only that entry with compare-before-write protection; it does not change games, the shared runtime, global settings or another application's entry. This preparation is not proof that disabling the feature will produce Legacy Flip on this machine.
+The remaining qualification route uses Microsoft's [per-executable fullscreen-optimization control](https://devblogs.microsoft.com/directx/demystifying-full-screen-optimizations/), applied only to this disposable executable. Original per-user state is absent and recorded in the compatibility snapshot (`artifacts/exclusive-probe-20261025/compatibility-original.json`). Properties were opened and the user was asked to enable the checkbox. At this report's initial close, the change had not been applied and the adjusted-mode trial had not run. `compatibility.py` can arm the exact user-applied value and restore only that entry with compare-before-write protection; it does not change games, the shared runtime, global settings or another application's entry. This preparation is not proof that disabling the feature will produce Legacy Flip on this machine.
 
 ## Preservation and storage
 

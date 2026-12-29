@@ -8,8 +8,7 @@ together with the [workflow](../../../.github/workflows/ci.yml).
 
 The comparison from 9259dc2 to fd92457 (Refs #188) found zero removed
 commands and three additions. The 89 entries remain in order. Ubuntu
-also runs test_classifier.py, test_validator.py and test_ci_routing.py
-before lint. The standalone project impact tool adds no invocation.
+ran three additional checks before lint at that revision.
 No project, fixture source, lock or selector changed between those pins.
 The new route fetches history, classifies the range, validates Markdown
 and explains fallback. The required matrix consumes the route and suite

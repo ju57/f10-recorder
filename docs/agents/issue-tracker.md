@@ -89,8 +89,8 @@ the personal execution slot is spent. No background loop. For a named
 issue, limit writes to that issue. For an audit, report findings only.
 
 1. Compare [live state](#refresh-live-state) with the latest decisions,
-   claims, PRs and actual delivery on `main`. The [backlog report](../../tools/issue-status/README.md#backlog-audit)
-   surfaces label conflicts first. Inspect both ends of each blocker.
+   claims, PRs and actual delivery on `main`. Check readiness labels
+   against both ends of each blocker.
    Missing data, closed dependencies and checked boxes cannot prove delivery.
 2. Check [prior delivery](#prior-delivery) and [readiness](#readiness-and-selection).
    With verified maintenance authority, correct inaccurate titles,
@@ -115,9 +115,9 @@ issue, limit writes to that issue. For an audit, report findings only.
 
 Before claiming or starting work, and on resumption, search issue history,
 open and merged PRs, commit history and the current implementation and tests.
-Check references by number and behavior. Use the [issue snapshot](../../tools/issue-status/README.md)
-as a starting point. Verify claimed merges against the target repository
-and current `main`, including squash merges and subsequent reversions.
+Check references by number and behavior. Verify claimed merges
+against the target repository and current `main`, including squash merges
+and subsequent reversions.
 
 Map each original criterion to a revision, evidence and remaining gap.
 For partial delivery, reuse valid work and address only the gaps while
@@ -466,7 +466,7 @@ edits. Inspect logs and the current PR head before a justified rerun of
 failed CI. Retry only the affected jobs where possible. Record why a
 repeat is useful. Fix deterministic failures instead of rerunning until green.
 Reruns are diagnostic. Match required checks to the
-[latest automatic ready PR run](../../tools/ci-classifier/README.md)
+[latest automatic ready PR run](../ci-events.md)
 for the current head and labels before merge.
 
 For each thread, verify the specific fix against the latest head and
@@ -478,8 +478,7 @@ weaken checks or merge without explicit consent for the reviewed head.
 ### Delivery
 
 Every execution issue needs a reviewed PR into `main`, including planning,
-investigation, evidence and consolidation. Use the
-[F10 PR skill](../../.agents/skills/f10-pr/SKILL.md) for every body. Open with the
+investigation, evidence and consolidation. Open with the
 owning issue reference when applicable. Follow with Summary, Acceptance,
 Evidence, Verification and Merge Danger. Distinguish the observed change
 from the checks performed and keep task acceptance separate from release
@@ -541,12 +540,9 @@ a separate regression issue within epic authority. Otherwise report it.
 Report merged revisions, issues closed or left open and why, verification
 limits and affected release gates. Preserve unrelated work.
 
-## Skill instructions
+## Pull requests as a triage surface
 
 Create tracker issues only within the verified assignment and grant.
-When it says "fetch the relevant ticket", read the referenced GitHub issue.
-
-## Pull requests as a triage surface
 
 Track requested implementation scope in issues. PRs describe delivery and review;
 link their scope and closeout disposition to the owning issues.
