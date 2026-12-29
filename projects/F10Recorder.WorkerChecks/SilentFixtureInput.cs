@@ -9,6 +9,9 @@ namespace F10Recorder;
 // Never read keyboard payloads or retain pointer coordinates.
 internal sealed class SilentFixtureInput : IDisposable
 {
+    // RAWMOUSE.usButtonFlags also carries RI_MOUSE_WHEEL and RI_MOUSE_HWHEEL.
+    const ushort WheelFlags = 0x0400 | 0x0800;
+
     readonly Thread _thread;
     volatile bool _stopping;
     volatile string? _failure;
@@ -23,8 +26,8 @@ internal sealed class SilentFixtureInput : IDisposable
 
     internal static string? Interruption(uint device, ushort mouseButtons) => device switch
     {
-        0 when mouseButtons == 0 => null,
-        0 => "Mouse button or wheel interrupted automatic recording.",
+        0 when (mouseButtons & ~WheelFlags) == 0 => null,
+        0 => "Mouse button or unknown mouse flags interrupted automatic recording.",
         1 => "Keyboard activity interrupted automatic recording.",
         _ => "Unknown input device during automatic recording."
     };

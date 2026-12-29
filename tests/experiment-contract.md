@@ -39,9 +39,9 @@ take focus from the user. Prefer an equivalent background route.
 
 For [click-free silent calibration](replay-output-demand.md#click-free-silent-calibration),
 use the controller's activity checks before each launch and during handoff
-and capture. Pointer motion alone is allowed when the foreground and source
-remain valid. A generic last-input timestamp cannot distinguish movement
-from a click. Keep the original activity rules for other routes.
+and capture. Pointer motion and scrolling are allowed while the foreground
+and source remain valid. A generic last-input timestamp cannot distinguish
+either action from a click. Keep the original activity rules for other routes.
 
 Both CS2 measurement modes require the game in front. The runner defers
 before admission until five seconds of inactivity can be established.

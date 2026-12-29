@@ -133,9 +133,18 @@ internal static partial class ReplayCalibrationRun
             control => control == System.Windows.Forms.Keys.Menu ? short.MinValue : (short)0));
         check("keyboard stops", SilentFixtureInput.Interruption(1, 0) != null);
         check("unknown input stops", SilentFixtureInput.Interruption(2, 0) != null);
-        foreach (ushort flag in new ushort[] { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048 })
+        foreach (ushort flag in new ushort[] { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512 })
         {
-            check("button or wheel stops " + flag, SilentFixtureInput.Interruption(0, flag) != null);
+            check("button stops " + flag, SilentFixtureInput.Interruption(0, flag) != null);
+            check("button with scroll stops " + flag, SilentFixtureInput.Interruption(0, (ushort)(flag | 0x0400)) != null);
+        }
+        foreach (ushort flag in new ushort[] { 0x0400, 0x0800, 0x0C00 })
+        {
+            check("wheel motion allowed " + flag, SilentFixtureInput.Interruption(0, flag) == null);
+        }
+        foreach (ushort flag in new ushort[] { 0x1000, 0x2800, 0x4000, 0x8000 })
+        {
+            check("unknown mouse flags stop " + flag, SilentFixtureInput.Interruption(0, flag) != null);
         }
         check("automatic contract distinct", ContractFor(plan, "digest") != ContractFor(plan, "digest", true)
             && ContinuationEffects != AutomaticContinuation);
