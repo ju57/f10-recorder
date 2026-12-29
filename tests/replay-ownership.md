@@ -196,6 +196,9 @@ consulting a window provider that throws on every query. It must remain
 paused and unready. A separate supervisor resumes against a provider that
 fails once and then reports a minimized window. The pending resume must
 allow the normal retry delay and the target must remain unready.
+Repeat with a new explicit restart after the failure. It must interrupt
+the pending Resume delay and discover the minimized window before the
+original retry is due.
 
 Three closed, two-second nonmedia sources cover a voluntary Pause, Pause
 after display loss with a pending topology change and Pause after window

@@ -58,8 +58,12 @@ Resume starts a fresh session. Restarting the worker preserves pause intent
 without offering the previous session. Storage stops remain separate.
 
 If window discovery throws, check the first unavailable status before
-the retry wait on startup and Resume. Pause, a newer restart and shutdown
-must supersede it. A shortcut-only edit keeps the resized session's
+the retry wait on startup and Resume. Wait two seconds after the first
+failure and four after repeated failures. Pause, a newer restart and
+shutdown must supersede that wait. When discovery works but an encoder
+launch fails, keep checking the window during the encoder delay so a
+minimize or close can still be reported promptly.
+A shortcut-only edit keeps the resized session's
 canvas. Recheck the launch size for any new session.
 
 If video stalls while the selected window remains open, check that the

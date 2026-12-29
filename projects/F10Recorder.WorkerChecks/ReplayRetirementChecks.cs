@@ -872,6 +872,31 @@ internal static class ReplayRetirementChecks
             TimeSpan.FromSeconds(2)), "Resume did not observe the unavailable target.");
     }
 
+    static void CheckDiscoveryRestart(string root)
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root, "restart-window")).FullName;
+        var settings = new Settings { CaptureMode = "window", SystemAudio = false, OutputDirectory = profile };
+        int queries = 0;
+        WindowTargetSnapshot Discover()
+        {
+            if (++queries == 1)
+            {
+                throw new IOException("Controlled discovery failure.");
+            }
+            return new WindowTargetSnapshot { Phase = CapturePhase.TargetMinimized, Reason = "Minimized" };
+        }
+
+        using var engine = new ReplayEngine(settings, profile, true, false, Discover);
+        var capture = Field<CaptureLifecycle>(engine, "capture");
+        engine.Pause(false);
+        Require(SpinWait.SpinUntil(() => capture.ReadCaptureStatus().Phase == CapturePhase.Recovering,
+            TimeSpan.FromSeconds(5)), "No discovery failure during Resume.");
+        engine.Restart();
+        Require(SpinWait.SpinUntil(() => capture.ReadCaptureStatus() is
+            { Phase: CapturePhase.TargetMinimized, Ready: false } && !capture.RestartPending,
+            TimeSpan.FromMilliseconds(1500)), "A newer restart waited for the failed Resume.");
+    }
+
     internal static int Run(string root)
     {
         if (Directory.Exists(root)) throw new IOException("Fresh retirement evidence root required.");
@@ -891,6 +916,7 @@ internal static class ReplayRetirementChecks
                 catch (Exception error)
                 {
                     failed++;
+                    Console.Error.WriteLine($"Retirement check failed: {name}");
                     results.Add(new { name, passed = false, error = error.ToString() });
                 }
             }
@@ -916,6 +942,7 @@ internal static class ReplayRetirementChecks
             Check("window-discovery-command-precedence", CheckDiscoveryCommands);
             Check("resume-window-discovery-backoff", () => CheckDiscovery(root, resume: true));
             Check("startup-window-discovery-backoff", () => CheckDiscovery(root, resume: false));
+            Check("restart-interrupts-discovery-backoff", () => CheckDiscoveryRestart(root));
             Check("pause-transient-manifest", () => CheckPausedHistory(root, null, ReadFailure.First));
             Check("pause-transient-status", () => CheckPausedHistory(root, null, ReadFailure.Second));
             Check("pause-persistent-manifest", () => CheckPausedHistory(root, null, ReadFailure.Persistent));

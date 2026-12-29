@@ -1972,6 +1972,7 @@ namespace F10Recorder
                     catch (Exception ex)
                     {
                         if (ex is ReplayCacheBudgetExceededException) storage.StopForStorageFailure(ex.Message);
+                        bool discoveryFailed = !capturing && target == null;
                         draining = true;
                         try
                         {
@@ -1983,7 +1984,7 @@ namespace F10Recorder
                             {
                                 capture.SourceUnavailable(CapturePhase.Recovering, message, producerInterrupted: true);
                             }
-                            else if (!capturing && target == null)
+                            else if (discoveryFailed)
                             {
                                 capture.DiscoveryFailed(reset, message);
                             }
@@ -2024,8 +2025,13 @@ namespace F10Recorder
                         }
                         Log.Write(ex.ToString());
                         failures++;
+                        if (discoveryFailed)
+                        {
+                            WaitForWindowDiscoveryRetry(reset, failures);
+                            continue;
+                        }
+                        // Keep observing a known window while the encoder backs off.
                         binding.DelayEncoderRetry(Environment.TickCount64, failures);
-                        // Discovery itself may have failed. Bound those retries too.
                         Thread.Sleep(100);
                     }
                 }
@@ -2042,6 +2048,23 @@ namespace F10Recorder
                 ReleaseHistory();
             }
         }
+
+        void WaitForWindowDiscoveryRetry(long observedReset, int failures)
+        {
+            // A pending Resume must not cancel its own retry. Only a
+            // new command may interrupt the failed provider's delay.
+            long retryAtMilliseconds = Environment.TickCount64 + RetryDelaySeconds(failures) * 1000;
+            while (!capture.Closing && !capture.Paused && capture.ResetRequest == observedReset)
+            {
+                long remainingMilliseconds = retryAtMilliseconds - Environment.TickCount64;
+                if (remainingMilliseconds <= 0)
+                {
+                    return;
+                }
+                Thread.Sleep((int)Math.Min(100, remainingMilliseconds));
+            }
+        }
+
         public void Save(string applicationName = null)
             => SubmitSave(Stopwatch.GetTimestamp(), applicationName);
         internal SaveSubmission SubmitSave(long triggerQpc, string applicationName)
