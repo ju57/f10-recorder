@@ -27,7 +27,7 @@ The user's later instructions supersede conflicting parts of the original task:
   an explicit user instruction; this documentation task does not supply it.
 
 The preserved local
-[pause handoff](../../artifacts/issue83-reference-phase-recovery-20261115-01/PAUSED-HANDOFF.md)
+pause handoff (`artifacts/issue83-reference-phase-recovery-20261115-01/PAUSED-HANDOFF.md`)
 owns the candidate identities, failed-attempt facts and pending package review.
 Its static seal is not execution-ready. Keep that handoff, failed clocks,
 receipts and sealed artifacts unchanged. If local evidence is unavailable,

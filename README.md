@@ -61,7 +61,7 @@ See the [beta coverage decision](docs/beta-spec.md#fullscreen-coverage) and [pos
 
 ## Verify
 
-[Preview local verification](tools/verification-plan/README.md) for a Git range or paths. Select checks by changed behavior and their [documented launch effects](tests/test-effects.md). Preview supported `-Plan` routes before execution. Follow the [recording policy](docs/agents/issue-tracker.md#recording-permission) and [maintenance and integration procedures](docs/agents/operations.md).
+Select checks by changed behavior and their [documented launch effects](tests/test-effects.md). Preview supported `-Plan` routes before execution. Follow the [recording policy](docs/agents/issue-tracker.md#recording-permission) and [maintenance and integration procedures](docs/agents/operations.md).
 
 Portable checks need no GPU or capture:
 
@@ -73,9 +73,7 @@ Use the [effects index](tests/test-effects.md) to find worker, migration, securi
 
 ## Contributing
 
-Codex discovers the [F10 skills](.agents/skills/) in this checkout.
-Edit them here and follow [AGENTS.md](AGENTS.md). Personal copies can
-cause duplicate entries. Keep local authorization outside version control.
+Follow [AGENTS.md](AGENTS.md) and keep local authorization outside version control.
 
 Follow the [coding standards](docs/coding-standards.md) and use the [glossary](GLOSSARY.md) for shared terms.
 
@@ -83,7 +81,7 @@ Use a feature branch and open a pull request against `main`. Every PR requires [
 
 Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. The maintainer can authorize an agent to merge the reviewed revision by voice or text in chat. [Protected changes](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes) require explicit consent in that chat. One message may authorize both the change and its merge.
 
-CI [selects checks from the complete change](tools/ci-classifier/README.md#hosted-routing). Reviewed documentation alone gets Markdown validation. Full CI runs portable core checks on Linux and builds the Windows Avalonia app. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
+[CI](docs/ci-events.md) checks Markdown formatting with markdownlint-cli2 and local links with Lychee. Every ready PR runs the portable core checks on Linux and the Windows suites, including documentation changes. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
 
 ## Public release milestones
 

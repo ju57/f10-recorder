@@ -10,7 +10,7 @@ Used the installed **taste-skill@taste-skill 2.1.4**, its package-relative entry
 
 Applied the app-screen rules: a clear task, restrained app-sized type, meaningful grouping, one primary action, usable controls, honest sample data and reviewable states. Marketing imagery floors, page motion floors, decorative art direction and page scoring caps do not apply. No style was dealt, no seed/redraw exists, and no redesign/fix loop was applied: this was an existing-screen audit only.
 
-**Frozen snapshot:** [manifest and hashes](../../artifacts/m0-review/taste-audit-input/manifest.json), created at `2026-10-22T12:16:40.4985671+01:00`, on `codex/m0-beta-decisions`, HEAD `fd6fb316b102a8686377f841729469ca70435d09`. HEAD alone does not identify the audited design: uncommitted inputs were included. Pre-existing changes in GLOSSARY.md, release-plan.md, ADR 0006 and m0-review were preserved.
+**Frozen snapshot:** manifest and hashes (`artifacts/m0-review/taste-audit-input/manifest.json`), created at `2026-10-22T12:16:40.4985671+01:00`, on `codex/m0-beta-decisions`, HEAD `fd6fb316b102a8686377f841729469ca70435d09`. HEAD alone does not identify the audited design: uncommitted inputs were included. Pre-existing changes in GLOSSARY.md, release-plan.md, ADR 0006 and m0-review were preserved.
 
 | Exact input | SHA-256 of snapshot/source pair |
 | --- | --- |
@@ -18,18 +18,18 @@ Applied the app-screen rules: a clear task, restrained app-sized type, meaningfu
 | [app-icon.png](app-icon.png) | `D0CED24E63C4A6FFA532FCE9F0DE967CF96815020170B39F97BCCEDA60271A92` |
 | [Review README](README.md) | `718FA3114048F09E7D092C870C753D03CB8F7A406CEC3746EB503B47747F9E85` |
 | [release-plan.md](../release-plan.md) | `F303C759F2B5A70ADF54CEA0B85B44D54039DFC8C0A650CF9FC8B91FB463CBA7` |
-| [Supplied latest screenshot](../../artifacts/m0-review/setup-microphone-icon-meter.jpg) | `F406DE465335EFB2BD1D0F3D6C0C474519B7FD525A603FE2B94DC819AFEC9300` |
+| Supplied latest screenshot (`artifacts/m0-review/setup-microphone-icon-meter.jpg`) | `F406DE465335EFB2BD1D0F3D6C0C474519B7FD525A603FE2B94DC819AFEC9300` |
 
-AGENTS.md and the root README were also snapshotted and hashed. Browser `Page.getResourceContent` verified that the HTML and logo served at `http://127.0.0.1:8768/wireframes.html#setup?scenario=ready` matched the above hashes exactly; see [preview verification](../../artifacts/m0-review/taste-audit-input/preview-verification.json). All source line numbers below refer to this frozen HTML or release plan.
+AGENTS.md and the root README were also snapshotted and hashed. Browser `Page.getResourceContent` verified that the HTML and logo served at `http://127.0.0.1:8768/wireframes.html#setup?scenario=ready` matched the above hashes exactly; see preview verification (`artifacts/m0-review/taste-audit-input/preview-verification.json`). All source line numbers below refer to this frozen HTML or release plan.
 
 ## Coverage and limits
 
 - Visually examined the supplied JPG and browser viewport screenshots at **1440×900, 901×900, 900×900, 768×900, 390×844 and 1280×720 CSS pixels**. The 390px check is a stress test, not a request to ship a mobile product. Browser viewport emulation is not Windows DPI or Avalonia validation.
 - Exercised the source selector, microphone icon, enabled-microphone Alt+F2 feedback, missing microphone/system sources, explicit continuation without system audio, sample folder dialog/Cancel, empty-folder Finish, every whole-minute value **1 through 30**, and invalid duration **31**. All 30 valid numeric values synchronized the slider and estimate; 31 kept setup open. The sample folder dialog opened with its Folder selector focused and Cancel returned focus to its launching icon.
 - Reviewed labels, accessible names, pressed/disabled state, focus CSS and computed visual tokens. Real screen-reader speech, Windows UI Automation, native picker behavior, high contrast, text scaling, long real device names and physical keyboard/game conflicts were not tested. Full keyboard traversal and every combination of draft choices were not exhaustively exercised.
-- **Taste lint:** completed in app mode, **0 FAIL / 7 WARN**. The warnings concern the outer board kicker, date/time zero-padding, and other screens' kickers; none establishes a first-run product defect. Raw output: [lint.json](../../artifacts/m0-review/taste-audit-input/lint.json).
-- **Taste inspector:** attempted in app mode with outputs redirected to ignored evidence. Its separate Chrome process exited during crash-server startup. Therefore there is **no completed inspector score or pass**. Used the permitted in-app browser, DOM measurements and screenshots instead; retained [failure log](../../artifacts/m0-review/taste-audit-input/inspect.log). A shell attempt to fetch localhost was also denied; browser resource-content hashes supplied the successful identity check.
-- Retained initial IAB screenshot attempts as `iab-cropped-*.png`; that screenshot API did not cover the full emulated viewport. They are rejected for overflow assessment. Final `ready-*.png` use explicit CDP viewport clips after scrolling to the top, and were visually inspected. See [screenshot method](../../artifacts/m0-review/taste-audit-input/screenshot-method.txt).
+- **Taste lint:** completed in app mode, **0 FAIL / 7 WARN**. The warnings concern the outer board kicker, date/time zero-padding, and other screens' kickers; none establishes a first-run product defect. Raw output: lint.json (`artifacts/m0-review/taste-audit-input/lint.json`).
+- **Taste inspector:** attempted in app mode with outputs redirected to ignored evidence. Its separate Chrome process exited during crash-server startup. Therefore there is **no completed inspector score or pass**. Used the permitted in-app browser, DOM measurements and screenshots instead; retained failure log (`artifacts/m0-review/taste-audit-input/inspect.log`). A shell attempt to fetch localhost was also denied; browser resource-content hashes supplied the successful identity check.
+- Retained initial IAB screenshot attempts as `iab-cropped-*.png`; that screenshot API did not cover the full emulated viewport. They are rejected for overflow assessment. Final `ready-*.png` use explicit CDP viewport clips after scrolling to the top, and were visually inspected. See screenshot method (`artifacts/m0-review/taste-audit-input/screenshot-method.txt`).
 
 The board's device names, static segmented meters, paths and storage figures are deliberately illustrative. No finding treats them as defective production integrations. Permission/capture/startup behavior is assessed only as represented in the design; the HTML cannot establish hardware or production acceptance.
 
@@ -47,7 +47,7 @@ Microphone absence is represented, but permission denial, retained named-device 
 
 **Remedy:** add safe simulated cases for empty/invalid/unwritable folder, unavailable selected video source, low storage, denied microphone and failed start. Put short errors next to their affected controls, preserve other draft choices, keep setup open and offer an appropriate retry. For denied access, retain the selected microphone name, show an inactive meter and concise restoration guidance, then require explicit re-enable. No actual folder probing or audio access is needed. This implements existing decisions rather than reopening them.
 
-Evidence: [interaction probes](../../artifacts/m0-review/taste-audit-input/interaction-probes.json), HTML lines 94–101/125, release plan lines 219–221. The successful missing-source state is evidence worth retaining, not a substitute for these remaining cases.
+Evidence: interaction probes (`artifacts/m0-review/taste-audit-input/interaction-probes.json`), HTML lines 94–101/125, release plan lines 219–221. The successful missing-source state is evidence worth retaining, not a substitute for these remaining cases.
 
 ### F2 · P2 · Updating setup removes keyboard focus
 
@@ -57,7 +57,7 @@ Evidence: [interaction probes](../../artifacts/m0-review/taste-audit-input/inter
 
 **Remedy:** update affected controls in place or restore focus using stable control identifiers after rendering; preserve selection/caret where appropriate. Make folder selection return to its launching icon or destination field. Keep status announcements targeted. The entire stage is a polite live region (line 29), so excessive announcements are a separate risk requiring screen-reader testing, not a measured failure here.
 
-Evidence: [interaction probes](../../artifacts/m0-review/taste-audit-input/interaction-probes.json), HTML lines 112/120/124/139. No accepted layout or icon-only decision needs to change.
+Evidence: interaction probes (`artifacts/m0-review/taste-audit-input/interaction-probes.json`), HTML lines 112/120/124/139. No accepted layout or icon-only decision needs to change.
 
 ### F3 · P2 · One pixel of viewport width adds 341.5px of form height
 
@@ -76,7 +76,7 @@ Evidence: [interaction probes](../../artifacts/m0-review/taste-audit-input/inter
 
 **Remedy:** decide the setup breakpoint from the actual form width and minimum useful field widths, using a container-aware layout or equivalent native rules. Validate the product panel separately at short working-area heights, with scrolling that always reaches Finish. Do not shrink text or remove required choices just to fit the board toolbar.
 
-Evidence: [layout metrics](../../artifacts/m0-review/taste-audit-input/layout-metrics.json), [901px](../../artifacts/m0-review/taste-audit-input/ready-901.png) versus [900px](../../artifacts/m0-review/taste-audit-input/ready-900.png), [short viewport](../../artifacts/m0-review/taste-audit-input/ready-1280x720.png). Windows DPI, native minimum size and resizing remain untested.
+Evidence: layout metrics (`artifacts/m0-review/taste-audit-input/layout-metrics.json`), 901px (`artifacts/m0-review/taste-audit-input/ready-901.png`) versus 900px (`artifacts/m0-review/taste-audit-input/ready-900.png`), short viewport (`artifacts/m0-review/taste-audit-input/ready-1280x720.png`). Windows DPI, native minimum size and resizing remain untested.
 
 ### F4 · P2 · Setup microphone feedback contradicts its enabled state
 
@@ -86,7 +86,7 @@ Evidence: [layout metrics](../../artifacts/m0-review/taste-audit-input/layout-me
 
 **Remedy:** keep the single icon, tooltip, accessible state and accepted default. Give truthful shortcut feedback. Clarify whether setup intentionally provides enable/disable while the running app provides mute/unmute; document that scope if intentional, or represent Q74 consistently. This is an unresolved interpretation of existing decisions, not permission to reverse the default or add visible On/Off labels.
 
-Evidence: [shortcut feedback screenshot](../../artifacts/m0-review/taste-audit-input/shortcut-feedback.png), [probes](../../artifacts/m0-review/taste-audit-input/interaction-probes.json). Native Alt+F2 registration was not tested.
+Evidence: shortcut feedback screenshot (`artifacts/m0-review/taste-audit-input/shortcut-feedback.png`), probes (`artifacts/m0-review/taste-audit-input/interaction-probes.json`). Native Alt+F2 registration was not tested.
 
 ### F5 · P2 · Display-capture scope is left implicit
 
@@ -112,7 +112,7 @@ Evidence: [shortcut feedback screenshot](../../artifacts/m0-review/taste-audit-i
 
 **Remedy:** test a slightly brighter interactive boundary while keeping structural borders quiet; verify hover, focus, disabled states and Windows high contrast in the eventual native UI. These ratios are not an accessibility certification or a blanket assertion of failure.
 
-Evidence: HTML lines 8–9, [computed styles](../../artifacts/m0-review/taste-audit-input/computed-styles.json), [desktop screenshot](../../artifacts/m0-review/taste-audit-input/ready-1440.png).
+Evidence: HTML lines 8–9, computed styles (`artifacts/m0-review/taste-audit-input/computed-styles.json`), desktop screenshot (`artifacts/m0-review/taste-audit-input/ready-1440.png`).
 
 ## Separate documentation consistency issue
 
@@ -124,7 +124,7 @@ Evidence: HTML lines 8–9, [computed styles](../../artifacts/m0-review/taste-au
 - Balanced desktop columns with consistent edges: 338 + 24 + 338 = 700px of inner form width. Capture/display and the two named audio devices form useful pairs. The inset folder action is clear.
 - One differentiated Finish action; no competing secondary completion choice. Keep the accepted removal of its explanatory footer.
 - Whole display/primary display, five minutes, mixed track, enabled available microphone and checked startup match the latest first-run decisions. Existing-profile preservation remains a separate implementation obligation.
-- Linked duration controls genuinely cover all 30 whole-minute values. [Checks](../../artifacts/m0-review/taste-audit-input/duration-values.json) recorded the synchronized values and estimates; invalid 31 did not complete setup.
+- Linked duration controls genuinely cover all 30 whole-minute values. Checks (`artifacts/m0-review/taste-audit-input/duration-values.json`) recorded the synchronized values and estimates; invalid 31 did not complete setup.
 - Explicit labels, accessible icon names/tooltips, microphone pressed/slash states, a visible 2px focus rule, and a named sample modal provide a useful accessibility foundation. The icon is not differentiated by colour alone.
 - Missing sources show inactive meters; absent microphone disables the icon and shows Unavailable. Missing system audio blocks Finish until explicit continuation. Restoring the sample microphone leaves it off until enabled. Those browser-observed states are consistent with the intended protective behavior.
 - Concise product copy without em dashes, flat quiet surfaces and relevant feedback. Sample-only meters and device names are appropriate for this review stage.

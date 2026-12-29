@@ -136,8 +136,7 @@ restores uncached.
   Its eleven cases include five shutdown fault controls. The dedicated
   `--replay-capacity-monitoring-checks` route is outside CI.
 
-PR 166 added a standalone classifier under tools/ci-classifier. It does
-not route either job at this pin. PR 167 added tests/PacketMeasurement,
+PR 167 added tests/PacketMeasurement,
 a standalone allocation fixture for mixed and separate playback. Its
 project, source and report trigger the broad tests/ drift check. CI does
 not run this benchmark or consume its CSV. Step 59 still runs WorkerChecks
@@ -229,11 +228,6 @@ Both comparisons exit 1. Counts cover only the reader's input paths.
 | `46c1412` | 1 | 0 | 0 | Earlier profile migration fixtures with identical CI commands |
 | `aa96962` | 15 | 3 | 0 | Earlier notice, profile and capacity fixtures and no Ubuntu metrics step |
 
-PR 168 added the standalone Markdown validator outside the compared paths.
-The [verification planner](../../../tools/verification-plan/README.md)
-reads the committed map and profile report as unverified references.
-Keep its full workflow checklist. Neither the planner nor the standalone
-issue status tool adds a CI step.
 Before migration fetch main and pass its full SHA instead of 9259dc2.
 A nonzero exit requires review. Inspect the complete Git diff for new inputs
 outside the compared paths too. Reconcile additions, deletions and moves

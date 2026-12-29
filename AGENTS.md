@@ -11,23 +11,17 @@ Start from the user's request. Standing permission alone starts no work.
 Questions, retrospectives and read-only investigations stay advisory.
 Independent reviewers report findings without writing.
 
-Choose by the action requested now. For a status check, read the live state
-directly. Load another skill only when its work begins or the user requests it.
-Use the [shared permission checks](docs/agents/issue-tracker.md#verify-permission)
-and [ownership rules](docs/agents/issue-tracker.md#scope-and-ownership) directly.
-For a backlog audit, use the [read-only report](tools/issue-status/README.md#backlog-audit)
-and [reconciliation procedure](docs/agents/issue-tracker.md#backlog-maintenance).
-Report proposed changes. Apply them only under a maintenance or delivery assignment.
+Verify [permission](docs/agents/issue-tracker.md#verify-permission)
+and [ownership](docs/agents/issue-tracker.md#scope-and-ownership) before acting.
+Coordination alone grants no execution assignment. Execute at most one issue
+per session and keep the same writer and worktree for review fixes.
+For [backlog audits](docs/agents/issue-tracker.md#backlog-maintenance),
+report proposed changes. Apply them only under a maintenance or delivery assignment.
 
-| Action | Skill and limit |
-| --- | --- |
-| Coordinate workstreams, dispatch parallel sessions for an authorized epic or sequence competing PRs | [`$f10-orchestrator`](.agents/skills/f10-orchestrator/SKILL.md). Coordination alone stops before selection. Check [who may launch and execute](docs/agents/issue-tracker.md#scope-and-ownership). |
-| Select, deliver or resume an assigned issue | [`$f10-issue`](.agents/skills/f10-issue/SKILL.md). Execute at most one issue per session, including report-only delivery. |
-| Change code or tests on an owned issue, including review fixes | [`$f10-implement`](.agents/skills/f10-implement/SKILL.md). Continue with the same writer and worktree. A direct call verifies ownership without selecting again. |
-| Decide, change or assess visible UI, interaction, accessibility or identity | [`$f10-design`](.agents/skills/f10-design/SKILL.md). Internal contracts and capture measurements alone stay technical. |
-| Draft or refresh any PR body, including evidence reports | [`$f10-pr`](.agents/skills/f10-pr/SKILL.md). Use the F10 format alone. |
-| Review or recheck a PR locally | Use Matt Pocock’s `$mattpocock-skills:code-review` under the [review procedure](docs/agents/issue-tracker.md#review-before-merge). |
-| Verify or perform an authorized merge | Follow the [merge checks](docs/agents/issue-tracker.md#review-before-merge) directly. Check [integration turns](docs/agents/issue-tracker.md#final-integration) when PRs compete. |
+Use the [F10 design skill](.agents/skills/f10-design/SKILL.md) for visible UI,
+interaction, accessibility and identity. Follow the [review procedure](docs/agents/issue-tracker.md#review-before-merge)
+for every local review and recheck with Matt Pocock’s `$mattpocock-skills:code-review`.
+Check [integration turns](docs/agents/issue-tracker.md#final-integration) when PRs compete.
 
 ## Work on the issue
 

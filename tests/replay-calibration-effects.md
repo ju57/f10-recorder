@@ -21,8 +21,7 @@ cohorts. Current completion state belongs to the owning issue.
 Follow [recording permission](../docs/agents/issue-tracker.md#recording-permission)
 before each live batch or retry. Check source permissions, restrictions, independent plan review,
 resource authority and the user's availability for disruptive steps first.
-The [verification planner](../tools/verification-plan/README.md), preparation
-and `PREFLIGHT.json` cannot establish those facts.
+Preparation and `PREFLIGHT.json` cannot establish those facts.
 
 For final calibration, including the selected-window owner, keep a private
 `current-authorization.json` beside the reviewed plan (UTF-8, at most 8 KiB).

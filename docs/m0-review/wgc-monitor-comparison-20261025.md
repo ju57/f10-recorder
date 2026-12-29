@@ -45,15 +45,15 @@ The maintainer's latest direction permits deferring deeper investigation and ret
 
 ## Evidence and restoration
 
-- [Frozen plan and identities](../../artifacts/wgc-monitor-20261025-a/plan.json), [monitor identity](../../artifacts/wgc-monitor-20261025-a/monitor.json), [collection receipt](../../artifacts/wgc-monitor-20261025-a/collection-stopped.json).
-- [Final independent analysis](../../artifacts/wgc-monitor-20261025-a/analysis-v2.json), [original analysis retained](../../artifacts/wgc-monitor-20261025-a/analysis.json), [corrected offline validator](../../artifacts/wgc-monitor-20261025-a/validate-v2.py).
-- [Windowed video](../../artifacts/wgc-monitor-20261025-a/windowed/recording.mp4), [source IDs](../../artifacts/wgc-monitor-20261025-a/windowed/decoded-ids.json), [packet inventory](../../artifacts/wgc-monitor-20261025-a/windowed/probe.json).
-- [Fullscreen engine log](../../artifacts/wgc-monitor-20261025-a/fullscreen/engine.log), [source telemetry](../../artifacts/wgc-monitor-20261025-a/fullscreen/source-samples.json), [raw presentation trace](../../artifacts/wgc-monitor-20261025-a/mode-presentmon.csv), [source submission log](../../artifacts/wgc-monitor-20261025-a/source/dxgi-present.csv).
-- [Read-only closure verification](../../artifacts/wgc-monitor-20261025-a/closure.json), [own-exe compatibility restoration](../../artifacts/wgc-monitor-20261025-a/compatibility-restored.json).
+- Frozen plan and identities (`artifacts/wgc-monitor-20261025-a/plan.json`), monitor identity (`artifacts/wgc-monitor-20261025-a/monitor.json`), collection receipt (`artifacts/wgc-monitor-20261025-a/collection-stopped.json`).
+- Final independent analysis (`artifacts/wgc-monitor-20261025-a/analysis-v2.json`), original analysis retained (`artifacts/wgc-monitor-20261025-a/analysis.json`), corrected offline validator (`artifacts/wgc-monitor-20261025-a/validate-v2.py`).
+- Windowed video (`artifacts/wgc-monitor-20261025-a/windowed/recording.mp4`), source IDs (`artifacts/wgc-monitor-20261025-a/windowed/decoded-ids.json`), packet inventory (`artifacts/wgc-monitor-20261025-a/windowed/probe.json`).
+- Fullscreen engine log (`artifacts/wgc-monitor-20261025-a/fullscreen/engine.log`), source telemetry (`artifacts/wgc-monitor-20261025-a/fullscreen/source-samples.json`), raw presentation trace (`artifacts/wgc-monitor-20261025-a/mode-presentmon.csv`), source submission log (`artifacts/wgc-monitor-20261025-a/source/dxgi-present.csv`).
+- Read-only closure verification (`artifacts/wgc-monitor-20261025-a/closure.json`), own-exe compatibility restoration (`artifacts/wgc-monitor-20261025-a/compatibility-restored.json`).
 
 NVIDIA's complete sampled runtime state and original settings match the baseline, including Replay On. Startup and old gallery MP4 size/mtime metadata match. The guarded wrapper restored the dedicated test executable's original absent compatibility value. All four task-owned source/trace/engine PIDs are stopped; frozen identities still match. No existing media was deleted, and no installed recorder, global graphics configuration or game setting was changed. Raw footage and machine-specific evidence remain ignored locally; issue #9 contains a bounded summary, not an upload of those artifacts. No production code, install, commit, push or merge occurred.
 
-The new evidence root occupies approximately **3.2 MB**, including its passing windowed control and failed fullscreen output. [Environment metadata](../../artifacts/wgc-monitor-20261025-a/environment.json) records current OS, GPU/driver and source commit; the frozen plan identifies the exact working-tree fixture and engine bytes.
+The new evidence root occupies approximately **3.2 MB**, including its passing windowed control and failed fullscreen output. Environment metadata (`artifacts/wgc-monitor-20261025-a/environment.json`) records current OS, GPU/driver and source commit; the frozen plan identifies the exact working-tree fixture and engine bytes.
 
 ## Planning follow-up: Q158 accepted
 

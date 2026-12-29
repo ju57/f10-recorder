@@ -21,10 +21,10 @@ main runs. Both jobs passed except where marked.
 | Epic criterion and child | PR | Reviewed head → main | Delivered evidence | Main CI |
 | --- | --- | --- | --- | --- |
 | Single integration turn, 182 | [189](https://github.com/ju57/f10-recorder/pull/189) | `6a1b7f9` → `fb6797a` | [Sequencing](issue-tracker.md#final-integration), parallel work, conflict, transfer and two gate checks | [Passed](https://github.com/ju57/f10-recorder/actions/runs/50079697538) |
-| Role boundaries, 182 follow-up | [191](https://github.com/ju57/f10-recorder/pull/191) | `0346906` → `07125ec` | [Dispatch](../../.agents/skills/f10-orchestrator/SKILL.md#implementation-dispatch) for new and replacement owners, read-only exclusion | [Windows failed](https://github.com/ju57/f10-recorder/actions/runs/50086445352) |
+| Role boundaries, 182 follow-up | [191](https://github.com/ju57/f10-recorder/pull/191) | `0346906` → `07125ec` | Dispatch for new and replacement owners, read-only exclusion | [Windows failed](https://github.com/ju57/f10-recorder/actions/runs/50086445352) |
 | Reproducible handoff, 183 | [190](https://github.com/ju57/f10-recorder/pull/190) | `a9b97dd` → `5e17623` | [Resumption](issue-tracker.md#resume-from-the-checkpoint), two independent readers, six routing cases | [Passed](https://github.com/ju57/f10-recorder/actions/runs/50092994056) |
-| Read-only status, 184 | [192](https://github.com/ju57/f10-recorder/pull/192) | `11a5c05` → `447074e` | [Status](../../tools/issue-status/README.md), paged GitHub and local evidence, live comparison and warnings | [Passed](https://github.com/ju57/f10-recorder/actions/runs/50099474061) |
-| Check effects and consent, 185 | [193](https://github.com/ju57/f10-recorder/pull/193) | `420b3fa` → `cf3f3ce` | [Planner](../../tools/verification-plan/README.md), docs, linked C# and capture examples, conservative fallback | [Passed](https://github.com/ju57/f10-recorder/actions/runs/50104528215) |
+| Read-only status, 184 | [192](https://github.com/ju57/f10-recorder/pull/192) | `11a5c05` → `447074e` | Historical status checks, paged GitHub and local evidence, live comparison and warnings | [Passed](https://github.com/ju57/f10-recorder/actions/runs/50099474061) |
+| Check effects and consent, 185 | [193](https://github.com/ju57/f10-recorder/pull/193) | `420b3fa` → `cf3f3ce` | Historical planning checks, docs, linked C# and capture examples, conservative fallback | [Passed](https://github.com/ju57/f10-recorder/actions/runs/50104528215) |
 | Failed attended check evidence, 186 | [194](https://github.com/ju57/f10-recorder/pull/194) | `397b231` → `6cb0588` | [Runner](../../projects/F10Recorder.MigrationTests/NoticeTrial.cs) and [witness](../../projects/F10Recorder.MigrationTests/NoticeWitness.cs), ten synthetic cases | [Passed](https://github.com/ju57/f10-recorder/actions/runs/50113946728) |
 
 The dispatch change touched only the orchestration instructions. Windows
@@ -43,12 +43,7 @@ The commands exercise separate fixtures. Carry decisions between them on
 paper. The fictional replay and notice cases concern different targets of
 verification. A notice result cannot establish replay delivery.
 
-```sh
-python -B -m unittest discover -s tools/issue-status
-python -I -B -m unittest discover -s tools/verification-plan
-python -I -B tools/verification-plan/plan.py --range cf3f3ce 6cb0588
-python -I -B tools/verification-plan/plan.py --range deadbeef 6cb0588
-```
+These observations describe the revisions in the table above.
 
 1. **Find the owner.** All 11 status tests passed. The control reported two
    successful checks and one reported verified row. Removing local Git left
@@ -67,8 +62,7 @@ python -I -B tools/verification-plan/plan.py --range deadbeef 6cb0588
 3. **Plan recovery.** For the separate notice change the valid range called
    for project and consumer inspection, source and product checks and
    Markdown review. The optional profile, inventory and impact inputs were
-   missing. The second range used an unresolved object (substitute another
-   missing ID if needed). It reported missing history and an empty change
+   missing. The second range used an unresolved object. It reported missing history and an empty change
    list. Recover the range before choosing checks. Keep the full applicable
    checklist in both cases. Six planner tests passed. The [effects index](../../tests/test-effects.md)
    separates synthetic writes from an attended display. No plan gives consent.
