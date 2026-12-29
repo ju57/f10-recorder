@@ -619,6 +619,53 @@ No new recording was needed to reproduce the discovery failure.
 | Windows | `e75907734a6c352afac4ad8c53e1ec85e53210c1085570aad192a2d998619dd7` |
 | Desktop | `0f47d00b99385ca9192bfe0700ed6e3df1a3be1273cec02ba2f47a751d53cf33` |
 
+### Resume during a supervisor poll
+
+A second failure required a precise ordering. The supervisor could read
+the old reset number, then see the new recording intent after Resume.
+If the first lookup threw, the worker treated the failure as obsolete.
+It skipped both the error status and the retry delay.
+
+To reproduce it offline, use the Resume case in the
+[retirement fixture](../../projects/F10Recorder.WorkerChecks/ReplayRetirementChecks.cs).
+In a private diagnostic build, move that case’s single `Pause(false)`
+from the caller to immediately after the supervisor reads its reset
+number. Keep the first lookup that throws, the second lookup that reports
+a minimized window, the timing checks and every other case unchanged.
+On `3ba486a` the request changed from 0 to 1 at that point.
+The next lookup followed in 1 ms. The other 36 cases passed.
+
+At `6cb2607b6b2138151b9add309b0f8a50f2c8bcca` the
+[lifecycle](../../projects/F10Recorder.Windows/CaptureLifecycle.cs)
+returns Pause and the reset number under one lock. Window discovery
+runs outside the lock. A paused poll stays paused. The next poll uses
+the Resume request. Moving the same command to just after this paired
+read also changed the request from 0 to 1. This time the supervisor
+reported the failure, then reported the minimized window 1.996 s
+later. The separate Restart control interrupted the delay in 0.108 s.
+Both intervals use the logged status times.
+
+The [new regression](../../tests/replay-ownership.md#f10recorderworkerchecks---replay-retirement)
+also checks the command on both sides of Resume. The diagnostic
+passed all 38 retirement cases. With the injected timing removed,
+the ordinary and clock variants each passed all 38 retirement and
+72 capture status checks.
+
+Only the two numbered switch trials issued Resume. Both went from
+Paused to Starting to a fresh Buffering attempt before the separate
+Restart command. Neither showed the discovery failure. The other
+four live cases issued no Resume. The correction leaves the video and
+audio paths and the criteria for accepting a window unchanged.
+The measurements above still refer to their original builds. The
+private loader also rejected the earlier receipt on this clock build.
+No new calibration or recording took place for this check.
+
+| Offline clock build at `6cb2607` | SHA-256 |
+| --- | --- |
+| Core | `fc84dd84535e30c972d870135a32c1806a1df5972e09df846d3715a197e590bc` |
+| Windows | `7f6dc2c3cf06ccb103614f2b52c2159d6139f8b24a66b7ee569e76a019d98b62` |
+| Desktop | `d08d8a5a7806d43cffd270eb0a0048da0ef0419cc98d5027ad52d918d90a3e25` |
+
 ### What these results cover
 
 In all three modes the confirmed warning was legible within two
@@ -688,3 +735,13 @@ does not release these files.
 | Clock build discovery timing | `a63781900210413be7bfe278ef2e8e4cf126fc5b2f2116effae774d05403012b` |
 | Original private receipt lookup | `ccda4e4a3e18de056216fa68a6fa7d70de124e90e2b947b9b815f6406139a6ed` |
 | Updated private receipt lookup | `c6970d5b06de8fbc9d7d20d1caa3ba495538d4767524ae940a96e98e8ef3eff0` |
+| Resume between the two reads | `dea8c8f273d4cf9ef8f3db6e605102fb524db0132ec2bbef9818d2084df24f57` |
+| Timing with separate reads | `67feb8c5761d8997ad6e6a0b1ceed9c32a8772f0f919fdbee0d0815def1f02bd` |
+| Resume after the paired read | `826ffb321d03c148b1517b9cf67cd12a8797712655e101c1304fd1e02aacb612` |
+| Timing with the paired read | `4af2f6d0487affc0a269d0354a8942c4e0d4db6ceb3f16e74974ed67be97292e` |
+| Observed commands and input log identifiers | `90b088fdd99578f0ca4f6c1e0883d8d317e1f99e417464892318d91966d9bf8f` |
+| Ordinary retirement checks at `6cb2607` | `826ffb321d03c148b1517b9cf67cd12a8797712655e101c1304fd1e02aacb612` |
+| Ordinary capture checks at `6cb2607` | `b43430fee1649febeb9435c560186ab4c1353995a9ec7ea71361e0d3b1cc50f2` |
+| Clock retirement checks at `6cb2607` | `826ffb321d03c148b1517b9cf67cd12a8797712655e101c1304fd1e02aacb612` |
+| Clock capture checks at `6cb2607` | `b43430fee1649febeb9435c560186ab4c1353995a9ec7ea71361e0d3b1cc50f2` |
+| Private receipt lookup at `6cb2607` | `9bf5d40b5495af1629ce135e109d6676e411441a90296b730ef47c19d5b48cd4` |
