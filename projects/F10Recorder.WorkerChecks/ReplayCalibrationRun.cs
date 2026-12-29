@@ -1375,7 +1375,7 @@ internal static partial class ReplayCalibrationRun
         Require(!plan.AutomaticVideo || (diagnostic != null && !diagnostic.Schedule.Key.Audio
             && plan.CompositeManualForegroundHandoff && plan.CompositeExplicitForegroundRelease),
             "Automatic release requires a silent playback diagnostic.");
-        using var activity = plan.AutomaticVideo ? new SilentFixtureInput() : null;
+        SilentFixtureInput activity = null;
         using var fixtureJob = new Native.ProcessJob();
         Process fixture = null; CaptureSession capture = null; ReplayCache cache = null;
         Issue14WorkerCase workerCase = null;
@@ -1570,7 +1570,13 @@ internal static partial class ReplayCalibrationRun
                 if (plan.AutomaticVideo)
                 {
                     start.ArgumentList.Add("--start-when-focused");
-                    activity.WaitBeforeLaunch(() => { sampler.Check(); CheckT01Stop(plan.Root); });
+                    activity = new SilentFixtureInput();
+                    activity.WaitBeforeLaunch(() =>
+                    {
+                        CalibrationDesktop.RequireLocalDesktop();
+                        sampler.Check();
+                        CheckT01Stop(plan.Root);
+                    });
                 }
             }
             else if (DurationQualification(plan))
@@ -1620,7 +1626,10 @@ internal static partial class ReplayCalibrationRun
                 }
                 if (diagnostic == null) return;
                 activity?.Check();
-                if (dualCapture || plan.AutomaticVideo) CheckT01Stop(plan.Root);
+                if (dualCapture || plan.AutomaticVideo)
+                {
+                    CheckT01Stop(plan.Root);
+                }
                 if (diagnostic.Schedule.Key.Audio && capture != null &&
                     (health || Stopwatch.GetElapsedTime(lastAudioCheck).TotalMilliseconds >= 250))
                 {
@@ -2194,6 +2203,7 @@ internal static partial class ReplayCalibrationRun
             Clean(() => { if (!successful || cleanupErrors.Count != 0) { workerCase?.AbortCapture(); capture?.Dispose(); } });
             Clean(() => { if (workerCase != null) workerCase.Dispose(); else if (cache != null) cache.CloseAsync().GetAwaiter().GetResult(); else capture?.Dispose(); });
             Clean(() => dualInput?.Dispose());
+            Clean(() => activity?.Dispose());
             Clean(() => {
                 if (primaryFailure == null && cleanupErrors.Count == 0) return;
                 // Actual state after the close/drain attempt. Late publication

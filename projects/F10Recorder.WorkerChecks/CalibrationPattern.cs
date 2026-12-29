@@ -113,7 +113,10 @@ internal static class CalibrationPattern
 
         internal void TryRelease(string root, string label, int pid, long hwnd, Func<bool> focused, Action repaint, Action beforeRelease = null)
         {
-            if (!Waiting || (!_automatic && !Clicked) || !focused()) return;
+            if (!Waiting || (!_automatic && !Clicked) || !focused())
+            {
+                return;
+            }
             string ready = Path.Combine(root, "foreground-handoff-ready.json");
             string response = Path.Combine(root, CalibrationForegroundRelease.FileName);
             if (!File.Exists(ready) || File.Exists(response)) return;
@@ -196,15 +199,24 @@ internal static class CalibrationPattern
                     FormClosing += (_, _) => closing = true;
                     Deactivate += (_, _) =>
                     {
-                        if (!closing) File.WriteAllText(stop, "Automatic fixture lost foreground.");
+                        if (!closing)
+                        {
+                            File.WriteAllText(stop, "Automatic fixture lost foreground.");
+                        }
                     };
                 }
                 MouseClick += (_, e) => handoff.Clicked = e.Button == Forms.MouseButtons.Left && ContainsFocus;
                 Deactivate += (_, _) => handoff.Clicked = false;
                 timer.Tick += (_, _) => {
                     tone?.Pump();
-                    if (!handoff.Waiting || (!automatic && !handoff.Clicked)) return;
-                    if (automatic && File.Exists(stop)) return;
+                    if (!handoff.Waiting || (!automatic && !handoff.Clicked))
+                    {
+                        return;
+                    }
+                    if (automatic && File.Exists(stop))
+                    {
+                        return;
+                    }
                     handoff.TryRelease(root, label, Environment.ProcessId, Handle.ToInt64(), () => ContainsFocus, () => {
                         Refresh();
                         Marshal.ThrowExceptionForHR(DwmFlush());

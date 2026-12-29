@@ -12,6 +12,7 @@ internal sealed class SilentFixtureInput : IDisposable
     readonly Thread _thread;
     volatile bool _stopping;
     volatile string? _failure;
+    bool _removalFailed;
     long _heartbeat;
 
     internal SilentFixtureInput()
@@ -80,11 +81,25 @@ internal sealed class SilentFixtureInput : IDisposable
         {
             throw new IOException("Cannot verify foreground before automatic fixture launch.");
         }
-        if (Forms.Control.MouseButtons != Forms.MouseButtons.None || Forms.Control.ModifierKeys != Forms.Keys.None)
-        {
-            throw new IOException("Mouse button or modifier held before automatic fixture launch.");
-        }
+        RequireReleased(GetAsyncKeyState);
         return (window, owner);
+    }
+
+    // The controller thread has no UI queue. Check current down-state even
+    // when the press predates registration. Never query text keys.
+    internal static void RequireReleased(Func<Forms.Keys, short> state)
+    {
+        ReadOnlySpan<Forms.Keys> controls = [
+            Forms.Keys.LButton, Forms.Keys.RButton, Forms.Keys.MButton, Forms.Keys.XButton1, Forms.Keys.XButton2,
+            Forms.Keys.ShiftKey, Forms.Keys.ControlKey, Forms.Keys.Menu, Forms.Keys.LWin, Forms.Keys.RWin
+        ];
+        foreach (var control in controls)
+        {
+            if (state(control) < 0)
+            {
+                throw new IOException("Mouse button or modifier held before automatic fixture launch.");
+            }
+        }
     }
 
     void Observe()
@@ -130,6 +145,10 @@ internal sealed class SilentFixtureInput : IDisposable
         if (!_thread.Join(2000))
         {
             throw new IOException("Input observer shutdown unconfirmed.");
+        }
+        if (_removalFailed)
+        {
+            throw new IOException("Input observer deregistration failed.");
         }
     }
 
@@ -191,7 +210,7 @@ internal sealed class SilentFixtureInput : IDisposable
             DestroyHandle();
             if (!removed)
             {
-                _owner._failure = "Input observer deregistration failed.";
+                _owner._removalFailed = true;
             }
         }
 
@@ -226,4 +245,7 @@ internal sealed class SilentFixtureInput : IDisposable
 
     [DllImport("user32.dll")]
     static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    static extern short GetAsyncKeyState(Forms.Keys control);
 }

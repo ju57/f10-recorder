@@ -28,7 +28,11 @@ internal static partial class ReplayCalibrationRun
     const string AutomaticContinuation = AutomaticEffects + ContinuationIntro + ContinuationDetails;
 
     sealed record ContinuationPlan(string Revision, string Parent, string Manifest, string ManifestHash,
-        PlaybackHistory History, PlaybackPlan Schedule, string Effects);
+        PlaybackHistory History, PlaybackPlan Schedule, string Effects)
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal bool Automatic => Effects == AutomaticContinuation;
+    }
 
     internal static int ContinuationCommand(string[] args) => args switch {
         ["--playback-continuation-prepare", var parent, var manifest, var sha, var folder, "--start-when-focused"] =>
@@ -120,7 +124,7 @@ internal static partial class ReplayCalibrationRun
         var c = ReadContinuation(file, sha, input);
         using var files = new RetainedFiles(c.Manifest, c.ManifestHash);
         var prior = ReadRetainedT01(c.Parent, c.Manifest, folder, files);
-        var expected = BindContinuation(prior, c.Parent, c.Manifest, c.ManifestHash, folder, c.Effects == AutomaticContinuation);
+        var expected = BindContinuation(prior, c.Parent, c.Manifest, c.ManifestHash, folder, c.Automatic);
         CheckContinuationBinding(c, expected);
         if (scratch != null)
         {
@@ -129,7 +133,7 @@ internal static partial class ReplayCalibrationRun
             FreshPlaybackFolder(scratch);
             return CheckContinuation(expected, sha, prior, scratch, wall);
         }
-        RequireVideoMode(automatic, c.Effects == AutomaticContinuation);
+        RequireVideoMode(automatic, c.Automatic);
         CalibrationDesktop.RequireLocalDesktop();
         return RunContinuation(expected, sha, prior, wall, null);
     }
@@ -257,7 +261,7 @@ internal static partial class ReplayCalibrationRun
                 Order = Order.ToArray(), RetainedElapsedSeconds = preflight,
                 RetainedOfflineSeconds = preflight, OutsideBuildAllowanceBytes = p.Limits.BuildBytes
             };
-            if (contract is ContinuationPlan video && video.Effects == AutomaticContinuation)
+            if (contract is ContinuationPlan video && video.Automatic)
             {
                 Require(!p.Key.Audio && h != null, "Automatic start requires the silent continuation.");
                 controller = controller with { AutomaticVideo = true };

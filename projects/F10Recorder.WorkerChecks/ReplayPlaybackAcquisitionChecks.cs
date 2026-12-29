@@ -126,6 +126,11 @@ internal static partial class ReplayCalibrationRun
         Action<string, bool> check, Action<string, Action> reject)
     {
         check("mouse movement allowed", SilentFixtureInput.Interruption(0, 0) == null);
+        SilentFixtureInput.RequireReleased(_ => 1);
+        reject("drag started before registration", () => SilentFixtureInput.RequireReleased(
+            control => control == System.Windows.Forms.Keys.LButton ? short.MinValue : (short)0));
+        reject("modifier held before registration", () => SilentFixtureInput.RequireReleased(
+            control => control == System.Windows.Forms.Keys.Menu ? short.MinValue : (short)0));
         check("keyboard stops", SilentFixtureInput.Interruption(1, 0) != null);
         check("unknown input stops", SilentFixtureInput.Interruption(2, 0) != null);
         foreach (ushort flag in new ushort[] { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048 })

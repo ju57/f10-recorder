@@ -33,7 +33,11 @@ internal static partial class ReplayCalibrationRun
     const string AutomaticPreview = "For silent video only, append --start-when-focused to BOTH prepare and run. " +
         "Keep the recording acknowledgement on run. " + AutomaticEffects;
 
-    sealed record T01Contract(string ScheduleHash, string Helper, string Root, string Effects, PlaybackLimits Limits);
+    sealed record T01Contract(string ScheduleHash, string Helper, string Root, string Effects, PlaybackLimits Limits)
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal bool Automatic => Effects == AutomaticT01;
+    }
     sealed record PlaybackContext(PlaybackPlan Schedule, PlaybackSequence Sequence, Settings Settings)
     {
         internal DualCase DualMicrophone { get; init; }
@@ -79,7 +83,7 @@ internal static partial class ReplayCalibrationRun
         Require(Convert.ToHexString(SHA256.HashData(bytes)) == sha, "T01 contract bytes changed.");
         var c = contract = ReplayCalibrationCatalog.ReadEvidence<T01Contract>(bytes);
         var plan = ReadPlaybackPlan(Path.Combine(Path.GetDirectoryName(file), "plan.json"), c.ScheduleHash);
-        Require(c == ContractFor(plan, c.ScheduleHash, c.Effects == AutomaticT01) && !Directory.Exists(c.Root) && !File.Exists(c.Root),
+        Require(c == ContractFor(plan, c.ScheduleHash, c.Automatic) && !Directory.Exists(c.Root) && !File.Exists(c.Root),
             "T01 contract mismatch or previously attempted diagnostic.");
         return plan with { Root = c.Root, Labels = ["T01"], Limits = c.Limits };
     }
@@ -229,7 +233,7 @@ internal static partial class ReplayCalibrationRun
         using var root = PilotStorageObservation.Create(p.Root);
         BindT01Creator(controller, contract, sha, rehearsal: true);
         CheckT01Handoff(p.Root);
-        if (contract.Effects == AutomaticT01)
+        if (contract.Automatic)
         {
             using var bitmap = new System.Drawing.Bitmap(1920, 1080);
             using var graphics = System.Drawing.Graphics.FromImage(bitmap);
@@ -317,7 +321,7 @@ internal static partial class ReplayCalibrationRun
     internal static int T01Run(string file, string sha, bool automatic = false)
     {
         var p = ReadT01(file, sha, out var contract);
-        RequireVideoMode(automatic, contract.Effects == AutomaticT01);
+        RequireVideoMode(automatic, contract.Automatic);
         var controller = T01Controller(p) with { AutomaticVideo = automatic };
         CalibrationDesktop.RequireLocalDesktop();
         using var root = PilotStorageObservation.Create(p.Root);
