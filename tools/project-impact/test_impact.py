@@ -60,6 +60,15 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(len(reasons[WORKER]), 2)
         self.assertIn("linked Compile: " + MP4, reasons[WORKER])
 
+    def fixture_pins(self, files):
+        # Only the synthetic 14-project fixture combines current tools with
+        # the historical project XML in a shallow checkout of 6cfb5a5.
+        if PACKET in self.files or not ({PACKET, impact.METRICS} & files.keys()):
+            return contextlib.nullcontext()
+        self.assertEqual(impact.snapshot_digest(self.files), impact.PRE_PACKET)
+        pins = impact.reviewed_inputs() | impact.PRE_PACKET_BUILD
+        return patch.object(impact, "reviewed_inputs", return_value=pins)
+
     def analyze_current(self, paths):
         # Exercise the newer layout even on a shallow pre-PacketMeasurement checkout.
         xml = Path(__file__).with_name("PacketMeasurement.xml").read_text("ascii").encode()
@@ -72,7 +81,7 @@ class ImpactTests(unittest.TestCase):
                 return xml
             return git(*args)
 
-        with patch.object(impact, "git", side_effect=read_blob):
+        with self.fixture_pins(self.current), patch.object(impact, "git", side_effect=read_blob):
             return impact.analyze(self.current, paths)
 
     def test_packet_measurement_default_and_shared_audio(self):
@@ -96,7 +105,8 @@ class ImpactTests(unittest.TestCase):
 
     def assert_drift(self, files, expected):
         output = io.StringIO()
-        with patch.object(impact, "snapshot", return_value=files), contextlib.redirect_stdout(output):
+        with (self.fixture_pins(files), patch.object(impact, "snapshot", return_value=files),
+              contextlib.redirect_stdout(output)):
             self.assertEqual(impact.main([AUDIO]), 2)
         result = json.loads(output.getvalue())
         self.assertEqual(result["affected"], "all projects")
@@ -111,6 +121,19 @@ class ImpactTests(unittest.TestCase):
                 self.assertEqual(set(result["affected"]), projects)
                 self.assert_drift(self.current | {path: "0" * 40}, path)
                 self.assert_drift({p: oid for p, oid in self.current.items() if p != path}, path)
+
+    def test_build_pins_remain_specific_to_the_reviewed_snapshot(self):
+        projects = {p for p in self.files if p.endswith(".csproj")}
+        pins = impact.reviewed_inputs()
+        for path, old in impact.PRE_PACKET_BUILD.items():
+            with self.subTest(path=path):
+                self.assertNotEqual(pins[path], old)
+                result = impact.analyze(self.files, [path])
+                self.assertEqual(result["uncertainty"], ["shared or project build input: " + path])
+                self.assertEqual(set(result["affected"]), projects)
+                self.assert_drift(self.files | {path: "0" * 40}, path)
+                if PACKET in self.files:
+                    self.assert_drift(self.files | {path: old}, path)
 
     def test_removed_reference_or_link_rejected_before_parsing(self):
         original = impact.git("cat-file", "blob", self.files[WORKER])
