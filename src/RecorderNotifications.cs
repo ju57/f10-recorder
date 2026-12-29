@@ -34,7 +34,7 @@ namespace F10Recorder
 
         readonly Action<RecorderNotice> _show;
         bool _isBuffering, _isRecovering;
-        DateTime _lastRecovery = DateTime.MinValue;
+        DateTime lastRecovery = DateTime.MinValue;
         CapturePhase _lastTargetPhase = CapturePhase.Unknown;
         internal RecorderNotifications(Action<RecorderNotice> present)
         {
@@ -110,7 +110,7 @@ namespace F10Recorder
                 _isBuffering = true;
                 _isRecovering = false;
                 // Throttle retries within one outage, never the next loss.
-                _lastRecovery = DateTime.MinValue;
+                lastRecovery = DateTime.MinValue;
                 return;
             }
             // Display changes can publish Starting before minimize. Keep the confirmation
@@ -122,9 +122,9 @@ namespace F10Recorder
             if (phase == CapturePhase.Recovering)
             {
                 _isRecovering = true;
-                if (DateTime.UtcNow - _lastRecovery > TimeSpan.FromMinutes(2))
+                if (DateTime.UtcNow - lastRecovery > TimeSpan.FromMinutes(2))
                 {
-                    _lastRecovery = DateTime.UtcNow;
+                    lastRecovery = DateTime.UtcNow;
                     // A Save can finish in this same worker batch. Keep the
                     // interruption on the independent source notice.
                     _show(new(TargetHeading(phase), message, NotificationKind.TargetWarning, 6000));
@@ -149,7 +149,7 @@ namespace F10Recorder
         {
             if (newRecovery)
             {
-                _lastRecovery = DateTime.MinValue;
+                lastRecovery = DateTime.MinValue;
             }
             if (phase != CapturePhase.Recovering && TargetHeading(phase) is string heading)
             {
