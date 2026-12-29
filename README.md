@@ -21,7 +21,7 @@ Development uses the SDK pinned in [global.json](global.json). The initial packa
 
 For the Issue #83 Windows qualification build, pass `-QueueEnginePath <path-to-ffmpeg.exe>` to the same build command. It verifies the delayed desktop sampler binary against the pinned SHA-256 and includes it in the build output. Explicit setup or repair uses that binary with the inspection tool and notices from the approved base archive. Omitting the option selects the stock engine.
 
-The [production queue patch](patches/ffmpeg-9.0.2-queue.patch) applies to FFmpeg 9.0.2. Its [Windows layout check](tests/ffmpeg-queue-layout.c) reads the desktop filterâ€™s options before queue initialization, while the queue lock is held, and after teardown without opening a capture device. The [sampler checks](tests/ffmpeg-delay-capture.c) cover long sessions, bounded queues and the clocked and legacy frame-rate paths.
+The [production queue patch](patches/ffmpeg-9.0.2-queue.patch) applies to FFmpeg 9.0.2. Its [Windows layout check](tests/ffmpeg-queue-layout.c) reads the desktop filter’s options before queue initialization, while the queue lock is held, and after teardown without opening a capture device. The [sampler checks](tests/ffmpeg-delay-capture.c) cover long sessions, bounded queues and the clocked and legacy frame-rate paths.
 
 For selected-window minimize testing, use the [window shutdown build](tests/window-capture.md#window-shutdown-build) with `-QueueEnginePath`. It includes the queue patch and lets the encoder finish when a minimized window stops delivering frames. The original queue and stock builds remain separate. Each application build accepts one exact engine digest at runtime.
 
@@ -37,7 +37,7 @@ Setup downloads the pinned FFmpeg 9.0.2 package when no verified managed copy ex
 
 ## Basic usage
 
-Double-click the tray icon, choose **Settingsâ€¦**, or launch the executable again to open the running editor. Configure Capture, Audio, Controls and Storage there. Replay pause/resume is immediate; other edits use **Apply changes**. Valid existing preferences take precedence over defaults.
+Double-click the tray icon, choose **Settings…**, or launch the executable again to open the running editor. Configure Capture, Audio, Controls and Storage there. Replay pause/resume is immediate; other edits use **Apply changes**. Valid existing preferences take precedence over defaults.
 
 Shortcut defaults currently depend on how the profile was created:
 
@@ -77,7 +77,7 @@ Follow [AGENTS.md](AGENTS.md) and keep local authorization outside version contr
 
 Follow the [coding standards](docs/coding-standards.md) and use the [glossary](GLOSSARY.md) for shared terms.
 
-Use a feature branch and open a pull request against `main`. Every PR requires [local review with Matt Pocockâ€™s `$mattpocock-skills:code-review` and GitHub Codex code review](docs/agents/issue-tracker.md#review-before-merge). Mark the draft ready to start GitHub review. After pushing changes, check that Codex reviewed the latest commit. A previous review cannot clear a new commit.
+Use a feature branch and open a pull request against `main`. Every PR requires [local review with Matt Pocock’s `$mattpocock-skills:code-review` and GitHub Codex code review](docs/agents/issue-tracker.md#review-before-merge). Mark the draft ready to start GitHub review. After pushing changes, check that Codex reviewed the latest commit. A previous review cannot clear a new commit.
 
 Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. The maintainer can authorize an agent to merge the reviewed revision by voice or text in chat. [Protected changes](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes) require explicit consent in that chat. One message may authorize both the change and its merge.
 
