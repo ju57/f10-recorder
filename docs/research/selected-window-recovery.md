@@ -651,14 +651,18 @@ passed all 38 retirement cases. With the injected timing removed,
 the ordinary and clock variants each passed all 38 retirement and
 72 capture status checks.
 
-Only the two numbered switch trials issued Resume. Both went from
-Paused to Starting to a fresh Buffering attempt before the separate
-Restart command. Neither showed the discovery failure. The other
-four live cases issued no Resume. The correction leaves the video and
-audio paths and the criteria for accepting a window unchanged.
-The measurements above still refer to their original builds. The
-private loader also rejected the earlier receipt on this clock build.
-No new calibration or recording took place for this check.
+Each of the six live trials started with Resume. The
+[worker host](../../projects/F10Recorder.Windows/RecorderHost.cs)
+starts a new engine when none exists. Only the two numbered switch
+trials later paused and resumed an existing engine. Both showed
+Paused, Starting and then Buffering on a fresh attempt before the
+separate Restart command. Neither showed a discovery failure.
+
+The correction leaves the video and audio paths and the criteria for
+accepting a window unchanged. The measurements above still refer to
+their original builds. The private loader also rejected the earlier
+receipt on this clock build. No new calibration or recording took
+place for this check.
 
 | Offline clock build at `6cb2607` | SHA-256 |
 | --- | --- |
