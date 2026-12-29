@@ -193,7 +193,10 @@ Read the selected route's complete effects and bounds before execution.
 supervisor retirement method with tiny nonmedia files and an isolated account
 authority. A paused supervisor must finish an environment reset without
 consulting a window provider that throws on every query. It must remain
-paused and unready. A separate supervisor resumes against a provider that
+paused and unready. Read the supervisor request just before Resume.
+That poll must stay paused. The next poll must use the Resume request
+when reporting discovery failure, even if the earlier poll finishes late.
+A separate supervisor resumes against a provider that
 fails once and then reports a minimized window. The pending resume must
 allow the normal retry delay and the target must remain unready.
 Repeat with a new explicit restart after the failure. It must interrupt

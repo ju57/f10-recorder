@@ -86,7 +86,18 @@ internal sealed class CaptureLifecycle
             }
         }
     }
-    internal long ResetRequest { get { lock (gate) return restart ? generation : 0; } }
+    internal long ResetRequest => ReadSupervisorRequest().Reset;
+
+    // A Resume changes both fields. Discovery must never run with the
+    // new recording intent and a reset from the preceding paused poll.
+    internal (bool Paused, long Reset) ReadSupervisorRequest()
+    {
+        lock (gate)
+        {
+            return (paused, restart ? generation : 0);
+        }
+    }
+
     void ClearRestart()
     {
         restart = false;

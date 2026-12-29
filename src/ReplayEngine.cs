@@ -1804,13 +1804,13 @@ namespace F10Recorder
             {
                 while (!capture.Closing)
                 {
-                    long reset = capture.ResetRequest;
+                    var (paused, reset) = capture.ReadSupervisorRequest();
                     WindowTargetSnapshot target = null;
                     try
                     {
                         // Pause must drain the old session even if window discovery fails.
                         // Only a real observation can acknowledge a source change.
-                        if (!capture.Paused)
+                        if (!paused)
                         {
                             target = windowTarget == null
                                 ? new WindowTargetSnapshot { Phase = CapturePhase.WaitingForTarget, Reason = "Window capture is available only through the independent Windows worker." }

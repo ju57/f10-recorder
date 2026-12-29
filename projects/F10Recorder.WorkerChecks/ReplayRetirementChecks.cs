@@ -808,6 +808,21 @@ internal static class ReplayRetirementChecks
             "Paused environment reset depended on window discovery.");
     }
 
+    static void CheckResumeBeforeDiscovery()
+    {
+        var capture = new CaptureLifecycle(true, _ => { });
+        var before = capture.ReadSupervisorRequest();
+        capture.Pause(false);
+        Require(before.Paused && before.Reset == 0, "Resume changed the earlier paused poll.");
+        capture.CompleteReset(before.Reset);
+        var resumed = capture.ReadSupervisorRequest();
+        Require(!resumed.Paused && resumed.Reset != 0, "The next poll did not observe Resume.");
+        capture.DiscoveryFailed(resumed.Reset, "Resume failed");
+        Require(capture.ReadCaptureStatus() is
+            { Phase: CapturePhase.Recovering, Ready: false, Message: "Resume failed" } &&
+            capture.ResetRequest == resumed.Reset, "A discovery failure lost the pending Resume.");
+    }
+
     static void CheckDiscoveryCommands()
     {
         var capture = new CaptureLifecycle(false, _ => { });
@@ -940,6 +955,7 @@ internal static class ReplayRetirementChecks
             Check("empty-return-with-durable-stop", () => CheckWindowReturn(root, WindowReturn.DurableStop));
             Check("paused-window-reset-without-discovery", () => CheckPausedWindow(root));
             Check("window-discovery-command-precedence", CheckDiscoveryCommands);
+            Check("resume-before-window-discovery", CheckResumeBeforeDiscovery);
             Check("resume-window-discovery-backoff", () => CheckDiscovery(root, resume: true));
             Check("startup-window-discovery-backoff", () => CheckDiscovery(root, resume: false));
             Check("restart-interrupts-discovery-backoff", () => CheckDiscoveryRestart(root));
