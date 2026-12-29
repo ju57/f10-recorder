@@ -100,6 +100,11 @@ Codex review. Reject cancelled runs, missing jobs and stale or partial
 reruns. Diagnose failures from the original job logs. Manual runs and
 retries are diagnostic only. Test event changes with
 `python -B .github/scripts/test_ci_events.py` and verify hosted results.
+Keep tag testing offline. Test manual dispatch only with separate
+authorization. After merge, check the main push by merge SHA.
+If a required event disappears, pause merges, repair the workflow through
+review and recheck affected events before resuming. Never bypass missing
+checks. See the [archived rollout procedure](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/ci-events.md#verify-a-rollout).
 
 ## Public release milestones
 
