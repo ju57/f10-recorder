@@ -85,8 +85,8 @@ comparison still rejects both traces. All measurements retain their original tim
 
 ## What stopped advancing
 
-The [exclusive fullscreen investigation](../m0-review/exclusive-fullscreen-followup-20261025.md)
-and [monitor WGC comparison](../m0-review/wgc-monitor-comparison-20261025.md)
+The [exclusive fullscreen investigation](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/m0-review/exclusive-fullscreen-followup-20261025.md)
+and [monitor WGC comparison](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/m0-review/wgc-monitor-comparison-20261025.md)
 record the October controls for [#106](https://github.com/ju57/f10-recorder/issues/106).
 
 Four prior selected-window production starts in Legacy Flip produced no history. Recovery began 14.402–14.471 seconds after first video logging. In the traced case two video inputs reached the rate filter, the worker saw zero buffered seconds and the segmenter saw two video packets only during shutdown. The original decision snapshot is unavailable.

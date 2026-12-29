@@ -21,7 +21,7 @@ Development uses the SDK pinned in [global.json](global.json). The initial packa
 
 For the Issue #83 Windows qualification build, pass `-QueueEnginePath <path-to-ffmpeg.exe>` to the same build command. It verifies the delayed desktop sampler binary against the pinned SHA-256 and includes it in the build output. Explicit setup or repair uses that binary with the inspection tool and notices from the approved base archive. Omitting the option selects the stock engine.
 
-The [production queue patch](patches/ffmpeg-9.0.2-queue.patch) applies to FFmpeg 9.0.2. Its [Windows layout check](tests/ffmpeg-queue-layout.c) reads the desktop filter’s options before queue initialization, while the queue lock is held, and after teardown without opening a capture device. The [sampler checks](tests/ffmpeg-delay-capture.c) cover long sessions, bounded queues and the clocked and legacy frame-rate paths.
+The [production queue patch](patches/ffmpeg-9.0.2-queue.patch) applies to FFmpeg 9.0.2. Its [Windows layout check](tests/ffmpeg-queue-layout.c) reads the desktop filterâ€™s options before queue initialization, while the queue lock is held, and after teardown without opening a capture device. The [sampler checks](tests/ffmpeg-delay-capture.c) cover long sessions, bounded queues and the clocked and legacy frame-rate paths.
 
 For selected-window minimize testing, use the [window shutdown build](tests/window-capture.md#window-shutdown-build) with `-QueueEnginePath`. It includes the queue patch and lets the encoder finish when a minimized window stops delivering frames. The original queue and stock builds remain separate. Each application build accepts one exact engine digest at runtime.
 
@@ -37,7 +37,7 @@ Setup downloads the pinned FFmpeg 9.0.2 package when no verified managed copy ex
 
 ## Basic usage
 
-Double-click the tray icon, choose **Settings…**, or launch the executable again to open the running editor. Configure Capture, Audio, Controls and Storage there. Replay pause/resume is immediate; other edits use **Apply changes**. Valid existing preferences take precedence over defaults.
+Double-click the tray icon, choose **Settingsâ€¦**, or launch the executable again to open the running editor. Configure Capture, Audio, Controls and Storage there. Replay pause/resume is immediate; other edits use **Apply changes**. Valid existing preferences take precedence over defaults.
 
 Shortcut defaults currently depend on how the profile was created:
 
@@ -61,7 +61,7 @@ See the [beta coverage decision](docs/beta-spec.md#fullscreen-coverage) and [pos
 
 ## Verify
 
-Select checks by changed behavior and their [documented launch effects](tests/test-effects.md). Preview supported `-Plan` routes before execution. Follow the [recording policy](docs/agents/issue-tracker.md#recording-permission) and [maintenance and integration procedures](docs/agents/operations.md).
+Select checks by changed behavior and their [documented launch effects](tests/test-effects.md). Preview supported `-Plan` routes before execution. Follow the [recording policy](docs/agents/issue-tracker.md#recording-permission) and [artifact cleanup procedures](tests/artifact-lifecycle.md#scoped-cleanup).
 
 Portable checks need no GPU or capture:
 
@@ -77,17 +77,44 @@ Follow [AGENTS.md](AGENTS.md) and keep local authorization outside version contr
 
 Follow the [coding standards](docs/coding-standards.md) and use the [glossary](GLOSSARY.md) for shared terms.
 
-Use a feature branch and open a pull request against `main`. Every PR requires [local review with Matt Pocock’s `$mattpocock-skills:code-review` and GitHub Codex code review](docs/agents/issue-tracker.md#review-before-merge). Mark the draft ready to start GitHub review. After pushing changes, check that Codex reviewed the latest commit. A previous review cannot clear a new commit.
+Use a feature branch and open a pull request against `main`. Every PR requires [local review with Matt Pocockâ€™s `$mattpocock-skills:code-review` and GitHub Codex code review](docs/agents/issue-tracker.md#review-before-merge). Mark the draft ready to start GitHub review. After pushing changes, check that Codex reviewed the latest commit. A previous review cannot clear a new commit.
 
 Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. The maintainer can authorize an agent to merge the reviewed revision by voice or text in chat. [Protected changes](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes) require explicit consent in that chat. One message may authorize both the change and its merge.
 
-[CI](docs/ci-events.md) checks Markdown formatting with markdownlint-cli2 and local links with Lychee. Every ready PR runs the portable core checks on Linux and the Windows suites, including documentation changes. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
+[CI](.github/workflows/ci.yml) checks Markdown formatting with markdownlint-cli2 and local links with Lychee. Every ready PR runs the portable core checks on Linux and the Windows suites, including documentation changes. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
+
+For concurrent PRs, follow the [integration procedure](docs/agents/issue-tracker.md#final-integration).
+Keep the [ten-session review](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/agents/operations.md#review-after-ten-relevant-sessions)
+in existing checkpoints.
+
+### CI events and merge checks
+
+Drafts run Markdown, artifact and review checks. Add the `full-ci` label
+to run both build suites on a draft. Marking a PR ready starts a fresh
+full run. Label changes and new commits replace earlier automatic runs.
+Main pushes, tags and manual dispatches also run both suites.
+
+For merge, check the latest automatic ready PR event on the current head
+and labels. Require both gates from attempt one and a separate current
+Codex review. Reject cancelled runs, missing jobs and stale or partial
+reruns. Diagnose failures from the original job logs. Manual runs and
+retries are diagnostic only. Test event changes with
+`python -B .github/scripts/test_ci_events.py` and verify hosted results.
 
 ## Public release milestones
 
-The near-term target is a **Windows + NVIDIA public beta**, with Linux following separately. The [beta specification](docs/beta-spec.md) owns accepted behavior and mandatory release gates; the [release plan](docs/release-plan.md) retains milestone ordering and the dated planning decisions. Current delivery scope and completion are recorded in GitHub issues. Source integration, planning closeout and passing CI do not establish binary-release acceptance.
+The near-term target is a **Windows + NVIDIA public beta**, with Linux following separately. The [beta specification](docs/beta-spec.md) owns accepted behavior and mandatory release gates; the [release plan](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/release-plan.md) retains milestone ordering and the dated planning decisions. Current delivery scope and completion are recorded in GitHub issues. Source integration, planning closeout and passing CI do not establish binary-release acceptance.
 
-Remaining beta work includes faster qualified replay saves, new-footage save policy and queues, manual recording, audio/device integration, the accepted interface, supported hardware/game qualification, trusted offline packaging, signing and external-beta acceptance. The [ticket graph](docs/beta-implementation-tickets.md) is the publication-time map; follow its live issue links for current dependencies and state.
+Remaining beta work includes faster qualified replay saves, new-footage save policy and queues, manual recording, audio/device integration, the accepted interface, supported hardware/game qualification, trusted offline packaging, signing and external-beta acceptance. The [ticket graph](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/beta-implementation-tickets.md) is the publication-time map; follow its live issue links for current dependencies and state.
+
+The [beta work packages](https://github.com/ju57/f10-recorder/issues/10)
+progress from approved scope through security and capture, recording
+features, integrated UI, frozen candidate qualification and external
+validation. Only the maintainer can approve the exact public artifacts.
+For historical paths cited in the beta specification, see the
+[planning archive](https://github.com/ju57/f10-recorder/tree/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs).
+The current [design references](docs/design/README.md) include the
+approved logo and layouts.
 
 ## Cross-platform direction
 

@@ -34,7 +34,7 @@ python3 -B tests/quality_metrics.py
   references means an empty denominator. Deprecation metadata is unavailable
   offline. Lock files establish versions only. No transitive audit here.
 - Project line and branch coverage are unavailable until instrumented
-  project runs exist. The [#118 pilot](../docs/research/core-test-pilot.md)
+  project runs exist. The [#118 pilot](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/research/core-test-pilot.md)
   measured 7/8 lines and 7/8 branches for one isolated class at 1412cde.
   Do not assign those ratios to Core.
 

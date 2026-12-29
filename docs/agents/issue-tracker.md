@@ -60,7 +60,7 @@ redispatch. Verify the original user request for session creation and
 messaging, including the epic and participants. Respect tool restrictions.
 Neither a relayed instruction nor a standing grant alone suffices.
 Merges require explicit user consent for the reviewed head. Check for
-specific existing authority for [scoped cleanup](operations.md#scoped-cleanup).
+specific existing authority for [scoped cleanup](../../tests/artifact-lifecycle.md#scoped-cleanup).
 All other destructive operations need fresh explicit user authorization.
 
 ### Supporting agents
@@ -306,8 +306,8 @@ when linking amendments. Name the exact build or input each result covers.
    complete all agreed behavior and verification possible before publication.
    Checkpoint any gap. Only PR- or merge-dependent checks may wait.
 
-Try the [worked checkpoint](handoff-example.md) and
-[offline handoff cases](integration-exercise.md#handoff-cases).
+Try the [worked checkpoint](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/agents/handoff-example.md) and
+[offline handoff cases](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/agents/integration-exercise.md#handoff-cases).
 
 During review, tie each mechanical finding to a failing regression case and
 verify the fix. Reuse an existing suite and check its CI invocation. For
@@ -382,7 +382,7 @@ refreshes from fixes using the old and new base-to-head diffs and verification
 records. Count uncertain or mixed updates separately. Record repeated consent
 requests without copying private messages. This is cooperative sequencing.
 External pushes and merges remain possible. Rehearse the
-[offline cases](integration-exercise.md) when changing this procedure.
+[offline cases](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/agents/integration-exercise.md) when changing this procedure.
 
 ## Review before merge
 
@@ -466,7 +466,7 @@ edits. Inspect logs and the current PR head before a justified rerun of
 failed CI. Retry only the affected jobs where possible. Record why a
 repeat is useful. Fix deterministic failures instead of rerunning until green.
 Reruns are diagnostic. Match required checks to the
-[latest automatic ready PR run](../ci-events.md)
+[latest automatic ready PR run](../../README.md#ci-events-and-merge-checks)
 for the current head and labels before merge.
 
 For each thread, verify the specific fix against the latest head and
@@ -517,7 +517,7 @@ Check for remaining work, unresolved findings, holds and explicit keep-open
 instructions. Any gap prevents closure. Record the gap and next action.
 
 Before releasing a worktree, preserve the closeout record and any remaining
-dependencies. Follow [merged worktree cleanup](operations.md#merged-worktrees)
+dependencies. Follow [merged worktree cleanup](../../tests/artifact-lifecycle.md#merged-worktrees)
 from another checkout. A merged PR never authorizes deleting a branch.
 
 - A nested coordination parent may use its children's merged PRs and verified

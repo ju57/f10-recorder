@@ -45,7 +45,7 @@ one exact engine hash. Earlier engines can establish the original
 broad-motion condition only. The silent reader needs the acquisition
 clock to check small changes against the start of the attempt.
 Recording retains its common audio and video clock. The ordinary
-Avalonia warning was used. No [UIAccess host](../fullscreen-notification-host.md)
+Avalonia warning was used. No [UIAccess host](../architecture.md#fullscreen-notification-host)
 was installed or qualified.
 
 ## Storage and signals
@@ -695,7 +695,7 @@ input leaves the affected observation unverified on a new candidate.
 
 Keep the originals until the owner releases the hold after independent
 review and any dependent comparisons. Follow the [artifact lifecycle](../../tests/artifact-lifecycle.md)
-and [scoped cleanup](../agents/operations.md#scoped-cleanup) before
+and [scoped cleanup](../../tests/artifact-lifecycle.md#scoped-cleanup) before
 retiring any copy. Preserve the audit record permanently. A merge alone
 does not release these files.
 

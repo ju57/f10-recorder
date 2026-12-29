@@ -30,7 +30,7 @@ Preview report creates a redacted sample snapshot; Refresh replaces it and Hide 
 
 Verified Ready has no current problems, disconnected states remain Unknown, a dismissed notice leaves its problem visible, microphone permission failure is conditional, and Review save folder focuses the unchanged Recordings folder field. Checked restart blocking during recording/finalization/queued exports, cancellation preserving 5:00 history, paused restart retaining Paused with 0:00, and active restart showing Filling with 0:00. The downloaded sample matched the inspected preview exactly; simulated export failure retained that preview. Native report collection/redaction/export, reconnect and replay restart are not implemented or qualified by this board.
 
-Review draft v4, 22 October 2026 (Europe/Lisbon). Grounded in the [release decisions](../release-plan.md) and [displayed-presentation ADR 0006](../adr/0006-match-displayed-presentation.md). Q69-Q72 and Q74-Q76 are accepted, with round 13 refinements to setup identity, microphone default and folder selection. Q73 is resolved by Q92 in the Overview review.
+Review draft v4, 22 October 2026 (Europe/Lisbon). Grounded in the [release decisions](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/release-plan.md) and [displayed-presentation ADR 0006](../adr/0006-match-displayed-presentation.md). Q69-Q72 and Q74-Q76 are accepted, with round 13 refinements to setup identity, microphone default and folder selection. Q73 is resolved by Q92 in the Overview review.
 
 Open [wireframes.html](wireframes.html) for the visual review board. Navigation and scenario selection operate on sample UI only. Audio level meters show static sample levels inspired by the supplied segmented-meter reference; they do not listen to devices. Disabled/missing inputs show inactive meters. It does not connect to F10, capture pixels/audio, register shortcuts, read media, change settings/startup, upload diagnostics or represent hardware acceptance. Example devices, folders, filenames, durations and storage figures are illustrative. Screen arrangement and wording are proposals; accepted behavior remains the contract. Print the board to review the current screen; use the screen selector for other views.
 
@@ -426,7 +426,7 @@ Accepted on 24 October 2026: keep initial output dimensions for each recording/r
 
 ### M0 closeout
 
-Q158 closed planning on 25 October 2026. The [engineering closeout](engineering-closeout.md)
+Q158 closed planning on 25 October 2026. The [engineering closeout](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/m0-review/engineering-closeout.md)
 summarizes the dependencies. The [beta specification](../beta-spec.md)
 and its amendments own behavior and release criteria. Verification uses
 the existing recorder and worker, saved media, portable checks and separate
