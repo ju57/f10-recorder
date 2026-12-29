@@ -43,7 +43,8 @@ internal static partial class ReplayCalibrationCatalog
 
     static void ValidateSeparateBatch(SeparatePlaybackEvidence evidence, ReplayCalibrationReceipt measurement)
     {
-        Require(evidence != null && Hash(evidence.InputHash) && evidence.FrozenHash == ReplayReferenceModel.Hash(measurement.Model)
+        Require(evidence != null && Hash(evidence.InputHash) &&
+            evidence.FrozenHash == ReplayReferenceModel.Hash(measurement.Model)
             && evidence.Proofs?.Length == 12 && evidence.Proofs.All(p => p != null),
             "Missing separate audio evidence or changed training freeze.");
         var proofs = evidence.Proofs;
@@ -67,7 +68,8 @@ internal static partial class ReplayCalibrationCatalog
             "Incomplete separate audio coverage.");
         void Channel(ChannelProof channel, int frequency)
         {
-            Require(channel != null && channel.Hz == frequency && double.IsFinite(channel.FullRmsDb) && channel.FullRmsDb <= 0
+            Require(channel != null && channel.Hz == frequency && double.IsFinite(channel.FullRmsDb) &&
+                channel.FullRmsDb <= 0
                 && double.IsFinite(channel.WindowRmsDb) && channel.WindowRmsDb is >= -60 and <= 0,
                 "Invalid separate reference channel.");
             Require(channel.Hz440 != null && channel.Hz660 != null && channel.Hz997 != null,
@@ -109,7 +111,8 @@ internal static partial class ReplayCalibrationCatalog
         }
     }
 
-    internal static void RequireSeparateOutput(ReplayCalibrationSourceReceipt sample, ReplayStreamInventory inventory, SeparateProof proof)
+    internal static void RequireSeparateOutput(ReplayCalibrationSourceReceipt sample, ReplayStreamInventory inventory,
+        SeparateProof proof)
     {
         Require(proof != null && proof.Revision == (proof.Hybrid == null ? SeparateRevision : HybridProofRevision)
             && proof.Output == sample.QualificationOutput &&
@@ -123,7 +126,9 @@ internal static partial class ReplayCalibrationCatalog
         Require(sample.HybridHash == (proof.Hybrid == null ? null : ReplayReferenceModel.Hash(proof.Hybrid)),
             "The measurement and microphone method differ.");
         if (proof.Hybrid != null)
-            { CheckHybridSource(sample, proof.Hybrid); }
+        {
+            CheckHybridSource(sample, proof.Hybrid);
+        }
         long length = checked((long)Math.Round(sample.ExportSeconds * 48000));
         RequireIsolatedMarkers(proof.System, proof.Microphone, length);
         Require(sample.AudioRmsDb == proof.System.PeakChannelRmsDb, "Different system level.");

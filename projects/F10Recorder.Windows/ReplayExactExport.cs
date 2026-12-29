@@ -25,21 +25,31 @@ internal static class ReplayExactExport
         double inputStart, string concat, string partial)
     {
         double start = interval.Start - inputStart;
-        var args = new List<string> { "-hide_banner", "-loglevel", "warning", "-xerror", "-err_detect", "explode", "-y", "-copyts",
+        var args = new List<string> { "-hide_banner", "-loglevel", "warning", "-xerror", "-err_detect", "explode", "-y",
+            "-copyts",
             "-f", "concat", "-safe", "1", "-protocol_whitelist", "file", "-segment_time_metadata", "1", "-i", concat,
-            "-map", "0:v:0", "-vf", "select=concatdec_select,settb=1/48000,setpts=round((PTS*TB+" + Number(inputStart) + ")*"
-                + info.FramesPerSecond + ")*48000/" + info.FramesPerSecond + ",trim=start=" + Number(interval.Start) + ":end=" + Number(interval.End)
+            "-map", "0:v:0", "-vf",
+            "select=concatdec_select,settb=1/48000,setpts=round((PTS*TB+" + Number(inputStart) + ")*"
+                + info.FramesPerSecond + ")*48000/" + info.FramesPerSecond + ",trim=start=" + Number(interval.Start) +
+                    ":end=" + Number(interval.End)
                 + ",setpts=PTS-" + Number(interval.Start) + "/TB",
             "-fps_mode", "passthrough", "-enc_time_base:v", "1:48000", "-video_track_timescale", "48000",
             "-c:v", info.Codec, "-preset", "p3", "-tune", "ll", "-rc", "cbr",
-            "-b:v", info.BitrateMbps + "M", "-maxrate", info.BitrateMbps + "M", "-bufsize", (info.BitrateMbps * 2) + "M",
+            "-b:v", info.BitrateMbps + "M", "-maxrate", info.BitrateMbps + "M", "-bufsize",
+            (info.BitrateMbps * 2) + "M",
             "-g", info.FramesPerSecond.ToString(CultureInfo.InvariantCulture), "-bf", "0" };
         string unwrap = info.Extension == ".ts" && inputStart == 0 && start < 1 ? UnwrapFirstAudio : "";
-        if (info.SeparateAudio && !info.RecordAudio) { throw new IOException("Separate replay has no audio source."); }
+        if (info.SeparateAudio && !info.RecordAudio)
+        {
+            throw new IOException("Separate replay has no audio source.");
+        }
         if (info.RecordAudio)
         {
             args.AddRange(["-map", "0:a:0"]);
-            if (info.SeparateAudio) { args.AddRange(["-map", "0:a:1"]); }
+            if (info.SeparateAudio)
+            {
+                args.AddRange(["-map", "0:a:1"]);
+            }
             // Trim and rebase on one 48 kHz clock. A fractional subtraction
             // truncates toward zero on the first frame and can make every
             // subsequent PTS one sample early. Preserve real gaps in PTS.
@@ -50,8 +60,14 @@ internal static class ReplayExactExport
                 unwrap + "aselect=concatdec_select,asettb=1/48000," + cut,
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]);
         }
-        else { args.Add("-an"); }
-        if (info.Codec == "hevc_nvenc") { args.AddRange(["-tag:v", "hvc1"]); }
+        else
+        {
+            args.Add("-an");
+        }
+        if (info.Codec == "hevc_nvenc")
+        {
+            args.AddRange(["-tag:v", "hvc1"]);
+        }
         args.AddRange(["-movflags", "+faststart", partial]);
         return args;
     }
@@ -68,7 +84,8 @@ internal static class ReplayExactExport
             + last.ToString(CultureInfo.InvariantCulture) + ")',ashowinfo@" + role;
     }
 
-    internal static IReadOnlyList<string> DecodeArguments(string path, bool audio, int fps, ReplayInterval separate = null) => [
+    internal static IReadOnlyList<string> DecodeArguments(string path, bool audio, int fps,
+        ReplayInterval separate = null) => [
         "-hide_banner", "-loglevel", "info", "-xerror", "-err_detect", "explode", "-copyts",
         "-progress", "pipe:1", "-nostats", "-i", path,
         "-filter_complex", "[0:v:0]split[full][timing];[timing]select='eq(n,0)+gt(abs((pts-prev_pts)*TB-"
@@ -84,24 +101,34 @@ internal static class ReplayExactExport
         long length = checked((long)Math.Round(interval.Seconds * 48000));
         long last = (length - 1) / 1024 * 1024;
         int mapping = log.IndexOf("Stream mapping:", StringComparison.Ordinal);
-        if (mapping < 0) { throw new IOException("Missing exact MP4 input inventory."); }
+        if (mapping < 0)
+        {
+            throw new IOException("Missing exact MP4 input inventory.");
+        }
         var inputs = Regex.Matches(log[..mapping], @"(?m)^[ \t]*Stream #0:\d+[^:\r\n]*: Audio: ([^\r\n]+)");
-        if (inputs.Count != 2 || inputs.Any(row => !row.Groups[1].Value.StartsWith("aac (LC)", StringComparison.Ordinal)))
-            { throw new IOException("Exact MP4 must contain two AAC-LC streams."); }
+        if (inputs.Count != 2 ||
+            inputs.Any(row => !row.Groups[1].Value.StartsWith("aac (LC)", StringComparison.Ordinal)))
+        {
+            throw new IOException("Exact MP4 must contain two AAC-LC streams.");
+        }
         foreach (string role in new[] { "system", "microphone" })
         {
-            string pattern = @"\[ashowinfo@" + role + @" [^\]]+\] n:\d+ pts:(-?\d+)[^\r\n]*? channels:2 chlayout:stereo rate:48000 nb_samples:(\d+)[^\r\n]*";
+            string pattern = @"\[ashowinfo@" + role +
+                @" [^\]]+\] n:\d+ pts:(-?\d+)[^\r\n]*? channels:2 chlayout:stereo rate:48000 nb_samples:(\d+)[^\r\n]*";
             var rows = Regex.Matches(log, pattern);
             if (rows.Count != 2 || rows[0].Groups[1].Value != "0" || rows[0].Groups[2].Value != "1024" ||
                 !long.TryParse(rows[1].Groups[1].Value, out long pts) || pts != last ||
                 !int.TryParse(rows[1].Groups[2].Value, out int samples) || samples < length - last || samples > 1024)
-                { throw new IOException("Exact MP4 failed decoded " + role + " sample timing or coverage."); }
+            {
+                throw new IOException("Exact MP4 failed decoded " + role + " sample timing or coverage.");
+            }
             log = Regex.Replace(log, pattern, "");
         }
         return log;
     }
 
-    internal static ReplayValidation ReadValidation(ReplayExportProcessReceipt receipt, ReplayInterval interval, int fps, bool separate = false)
+    internal static ReplayValidation ReadValidation(ReplayExportProcessReceipt receipt, ReplayInterval interval,
+        int fps, bool separate = false)
     {
         var frames = Regex.Matches(receipt.StandardOutput, @"(?m)^frame=(\d+)\s*$");
         string log = separate ? CheckAudio(receipt.StandardError, interval) : receipt.StandardError;
@@ -109,14 +136,17 @@ internal static class ReplayExactExport
         if (!receipt.Success || !receipt.StandardOutput.Contains("progress=end") || frames.Count == 0
             || !long.TryParse(frames[^1].Groups[1].Value, out long count) || count < fps
             || Math.Abs(count - interval.Seconds * fps) > 1.000001 || timing.Count != 1
-            || !double.TryParse(timing[0].Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double first)
+            || !double.TryParse(timing[0].Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture,
+                out double first)
             || first < -TimestampTolerance || first > 1.0 / fps + TimestampTolerance
             || Math.Abs(first + count / (double)fps - interval.Seconds) > 1.0 / fps + TimestampTolerance)
-            // The complete receipt remains on CaptureSession. Public errors also
-            // enter the worker's bounded event history and JSON control reply.
-            //1024chars keeps even64 worst-case escaped events below the wire cap.
-            { throw new IOException(ReplayOutputDemand.Bounded("Replay MP4 failed full decode or frame-duration validation: "
-                + receipt.Error + " " + receipt.StandardError, 1024)); }
+        // The complete receipt remains on CaptureSession. Public errors also
+        // enter the worker's bounded event history and JSON control reply.
+        //1024chars keeps even64 worst-case escaped events below the wire cap.
+        {
+            throw new IOException(ReplayOutputDemand.Bounded("Replay MP4 failed full decode or frame-duration validation: "
+                + receipt.Error + " " + receipt.StandardError, 1024));
+        }
         return new("FullDecode", count, receipt.ElapsedMilliseconds, count);
     }
 

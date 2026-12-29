@@ -10,12 +10,18 @@ internal sealed class ReplayDirectoryBuffer : IDisposable
     readonly ArrayPool<byte> pool;
     byte[] buffer;
     internal ReplayDirectoryBuffer(ArrayPool<byte> pool = null)
-    { this.pool = pool ?? ArrayPool<byte>.Shared; buffer = this.pool.Rent(Size); }
+    {
+        this.pool = pool ?? ArrayPool<byte>.Shared;
+        buffer = this.pool.Rent(Size);
+    }
     internal byte[] Bytes => buffer ?? throw new ObjectDisposedException(nameof(ReplayDirectoryBuffer));
     internal void Prepare() => Bytes.AsSpan(0, Size).Clear();
     public void Dispose()
     {
         var returned = Interlocked.Exchange(ref buffer, null);
-        if (returned != null) { pool.Return(returned, clearArray: true); }
+        if (returned != null)
+        {
+            pool.Return(returned, clearArray: true);
+        }
     }
 }

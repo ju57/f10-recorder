@@ -19,7 +19,10 @@ namespace F10Recorder
     {
         public string Codec;
         public string Name;
-        public override string ToString() { return Name; }
+        public override string ToString()
+        {
+            return Name;
+        }
     }
     internal static class EncoderCapabilities
     {
@@ -31,9 +34,14 @@ namespace F10Recorder
                 var encoders = Probe(executable);
                 // A receipt describes this authenticated, bounded initialization check,
                 // not qualification of every resolution, rate or capture source.
-                return new RecordingEngineCapabilities { CheckedUtc = DateTime.UtcNow.ToString("o"),
-                    EngineSha256 = MediaDependency.ExecutableSha256, PackageSha256 = MediaDependency.PackageSha256,
-                    PackageVersion = MediaDependency.PackageVersion, Encoders = encoders.ToArray() };
+                return new RecordingEngineCapabilities
+                {
+                    CheckedUtc = DateTime.UtcNow.ToString("o"),
+                    EngineSha256 = MediaDependency.ExecutableSha256,
+                    PackageSha256 = MediaDependency.PackageSha256,
+                    PackageVersion = MediaDependency.PackageVersion,
+                    Encoders = encoders.ToArray()
+                };
             }
         }
         internal static readonly EncoderOption[] Choices = {
@@ -43,21 +51,40 @@ namespace F10Recorder
         };
         internal static List<EncoderOption> Probe(string executable)
         {
-            if (!File.Exists(executable)) { throw new FileNotFoundException("Run the installer to repair F10 Recorder's media engine."); }
+            if (!File.Exists(executable))
+            {
+                throw new FileNotFoundException("Run the installer to repair F10 Recorder's media engine.");
+            }
             // Test initialization on the actual GPU; a compiled encoder list alone does not establish hardware support.
-            var results = Choices.Select(choice => Task.Run(delegate { return CanInitialize(executable, choice) ? choice : null; })).ToArray();
+            var results = Choices.Select(choice => Task.Run(delegate
+            {
+                return CanInitialize(executable, choice) ? choice : null;
+            })).ToArray();
             Task.WaitAll(results);
             return results.Select(task => task.Result).Where(choice => choice != null).ToList();
         }
         static bool CanInitialize(string executable, EncoderOption option)
         {
-            using (var process = CaptureSession.StartProcess(executable, new[] { "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=size=256x256:rate=30", "-frames:v", "1", "-c:v", option.Codec, "-preset", "p3", "-f", "null", "-" }, Path.GetDirectoryName(executable)))
+            using (var process = CaptureSession.StartProcess(executable,
+                new[] { "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=size=256x256:rate=30",
+                "-frames:v", "1", "-c:v", option.Codec, "-preset", "p3", "-f", "null", "-" },
+                Path.GetDirectoryName(executable)))
             {
                 Task<string> error = process.StandardError.ReadToEndAsync();
                 Task<string> output = process.StandardOutput.ReadToEndAsync();
-                if (!process.WaitForExit(10000)) { process.Kill(); process.WaitForExit(); Log.Write("Codec probe timed out: " + option.Codec); return false; }
-                string detail = error.Result; output.Wait();
-                if (process.ExitCode != 0) { Log.Write("Codec unavailable: " + option.Codec + " " + detail.Trim()); }
+                if (!process.WaitForExit(10000))
+                {
+                    process.Kill();
+                    process.WaitForExit();
+                    Log.Write("Codec probe timed out: " + option.Codec);
+                    return false;
+                }
+                string detail = error.Result;
+                output.Wait();
+                if (process.ExitCode != 0)
+                {
+                    Log.Write("Codec unavailable: " + option.Codec + " " + detail.Trim());
+                }
                 return process.ExitCode == 0;
             }
         }

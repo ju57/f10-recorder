@@ -9,7 +9,10 @@ internal sealed class CaptureVideoProgress
     long frames = -1;
     double advancedAt;
     long _pendingLaunchQpc;
-    internal long? LastAdvanceQpc { get; private set; }
+    internal long? LastAdvanceQpc
+    {
+        get; private set;
+    }
 
     // Arm only once the real producer exists. The status reader can run while audio is still connecting.
     internal void Launched(long startQpc) => Volatile.Write(ref _pendingLaunchQpc, startQpc);
@@ -24,7 +27,10 @@ internal sealed class CaptureVideoProgress
     // Called under the session lock, on FFmpeg's 250 ms progress stream.
     internal void Observe(long count, double elapsed)
     {
-        if (count <= frames) { return; }
+        if (count <= frames)
+        {
+            return;
+        }
         if (frames <= 0 && count > 0)
         {
             Volatile.Write(ref _pendingLaunchQpc, 0);
@@ -48,7 +54,8 @@ internal sealed class CaptureVideoProgress
         const string Prefix = "[Parsed_gfxcapture_0 @ ";
         const int PointerDigits = 16;
         if (message.Length != Prefix.Length + PointerDigits + WindowTimeoutSuffix.Length ||
-            !message.StartsWith(Prefix, StringComparison.Ordinal) || !message.EndsWith(WindowTimeoutSuffix, StringComparison.Ordinal))
+            !message.StartsWith(Prefix, StringComparison.Ordinal) ||
+                !message.EndsWith(WindowTimeoutSuffix, StringComparison.Ordinal))
         {
             return false;
         }
@@ -92,16 +99,26 @@ internal sealed record CaptureHealthSnapshot(bool HasExited, int? ExitCode, stri
     double ElapsedSeconds, double ProgressSeconds, double ProgressAgeSeconds,
     double CompletedSegmentEnd, double SegmentAgeSeconds, long EncodedFrames, string Diagnostics)
 {
-    internal bool VideoStalled { get; init; }
-    internal long? VideoProgressQpc { get; init; }
+    internal bool VideoStalled
+    {
+        get; init;
+    }
+    internal long? VideoProgressQpc
+    {
+        get; init;
+    }
     // A broken pipe can be the consequence of encoder exit. Both observations
     // must use the same snapshot when choosing between retention and retry.
     internal bool VideoOnlyStall => VideoStalled && AudioFailure == null && !HasExited;
-    internal bool WindowInputLost { get; init; }
+    internal bool WindowInputLost
+    {
+        get; init;
+    }
     internal bool WindowVideoInterrupted => HasExited || WindowInputLost || VideoOnlyStall;
     // AudioFailure contains private diagnostics. The public recovery notice
     // names the failed stream only while the producer is still running.
     internal string AudioInterruption => AudioFailure != null && !HasExited
         ? "Audio capture failed. Retrying recording." : null;
-    public bool Healthy => !HasExited && AudioFailure == null && !VideoStalled && SegmentAgeSeconds < 15 && ProgressAgeSeconds < 15;
+    public bool Healthy => !HasExited && AudioFailure == null && !VideoStalled && SegmentAgeSeconds < 15 &&
+        ProgressAgeSeconds < 15;
 }

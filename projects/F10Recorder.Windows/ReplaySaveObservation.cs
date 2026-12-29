@@ -2,7 +2,10 @@ namespace F10Recorder;
 
 internal interface IReplaySaveObservationScope : IDisposable
 {
-    bool RequiresConservative { get; }
+    bool RequiresConservative
+    {
+        get;
+    }
 }
 // Observation half of the V5 request owner. The host serializer is the actual
 // Cache gate; no data producer may hold owner metadata locks when entering it.
@@ -41,7 +44,11 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
         bool initializing = true;
         long ReadClock()
         {
-            if (initializing) { initializing = false; return admittedAt ?? clock(); }
+            if (initializing)
+            {
+                initializing = false;
+                return admittedAt ?? clock();
+            }
             return clock();
         }
         hasCompletedEvidence = admittedAt.HasValue;
@@ -53,37 +60,70 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
         try
         {
             bool complete;
-            if (current == null) { complete = conservativeGlobal(); }
-            else if (current.RequiresConservative)
+            if (current == null)
             {
-                conservativeLocal();
-                RequireNotPoisoned();
                 complete = conservativeGlobal();
             }
-            else { complete = observeGlobal(current); }
-            RequireNotPoisoned(); return complete;
+            else
+                if (current.RequiresConservative)
+                {
+                    conservativeLocal();
+                    RequireNotPoisoned();
+                    complete = conservativeGlobal();
+                }
+                else
+                {
+                    complete = observeGlobal(current);
+                }
+            RequireNotPoisoned();
+            return complete;
         }
-        finally { DisposeScope(); RequireNotPoisoned(); }
+        finally
+        {
+            DisposeScope();
+            RequireNotPoisoned();
+        }
     }
     void DisposeScope()
     {
-        var scope = current; current = null;
-        try { scope?.Dispose(); }
-        catch { if (scope != null) { uncertainScopes.Add(scope); } poisoned = true; throw; }
+        var scope = current;
+        current = null;
+        try
+        {
+            scope?.Dispose();
+        }
+        catch
+        {
+            if (scope != null)
+            {
+                uncertainScopes.Add(scope);
+            }
+            poisoned = true;
+            throw;
+        }
     }
     void Require()
     {
-        if (poisoned || active) { throw new IOException("Accepted-save observation is uncertain or reentrant."); }
+        if (poisoned || active)
+        {
+            throw new IOException("Accepted-save observation is uncertain or reentrant.");
+        }
     }
     void RequireNotPoisoned()
     {
-        if (poisoned) { throw new IOException("An inner observation failure cannot be swallowed or repaired."); }
+        if (poisoned)
+        {
+            throw new IOException("An inner observation failure cannot be swallowed or repaired.");
+        }
     }
     // Ownership may close after claim release. Assert the same completed
     // evidence epoch without running callbacks or renewing its timestamp.
-    internal void RequireFreshness()=>Serialized(()=>
+    internal void RequireFreshness() => Serialized(() =>
     {
-        if(!hasCompletedEvidence){ throw new IOException("No completed accepted-save evidence."); }
+        if (!hasCompletedEvidence)
+        {
+            throw new IOException("No completed accepted-save evidence.");
+        }
         freshness.RequireFreshness();
     });
     void Serialized(Action body)
@@ -98,17 +138,40 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
                 try
                 {
                     if (Environment.CurrentManagedThreadId != thread || Interlocked.Increment(ref calls) != 1)
-                        { throw new IOException("Observation serializer must invoke synchronously, once, on this thread."); }
-                    Require(); active = true; entered = true;
-                    body(); RequireNotPoisoned(); completed = true;
+                    {
+                        throw new IOException("Observation serializer must invoke synchronously, once, on this thread.");
+                    }
+                    Require();
+                    active = true;
+                    entered = true;
+                    body();
+                    RequireNotPoisoned();
+                    completed = true;
                 }
-                catch { poisoned = true; throw; }
-                finally { if (entered) { active = false; } }
+                catch
+                {
+                    poisoned = true;
+                    throw;
+                }
+                finally
+                {
+                    if (entered)
+                    {
+                        active = false;
+                    }
+                }
             });
             RequireNotPoisoned();
-            if (calls != 1 || !completed) { throw new IOException("Observation serializer returned without completing its operation."); }
+            if (calls != 1 || !completed)
+            {
+                throw new IOException("Observation serializer returned without completing its operation.");
+            }
         }
-        catch { poisoned = true; throw; }
+        catch
+        {
+            poisoned = true;
+            throw;
+        }
     }
     // Unsupported is solely a pre-query context result. In particular, failed
     // native observation, expiry, poison and serializer errors never return it.
@@ -117,23 +180,42 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
         bool supported = false;
         Serialized(() =>
         {
-            bool supportedContext = eligible(); RequireNotPoisoned();
-            if (!supportedContext) { return; }
+            bool supportedContext = eligible();
+            RequireNotPoisoned();
+            if (!supportedContext)
+            {
+                return;
+            }
             try
             {
                 freshness.RequireFreshness();
-                current = observeLocal() ?? throw new IOException("Eligible observation returned no scoped output evidence.");
+                current = observeLocal() ??
+                    throw new IOException("Eligible observation returned no scoped output evidence.");
                 RequireNotPoisoned();
-                if (force || current.RequiresConservative || !hasCompletedEvidence) { freshness.CheckNow(); } else { freshness.Check(); }
+                if (force || current.RequiresConservative || !hasCompletedEvidence)
+                {
+                    freshness.CheckNow();
+                }
+                else
+                {
+                    freshness.Check();
+                }
                 hasCompletedEvidence = true;
-                freshness.RequireFreshness(); supported = true;
+                freshness.RequireFreshness();
+                supported = true;
             }
             finally
             {
                 // Scope disposal is checking work too. It cannot be hidden
                 // after a successful freshness result or before Saved.
-                try { DisposeScope(); }
-                finally { current = null; }
+                try
+                {
+                    DisposeScope();
+                }
+                finally
+                {
+                    current = null;
+                }
                 freshness.RequireFreshness();
             }
         });
@@ -141,7 +223,10 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
     }
     internal void Check(bool force = false)
     {
-        if (!TryCheck(force)) { CheckConservative(force); }
+        if (!TryCheck(force))
+        {
+            CheckConservative(force);
+        }
     }
     internal void CheckConservative(bool force = false)
     {
@@ -152,11 +237,21 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
                 freshness.RequireFreshness();
                 conservativeLocal(); // Every callback; no scoped snapshot sharing.
                 RequireNotPoisoned();
-                if (force || !hasCompletedEvidence) { freshness.CheckNow(); } else { freshness.Check(); }
+                if (force || !hasCompletedEvidence)
+                {
+                    freshness.CheckNow();
+                }
+                else
+                {
+                    freshness.Check();
+                }
                 hasCompletedEvidence = true;
                 freshness.RequireFreshness();
             }
-            finally { RequireNotPoisoned(); }
+            finally
+            {
+                RequireNotPoisoned();
+            }
         });
     }
     internal void MarkChanged() => Serialized(freshness.MarkChanged);

@@ -172,11 +172,15 @@ internal sealed class WindowReturnProbe
             if (process != null)
             {
                 using (process)
-                { using (process.StandardOutput)
-                { using (process.StandardError)
                 {
-                    moved = StopAndJoin(process, job, reading, generation);
-                } } }
+                    using (process.StandardOutput)
+                    {
+                        using (process.StandardError)
+                        {
+                            moved = StopAndJoin(process, job, reading, generation);
+                        }
+                    }
+                }
             }
         }
         return inTime && moved && current();
@@ -223,12 +227,13 @@ internal sealed class WindowReturnProbe
         {
             ReportFailure(generation);
         }
-        else if (!interrupted && _failure?.Status.Generation == generation)
-        {
-            // Reading twelve static pictures proves the pipe works, but
-            // only motion can allow the supervisor to seek a new session.
-            _failure = null;
-        }
+        else
+            if (!interrupted && _failure?.Status.Generation == generation)
+            {
+                // Reading twelve static pictures proves the pipe works, but
+                // only motion can allow the supervisor to seek a new session.
+                _failure = null;
+            }
         return moved && !interrupted && !failed;
     }
 

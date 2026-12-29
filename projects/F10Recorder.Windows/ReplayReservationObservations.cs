@@ -20,7 +20,11 @@ internal sealed class ReplayReservationObservations
 
         internal Registration(ReplayReservationObservations source, string owner,
             Func<Registration, ReplayVolumeClaim, string, string, ReplayReservationFact> observe)
-        { this.source = source; Owner = owner; this.observe = observe; }
+        {
+            this.source = source;
+            Owner = owner;
+            this.observe = observe;
+        }
 
         internal ReplayReservationFact Observe(ReplayVolumeClaim claim, string anchor, string identity)
         {
@@ -32,7 +36,10 @@ internal sealed class ReplayReservationObservations
 
         internal void RequireActive()
         {
-            if (!Active) { throw new IOException("Owned reservation observation was revoked."); }
+            if (!Active)
+            {
+                throw new IOException("Owned reservation observation was revoked.");
+            }
         }
 
         // Deliberately uncoordinated fault injection; production revocation is
@@ -49,10 +56,14 @@ internal sealed class ReplayReservationObservations
         Func<Registration, ReplayVolumeClaim, string, string, ReplayReservationFact> observe)
     {
         if (!Guid.TryParseExact(owner, "N", out _) || observe == null)
-            { throw new IOException("Owned reservation observation needs its exact request owner."); }
+        {
+            throw new IOException("Owned reservation observation needs its exact request owner.");
+        }
         var registration = new Registration(this, owner, observe);
         if (Interlocked.CompareExchange(ref current, registration, null) != null)
-            { throw new IOException("Another request still owns reservation observation."); }
+        {
+            throw new IOException("Another request still owns reservation observation.");
+        }
         return registration;
     }
 
@@ -69,7 +80,10 @@ internal sealed class ReplayReservationObservations
     internal void Revoke(string owner)
     {
         var registration = Volatile.Read(ref current);
-        if (registration?.Owner == owner) { registration.Revoke(); }
+        if (registration?.Owner == owner)
+        {
+            registration.Revoke();
+        }
     }
 
     internal void Released(string owner)
@@ -77,7 +91,10 @@ internal sealed class ReplayReservationObservations
         var registration = Volatile.Read(ref current);
         if (registration?.Owner == owner)
         {
-            if (registration.Active) { throw new IOException("Reservation release precedes observation revocation."); }
+            if (registration.Active)
+            {
+                throw new IOException("Reservation release precedes observation revocation.");
+            }
             registration.MarkReleased();
             Interlocked.CompareExchange(ref current, null, registration);
         }

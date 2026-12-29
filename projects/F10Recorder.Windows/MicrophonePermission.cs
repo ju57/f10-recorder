@@ -33,11 +33,26 @@ public sealed partial class LoopbackAudio
         }
         finally
         {
-            if (capability != default) { Marshal.Release(capability); }
-            if (factory != default) { Marshal.Release(factory); }
-            if (capabilityName != default) { WindowsDeleteString(capabilityName); }
-            if (className != default) { WindowsDeleteString(className); }
-            if (initialized) { RoUninitialize(); }
+            if (capability != default)
+            {
+                Marshal.Release(capability);
+            }
+            if (factory != default)
+            {
+                Marshal.Release(factory);
+            }
+            if (capabilityName != default)
+            {
+                WindowsDeleteString(capabilityName);
+            }
+            if (className != default)
+            {
+                WindowsDeleteString(className);
+            }
+            if (initialized)
+            {
+                RoUninitialize();
+            }
         }
     }
 

@@ -4,9 +4,18 @@ namespace F10Recorder;
 // decisions, so changing or disabling instrumentation cannot release ownership.
 internal sealed class ReplayConstructionClosure
 {
-    internal bool PacketStarted { get; private set; }
-    internal bool AssemblyStarted { get; private set; }
-    internal bool AssemblyClosed { get; private set; }
+    internal bool PacketStarted
+    {
+        get; private set;
+    }
+    internal bool AssemblyStarted
+    {
+        get; private set;
+    }
+    internal bool AssemblyClosed
+    {
+        get; private set;
+    }
     internal bool SourcesClosed { get; private set; } = true;
     bool sourceCloseFailed;
     internal void BeginPacketMux() => PacketStarted = true;
@@ -31,7 +40,10 @@ internal sealed class ReplayExportLifetime
         && Volatile.Read(ref managedUncertain) == 0;
     internal IDisposable Begin()
     {
-        if (Interlocked.CompareExchange(ref active, 1, 0) != 0) { throw new IOException("Replay export already owns this source."); }
+        if (Interlocked.CompareExchange(ref active, 1, 0) != 0)
+        {
+            throw new IOException("Replay export already owns this source.");
+        }
         if (Volatile.Read(ref childAbsent) == 0 || Volatile.Read(ref managedUncertain) != 0)
         {
             Volatile.Write(ref active, 0);
@@ -43,7 +55,10 @@ internal sealed class ReplayExportLifetime
     internal void ObserveManaged(bool started, bool closed, bool readersJoined)
     {
         // No subsequent request/receipt can clear an uncertain writer or reader.
-        if (started && !closed || !readersJoined) { Volatile.Write(ref managedUncertain, 1); }
+        if (started && !closed || !readersJoined)
+        {
+            Volatile.Write(ref managedUncertain, 1);
+        }
     }
     internal void ObserveRequest(ReplayExportRequest request)
     {
@@ -52,7 +67,9 @@ internal sealed class ReplayExportLifetime
         bool assemblyUncertain = closure.AssemblyStarted && !closure.AssemblyClosed;
         ObserveManaged(packetStarted || assemblyUncertain,
             !assemblyUncertain && (!packetStarted || request.ManagedMux?.Closed == true),
-            closure.SourcesClosed && (request.SourceProtection?.DependenciesClosed??true) && request.IndexReaders.Joined && request.FallbackIndexReaders.Joined && request.PacketReaders.Joined && request.PacketRead is not {Joined:false});
+            closure.SourcesClosed && (request.SourceProtection?.DependenciesClosed ?? true) &&
+            request.IndexReaders.Joined && request.FallbackIndexReaders.Joined && request.PacketReaders.Joined &&
+            request.PacketRead is not { Joined: false });
     }
     sealed class Scope(ReplayExportLifetime owner) : IDisposable
     {
@@ -60,7 +77,10 @@ internal sealed class ReplayExportLifetime
         public void Dispose()
         {
             var owned = Interlocked.Exchange(ref current, null);
-            if (owned != null) { Volatile.Write(ref owned.active, 0); }
+            if (owned != null)
+            {
+                Volatile.Write(ref owned.active, 0);
+            }
         }
     }
 }

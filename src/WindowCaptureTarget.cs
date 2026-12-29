@@ -14,7 +14,10 @@ namespace F10Recorder
         internal long Handle, ProcessStartedUtcTicks;
         internal int ProcessId;
         internal string Executable, ClassName, Title;
-        public override string ToString() { return Path.GetFileNameWithoutExtension(Executable) + " · " + Title; }
+        public override string ToString()
+        {
+            return Path.GetFileNameWithoutExtension(Executable) + " · " + Title;
+        }
     }
 
     // Sent only on Apply, never in the saved profile or a status response.
@@ -27,19 +30,31 @@ namespace F10Recorder
     // create a fresh proof for whatever now occupies the original handle.
     internal sealed class WindowPickerItem : IDisposable
     {
-        internal WindowCaptureChoice Choice { get; }
+        internal WindowCaptureChoice Choice
+        {
+            get;
+        }
         readonly WindowSelection proof;
 
         internal WindowPickerItem(WindowCaptureChoice choice)
         {
             Choice = choice;
-            if (choice.Handle == 0) { return; }
-            try { proof = WindowCaptureTarget.Select(choice); }
-            catch (IOException) { } // Inaccessible windows stay visible but cannot be applied.
+            if (choice.Handle == 0)
+            {
+                return;
+            }
+            try
+            {
+                proof = WindowCaptureTarget.Select(choice);
+            }
+            catch (IOException)
+            {
+            } // Inaccessible windows stay visible but cannot be applied.
         }
 
         internal WindowSelection Selection => proof != null && WindowCaptureTarget.Present(proof)
-            ? proof : throw new IOException("Application unavailable. Refresh windows or choose a window F10 can access.");
+            ? proof :
+                throw new IOException("Application unavailable. Refresh windows or choose a window F10 can access.");
         public override string ToString() => Choice + (proof == null ? " · unavailable" : "");
         public void Dispose() => WindowCaptureTarget.Release(proof);
     }
@@ -81,17 +96,26 @@ namespace F10Recorder
         internal WindowCaptureTarget(Settings config, WindowSelection selection = null)
         {
             settings = config;
-            if (selection == null) { return; }
+            if (selection == null)
+            {
+                return;
+            }
             var current = Inspect(new IntPtr(selection.Handle));
             if (config.CaptureMode != "window" || !SameWindow(selection, current) ||
                 current.ClassName != config.WindowClass ||
                 !string.Equals(current.Executable, config.WindowExecutable, StringComparison.OrdinalIgnoreCase))
-                { throw Changed(); }
+            {
+                throw Changed();
+            }
             // The UI can exit immediately after Apply. Establish an independent
             // marker before checking the picker proof one last time.
             bound = Select(current);
             _notificationMonitor = Native.WindowMonitor(new IntPtr(bound.Handle));
-            if (!Present(selection)) { Release(bound); throw Changed(); }
+            if (!Present(selection))
+            {
+                Release(bound);
+                throw Changed();
+            }
         }
 
         static IOException Changed() => new("Application unavailable. Refresh windows and select the window again.");
@@ -100,23 +124,35 @@ namespace F10Recorder
 
         internal static WindowSelection Select(WindowCaptureChoice choice)
         {
-            var proof = new WindowSelection(choice.Handle, choice.ProcessId, choice.ProcessStartedUtcTicks, Guid.NewGuid());
+            var proof = new WindowSelection(choice.Handle, choice.ProcessId, choice.ProcessStartedUtcTicks,
+                Guid.NewGuid());
             if (!SetProp(new IntPtr(choice.Handle), proof.Property, new IntPtr(1)))
-                { throw new IOException("Cannot verify this window. Choose a window that F10 can access."); }
+            {
+                throw new IOException("Cannot verify this window. Choose a window that F10 can access.");
+            }
             try
             {
                 var current = Inspect(new IntPtr(choice.Handle));
                 if (!SameWindow(proof, current) || current.Title != choice.Title ||
                     current.Executable != choice.Executable || current.ClassName != choice.ClassName)
-                    { throw Changed(); }
+                {
+                    throw Changed();
+                }
                 return proof;
             }
-            catch { Release(proof); throw; }
+            catch
+            {
+                Release(proof);
+                throw;
+            }
         }
 
         internal static void Release(WindowSelection proof)
         {
-            if (proof != null && Present(proof)) { RemoveProp(new IntPtr(proof.Handle), proof.Property); }
+            if (proof != null && Present(proof))
+            {
+                RemoveProp(new IntPtr(proof.Handle), proof.Property);
+            }
         }
 
         static bool SameWindow(WindowSelection proof, WindowCaptureChoice current) =>
@@ -129,13 +165,26 @@ namespace F10Recorder
             using (var self = Process.GetCurrentProcess())
             {
                 string ownImage = Native.ProcessImagePath((uint)self.Id);
-                EnumWindows(delegate(IntPtr window, IntPtr unused)
+                EnumWindows(delegate (IntPtr window, IntPtr unused)
                 {
-                    if (result.Count >= (executable == null ? 128 : 2)) { return false; }
-                    if (!Native.IsWindowVisible(window) || GetWindow(window, 4) != IntPtr.Zero) { return true; }
+                    if (result.Count >= (executable == null ? 128 : 2))
+                    {
+                        return false;
+                    }
+                    if (!Native.IsWindowVisible(window) || GetWindow(window, 4) != IntPtr.Zero)
+                    {
+                        return true;
+                    }
                     var choice = Inspect(window);
-                    if (choice != null && choice.ProcessId != self.Id && !string.Equals(choice.Executable, ownImage, StringComparison.OrdinalIgnoreCase)
-                        && (executable == null || string.Equals(choice.Executable, executable, StringComparison.OrdinalIgnoreCase) && choice.ClassName == className)) { result.Add(choice); }
+                    if (choice != null && choice.ProcessId != self.Id &&
+                        !string.Equals(choice.Executable, ownImage, StringComparison.OrdinalIgnoreCase)
+                        &&
+                            (executable == null ||
+                            string.Equals(choice.Executable, executable, StringComparison.OrdinalIgnoreCase) &&
+                            choice.ClassName == className))
+                    {
+                        result.Add(choice);
+                    }
                     return true;
                 }, IntPtr.Zero);
             }
@@ -145,17 +194,49 @@ namespace F10Recorder
         {
             try
             {
-                uint pid; if (!Native.IsWindow(window) || Native.GetWindowThreadProcessId(window, out pid) == 0) { return null; }
-                string path = Native.ProcessImagePath(pid); if (string.IsNullOrEmpty(path)) { return null; }
-                var title = new StringBuilder(512); GetWindowText(window, title, title.Capacity);
-                var name = new StringBuilder(256); Native.GetClassName(window, name, name.Capacity);
-                if (title.Length == 0 || name.Length == 0) { return null; }
+                uint pid;
+                if (!Native.IsWindow(window) || Native.GetWindowThreadProcessId(window, out pid) == 0)
+                {
+                    return null;
+                }
+                string path = Native.ProcessImagePath(pid);
+                if (string.IsNullOrEmpty(path))
+                {
+                    return null;
+                }
+                var title = new StringBuilder(512);
+                GetWindowText(window, title, title.Capacity);
+                var name = new StringBuilder(256);
+                Native.GetClassName(window, name, name.Capacity);
+                if (title.Length == 0 || name.Length == 0)
+                {
+                    return null;
+                }
                 using (var process = Process.GetProcessById((int)pid))
-                    { return new WindowCaptureChoice { Handle = window.ToInt64(), ProcessId = (int)pid, ProcessStartedUtcTicks = process.StartTime.ToUniversalTime().Ticks, Executable = path, ClassName = name.ToString(), Title = title.ToString() }; }
+                {
+                    return new WindowCaptureChoice
+                    {
+                        Handle = window.ToInt64(),
+                        ProcessId = (int)pid,
+                        ProcessStartedUtcTicks = process.StartTime.ToUniversalTime().Ticks,
+                        Executable = path,
+                        ClassName = name.ToString(),
+                        Title = title.ToString()
+                    };
+                }
             }
-            catch (ArgumentException) { return null; }
-            catch (InvalidOperationException) { return null; }
-            catch (System.ComponentModel.Win32Exception) { return null; }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                return null;
+            }
         }
         internal WindowTargetSnapshot Read()
         {
@@ -164,23 +245,45 @@ namespace F10Recorder
                 if (disposed || lost || (bound != null && !Present(bound)))
                 {
                     lost = true;
-                    return Missing(CapturePhase.TargetClosed, "Application unavailable. Select another window to resume.");
+                    return Missing(CapturePhase.TargetClosed,
+                        "Application unavailable. Select another window to resume.");
                 }
                 if (bound == null)
-                    { return Missing(CapturePhase.WaitingForTarget, "Select a window in Capture settings. The desktop will not be recorded."); }
+                {
+                    return Missing(CapturePhase.WaitingForTarget,
+                        "Select a window in Capture settings. The desktop will not be recorded.");
+                }
                 var candidates = List(settings.WindowExecutable, settings.WindowClass);
                 if (candidates.Count > 1)
-                    { return Missing(CapturePhase.WaitingForTarget, "Multiple matching windows are open. Close the extra windows to resume."); }
+                {
+                    return Missing(CapturePhase.WaitingForTarget,
+                        "Multiple matching windows are open. Close the extra windows to resume.");
+                }
                 if (candidates.Count != 1 || !SameWindow(bound, candidates[0]))
-                    { return Missing(CapturePhase.TargetClosed, "Application unavailable. Restore the original window or select another."); }
+                {
+                    return Missing(CapturePhase.TargetClosed,
+                        "Application unavailable. Restore the original window or select another.");
+                }
                 if (IsIconic(new IntPtr(bound.Handle)))
-                    { return Missing(CapturePhase.TargetMinimized, "Application unavailable. Restore the selected window to resume."); }
-                if (!Present(bound)) { return Missing(CapturePhase.TargetClosed, "Application unavailable. Select another window."); }
+                {
+                    return Missing(CapturePhase.TargetMinimized,
+                        "Application unavailable. Restore the selected window to resume.");
+                }
+                if (!Present(bound))
+                {
+                    return Missing(CapturePhase.TargetClosed, "Application unavailable. Select another window.");
+                }
                 available = true;
-                return new WindowTargetSnapshot { Handle = bound.Handle, ProcessId = bound.ProcessId,
-                    ProcessStartedUtcTicks = bound.ProcessStartedUtcTicks, Generation = generation,
+                return new WindowTargetSnapshot
+                {
+                    Handle = bound.Handle,
+                    ProcessId = bound.ProcessId,
+                    ProcessStartedUtcTicks = bound.ProcessStartedUtcTicks,
+                    Generation = generation,
                     ApplicationName = Path.GetFileNameWithoutExtension(settings.WindowExecutable),
-                    Phase = CapturePhase.Starting, Reason = "Preparing capture of the selected window." };
+                    Phase = CapturePhase.Starting,
+                    Reason = "Preparing capture of the selected window."
+                };
             }
         }
 
@@ -188,7 +291,10 @@ namespace F10Recorder
 
         WindowTargetSnapshot Missing(CapturePhase phase, string reason)
         {
-            if (available) { generation++; }
+            if (available)
+            {
+                generation++;
+            }
             available = false;
             return new WindowTargetSnapshot { Phase = phase, Reason = reason, Generation = generation };
         }
@@ -197,7 +303,10 @@ namespace F10Recorder
         {
             lock (gate)
             {
-                if (disposed) { return; }
+                if (disposed)
+                {
+                    return;
+                }
                 disposed = true;
                 Release(bound);
             }
@@ -206,7 +315,9 @@ namespace F10Recorder
         delegate bool EnumWindow(IntPtr window, IntPtr parameter);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
         [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int maximum);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int GetWindowText(IntPtr window,
+            StringBuilder text, int maximum);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
         [DllImport("user32.dll", EntryPoint = "SetPropW", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetProp(IntPtr window, string name, IntPtr value);
         [DllImport("user32.dll", EntryPoint = "GetPropW", CharSet = CharSet.Unicode)] static extern IntPtr GetProp(IntPtr window, string name);
