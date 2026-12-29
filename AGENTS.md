@@ -7,14 +7,16 @@
 
 ## Choose the task
 
-Start from the user's request. Standing permission alone starts no work.
-Questions, retrospectives and read-only investigations stay advisory.
-Independent reviewers report findings without writing.
+Use the current request and the user's personal instructions to determine
+what is authorized. Repository procedures grant no permissions. Keep
+questions, retrospectives and independent reviews read-only.
 
 Verify [permission](docs/agents/issue-tracker.md#verify-permission)
 and [ownership](docs/agents/issue-tracker.md#scope-and-ownership) before acting.
-Coordination alone grants no execution assignment. Execute at most one issue
-per session and keep the same writer and worktree for review fixes.
+Coordination alone stops before selection or dispatch. Serialize shared
+capture, calibration and benchmarks. Confirm handoffs before changing owners.
+Execute at most one issue per session with one primary writer and an
+isolated worktree. Keep the same writer and worktree for review fixes.
 For [backlog audits](docs/agents/issue-tracker.md#backlog-maintenance),
 report proposed changes. Apply them only under a maintenance or delivery assignment.
 
@@ -32,7 +34,7 @@ Check [integration turns](docs/agents/issue-tracker.md#final-integration) when P
 - Report milestones and continue authorized work in the same turn, including gathering missing evidence. For [technical blockers](docs/agents/issue-tracker.md#blocker-recovery), try at least two distinct approaches when feasible. Stop only at verified completion, a user pause or exhaustion of authorized paths. Report changes, evidence and gaps.
 - Prepare independent work first. Group foreseeable permissions into one precise request with scope, limits and conditions.
 - For multi-stage work, handoffs or resumption, use the [issue checkpoint, acceptance matrix and resumption procedure](docs/agents/issue-tracker.md#issue-checkpoint). Keep release qualification separate unless in scope.
-- Carry existing task authorization forward. Implementation or a local commit alone does not authorize pushing, merging, installing or publishing.
+- Push only within authorized delivery scope to the owned task branch. Obtain explicit owner approval in chat for the exact reviewed revision before merging. Reconfirm if the head changes. Implementation alone does not authorize installation or release.
 - Preserve user media, settings, installed recorder/startup state and game/NVIDIA preferences. Use isolated test profiles and outputs. Restore temporary changes and stop only task-owned processes. Verify [recording permission](docs/agents/issue-tracker.md#recording-permission) for each batch or retry. Require explicit microphone consent.
 
 ## Architecture
