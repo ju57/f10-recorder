@@ -25,7 +25,7 @@ public sealed class RecordingProfileState
 // a journal left by a failed paired commit blocks automatic recovery/activation.
 public sealed class RecordingProfile
 {
-    readonly string directory;
+    readonly string _directory;
     public Settings Settings
     {
         get; private set;
@@ -44,7 +44,7 @@ public sealed class RecordingProfile
     }
     RecordingProfile(string directory)
     {
-        this.directory = Path.GetFullPath(directory);
+        _directory = Path.GetFullPath(directory);
     }
     public static RecordingProfile Load(string directory)
     {
@@ -78,14 +78,14 @@ public sealed class RecordingProfile
     }
     public void Commit(Settings settings, bool paused, bool userStopped, bool activationRequired)
     {
-        var current = Load(directory);
+        var current = Load(_directory);
         if (!current.Status.CanWrite)
         {
             throw new IOException(current.Status.Message);
         }
         settings.Validate();
-        string settingsPath = Path.Combine(directory, "settings.json"), statePath = Path.Combine(directory,
-            "worker-state.json"), journal = Path.Combine(directory, "profile-migration.json");
+        string settingsPath = Path.Combine(_directory, "settings.json"), statePath = Path.Combine(_directory,
+            "worker-state.json"), journal = Path.Combine(_directory, "profile-migration.json");
         var state = new RecordingProfileState
         {
             Paused = paused,
@@ -113,7 +113,7 @@ public sealed class RecordingProfile
         ProfileDocuments.WriteSettings(settingsPath, settings, true);
         ProfileDocuments.WriteState(statePath, state, true);
         File.Delete(journal);
-        var committed = Load(directory);
+        var committed = Load(_directory);
         Settings = committed.Settings;
         State = committed.State;
         Status = committed.Status;
@@ -121,14 +121,14 @@ public sealed class RecordingProfile
     }
     public void PersistState(bool paused, bool userStopped)
     {
-        var current = Load(directory);
+        var current = Load(_directory);
         if (!current.Status.CanWrite || current.Status.ActivationRequired)
         {
             throw new IOException(current.Status.Message);
         }
         current.State.Paused = paused;
         current.State.UserStopped = userStopped;
-        ProfileDocuments.WriteState(Path.Combine(directory, "worker-state.json"), current.State);
+        ProfileDocuments.WriteState(Path.Combine(_directory, "worker-state.json"), current.State);
         State = current.State;
     }
 }

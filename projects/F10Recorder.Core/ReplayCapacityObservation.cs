@@ -13,16 +13,16 @@ internal static class ReplayCapacityPolicy
 internal sealed class ReplayCapacityObservation<T>
 {
     internal sealed record Completed(T Value, long Started, long Finished);
-    readonly Func<T> observe;
-    readonly Func<long> timestamp;
+    readonly Func<T> _observe;
+    readonly Func<long> _timestamp;
     Task<Completed> pending;
-    long lastStarted, lastFinished;
-    internal long LastStarted => Volatile.Read(ref lastStarted);
-    internal long LastFinished => Volatile.Read(ref lastFinished);
+    long _lastStarted, _lastFinished;
+    internal long LastStarted => Volatile.Read(ref _lastStarted);
+    internal long LastFinished => Volatile.Read(ref _lastFinished);
     internal ReplayCapacityObservation(Func<T> observe, Func<long> timestamp = null)
     {
-        this.observe = observe ?? throw new ArgumentNullException(nameof(observe));
-        this.timestamp = timestamp ?? Stopwatch.GetTimestamp;
+        _observe = observe ?? throw new ArgumentNullException(nameof(observe));
+        _timestamp = timestamp ?? Stopwatch.GetTimestamp;
     }
     // Called only by the serialized supervisor. The query never enters its
     // owner's stop lock, and no cancellation pretends to establish query absence.
@@ -32,19 +32,19 @@ internal sealed class ReplayCapacityObservation<T>
         {
             return false;
         }
-        long started = timestamp();
-        Volatile.Write(ref lastStarted, started);
-        Volatile.Write(ref lastFinished, 0);
+        long started = _timestamp();
+        Volatile.Write(ref _lastStarted, started);
+        Volatile.Write(ref _lastFinished, 0);
         pending = Task.Run(() =>
         {
             T value;
             try
             {
-                value = observe();
+                value = _observe();
             }
             finally
             {
-                Volatile.Write(ref lastFinished, timestamp());
+                Volatile.Write(ref _lastFinished, _timestamp());
             }
             long finished = LastFinished;
             if (finished < started)

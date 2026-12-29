@@ -79,19 +79,19 @@ internal sealed record MicrophoneState(MicrophoneRevision Revision, MicrophoneCh
 // reconstructed at delivery time from the current status.
 internal sealed class MicrophoneInput
 {
-    readonly Guid session = Guid.NewGuid();
-    long revision, allowedFrom, nextFrame;
-    MicrophoneChoice choice;
-    MicrophoneAccess access;
-    bool unsupportedPlayback;
-    float? peak;
+    readonly Guid _session = Guid.NewGuid();
+    long _revision, _allowedFrom, _nextFrame;
+    MicrophoneChoice _choice;
+    MicrophoneAccess _access;
+    bool _hasUnsupportedPlayback;
+    float? _peak;
 
-    internal MicrophoneInput(MicrophoneChoice saved) => choice = saved;
-    internal MicrophoneState State => new(new(session, revision), choice, access, peak, unsupportedPlayback);
+    internal MicrophoneInput(MicrophoneChoice saved) => _choice = saved;
+    internal MicrophoneState State => new(new(_session, _revision), _choice, _access, _peak, _hasUnsupportedPlayback);
 
     internal bool Select(MicrophoneRevision expected, string id, IReadOnlyList<MicrophoneDevice> devices, long frame)
     {
-        if (expected != State.Revision || string.IsNullOrWhiteSpace(id) || id == choice.Id)
+        if (expected != State.Revision || string.IsNullOrWhiteSpace(id) || id == _choice.Id)
         {
             return false;
         }
@@ -106,15 +106,15 @@ internal sealed class MicrophoneInput
 
     internal void Observe(IReadOnlyList<MicrophoneDevice> devices, long frame)
     {
-        var device = devices.SingleOrDefault(d => d.Id == choice.Id && choice.Id.Length > 0);
+        var device = devices.SingleOrDefault(d => d.Id == _choice.Id && _choice.Id.Length > 0);
         var current = device?.Access ?? MicrophoneAccess.Missing;
         // Losing permission revokes intent. Reconnecting an absent device preserves it.
-        var next = choice with
+        var next = _choice with
         {
-            Name = device?.Name ?? choice.Name,
-            Mode = current == MicrophoneAccess.Denied ? "disabled" : choice.Mode
+            Name = device?.Name ?? _choice.Name,
+            Mode = current == MicrophoneAccess.Denied ? "disabled" : _choice.Mode
         };
-        if (choice != next || access != current)
+        if (_choice != next || _access != current)
         {
             Transition(next, current, frame);
         }
@@ -132,32 +132,32 @@ internal sealed class MicrophoneInput
         {
             return false;
         }
-        if (choice.Mode == command.TargetMode)
+        if (_choice.Mode == command.TargetMode)
         {
             return false;
         }
-        Transition(choice with
+        Transition(_choice with
         {
             Mode = command.TargetMode
-        }, access, frame);
+        }, _access, frame);
         return true;
     }
 
-    internal bool ToggleMute(long frame) => choice.Mode is "enabled" or "muted" &&
+    internal bool ToggleMute(long frame) => _choice.Mode is "enabled" or "muted" &&
         Apply(new(State.Revision, State.Action), frame);
 
     // Samples from a previous client or a pending permission or persistence
     // check must not pass through a new lease.
-    internal void InvalidateSamples(long frame) => Transition(choice, access, frame);
+    internal void InvalidateSamples(long frame) => Transition(_choice, _access, frame);
 
     // Sample positions belong to a capture epoch. Preferences belong to the
     // worker and survive a pause, source change or supervised restart.
     internal void ResetTimeline(bool unsupportedPlayback = false)
     {
-        this.unsupportedPlayback = unsupportedPlayback;
-        allowedFrom = nextFrame = 0;
-        peak = null;
-        revision++;
+        _hasUnsupportedPlayback = unsupportedPlayback;
+        _allowedFrom = _nextFrame = 0;
+        _peak = null;
+        _revision++;
     }
 
     void Transition(MicrophoneChoice next, MicrophoneAccess availability, long frame)
@@ -166,11 +166,11 @@ internal sealed class MicrophoneInput
         {
             throw new ArgumentOutOfRangeException(nameof(frame));
         }
-        choice = next;
-        access = availability;
-        peak = null;
-        allowedFrom = Math.Max(allowedFrom, Math.Max(frame, nextFrame));
-        revision++;
+        _choice = next;
+        _access = availability;
+        _peak = null;
+        _allowedFrom = Math.Max(_allowedFrom, Math.Max(frame, _nextFrame));
+        _revision++;
     }
 
     // One normalized mono input over a stereo playback block on the shared sample clock.
@@ -179,26 +179,26 @@ internal sealed class MicrophoneInput
     internal void Mix(Span<float> stereo, long start, ReadOnlySpan<float> mono,
         long acquiredAt, MicrophoneRevision lease)
     {
-        if (stereo.Length == 0 || stereo.Length % 2 != 0 || start < nextFrame)
+        if (stereo.Length == 0 || stereo.Length % 2 != 0 || start < _nextFrame)
         {
             throw new ArgumentException("Expected an advancing stereo block.");
         }
-        nextFrame = checked(start + stereo.Length / 2);
-        peak = null;
-        if (unsupportedPlayback || lease.Session != session || lease.Number != revision ||
-            access != MicrophoneAccess.Available ||
-            choice.Mode != "enabled" || mono.IsEmpty || acquiredAt < 0 || acquiredAt >= nextFrame)
+        _nextFrame = checked(start + stereo.Length / 2);
+        _peak = null;
+        if (_hasUnsupportedPlayback || lease.Session != _session || lease.Number != _revision ||
+            _access != MicrophoneAccess.Available ||
+            _choice.Mode != "enabled" || mono.IsEmpty || acquiredAt < 0 || acquiredAt >= _nextFrame)
         {
             return;
         }
 
-        long first = Math.Max(Math.Max(start, allowedFrom), acquiredAt);
-        if (first >= nextFrame || first - acquiredAt >= mono.Length)
+        long first = Math.Max(Math.Max(start, _allowedFrom), acquiredAt);
+        if (first >= _nextFrame || first - acquiredAt >= mono.Length)
         {
             return;
         }
         int offset = (int)(first - acquiredAt);
-        int count = (int)Math.Min(mono.Length - offset, nextFrame - first);
+        int count = (int)Math.Min(mono.Length - offset, _nextFrame - first);
         var input = mono.Slice(offset, count);
         foreach (float sample in input)
         {
@@ -216,6 +216,6 @@ internal sealed class MicrophoneInput
             stereo[channel + 1] = Math.Clamp(stereo[channel + 1] + sample, -1f, 1f);
             channel += 2;
         }
-        peak = Math.Min(1f, level);
+        _peak = Math.Min(1f, level);
     }
 }

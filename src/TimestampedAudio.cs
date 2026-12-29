@@ -14,11 +14,11 @@ namespace F10Recorder
     // No seeking, indexing, compression or wall-clock timestamps are involved.
     internal sealed class TimestampedAudio
     {
-        readonly Stream output;
-        readonly int sampleRate, blockAlign;
-        readonly bool separate;
-        long nextSample = -1;
-        long lastPacketStart = -1;
+        readonly Stream _output;
+        readonly int _sampleRate, _blockAlign;
+        readonly bool _isSeparate;
+        long _nextSample = -1;
+        long _lastPacketStart = -1;
         internal TimestampedAudio(Stream output, int rate, int channels, string format,
             AudioTrackLayout layout = AudioTrackLayout.Mixed)
         {
@@ -26,13 +26,13 @@ namespace F10Recorder
             {
                 throw new ArgumentOutOfRangeException(nameof(layout));
             }
-            separate = layout == AudioTrackLayout.Separate;
-            if (separate && (rate != 48000 || channels != 2 || format != "f32le"))
+            _isSeparate = layout == AudioTrackLayout.Separate;
+            if (_isSeparate && (rate != 48000 || channels != 2 || format != "f32le"))
             {
                 throw new NotSupportedException("Separate tracks require 48 kHz stereo float playback.");
             }
-            this.output = output;
-            sampleRate = rate;
+            _output = output;
+            _sampleRate = rate;
             int bits;
             switch (format)
             {
@@ -56,7 +56,7 @@ namespace F10Recorder
             {
                 throw new ArgumentException("Invalid audio format.");
             }
-            blockAlign = checked(channels * bits / 8);
+            _blockAlign = checked(channels * bits / 8);
             byte[] header = Join(Element(0x1A45DFA3, Join(UInt(0x4286, 1), UInt(0x42F7, 1), UInt(0x42F2, 4),
                 UInt(0x42F3, 8), Text(0x4282, "matroska"), UInt(0x4287, 4), UInt(0x4285, 2))), Id(0x18538067),
                 new byte[] { 1, 255, 255, 255, 255, 255, 255, 255 });
@@ -71,13 +71,13 @@ namespace F10Recorder
             byte[] Track(int id) => Element(0xAE, Join(UInt(0xD7, id), UInt(0x73C5, id),
                 UInt(0x83, 2), UInt(0x9C, 0), Text(0x86, format == "f32le" ? "A_PCM/FLOAT/IEEE" : "A_PCM/INT/LIT"),
                 Element(0xE1, Join(Element(0xB5, frequency), UInt(0x9F, channels), UInt(0x6264, bits)))));
-            var track = Element(0x1654AE6B, separate ? Join(Track(1), Track(2)) : Track(1));
+            var track = Element(0x1654AE6B, _isSeparate ? Join(Track(1), Track(2)) : Track(1));
             output.Write(info, 0, info.Length);
             output.Write(track, 0, track.Length);
         }
         internal void Write(byte[] data, int offset, int count, long samplePosition)
         {
-            if (nextSample >= 0 && samplePosition != nextSample)
+            if (_nextSample >= 0 && samplePosition != _nextSample)
             {
                 throw new IOException("PCM timeline must be contiguous; fill gaps with silence before transport.");
             }
@@ -88,35 +88,35 @@ namespace F10Recorder
         // acquisition time rather than manufacturing per-packet silence here.
         internal void WriteAcquired(byte[] data, int offset, int count, long samplePosition, byte[] microphone = null)
         {
-            if (data == null || samplePosition < 0 || count <= 0 || count % blockAlign != 0 || offset < 0 ||
+            if (data == null || samplePosition < 0 || count <= 0 || count % _blockAlign != 0 || offset < 0 ||
                 offset > data.Length - count)
             {
                 throw new ArgumentException("Invalid PCM block.");
             }
-            if (separate != (microphone != null) || microphone != null && microphone.Length < count)
+            if (_isSeparate != (microphone != null) || microphone != null && microphone.Length < count)
             {
                 throw new ArgumentException("PCM payload does not match the fixed track layout.");
             }
-            if (lastPacketStart >= 0 && samplePosition <= lastPacketStart)
+            if (_lastPacketStart >= 0 && samplePosition <= _lastPacketStart)
             {
                 throw new IOException("PCM acquisition timestamps must advance.");
             }
-            long microseconds = checked(samplePosition * 1000000) / sampleRate;
+            long microseconds = checked(samplePosition * 1000000) / _sampleRate;
             byte[] time = UInt(0xE7, microseconds), block = Join(Id(0xA3), Size(count + 4L), new byte[] { 0x81, 0,
                 0, 0x80 });
             // Both tracks share the cluster timestamp and a zero relative offset.
-            long clusterSize = time.Length + (block.Length + (long)count) * (separate ? 2 : 1);
+            long clusterSize = time.Length + (block.Length + (long)count) * (_isSeparate ? 2 : 1);
             byte[] header = Join(Id(0x1F43B675), Size(clusterSize), time, block);
-            output.Write(header, 0, header.Length);
-            output.Write(data, offset, count);
-            if (separate)
+            _output.Write(header, 0, header.Length);
+            _output.Write(data, offset, count);
+            if (_isSeparate)
             {
                 block[^4] = 0x82;
-                output.Write(block, 0, block.Length);
-                output.Write(microphone, 0, count);
+                _output.Write(block, 0, block.Length);
+                _output.Write(microphone, 0, count);
             }
-            nextSample = samplePosition + count / blockAlign;
-            lastPacketStart = samplePosition;
+            _nextSample = samplePosition + count / _blockAlign;
+            _lastPacketStart = samplePosition;
         }
         static byte[] Id(uint value)
         {

@@ -17,9 +17,9 @@ internal sealed class ReplayMp4Expectation
     internal readonly long AudioPrimingSamples;
     internal readonly bool Audio;
     internal readonly string Fingerprint;
-    readonly byte[] sps, pps;
-    readonly ReplayExpectedPicture[] pictures;
-    readonly ReplayExpectedAudio[] audio, microphone;
+    readonly byte[] _sps, _pps;
+    readonly ReplayExpectedPicture[] _pictures;
+    readonly ReplayExpectedAudio[] _audio, _microphone;
 
     internal ReplayMp4Expectation(int framesPerSecond, double firstVideoSeconds, ReadOnlySpan<byte> sps,
         ReadOnlySpan<byte> pps, IEnumerable<ReplayExpectedPicture> pictures,
@@ -33,24 +33,24 @@ internal sealed class ReplayMp4Expectation
         }
         FramesPerSecond = framesPerSecond;
         FirstVideoSeconds = firstVideoSeconds;
-        this.sps = sps.ToArray();
-        this.pps = pps.ToArray();
-        this.pictures = pictures?.Take(216001).ToArray() ?? throw new IOException("Missing replay picture proof.");
-        this.audio = audio?.Take(84401).ToArray() ?? [];
-        this.microphone = microphone?.Take(84401).ToArray();
+        _sps = sps.ToArray();
+        _pps = pps.ToArray();
+        _pictures = pictures?.Take(216001).ToArray() ?? throw new IOException("Missing replay picture proof.");
+        _audio = audio?.Take(84401).ToArray() ?? [];
+        _microphone = microphone?.Take(84401).ToArray();
         Audio = audio != null;
         AudioPrimingSamples = audioPrimingSamples;
-        if (this.pictures.Length < framesPerSecond || this.pictures.Length > 216000
-            || this.pictures[0]?.Idr != true || this.pictures.Any(p => p == null || !Digest(p.CodedSha256) ||
+        if (_pictures.Length < framesPerSecond || _pictures.Length > 216000
+            || _pictures[0]?.Idr != true || _pictures.Any(p => p == null || !Digest(p.CodedSha256) ||
                 !Digest(p.PacketSha256))
-            || Audio && (this.audio.Length == 0 || this.audio.Length > 84400 || audioPrimingSamples is < 0 or > 8192
-                || this.audio.Any(a => a == null || a.Duration is < 1 or > 1024 || !Digest(a.PayloadSha256)))
+            || Audio && (_audio.Length == 0 || _audio.Length > 84400 || audioPrimingSamples is < 0 or > 8192
+                || _audio.Any(a => a == null || a.Duration is < 1 or > 1024 || !Digest(a.PayloadSha256)))
             || !Audio && audioPrimingSamples != 0)
         {
             throw new IOException("Missing, unbounded or malformed replay coded-byte proof.");
         }
-        if (this.microphone != null && (!Audio || this.microphone.Length != this.audio.Length ||
-            this.microphone.Where((a, n) => a == null || a.Duration != this.audio[n].Duration ||
+        if (_microphone != null && (!Audio || _microphone.Length != _audio.Length ||
+            _microphone.Where((a, n) => a == null || a.Duration != _audio[n].Duration ||
                 !Digest(a.PayloadSha256)).Any()))
         {
             throw new IOException("Missing or misaligned microphone source proof.");
@@ -60,20 +60,20 @@ internal sealed class ReplayMp4Expectation
             version = "replay-source-expectation-v1",
             framesPerSecond,
             firstVideoSeconds,
-            sps = this.sps,
-            pps = this.pps,
-            pictures = this.pictures,
+            sps = _sps,
+            pps = _pps,
+            pictures = _pictures,
             Audio,
             audioPrimingSamples,
-            audio = this.audio
+            audio = _audio
         })));
-        if (this.microphone != null)
+        if (_microphone != null)
         {
             Fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
             {
                 version = "replay-source-expectation-separate-v1",
                 systemAndVideo = Fingerprint,
-                microphone = this.microphone
+                microphone = _microphone
             })));
         }
     }
@@ -82,7 +82,7 @@ internal sealed class ReplayMp4Expectation
     internal ReplayIntegrityResult Verify(ReplayMp4Index output, Action check = null)
     {
         check?.Invoke();
-        int count = !Audio ? 0 : microphone == null ? 1 : 2;
+        int count = !Audio ? 0 : _microphone == null ? 1 : 2;
         if (output?.Tracks == null || output.Tracks.Count != count + 1
             || output.Tracks.Count(t => t.Kind == "vide") != 1 || output.Tracks.Count(t => t.Kind == "soun") != count)
         {
@@ -91,20 +91,20 @@ internal sealed class ReplayMp4Expectation
         var video = output.Tracks.Single(t => t.Kind == "vide");
         VerifyVideo(video, check);
         var sounds = output.Tracks.Where(t => t.Kind == "soun").ToArray();
-        if (microphone != null && (video.Id != 1 || sounds[0].Id != 2 || sounds[1].Id != 3))
+        if (_microphone != null && (video.Id != 1 || sounds[0].Id != 2 || sounds[1].Id != 3))
         {
             throw new IOException("Replay system and microphone track identities changed.");
         }
         if (Audio)
         {
-            VerifyAudio(sounds[0], audio, check);
+            VerifyAudio(sounds[0], _audio, check);
         }
-        if (microphone != null)
+        if (_microphone != null)
         {
-            VerifyAudio(sounds[1], microphone, check);
+            VerifyAudio(sounds[1], _microphone, check);
         }
         check?.Invoke();
-        return new(pictures.Length, audio.Length + (microphone?.Length ?? 0));
+        return new(_pictures.Length, _audio.Length + (_microphone?.Length ?? 0));
     }
 
     void VerifyAudio(ReplayMp4Track track, ReplayExpectedAudio[] audio, Action check)
@@ -145,23 +145,23 @@ internal sealed class ReplayMp4Expectation
             throw new IOException("Missing final MP4 video evidence.");
         }
         long expectedTicks =
-            video.MovieTimescale == 0 ? -1 : checked((pictures.Length * (long)video.MovieTimescale +
+            video.MovieTimescale == 0 ? -1 : checked((_pictures.Length * (long)video.MovieTimescale +
             FramesPerSecond - 1) / FramesPerSecond);
-        if (!video.Sps.AsSpan().SequenceEqual(sps) || !video.Pps.AsSpan().SequenceEqual(pps)
-            || video.MediaStart != 0 || video.Samples.Count != pictures.Length
+        if (!video.Sps.AsSpan().SequenceEqual(_sps) || !video.Pps.AsSpan().SequenceEqual(_pps)
+            || video.MediaStart != 0 || video.Samples.Count != _pictures.Length
             || video.PresentationTicks != expectedTicks
             || Math.Abs(video.DelaySeconds - FirstVideoSeconds) > 1d / 48000 + .000001)
         {
             throw new IOException("Final MP4 video configuration, source boundary or picture count changed.");
         }
-        for (int n = 0; n < pictures.Length; n++)
+        for (int n = 0; n < _pictures.Length; n++)
         {
             if ((n & 255) == 0)
             {
                 check?.Invoke();
             }
             var actual = video.Samples[n];
-            var expected = pictures[n];
+            var expected = _pictures[n];
             if (actual.Idr != expected.Idr || actual.CodedSha256 != expected.CodedSha256 ||
                 actual.PacketSha256 != expected.PacketSha256
                 || Math.Abs(actual.Dts / (double)video.Timescale - n / (double)FramesPerSecond) > .000022
@@ -171,6 +171,6 @@ internal sealed class ReplayMp4Expectation
             }
         }
         check?.Invoke();
-        return pictures.Length;
+        return _pictures.Length;
     }
 }

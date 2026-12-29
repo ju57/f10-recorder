@@ -44,15 +44,15 @@ internal sealed class ReplayMp4PacketWriter
 {
     const uint MediaScale = 48000, MovieScale = 720000;
     sealed record Sample(long Offset, int Bytes, uint Duration, bool Idr);
-    readonly Stream output;
-    readonly Action check;
-    readonly ReplayMp4WriteTiming timing;
-    readonly int fps, expectedPictures, reserve;
-    readonly long firstTicks, audioPriming, logicalSamples, movieOffset, mediaOffset;
-    readonly byte[] sps, pps;
-    readonly ReplayExpectedAudio[] expectedAudio;
-    readonly List<Sample> video = [], audio = [], microphone;
-    readonly int width, height;
+    readonly Stream _output;
+    readonly Action _check;
+    readonly ReplayMp4WriteTiming _timing;
+    readonly int _fps, _expectedPictures, _reserve;
+    readonly long _firstTicks, _audioPriming, _logicalSamples, _movieOffset, _mediaOffset;
+    readonly byte[] _sps, _pps;
+    readonly ReplayExpectedAudio[] _expectedAudio;
+    readonly List<Sample> _video = [], _audio = [], _microphone;
+    readonly int _width, _height;
     // Completed means final metadata and Flush succeeded. The caller still
     // owns stream disposal and must attest closure before validating output.
     internal ReplayMp4WriterState State
@@ -60,26 +60,26 @@ internal sealed class ReplayMp4PacketWriter
         get; private set;
     }
     bool Finished => State != ReplayMp4WriterState.Active;
-    long checkedAt;
+    long _checkedAt;
     void Check(bool force = false)
     {
-        if (!force && Stopwatch.GetElapsedTime(checkedAt).TotalMilliseconds < 100)
+        if (!force && Stopwatch.GetElapsedTime(_checkedAt).TotalMilliseconds < 100)
         {
             return;
         }
-        long at = timing == null ? 0 : Stopwatch.GetTimestamp();
+        long at = _timing == null ? 0 : Stopwatch.GetTimestamp();
         try
         {
-            check?.Invoke();
+            _check?.Invoke();
         }
         finally
         {
-            if (timing != null)
+            if (_timing != null)
             {
-                timing.GuardMilliseconds += Stopwatch.GetElapsedTime(at).TotalMilliseconds;
+                _timing.GuardMilliseconds += Stopwatch.GetElapsedTime(at).TotalMilliseconds;
             }
         }
-        checkedAt = Stopwatch.GetTimestamp();
+        _checkedAt = Stopwatch.GetTimestamp();
     }
     IOException Failure(string reason)
     {
@@ -109,52 +109,52 @@ internal sealed class ReplayMp4PacketWriter
         {
             throw new NotSupportedException("Packet-MP4 AVC profile requires a different configuration writer.");
         }
-        this.output = output;
-        this.check = check;
-        this.timing = timing;
-        this.fps = fps;
-        expectedPictures = pictures;
-        this.sps = sps.ToArray();
-        this.pps = pps.ToArray();
+        _output = output;
+        _check = check;
+        _timing = timing;
+        _fps = fps;
+        _expectedPictures = pictures;
+        _sps = sps.ToArray();
+        _pps = pps.ToArray();
         var avc = new ReplayAvcPictureLayout();
-        avc.Configuration(7, this.sps);
-        avc.Configuration(8, this.pps);
-        width = avc.Width;
-        height = avc.Height;
+        avc.Configuration(7, _sps);
+        avc.Configuration(8, _pps);
+        _width = avc.Width;
+        _height = avc.Height;
         if (!Enum.IsDefined(layout) || layout == AudioTrackLayout.Separate && (audio == null || fps > 60))
         {
             throw new IOException("Unsupported packet-MP4 track layout or clock.");
         }
         if (layout == AudioTrackLayout.Separate)
         {
-            microphone = [];
+            _microphone = [];
         }
-        expectedAudio = audio?.Take(84401).ToArray();
-        this.audioPriming = audioPriming;
-        this.logicalSamples = logicalSamples;
-        if (expectedAudio == null ? audioPriming != 0 || logicalSamples != 0
-            : expectedAudio.Length is < 1 or > 84400 || expectedAudio.Any(a => a == null || a.Duration is < 1 or > 1024)
-                || expectedAudio.Take(expectedAudio.Length - 1).Any(a => a.Duration != 1024)
+        _expectedAudio = audio?.Take(84401).ToArray();
+        _audioPriming = audioPriming;
+        _logicalSamples = logicalSamples;
+        if (_expectedAudio == null ? audioPriming != 0 || logicalSamples != 0
+            : _expectedAudio.Length is < 1 or > 84400 || _expectedAudio.Any(a => a == null || a.Duration is < 1 or > 1024)
+                || _expectedAudio.Take(_expectedAudio.Length - 1).Any(a => a.Duration != 1024)
                 || logicalSamples is < 48000 or > 86400000 ||
-                    expectedAudio.Sum(a => a.Duration) - audioPriming != logicalSamples)
+                    _expectedAudio.Sum(a => a.Duration) - audioPriming != logicalSamples)
         {
             throw new IOException("Packet-MP4 AAC sample plan is incomplete.");
         }
-        firstTicks = checked((long)Math.Round(firstVideoSeconds * MovieScale));
-        reserve = pictures > fps * 300 ? 4 * 1048576 : 1048576;
+        _firstTicks = checked((long)Math.Round(firstVideoSeconds * MovieScale));
+        _reserve = pictures > fps * 300 ? 4 * 1048576 : 1048576;
         Write(Box("ftyp", Encoding.ASCII.GetBytes("isom"), U32(512), Encoding.ASCII.GetBytes("isomiso2avc1mp41")));
-        movieOffset = output.Position;
-        Write(U32((uint)reserve));
+        _movieOffset = output.Position;
+        Write(U32((uint)_reserve));
         Write(Encoding.ASCII.GetBytes("free"));
         byte[] zeros = new byte[65536];
-        int left = reserve - 8;
+        int left = _reserve - 8;
         while (left > 0)
         {
             int bytes = Math.Min(left, zeros.Length);
             Write(zeros.AsSpan(0, bytes));
             left -= bytes;
         }
-        mediaOffset = output.Position;
+        _mediaOffset = output.Position;
         Write(U32(1));
         Write(Encoding.ASCII.GetBytes("mdat"));
         Write(U64(0));
@@ -167,18 +167,18 @@ internal sealed class ReplayMp4PacketWriter
             for (int offset = 0; offset < bytes.Length;)
             {
                 int count = Math.Min(65536, bytes.Length - offset);
-                long at = timing == null ? 0 : Stopwatch.GetTimestamp();
-                output.Write(bytes.Slice(offset, count));
+                long at = _timing == null ? 0 : Stopwatch.GetTimestamp();
+                _output.Write(bytes.Slice(offset, count));
                 offset += count;
-                if (timing != null)
+                if (_timing != null)
                 {
-                    timing.WriteMilliseconds += Stopwatch.GetElapsedTime(at).TotalMilliseconds;
-                    timing.WrittenBytes += count;
-                    timing.Writes++;
+                    _timing.WriteMilliseconds += Stopwatch.GetElapsedTime(at).TotalMilliseconds;
+                    _timing.WrittenBytes += count;
+                    _timing.Writes++;
                 }
                 Check();
             }
-            if (output.Position > 64L * 1024 * 1024 * 1024)
+            if (_output.Position > 64L * 1024 * 1024 * 1024)
             {
                 throw new IOException("Packet-MP4 output bound.");
             }
@@ -193,12 +193,12 @@ internal sealed class ReplayMp4PacketWriter
     {
         try
         {
-            if (Finished || video.Count >= expectedPictures || sample.Length is < 5 or > 16777216 ||
-                video.Count == 0 && !idr)
+            if (Finished || _video.Count >= _expectedPictures || sample.Length is < 5 or > 16777216 ||
+                _video.Count == 0 && !idr)
             {
                 throw Failure("Unexpected packet-MP4 picture extent/order.");
             }
-            video.Add(new(output.Position, sample.Length, MediaScale / (uint)fps, idr));
+            _video.Add(new(_output.Position, sample.Length, MediaScale / (uint)_fps, idr));
             Write(sample);
         }
         catch
@@ -207,18 +207,18 @@ internal sealed class ReplayMp4PacketWriter
             throw;
         }
     }
-    internal void Audio(ReadOnlySpan<byte> sample) => WriteAudio(sample, audio);
-    internal void Microphone(ReadOnlySpan<byte> sample) => WriteAudio(sample, microphone);
+    internal void Audio(ReadOnlySpan<byte> sample) => WriteAudio(sample, _audio);
+    internal void Microphone(ReadOnlySpan<byte> sample) => WriteAudio(sample, _microphone);
     void WriteAudio(ReadOnlySpan<byte> sample, List<Sample> track)
     {
         try
         {
-            if (Finished || expectedAudio == null || track == null || track.Count >= expectedAudio.Length ||
+            if (Finished || _expectedAudio == null || track == null || track.Count >= _expectedAudio.Length ||
                 sample.Length is < 1 or > 65536)
             {
                 throw Failure("Unexpected packet-MP4 AAC extent/count.");
             }
-            track.Add(new(output.Position, sample.Length, (uint)expectedAudio[track.Count].Duration, false));
+            track.Add(new(_output.Position, sample.Length, (uint)_expectedAudio[track.Count].Duration, false));
             Write(sample);
         }
         catch
@@ -229,59 +229,59 @@ internal sealed class ReplayMp4PacketWriter
     }
     internal void Complete()
     {
-        if (Finished || video.Count != expectedPictures || audio.Count != (expectedAudio?.Length ?? 0)
-            || microphone != null && microphone.Count != audio.Count)
+        if (Finished || _video.Count != _expectedPictures || _audio.Count != (_expectedAudio?.Length ?? 0)
+            || _microphone != null && _microphone.Count != _audio.Count)
         {
             throw Failure("Incomplete packet-MP4 enabled samples.");
         }
         State = ReplayMp4WriterState.Poisoned;
         Check(true);
-        long end = output.Position;
-        long metadataAt = timing == null ? 0 : Stopwatch.GetTimestamp();
+        long end = _output.Position;
+        long metadataAt = _timing == null ? 0 : Stopwatch.GetTimestamp();
         byte[] movie = Movie();
-        if (timing != null)
+        if (_timing != null)
         {
-            timing.MetadataMilliseconds += Stopwatch.GetElapsedTime(metadataAt).TotalMilliseconds;
+            _timing.MetadataMilliseconds += Stopwatch.GetElapsedTime(metadataAt).TotalMilliseconds;
         }
-        if (movie.Length > reserve - 8)
+        if (movie.Length > _reserve - 8)
         {
             throw new IOException("Packet-MP4 movie metadata exceeded its reservation.");
         }
-        output.Position = movieOffset;
+        _output.Position = _movieOffset;
         Write(movie);
-        Write(U32(checked((uint)(reserve - movie.Length))));
+        Write(U32(checked((uint)(_reserve - movie.Length))));
         Write(Encoding.ASCII.GetBytes("free"));
-        output.Position = mediaOffset + 8;
-        Write(U64(checked((ulong)(end - mediaOffset))));
-        output.Position = end;
-        long flushAt = timing == null ? 0 : Stopwatch.GetTimestamp();
-        output.Flush();
-        if (timing != null)
+        _output.Position = _mediaOffset + 8;
+        Write(U64(checked((ulong)(end - _mediaOffset))));
+        _output.Position = end;
+        long flushAt = _timing == null ? 0 : Stopwatch.GetTimestamp();
+        _output.Flush();
+        if (_timing != null)
         {
-            timing.FlushMilliseconds += Stopwatch.GetElapsedTime(flushAt).TotalMilliseconds;
+            _timing.FlushMilliseconds += Stopwatch.GetElapsedTime(flushAt).TotalMilliseconds;
         }
         Check(true);
         State = ReplayMp4WriterState.Completed;
     }
     byte[] Movie()
     {
-        uint videoPresentation = checked((uint)((long)video.Count * MovieScale / fps));
-        uint videoDuration = checked((uint)(firstTicks + videoPresentation));
-        uint audioDuration = checked((uint)(logicalSamples * (MovieScale / MediaScale)));
+        uint videoPresentation = checked((uint)((long)_video.Count * MovieScale / _fps));
+        uint videoDuration = checked((uint)(_firstTicks + videoPresentation));
+        uint audioDuration = checked((uint)(_logicalSamples * (MovieScale / MediaScale)));
         byte[] header = new byte[100];
         Clock(header, MovieScale, Math.Max(videoDuration, audioDuration));
         Put(header, 20, 65536);
         header[24] = 1;
         Matrix(header, 36);
-        Put(header, 96, expectedAudio == null ? 2u : microphone == null ? 3u : 4u);
-        var tracks = new List<byte[]> { Track(1, video, videoDuration, videoPresentation) };
-        if (expectedAudio != null)
+        Put(header, 96, _expectedAudio == null ? 2u : _microphone == null ? 3u : 4u);
+        var tracks = new List<byte[]> { Track(1, _video, videoDuration, videoPresentation) };
+        if (_expectedAudio != null)
         {
-            tracks.Add(Track(2, audio, audioDuration, audioDuration));
+            tracks.Add(Track(2, _audio, audioDuration, audioDuration));
         }
-        if (microphone != null)
+        if (_microphone != null)
         {
-            tracks.Add(Track(3, microphone, audioDuration, audioDuration));
+            tracks.Add(Track(3, _microphone, audioDuration, audioDuration));
         }
         return Box("moov", [Box("mvhd", header), .. tracks]);
     }
@@ -298,8 +298,8 @@ internal sealed class ReplayMp4PacketWriter
             header[36] = 1;
         }
         Matrix(header, 40);
-        Put(header, 76, isVideo ? (uint)width << 16 : 0);
-        Put(header, 80, isVideo ? (uint)height << 16 : 0);
+        Put(header, 76, isVideo ? (uint)_width << 16 : 0);
+        Put(header, 80, isVideo ? (uint)_height << 16 : 0);
         byte[] media = new byte[24];
         Clock(media, MediaScale, checked((uint)samples.Sum(s => (long)s.Duration)));
         media[20] = 0x55;
@@ -311,18 +311,18 @@ internal sealed class ReplayMp4PacketWriter
         byte[] configuration;
         if (isVideo)
         {
-            BinaryPrimitives.WriteUInt16BigEndian(entry.AsSpan(24), checked((ushort)width));
-            BinaryPrimitives.WriteUInt16BigEndian(entry.AsSpan(26), checked((ushort)height));
+            BinaryPrimitives.WriteUInt16BigEndian(entry.AsSpan(24), checked((ushort)_width));
+            BinaryPrimitives.WriteUInt16BigEndian(entry.AsSpan(26), checked((ushort)_height));
             Put(entry, 28, 0x00480000);
             Put(entry, 32, 0x00480000);
             entry[41] = 1;
             entry[75] = 24;
             entry[76] = 255;
             entry[77] = 255;
-            configuration = Box("avcC", [new byte[] { 1, sps[1], sps[2], sps[3], 255, 225 },
-                U16((ushort)sps.Length), sps,
-                new byte[] { 1 }, U16((ushort)pps.Length), pps,
-                .. (sps[1] is 100 or 110 or 122 or 144 ? new[] { new byte[] { 253, 248, 248,
+            configuration = Box("avcC", [new byte[] { 1, _sps[1], _sps[2], _sps[3], 255, 225 },
+                U16((ushort)_sps.Length), _sps,
+                new byte[] { 1 }, U16((ushort)_pps.Length), _pps,
+                .. (_sps[1] is 100 or 110 or 122 or 144 ? new[] { new byte[] { 253, 248, 248,
                     0 } } : Array.Empty<byte[]>())]);
         }
         else
@@ -365,10 +365,10 @@ internal sealed class ReplayMp4PacketWriter
             uint[] keys = samples.Select((s, n) => (s, n)).Where(p => p.s.Idr).Select(p => (uint)p.n + 1).ToArray();
             tables.Add(Box("stss", new byte[4], U32((uint)keys.Length), Join(keys.Select(U32))));
         }
-        byte[] edits = isVideo && firstTicks != 0
-            ? Box("elst", new byte[4], U32(2), U32((uint)firstTicks), U32(uint.MaxValue), U32(65536),
+        byte[] edits = isVideo && _firstTicks != 0
+            ? Box("elst", new byte[4], U32(2), U32((uint)_firstTicks), U32(uint.MaxValue), U32(65536),
                 U32(presentation), U32(0), U32(65536))
-            : Box("elst", new byte[4], U32(1), U32(presentation), U32(isVideo ? 0u : (uint)audioPriming), U32(65536));
+            : Box("elst", new byte[4], U32(1), U32(presentation), U32(isVideo ? 0u : (uint)_audioPriming), U32(65536));
         return Box("trak", Box("tkhd", header), Box("edts", edits), Box("mdia", Box("mdhd", media), Box("hdlr",
             handler),
             Box("minf", Box(isVideo ? "vmhd" : "smhd", isVideo ? new byte[] { 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,

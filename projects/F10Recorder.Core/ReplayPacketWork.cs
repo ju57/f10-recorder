@@ -22,24 +22,24 @@ internal static class ReplayPacketWork
     {
         internal readonly CancellationToken Cancellation;
         internal readonly int Worker;
-        readonly Action guard;
-        readonly Action<long> report;
-        readonly int workerThread = Environment.CurrentManagedThreadId;
-        volatile bool active = true;
+        readonly Action _guard;
+        readonly Action<long> _report;
+        readonly int _workerThread = Environment.CurrentManagedThreadId;
+        volatile bool _isActive = true;
         internal Context(CancellationToken token, int worker, Action guard, Action<long> report)
         {
             Cancellation = token;
             Worker = worker;
-            this.guard = guard;
-            this.report = report;
+            _guard = guard;
+            _report = report;
         }
         void Require()
         {
-            if (!active)
+            if (!_isActive)
             {
                 throw new IOException("Expired packet-work borrow.");
             }
-            if (Environment.CurrentManagedThreadId != workerThread)
+            if (Environment.CurrentManagedThreadId != _workerThread)
             {
                 throw new IOException("Packet borrow escaped its worker thread.");
             }
@@ -47,24 +47,24 @@ internal static class ReplayPacketWork
         internal void Check()
         {
             Require();
-            if (!active)
+            if (!_isActive)
             {
                 throw new IOException("Expired packet-work borrow.");
             }
             Cancellation.ThrowIfCancellationRequested();
-            guard();
+            _guard();
             Cancellation.ThrowIfCancellationRequested();
         }
         internal void ReportOwnedCapacity(long bytes)
         {
             Require();
-            if (!active)
+            if (!_isActive)
             {
                 throw new IOException("Expired packet buffer borrow.");
             }
-            report(bytes);
+            _report(bytes);
         }
-        internal void End() => active = false;
+        internal void End() => _isActive = false;
     }
     sealed class Slot<T> where T : class, IDisposable
     {

@@ -238,12 +238,12 @@ namespace F10Recorder
     }
     public static class Log
     {
-        static readonly object Gate = new object();
+        static readonly object s_gate = new object();
         public static string DirectoryPath;
         public static string FileName = "recorder.log";
         public static void Write(string message)
         {
-            lock (Gate)
+            lock (s_gate)
             {
                 try
                 {

@@ -10,13 +10,13 @@ internal sealed class ReplayBoundaryProjection
 {
     internal readonly int Input, First, Count;
     internal readonly long FirstFrame;
-    readonly double start, end;
-    readonly long bytes;
-    readonly string sourceHash;
-    readonly byte[] sps, pps;
-    readonly long requestedFirst, requestedEnd, clockShift;
-    readonly ReplayInterval requestedInterval;
-    readonly int framesPerSecond;
+    readonly double _start, _end;
+    readonly long _bytes;
+    readonly string _sourceHash;
+    readonly byte[] _sps, _pps;
+    readonly long _requestedFirst, _requestedEnd, _clockShift;
+    readonly ReplayInterval _requestedInterval;
+    readonly int _framesPerSecond;
 
     ReplayBoundaryProjection(int input, int first, int count, long firstFrame, ReplayTransportInput source,
         ReplayInterval interval, int fps)
@@ -25,17 +25,17 @@ internal sealed class ReplayBoundaryProjection
         First = first;
         Count = count;
         FirstFrame = firstFrame;
-        start = source.Start;
-        end = source.End;
-        bytes = source.Index.Bytes;
-        sourceHash = source.Index.Sha256;
-        sps = source.Index.Sps.ToArray();
-        pps = source.Index.Pps.ToArray();
-        requestedInterval = interval;
-        framesPerSecond = fps;
-        requestedFirst = ReplayHybridPlan.FrameAtOrAfter(interval.Start, fps);
-        requestedEnd = ReplayHybridPlan.FrameAtOrAfter(interval.End, fps);
-        clockShift = checked(ReplayHybridPlan.OutputEpoch - (long)Math.Round(interval.Start * 90000));
+        _start = source.Start;
+        _end = source.End;
+        _bytes = source.Index.Bytes;
+        _sourceHash = source.Index.Sha256;
+        _sps = source.Index.Sps.ToArray();
+        _pps = source.Index.Pps.ToArray();
+        _requestedInterval = interval;
+        _framesPerSecond = fps;
+        _requestedFirst = ReplayHybridPlan.FrameAtOrAfter(interval.Start, fps);
+        _requestedEnd = ReplayHybridPlan.FrameAtOrAfter(interval.End, fps);
+        _clockShift = checked(ReplayHybridPlan.OutputEpoch - (long)Math.Round(interval.Start * 90000));
     }
 
     internal static ReplayBoundaryProjection Create(int input, ReplayTransportInput source,
@@ -57,12 +57,12 @@ internal sealed class ReplayBoundaryProjection
 
     internal bool Matches(ReplayHybridPlan plan, ReplayTransportInput source, ReplayInterval interval, int fps)
     {
-        if (interval != requestedInterval || fps != framesPerSecond
-            || plan == null || plan.FirstFrame != requestedFirst || plan.EndFrame != requestedEnd ||
-                plan.ClockShift != clockShift
-            || source?.Index == null || source.Start != start || source.End != end
-            || source.Index.Bytes != bytes || source.Index.Sha256 != sourceHash
-            || !source.Index.Sps.Span.SequenceEqual(sps) || !source.Index.Pps.Span.SequenceEqual(pps))
+        if (interval != _requestedInterval || fps != _framesPerSecond
+            || plan == null || plan.FirstFrame != _requestedFirst || plan.EndFrame != _requestedEnd ||
+                plan.ClockShift != _clockShift
+            || source?.Index == null || source.Start != _start || source.End != _end
+            || source.Index.Bytes != _bytes || source.Index.Sha256 != _sourceHash
+            || !source.Index.Sps.Span.SequenceEqual(_sps) || !source.Index.Pps.Span.SequenceEqual(_pps))
         {
             return false;
         }

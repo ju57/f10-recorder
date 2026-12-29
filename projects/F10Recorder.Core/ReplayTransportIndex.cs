@@ -146,16 +146,16 @@ internal static class ReplayTransportReader
 
     sealed class Scanner : IDisposable
     {
-        readonly int step;
-        readonly int audioTracks;
-        readonly Dictionary<int, int> counters = [];
-        readonly NalScanner nals;
-        readonly ReplayAvcPictureLayout layout = new();
+        readonly int _step;
+        readonly int _audioTracks;
+        readonly Dictionary<int, int> _counters = [];
+        readonly NalScanner _nals;
+        readonly ReplayAvcPictureLayout _layout = new();
         internal readonly AudioScanner Primary, Mic;
-        bool pat, pmt, videoActive;
-        int program = -1;
-        long videoOffset, videoPts;
-        int pcrs, videoPesBytes, videoPesExpected;
+        bool _hasPat, _hasPmt, _isVideoActive;
+        int _program = -1;
+        long _videoOffset, _videoPts;
+        int _pcrs, _videoPesBytes, _videoPesExpected;
         internal readonly List<ReplayTransportPicture> Pictures = [];
         internal readonly List<ReplayTransportTiming> Timing = [];
         internal byte[] Sps, Pps;
@@ -166,8 +166,8 @@ internal static class ReplayTransportReader
             {
                 throw new NotSupportedException("Replay transport frame clock is unsupported.");
             }
-            step = 90000 / fps;
-            this.audioTracks = audioTracks;
+            _step = 90000 / fps;
+            _audioTracks = audioTracks;
             if (audioTracks >= 1)
             {
                 Primary = new();
@@ -176,14 +176,14 @@ internal static class ReplayTransportReader
             {
                 Mic = new();
             }
-            nals = new NalScanner((type, bytes) =>
+            _nals = new NalScanner((type, bytes) =>
             {
                 byte[] previous = type == 7 ? Sps : Pps;
                 if (previous != null && !previous.AsSpan().SequenceEqual(bytes))
                 {
                     throw new NotSupportedException("Replay H264 parameter-set changes require the correctness-first exporter.");
                 }
-                layout.Configuration(type, bytes);
+                _layout.Configuration(type, bytes);
                 if (type == 7)
                 {
                     Sps = bytes;
@@ -192,7 +192,7 @@ internal static class ReplayTransportReader
                 {
                     Pps = bytes;
                 }
-            }, bytes => layout.Picture(bytes), checkStorage);
+            }, bytes => _layout.Picture(bytes), checkStorage);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -247,22 +247,22 @@ internal static class ReplayTransportReader
                         long clock = ((long)packet[6] << 25) | ((long)packet[7] << 17)
                             | ((long)packet[8] << 9) | ((long)packet[9] << 1) | (uint)(packet[10] >> 7);
                         AddTiming(new(offset + 6, clock, true));
-                        pcrs++;
+                        _pcrs++;
                     }
                 }
             }
             if (discontinuity)
             {
-                counters.Remove(pid);
+                _counters.Remove(pid);
             }
             if (pid != 8191 && payload)
             {
                 int counter = packet[3] & 15;
-                if (counters.TryGetValue(pid, out int expected) && counter != expected)
+                if (_counters.TryGetValue(pid, out int expected) && counter != expected)
                 {
                     throw new IOException("Replay TS continuity is broken.");
                 }
-                counters[pid] = (counter + 1) & 15;
+                _counters[pid] = (counter + 1) & 15;
             }
             if (!payload || start == PacketBytes)
             {
@@ -328,16 +328,16 @@ internal static class ReplayTransportReader
                 }
                 if (pid == 256)
                 {
-                    videoActive = true;
-                    videoOffset = offset;
-                    videoPts = pts;
+                    _isVideoActive = true;
+                    _videoOffset = offset;
+                    _videoPts = pts;
                     int pesLength = (data[4] << 8) | data[5];
                     if (pesLength != 0 && pesLength < headerBytes - 6)
                     {
                         throw new IOException("Replay video PES length is invalid.");
                     }
-                    videoPesExpected = pesLength == 0 ? -1 : pesLength - (headerBytes - 6);
-                    videoPesBytes = 0;
+                    _videoPesExpected = pesLength == 0 ? -1 : pesLength - (headerBytes - 6);
+                    _videoPesBytes = 0;
                 }
                 else
                 {
@@ -352,16 +352,16 @@ internal static class ReplayTransportReader
             }
             if (pid == 256)
             {
-                if (!videoActive)
+                if (!_isVideoActive)
                 {
                     throw new IOException("Replay video begins inside a PES packet.");
                 }
-                videoPesBytes = checked(videoPesBytes + data.Length);
-                if (videoPesExpected >= 0 && videoPesBytes > videoPesExpected)
+                _videoPesBytes = checked(_videoPesBytes + data.Length);
+                if (_videoPesExpected >= 0 && _videoPesBytes > _videoPesExpected)
                 {
                     throw new IOException("Replay video PES exceeds its declared payload.");
                 }
-                nals.Feed(data);
+                _nals.Feed(data);
             }
             else
             {
@@ -380,16 +380,16 @@ internal static class ReplayTransportReader
 
         void CompleteVideo()
         {
-            if (!videoActive)
+            if (!_isVideoActive)
             {
                 return;
             }
-            if (videoPesExpected >= 0 && videoPesBytes != videoPesExpected)
+            if (_videoPesExpected >= 0 && _videoPesBytes != _videoPesExpected)
             {
                 throw new IOException("Replay video PES is incomplete.");
             }
-            nals.Complete();
-            if (Pictures.Count == 0 && (!nals.Idr || Sps == null || Pps == null))
+            _nals.Complete();
+            if (Pictures.Count == 0 && (!_nals.Idr || Sps == null || Pps == null))
             {
                 throw new IOException("Replay chunk does not start with an independent configured IDR.");
             }
@@ -397,23 +397,23 @@ internal static class ReplayTransportReader
             {
                 throw new IOException("Replay picture index exceeds its bound.");
             }
-            if (Pictures.Count != 0 && ((videoPts - Pictures[^1].Pts + TimestampModulus) % TimestampModulus) != step)
+            if (Pictures.Count != 0 && ((_videoPts - Pictures[^1].Pts + TimestampModulus) % TimestampModulus) != _step)
             {
                 throw new NotSupportedException("Replay picture clock requires the correctness-first exporter.");
             }
-            Pictures.Add(new(videoOffset, videoPts, nals.Idr, nals.Slices, nals.CodedSha256, nals.PacketSha256));
-            nals.Reset();
-            videoActive = false;
+            Pictures.Add(new(_videoOffset, _videoPts, _nals.Idr, _nals.Slices, _nals.CodedSha256, _nals.PacketSha256));
+            _nals.Reset();
+            _isVideoActive = false;
         }
 
-        public void Dispose() => nals.Dispose();
+        public void Dispose() => _nals.Dispose();
 
         internal void Complete()
         {
             CompleteVideo();
             Primary?.Complete();
             Mic?.Complete();
-            if (!pat || !pmt || Pictures.Count == 0 || pcrs == 0 || Primary?.Packets.Count == 0 ||
+            if (!_hasPat || !_hasPmt || Pictures.Count == 0 || _pcrs == 0 || Primary?.Packets.Count == 0 ||
                 Mic?.Packets.Count == 0)
             {
                 throw new IOException("Replay TS is missing complete program, clock, video or audio information.");
@@ -464,15 +464,15 @@ internal static class ReplayTransportReader
                     throw new IOException("Replay PAT reserved PID bits are invalid.");
                 }
                 int identity = (section[8] << 8) | section[9];
-                if (program >= 0 && program != identity)
+                if (_program >= 0 && _program != identity)
                 {
                     throw new NotSupportedException("Replay program identity changed.");
                 }
-                program = identity;
-                pat = true;
+                _program = identity;
+                _hasPat = true;
                 return;
             }
-            if (!pat || ((section[3] << 8) | section[4]) != program)
+            if (!_hasPat || ((section[3] << 8) | section[4]) != _program)
             {
                 throw new IOException("Replay PMT does not match its current PAT program.");
             }
@@ -505,7 +505,7 @@ internal static class ReplayTransportReader
                 else if (section[position] == 15)
                 {
                     // Reject a schema mismatch before exact fallback can map the declared layout.
-                    if (audio >= audioTracks || identity != 257 + audio)
+                    if (audio >= _audioTracks || identity != 257 + audio)
                     {
                         throw new IOException("Replay AAC track count or order differs from the declared layout.");
                     }
@@ -517,11 +517,11 @@ internal static class ReplayTransportReader
                 }
                 position += 5 + (((section[position + 3] & 15) << 8) | section[position + 4]);
             }
-            if (position != section.Length - 4 || !video || audio != audioTracks)
+            if (position != section.Length - 4 || !video || audio != _audioTracks)
             {
                 throw new IOException("Replay PMT stream coverage is incomplete.");
             }
-            pmt = true;
+            _hasPmt = true;
         }
 
         static uint Crc(ReadOnlySpan<byte> bytes)
@@ -542,18 +542,18 @@ internal static class ReplayTransportReader
     sealed class NalScanner(Action<int, byte[]> configuration, Action<byte[]> picture,
         Action checkStorage) : IDisposable
     {
-        int zeros, type = -1;
-        bool prefix, aud;
-        readonly List<byte> parameter = [];
-        readonly List<byte> header = [];
-        readonly IncrementalHash codedHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        readonly IncrementalHash packetHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        readonly byte[] codedBuffer = ArrayPool<byte>.Shared.Rent(65536);
-        int codedPending;
-        long hashCheckedAt = Stopwatch.GetTimestamp();
+        int _zeros, _type = -1;
+        bool _hasPrefix, _hasAud;
+        readonly List<byte> _parameter = [];
+        readonly List<byte> _header = [];
+        readonly IncrementalHash _codedHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        readonly IncrementalHash _packetHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        readonly byte[] _codedBuffer = ArrayPool<byte>.Shared.Rent(65536);
+        int _codedPending;
+        long _hashCheckedAt = Stopwatch.GetTimestamp();
         internal string CodedSha256;
         internal string PacketSha256;
-        long nalBytes;
+        long _nalBytes;
         internal bool Idr;
         internal int Slices;
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -562,8 +562,8 @@ internal static class ReplayTransportReader
             int position = 0;
             while (position < bytes.Length)
             {
-                if (type >= 0 && type is not (7 or 8 or 9) && (type is not (1 or 5) || header.Count >= 64) &&
-                    zeros == 0)
+                if (_type >= 0 && _type is not (7 or 8 or 9) && (_type is not (1 or 5) || _header.Count >= 64) &&
+                    _zeros == 0)
                 {
                     int next = bytes[position..].IndexOf((byte)0);
                     Hash(bytes.Slice(position, next < 0 ? bytes.Length - position : next));
@@ -576,140 +576,140 @@ internal static class ReplayTransportReader
                 byte value = bytes[position++];
                 if (value == 0)
                 {
-                    zeros++;
+                    _zeros++;
                     continue;
                 }
-                if (value == 1 && zeros >= 2)
+                if (value == 1 && _zeros >= 2)
                 {
                     FinishNal();
-                    type = -1;
-                    prefix = true;
-                    zeros = 0;
+                    _type = -1;
+                    _hasPrefix = true;
+                    _zeros = 0;
                     continue;
                 }
-                if (type < 0)
+                if (_type < 0)
                 {
-                    if (!prefix || (value & 0x80) != 0 || (value & 31) == 0)
+                    if (!_hasPrefix || (value & 0x80) != 0 || (value & 31) == 0)
                     {
                         throw new IOException("Replay H264 AnnexB header is invalid.");
                     }
-                    type = value & 31;
-                    prefix = false;
-                    if (type is 6 or 9 or 12 && (value & 0x60) != 0)
+                    _type = value & 31;
+                    _hasPrefix = false;
+                    if (_type is 6 or 9 or 12 && (value & 0x60) != 0)
                     {
                         throw new IOException("Replay AVC non-reference metadata has invalid reference flags.");
                     }
-                    if (!aud && type != 9)
+                    if (!_hasAud && _type != 9)
                     {
                         throw new NotSupportedException("Replay AVC PES must begin with an access-unit delimiter.");
                     }
-                    if (type == 9)
+                    if (_type == 9)
                     {
-                        if (aud)
+                        if (_hasAud)
                         {
                             throw new NotSupportedException("Replay AVC PES contains more than one access unit.");
                         }
-                        aud = true;
+                        _hasAud = true;
                     }
-                    if (type is 1 or 5)
+                    if (_type is 1 or 5)
                     {
                         if (Slices != 0)
                         {
                             throw new NotSupportedException("Replay AVC multiple slices/pictures per PES require the existing exporter.");
                         }
-                        bool idr = type == 5;
+                        bool idr = _type == 5;
                         Idr = idr;
                         Slices++;
                     }
-                    else if (type is not (6 or 7 or 8 or 9 or 12))
+                    else if (_type is not (6 or 7 or 8 or 9 or 12))
                     {
                         throw new NotSupportedException("Replay AVC extension/end/partition NAL layout requires the existing exporter.");
                     }
-                    if (Slices != 0 && type is 6 or 7 or 8)
+                    if (Slices != 0 && _type is 6 or 7 or 8)
                     {
                         throw new NotSupportedException("Replay AVC metadata after a picture requires the existing exporter.");
                     }
-                    if (type is 7 or 8)
+                    if (_type is 7 or 8)
                     {
-                        parameter.Add(value);
+                        _parameter.Add(value);
                     }
-                    if (type is 1 or 5 or 9)
+                    if (_type is 1 or 5 or 9)
                     {
-                        header.Add(value);
+                        _header.Add(value);
                     }
                     HashByte(value);
                 }
-                else if (type is 7 or 8)
+                else if (_type is 7 or 8)
                 {
-                    if (parameter.Count + zeros + 1 > 65536)
+                    if (_parameter.Count + _zeros + 1 > 65536)
                     {
                         throw new IOException("Replay H264 configuration exceeds its bound.");
                     }
-                    for (int n = 0; n < zeros; n++)
+                    for (int n = 0; n < _zeros; n++)
                     {
-                        parameter.Add(0);
+                        _parameter.Add(0);
                     }
-                    parameter.Add(value);
-                    HashZeros(zeros);
+                    _parameter.Add(value);
+                    HashZeros(_zeros);
                     HashByte(value);
                 }
-                else if (type is 1 or 5 or 9)
+                else if (_type is 1 or 5 or 9)
                 {
-                    for (int n = 0; n < zeros && header.Count < 64; n++)
+                    for (int n = 0; n < _zeros && _header.Count < 64; n++)
                     {
-                        header.Add(0);
+                        _header.Add(0);
                     }
-                    if (header.Count < 64)
+                    if (_header.Count < 64)
                     {
-                        header.Add(value);
+                        _header.Add(value);
                     }
-                    HashZeros(zeros);
+                    HashZeros(_zeros);
                     HashByte(value);
                 }
                 else
                 {
-                    HashZeros(zeros);
+                    HashZeros(_zeros);
                     HashByte(value);
                 }
-                zeros = 0;
+                _zeros = 0;
             }
         }
         void FinishNal()
         {
-            if (type is 7 or 8)
+            if (_type is 7 or 8)
             {
-                configuration(type, parameter.ToArray());
-                parameter.Clear();
+                configuration(_type, _parameter.ToArray());
+                _parameter.Clear();
             }
-            if (type is 1 or 5)
+            if (_type is 1 or 5)
             {
-                picture(header.ToArray());
+                picture(_header.ToArray());
             }
-            if (type >= 0)
+            if (_type >= 0)
             {
                 FlushHash();
-                byte[] digest = codedHash.GetHashAndReset();
-                ReplayCodedPacketHash.Append(packetHash, nalBytes, digest);
-                nalBytes = 0;
-                if (type is 1 or 5)
+                byte[] digest = _codedHash.GetHashAndReset();
+                ReplayCodedPacketHash.Append(_packetHash, _nalBytes, digest);
+                _nalBytes = 0;
+                if (_type is 1 or 5)
                 {
                     CodedSha256 = Convert.ToHexString(digest);
                 }
             }
-            if (type == 9 && (header.Count != 2 || (header[1] & 31) != 16))
+            if (_type == 9 && (_header.Count != 2 || (_header[1] & 31) != 16))
             {
                 throw new IOException("Replay AVC access-unit delimiter is invalid.");
             }
-            header.Clear();
+            _header.Clear();
         }
         internal void Complete()
         {
             FinishNal();
-            if (!aud || Slices != 1 || prefix)
+            if (!_hasAud || Slices != 1 || _hasPrefix)
             {
                 throw new IOException("Replay PES has no complete supported primary picture.");
             }
-            PacketSha256 = Convert.ToHexString(packetHash.GetHashAndReset());
+            PacketSha256 = Convert.ToHexString(_packetHash.GetHashAndReset());
         }
         // AnnexB start codes and trailing_zero_8bits are container framing, not
         // VCL bytes. Pending zeros are committed only when followed by a coded
@@ -718,14 +718,14 @@ internal static class ReplayTransportReader
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         void Hash(ReadOnlySpan<byte> bytes)
         {
-            nalBytes = checked(nalBytes + bytes.Length);
+            _nalBytes = checked(_nalBytes + bytes.Length);
             while (!bytes.IsEmpty)
             {
-                int count = Math.Min(bytes.Length, codedBuffer.Length - codedPending);
-                bytes[..count].CopyTo(codedBuffer.AsSpan(codedPending));
-                codedPending += count;
+                int count = Math.Min(bytes.Length, _codedBuffer.Length - _codedPending);
+                bytes[..count].CopyTo(_codedBuffer.AsSpan(_codedPending));
+                _codedPending += count;
                 bytes = bytes[count..];
-                if (codedPending == codedBuffer.Length)
+                if (_codedPending == _codedBuffer.Length)
                 {
                     FlushHash();
                 }
@@ -733,30 +733,30 @@ internal static class ReplayTransportReader
         }
         void HashByte(byte value)
         {
-            nalBytes++;
-            codedBuffer[codedPending++] = value;
-            if (codedPending == codedBuffer.Length)
+            _nalBytes++;
+            _codedBuffer[_codedPending++] = value;
+            if (_codedPending == _codedBuffer.Length)
             {
                 FlushHash();
             }
         }
         void HashZeros(int count)
         {
-            nalBytes = checked(nalBytes + count);
+            _nalBytes = checked(_nalBytes + count);
             // A deferred run can span many TS packets. Do not commit a large
             // run inside one Packet call without reaching the caller's guard.
-            if (count >= codedBuffer.Length)
+            if (count >= _codedBuffer.Length)
             {
                 checkStorage?.Invoke();
-                hashCheckedAt = Stopwatch.GetTimestamp();
+                _hashCheckedAt = Stopwatch.GetTimestamp();
             }
             while (count > 0)
             {
-                int take = Math.Min(count, codedBuffer.Length - codedPending);
-                codedBuffer.AsSpan(codedPending, take).Clear();
-                codedPending += take;
+                int take = Math.Min(count, _codedBuffer.Length - _codedPending);
+                _codedBuffer.AsSpan(_codedPending, take).Clear();
+                _codedPending += take;
                 count -= take;
-                if (codedPending == codedBuffer.Length)
+                if (_codedPending == _codedBuffer.Length)
                 {
                     FlushHash();
                 }
@@ -764,104 +764,104 @@ internal static class ReplayTransportReader
         }
         void FlushHash()
         {
-            if (codedPending == 0)
+            if (_codedPending == 0)
             {
                 return;
             }
-            codedHash.AppendData(codedBuffer, 0, codedPending);
-            codedPending = 0;
-            if (Stopwatch.GetElapsedTime(hashCheckedAt).TotalMilliseconds >= 100)
+            _codedHash.AppendData(_codedBuffer, 0, _codedPending);
+            _codedPending = 0;
+            if (Stopwatch.GetElapsedTime(_hashCheckedAt).TotalMilliseconds >= 100)
             {
                 checkStorage?.Invoke();
-                hashCheckedAt = Stopwatch.GetTimestamp();
+                _hashCheckedAt = Stopwatch.GetTimestamp();
             }
         }
         internal void Reset()
         {
-            zeros = 0;
-            type = -1;
-            prefix = false;
-            aud = false;
+            _zeros = 0;
+            _type = -1;
+            _hasPrefix = false;
+            _hasAud = false;
             Idr = false;
             Slices = 0;
             CodedSha256 = null;
             PacketSha256 = null;
-            parameter.Clear();
-            header.Clear();
+            _parameter.Clear();
+            _header.Clear();
         }
         public void Dispose()
         {
-            codedHash.Dispose();
-            packetHash.Dispose();
-            ArrayPool<byte>.Shared.Return(codedBuffer);
+            _codedHash.Dispose();
+            _packetHash.Dispose();
+            ArrayPool<byte>.Shared.Return(_codedBuffer);
         }
     }
 
     sealed class AudioScanner
     {
-        readonly AdtsScanner adts;
+        readonly AdtsScanner _adts;
         internal readonly List<ReplayTransportAudio> Packets = [];
         internal readonly List<ReplayTransportAudioFrame> Frames = [];
-        long offset, pts;
-        int remaining;
-        bool active;
+        long _offset, _pts;
+        int _remaining;
+        bool _isActive;
 
         internal AudioScanner()
         {
-            adts = new AdtsScanner((number, bytes, digest) =>
+            _adts = new AdtsScanner((number, bytes, digest) =>
             {
                 if (Frames.Count >= MaximumRecords)
                 {
                     throw new IOException("Replay AAC frame evidence exceeds its bound.");
                 }
-                Frames.Add(new((pts + number * 1920L) % TimestampModulus, bytes, digest));
+                Frames.Add(new((_pts + number * 1920L) % TimestampModulus, bytes, digest));
             });
         }
 
         internal void Begin(long offset, long pts, int length)
         {
-            this.offset = offset;
-            this.pts = pts;
-            remaining = length;
-            active = true;
+            _offset = offset;
+            _pts = pts;
+            _remaining = length;
+            _isActive = true;
         }
 
         internal void Feed(ReadOnlySpan<byte> data)
         {
-            if (!active)
+            if (!_isActive)
             {
                 throw new IOException("Replay audio begins inside a PES packet.");
             }
-            remaining -= data.Length;
-            if (remaining < 0)
+            _remaining -= data.Length;
+            if (_remaining < 0)
             {
                 throw new IOException("Replay AAC PES exceeds its declared payload.");
             }
-            adts.Feed(data);
+            _adts.Feed(data);
         }
 
         internal void Complete()
         {
-            if (!active)
+            if (!_isActive)
             {
                 return;
             }
-            if (remaining != 0)
+            if (_remaining != 0)
             {
                 throw new IOException("Replay AAC PES is incomplete.");
             }
-            int samples = adts.Complete();
+            int samples = _adts.Complete();
             if (Packets.Count >= 14400)
             {
                 throw new IOException("Replay audio index exceeds its bound.");
             }
-            if (Packets.Count != 0 && pts != (Packets[^1].Pts +
+            if (Packets.Count != 0 && _pts != (Packets[^1].Pts +
                 Packets[^1].Samples * 90000L / 48000) % TimestampModulus)
             {
                 throw new IOException("Replay AAC sample clock has a gap or overlap.");
             }
-            Packets.Add(new(offset, pts, samples));
-            active = false;
+            Packets.Add(new(_offset, _pts, samples));
+            _isActive = false;
         }
 
         internal ReplayTransportAudioTrack Snapshot() => new(Packets.ToArray(), Frames.ToArray());
@@ -869,69 +869,69 @@ internal static class ReplayTransportReader
 
     sealed class AdtsScanner(Action<int, int, string> frame)
     {
-        readonly byte[] header = new byte[7];
-        readonly byte[] coded = new byte[8192];
-        int headerBytes, remaining, samples, codedBytes, crcBytes;
+        readonly byte[] _header = new byte[7];
+        readonly byte[] _coded = new byte[8192];
+        int _headerBytes, _remaining, _samples, _codedBytes, _crcBytes;
         internal void Feed(ReadOnlySpan<byte> data)
         {
             while (!data.IsEmpty)
             {
-                if (remaining != 0)
+                if (_remaining != 0)
                 {
-                    int count = Math.Min(remaining, data.Length), skip = Math.Min(crcBytes, count);
-                    data.Slice(skip, count - skip).CopyTo(coded.AsSpan(codedBytes));
-                    codedBytes += count - skip;
-                    crcBytes -= skip;
-                    remaining -= count;
+                    int count = Math.Min(_remaining, data.Length), skip = Math.Min(_crcBytes, count);
+                    data.Slice(skip, count - skip).CopyTo(_coded.AsSpan(_codedBytes));
+                    _codedBytes += count - skip;
+                    _crcBytes -= skip;
+                    _remaining -= count;
                     data = data[count..];
-                    if (remaining == 0)
+                    if (_remaining == 0)
                     {
-                        if (codedBytes == 0)
+                        if (_codedBytes == 0)
                         {
                             throw new IOException("Replay AAC frame has no coded payload.");
                         }
-                        frame(samples / 1024 - 1, codedBytes, Convert.ToHexString(SHA256.HashData(coded.AsSpan(0,
-                            codedBytes))));
-                        codedBytes = 0;
+                        frame(_samples / 1024 - 1, _codedBytes, Convert.ToHexString(SHA256.HashData(_coded.AsSpan(0,
+                            _codedBytes))));
+                        _codedBytes = 0;
                     }
                     continue;
                 }
-                int copy = Math.Min(7 - headerBytes, data.Length);
-                data[..copy].CopyTo(header.AsSpan(headerBytes));
-                headerBytes += copy;
+                int copy = Math.Min(7 - _headerBytes, data.Length);
+                data[..copy].CopyTo(_header.AsSpan(_headerBytes));
+                _headerBytes += copy;
                 data = data[copy..];
-                if (headerBytes != 7)
+                if (_headerBytes != 7)
                 {
                     continue;
                 }
-                if (header[0] != 255 || (header[1] & 0xf6) != 0xf0 || ((header[2] >> 2) & 15) is 13 or 14 or 15)
+                if (_header[0] != 255 || (_header[1] & 0xf6) != 0xf0 || ((_header[2] >> 2) & 15) is 13 or 14 or 15)
                 {
                     throw new IOException("Replay ADTS synchronization, layer or sample-rate index is invalid.");
                 }
-                if (header[2] >> 6 != 1 || ((header[2] >> 2) & 15) != 3
-                    || (((header[2] & 1) << 2) | (header[3] >> 6)) != 2 || (header[6] & 3) != 0)
+                if (_header[2] >> 6 != 1 || ((_header[2] >> 2) & 15) != 3
+                    || (((_header[2] & 1) << 2) | (_header[3] >> 6)) != 2 || (_header[6] & 3) != 0)
                 {
                     throw new NotSupportedException("Replay audio is not single-block AAC-LC48k stereo.");
                 }
-                int length = ((header[3] & 3) << 11) | (header[4] << 3) | (header[5] >> 5);
-                crcBytes = (header[1] & 1) != 0 ? 0 : 2;
-                if (length <= 7 + crcBytes)
+                int length = ((_header[3] & 3) << 11) | (_header[4] << 3) | (_header[5] >> 5);
+                _crcBytes = (_header[1] & 1) != 0 ? 0 : 2;
+                if (length <= 7 + _crcBytes)
                 {
                     throw new IOException("Replay ADTS length is invalid.");
                 }
-                remaining = length - 7;
-                headerBytes = 0;
-                samples = checked(samples + 1024);
+                _remaining = length - 7;
+                _headerBytes = 0;
+                _samples = checked(_samples + 1024);
             }
         }
         internal int Complete()
         {
-            if (headerBytes != 0 || remaining != 0 || samples == 0)
+            if (_headerBytes != 0 || _remaining != 0 || _samples == 0)
             {
                 throw new IOException("Replay AAC frame is incomplete across its PES boundary.");
             }
-            int result = samples;
-            samples = 0;
+            int result = _samples;
+            _samples = 0;
             return result;
         }
     }

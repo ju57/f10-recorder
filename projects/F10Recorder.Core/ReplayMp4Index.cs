@@ -91,11 +91,11 @@ internal static class ReplayMp4Reader
     {
         sealed record Deferred(ReplayMp4Track Track, ReplayMp4Sample[] Samples, ReplayAvcPictureLayout Layout,
             byte[][] Headers);
-        readonly List<Deferred> deferred = [];
-        long checkedAt;
+        readonly List<Deferred> _deferred = [];
+        long _checkedAt;
         void Guard(bool force = false)
         {
-            if (force || Stopwatch.GetElapsedTime(checkedAt).TotalMilliseconds >= 100)
+            if (force || Stopwatch.GetElapsedTime(_checkedAt).TotalMilliseconds >= 100)
             {
                 long at = timing == null ? 0 : Stopwatch.GetTimestamp();
                 try
@@ -109,7 +109,7 @@ internal static class ReplayMp4Reader
                         timing.GuardMilliseconds += Stopwatch.GetElapsedTime(at).TotalMilliseconds;
                     }
                 }
-                checkedAt = Stopwatch.GetTimestamp();
+                _checkedAt = Stopwatch.GetTimestamp();
             }
         }
         byte[] Bytes(long at, int count)
@@ -433,14 +433,14 @@ internal static class ReplayMp4Reader
             }
             if (packetWork != null)
             {
-                var jobs = deferred.SelectMany((plan, track) => plan.Samples.Select((sample,
+                var jobs = _deferred.SelectMany((plan, track) => plan.Samples.Select((sample,
                     ordinal) => new ReplayPacketReadSample(track, ordinal, sample, plan.Track.Kind == "vide",
                     plan.Track.Sps, plan.Track.Pps))).ToArray();
                 if (!ReplayPacketReadWork.Eligible(jobs))
                 {
                     // No IO workers started. Drop deferred evidence before the
                     // conservative parse; its allocations remain in Save costs.
-                    deferred.Clear();
+                    _deferred.Clear();
                     jobs = [];
                     result = [];
                     extents = [];
@@ -467,7 +467,7 @@ internal static class ReplayMp4Reader
                 }
                 packetWork.Run(jobs, row =>
                     {
-                        var plan = deferred[row.Source.Track];
+                        var plan = _deferred[row.Source.Track];
                         plan.Samples[row.Source.Ordinal] = row.Sample;
                         plan.Headers[row.Source.Ordinal] = row.PictureHeader;
                     }, OwnerGuard, includeVideoPayloadDigest);
@@ -475,7 +475,7 @@ internal static class ReplayMp4Reader
                 {
                     throw new IOException("Closed checked reads did not join.");
                 }
-                foreach (var plan in deferred)
+                foreach (var plan in _deferred)
                 {
                     if (plan.Layout != null)
                     {
@@ -762,7 +762,7 @@ internal static class ReplayMp4Reader
                 var trackResult = new ReplayMp4Track(kind, codec, clock.Scale, edit.Start, edit.Delay,
                     edit.Seconds, width, height, configuration, sps, pps, Array.AsReadOnly(metadata), header.Id,
                     header.Duration, movieScale, edit.PresentationTicks);
-                deferred.Add(new(trackResult, metadata, layout, new byte[samples][]));
+                _deferred.Add(new(trackResult, metadata, layout, new byte[samples][]));
                 return trackResult;
             }
             using var packetHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
