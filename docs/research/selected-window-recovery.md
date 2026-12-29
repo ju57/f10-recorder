@@ -573,6 +573,52 @@ handover stopped at retained and fresh history and issued no Save.
 It gives no evidence of publication or acoustic sync. The original
 dark pictures remain in the private source files.
 
+### Discovery retry after the live checks
+
+[CI on the report revision](https://github.com/ju57/f10-recorder/actions/runs/52542453595)
+reported 34 of 36 retirement checks passing. A local reproduction on
+`2c1a6b8` identified two early retries. When the discovery provider
+threw before a target was available, the worker queried it again after
+115 ms at startup and 108 ms on Resume. The existing checks require
+at least 1.8 s. The worker queried the provider before checking
+whether the encoder delay had elapsed.
+
+The only recorder change in this correction is in the
+[window supervisor](../../src/ReplayEngine.cs) at
+`299638e9e0ac9c0da199cdb9ceeb0b9ab3da9948`. When discovery throws
+with no active producer and no target, report the error and wait before
+querying again. A new command interrupts the wait. When discovery works,
+continue observing the window during an encoder retry.
+
+Run the [retirement checks](../../tests/replay-ownership.md#f10recorderworkerchecks---replay-retirement)
+and [capture status checks](../../tests/capture-status.md) in fresh
+directories. The ordinary and clock builds each passed all 37 retirement
+checks and all 72 capture status checks. On the clock build the logged
+interval from the discovery failure to the minimized status was
+2.017 s at startup and 2.004 s on Resume. With a new Restart during Resume it was 0.106 s.
+The failure was reported **before** the wait. These are controlled
+provider tests without live acquisition.
+
+For [evidence reuse](../../tests/experiment-contract.md#before-new-recordings),
+compare the two controlled switch runs, the completed framed
+trial, both game Saves and the successful League handover. The worker
+logs contained no discovery exception. In all 2,776 sampled replies the
+supervisor exception counter (`Recoveries`) was zero. A normal window
+loss follows a separate path. The correction leaves the observed loss,
+recovery, capture and export paths unchanged. The live results remain
+bound to the binaries listed above.
+
+The private one-minute loader accepted the receipt on the measured
+`dc46818` binaries and rejected it as incompatible on the new clock
+build. A new live run on that build needs applicable storage evidence.
+No new recording was needed to reproduce the discovery failure.
+
+| Offline clock build at `299638e` | SHA-256 |
+| --- | --- |
+| Core | `fa38c108f4451c033f50ab1bc23f9653f217ab9562f4b56ab428c3bfd32f72dc` |
+| Windows | `e75907734a6c352afac4ad8c53e1ec85e53210c1085570aad192a2d998619dd7` |
+| Desktop | `0f47d00b99385ca9192bfe0700ed6e3df1a3be1273cec02ba2f47a751d53cf33` |
+
 ### What these results cover
 
 In all three modes the confirmed warning was legible within two
@@ -635,3 +681,10 @@ does not release these files.
 | Closed League picture checks | `7e2178ceb219fdc5f5df7e1aa68b3086f87b0f7a35e45862040801fbb553d7e7` |
 | Closed League track timing | `5f564c9483fabf0464c8153d913dd0d0e12024db54233897634c81daee89f913` |
 | Offline export inventory | `1a783f4d2a8f6b73048c9b987c27ec8ebab5115f7e6a80a7df9ed9fd3db1b102` |
+| Discovery failure reproduction | `db56cdbc8227e9763dc2cec8430957b52543739e65da858d24b9ea63b7c3edfc` |
+| Discovery exception counts and log identifiers | `28554ef2ecbc7eab8cefd24c9912a338f34f8aa6e71e0954580e603fa0d04c1b` |
+| Retirement checks after the correction | `aa6a56872b05c19b4075ec8a5d3c88dee9fd27ec8921b08b71e36f10365a7faa` |
+| Capture status checks after the correction | `b43430fee1649febeb9435c560186ab4c1353995a9ec7ea71361e0d3b1cc50f2` |
+| Clock build discovery timing | `a63781900210413be7bfe278ef2e8e4cf126fc5b2f2116effae774d05403012b` |
+| Original private receipt lookup | `ccda4e4a3e18de056216fa68a6fa7d70de124e90e2b947b9b815f6406139a6ed` |
+| Updated private receipt lookup | `c6970d5b06de8fbc9d7d20d1caa3ba495538d4767524ae940a96e98e8ef3eff0` |
