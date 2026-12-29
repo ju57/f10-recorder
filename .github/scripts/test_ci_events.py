@@ -60,6 +60,8 @@ class CiEvents(unittest.TestCase):
         for job in ("markdown", "required"):
             self.assertEqual(jobs[job]["runs-on"], "ubuntu-latest")
             self.assertNotIn("dotnet", str(jobs[job]))
+        # tests/lint_csharp.py compares against a fixed historical tree.
+        self.assertEqual(jobs["core-ubuntu"]["steps"][0]["with"]["fetch-depth"], "0")
         for suite in ("core-ubuntu", "windows-build"):
             self.assertEqual(jobs[suite]["if"], "${{ !(" + draft + ") }}")
 
