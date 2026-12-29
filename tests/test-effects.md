@@ -542,8 +542,15 @@ reads the earlier trial and exercises T02 admission in separate scratch
 without opening the recorder or activating a model.
 The [five-case continuation](replay-output-demand.md#continuing-after-a-verified-t01)
 has separate offline plan, preparation and check modes. Only the explicitly
-authorized run records the primary desktop. It requires five focused clicks,
-retains ten new outputs and stops on the first failure. No account activation.
+authorized run records the primary desktop. It retains ten new outputs and
+stops on the first failure. No account activation.
+
+Manual T01 requires one focused click and manual continuation requires five.
+Both silent routes support [click-free calibration](replay-output-demand.md#click-free-silent-calibration).
+In that mode, clicks interrupt the test. The optional `--playback-input-check`
+observes foreground and input activity for five seconds without opening a
+pattern or recording.
+
 The [capture-disabled admission check](replay-output-demand.md#admission-with-a-completed-video-only-measurement)
 reads the account's video-only lookup and retained H03 segments. It exercises
 the storage guard with a private catalog copy. No worker or media process starts.
