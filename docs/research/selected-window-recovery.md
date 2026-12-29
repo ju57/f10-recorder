@@ -7,9 +7,23 @@ buffer at 20 Mbps, NVENC and default system playback. The microphone was
 disabled. The [qualification matrix](../../tests/beta-qualification-plan.md#source-and-presentation-rows)
 tracks other machines, monitor capture and shipment separately.
 
+The [handover checks](#failure-and-return-by-presentation-mode)
+identify the revised recorder and its results. The [first build](#tested-build)
+covers the game Saves and the original controlled comparison.
+
+| Revised build on the reference PC | Legible warning | Advancing capture with Save |
+| --- | ---: | ---: |
+| [Windowed, minimize and restore](#framed-window) | 0.420 s | 4.186 s |
+| [Borderless, stall and fresh low motion](#borderless-stall-and-mode-changes) | 1.354 s | 5.714 s |
+| [Optimized fullscreen, leave and return](#optimized-fullscreen) | 0.481 s | 4.106 s |
+
+Measure warning time from loss and recovery time from supported
+return. The League row measures both from departure and includes the
+time away. Full history still needs to refill.
+
 ## Tested build
 
-The private application and its worker were built from
+The first private application and its worker were built from
 `9a963da026c8edcd4e219ecc3bbffe608fa04733`, including the
 [audio changes](https://github.com/ju57/f10-recorder/pull/227) on
 `10ac3d93387bfc6d2bd5755e7b1f9706788b3f13`. The table identifies
@@ -234,10 +248,11 @@ Compute each estimate as the event's QPC time plus `msUntilDisplayed`.
 The closest estimate gave a different submission **585 times**.
 Using the last estimate before acquisition still disagreed 335 times.
 There were no ties. These counts measure errors in the matching method.
-They cannot establish a recorder drop rate. Use native input numbers and timestamps for rate conversion,
-source segments and decoded outputs. Use the independent trace for
-presentation mode. Without a numbered source or a separate content witness,
-leave the individual game picture's display identity inconclusive.
+They cannot establish a recorder drop rate. Use native input numbers
+and timestamps for rate conversion, source segments and decoded outputs.
+Use the independent trace for presentation mode. Without a numbered
+source or a separate content witness, leave the individual game
+picture's display identity inconclusive.
 
 ## Game settings and observed presentation
 
@@ -317,10 +332,261 @@ These results apply to the tested recorder and reference PC. The
 are separate observations. Sustained exclusive fullscreen remains
 with [#106](https://github.com/ju57/f10-recorder/issues/106).
 
+## Failure and return by presentation mode
+
+A League handover on the first build exposed a storage stop during
+recovery. The fix changes how the [storage coordinator](../../projects/F10Recorder.Windows/ReplayStorageCoordinator.cs)
+publishes the new guard to concurrent status reads. A reader now sees
+the complete handover, including a consistent reason and identity
+for a local stop. A real stop still blocks recording.
+
+The following results use `dc468180ad4e3eda7f6181afbb28cbc7739eefa1` on the same
+base as [the first build](#tested-build). The storage coordinator was
+the only recorder source that changed between the two builds.
+This is why we reused the first build’s game Saves and selection
+checks and repeated the affected handovers in all three modes.
+Both builds used the same opt-in clock engine. The revised private
+binaries had these SHA-256 digests.
+
+| Component | SHA-256 |
+| --- | --- |
+| Core | `009db58f2a22da5948fed26ef19143a61533a28f24df41225f1fca1d166a6dfb` |
+| Windows | `5632af14a765f5cd54fa84ba9f519791967dc686e258164bf84dbdc7d0d02b98` |
+| Desktop | `9239d3094e5c7bcd593d760eae8045220324d91aeca98a5b13d42f5178d767ad` |
+
+The loader rejected the earlier measurements after the exporter
+binary changed. The idle guard stopped the first calibration attempt
+before acquisition. Both code reviews preceded calibration. A fresh
+plan review preceded the successful six-pair batch. The model was
+frozen before the held-out cases.
+All 12 exports decoded through 3,600 pictures and 2,880,000 stereo
+sample frames each. The largest track boundary difference was 11.94 ms.
+Independent review verified all 368 source segments, four snapshot
+aliases and 6,623 storage observations. The private loader accepted
+the scoped result. No system profile was changed.
+
+### Borderless stall and mode changes
+
+Start a selected-window replay of the numbered source. Switch
+between the framed and borderless sizes, then stop submissions while
+keeping the borderless window visible. Continue with the same window,
+the three old patterns and finally the 287-cell changes. Use the same
+[card timing and progress checks](#loss-and-return).
+
+| Trigger | Confirmed legible warning in ms |
+| --- | ---: |
+| No submissions | 1,353.80 |
+| Minimize | 571.03 |
+| Unsupported 1280 × 720 client | 230.18 |
+| Close | 510.43 |
+
+There was no false restart during 826 cyclic submissions. Three
+complete reader attempts saw 12 repeated inputs each. Seven new
+acquisitions then spanned 508.86 ms. From the start of fresh updates,
+the original window recovered in **5,713.72 ms** without a visibility
+change or reselection. A supported size after the 720p refusal restored
+advancing replay in 3,311.29 ms. Pause held.
+Explicit Resume took 3,182.21 ms and manual restart took 3,159.63 ms.
+All five producers, including the initial one, were distinct. After
+close, the same-title replacement remained unselected.
+
+| Save | Eligible segments | Source pictures | Saved pictures | Distinct acquisitions in Save | Decoded stereo sample frames in Save |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| After stall | 15 | 878 | 878 | 738 | 702,889 |
+| Fresh | 6 | 360 | 253 | 248 | 201,916 |
+| After close | 5 | 252 | 250 | 245 | 200,761 |
+
+All 26 eligible segments and three Saves decoded through both tracks.
+Every saved picture matched a source packet, conversion decision,
+native time and numbered submission. The three export logs show
+concatenation and NVENC re-encoding. Only 84, zero and 141 compressed
+video payloads respectively matched byte for byte. Interrupted Saves
+disclosed the missing tail. The fresh Save reported only the limited
+history. All six checker observations fell within the three Saves,
+at IDs 265, 614, 878, 1127, 3173 and 5581. The full-resolution
+segment and Save checks found no outside marker.
+
+Two first-pass checks needed investigation.
+
+- The fresh Save started at transport tick 217,500 of 90,000 per
+  second, or frame 145. Reading the printed 2.416667 s as the exact
+  lower bound skipped that frame. Both times map to sample 116,000
+  at 48 kHz. Checking the original rational time, the rounded segment
+  boundaries and every output PTS and DTS gave 253 frames, starting
+  at 0, 799 and 1,599 ticks. Each Save rejected 22 altered clocks,
+  positions or counts.
+- The ordinary layout missed zero-based frame 594 in the first
+  Save. It matched frame 54 of chunk 10. During resize both axes
+  shifted. Two complementary rows and the stripe identified ID 1126
+  in both copies, 10.88 ms before submission 1127. The additional
+  reader applied only to these two records. It passed two positive
+  and 68 negative controls. Preserve the original unresolved read.
+
+For [the two held digits](#presentation-through-the-switches), the
+independent screen insets showed 1 and 6 for IDs 614 and 878 before
+the source log was opened. Acquisition followed geometry readiness by
+7.53 and 11.44 ms. Both held inputs again filled 34 output positions.
+The screen reads and 36 and 37 matching DXGI samples corroborate the
+content despite PresentMon reporting drops. These are software
+observations. Physical presentation remains inconclusive for IDs
+265, 266, 615, 879, 1127 and 1128 in this run.
+
+### Framed window
+
+The same numbered source ran with a visible caption and a 1920 × 1080
+client on the primary display. Eight pixels at the left and 37 at the
+bottom of the client were offscreen. Each new producer required an
+admitted client size. The CS2 resize at 1600 × 900 used an already
+running session.
+
+Minimizing the window produced a legible “Selected window minimized”
+and restore instruction in **419.37 ms**. Within **4,185.39 ms** of
+the restore request, two samples on the original window showed the new
+producer advancing from 188 to 203 frames with Save available. Each
+side had five complete eligible segments. Both tracks decoded through
+the end. Every picture matched a numbered submission, native input
+and presentation record. The largest acquisition gap was 33.39 ms
+or less. PresentMon reported Hardware Composed Independent Flip with
+no drops in either measured interval.
+
+| Interval | Video pictures | Different acquisitions | Numbered source range | Presentation events | Stereo sample frames |
+| --- | ---: | ---: | --- | ---: | ---: |
+| Before minimize | 253 | 252 | 515–1019 | 504 | 208,896 |
+| After restore | 259 | 259 | 1345–1862 | 517 | 203,776 |
+
+No eligible picture in the retained recording used an acquisition
+from the start of minimize or later. The fresh recording contained
+89 eligible pictures by the second healthy sample. The final six
+acquisitions in the fresh selection followed the pause request and
+preceded confirmation of shutdown. These observations concern the
+replay cache. The export checks used the separate Saves above.
+
+An earlier framed trial on the first binaries failed observer shutdown.
+The named trace was stopped separately and its absence verified twice.
+The last row was incomplete. A diagnostic matched 522 pictures to the
+complete prefix. The new trial above closed cleanly and stands on
+its own.
+
+### Optimized fullscreen
+
+In League Practice Tool, use Fullscreen at 1920 × 1080 on the
+primary display. Open the timing window first. On Enter, bring the
+game forward. Verify a stable, healthy recording of the marked game.
+Have the timing window come forward once. Do not send a minimize
+request. The interruption is the loss of a usable original source.
+Focus alone does not establish a loss.
+
+Require the worker to stop the original producer and retain footage
+with Save available. Inspect only the visible recorder card on the
+correct display, checking ownership, opacity and occlusion. Request
+a return to the same window once, within three seconds of departure
+and only after the warning and retention checks. Time both the
+legible warning and the second advancing, Save-ready sample on a
+new producer **from the call to switch away**. This includes time
+spent away from the game.
+
+On the first build, the game stayed non-minimized with a 1 × 1
+client. The recorder retained 4.355 s and showed “Waiting for a
+window” with both supported sizes by 522.49 ms. The full-size game
+returned. The worker reported a storage stop during startup, so the
+test stopped before healthy capture. The trace is consistent with
+a status read spanning guard creation. It lacks lock timestamps.
+The [storage tests](../../projects/F10Recorder.WorkerChecks/ReplayCapacityMonitoringChecks.cs)
+reproduced that ordering independently. The 272 retained pictures
+from this run provide no recovery result.
+
+For each session, inspect all complete eligible segments after the
+interruption or final pause. Verify the source lifetime and command,
+pin the segment list, check the video and audio packet clocks and
+decode both tracks. Pair each output with its input acquisition.
+Use PresentMon to check the display mode independently. Compare
+acquisition time and session origin plus video PTS with departure,
+pause and the worker’s cutoff. Report crossing and shutdown pictures
+separately. Buffered encoder output can continue after cutoff.
+
+On the revised build the operator confirmed the setting, the return
+of the timing window and the moving game afterward. Windows again
+reported a 1 × 1 client without minimization.
+The first cutoff was 33.57 ms after departure. A legible “Recording
+was interrupted” warning was on the primary display by **480.81 ms**.
+The worker then reported the unsupported client size and made
+4.416 s of completed history available by 585.61 ms. The return
+request was at 714.16 ms. By **4,105.79 ms** the new producer had
+advanced from 123 to 139 frames with Save available. No storage
+stop occurred. Both capture sessions, the UI and trace closed.
+
+| Interval | Complete segments | Decoded pictures | Stereo sample frames | Stable pictures | Stable presentation events |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before leaving | 5 | 286 | 225,280 | 263 | 1,044 |
+| On return | 5 | 270 | 211,968 | 257 | 1,022 |
+
+The stable intervals used the same swap chain. All their events
+were Hardware Independent Flip with no reported drops. The largest
+native input gaps were at most 54.23 and 29.21 ms respectively.
+An independent trace gap of 206.66 ms crossed the outward switch.
+Another of 389.96 ms occurred on return. The first file set includes
+a change to Composed Flip. The stable presentation result does not
+extend across those gaps. No external checker was detected.
+
+**Where the dark pictures went.** The first session failed the check
+that requires every coded picture to have visible content. A second
+check confirmed the failure and decoded the entire fresh session
+independently. We preserved both results. Of 286 pictures, 263
+preceded departure on both clocks. Two were in the transition before
+cutoff. Three had acquisition before cutoff and video PTS after it.
+Another 18 were after cutoff on both clocks. The fresh recording
+ended with 13 pictures after the pause cutoff on both clocks.
+
+In the last pre-switch segment two pictures were nearly black and
+12 had zero luma at all 5,184 centre samples. The first nearly black
+picture arrived 106.07 ms after the cutoff. The first dark one
+arrived 139.45 ms after it. The encoder finished writing these
+pictures as it shut down. The [stopped cache](../../projects/F10Recorder.Windows/ReplayCache.cs)
+caps history at the earlier of the verified complete media and the
+interruption cutoff. The last complete segment ended at 7.333333 s.
+The frozen endpoint was 6.9830819 s. At 60 fps, only ticks 154
+through 418 were available. The dark tail began at tick 426.
+
+**Closed export check.** To reproduce the boundary without a new
+game session, take the five original segments after warmup. The first
+AAC packet starts at tick 231,279 on the 90 kHz clock. The
+[hybrid plan](../../projects/F10Recorder.Core/ReplayHybridPlan.cs)
+requires audio from tick 227,160 or earlier. The expected route
+is the [exact fallback](../../projects/F10Recorder.Windows/ReplaySaveExport.cs).
+Use the tested assemblies to generate the retained interval, concat
+list and [exact export and validation arguments](../../projects/F10Recorder.Windows/ReplayExactExport.cs).
+Run the pinned encoder on private copies. Preserve the observed end
+time instead of substituting the end of the last segment.
+
+The encoder produced a 265-picture MP4 from ticks 154–418. Full
+decode passed. An independent decoder matched all 265 pictures to
+their input timing and sampled content. The largest centre difference
+was 2 of 255. No dark picture or outside checker entered the result.
+The initial reader expected all steps to equal 800 ticks. The printed
+trim origin of 2.566666667 s gave one 799-tick step and 263 of 800
+on the 48 kHz clock. Both tracks started at zero after 875 samples
+of AAC priming. Audio ended 11 ticks before video. The repeated
+decode agreed with the original packet and pixel records.
+
+This was a separate offline check of the export recipe. The live
+handover stopped at retained and fresh history and issued no Save.
+It gives no evidence of publication or acoustic sync. The original
+dark pictures remain in the private source files.
+
+### What these results cover
+
+In all three modes the confirmed warning was legible within two
+seconds. Each supported return produced advancing replay within ten
+seconds on the reference PC. The checks establish selected-window recovery for the
+tested binaries. They leave the broader G-CAP and G-SEC decisions,
+other devices and the optical identity of individual game pictures
+open. Recheck affected observations if capture, notification, storage
+or export behavior changes.
+
 ## Evidence identifiers
 
-The five Saves, segment inventories, timing traces, private build and
-calibration receipt were available on the reference PC on 29 December
+The eight Saves, segment inventories, timing traces, private builds and
+calibration receipts were available on the reference PC on 29 December
 2026. Keep them private and preserve the failed attempts alongside
 the successful trials. They are needed to reproduce the frame joins,
 recheck storage compatibility and review the disputed display events.
@@ -350,3 +616,22 @@ does not release these files.
 | League inventory | `7df126d1bdb57c131890d84205bcb7eed48640be5b8939d78d4db032af136015` |
 | League Save | `84cb43311cbf216f4e108ab4ceffd974bf6c103b014c6ad11bc3b797aba48940` |
 | League acquisition and packet correspondence | `b07f0901e620907db8ce8106db0bde8b56b81b4b6dea213b89e8520d70b7490b` |
+| Revised admission | `799a66bb172203f35d703e36325d28d7fb0065eff5b49c1932eb6f2dfcd34d27` |
+| Revised controlled trial inventory | `d38697c6f77c3fad215475eea0dbe390f628f6fc2aca0310942bc08c08dc72f9` |
+| Revised packet and acquisition joins | `a1832b4ce9cb8432de625bfda0b7efcff184b63062797da4f74ccc83a0d44cf3` |
+| Displaced picture at the borderless return | `ef646789ccf752694f6a315c238f84826032f657491d9bcb8761aa9f4ab741c2` |
+| Revised Save after stall | `cb3298a3cea5fcfeb38832ba1e545f2ce9469e61b6684a84ef50824b929f3a69` |
+| Revised Save after close | `3d22f96242c6be82fb2c6d60f1bbf6cf8309d4e664cccdeecb3008b0d29312d7` |
+| Revised fresh Save | `7c68085641502e78cb3dec7094faebd72ae4c6c4ed6c04b9705b7ddf2c64f954` |
+| Framed trial inventory on revised build | `2ff64b574dc32bd9f63a5310ffff9f5c3d0bb56d5de564785fbcbfcf3308b91a` |
+| Framed result on revised build | `f09d357ae9ac6e0a1ca9948d799a7f8f3a53c740180923caca21cd13dd0ddfca` |
+| League inventory at storage stop | `e4632decac9d5017bd1dd4ea2fca36a0ba2a592e159d1c2772326ce301fce575` |
+| League analysis at storage stop | `016e98d3db1d515df4f9f2aae4fef0d6a077178fce4e868c5a065f98623ac305` |
+| League handover inventory | `f060e407eb4cf82589374135dd19195ec9ddd098fb3c690db04d39d08f8b8241` |
+| League handover analysis and packet joins | `8d571b5bbcbf3190bb5a6ada1798baa647be0252683b17d00cbea72008888708` |
+| Full and failed checks of the handover | `67ce7c4c264cf0290fa73e2a64a8c25bd4baed46074f8053390ea38f42cd39d5` |
+| Closed League export preview | `3646238d22a1dc30d99fcbb0a9126748b14acf90df6c6f47fbd8ed63fe429324` |
+| Closed League MP4 | `77581179abe835f19d8284e4b161686ee59d99b0b83b821763e6f81248609667` |
+| Closed League picture checks | `7e2178ceb219fdc5f5df7e1aa68b3086f87b0f7a35e45862040801fbb553d7e7` |
+| Closed League track timing | `5f564c9483fabf0464c8153d913dd0d0e12024db54233897634c81daee89f913` |
+| Offline export inventory | `1a783f4d2a8f6b73048c9b987c27ec8ebab5115f7e6a80a7df9ed9fd3db1b102` |
