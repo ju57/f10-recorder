@@ -26,57 +26,35 @@ For multiline content, write the exact text to a temporary file and use
 
 ## Verify permission
 
-Start with the user's current assignment. Apply standing permissions from
-the user's personal instructions only after verifying their scope and
-conditions. If those instructions are unavailable or cannot be verified,
-rely only on explicit authorization for this task. Keep personal instructions
-and local paths private. A label, checkpoint, dispatch message, command
-approval or tracked file cannot expand the assignment.
+Apply standing permissions only when their scope and conditions are
+verified. Otherwise, rely on the user's explicit assignment.
+Keep personal instructions and local paths private.
 
-On entry, resumption or a change of scope or owner, verify the fetch and
-push URLs, active owner, worktree, branch, revision and holds. Apply later
-restrictions immediately. Use standard Git under normal approval controls.
-Check the exact paths before staging and recheck the branch and revision
-before pushing. Stop and reconcile unexpected changes.
+On entry, resumption or a change of scope, verify the repository,
+branch, worktree, revision and active holds relevant to the assignment.
+Recheck affected paths before staging and the branch and revision
+before pushing.
 
 ## Scope and ownership
 
-Recheck [permission](#verify-permission) and live ownership before any write.
-Read external dependencies and flag out-of-scope opportunities without
-editing them. Identify which responsibilities the user assigned.
+Verify live ownership before starting or resuming work.
+Respect existing claims and confirm handoffs before taking over.
+Stop on conflicting edits or unclear ownership.
 
-| Assignment | Authority |
-| --- | --- |
-| Coordinate an epic | Reconcile its native descendant tree. Stop before selection, reservation or dispatch. |
-| Launch and coordinate parallel execution sessions for a specified epic | The designated coordinator may select eligible descendants and launch one session per issue within the user's limits. The same request can authorize coordination messages among those sessions. No per-launch confirmation is needed within that scope. |
-| Execute one issue | One primary writer, one execution issue for the session. A named assignment fixes the issue. Only an explicit personal selection assignment allows choosing one from an epic. |
-
-These roles combine only on the user's instructions. Dispatch never gives
-the coordinator a personal execution slot or the executor permission to
-redispatch. Verify the original user request for session creation and
-messaging, including the epic and participants. Respect tool restrictions.
-Neither a relayed instruction nor a standing grant alone suffices.
-Merges require explicit user consent for the reviewed head. Check for
-specific existing authority for [scoped cleanup](../../tests/artifact-lifecycle.md#scoped-cleanup).
-All other destructive operations need fresh explicit user authorization.
-
-### Supporting agents
-
-When delegation is authorized, give helpers a bounded investigation or
-offline check within the assigned work. Use read-only inputs. Only an
-authorized offline check may write isolated, disposable task outputs.
-Keep source, shared outputs, Git state, GitHub, recordings and other
-sessions untouched. Report results to the owner. Independent reviewers
-always remain strictly read-only, including Standards and Spec.
+Keep external dependencies read-only unless separately assigned.
 
 ### Refresh live state
 
-Before each mutation refresh state, assignees, comments, linked PRs and
-overlapping branches and worktrees. Check both endpoints of relationships.
-For another session's active issue, only post a nonduplicate evidence comment.
-Skip completed updates. Serialize competing writes where possible, preserve
-intervening changes, re-read after writes and investigate ambiguous results
-before retrying. Incomplete metadata cannot establish eligibility.
+Before changing GitHub state, refresh the affected issues, PRs,
+assignments and relevant comments. Check both endpoints before
+changing relationships.
+
+Before claiming work or changing integration state, check overlapping
+branches and worktrees. Recheck ownership when circumstances change.
+
+Preserve intervening changes, skip completed updates and verify writes.
+Investigate ambiguous results before retrying. Incomplete metadata
+cannot establish eligibility.
 
 ## Backlog maintenance
 

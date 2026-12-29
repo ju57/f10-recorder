@@ -4,16 +4,13 @@ Prioritize fast replay saves and low recording overhead on Windows and Linux.
 
 ## Choose the task
 
-The user's assignment and personal instructions determine authority. Repository
-procedures grant none. Keep questions, retrospectives and independent reviews
-read-only. Report audit findings. Apply them only within assigned maintenance
-or delivery. Only the user can lift holds.
+Follow the user's current assignment and personal instructions.
+Repository guidance grants no authority. Keep questions, retrospectives
+and independent reviews read-only. Report audit findings unless assigned
+to apply them.
 
-Before acting, verify [permission](docs/agents/issue-tracker.md#verify-permission)
-and [ownership](docs/agents/issue-tracker.md#scope-and-ownership). Coordination
-alone stops before selection or dispatch. Execute one issue per session at most.
-Keep one writer and isolated worktree through review fixes and closeout unless
-released or handed off.
+Before making changes, verify [permission](docs/agents/issue-tracker.md#verify-permission)
+and [ownership](docs/agents/issue-tracker.md#scope-and-ownership).
 
 ## Delivery and review
 
