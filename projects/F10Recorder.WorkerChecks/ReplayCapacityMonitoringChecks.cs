@@ -135,7 +135,8 @@ internal static class ReplayCapacityMonitoringChecks
         string security = Path.Combine(directory, "security");
         var latch = new ReplayStorageStopLatch(directory, security);
         var previous = resume ? latch.Stop(Failure, producerNeverLaunched: true) : null;
-        using var coordinator = new ReplayStorageCoordinator(latch, new(security), new Files(), Qualification, (_, _) => true);
+        using var coordinator = new ReplayStorageCoordinator(latch, new(security), new Files(),
+            Qualification, (_, _) => true);
         if (resume)
         {
             Require(previous.Durable && previous.Held && coordinator.Hold == previous,
@@ -146,9 +147,9 @@ internal static class ReplayCapacityMonitoringChecks
         // A worker status poll saw no producer. Start the next capture before
         // the poll reads the durable record, as on return from window loss.
         int stops = 0;
-        coordinator.BeforeInactiveReadForChecks = () =>
+        coordinator.AfterHoldSampleForChecks = () =>
         {
-            coordinator.BeforeInactiveReadForChecks = null;
+            coordinator.AfterHoldSampleForChecks = null;
             coordinator.BeginCapture(Scope, directory, directory, () => stops++, explicitResume: resume);
         };
         var metrics = new RecorderMetrics();
@@ -157,15 +158,54 @@ internal static class ReplayCapacityMonitoringChecks
         Require(armed.Held && armed.Durable && armed.HoldId != null && armed.HoldId != previous?.HoldId &&
             coordinator.CapturePending && !coordinator.Stopped && stops == 0, "Expected a new durable capture guard.");
         Require(!metrics.ReplayStorageSafetyHeld && metrics.ReplayStorageSafetyHoldId == null &&
-            !coordinator.Hold.Held, "An overlapping status poll reported its own new capture guard as an abandoned producer.");
+            !coordinator.Hold.Held,
+            "An overlapping status poll reported its own new capture guard as an abandoned producer.");
 
         coordinator.StopForStorageFailure(Failure);
         coordinator.WriteMetrics(metrics);
         Require(stops == 1 && metrics.ReplayStorageSafetyHeld && metrics.ReplayStorageSafetyHoldId == armed.HoldId &&
             metrics.ReplayStorageSafetyReason == Failure, "A real stop must still block Saves for the same guard.");
         coordinator.CompleteCapture(true);
-        Require(latch.Read() is { Held: true, Durable: true, Reason: Failure } stopped && stopped.HoldId == armed.HoldId,
+        Require(latch.Read() is { Held: true, Durable: true, Reason: Failure } stopped &&
+            stopped.HoldId == armed.HoldId,
             "Confirmed closure cannot clear a real storage stop.");
+    }
+
+    static void CheckSameWorkerResume(string directory)
+    {
+        const string Failure = "Storage stopped before Resume.";
+        string security = Path.Combine(directory, "security");
+        var latch = new ReplayStorageStopLatch(directory, security);
+        using var coordinator = new ReplayStorageCoordinator(latch, new(security), new Files(),
+            Qualification, (_, _) => true);
+        int stops = 0;
+        coordinator.BeginCapture(Scope, directory, directory, () => stops++);
+        coordinator.StopForStorageFailure(Failure);
+        coordinator.CompleteCapture(true);
+        var previous = latch.Read();
+        Require(previous is { Held: true, Durable: true, Reason: Failure, HoldId: not null } &&
+            coordinator.Hold == previous && stops == 1, "The original stop must be visible after closure.");
+        coordinator.RequireResume(directory, directory);
+
+        // A poll samples the stopped state just before this same worker replaces the guard.
+        coordinator.AfterHoldSampleForChecks = () =>
+        {
+            coordinator.AfterHoldSampleForChecks = null;
+            coordinator.BeginCapture(Scope, directory, directory, () => stops++, explicitResume: true);
+        };
+        var metrics = new RecorderMetrics();
+        coordinator.WriteMetrics(metrics);
+        var active = latch.Read();
+        Require(active is { Held: true, Durable: true, HoldId: not null } && active.HoldId != previous.HoldId &&
+            coordinator.CapturePending && !coordinator.Stopped && stops == 1, "Resume must arm a new guard.");
+        Require(metrics.ReplayStorageSafetyHeld && metrics.ReplayStorageSafetyHoldId == previous.HoldId &&
+            metrics.ReplayStorageSafetyReason == Failure, "The delayed poll attributed an old stop to a new guard.");
+        coordinator.WriteMetrics(metrics);
+        Require(!metrics.ReplayStorageSafetyHeld && metrics.ReplayStorageSafetyHoldId == null && !coordinator.Hold.Held,
+            "The next poll must see the resumed capture.");
+        coordinator.CompleteCapture(true);
+        Require(!latch.Read().Held && !coordinator.CapturePending && stops == 1,
+            "Normal closure of the resumed capture must clear only its own guard.");
     }
 
     internal static int Run(string root)
@@ -185,6 +225,7 @@ internal static class ReplayCapacityMonitoringChecks
         }
         Check("guard-during-start", directory => CheckGuardPublication(directory, resume: false));
         Check("guard-during-explicit-resume", directory => CheckGuardPublication(directory, resume: true));
+        Check("guard-during-same-worker-resume", CheckSameWorkerResume);
         Check("609ms-capacity-delay-with-qualified-cover", directory =>
         {
             var files = new Files(); string security = Path.Combine(directory, "security");

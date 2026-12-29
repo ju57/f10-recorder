@@ -28,12 +28,13 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     bool claimHeld, completing, producerAbsenceConfirmed;
     bool sealing;
     internal Action BeforeClosureForChecks;
-    internal Action BeforeInactiveReadForChecks;
-    volatile bool storageStopped;
+    internal Action AfterHoldSampleForChecks;
     volatile ReplayStorageAssessment assessment;
-    volatile ReplayStorageHold failedHold;
+    // Publish the stopped flag, cause and guard ID together. Null means idle
+    // (consult the durable latch), and a non-held value means we own the guard.
+    volatile ReplayStorageHold _localHold;
     internal event Action<string> Warning;
-    internal bool Stopped => storageStopped;
+    internal bool Stopped => _localHold?.Held == true;
     internal ReplayVolumeReservations CreateExportReservations() => reservations.CreatePeer();
     internal bool CapturePending
     {
@@ -45,19 +46,14 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             }
         }
     }
-    ReplayStorageHold LocalHold()
-    {
-        if (storageStopped)
-        {
-            return failedHold ?? new(true, assessment?.Reason ?? "Storage safety stopped capture.", false, _guard?.HoldId);
-        }
-        return _guard == null ? null : new(false, null, true);
-    }
+
     internal ReplayStorageHold Hold
     {
         get
         {
-            if (LocalHold() is { } current)
+            var current = _localHold;
+            AfterHoldSampleForChecks?.Invoke();
+            if (current != null)
             {
                 return current;
             }
@@ -65,13 +61,13 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             // An idle poll can span the next launch. Read the durable record
             // only while no capture owns it. Active and stopped polls must
             // never wait behind a stalled storage query.
-            BeforeInactiveReadForChecks?.Invoke();
             lock (_guardPublication)
             {
-                return LocalHold() ?? latch.Read();
+                return _localHold ?? latch.Read();
             }
         }
     }
+
     internal ReplayStorageCoordinator(ReplayStorageStopLatch latch, ReplayVolumeReservations reservations,
         ReplayFiles files = null, Func<ReplayCalibrationAvailability> catalog = null,
         Func<ReplayReferenceModel, string, bool> applicable = null,
@@ -276,12 +272,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 _guard = armed.Guard;
                 if (_guard == null)
                 {
-                    failedHold = armed.Hold;
-                    storageStopped = true;
+                    _localHold = armed.Hold;
                     throw new IOException(armed.Hold.Reason);
                 }
-                storageStopped = false;
-                failedHold = null;
+                _localHold = new(false, null, true);
             }
             producerAbsenceConfirmed = false;
             try
@@ -334,7 +328,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         bool heldClaim;
         lock (gate)
         {
-            if (_guard == null || storageStopped || completing || sealing || !ReplayProducerProof.Valid(proof) || !proof.Sealed
+            if (_guard == null || Stopped || completing || sealing || !ReplayProducerProof.Valid(proof) || !proof.Sealed
                 || producer == null || proof != (producer with
                 {
                     Sealed = true
@@ -354,7 +348,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             if (heldClaim) reservations.SetProducer(owner.HoldId, proof);
             lock (gate)
             {
-                if (_guard != owner || storageStopped || completing)
+                if (_guard != owner || Stopped || completing)
                 {
                     throw new IOException("Capture stopped while producer sealing completed; ownership remains retained.");
                 }
@@ -367,14 +361,14 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         lock (gate)
         {
-            if (_guard == null || storageStopped || watcher != null)
+            if (_guard == null || Stopped || watcher != null)
             {
                 return;
             }
             finish.Reset();
             watcher = new Thread(() =>
             {
-                while (!finish.IsSet && !storageStopped)
+                while (!finish.IsSet && !Stopped)
                 {
                     long started = Stopwatch.GetTimestamp();
                     bool observed = Poll();
@@ -391,7 +385,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         lock (gate)
         {
-            if (_guard == null || storageStopped || completing)
+            if (_guard == null || Stopped || completing)
             {
                 return true;
             }
@@ -425,10 +419,15 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     internal void StopForStorageFailure(string reason) { lock (gate) Stop(reason); }
     void Stop(string reason)
     {
-        if (storageStopped) return;
-        storageStopped = true; // In-memory fence and stop request precede cause I/O.
-        reason = ReplayOutputDemand.Bounded(reason?.Replace('\r', ' ').Replace('\n', ' '), 512) ?? "Capture storage observation failed.";
-        failedHold = new(true, reason, false, _guard?.HoldId);
+        if (Stopped)
+        {
+            return;
+        }
+        // Fence the current generation immediately, before cause processing or I/O.
+        _localHold = new(true, "Storage safety stopped capture.", false, _guard?.HoldId);
+        reason = ReplayOutputDemand.Bounded(reason?.Replace('\r', ' ').Replace('\n', ' '), 512)
+            ?? "Capture storage observation failed.";
+        _localHold = new(true, reason, false, _guard?.HoldId);
         _guard?.RequestStop(); // In-memory fence; the pre-existing guard is durable.
         try { requestStop?.Invoke(); }
         finally
@@ -438,7 +437,9 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             // already blocks restart. Persist the cause after observer closure.
             if (observation?.Running != true && !sealing)
             {
-                failedHold = _guard == null ? latch.Stop(reason, producerNeverLaunched: producerAbsenceConfirmed) : _guard.Stop(reason);
+                _localHold = _guard == null
+                    ? latch.Stop(reason, producerNeverLaunched: producerAbsenceConfirmed)
+                    : _guard.Stop(reason);
             }
         }
     }
@@ -472,9 +473,9 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                 // A stopped/failed query may complete late. Observe its closure,
                 // never its result, before releasing this exact capture's claim.
                 try { observation?.TryComplete(out _); } catch { }
-                if (storageStopped && failedHold?.Durable != true)
+                if (_localHold is { Held: true, Durable: false } pendingStop)
                 {
-                    failedHold = _guard.Stop(failedHold?.Reason ?? "Capture capacity monitoring stopped.");
+                    _localHold = _guard.Stop(pendingStop.Reason ?? "Capture capacity monitoring stopped.");
                 }
                 latch.RecordProducer(_guard.HoldId, producer, absent: true);
                 if (claimHeld)
@@ -482,10 +483,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                     reservations.Release(_guard.HoldId);
                     claimHeld = false;
                 }
-                if (!storageStopped)
+                if (!Stopped)
                 {
                     var result = _guard.CompleteNormally(true);
-                    if (result.Held) { storageStopped = true; failedHold = result; }
+                    _localHold = result.Held ? result : null;
                 }
                 _guard = null;
                 armedModel = null;

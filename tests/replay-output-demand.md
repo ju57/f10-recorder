@@ -1130,9 +1130,10 @@ No child process, capture, audio, UI, normal profile or catalog action occurs.
 
 ### --replay-capacity-monitoring-plan
 
-`--replay-capacity-monitoring-plan` previews thirteen private guard/ledger cases.
-Two overlap a status read with startup or explicit Resume. Each verifies that
-the new guard belongs to the active capture and a real stop remains durable.
+`--replay-capacity-monitoring-plan` previews fourteen private guard/ledger cases.
+Three overlap a status read with startup, cold Resume or Resume on the
+same worker. A delayed poll must never attribute a real stop to a fresh
+capture guard. The original stop remains durable until explicit Resume.
 Five compare healthy shutdown, missing producer proof, late query faults with
 and without a prior stop, and an active poll consuming the fault.
 `--replay-capacity-monitoring-checks <fresh-root>` uses controlled 2,000 ms
