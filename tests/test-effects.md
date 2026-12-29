@@ -547,7 +547,8 @@ stops on the first failure. No account activation.
 
 Manual T01 requires one focused click and manual continuation requires five.
 Both silent routes support [click-free calibration](replay-output-demand.md#click-free-silent-calibration).
-In that mode, clicks interrupt the test. The optional `--playback-input-check`
+In that mode, pointer motion and scrolling are allowed. A click, including
+a wheel press, interrupts the test. The optional `--playback-input-check`
 observes foreground and input activity for five seconds without opening a
 pattern or recording.
 

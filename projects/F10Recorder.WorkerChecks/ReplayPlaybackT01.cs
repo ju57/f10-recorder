@@ -31,7 +31,8 @@ internal static partial class ReplayCalibrationRun
     const string AutomaticT01 = AutomaticEffects + T01Intro + T01Details;
 
     const string AutomaticPreview = "For silent video only, append --start-when-focused to BOTH prepare and run. " +
-        "Keep the recording acknowledgement on run. " + AutomaticEffects;
+        "Keep the recording acknowledgement on run. " + AutomaticEffects +
+        "Scrolling is allowed while the pattern stays in front. Pressing the wheel counts as a click.";
 
     sealed record T01Contract(string ScheduleHash, string Helper, string Root, string Effects, PlaybackLimits Limits)
     {

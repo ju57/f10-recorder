@@ -225,15 +225,17 @@ and shuts down without showing a pattern, launching a child or recording.
 This cannot establish that Windows will give the pattern foreground.
 
 - Before each pattern the controller requires five seconds of stable
-  foreground without keyboard, button or wheel activity. Its temporary
+  foreground without keyboard or mouse button activity. Its temporary
   Windows Raw Input listener classifies mouse flags and keyboard headers.
-  It stores no keys or coordinates. Pointer movement alone is fine.
+  It stores no keys or coordinates. Pointer movement and scrolling
+  are allowed before launch and during capture while focus stays valid.
+  Pressing the wheel counts as a middle click.
 - The pattern must come to the front naturally and remain visible, owned
   and focused for five seconds. The controller and pattern then verify
   the handoff and clear the instructions before recording. No operator
   click, simulated input, forced focus or repeated attempts to gain focus.
 - Leave the pattern in front. Escape or the documented stop file cancels.
-  A click, scroll, keystroke, unavailable observer or loss of focus ends
+  A click, keystroke, unavailable observer or loss of focus ends
   the attempt. Preserve the failure and check the reported input category,
   window ownership and foreground before planning any further work.
   Never retry automatically. Keep other automation off the desktop.

@@ -194,7 +194,6 @@ internal static class CalibrationPattern
                 if (automatic)
                 {
                     MouseDown += (_, _) => File.WriteAllText(stop, "Mouse button during automatic fixture.");
-                    MouseWheel += (_, _) => File.WriteAllText(stop, "Wheel during automatic fixture.");
                     KeyDown += (_, _) => File.WriteAllText(stop, "Keyboard during automatic fixture.");
                     FormClosing += (_, _) => closing = true;
                     Deactivate += (_, _) =>
