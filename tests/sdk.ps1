@@ -27,7 +27,7 @@ $env:F10_DOTNET = $null
 $build = 'build.ps1'
 $first, $second, $third = foreach ($name in 'first checkout','second checkout','third checkout') {
     $tree = [IO.Directory]::CreateDirectory((Join-Path $scenario $name)).FullName
-    foreach ($file in 'global.json',$build,'setup-development.ps1','resolve-sdk.ps1','sdk-policy.ps1','sdk-checksums.json') {
+    foreach ($file in 'global.json',$build,'nuget-cache.ps1','build-restore-state.ps1','setup-development.ps1','resolve-sdk.ps1','sdk-policy.ps1','sdk-checksums.json') {
         $path = Join-Path $repo $file
         if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination $tree }
     }
@@ -100,7 +100,8 @@ Expect-Failure { & (Join-Path $first $build) -NoRestore } 'override'
 $env:FIXTURE_VERSION = $pin
 $env:DOTNET_CLI_HOME = 'fixture-original'
 $original = Get-Location
-Expect-Failure { & (Join-Path $first $build) -NoRestore } 'build failed'
+Expect-Failure { & (Join-Path $first $build) -NoRestore } 'without -NoRestore'
+Expect-Failure { & (Join-Path $first $build) } 'build failed'
 if ($env:DOTNET_CLI_HOME -ne 'fixture-original' -or (Get-Location).Path -ne $original.Path) {
     throw 'Build modified caller state.'
 }

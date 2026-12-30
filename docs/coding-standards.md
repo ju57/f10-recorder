@@ -72,6 +72,41 @@ The precision controller also binds `tests/sdk-verification.ps1`.
 Regenerate and review a plan if any input changes or a binding is missing.
 Run `./tests/sdk.ps1` for offline fixture checks under ignored `artifacts/`.
 
+## Desktop builds
+
+Run [build.ps1](../build.ps1) from PowerShell 7 on Windows. Use
+`Get-Help ./build.ps1 -Full` for options and `-Verbose` for SDK arguments.
+Release and `-Configuration Debug` both write to `bin/avalonia`.
+`-Clean` asks MSBuild to rebuild that configuration. It does not purge the
+directory, profiles, evidence or publications. `-Publish` is separate and
+uses the win-x64 locks for a self-contained publication.
+
+The command serializes builds in this checkout. Keep direct SDK commands
+out of the same checkout during a build. Other checkouts can build in
+parallel. They share downloaded packages under
+`%LOCALAPPDATA%/F10Recorder/nuget/packages` by default. To choose another
+private local cache, set `F10_NUGET_CACHE` to an absolute directory.
+CLI home, intermediate files and outputs stay in the checkout.
+
+- Ordinary builds restore in locked mode with transitive auditing and
+  warnings as errors. To change dependencies deliberately, edit the project
+  and run `dotnet restore projects/F10Recorder.Desktop --force-evaluate`
+  and again with `-r win-x64` using the selected SDK. Review and commit
+  both sets of lock changes with the project. Verify both build targets.
+- Use `-NoRestore` immediately after a matching locked restore. The caller
+  is responsible for keeping restore inputs unchanged.
+- For disconnected work, first build online in that checkout. Repeat the
+  same command with `-Offline` to reuse its last successful restore and
+  audit. No fresh vulnerability data is available offline. Changes to
+  the SDK, cache, target, configuration, projects, locks or restore outputs
+  can require another online build. Source edits alone do not. Signed
+  notification host packaging requires a separate, fresh destination.
+
+Run [tests/build.ps1](../tests/build.ps1) with network access for the
+build command checks. It creates two local checkouts of HEAD under
+`artifacts/`, overlays the current build scripts and keeps their isolated
+cache and outputs. No application window or capture session is needed.
+
 ## Run the C# checks
 
 Use the [pinned SDK](../global.json) on PATH from the repository root.

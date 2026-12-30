@@ -1,0 +1,95 @@
+# Two private copies of HEAD plus the build scripts under test. Retain all outputs.
+[CmdletBinding()]
+param()
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot
+$scenario = Join-Path $repo ('artifacts/b-' + [guid]::NewGuid().ToString('N').Substring(0,12))
+$root, $other = foreach ($name in 'a', 'b') {
+    $tree = Join-Path $scenario $name
+    git clone --quiet --local --no-hardlinks --single-branch $repo $tree
+    if ($LASTEXITCODE) { throw 'Could not create disposable checkout.' }
+    foreach ($script in 'build.ps1', 'build-restore-state.ps1', 'nuget-cache.ps1') {
+        Copy-Item -LiteralPath (Join-Path $repo $script) -Destination $tree
+    }
+    $tree
+}
+$build = Join-Path $root 'build.ps1'
+$priorSdk, $priorCache = $env:F10_DOTNET, $env:F10_NUGET_CACHE
+$env:F10_DOTNET = & "$repo/resolve-sdk.ps1"
+$env:F10_NUGET_CACHE = Join-Path $scenario 'packages'
+try {
+    function Assert-BuildFailure([string]$Expected, [string[]]$Options) {
+        $log = & pwsh -NoProfile -File $build @Options 2>&1 | Out-String
+        if ($LASTEXITCODE -eq 0 -or $log -notmatch $Expected) {
+            throw "Expected build failure matching $Expected. Got $log"
+        }
+    }
+
+    Assert-BuildFailure 'prepare.*online' @('-Offline')
+
+    $desktop = "$root/projects/F10Recorder.Desktop"
+    $project = "$desktop/F10Recorder.Desktop.csproj"
+    $lock = "$desktop/packages.lock.json"
+    $original = [IO.File]::ReadAllBytes($project)
+    $before = (Get-FileHash $lock).Hash
+    try {
+        [IO.File]::WriteAllText($project, ([IO.File]::ReadAllText($project) -replace 'Version="([0-9.]+)"', 'Version="[$1]"'))
+        Assert-BuildFailure 'NU1004' @()
+        if ((Get-FileHash $lock).Hash -ne $before) { throw 'Build modified a lock file.' }
+    } finally { [IO.File]::WriteAllBytes($project, $original) }
+    $otherJob = Start-Job -ScriptBlock { param($script) & $script } -ArgumentList "$other/build.ps1"
+    $priorHome, $priorPackages, $location = $env:DOTNET_CLI_HOME, $env:NUGET_PACKAGES, $PWD.Path
+    $release = & $build
+    $otherLog = $otherJob | Wait-Job | Receive-Job
+    if (-not ($otherLog -match '^F10 build ') -or -not (Test-Path "$other/bin/avalonia/F10Recorder.Desktop.dll")) {
+        throw 'Concurrent checkout failed.'
+    }
+    if ($priorHome -cne $env:DOTNET_CLI_HOME -or $priorPackages -cne $env:NUGET_PACKAGES -or $location -cne $PWD.Path) {
+        throw 'Release build changed the calling environment.'
+    }
+    if (-not ($release -match '^F10 build .*"Configuration":"Release"')) {
+        throw 'Missing Release build identity.'
+    }
+    $assets = Get-Content "$desktop/obj/project.assets.json" -Raw | ConvertFrom-Json
+    if ($assets.project.restore.packagesPath.TrimEnd('\','/') -ne $env:F10_NUGET_CACHE) { throw 'Wrong shared package path.' }
+
+    $dll = "$root/bin/avalonia/F10Recorder.Desktop.dll"
+    $written = (Get-Item $dll).LastWriteTimeUtc
+    $offline = & $build -Offline
+    if (-not ($offline -match 'prior.*audit') -or (Get-Item $dll).LastWriteTimeUtc -ne $written) {
+        throw 'Expected an incremental build using prior audited inputs.'
+    }
+    $marker = "$root/bin/avalonia-publish/keep.txt"
+    [IO.Directory]::CreateDirectory((Split-Path $marker)) | Out-Null
+    [IO.File]::WriteAllText($marker, 'preserve')
+    $clean = & $build -Clean -Offline
+    if ([IO.File]::ReadAllText($marker) -ne 'preserve') { throw 'Clean touched a publication.' }
+    if ((Get-Item $dll).LastWriteTimeUtc -le $written) { throw 'Clean did not rebuild Desktop.' }
+    $debugBuild = & $build -NoRestore -Configuration Debug
+    if (-not ($debugBuild -match '^F10 build .*"Configuration":"Debug"')) { throw 'Expected Debug.' }
+    $jobs = 1..2 | ForEach-Object {
+        Start-Job -ScriptBlock { param($script) & $script -Offline } -ArgumentList $build
+    }
+    $parallel = $jobs | Wait-Job | Receive-Job
+    if (@($parallel -match '^F10 build ').Count -ne 2 -or -not ($parallel -match 'Waiting for')) {
+        throw 'Concurrent builds did not report serialization and both complete.'
+    }
+    Assert-BuildFailure 'matching locked' @('-NoRestore', '-Publish')
+    Set-Content "$desktop/Broken.cs" '#error deliberate build failure'
+    $failed = $false
+    $compilerLog = Join-Path $scenario 'compiler.log'
+    try { & $build -Offline | Out-File $compilerLog }
+    catch {
+        $failed = $_.Exception.Message -match 'build failed' -and
+            (Select-String -Quiet -LiteralPath $compilerLog -Pattern 'CS1029')
+    }
+    if (-not $failed -or $priorHome -cne $env:DOTNET_CLI_HOME -or $priorPackages -cne $env:NUGET_PACKAGES -or
+        $location -cne $PWD.Path) { throw 'Compiler failure was lost or changed the caller.' }
+    $entry = (Get-Content "$desktop/obj/project.nuget.cache" -Raw | ConvertFrom-Json).expectedPackageFiles[0]
+    if (-not $entry.StartsWith($env:F10_NUGET_CACHE + [IO.Path]::DirectorySeparatorChar)) { throw 'Unexpected cache.' }
+    Rename-Item -LiteralPath $entry -NewName 'held.sha512'
+    Assert-BuildFailure 'Missing cached package' @('-Offline')
+    'Passed build checks.'
+} finally {
+    $env:F10_DOTNET, $env:F10_NUGET_CACHE = $priorSdk, $priorCache
+}
