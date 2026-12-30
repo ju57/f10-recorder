@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace F10Recorder;
 
-internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch elapsed, bool audio)
+internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stopwatch elapsed, bool audio)
 {
     readonly BoundedWriter _writer = new(volume);
     readonly object _launch = new();
@@ -86,6 +86,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 actual = failure ?? (checkpoint == "manifest" && !released ? "Release unconfirmed" : verdict),
                 category = checkpoint != "manifest" ? "Pending" : scenario._storageStop ? "Safety" : observation.Category,
                 saveSubmitted = scenario._saveSubmitted,
+                workerSaveSubmitted = name == "active-save" && scenario._saveSubmitted,
                 owner,
                 turn,
                 verdict,
@@ -200,9 +201,10 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         CheckStorage();
         PrepareEngine();
         using var lease = MediaDependency.OpenVerifiedExecutable(MediaDependency.ExecutablePath);
-        WorkerReply admission;
-        WorkerStatus done;
-        string video;
+        WorkerReply? admission = null;
+        WorkerStatus? done = null;
+        string? video = null;
+        long cutoff = 0;
         using (var watch = FunctionalWatchdog.Start(TimeSpan.FromSeconds(25), Stopwatch.StartNew()))
         {
             _writer.Start(competing, watch, Shutdown);
@@ -258,49 +260,58 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                     Thread.Sleep(100);
                     before = Status(-1);
                 }
-                while (!before.Ready || !before.CanSave || before.Metrics.BufferedSeconds < 10);
+                while (!before.Ready || !before.CanSave || before.Metrics.BufferedSeconds < 10
+                    || audio && _scope.Witness.Completed < 12);
                 if (before.Saving || before.Metrics.CaptureProcessId != _scope.ProducerId)
                 {
                     throw new IOException("Expected one healthy private capture before save.");
                 }
-                _stage = "save";
                 _scope.Witness.BeforeSave();
-                _saveSubmitted = true;
-                admission = _worker.Send(new()
+                if (audio)
                 {
-                    Command = "save"
-                });
-                Write("admission", admission);
-                if (admission.ReplayAccepted != true || admission.ReplayQueued != false
-                    || admission.ReplayRequestId == null || admission.ReplaySessionId == null
-                    || admission.ReplayAdmissionCoversOpenTail != true)
-                {
-                    throw new IOException(admission.Error ?? admission.ReplayRejection ?? "Missing active save admission.");
+                    cutoff = Stopwatch.GetTimestamp();
+                    _scope.CheckPlayback();
                 }
-                while (true)
+                else
                 {
-                    done = Status(before.Sequence);
-                    if (!done.Ready || done.Metrics.CaptureProcessId != _scope.ProducerId)
+                    _stage = "save";
+                    _saveSubmitted = true;
+                    admission = _worker.Send(new()
                     {
-                        throw new IOException("Lost capture during save: " + done.State);
+                        Command = "save"
+                    });
+                    Write("admission", admission);
+                    if (admission.ReplayAccepted != true || admission.ReplayQueued != false
+                        || admission.ReplayRequestId == null || admission.ReplaySessionId == null
+                        || admission.ReplayAdmissionCoversOpenTail != true)
+                    {
+                        throw new IOException(admission.Error ?? admission.ReplayRejection ?? "Missing active save admission.");
                     }
-                    var saved = done.Events.FirstOrDefault(e => e.Kind == "saved"
-                        && e.ReplayRequestId == admission.ReplayRequestId);
-                    if (saved != null)
+                    while (true)
                     {
-                        Write("publication", done);
-                        if (!saved.Success || !done.Metrics.LastSaveSucceeded
-                            || done.Metrics.LastSaveRequestId != admission.ReplayRequestId
-                            || !done.Metrics.LastSaveLimitedHistory || done.Metrics.LastSaveAvailableSeconds is < 9 or >= 30
-                            || !File.Exists(saved.Message) || !Path.GetFullPath(saved.Message).StartsWith(
-                                Path.Combine(root, "clips") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        done = Status(before.Sequence);
+                        if (!done.Ready || done.Metrics.CaptureProcessId != _scope.ProducerId)
                         {
-                            throw new IOException("Warm-up publication failed: " + saved.Message);
+                            throw new IOException("Lost capture during save: " + done.State);
                         }
-                        video = saved.Message;
-                        break;
+                        var saved = done.Events.FirstOrDefault(e => e.Kind == "saved"
+                            && e.ReplayRequestId == admission.ReplayRequestId);
+                        if (saved != null)
+                        {
+                            Write("publication", done);
+                            if (!saved.Success || !done.Metrics.LastSaveSucceeded
+                                || done.Metrics.LastSaveRequestId != admission.ReplayRequestId
+                                || !done.Metrics.LastSaveLimitedHistory || done.Metrics.LastSaveAvailableSeconds is < 9 or >= 30
+                                || !File.Exists(saved.Message) || !Path.GetFullPath(saved.Message).StartsWith(
+                                    Path.Combine(root, "clips") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                            {
+                                throw new IOException("Warm-up publication failed: " + saved.Message);
+                            }
+                            video = saved.Message;
+                            break;
+                        }
+                        Thread.Sleep(40);
                     }
-                    Thread.Sleep(40);
                 }
             }
             finally
@@ -336,20 +347,29 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         }
         _stage = "decode";
         using var decoderWatch = FunctionalWatchdog.Start(TimeSpan.FromSeconds(15), Stopwatch.StartNew());
-        var timing = done.Metrics.LastSaveTiming;
         CheckStorage();
-        using var published = File.OpenRead(video);
-        bool overlap = CounterDecoder.Verify(root, video, done.Metrics.LastSaveAvailableSeconds,
-            admission.ReplayRequestedQpc ?? 0, timing?.Accepted ?? long.MaxValue,
-            timing?.PublicationStarted ?? 0, _scope.Witness, CheckStorage, value => _decoderRunning = value);
         if (audio)
         {
             _stage = "audio and video timing";
             _scope.CheckPlayback();
-            AudioSave.Verify(root, video, _scope.Clock, admission, done.Metrics.LastSaveAvailableSeconds,
-                CheckStorage, value => _decoderRunning = value);
+            for (int i = 1; i <= 11; i++)
+            {
+                CheckStorage();
+                _scope.Witness.WriteAvailable(Path.Combine(root, $"available-{i:D2}.ts"), i);
+            }
+            _saveSubmitted = true;
+            AudioSave.Export(root, _scope.Clock, cutoff, CheckStorage, value => _decoderRunning = value);
+            return true;
         }
-        return overlap;
+        if (done == null || admission == null || video == null)
+        {
+            throw new IOException("Missing active-save evidence.");
+        }
+        var timing = done.Metrics.LastSaveTiming;
+        using var published = File.OpenRead(video);
+        return CounterDecoder.Verify(root, video, done.Metrics.LastSaveAvailableSeconds,
+            admission.ReplayRequestedQpc ?? 0, timing?.Accepted ?? long.MaxValue,
+            timing?.PublicationStarted ?? 0, _scope.Witness, CheckStorage, value => _decoderRunning = value);
     }
 
     WorkerStatus Status(long after)

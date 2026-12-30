@@ -82,6 +82,11 @@ internal static class AudioSaveChecks
 
     internal static void Run()
     {
+        var interval = AudioSave.Interior(226500);
+        if (interval.Start != 211d / 60 || interval.End != 751d / 60 || interval.Seconds != 9)
+        {
+            throw new IOException("Interior save did not preserve the acquisition phase or complete priming chunk.");
+        }
         using var release = new ManualResetEventSlim();
         var thread = new Thread(() => release.Wait(5000));
         var render = new RenderLifetime();
@@ -174,6 +179,12 @@ internal static class AudioSaveChecks
         var dropout = pcm.ToArray();
         Array.Clear(dropout, 8000, 1600);
         Reject(dropout, "100 ms dropout outside the first complete marker");
+        var oneChannel = pcm.ToArray();
+        for (int i = 8001; i < 9600; i += 2)
+        {
+            oneChannel[i] = 0;
+        }
+        Reject(oneChannel, "single-channel dropout");
         var delayed = new float[pcm.Length];
         Array.Copy(pcm, 0, delayed, 640, pcm.Length - 640);
         Reject(delayed, "40 ms A/V shift exceeding the bound with uncertainty");

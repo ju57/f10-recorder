@@ -35,7 +35,8 @@ internal static class BoundedRecording
         bool run = args is ["--bounded-recording-run", _, "active-save" or "audio-save", "--reviewed-turn", var id, "--notice-given"]
             && Path.IsPathFullyQualified(id);
         string path = args.Length > 1 ? args[1] : "";
-        if (!run && args is not ["--bounded-recording-plan", _, "active-save" or "audio-save"]
+        bool retained = args is ["--bounded-recording-audio-retained", _, _, _];
+        if (!run && !retained && args is not ["--bounded-recording-plan", _, "active-save" or "audio-save"]
             || !FunctionalCapture.TryOutput(path, out string root) || Path.Exists(root)
             || Path.GetDirectoryName(root) is not string parent || !Directory.Exists(parent)
             || Path.GetFileName(root).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
@@ -54,6 +55,10 @@ internal static class BoundedRecording
         {
             Console.Error.WriteLine($"Cannot verify private storage: {error.Message}");
             return 2;
+        }
+        if (retained)
+        {
+            return ActiveSave.Retained(root, volume, args[2], args[3]);
         }
         bool audio = args[2] == "audio-save";
         string preview = JsonSerializer.Serialize(new
@@ -78,8 +83,12 @@ internal static class BoundedRecording
                 "<absolute path to coordinator's turn-guid.json>", "--notice-given" },
             Prerequisites = "Verify assignment, permission, holds, independent plan review and host turn. Announce first."
                 + (audio ? " Defer if host or playback use is busy or unknown. Check --bounded-recording-audio-readiness for local unlocked desktop, five idle seconds, unmuted active endpoint, zero peak and no active playback sessions. Leave other media, volume and mute unchanged." : ""),
-            Retention = "Keep the manifest, pinned engine, pre-save segments, witnesses and replay through review.",
-            Limits = "One worker, one capture, one warm-up save. No external file export, automatic retry or calibration.",
+            Retention = audio
+                ? "Retain the manifest, engine, protected segments, clocks, pictures and published audio replay through review."
+                : "Keep the manifest, pinned engine, pre-save segments, witnesses and replay through review.",
+            Limits = audio
+                ? "One worker, one capture. Export a nine-second interior interval after shutdown with AAC context. No active Save, external file export, retry or calibration."
+                : "One worker, one capture, one warm-up save. No external file export, automatic retry or calibration.",
             ControllerSeconds = 25,
             DecoderSeconds = 15,
             Engine = MediaDependency.ExecutableSha256,

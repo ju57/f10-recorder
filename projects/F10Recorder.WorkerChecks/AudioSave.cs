@@ -90,20 +90,65 @@ internal static class AudioSave
             : throw new InconclusiveException("Insufficient complete coded markers.");
     }
 
-    internal static void Verify(string root, string video, MediaClock? clock, WorkerReply admission,
-        double seconds, Action check, Action<bool> running)
+    internal static ReplayInterval Interior(long firstPts)
     {
-        if (clock == null || clock.QpcFrequency != Stopwatch.Frequency || admission.ReplayRequestStart is not double begin
-            || admission.ReplayRequestEnd is not double end || admission.ReplayRequestedQpc is not long trigger
+        if (firstPts is < 0 or > 900000 || firstPts % 1500 != 0)
+        {
+            throw new IOException("Unexpected video clock phase.");
+        }
+        return new((firstPts + 90000) / 90000d, (firstPts + 900000) / 90000d, 9);
+    }
+
+    internal static void Export(string root, MediaClock? clock, long cutoff, Action check, Action<bool> running)
+    {
+        string Source(int n) => Path.Combine(root, $"available-{n:D2}.ts");
+        using var first = File.OpenRead(Source(1));
+        long pts = ReplayTransportReader.Read(first, first.Length, 60, true, check).Pictures[0].Pts;
+        var interval = Interior(pts);
+        var inputs = Enumerable.Range(1, 11).Select(n => new ReplayOutputInput(Source(n),
+            (pts + (n - 1) * 90000) / 90000d, (pts + n * 90000) / 90000d, ReplayStorage.Observe(Source(n)))).ToArray();
+        double begin = interval.Start, end = interval.End;
+        if (clock == null || clock.QpcFrequency != Stopwatch.Frequency || clock.QpcEpoch <= 0
+            || clock.BridgeUncertaintyTicks < 0 || inputs.Any(i => i.Extent.Length is <= 0 or > 8 << 20)
             || !double.IsFinite(begin) || !double.IsFinite(end) || begin < 0
-            || Math.Abs(end - begin - seconds) > .000022
-            || Math.Abs(Stopwatch.GetElapsedTime(clock.QpcEpoch, trigger).TotalSeconds - end) > .000022)
+            || Stopwatch.GetElapsedTime(clock.QpcEpoch, cutoff).TotalSeconds < end)
         {
             throw new InconclusiveException("No verified bridge from acquisition to saved interval.");
         }
+        var request = new ReplayExportRequest(new(root, "", 60, 20, 60, "h264_nvenc", ".ts", true, true),
+            interval, inputs, Path.Combine(root, "unused"), Path.Combine(root, "audio.partial.mp4"),
+            new()
+            {
+                Frequency = Stopwatch.Frequency,
+                Requested = Stopwatch.GetTimestamp()
+            })
+        {
+            MaximumPacketBytes = 128L << 20
+        };
+        ReplaySaveExport.Run(request, (_, _) => throw new IOException("External export is outside the private limit."),
+            check, ReplaySaveExport.DefaultConstruction);
+        if (request.ManagedMux is not { Closed: true, InputHashesComplete: true, State: "Completed" }
+            || !request.IndexReaders.Joined || request.IndexBatch?.FinishedSources != inputs.Length)
+        {
+            throw new IOException("Unconfirmed managed export closure.");
+        }
+        string video = Path.Combine(root, "audio.mp4");
+        var proof = ReplayOutputIntegrity.Read(request, check, true);
+        using (var lease = request.ValidatedOutput)
+        {
+            if (proof.CodedPictures != 540 || proof.AudioPackets == 0)
+            {
+                throw new IOException("Incomplete interior transport proof.");
+            }
+            lease.Publish(video, check);
+        }
         double Relative(double qpc) => (qpc - clock.QpcEpoch) / clock.QpcFrequency - begin;
         using var file = File.OpenRead(video);
-        var index = ReplayMp4Reader.Read(file, file.Length, new(begin, end, 60), 60, true, check);
+        var frames = CounterDecoder.Decode(video, false, check, running);
+        var history = inputs.Skip(1).Take(9).SelectMany(i => CounterDecoder.Decode(i.Path, false, check, running)).ToArray();
+        File.WriteAllText(Path.Combine(root, "frames.json"), JsonSerializer.Serialize(frames));
+        File.WriteAllText(Path.Combine(root, "history.json"), JsonSerializer.Serialize(history));
+        var index = ReplayMp4Reader.Read(file, file.Length, interval, 60, true, check);
         var sound = index.Tracks.Single(t => t.Kind == "soun");
         var picture = index.Tracks.Single(t => t.Kind == "vide");
         if (sound.DelaySeconds != 0 || sound.Timescale != 48000 || picture.MediaStart != 0
@@ -134,6 +179,8 @@ internal static class AudioSave
         Buffer.BlockCopy(bytes, 0, stereo, 0, bytes.Length);
         var positions = new List<Position>();
         double bracket = 0;
+        long? frequency = null;
+        long submitted = 0;
         foreach (var line in File.ReadLines(Path.Combine(root, "source-render-clock.csv")).Skip(1))
         {
             var row = line.Split(',').Select(v => long.Parse(v, CultureInfo.InvariantCulture)).ToArray();
@@ -141,29 +188,37 @@ internal static class AudioSave
             {
                 throw new InconclusiveException("Incomplete render clock row.");
             }
-            if (row[1] == 0 && positions.Count == 0)
+            double qpc = row[3] * (clock.QpcFrequency / 1e7);
+            frequency ??= row[2];
+            if (row[6] != 0 || row[2] <= 0 || frequency != row[2] || row[0] < submitted || row[0] > 16 * 48000
+                || qpc < row[4] - 1 || qpc > row[5] + 1 || row[5] < row[4])
+            {
+                throw new InconclusiveException("Invalid independent render timestamp.");
+            }
+            submitted = row[0];
+            if (row[1] == 0 && positions.Count == 0 && row[5] < clock.QpcEpoch)
             {
                 continue;
             }
-            double qpc = row[3] * (clock.QpcFrequency / 1e7);
-            if (row[6] != 0 || row[2] <= 0 || qpc < row[4] - 1 || qpc > row[5] + 1 || row[5] < row[4])
+            if (row[1] <= 0)
             {
-                throw new InconclusiveException("Invalid independent render timestamp.");
+                throw new InconclusiveException("Render clock stopped or restarted.");
             }
             bracket = Math.Max(bracket, (row[5] - row[4]) / (double)clock.QpcFrequency);
             positions.Add(new(row[1] / (double)row[2], Relative(qpc)));
         }
         var paints = File.ReadLines(Path.Combine(root, "paint.csv")).Select(line => line.Split(','))
             .ToDictionary(p => int.Parse(p[0]), p => (Relative(long.Parse(p[1])), Relative(long.Parse(p[2]))));
-        var frames = JsonSerializer.Deserialize<int[]>(File.ReadAllText(Path.Combine(root, "frames.json")));
-        if (frames == null || frames.Length != picture.Samples.Count)
+        if (frames.Length != picture.Samples.Count || frames.Length != history.Length
+            || !CounterDecoder.Matches(frames, history, paints.ToDictionary(p => p.Key,
+                p => (long)(p.Value.Item1 * Stopwatch.Frequency))))
         {
-            throw new IOException("Decoded picture count differs from the MP4 clock.");
+            throw new IOException("Decoded pictures differ from source history, paint sequence or MP4 clock.");
         }
         var events = frames.Select((n, i) => (n, i)).DistinctBy(p => p.n)
             .Select(p => new Paint(p.i, paints[p.n].Item1, paints[p.n].Item2, picture.DelaySeconds)).ToArray();
         double uncertainty = bracket + clock.BridgeUncertaintyTicks / (double)clock.QpcFrequency;
-        var markers = Measure(stereo, seconds, positions.ToArray(), events, uncertainty);
+        var markers = Measure(stereo, interval.RequestedSeconds, positions.ToArray(), events, uncertainty);
         check();
         File.WriteAllText(Path.Combine(root, "audio.json"), JsonSerializer.Serialize(new
         {
@@ -173,6 +228,10 @@ internal static class AudioSave
             bracket,
             begin,
             end,
+            cutoff,
+            proof.CodedPictures,
+            request.Integrity.Fingerprint,
+            request.Recipe,
             packets = sound.Samples.Count,
             stereoFramesAt8000Hz = stereo.Length / 2,
             markers

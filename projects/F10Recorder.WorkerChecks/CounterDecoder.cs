@@ -24,7 +24,7 @@ internal static class CounterDecoder
         return value;
     }
 
-    static int[] Decode(string path, bool prefix, Action check, Action<bool> running)
+    internal static int[] Decode(string path, bool prefix, Action check, Action<bool> running)
     {
         var start = new ProcessStartInfo(MediaDependency.ExecutablePath)
         {
