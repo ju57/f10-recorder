@@ -89,10 +89,17 @@ internal static class BoundedRecordingChecks
         {
         }
         var frames = Enumerable.Range(1, 120).ToArray();
+        int[][] transport = [Enumerable.Repeat(0, 60).ToArray(), frames[..60], frames[60..]];
+        if (!CounterDecoder.EligibleHistory(transport).SequenceEqual(frames)
+            || CounterDecoder.EligibleHistory(transport).SequenceEqual(frames[60..]))
+        {
+            throw new IOException("Wrong live history boundary.");
+        }
         var frozen = frames.Select(i => i is >= 75 and < 105 ? 75 : i).ToArray();
         var jump = frames.Select(i => i == 72 ? 100 : i).ToArray();
         var paints = frames.ToDictionary(i => i, i => i * System.Diagnostics.Stopwatch.Frequency / 60);
         if (!CounterDecoder.Matches(frames, frames[..60], paints)
+            || CounterDecoder.Matches(frames[60..], CounterDecoder.EligibleHistory(transport), paints)
             || CounterDecoder.Matches(frozen, frames[..60], paints)
             || CounterDecoder.Matches(jump, frames[..60], paints)
             || CounterDecoder.Matches(frames, frames[1..60], paints))

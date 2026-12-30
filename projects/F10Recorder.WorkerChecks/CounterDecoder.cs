@@ -110,6 +110,11 @@ internal static class CounterDecoder
             .Select(i => Read(bytes.GetBuffer().AsSpan(i * 32, 32)) ?? -1).ToArray();
     }
 
+    // Real capture excludes the startup segment. Decode it for the record,
+    // then require every picture from the first eligible segment onward.
+    internal static int[] EligibleHistory(IEnumerable<int[]> segments) =>
+        segments.Skip(1).SelectMany(segment => segment).ToArray();
+
     internal static bool Matches(int[] frames, int[] history, Dictionary<int, long> paints)
     {
         if (history.Length == 0 || !frames.AsSpan().StartsWith(history) || frames.Length - history.Length > 120
@@ -141,37 +146,49 @@ internal static class CounterDecoder
     internal static bool Verify(string root, string video, double seconds, long trigger, long accepted,
         long publicationStarted, AcquisitionWitness witness, Action check, Action<bool> running)
     {
+        var prefixes = witness.During(accepted, publicationStarted);
+        foreach (var prefix in prefixes)
+        {
+            check();
+            File.WriteAllBytes(Path.Combine(root, $"witness-{prefix.Segment}.ts"), prefix.Payload);
+        }
+        File.WriteAllText(Path.Combine(root, "received.json"), JsonSerializer.Serialize(new
+        {
+            accepted,
+            publicationStarted,
+            Stopwatch.Frequency,
+            prefixes = prefixes.Select(p => new { p.Segment, p.Received, p.Payload.Length })
+        }));
         var paints = File.ReadLines(Path.Combine(root, "paint.csv")).Select(line => line.Split(','))
             .ToDictionary(fields => int.Parse(fields[0]), fields => long.Parse(fields[1]));
         var frames = Decode(video, false, check, running);
         check();
         File.WriteAllText(Path.Combine(root, "frames.json"), JsonSerializer.Serialize(frames));
-        var history = new List<int>();
+        var segments = new List<int[]>();
         for (int i = 0; i < witness.AvailableBeforeSave; i++)
         {
             string source = Path.Combine(root, $"available-{i:D2}.ts");
             check();
             witness.WriteAvailable(source, i);
-            history.AddRange(Decode(source, false, check, running));
+            segments.Add(Decode(source, false, check, running));
         }
+        var history = EligibleHistory(segments);
         File.WriteAllText(Path.Combine(root, "history.json"), JsonSerializer.Serialize(history));
         if (frames.Length < 2 || Math.Abs(frames.Length - seconds * 60) > 2
-            || !Matches(frames, history.ToArray(), paints)
+            || !Matches(frames, history, paints)
             || Math.Abs(Stopwatch.GetElapsedTime(paints[frames[^1]], trigger).TotalSeconds) > 0.25
             || Math.Abs(Stopwatch.GetElapsedTime(paints[frames[0]], trigger).TotalSeconds - seconds) > 0.35)
         {
             throw new IOException("Decoded counters, frame count or source endpoints differ from available history.");
         }
 
-        foreach (var prefix in witness.During(accepted, publicationStarted))
+        foreach (var prefix in prefixes)
         {
             if (prefix.Payload.Length < 188 * 3)
             {
                 continue;
             }
             string path = Path.Combine(root, $"witness-{prefix.Segment}.ts");
-            check();
-            File.WriteAllBytes(path, prefix.Payload);
             // A transport prefix can end in a partial picture. Discard its
             // last decoded frame and require two consistent fresh counters.
             var fresh = Decode(path, true, check, running).SkipLast(1).Where(n => paints.TryGetValue(n, out long painted)

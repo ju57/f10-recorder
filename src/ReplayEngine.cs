@@ -348,7 +348,7 @@ namespace F10Recorder
                 {
                     throw new IOException("Unexpected source for private worker.");
                 }
-                // This warm-up starts at segment zero. No external boundary process is admitted.
+                // This warm-up starts at the first eligible segment. No external boundary process is admitted.
                 StagedPreparationEnabled = false;
             }
             _sourceQualification = qualificationBinding;
