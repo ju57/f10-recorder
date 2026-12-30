@@ -79,7 +79,7 @@ namespace F10Recorder
             double earliest = available.Count == 0 ? double.NaN : available.Min(s => s.Start);
             // Only the segmenter's CSV start can be rounded into the next
             // picture. Keep the requested window and publication cuts exact.
-            if (verifiedActiveFps > 0 && end <= seconds && available.Count > 0)
+            if (verifiedActiveFps > 0 && earliest > end - seconds)
             {
                 earliest = ReplayHybridPlan.RetainedStart(earliest, verifiedActiveFps);
             }

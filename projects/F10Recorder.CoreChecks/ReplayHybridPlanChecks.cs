@@ -130,11 +130,14 @@ internal static class ReplayHybridPlanChecks
                 plan.EndFrame == 751, "Active warm-up skipped an eligible picture or changed the press.");
             Require(ReplayInterval.AtRequest(segments, press, 60).Start == segments[0].Start,
                 "Unverified history was adjusted.");
+            var limited = ReplayInterval.AtRequest(segments, 61, 60, verifiedActiveFps: 60);
+            Require(limited.LimitedHistory && ReplayHybridPlan.FrameAtOrAfter(limited.Start, 60) == first,
+                "A later availability-limited press lost the first picture.");
             double checkpoint = Math.BitIncrement(first / 60d);
             var unsaved = interval.Since(checkpoint);
             Require(unsaved.Start == checkpoint && ReplayHybridPlan.Create(source, unsaved, 60, false).FirstFrame ==
                 first + 1, "Only new footage included a picture before the checkpoint.");
-            double later = first / 60d + 60.000001;
+            double later = first / 60d + 60.0000001;
             var full = ReplayInterval.AtRequest(segments, later, 60, verifiedActiveFps: 60);
             Require(full.Start == later - 60 && full.End == later &&
                 ReplayHybridPlan.FrameAtOrAfter(full.Start, 60) == first + 1,
