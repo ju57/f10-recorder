@@ -26,33 +26,26 @@ For a separate Windows x64 publication run `.\build.ps1 -Publish`. Use [SDK sele
 
 For the Issue #83 Windows qualification build, pass `-QueueEnginePath <path-to-ffmpeg.exe>` to the same build command. It verifies the delayed desktop sampler binary against the pinned SHA-256 and includes it in the build output. Explicit setup or repair uses that binary with the inspection tool and notices from the approved base archive. Omitting the option selects the stock engine.
 
-The [production queue patch](patches/ffmpeg-9.0.2-queue.patch) applies to FFmpeg 9.0.2. Its [Windows layout check](tests/ffmpeg-queue-layout.c) reads the desktop filter’s options before queue initialization, while the queue lock is held, and after teardown without opening a capture device. The [sampler checks](tests/ffmpeg-delay-capture.c) cover long sessions, bounded queues and the clocked and legacy frame-rate paths.
+The [production queue patch](patches/ffmpeg-9.0.2-queue.patch) applies to FFmpeg 9.0.2. Its [Windows layout check](tests/ffmpeg-queue-layout.c) reads the desktop filterâ€™s options before queue initialization, while the queue lock is held, and after teardown without opening a capture device. The [sampler checks](tests/ffmpeg-delay-capture.c) cover long sessions, bounded queues and the clocked and legacy frame-rate paths.
 
 For selected-window minimize testing, use the [window shutdown build](tests/window-capture.md#window-shutdown-build) with `-QueueEnginePath`. It includes the queue patch and lets the encoder finish when a minimized window stops delivering frames. The original queue and stock builds remain separate. Each application build accepts one exact engine digest at runtime.
 
 Run `.\build.ps1` for a Release build in `bin/avalonia`. Add `-NoRestore` to reuse an existing restore for the same target. Publishing creates a fresh self-contained Windows x64 package under `bin/publications`. Run `./verify-publication.ps1` to check the selected package offline before installation. See [publication checks](docs/coding-standards.md#application-publications). End users do not need a separate .NET runtime. The prototype installer requires 64-bit Windows 10/11 and an NVIDIA GPU with NVENC. Codec availability depends on the actual GPU, driver and engine build.
 
 ```powershell
-.\install.ps1 -NoLaunch
+.\install.ps1 -WhatIf
+.\install.ps1
 ```
 
-Installation copies the application, runtime and license notices to `%LOCALAPPDATA%\F10Recorder\application`, prepares the approved managed FFmpeg dependency, and enables Windows sign-in startup. `-NoLaunch` suppresses the immediate application launch; startup is still enabled. Omitting it launches the app, subject to profile activation, pause and storage-admission checks. Quit existing recorder processes before reinstalling. Use an isolated profile and the relevant effects plan for verification.
+[Development installation](docs/coding-standards.md#development-installation) verifies the latest matching publication and installs it under `%LOCALAPPDATA%\F10Recorder\application`. It never builds, seeds settings or changes Windows sign-in startup. Quit the recorder and wait for pending work first. Add `-Launch` only to start F10 normally after installation. Use `-PackagePath <trusted-package-directory>` to choose another compatible publication explicitly.
 
 Setup downloads the pinned FFmpeg 9.0.2 package when no verified managed copy exists; a verified copy can be reused offline. F10 authenticates its private engine before probes and launches and ignores external PATH/profile-controlled engines. Missing or rejected bytes require explicit **Repair recording engine** or setup; worker restarts do not download dependencies. The exact package's notices and corresponding-source arrangement remain release requirements.
 
 ## Basic usage
 
-Double-click the tray icon, choose **Settings…**, or launch the executable again to open the running editor. Configure Capture, Audio, Controls and Storage there. Replay pause/resume is immediate; other edits use **Apply changes**. Valid existing preferences take precedence over defaults.
+Double-click the tray icon, choose **Settingsâ€¦**, or launch the executable again to open the running editor. Configure Capture, Audio, Controls and Storage there. Replay pause/resume is immediate; other edits use **Apply changes**. Valid existing preferences take precedence over defaults.
 
-Shortcut defaults currently depend on how the profile was created:
-
-| Action | Fresh `Settings` defaults | Profile created by `install.ps1` |
-| --- | --- | --- |
-| Save replay | F10 | Ctrl+Shift+F10 |
-| Open/close overlay | Alt+Z | Ctrl+Shift+F9 |
-| Take screenshot | Alt+F1 | Ctrl+Shift+F8 |
-
-These differences are present in [Settings.cs](src/Settings.cs) and [install.ps1](install.ps1); this documentation cleanup does not change them. Check **Controls** for your actual bindings. A registered shortcut conflict is reported; choose an available shortcut.
+[New profiles](src/Settings.cs) use F10 to save a replay, Alt+Z for the overlay and Alt+F1 for a screenshot. Existing valid bindings are preserved, including shortcuts from older installations. Check **Controls** for your actual bindings. A registered shortcut conflict is reported. Choose an available shortcut.
 
 Replays are MP4 files in an application-name subfolder below the recordings root, normally Videos/F10 Recorder. Naming uses the foreground application at save time; whole-monitor history can span several applications. Screenshots are full-resolution PNGs in their separate destination, normally Pictures/F10 Recorder, and remain available while replay is paused. Existing clips are never automatically deleted.
 

@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$PackagePath,
     [string]$ExpectedEngine,
     [string]$NoticeHostSha256,
+    [switch]$Installed,
     [switch]$DefaultSelection
 )
 $ErrorActionPreference = 'Stop'
@@ -14,6 +15,10 @@ foreach ($file in Get-ChildItem -LiteralPath $PackagePath -Recurse -Force) {
     if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Redirected payload $file." }
     if ($file.PSIsContainer) { continue }
     $name = [IO.Path]::GetRelativePath($PackagePath, $file.FullName).Replace('\','/')
+    if ($Installed) {
+        if ($name -eq 'F10Recorder.Desktop.exe') { throw 'Unexpected installed apphost name.' }
+        if ($name -ceq 'F10Recorder.exe') { $name = 'F10Recorder.Desktop.exe' }
+    }
     if ($name -cne 'publication.json') { $payload.Add($name, $file) }
 }
 $manifest = Get-Content -LiteralPath "$PackagePath/publication.json" -Raw | ConvertFrom-Json
