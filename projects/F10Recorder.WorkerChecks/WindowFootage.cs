@@ -36,12 +36,20 @@ internal sealed record WindowFootage(string Name, string Video, double Seconds, 
         return CounterDecoder.Matches(frames, history, paints) ? null : "timeline";
     }
 
-    internal string? Verify(string root, Action check, Action<bool> running)
+    internal static bool ContainsDecoy(IEnumerable<int[]> segments) =>
+        segments.SelectMany(segment => segment).ToArray().AsSpan().IndexOf([Decoy, Decoy]) >= 0;
+
+    internal string? Verify(string root, Action check, Action<bool> running, Action privacyStop)
     {
         var paints = File.ReadLines(Path.Combine(root, "paint.csv")).Select(line => line.Split(','))
             .ToDictionary(fields => int.Parse(fields[0]), fields => long.Parse(fields[1]));
         var frames = CounterDecoder.Decode(Video, false, check, running);
         File.WriteAllText(Path.Combine(root, Name + "-frames.json"), JsonSerializer.Serialize(frames));
+        if (ContainsDecoy([frames]))
+        {
+            privacyStop();
+            return "privacy";
+        }
         var samples = new List<int[]>();
         for (int i = 0; i < Witness.AvailableBeforeSave; i++)
         {
@@ -49,6 +57,12 @@ internal sealed record WindowFootage(string Name, string Video, double Seconds, 
             check();
             Witness.WriteAvailable(path, i);
             samples.Add(CounterDecoder.Decode(path, false, check, running));
+            // Startup pictures are ineligible for replay but still subject to privacy checks.
+            if (ContainsDecoy(samples))
+            {
+                privacyStop();
+                return "privacy";
+            }
         }
         var history = CounterDecoder.EligibleHistory(samples);
         var failure = Evaluate(frames, history, paints, Start, End, Seconds, Retained);

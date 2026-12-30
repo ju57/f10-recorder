@@ -22,7 +22,8 @@ internal sealed partial class ActiveSave
             AfterEvent = after
         });
         var status = reply.Status;
-        if (reply.Error != null || status.Paused || status.Metrics.ReplayStorageSafetyHeld
+        CheckHold(status);
+        if (reply.Error != null || status.Paused
             || status.Phase is CapturePhase.Recovering or CapturePhase.TargetClosed
             || status.TargetSelection == Guid.Empty || _selection != Guid.Empty && status.TargetSelection != _selection)
         {
@@ -130,11 +131,13 @@ internal sealed partial class ActiveSave
     void SaveRetained(ScenarioWorker worker, ActiveSaveScope scope, long sequence, long minimized)
     {
         scope.Witness.Retained();
+        _saveSubmitted = true;
         var admission = worker.Send(new()
         {
             Command = "save"
         });
         Write("retained-admission", admission);
+        CheckHold(admission.Status);
         if (admission.ReplayAccepted != true || admission.ReplayQueued != false
             || admission.ReplayRequestId == null || admission.ReplaySessionId == null)
         {
@@ -180,7 +183,8 @@ internal sealed partial class ActiveSave
         foreach (var clip in new[] { _retained, fresh })
         {
             _stage = "decode-" + clip.Name;
-            string? failure = clip.Verify(root, CheckStorage, value => _decoderRunning = value);
+            string? failure = clip.Verify(root, CheckStorage, value => _decoderRunning = value,
+                () => _stopReason = StopReason.Privacy);
             if (failure == "unobserved")
             {
                 _inconclusive = "Missing controlled source observation in " + clip.Name;

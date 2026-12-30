@@ -17,7 +17,51 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
     long _peak;
     long _freeRequired;
     bool _decoderRunning;
+    bool _saveSubmitted;
+    internal enum StopReason
+    {
+        None,
+        Storage,
+        Privacy
+    }
+    StopReason _stopReason;
+
+    void CheckHold(WorkerStatus status)
+    {
+        if (status.Metrics.ReplayStorageSafetyHeld)
+        {
+            _stopReason = StopReason.Storage;
+            throw new IOException("Worker reported a storage safety hold.");
+        }
+    }
     string _stage = "admission";
+
+    internal static (string Expected, string Category) Observation(string stage, string verdict, bool released,
+        StopReason reason = StopReason.None)
+    {
+        string expected = stage switch
+        {
+            "admission" => "Fresh shared reservation covering every allocation",
+            "engine" => "Verified private window capture engine",
+            "fixture" => "Independently selectable owned background window",
+            "worker" => "Private worker with one observed producer",
+            "warm-up" => "Healthy acquisition and at least ten seconds buffered",
+            "save" => "One accepted active save and private publication",
+            "healthy" => "Healthy acquisition before minimizing the owned window",
+            "minimize" => "Stopped producer and available retained footage",
+            "ambiguity" => "No capture while both matching windows exist",
+            "retained-save" => "Retained footage published while capture remains stopped",
+            "restore" => "Automatic fresh producer on the same window",
+            "decode-retained" => "Only completed original footage before loss",
+            "decode-fresh" => "Fresh original footage after restoration",
+            "shutdown" => "Closed producers, released resources and complete witnesses",
+            "decode" => "Decoded available history and acquisition during save",
+            _ => "Complete the declared scenario stage within the reviewed limits"
+        };
+        string category = reason != StopReason.None || !released || stage == "shutdown" ? "Safety"
+            : verdict == "passed" ? "Passed" : "Inconclusive";
+        return (expected, category);
+    }
 
     internal static int Run(string root, string receipt, BoundedVolume volume, string preview, string name)
     {
@@ -49,12 +93,19 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         string verdict = "inconclusive";
         string? failure = null;
         ScenarioReservation? reservation = null;
-        void Record(string stageFile)
+        void Record(string checkpoint)
         {
+            bool released = reservation?.Released == true;
+            var observation = Observation(scenario._stage, verdict, released, scenario._stopReason);
             var result = new
             {
                 scenario = name,
                 stage = scenario._stage,
+                expected = observation.Expected,
+                actual = failure ?? (checkpoint == "manifest" && !released ? "Release unconfirmed" : verdict),
+                category = checkpoint != "manifest" ? "Pending" : observation.Category,
+                safetyStop = scenario._stopReason.ToString(),
+                saveSubmitted = scenario._saveSubmitted,
                 owner,
                 turn,
                 verdict,
@@ -69,13 +120,13 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 retainedBytes = Measure(root),
                 volume.CommitmentBytes,
                 volume.MinimumFreeBytes,
-                released = reservation?.Released == true,
+                released,
                 pipeFailures = scenario._scope?.Failures,
                 productionCalibrations = 0,
                 evidence = root
             };
             string json = JsonSerializer.Serialize(result);
-            File.WriteAllText(Path.Combine(root, stageFile + ".json"), json);
+            File.WriteAllText(Path.Combine(root, checkpoint + ".json"), json);
             Console.WriteLine(json);
         }
 
@@ -128,12 +179,14 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         _peak = Math.Max(_peak, Measure(root));
         if (_peak >= volume.StopBytes || _scope?.MetadataExceeded == true)
         {
+            _stopReason = StopReason.Storage;
             throw new IOException("Private trial reached the stop threshold.");
         }
         var sample = ReplayStorage.ObserveCapacity(root);
         if (sample.AvailableBytes < _freeRequired || sample.Volume != volume.Capacity.Volume
             || sample.AllocationUnit != volume.Capacity.AllocationUnit)
         {
+            _stopReason = StopReason.Storage;
             throw new IOException("Private storage identity or reserved capacity was lost.");
         }
     }
@@ -215,11 +268,13 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 }
                 _stage = "save";
                 _scope.Witness.BeforeSave();
+                _saveSubmitted = true;
                 admission = _worker.Send(new()
                 {
                     Command = "save"
                 });
                 Write("admission", admission);
+                CheckHold(admission.Status);
                 if (admission.ReplayAccepted != true || admission.ReplayQueued != false
                     || admission.ReplayRequestId == null || admission.ReplaySessionId == null
                     || admission.ReplayAdmissionCoversOpenTail != true)
@@ -296,7 +351,8 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             AfterEvent = after
         });
         var status = reply.Status;
-        if (reply.Error != null || status.Paused || status.Metrics.ReplayStorageSafetyHeld || _scope?.Exited == true
+        CheckHold(status);
+        if (reply.Error != null || status.Paused || _scope?.Exited == true
             || status.Phase is CapturePhase.Recovering or CapturePhase.TargetClosed or CapturePhase.TargetMinimized)
         {
             Write("interrupted", status);

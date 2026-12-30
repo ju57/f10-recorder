@@ -12,7 +12,11 @@ internal static class WindowInterruptionChecks
         var frames = Enumerable.Range(61, 120).ToArray();
         string? Check(int[] actual, bool retained = true) => WindowFootage.Evaluate(actual, frames, paints,
             60 * step, 181 * step, 2, retained);
-        if (Check(frames) != null || Check(frames, false) != null
+        if (!WindowFootage.ContainsDecoy([[0xA55A, 0xA55A], frames])
+            || WindowFootage.ContainsDecoy([[0xA55A], frames])
+            || ActiveSave.Observation("decode-retained", "failed", true, ActiveSave.StopReason.Privacy).Category != "Safety"
+            || ActiveSave.Observation("restore", "failed", true, ActiveSave.StopReason.Storage).Category != "Safety"
+            || Check(frames) != null || Check(frames, false) != null
             || Check([.. frames, 0xA55A, 0xA55A]) != "privacy"
             || Check([.. frames, -1]) != "unobserved"
             || Check([1, .. frames], false) != "stale"

@@ -47,6 +47,8 @@ internal static class BoundedRecording
         string preview = JsonSerializer.Serialize(new
         {
             Scenario = args[2],
+            Mode = "Background",
+            Reason = "The owned counter and publication can be observed without activating a window.",
             Profile = Path.Combine(root, "profile"),
             Source = "owned child counter window, same checks assembly via distinct host",
             FixtureHost = BackgroundCounter.Host,

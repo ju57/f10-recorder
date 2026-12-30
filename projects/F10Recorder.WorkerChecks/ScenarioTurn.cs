@@ -24,7 +24,7 @@ internal sealed record ScenarioTurn(Guid Turn, Guid Owner, string Host, string O
         _ = TrialCopies.SingleLinkIdentity(receipt);
         if (receipt.Length > 8192 || JsonSerializer.Deserialize<ScenarioTurn>(receipt) is not { } approval
             || approval.Turn != turn || approval.Owner != owner || owner == Guid.Empty
-            || approval.Scenario != scenario || approval.Host != Environment.MachineName || approval.Output != root
+            || approval.Host != Environment.MachineName || approval.Output != root || approval.Scenario != scenario
             || approval.Build != typeof(ScenarioTurn).Module.ModuleVersionId || approval.Revision != CurrentRevision
             || CurrentRevision.Length != 40 || !CurrentRevision.All(Uri.IsHexDigit)
             || !approval.Reviewed || !approval.NoticeGiven || !approval.HoldsChecked

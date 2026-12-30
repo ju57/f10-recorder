@@ -107,11 +107,32 @@ internal static class BoundedRecordingChecks
             throw new IOException("Controlled source discontinuity or missing history escaped validation.");
         }
         var turn = Guid.NewGuid();
+        if (ActiveSave.Observation("shutdown", "failed", false).Category != "Safety"
+            || ActiveSave.Observation("decode", "inconclusive", true).Category != "Inconclusive"
+            || ActiveSave.Observation("decode", "passed", false).Category != "Safety"
+            || ActiveSave.Observation("save", "failed", true).Category != "Inconclusive")
+        {
+            throw new IOException("Uncertain shutdown or attribution incorrectly resolved.");
+        }
         var owner = Guid.NewGuid();
         string receipt = Path.GetFullPath(Path.Combine(root, $"{turn:D}.json"));
         var approval = new ScenarioTurn(turn, owner, Environment.MachineName, root,
             typeof(ScenarioTurn).Module.ModuleVersionId, ScenarioTurn.CurrentRevision, DateTimeOffset.UtcNow.AddMinutes(2),
             true, true, true, "active-save");
+        foreach (var scenario in new[] { "", "desktop-save" })
+        {
+            var invalid = JsonSerializer.SerializeToNode(approval)!;
+            invalid["Scenario"] = scenario;
+            File.WriteAllText(receipt, invalid.ToJsonString());
+            try
+            {
+                ScenarioTurn.Consume(receipt, root, owner, "active-save");
+                throw new InvalidOperationException("Accepted a turn for a different scenario.");
+            }
+            catch (IOException)
+            {
+            }
+        }
         File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
         try
         {
