@@ -10,15 +10,33 @@ internal static class WindowInterruptionChecks
         const string active = "F10 Recorder · Replay recording active";
         var healthy = new WarningSample(0, 10, active, []);
         var lost = new WarningSample(2100, 0, "F10 Recorder · Application unavailable · minimized",
-            [new("Selected window minimized", "Application unavailable. Restore the selected window to resume.")]);
+            [new("Selected window minimized", "Application unavailable. Restore the selected window to resume.", 12)]);
         var waiting = new WarningSample(2300, 0, "F10 Recorder · Waiting for a window",
-            [new("Waiting for a window", "Multiple matching windows are open. Close the extra windows to resume.")]);
+            [new("Waiting for a window", "Multiple matching windows are open. Close the extra windows to resume.", 12)]);
         var restored = new WarningSample(3000, 11, active,
-            [new("Selected window was unavailable", "Capture was interrupted. Check recording status for current availability.")]);
+            [new("Selected window was unavailable", "Capture was interrupted. Check recording status for current availability.", 12)]);
         var end = new WarningSample(7150, 11, active, []);
         string? Check(params WarningSample[] samples) =>
             WarningSample.Evaluate(samples, 100, 2200, 2500, 8100, 1000, 10, 11);
+        var replaced = restored with
+        {
+            At = 3100,
+            Cards = [restored.Cards.Single() with { Handle = 24 }]
+        };
+        var wrongTray = lost with
+        {
+            At = 2150,
+            Tray = active
+        };
+        var wrongProducer = waiting with
+        {
+            At = 2350,
+            Producer = 10
+        };
         if (Check(healthy, lost, waiting, restored, end) != null
+            || Check(healthy, lost, waiting, restored, replaced, end) == null
+            || Check(healthy, lost, wrongTray, waiting, restored, end) == null
+            || Check(healthy, lost, waiting, wrongProducer, restored, end) == null
             || Check(healthy, waiting, restored, end) == null
             || Check(healthy, lost with
             {

@@ -23,7 +23,8 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
     {
         None,
         Storage,
-        Privacy
+        Privacy,
+        Focus
     }
     StopReason _stopReason;
 
@@ -103,6 +104,10 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         void Record(string checkpoint)
         {
             bool released = reservation?.Released == true;
+            if (operation == "desktop-warning" && scenario._desktop?.FocusViolation == true)
+            {
+                scenario._stopReason = StopReason.Focus;
+            }
             if (scenario._writer.SafetyStopped && scenario._stopReason == StopReason.None)
             {
                 scenario._stopReason = StopReason.Storage;

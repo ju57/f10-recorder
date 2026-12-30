@@ -21,14 +21,18 @@ internal static partial class AcceptanceUi
         internal void Observe(App app, IClassicDesktopStyleApplicationLifetime lifetime, WorkerRecorder client)
         {
             Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint foreground);
-            Need(foreground != Environment.ProcessId, "Private Desktop took focus.");
+            if (foreground == Environment.ProcessId || lifetime.Windows.Any(window => window.IsActive))
+            {
+                File.Create(Path.Combine(directory, "focus-violation")).Dispose();
+                throw new IOException("Private Desktop took focus.");
+            }
             var tray = Avalonia.Controls.TrayIcon.GetIcons(app)?.Single();
             Need(tray?.IsVisible == true, "Missing Desktop tray.");
             var cards = new List<VisibleCard>();
             foreach (var window in lifetime.Windows.OfType<NoticeWindow>().Where(w => w.IsVisible))
             {
                 var handle = window.TryGetPlatformHandle()?.Handle ?? 0;
-                Need(handle != 0 && Native.IsWindowVisible(handle) && !window.IsActive, "Unconfirmed passive notice.");
+                Need(handle != 0 && Native.IsWindowVisible(handle), "Unconfirmed passive notice.");
                 var labels = window.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>()
                     .Where(label => label.IsEffectivelyVisible && label.Bounds.Width > 0 && label.Bounds.Height > 0)
                     .Select(label => label.Text).ToArray();
@@ -177,13 +181,13 @@ internal static partial class AcceptanceUi
                 {
                     try
                     {
+                        observer?.Observe(app, lifetime, client);
                         Need(clock.Elapsed.TotalSeconds < 23 && !worker.HasExited && client.DataDirectory == data
                             && client.EngineCapabilityContext.StartsWith(instance + ":", StringComparison.Ordinal)
                             && client.Metrics.WorkerProcessId == worker.Id
                             && (observer != null && ready || client.CaptureProcessId == int.Parse(producer) && client.Ready)
                             && !client.Paused && !app.SettingsWindow.IsVisible && !app.SettingsWindow.OverlayVisible,
                             "Private Desktop lost capture or opened an unexpected window.");
-                        observer?.Observe(app, lifetime, client);
                         if (!ready && client.CanSave && save.IsEnabled)
                         {
                             Write(evidence, "ready.json", new

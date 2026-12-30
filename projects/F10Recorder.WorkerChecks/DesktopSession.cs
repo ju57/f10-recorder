@@ -185,6 +185,23 @@ internal sealed class DesktopSession(string root, ActiveSaveScope scope, Action 
         File.WriteAllText(PathFor(run, "status.json"), snapshot.GetRawText());
     }
 
+    internal bool FocusViolation => File.Exists(PathFor("warning", "focus-violation"));
+
+    internal void RequireWarningObserver()
+    {
+        lock (_gate)
+        {
+            if (FocusViolation)
+            {
+                throw new IOException("Private Desktop took focus. Stop the batch.");
+            }
+            if (_stopped || _client == null || _client.HasExited || File.Exists(PathFor("warning", "failure.json")))
+            {
+                throw new IOException("Lost Desktop observer during window interruption.");
+            }
+        }
+    }
+
     internal void BeginWarning(string instance)
     {
         Start("warning", instance);
@@ -196,6 +213,7 @@ internal sealed class DesktopSession(string root, ActiveSaveScope scope, Action 
 
     internal string? EndWarning(long minimized, long decoy, long restored, int original, int fresh)
     {
+        RequireWarningObserver();
         Close("warning");
         using var evidence = JsonDocument.Parse(File.ReadAllText(PathFor("warning", "observed.json")));
         var trace = evidence.RootElement;

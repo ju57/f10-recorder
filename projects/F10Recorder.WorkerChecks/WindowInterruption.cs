@@ -17,6 +17,7 @@ internal sealed partial class ActiveSave
     WorkerStatus ObserveWindow(ScenarioWorker worker, long after = -1)
     {
         Poll();
+        _desktop?.RequireWarningObserver();
         var reply = worker.Send(new()
         {
             AfterEvent = after
@@ -42,6 +43,10 @@ internal sealed partial class ActiveSave
         do
         {
             Thread.Sleep(80);
+            if (attached)
+            {
+                _desktop!.RequireWarningObserver();
+            }
             status = Status(-1);
             if (_desktop != null && !attached && status.Ready && status.CanSave
                 && status.Metrics.CaptureProcessId == scope.ProducerId)
@@ -63,6 +68,7 @@ internal sealed partial class ActiveSave
         int original = status.Metrics.CaptureProcessId;
         _stage = "minimize";
         scope.ExpectMinimize();
+        _desktop?.RequireWarningObserver();
         long minimized = Stopwatch.GetTimestamp();
         counter.Command("minimize");
         do
@@ -80,6 +86,7 @@ internal sealed partial class ActiveSave
         Write("minimized", status);
 
         _stage = "ambiguity";
+        _desktop?.RequireWarningObserver();
         long decoyAt = Stopwatch.GetTimestamp();
         counter.Command("decoy");
         do
@@ -116,7 +123,9 @@ internal sealed partial class ActiveSave
         Poll();
         lock (_launch)
         {
+            _desktop?.RequireWarningObserver();
             scope.PrepareRestoration();
+            _desktop?.RequireWarningObserver();
             _restoredAt = Stopwatch.GetTimestamp();
             counter.Command("restore");
         }
@@ -171,6 +180,7 @@ internal sealed partial class ActiveSave
 
     void SaveRetained(ScenarioWorker worker, ActiveSaveScope scope, long sequence, long minimized)
     {
+        _desktop?.RequireWarningObserver();
         scope.Witness.Retained();
         _saveSubmitted = true;
         var admission = worker.Send(new()
