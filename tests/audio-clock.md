@@ -148,7 +148,7 @@ identity, plans, receipt hashes and logs private. Use uppercase SHA-256.
    private profile. Keep the unspent `mic-preflight.json` and its hash.
 
 **Obtain explicit microphone and playback permission** and verify
-[screen and system audio scope](../docs/agents/issue-tracker.md#recording-permission).
+[screen and system audio scope](experiment-contract.md#recording-permission).
 Coordinate the external signal before starting. Replace
 the preflight verb with `--microphone-controller-take`, use a new root
 and append `<mic-preflight.json> <preflight-hash> --record-primary-hyperx-and-selected-microphone-once`.
@@ -885,7 +885,7 @@ the producer or starting loopback. Keep the generated `preflight.json` and
 its manifest hash. A different helper, receipt, pair, host, volume, exporter,
 schedule or endpoint selection requires a new preflight. No catalog is installed.
 
-**Check each take.** Verify [recording scope](../docs/agents/issue-tracker.md#recording-permission)
+**Check each take.** Verify [recording scope](experiment-contract.md#recording-permission)
 for the primary display and both named mixes. Coordinate the attended playback
 and obtain any outstanding playback permission before using `--playback-switch-take` with the
 same first six inputs in a fresh directory, the pair and hash, matching

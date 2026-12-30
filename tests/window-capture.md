@@ -5,7 +5,7 @@ profiles retain monitor capture. No installation or default switch is implied.
 `tests/window-capture.ps1` defaults to headless synthetic monitor compatibility;
 `-Mode Window` requests a controlled visible window and Windows default system audio
 with an isolated production worker and UI. Coordinate exclusive desktop ownership
-and apply the [recording policy](../docs/agents/issue-tracker.md#recording-permission) before live mode. Neither mode changes
+and apply the [recording policy](experiment-contract.md#recording-permission) before live mode. Neither mode changes
 startup. The live test closes only its owned fixture/UI/worker processes.
 
 **Synthetic route limitation.** The default headless profile requests
@@ -383,7 +383,7 @@ after close. Decode both clips even when the shutdown check fails.
 
 Use a Release WorkerChecks build with the pinned queue engine staged in its
 output. Preview the effects first. Use a fresh directory per command, the
-[recording policy](../docs/agents/issue-tracker.md#recording-permission) and the [disk and evidence plan](../AGENTS.md#test-disk-budget-and-artifact-retention).
+[recording policy](experiment-contract.md#recording-permission) and the [disk and evidence plan](../AGENTS.md#test-disk-budget-and-artifact-retention).
 Run each command only when its specific evidence is needed. The functional
 WorkerChecks privacy, minimize and measurement commands require a fresh
 child of `artifacts/` under the current working directory. To use another
@@ -431,7 +431,7 @@ any incomplete output separately from the closed segment count. These checks
 provide no system audio, game, exclusive fullscreen or worker save qualification.
 
 For `--window-av-checks`, verify window and system audio scope under the
-[recording policy](../docs/agents/issue-tracker.md#recording-permission). Preview `--window-privacy-plan`. Run with
+[recording policy](experiment-contract.md#recording-permission). Preview `--window-privacy-plan`. Run with
 `dotnet $checks --window-av-checks artifacts/window-av` only when the two
 short samples are needed. It verifies the actual window arguments, mix format
 and stable profile across restore, then records the borderless fixture and
@@ -444,7 +444,7 @@ This trial neither activates storage evidence nor exercises a live worker Save.
 
 Use this private diagnostic only to observe standalone video stopping
 when the owned window minimizes. Follow [trial preparation](experiment-contract.md#before-new-recordings),
-[recording scope](../docs/agents/issue-tracker.md#recording-permission)
+[recording scope](experiment-contract.md#recording-permission)
 and [disk preflight](artifact-lifecycle.md#before-a-trial).
 Follow the [window shutdown build](#window-shutdown-build) instructions
 for both Avalonia and WorkerChecks. Use the resulting WorkerChecks DLL.

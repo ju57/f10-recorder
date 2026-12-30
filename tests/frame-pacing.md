@@ -1,7 +1,7 @@
 # Controlled frame-pacing verification
 
 Read the [launch-effects index](test-effects.md) before execution. This route
-captures desktop pixels and system audio under the [recording policy](../docs/agents/issue-tracker.md#recording-permission).
+captures desktop pixels and system audio under the [recording policy](experiment-contract.md#recording-permission).
 Game overhead and exact frame lineage have separate protocols in
 [game-benchmark.md](game-benchmark.md) and [frame-lineage.md](frame-lineage.md).
 

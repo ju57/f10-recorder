@@ -61,7 +61,7 @@ See the [beta coverage decision](docs/beta-spec.md#fullscreen-coverage) and [pos
 
 ## Verify
 
-Select checks by changed behavior and their [documented launch effects](tests/test-effects.md). Preview supported `-Plan` routes before execution. Follow the [recording policy](docs/agents/issue-tracker.md#recording-permission) and [artifact cleanup procedures](tests/artifact-lifecycle.md#scoped-cleanup).
+Select checks by changed behavior and their [documented launch effects](tests/test-effects.md). Preview supported `-Plan` routes before execution. Follow the [recording policy](tests/experiment-contract.md#recording-permission) and [artifact cleanup procedures](tests/artifact-lifecycle.md#scoped-cleanup).
 
 Portable checks need no GPU or capture:
 
@@ -77,15 +77,17 @@ Follow [AGENTS.md](AGENTS.md) and keep local authorization outside version contr
 
 Follow the [coding standards](docs/coding-standards.md) and use the [glossary](GLOSSARY.md) for shared terms.
 
-Use a feature branch and open a pull request against `main`. Every PR requires [local review with Matt Pocock’s `$mattpocock-skills:code-review` and GitHub Codex code review](docs/agents/issue-tracker.md#review-before-merge). Mark the draft ready to start GitHub review. After pushing changes, check that Codex reviewed the latest commit. A previous review cannot clear a new commit.
+Use a feature branch and open a pull request against `main`. Follow the [review requirements](docs/agents/issue-tracker.md#review-before-merge). Mark drafts ready to start GitHub Codex review. Every PR needs that review on its latest commit.
 
-Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. The maintainer can authorize an agent to merge the reviewed revision by voice or text in chat. [Protected changes](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes) require explicit consent in that chat. One message may authorize both the change and its merge.
+Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. Agents need explicit owner approval in chat to merge the exact reviewed head. Pin the merge to that SHA and obtain fresh approval if it changes.
 
 [CI](.github/workflows/ci.yml) checks Markdown formatting with markdownlint-cli2 and local links with Lychee. Ready PRs run the portable Linux and Windows suites unless they qualify for the documentation shortcut below. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
 
-For concurrent PRs, follow the [integration procedure](docs/agents/issue-tracker.md#final-integration).
-Keep the [ten-session review](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/agents/operations.md#review-after-ten-relevant-sessions)
-in existing checkpoints.
+### Protected changes
+
+Before weakening enforcement, adding suppressions, expanding diagnostic baselines or reducing test coverage, explain the reason, alternatives and narrowest exception. Obtain explicit owner consent in chat. Never post, edit or simulate owner approval.
+
+The [review verifier](.github/scripts/codex_review.py) flags potential protected changes. Inspect the diff even when no advisory appears. Every protected change requires explicit owner consent in chat before merge, even when enforcement stays intact. Identify the PR and reviewed SHA, explain the effect, alternatives and narrowest scope, and verify consent for that revision. One message may authorize both the change and its merge.
 
 ### CI events and merge checks
 

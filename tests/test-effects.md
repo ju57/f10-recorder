@@ -1,6 +1,6 @@
 # Verification launch effects
 
-Apply [recording permission](../docs/agents/issue-tracker.md#recording-permission)
+Apply [recording permission](experiment-contract.md#recording-permission)
 to every route. Verify that current authority covers this batch or retry
 before recording screen or system audio. Confirm any outstanding
 manual actions, disruptive effects and real microphone opt-in separately.
