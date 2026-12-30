@@ -1564,7 +1564,9 @@ internal sealed partial class ReplayCache : IDisposable
                         session.VerifyRetainedBounds && available.Count > 0
                         ? ReplayHybridPlan.RetainedInterval(available.Min(s => s.Start), end,
                             session.Info.ReplaySeconds, session.Info.FramesPerSecond)
-                        : ReplayInterval.AtRequest(available, end, session.Info.ReplaySeconds);
+                        : ReplayInterval.AtRequest(available, end, session.Info.ReplaySeconds,
+                            !session.StoppedAtQpc.HasValue && session.VerifyRetainedBounds
+                                ? session.Info.FramesPerSecond : 0);
                     return onlyNewFootage ? full.Since(session.PublishedEnd) : full;
                 }
                 intervalAtAdmission = RequestedInterval();

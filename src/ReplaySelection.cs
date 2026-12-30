@@ -73,9 +73,18 @@ namespace F10Recorder
         {
             get; private init;
         }
-        internal static ReplayInterval AtRequest(List<Segment> available, double end, double seconds)
-            => FromStart(available.Count == 0 ? double.NaN : Math.Max(end - seconds, available.Min(s => s.Start)),
-                end, seconds);
+        internal static ReplayInterval AtRequest(List<Segment> available, double end, double seconds,
+            int verifiedActiveFps = 0)
+        {
+            double earliest = available.Count == 0 ? double.NaN : available.Min(s => s.Start);
+            // Only the segmenter's CSV start can be rounded into the next
+            // picture. Keep the requested window and publication cuts exact.
+            if (verifiedActiveFps > 0 && end <= seconds && available.Count > 0)
+            {
+                earliest = ReplayHybridPlan.RetainedStart(earliest, verifiedActiveFps);
+            }
+            return FromStart(Math.Max(end - seconds, earliest), end, seconds);
+        }
 
         internal static ReplayInterval FromStart(double start, double end, double seconds)
         {
