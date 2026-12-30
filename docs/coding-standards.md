@@ -114,8 +114,45 @@ Avoid shutting down servers that other checkouts may be using.
 
 Run [tests/build.ps1](../tests/build.ps1) with network access for the
 build command checks. It creates two local checkouts of HEAD under
-`artifacts/`, overlays the current build scripts and keeps their isolated
-cache and outputs. No application window or capture session is needed.
+`artifacts/`, overlays the current build scripts and checks cleanup in
+the second checkout. No application window or capture session is needed.
+
+### Development storage
+
+On Windows, start with [clean.ps1](../clean.ps1). With no arguments it
+reports logical bytes before cleanup. Hard links count once across roots.
+Inspect `Exclusions` for duplicate, inaccessible, redirected or protected
+paths. Free space can change by a different amount. Run the report again
+after cleanup to include retained records and any concurrent writes.
+
+```powershell
+./clean.ps1 -Report | ConvertTo-Json -Depth 4
+./clean.ps1 -Build -WhatIf
+./clean.ps1 -Publish -WhatIf
+./clean.ps1 -Dependencies -WhatIf
+```
+
+Omit `-WhatIf` on **one** selected scope to retire verified outputs.
+`-Build` covers this checkout's idle `bin/avalonia`. `-Publish` applies
+the ordinary rotation rules below. `-Dependencies` covers the private
+NuGet HTTP cache in `.tools/nuget-http` created by online builds.
+The next restore may download data again. SDKs and extracted NuGet packages
+can serve other checkouts and remain protected. Project intermediates,
+profiles, media, evidence and installed applications are outside the sweep.
+
+Keep build and cache directories private to the checkout. Before sharing
+an output with another checkout or retaining it for investigation, hold
+`.tools/build.lock` exclusively while creating an adjacent `.reference` or
+`.retain` file with the owner and reason. Release the marker only after
+the final dependency ends. Follow the package lease protocol below for
+publications. Keep direct SDK commands out of this checkout during cleanup.
+
+Successful builds seal new or previously verified trees. Legacy, changed,
+failed or interrupted outputs may have no usable owner receipt. Preserve
+them for inspection. Keep sibling ownership records, inventories and
+`.retirement.log` files, including after a partial failure. Never replay a
+journal as a deletion list. [tests/clean.ps1](../tests/clean.ps1) exercises
+the command offline with disposable Windows fixtures under `artifacts/`.
 
 ### Application publications
 

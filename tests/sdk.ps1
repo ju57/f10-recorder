@@ -27,7 +27,7 @@ $env:F10_DOTNET = $null
 $build = 'build.ps1'
 $first, $second, $third = foreach ($name in 'first checkout','second checkout','third checkout') {
     $tree = [IO.Directory]::CreateDirectory((Join-Path $scenario $name)).FullName
-    foreach ($file in 'global.json',$build,'nuget-cache.ps1','build-restore-state.ps1','setup-development.ps1','resolve-sdk.ps1','sdk-policy.ps1','sdk-checksums.json') {
+    foreach ($file in 'global.json',$build,'nuget-cache.ps1','build-restore-state.ps1','development-instance.ps1','build-output.ps1','HeldPublication.cs','setup-development.ps1','resolve-sdk.ps1','sdk-policy.ps1','sdk-checksums.json') {
         $path = Join-Path $repo $file
         if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination $tree }
     }

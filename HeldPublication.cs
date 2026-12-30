@@ -31,6 +31,45 @@ public sealed class HeldPublication : IDisposable
     readonly bool _retiring;
     public SortedDictionary<string, string> Inventory { get; } = new(StringComparer.Ordinal);
 
+    // Count logical bytes once across every reported root, including hard links.
+    public static long Measure(string path, HashSet<string> seen, List<string> exclusions)
+    {
+        var root = new DirectoryInfo(path);
+        for (var dir = root; dir != null; dir = dir.Parent)
+        {
+            if (dir.Exists && dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                exclusions.Add("Redirected " + dir.FullName);
+                return 0;
+            }
+        }
+        if (!root.Exists) return 0;
+        return VisitEntry(root);
+
+        long VisitEntry(FileSystemInfo item)
+        {
+            long total = 0;
+            try
+            {
+                using var handle = CreateFile(item.FullName, 0x80, FileShare.ReadWrite | FileShare.Delete,
+                    IntPtr.Zero, OpenExisting, OpenReparsePoint | BackupSemantics, IntPtr.Zero);
+                if (handle.IsInvalid) throw new IOException("Unavailable " + item.FullName);
+                var attributes = (FileAttributes)BitConverter.ToUInt32(Query(handle, FileAttributeTagInfo, 8), 0);
+                if (attributes.HasFlag(FileAttributes.ReparsePoint))
+                    throw new IOException("Redirected " + item.FullName);
+                if (!seen.Add(Convert.ToHexString(Query(handle, FileIdInfo, 24))))
+                    throw new IOException("Already counted " + item.FullName);
+                if (item is FileInfo) return BitConverter.ToInt64(Query(handle, FileStandardInfo, 24), 8);
+                foreach (var child in ((DirectoryInfo)item).EnumerateFileSystemInfos()) total += VisitEntry(child);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
+            {
+                exclusions.Add(ex.Message);
+            }
+            return total;
+        }
+    }
+
     public HeldPublication(string root, bool retiring)
     {
         _root = Path.GetFullPath(root);
@@ -133,9 +172,27 @@ public sealed class HeldPublication : IDisposable
         {
             throw new InvalidOperationException();
         }
+        RetireHeld(journal, "beyond latest pair");
+    }
+
+    public void RetireLocal(string checkout, string generation)
+    {
+        string build = Path.Combine(checkout, "bin", "avalonia");
+        string cache = Path.Combine(checkout, ".tools", "nuget-http");
+        if (!_retiring || !Guid.TryParseExact(generation, "N", out _) ||
+            (_root != build && _root != cache) ||
+            (_root == build && !Inventory.ContainsKey("F10Recorder.Desktop.dll")))
+        {
+            throw new InvalidOperationException();
+        }
+        RetireHeld(_root + "." + generation + ".retirement.log", "released local output " + generation);
+    }
+
+    void RetireHeld(string journal, string reason)
+    {
         using var log = new StreamWriter(new FileStream(journal, FileMode.CreateNew, FileAccess.Write)) { AutoFlush = true };
         var drive = new DriveInfo(Path.GetPathRoot(_root));
-        log.WriteLine($"Retiring {_root} beyond latest pair. Free {drive.AvailableFreeSpace}");
+        log.WriteLine($"Retiring {_root} {reason}. Free {drive.AvailableFreeSpace}");
         try
         {
             foreach (var target in _targets)

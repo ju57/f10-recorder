@@ -126,6 +126,7 @@ try {
     $settings = @{
         DOTNET_CLI_HOME = Join-Path $PSScriptRoot '.tools/home'
         NUGET_PACKAGES = & (Join-Path $PSScriptRoot 'nuget-cache.ps1')
+        NUGET_HTTP_CACHE_PATH = Join-Path $PSScriptRoot '.tools/nuget-http'
         DOTNET_CLI_TELEMETRY_OPTOUT = '1'
         DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
         DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = 'true'
@@ -157,6 +158,9 @@ try {
         Write-Verbose "NuGet packages $env:NUGET_PACKAGES"
         Write-Verbose "$sdk $buildArgs"
         if ($Publish) { $sourceDigest = & "$PSScriptRoot/publication-inputs.ps1" }
+        . "$PSScriptRoot/build-output.ps1"
+        $localBuild = if (!$Publish) { Start-OutputInventory (Join-Path $PSScriptRoot 'bin/avalonia') }
+        $downloads = if (!$Offline -and !$NoRestore) { Start-OutputInventory $settings.NUGET_HTTP_CACHE_PATH }
         & $sdk @buildArgs
         if ($LASTEXITCODE -ne 0) { throw 'Avalonia build failed.' }
         $outputPath = if ($Publish) { $publishPath } else { Join-Path $PSScriptRoot 'bin\avalonia' }
@@ -229,6 +233,8 @@ try {
             }
             Write-Output "F10 publication $destination"
         }
+        Complete-OutputInventory $localBuild
+        Complete-OutputInventory $downloads
         Write-Output "F10 build $identity"
     } finally {
         foreach ($key in $previous.Keys) {

@@ -1,4 +1,4 @@
-# Two private copies of HEAD plus the build scripts under test. Retain all outputs.
+# Two private copies of HEAD plus the build scripts under test. Exercise cleanup in the second.
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
@@ -8,7 +8,7 @@ $root, $other = foreach ($name in 'a', 'b') {
     $tree = Join-Path $scenario $name
     git clone --quiet --local --no-hardlinks --single-branch $repo $tree
     if ($LASTEXITCODE) { throw 'Could not create disposable checkout.' }
-    foreach ($script in 'build.ps1', 'build-restore-state.ps1', 'nuget-cache.ps1') {
+    foreach ($script in 'build.ps1', 'build-restore-state.ps1', 'nuget-cache.ps1', 'clean.ps1', 'HeldPublication.cs', 'build-output.ps1') {
         Copy-Item -LiteralPath (Join-Path $repo $script) -Destination $tree
     }
     $tree
@@ -50,6 +50,19 @@ try {
     }
     if (-not ($release -match '^F10 build .*"Configuration":"Release"')) {
         throw 'Missing Release build identity.'
+    }
+    $cleanup = "$other/clean.ps1"
+    $preview = & $cleanup -Build -WhatIf
+    if (!$preview.ReclaimableBytes -or $preview.Build.Bytes -ne $preview.ReclaimableBytes) {
+        throw "Expected inventoried Desktop output. $($preview.Exclusions)"
+    }
+    $retired = & $cleanup -Build
+    if ($retired.RemovedBytes -ne $preview.ReclaimableBytes -or (Test-Path -LiteralPath "$other/bin/avalonia")) {
+        throw 'Second checkout cleanup disagreed with preview.'
+    }
+    $cache = & $cleanup -Dependencies -WhatIf
+    if (!$cache.ReclaimableBytes -or $cache.ReclaimableBytes -ne (& $cleanup -Dependencies).RemovedBytes) {
+        throw "Expected a removable private HTTP cache. $($cache.Exclusions)"
     }
     $assets = Get-Content "$desktop/obj/project.assets.json" -Raw | ConvertFrom-Json
     if ($assets.project.restore.packagesPath.TrimEnd('\','/') -ne $env:F10_NUGET_CACHE) { throw 'Wrong shared package path.' }

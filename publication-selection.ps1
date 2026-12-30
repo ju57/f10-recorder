@@ -6,11 +6,11 @@ try {
     try { $json = [Text.Json.JsonDocument]::Parse($stream) }
     finally { $stream.Dispose() }
     try {
-        $names = @($json.RootElement.EnumerateObject() | ForEach-Object Name)
+        $names = @($json.RootElement.EnumerateObject() | ForEach-Object { $_.Name })
         if ($names.Count -ne 3 -or $names -cnotcontains 'Current' -or
             $names -cnotcontains 'Previous' -or $names -cnotcontains 'History') { throw 'Unexpected selection fields.' }
         foreach ($raw in $json.RootElement.GetProperty('History').EnumerateArray()) {
-            $fields = @($raw.EnumerateObject() | ForEach-Object Name)
+            $fields = @($raw.EnumerateObject() | ForEach-Object { $_.Name })
             if ($fields.Count -ne 2 -or $fields -cnotcontains 'Id' -or $fields -cnotcontains 'Hash') {
                 throw 'Unexpected history fields.'
             }
