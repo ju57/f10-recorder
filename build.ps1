@@ -11,7 +11,9 @@ Reuse an existing locked, audited restore for the same target.
 Reuse the last successful online build's restore without contacting package sources.
 Prepare the same configuration and target online first. No fresh vulnerability data.
 .PARAMETER Publish
-Publish self-contained win-x64 output to bin/avalonia-publish.
+Publish self-contained win-x64 output to a fresh directory under bin/publications.
+.PARAMETER ReleaseCandidate
+Require -Publish, Release configuration and a clean Git checkout. Keep outside ordinary selection.
 .PARAMETER QueueEnginePath
 Supply a queue engine verified against the pinned digests.
 .PARAMETER NoticeHostSha256
@@ -27,6 +29,7 @@ param(
     [switch]$Clean,
     [switch]$Offline,
     [switch]$Publish,
+    [switch]$ReleaseCandidate,
     [switch]$NoRestore,
     [string]$QueueEnginePath,
     [string]$NoticeHostSha256
@@ -51,10 +54,20 @@ try {
         }
     }
     $receipt = Join-Path $PSScriptRoot ".tools/restore.json"
+    if ($ReleaseCandidate) {
+        if (-not $Publish -or $Configuration -ne 'Release') { throw 'ReleaseCandidate requires -Publish and Release.' }
+        $changes = git -C $PSScriptRoot --no-optional-locks status --porcelain --untracked-files=normal
+        if ($LASTEXITCODE -or $changes) { throw 'Release candidates require a clean checkout.' }
+    }
     $sdk = & (Join-Path $PSScriptRoot 'resolve-sdk.ps1')
     $project = Join-Path $PSScriptRoot 'projects\F10Recorder.Desktop\F10Recorder.Desktop.csproj'
     $buildArgs = @('build', $project, '-c', $Configuration, '-o', (Join-Path $PSScriptRoot 'bin\avalonia'), '-m:1', '--disable-build-servers', '-p:UseSharedCompilation=false')
-    $publishPath = Join-Path $PSScriptRoot 'bin\avalonia-publish'
+    if ($Publish) {
+        $store = Join-Path $PSScriptRoot 'bin/publications'
+        $id = [guid]::NewGuid().ToString('N')
+        $publishPath = Join-Path $store "staging/$id"
+        $selection = Join-Path $store 'latest.json'
+    }
     if ($PSBoundParameters.ContainsKey('NoticeHostSha256')) {
         if (-not $Publish -or $NoticeHostSha256 -cnotmatch '\A[0-9a-fA-F]{64}\z') {
             throw 'NoticeHostSha256 requires -Publish and the SHA-256 of the final signed notification host.'
@@ -64,12 +77,26 @@ try {
         }
         # Keep the opt-in Desktop and all intermediate files out of the per-user installer.
         $package = Join-Path $PSScriptRoot 'artifacts\notice-package'
-        $publishPath = Join-Path $package 'desktop'
-        if (Test-Path -LiteralPath $publishPath) { throw 'Notice package output already exists. Preserve or move it first.' }
+        $publishPath = Join-Path $package "staging/$id"
+        if (Test-Path -LiteralPath "$package/desktop") { throw 'Notice package output already exists. Preserve or move it first.' }
     }
-    if ($Publish) { $buildArgs = @('publish', $project, '-c', $Configuration, '-r', 'win-x64', '--self-contained', 'true', '-o', $publishPath, '-m:1', '--disable-build-servers', '-p:UseSharedCompilation=false') }
+    if ($Publish) {
+        $parent = [IO.DirectoryInfo]::new($publishPath).Parent
+        while ($parent) {
+            if ($parent.Exists -and ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Refusing redirected publication directory $parent."
+            }
+            $parent = $parent.Parent
+        }
+        if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($publishPath)).AvailableFreeSpace -lt 3GB) {
+            throw 'Publication needs 3 GiB free in the checkout. Preserve existing publications and evidence.'
+        }
+        if (Test-Path -LiteralPath $publishPath) { throw 'Expected a fresh publication directory.' }
+        $buildArgs = @('publish', $project, '-c', $Configuration, '-r', 'win-x64', '--self-contained', 'true',
+            '-o', $publishPath, '-m:1', '--disable-build-servers', '-p:UseSharedCompilation=false')
+    }
     if ($NoticeHostSha256) {
-        $buildArgs += @('--artifacts-path', (Join-Path $package 'build'))
+        $buildArgs += @('--artifacts-path', (Join-Path $package "build/$id"))
     }
     if ($Clean) {
         if ($Publish) { throw 'Use -Clean for build output only. Publications are preserved.' }
@@ -79,9 +106,19 @@ try {
     $buildArgs += "-p:F10NoticeHostSha256=$NoticeHostSha256"
     $buildArgs += '-p:RestoreLockedMode=true', '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:TreatWarningsAsErrors=true'
     if ($NoRestore -or $Offline) { $buildArgs += '--no-restore' }
+    $engine = 'Stock'
     if ($QueueEnginePath) {
         $queueEngine = (Get-Item -LiteralPath $QueueEnginePath -ErrorAction Stop).FullName
         $buildArgs += "-p:F10QueueEnginePath=$queueEngine"
+        if ($Publish) {
+            $digest = (Get-FileHash -LiteralPath $queueEngine).Hash
+            $pins = (Get-Content -Raw -LiteralPath "$PSScriptRoot/engine-checksums.json" | ConvertFrom-Json).Variants
+            $engine = $pins.PSObject.Properties | Where-Object { $_.Name -ne 'Stock' -and $_.Value -eq $digest } |
+                Select-Object -ExpandProperty Name
+            if (-not $engine) { throw 'Expected an approved queue engine.' }
+        }
+    } elseif ($Publish) {
+        $buildArgs += '-p:F10QueueEnginePath='
     }
     $settings = @{
         DOTNET_CLI_HOME = Join-Path $PSScriptRoot '.tools/home'
@@ -135,6 +172,59 @@ try {
         }
         if (-not ($Offline -or $NoRestore -or $NoticeHostSha256)) {
             & $state $sdk $Configuration -Publish:$Publish | Set-Content -LiteralPath $receipt -NoNewline
+        }
+        if ($Publish) {
+            $revision = git -C $PSScriptRoot rev-parse HEAD
+            if ($LASTEXITCODE -or $revision -cne $info.Revision) { throw 'Source revision changed. Publish again.' }
+            $changes = git -C $PSScriptRoot --no-optional-locks status --porcelain --untracked-files=normal
+            if ($LASTEXITCODE -or [bool]$changes -ne $info.Modified) { throw 'Source state changed. Publish again.' }
+            $version = & $sdk --version
+            if ($LASTEXITCODE -or $version -cne $info.Sdk) { throw 'Publication SDK mismatch.' }
+            foreach ($notice in 'LICENSE','THIRD_PARTY_NOTICES') {
+                if ((Get-FileHash -LiteralPath "$PSScriptRoot/$notice").Hash -ne
+                    (Get-FileHash -LiteralPath "$publishPath/$notice").Hash) {
+                    throw "Mismatched publication notice $notice."
+                }
+            }
+            $runtime = Get-Content -Raw -LiteralPath "$publishPath/F10Recorder.Desktop.runtimeconfig.json" | ConvertFrom-Json
+            $files = foreach ($file in Get-ChildItem -LiteralPath $publishPath -Recurse -File -Force) {
+                [ordered]@{
+                    Path = [IO.Path]::GetRelativePath($publishPath, $file.FullName).Replace('\','/')
+                    Size = $file.Length
+                    Sha256 = (Get-FileHash -LiteralPath $file.FullName).Hash
+                }
+            }
+            $manifest = [ordered]@{
+                Schema = 1
+                Build = $info
+                Runtime = $runtime.runtimeOptions.includedFrameworks[0].version
+                Engine = $engine
+                NoticeHostSha256 = $NoticeHostSha256
+                ReleaseCandidate = $ReleaseCandidate.IsPresent
+                Notices = @('LICENSE','THIRD_PARTY_NOTICES')
+                Files = $files
+            }
+            $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$publishPath/publication.json"
+            $null = & "$PSScriptRoot/publication-payload.ps1" -PackagePath $publishPath -ExpectedEngine $engine -NoticeHostSha256 $NoticeHostSha256
+            if ($NoticeHostSha256) {
+                $destination = Join-Path $package 'desktop'
+                [IO.Directory]::Move($publishPath, $destination)
+            } elseif ($ReleaseCandidate) {
+                [void][IO.Directory]::CreateDirectory("$store/candidates")
+                $destination = Join-Path $store "candidates/$id"
+                [IO.Directory]::Move($publishPath, $destination)
+            } else {
+                $destination = Join-Path $store $id
+                $previousId = if ([IO.File]::Exists($selection)) {
+                    (Get-Content -Raw -LiteralPath $selection | ConvertFrom-Json).Current
+                }
+                $pending = "$selection.$id.tmp"
+                @{ Current = $id; Previous = $previousId } | ConvertTo-Json | Set-Content -LiteralPath $pending
+                [IO.Directory]::Move($publishPath, $destination)
+                try { [IO.File]::Move($pending, $selection, $true) }
+                catch { throw "Cannot replace $selection. Preserve $pending and $destination for inspection. $_" }
+            }
+            Write-Output "F10 publication $destination"
         }
         Write-Output "F10 build $identity"
     } finally {
