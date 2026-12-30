@@ -18,9 +18,18 @@ internal static class Program
             Path.GetFullPath(
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder")));
         string data = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Argument(args, "--data-dir") ?? defaultData));
+        RecorderHost.Development = args.Contains("--development");
+        if (RecorderHost.Development && Argument(args, "--data-dir") == null)
+        {
+            return 1;
+        }
         RecorderHost.Initialize(data);
         data = WorkerIdentity.DataPath(data);
         defaultData = WorkerIdentity.DataPath(defaultData);
+        if (RecorderHost.Development && string.Equals(data, defaultData, StringComparison.OrdinalIgnoreCase))
+        {
+            return 1;
+        }
         if (args.Contains("--ensure-media"))
         {
             return MediaDependency.Install(data, !args.Contains("--no-download"));
@@ -90,6 +99,10 @@ internal static class Program
         controlTitle = HotkeyWindow.ControlTitle + suffix;
         if (ownership == null)
         {
+            if (RecorderHost.Development)
+            {
+                return 2;
+            }
             int command = args.Contains("--quit") ? 4 : args.Contains("--pause") ? 2 : args.Contains("--resume") ? 3 : args.Contains("--overlay") ? 5 : args.Contains("--screenshot") ? 6 : 1;
             var window = Native.FindWindow(null, controlTitle + ".UI");
             return window != IntPtr.Zero && Native.PostMessage(window, HotkeyWindow.CommandMessage, new IntPtr(command), IntPtr.Zero) ? 0 : 1;

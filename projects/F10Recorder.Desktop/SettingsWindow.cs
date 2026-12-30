@@ -27,7 +27,7 @@ internal sealed class SettingsWindow : Window
     public SettingsWindow(IWindowsRecorder recorder)
     {
         _recorder = recorder;
-        Title = "F10 Recorder";
+        Title = RecorderHost.Development ? "F10 (Development)" : "F10 Recorder";
         Width = 900;
         Height = 820;
         MinWidth = 780;

@@ -157,6 +157,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     public event Action<string, bool> Saved;
     internal event Action<string, bool, ReplayRequestInfo, string> ReplayOutcome;
 
+    internal static bool Development { get; set; }
     internal static void Initialize(string data)
     {
         Directory.CreateDirectory(data);
@@ -179,6 +180,11 @@ internal sealed class RecorderHost : IWindowsRecorder
         settingsPath = Path.Combine(data, "settings.json");
         profile = RecordingProfile.Load(data);
         Config = profile.Settings;
+        if (Development && !profile.Status.ExistingProfile)
+        {
+            Config.OutputDirectory = Path.Combine(data, "clips");
+            Config.ScreenshotDirectory = Path.Combine(data, "screenshots");
+        }
         if (qualification != null && (closed != null || syntheticSource || nativeMicrophone || virtualInput != null))
         {
             throw new InvalidOperationException("Private qualification requires a dedicated worker.");
@@ -1195,6 +1201,10 @@ internal static class WindowsStartup
     {
         get
         {
+            if (RecorderHost.Development)
+            {
+                return false;
+            }
             try
             {
                 using var key = Registry.CurrentUser.OpenSubKey(Key);
@@ -1212,6 +1222,10 @@ internal static class WindowsStartup
     }
     public static void SetEnabled(bool enabled)
     {
+        if (RecorderHost.Development)
+        {
+            throw new InvalidOperationException("Windows startup is unavailable in development.");
+        }
         using var key = Registry.CurrentUser.CreateSubKey(Key);
         if (enabled)
         {

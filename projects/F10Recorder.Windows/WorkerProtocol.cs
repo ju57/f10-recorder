@@ -403,6 +403,10 @@ internal static partial class WorkerProtocol
             CreateNoWindow = true
         };
         info.ArgumentList.Add("--recorder-worker");
+        if (RecorderHost.Development)
+        {
+            info.ArgumentList.Add("--development");
+        }
         info.ArgumentList.Add("--data-dir");
         info.ArgumentList.Add(data);
         if (paused)

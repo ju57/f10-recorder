@@ -1,0 +1,106 @@
+[CmdletBinding()]
+param([switch]$Plan, [switch]$Visible)
+$ErrorActionPreference = 'Stop'
+if ($Plan) {
+    Write-Output 'Private checkout under artifacts. -Visible builds and shows paused Settings and workers, claims global shortcuts and can interrupt NVIDIA Instant Replay. No recording. Retain all fixtures.'
+    return
+}
+$repo = Split-Path $PSScriptRoot
+$scenario = Join-Path $repo ('artifacts/r-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+$root = Join-Path $scenario 'a'
+git clone --quiet --local --no-hardlinks --single-branch $repo $root
+if ($LASTEXITCODE) { throw 'Could not create disposable checkout.' }
+$run = Join-Path $root 'run.ps1'
+
+
+function Assert-LaunchFailure([string]$Expected, [string[]]$Options) {
+    $log = & pwsh -NoProfile -File $run @Options 2>&1 | Out-String
+    if ($LASTEXITCODE -eq 0 -or $log -notmatch $Expected) {
+        throw "Expected launch failure matching $Expected. Got $log"
+    }
+}
+
+Assert-LaunchFailure '(?s)Missing.*F10Recorder.Desktop.exe.*build.ps1' @('-NoBuild')
+Assert-LaunchFailure 'Prepare dependencies online' @('-Offline')
+if (Test-Path "$root/artifacts/development/profiles") { throw 'Failed build opened a profile.' }
+if (-not $Visible) { return }
+$profileRoot = Join-Path $root 'artifacts/development/profiles'
+$persistent = Join-Path $profileRoot 'default'
+
+function Read-PausedSettings([string]$Tree, [string]$Data) {
+    $ui = Get-Content -LiteralPath "$Data/status.json" -Raw | ConvertFrom-Json
+    $worker = Get-Content -LiteralPath "$Data/worker-status.json" -Raw | ConvertFrom-Json
+    $window = Get-Process -Id $ui.UiProcessId
+    $hostProcess = Get-Process -Id $worker.WorkerProcessId
+    $expected = Join-Path $Tree 'bin/avalonia/F10Recorder.Desktop.exe'
+    if (-not $ui.Development -or $window.Path -ne $expected -or $hostProcess.Path -ne $expected -or
+        $window.MainWindowTitle -ne 'F10 (Development)' -or -not $ui.SettingsVisible -or
+        -not $ui.Paused -or -not $worker.Paused -or $ui.CaptureProcessId -or
+        $ui.WorkerProcessId -ne $worker.WorkerProcessId -or $ui.DesktopBuild.BuildId -ne $worker.Build.BuildId) {
+        throw "Expected visible paused development Settings and matching worker for $Data."
+    }
+    $worker.Config
+}
+
+function Stop-TestSettings([string]$Tree, [string]$Data) {
+    $state = Get-Content -LiteralPath "$Data/status.json" -Raw | ConvertFrom-Json
+    $exe = Join-Path $Tree 'bin/avalonia/F10Recorder.Desktop.exe'
+    $processes = Get-Process -Id $state.UiProcessId,$state.WorkerProcessId
+    foreach ($process in $processes) {
+        if ($process.Path -ne $exe) { throw 'Unexpected process path. Refusing shutdown.' }
+    }
+    $start = [Diagnostics.ProcessStartInfo]::new($exe)
+    $start.UseShellExecute = $false
+    $start.Environment['DOTNET_ROOT_X64'] = Split-Path (& "$Tree/resolve-sdk.ps1" -Inspect)
+    foreach ($arg in '--quit','--data-dir',$Data) { $start.ArgumentList.Add($arg) }
+    $quit = [Diagnostics.Process]::Start($start)
+    if (-not $quit.WaitForExit(15000) -or $quit.ExitCode) { throw 'Quit command failed.' }
+    foreach ($process in $processes) {
+        if (-not $process.WaitForExit(20000)) { throw "Still running in $Data." }
+    }
+}
+
+& $run
+try {
+    $config = Read-PausedSettings $root $persistent
+    if ($config.OutputDirectory -ne (Join-Path $persistent 'clips') -or
+        $config.ScreenshotDirectory -ne (Join-Path $persistent 'screenshots') -or $config.ReplayCacheDirectory) {
+        throw 'Expected profile-local destinations.'
+    }
+} finally { Stop-TestSettings $root $persistent }
+
+$config.ReplayMinutes = 7
+$settings = Join-Path $persistent 'settings.json'
+$config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $settings
+$before = (Get-FileHash $settings).Hash
+& $run -Offline
+try {
+    if ((Read-PausedSettings $root $persistent).ReplayMinutes -ne 7) { throw 'Lost existing preferences.' }
+
+    & $run -FreshProfile -NoBuild
+    $fresh = Get-ChildItem -LiteralPath $profileRoot -Directory -Filter 'fresh-*'
+    try {
+        $new = Read-PausedSettings $root $fresh.FullName
+        if ($new.ReplayMinutes -ne 5 -or $new.OutputDirectory -ne (Join-Path $fresh.FullName 'clips')) {
+            throw 'Expected an independent first run.'
+        }
+    } finally { Stop-TestSettings $root $fresh.FullName }
+
+    $other = Join-Path $scenario 'b'
+    git clone --quiet --local --no-hardlinks --single-branch $repo $other
+    if ($LASTEXITCODE) { throw 'Could not create second checkout.' }
+    $second = Join-Path $other 'artifacts/development/profiles/default'
+    & "$other/run.ps1"
+    try {
+        if ((Read-PausedSettings $other $second).ReplayMinutes -ne 5 -or
+            (Read-PausedSettings $root $persistent).ReplayMinutes -ne 7) {
+            throw 'Concurrent checkouts shared state.'
+        }
+    } finally { Stop-TestSettings $other $second }
+} finally { Stop-TestSettings $root $persistent }
+if ((Get-FileHash $settings).Hash -ne $before) { throw 'Launch altered preferences.' }
+
+$last = (Get-FileHash "$persistent/status.json").Hash
+'#error Intentional launch test' | Set-Content "$root/projects/F10Recorder.Desktop/Fail.cs"
+Assert-LaunchFailure 'Intentional launch test' @()
+if ((Get-FileHash "$persistent/status.json").Hash -ne $last) { throw 'Failed build launched stale output.' }

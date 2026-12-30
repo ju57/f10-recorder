@@ -211,6 +211,7 @@ public sealed class App : Application
         string json = new JavaScriptSerializer().Serialize(new
         {
             Ui = "Avalonia",
+            Development = RecorderHost.Development,
             UiProcessId = Environment.ProcessId,
             DesktopBuild = BuildIdentity.Current,
             WorkerBuild = (Recorder as WorkerRecorder)?.Build,

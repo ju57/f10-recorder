@@ -124,6 +124,10 @@ internal static class RecorderWorker
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            if (RecorderHost.Development)
+            {
+                info.ArgumentList.Add("--development");
+            }
             info.ArgumentList.Add("--data-dir");
             info.ArgumentList.Add(data);
             info.ArgumentList.Add(argument);
