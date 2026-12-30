@@ -71,7 +71,7 @@ function Read-Installed([string]$Path) {
     $WhatIfPreference = $false
     & "$PSScriptRoot/publication-payload.ps1" -PackagePath $Path -Installed
 }
-function Complete-Replacement {
+function Complete-Replacement([bool]$SwitchApp, [bool]$SwitchEngine) {
     # A rename publishes the entire verified pair as pending before either active
     # directory is moved. Each subsequent rename consumes exactly one source.
     $next = "$pending/application"
@@ -80,9 +80,9 @@ function Complete-Replacement {
     $previousEngine = "$pending/previous-engine"
     try {
         Assert-InstallationIdle
-        if ([IO.Directory]::Exists($next)) {
+        if ($SwitchApp) {
             if ([IO.Directory]::Exists($destination)) { [IO.Directory]::Move($destination, $previous) }
-            if ([IO.Directory]::Exists($nextEngine)) {
+            if ($SwitchEngine) {
                 if ([IO.Directory]::Exists($engine)) { [IO.Directory]::Move($engine, $previousEngine) }
                 [IO.Directory]::Move($nextEngine, $engine)
             }
@@ -121,7 +121,13 @@ function Read-Replacement {
             throw 'Unexpected active installation during recovery.'
         }
     }
-    $candidate.Build.BuildId
+    [pscustomobject]@{
+        BuildId = $candidate.Build.BuildId
+        Application = $receipt.Application
+        Engine = $receipt.Engine
+        SwitchApp = $app -ne $destination
+        SwitchEngine = $tools -ne $engine
+    }
 }
 function Get-InstallationState {
     $WhatIfPreference = $false
@@ -183,10 +189,18 @@ try {
     Assert-InstallationIdle
     if ($Recover) {
         if (![IO.Directory]::Exists($pending)) { throw 'No interrupted replacement to recover.' }
-        $id = Read-Replacement
-        if ($PSCmdlet.ShouldProcess($destination, "Recover $id")) {
-            Complete-Replacement
-            Write-Host "Recovered $id in $destination"
+        $approved = Read-Replacement
+        if ($PSCmdlet.ShouldProcess($destination, "Recover $($approved.BuildId)")) {
+            Assert-LocalPath $destination
+            Assert-LocalPath $engine
+            foreach ($path in $appRoot,$private,$pending) { Assert-PrivateStorage $path }
+            $current = Read-Replacement
+            if ($approved.Application -cne $current.Application -or $approved.Engine -cne $current.Engine -or
+                $approved.SwitchApp -ne $current.SwitchApp -or $approved.SwitchEngine -ne $current.SwitchEngine) {
+                throw 'Pending replacement changed. Preview recovery again.'
+            }
+            Complete-Replacement $current.SwitchApp $current.SwitchEngine
+            Write-Host "Recovered $($current.BuildId) in $destination"
         }
         return
     }
@@ -263,7 +277,7 @@ try {
     } catch { throw "Staging failed. Preserve $stageRoot and retry installation. $($_.Exception.Message)" }
     Assert-InstallationIdle
     [IO.Directory]::Move($stageRoot, $pending)
-    Complete-Replacement
+    Complete-Replacement $true $true
     Write-Host "Installed $($package.Build.BuildId) in $destination"
     if ($Launch) { Start-Process -FilePath "$destination/F10Recorder.exe" }
 } finally {

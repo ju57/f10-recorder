@@ -108,6 +108,23 @@ public static class RecoveryFixture {
     finally { [IO.File]::Move($injected, "$local/injected.txt") }
     & $install -Recover -WhatIf
     if (Test-Path -LiteralPath $application) { throw 'Preview activated an application.' }
+    $stagedEngine = "$private/pending-install/ffmpeg-$($policy.Version)"
+    try {
+        Assert-Refused {
+            & $install -Recover -Verbose 4>&1 | ForEach-Object {
+                if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message.Contains('Recover ')) {
+                    [IO.Directory]::Move($stagedEngine, "$local/withheld")
+                }
+            }
+        } 'Unexpected pending|changed'
+        if (!(Test-Path -LiteralPath "$local/withheld") -or (Test-Path -LiteralPath $application)) {
+            throw 'Recovery did not reject a missing engine at confirmation.'
+        }
+    } finally {
+        if ((Test-Path -LiteralPath "$local/withheld") -and (Test-Path -LiteralPath "$private/pending-install")) {
+            [IO.Directory]::Move("$local/withheld", $stagedEngine)
+        }
+    }
     & $install -Recover
     $recovered = & $install -Check
     if ($recovered.Interrupted -or $recovered.Engine -ne 'Verified' -or

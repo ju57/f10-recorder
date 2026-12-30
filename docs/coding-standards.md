@@ -210,7 +210,9 @@ left alone. Only `-Launch` opens F10 normally and can activate recording.
   damaged manifest needs separate investigation.
 - Preserve `%LOCALAPPDATA%\F10Recorder.Security` including pending,
   staging and previous directories. `./uninstall.ps1 -WhatIf` previews
-  removal including these backups. Pending recovery blocks uninstall.
+  removal. Pending recovery blocks uninstall. Only verified installation
+  files and the sign-in entry are selected by default. Add `-RemoveSettings`
+  for `settings.json`. Backups, logs, cache, media and unknown files remain.
 
 In a disposable Windows checkout after publication and engine setup, preview
 [tests/install.ps1](../tests/install.ps1) with `-Plan`, then run it
@@ -232,6 +234,12 @@ This exercises real file locks, damage, repair and read-only uninstall
 previews. Supply `-CheckStartup` only in a disposable Windows account.
 Both tests redirect LOCALAPPDATA, intercept launches and leave evidence
 under `artifacts/`.
+
+For [uninstall checks](../tests/uninstall.ps1), preview
+`./tests/uninstall.ps1 -Installed -Plan` before dropping `-Plan`. This
+installs and removes a separate disposable pair, intercepts registry
+access and retains preservation sentinels. Allow another 1 GiB.
+Omit `-Installed` for the synthetic profile and registry checks alone.
 
 ## Prepare a development recording engine
 

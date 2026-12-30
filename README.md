@@ -148,4 +148,4 @@ An approved amendment identifies the requirement it changes, records its approva
 
 ## Uninstall
 
-Quit from the tray menu and preview removal with `./uninstall.ps1 -WhatIf`. Finish any [interrupted replacement](docs/coding-standards.md#development-installation) first. Running `./uninstall.ps1` removes the app, its managed FFmpeg package, previous installation backups and private ownership state. External FFmpeg installations are preserved. Add `-RemoveSettings` to remove configuration, logs, and temporary cache as well. Saved MP4 clips are preserved.
+Quit from the tray menu and preview removal with `./uninstall.ps1 -WhatIf`. Finish any [interrupted replacement](docs/coding-standards.md#development-installation) first. Run `./uninstall.ps1` to remove the verified application, matching managed engine files and F10 sign-in entry. Add `-RemoveSettings` to remove `settings.json` too. Media, recovery data, backups, logs, caches, unknown files and external FFmpeg installations stay in place.
