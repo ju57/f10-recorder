@@ -11,6 +11,16 @@ internal static class ProfileStatusTransportChecks
     static async Task<int> RunAsync(string root)
     {
         Directory.CreateDirectory(root); var checks = new List<object>(); int failed = 0;
+        try
+        {
+            CheckStartupIsolation();
+            checks.Add(new { name = "development-startup", result = "passed" });
+        }
+        catch (Exception error)
+        {
+            failed++;
+            checks.Add(new { name = "development-startup", result = "failed", error = error.ToString() });
+        }
         foreach (string name in new[] { "small-positive", "literal-unicode", "near-limit-ascii" })
         {
             try
@@ -75,5 +85,41 @@ internal static class ProfileStatusTransportChecks
         Console.WriteLine($"Profile status transport: {checks.Count - failed}/{checks.Count} passed. {root}");
         return failed == 0 ? 0 : 1;
     }
+    static void CheckStartupIsolation()
+    {
+        int reads = 0;
+        var writes = new List<bool>();
+        var registration = new StartupRegistration(() => ++reads > 0, writes.Add);
+        bool original = RecorderHost.Development;
+        try
+        {
+            RecorderHost.Development = true;
+            Require(!registration.Enabled && reads == 0, "Development read Windows startup.");
+            foreach (bool value in new[] { true, false })
+            {
+                bool refused = false;
+                try
+                {
+                    registration.SetEnabled(value);
+                }
+                catch (InvalidOperationException)
+                {
+                    refused = true;
+                }
+                Require(refused && writes.Count == 0, "Development wrote Windows startup.");
+            }
+
+            RecorderHost.Development = false;
+            Require(registration.Enabled && reads == 1, "Ordinary startup read was blocked.");
+            registration.SetEnabled(true);
+            registration.SetEnabled(false);
+            Require(writes.SequenceEqual([true, false]), "Ordinary startup writes changed.");
+        }
+        finally
+        {
+            RecorderHost.Development = original;
+        }
+    }
+
     static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

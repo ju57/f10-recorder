@@ -1202,38 +1202,47 @@ internal sealed class RecorderHost : IWindowsRecorder
     }
 }
 
-internal static class WindowsStartup
+internal sealed class StartupRegistration(Func<bool> read, Action<bool> write)
 {
-    const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    public static bool Enabled
-    {
-        get
-        {
-            if (RecorderHost.Development)
-            {
-                return false;
-            }
-            try
-            {
-                using var key = Registry.CurrentUser.OpenSubKey(Key);
-                return key?.GetValue("F10Recorder") != null;
-            }
-            catch (System.Security.SecurityException)
-            {
-                return false;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }
-    }
-    public static void SetEnabled(bool enabled)
+    internal bool Enabled => !RecorderHost.Development && read();
+
+    internal void SetEnabled(bool enabled)
     {
         if (RecorderHost.Development)
         {
             throw new InvalidOperationException("Windows startup is unavailable in development.");
         }
+        write(enabled);
+    }
+}
+
+internal static class WindowsStartup
+{
+    const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    static readonly StartupRegistration s_registration = new(ReadRegistry, WriteRegistry);
+
+    public static bool Enabled => s_registration.Enabled;
+    public static void SetEnabled(bool enabled) => s_registration.SetEnabled(enabled);
+
+    static bool ReadRegistry()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(Key);
+            return key?.GetValue("F10Recorder") != null;
+        }
+        catch (System.Security.SecurityException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    static void WriteRegistry(bool enabled)
+    {
         using var key = Registry.CurrentUser.CreateSubKey(Key);
         if (enabled)
         {
