@@ -206,6 +206,14 @@ jobs:
       - name: Build Avalonia app
         if: matrix.group == 'desktop-calibration'
         run: dotnet build projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      - name: Compile bounded Desktop acceptance harness without launching it
+        if: matrix.group == 'desktop-calibration'
+        shell: pwsh
+        run: |
+          dotnet restore projects/F10Recorder.AcceptanceUi --locked-mode -p:BoundedDesktop=true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $product = Join-Path $PWD 'projects/F10Recorder.Desktop/bin/Release/net10.0-windows'
+          dotnet build projects/F10Recorder.AcceptanceUi -c Release --no-restore -p:BoundedDesktop=true -p:ContinuousIntegrationBuild=true -p:QualificationProductDirectory=$product
       - name: Check architecture, replay arguments and C# behaviour
         if: matrix.group == 'desktop-calibration'
         run: dotnet run --project tests/Guards -c Release
@@ -516,7 +524,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [commands, identity, publication, rotation, install, recovery]
+        group: [commands, identity, publication, rotation, install, recovery, storage-rebuild]
     needs: route
     if: >-
       always() && !cancelled() && (needs.route.result != 'success' ||
@@ -546,6 +554,20 @@ jobs:
           [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($path), $acl)
       # Keep each test in its own shell. A successful rejection test may
       # leave a deliberately failing native command in $LASTEXITCODE.
+      - name: Verify storage compatibility across seven isolated builds
+        if: matrix.group == 'storage-rebuild'
+        id: rebuild
+        shell: pwsh
+        run: |
+          ./tests/storage-rebuild-checks.ps1 -Plan
+          ./tests/storage-rebuild-checks.ps1
+      - name: Retain synthetic storage rebuild evidence
+        if: always() && steps.rebuild.outcome != 'skipped' && matrix.group == 'storage-rebuild'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: storage-rebuild-${{ github.run_attempt }}
+          path: artifacts/storage-rebuild-*/
+          if-no-files-found: error
       - name: Check SDK selection and preparation
         if: matrix.group == 'commands'
         run: pwsh -NoProfile -File ./tests/sdk.ps1

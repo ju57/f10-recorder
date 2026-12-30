@@ -97,9 +97,12 @@ suites. Add `full-ci` to force both suites on any PR, including drafts.
 Tags and manual dispatches always run both suites.
 
 On full runs the Windows build gate requires every Windows development job.
-Separate disposable runners check setup and offline builds, build identity,
-publication, rotation, installation with uninstall, and recovery. The last
-two prepare the approved engine and publish from source. They compare
+The Windows suites check the bounded recording controller offline and compile
+the bounded Desktop harness without launching it. Separate disposable runners
+check setup and offline builds, build identity, publication, rotation, storage
+compatibility across seven synthetic rebuilds, installation with uninstall,
+and recovery. Installation and recovery prepare the approved engine and
+publish from source. They compare
 sign-in state in the runner account and use private installation directories.
 Use the [launcher checks](tests/test-effects.md#development-launcher)
 on a local Windows desktop for visible Settings, worker identity and restart.
