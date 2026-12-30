@@ -126,7 +126,25 @@ atomically replaces `bin/publications/latest.json`. The selection names
 the current and previous ordinary package IDs. Preserve interrupted
 staging directories, pending selection files and unselected packages.
 The installer and published smoke check use the selected package by
-default. Republish to migrate older output.
+default. Republish to migrate older output. Default verification requires
+the selected Git revision and a fresh digest of the Desktop, Windows,
+Core and shared sources, project inputs, notices and engine pins. This
+detects successive edits on a dirty checkout, including new source files.
+Republish after a source change or use an explicit path for comparison.
+
+Ordinary publication keeps the latest pair per worktree. Only previously
+promoted packages with matching file identities, sizes and hashes can
+rotate. The publisher preserves inventories and retirement logs beside
+the packages. It warns and skips active, changed or protected packages
+and retries eligible skips after a later promotion. Keep interrupted
+retirements for inspection. Candidates and signed-host output stay separate.
+
+Readers that will use a package after verification should pass
+`-AcquireLease` and call `$package.Lease.Dispose()` in `finally`. While
+holding that lease, put a sibling marker at `<PackagePath>.retain` for
+protected evidence or `<PackagePath>.reference` for an external dependency.
+Record the owner and reason there. Keep the marker until all dependencies
+release the package. A marker inside a package invalidates the inventory.
 
 Run [verify-publication.ps1](../verify-publication.ps1) to inspect the
 selection without executing the application. Add `-PackagePath <directory>`
@@ -146,7 +164,10 @@ explicit package path. Neither route changes the ordinary selection.
 Run [tests/publication.ps1](../tests/publication.ps1) in a disposable Windows
 checkout with the selected SDK. It retains altered copies and failed
 publications, exercises interrupted selection and never opens a window.
-Use `-Offline` after a successful ordinary online `-Publish`.
+Run [tests/publication-rotation.ps1](../tests/publication-rotation.ps1)
+for successive edits, shared readers and protected history. It retires
+ordinary packages, so use a disposable checkout. Both checks accept
+`-Offline` after a successful ordinary online `-Publish`.
 
 ## Prepare a development recording engine
 
