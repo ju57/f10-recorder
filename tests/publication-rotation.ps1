@@ -13,13 +13,21 @@ try {
     [IO.File]::WriteAllText($probe, '// edit 1')
     & $build -Publish -Offline:$Offline | Tee-Object "$evidence/first.log"
     $first = & $verify -AcquireLease
-    $secondReader = & $verify -AcquireLease
+    $secondReader = $null
     try {
+        $secondReader = & $verify -AcquireLease
         $manifest = Join-Path $first.PackagePath 'publication.json'
         try { [IO.File]::Open($manifest, 'Open', 'Read', 'None').Dispose(); throw 'Reader unprotected.' }
         catch [IO.IOException] {}
-    } finally { $secondReader.Lease.Dispose(); $first.Lease.Dispose() }
+        $dll = Join-Path $first.PackagePath 'F10Recorder.Desktop.dll'
+        try { [IO.File]::Open($dll, 'Open', 'Write', 'Read').Dispose(); throw 'Leased payload writable.' }
+        catch [IO.IOException] {}
+    } finally {
+        if ($secondReader) { $secondReader.Lease.Dispose() }
+        $first.Lease.Dispose()
+    }
     [IO.File]::Open($manifest, 'Open', 'Read', 'None').Dispose()
+    [IO.File]::Open($dll, 'Open', 'Write', 'Read').Dispose()
     [IO.File]::WriteAllText($probe, '// edit 2')
     try { $null = & $verify; throw 'Accepted stale output.' }
     catch { if ($_.Exception.Message -notmatch 'stale.*-Publish') { throw } }
@@ -34,11 +42,14 @@ try {
         (& $verify).PackagePath -eq $second.PackagePath) { throw 'Expected exactly the latest pair.' }
     $third = & $verify -AcquireLease
     try {
-        [IO.File]::WriteAllText("$($second.PackagePath).retain", 'Protected test evidence')
+        $comparison = & $verify -PackagePath $second.PackagePath -AcquireLease
+        try { [IO.File]::WriteAllText("$($comparison.PackagePath).retain", "$evidence keeps the second comparison") }
+        finally { $comparison.Lease.Dispose() }
         & $build -Publish -Offline | Tee-Object "$evidence/fourth.log"
         if (!(Test-Path -LiteralPath $second.PackagePath)) { throw 'Lost retained comparison.' }
-        $fourth = & $verify
-        [IO.File]::WriteAllText("$($fourth.PackagePath).reference", 'Referenced by a test')
+        $fourth = & $verify -AcquireLease
+        try { [IO.File]::WriteAllText("$($fourth.PackagePath).reference", "$evidence references the fourth publication") }
+        finally { $fourth.Lease.Dispose() }
         & $build -Publish -Offline | Tee-Object "$evidence/fifth.log"
         if (!(Test-Path -LiteralPath $third.PackagePath)) { throw 'Lost active reader.' }
     } finally { $third.Lease.Dispose() }

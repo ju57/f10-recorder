@@ -11,6 +11,8 @@ using Microsoft.Win32.SafeHandles;
 // from the live package, never supplied by a saved inventory.
 public sealed class HeldPublication : IDisposable
 {
+    const int FileStandardInfo = 1, FileDispositionInfo = 4, FileStreamInfo = 7, FileAttributeTagInfo = 9, FileIdInfo = 18;
+    const int LinkCountOffset = 16, StreamNameLengthOffset = 4, StreamNameOffset = 24;
     const uint Read = 0x80000000, Write = 0x40000000, Delete = 0x10000, OpenExisting = 3;
     const uint OpenReparsePoint = 0x200000, BackupSemantics = 0x2000000;
 
@@ -76,7 +78,7 @@ public sealed class HeldPublication : IDisposable
             throw new IOException($"Unavailable or in use: {path}", new Win32Exception());
         }
         _handles.Add(handle);
-        var attributes = (FileAttributes)BitConverter.ToUInt32(Query(handle, 9, 8), 0);
+        var attributes = (FileAttributes)BitConverter.ToUInt32(Query(handle, FileAttributeTagInfo, 8), 0);
         if (attributes.HasFlag(FileAttributes.ReparsePoint) || attributes.HasFlag(FileAttributes.Directory) != directory)
         {
             throw new IOException($"Redirected or changed path: {path}");
@@ -92,7 +94,7 @@ public sealed class HeldPublication : IDisposable
     {
         var handle = Open(path, directory, true);
         string name = Path.GetRelativePath(_root, path).Replace('\\', '/');
-        string id = Convert.ToHexString(Query(handle, 18, 24)); // volume serial and 128-bit file ID
+        string id = Convert.ToHexString(Query(handle, FileIdInfo, 24)); // volume serial and 128-bit file ID
         if (directory)
         {
             Inventory.Add(name, id);
@@ -103,13 +105,13 @@ public sealed class HeldPublication : IDisposable
         }
         else
         {
-            if (BitConverter.ToUInt32(Query(handle, 1, 24), 16) != 1)
+            if (BitConverter.ToUInt32(Query(handle, FileStandardInfo, 24), LinkCountOffset) != 1)
             {
                 throw new IOException($"Linked file: {path}");
             }
-            var streams = Query(handle, 7, 256);
-            if (BitConverter.ToUInt32(streams, 0) != 0 || BitConverter.ToUInt32(streams, 4) != 14 ||
-                Encoding.Unicode.GetString(streams, 24, 14) != "::$DATA")
+            var streams = Query(handle, FileStreamInfo, 256);
+            if (BitConverter.ToUInt32(streams, 0) != 0 || BitConverter.ToUInt32(streams, StreamNameLengthOffset) != 14 ||
+                Encoding.Unicode.GetString(streams, StreamNameOffset, 14) != "::$DATA")
             {
                 throw new IOException($"Unexpected streams: {path}");
             }
@@ -134,20 +136,28 @@ public sealed class HeldPublication : IDisposable
         using var log = new StreamWriter(new FileStream(journal, FileMode.CreateNew, FileAccess.Write)) { AutoFlush = true };
         var drive = new DriveInfo(Path.GetPathRoot(_root));
         log.WriteLine($"Retiring {_root} beyond latest pair. Free {drive.AvailableFreeSpace}");
-        foreach (var target in _targets)
+        try
         {
-            log.WriteLine("Removing " + target.Path);
-            int delete = 1;
-            if (!SetFileInformationByHandle(target.Handle, 4, ref delete, sizeof(int)))
+            foreach (var target in _targets)
             {
-                throw new Win32Exception();
+                log.WriteLine("Removing " + target.Path);
+                int delete = 1;
+                if (!SetFileInformationByHandle(target.Handle, FileDispositionInfo, ref delete, sizeof(int)))
+                {
+                    throw new Win32Exception();
+                }
+                target.Handle.Dispose();
+                if (Path.Exists(target.Path))
+                {
+                    throw new IOException($"Retirement incomplete: {target.Path}");
+                }
+                log.WriteLine("Removed " + target.Path);
             }
-            target.Handle.Dispose();
-            if (Path.Exists(target.Path))
-            {
-                throw new IOException($"Retirement incomplete: {target.Path}");
-            }
-            log.WriteLine("Removed " + target.Path);
+        }
+        catch (Exception error)
+        {
+            log.WriteLine($"Failed. Retirement may be partial. Free {drive.AvailableFreeSpace}. {error.Message}");
+            throw;
         }
         log.WriteLine($"Complete. Free {drive.AvailableFreeSpace}");
     }

@@ -31,13 +31,24 @@ try {
     $output = [IO.File]::Open($receipt, 'CreateNew', 'Write', 'None')
     try { $output.Write($bytes) } finally { $output.Dispose() }
 } finally { $held.Dispose() }
-$new = @{Id = $Id; Hash = (Get-FileHash -LiteralPath $receipt).Hash}
+$new = @{Id = $Id; Hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))}
 $history = @($new) + @($history | Where-Object { Test-Path -LiteralPath "$store/$($_.Id)" })
 $pending = "$selection.$Id.tmp"
 @{ Current = $Id; Previous = $history[1].Id; History = $history } |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $pending
 [IO.Directory]::Move($stage, "$store/$Id")
-try { [IO.File]::Move($pending, $selection, $true) }
+try {
+    # Directory moves require releasing the staging handles. Reacquire every
+    # file and match the original inventory before committing the selection.
+    $destination = [HeldPublication]::new("$store/$Id", $false)
+    try {
+        if (($destination.Inventory | ConvertTo-Json -Compress) -cne [Text.Encoding]::UTF8.GetString($bytes) -or
+            (Get-FileHash -LiteralPath $receipt).Hash -cne $new.Hash) {
+            throw 'Publication changed during promotion.'
+        }
+        [IO.File]::Move($pending, $selection, $true)
+    } finally { $destination.Dispose() }
+}
 catch { throw "Cannot replace $selection. Preserve $pending and $store/$Id for inspection. $_" }
 
 foreach ($entry in $history | Select-Object -Skip 2) {
@@ -65,5 +76,9 @@ foreach ($entry in $history | Select-Object -Skip 2) {
             }
             $held.Retire($journal)
         } finally { $held.Dispose() }
-    } catch { Write-Warning "Retaining $path. $_" }
+    } catch {
+        if (Test-Path -LiteralPath $journal) {
+            Write-Warning "Retirement may be partial for $path. Preserve remaining files and inspect $journal. $_"
+        } else { Write-Warning "Retaining $path. $_" }
+    }
 }

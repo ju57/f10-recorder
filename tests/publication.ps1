@@ -108,9 +108,20 @@ Assert-Rejection { & $verify -PackagePath $copy } 'notification'
 
 $latest = "$store/latest.json"
 $before = [IO.File]::ReadAllText($latest)
+foreach ($item in $package.PackagePath, "$($package.PackagePath).inventory.json", "$($package.PackagePath)/publication.json") {
+    $missing = "$item.missing"
+    Move-Item -LiteralPath $item -Destination $missing
+    try { Assert-Rejection { & $verify } 'build.ps1 -Publish' }
+    finally { Move-Item -LiteralPath $missing -Destination $item }
+}
 try {
     [IO.File]::WriteAllText($latest, $before.Insert(1, '"Current":"ambiguous",'))
     Assert-Rejection { & $verify } 'selection.*-Publish'
+    foreach ($field in 'Id','Hash') {
+        $at = $before.IndexOf('"' + $field + '"')
+        [IO.File]::WriteAllText($latest, $before.Insert($at, '"' + $field + '":"duplicate",'))
+        Assert-Rejection { & $verify } 'selection.*-Publish'
+    }
 } finally { [IO.File]::WriteAllText($latest, $before) }
 $marker = "$root/dirty-$([guid]::NewGuid().ToString('N')).txt"
 [IO.File]::WriteAllText($marker, 'local edit')

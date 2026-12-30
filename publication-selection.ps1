@@ -9,6 +9,12 @@ try {
         $names = @($json.RootElement.EnumerateObject() | ForEach-Object Name)
         if ($names.Count -ne 3 -or $names -cnotcontains 'Current' -or
             $names -cnotcontains 'Previous' -or $names -cnotcontains 'History') { throw 'Unexpected selection fields.' }
+        foreach ($raw in $json.RootElement.GetProperty('History').EnumerateArray()) {
+            $fields = @($raw.EnumerateObject() | ForEach-Object Name)
+            if ($fields.Count -ne 2 -or $fields -cnotcontains 'Id' -or $fields -cnotcontains 'Hash') {
+                throw 'Unexpected history fields.'
+            }
+        }
         $state = $json.RootElement.GetRawText() | ConvertFrom-Json -AsHashtable
     } finally { $json.Dispose() }
     if ($state.History -isnot [array] -or !$state.History.Count) { throw 'No publication history.' }
