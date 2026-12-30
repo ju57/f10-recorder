@@ -32,31 +32,47 @@ question, choose the smallest supported observation.
 
 ### Preview and run one step
 
-Use Windows, the [pinned SDK](../global.json), PowerShell 7 and Python on
-PATH from the checkout root. For a private SDK set the process variable
-`$env:DOTNET_ROOT` to its directory so the WorkerChecks executable uses it.
+Run PowerShell 7 from a private Windows checkout root with Python on PATH.
+For a private [pinned SDK](../global.json), set `$env:DOTNET_ROOT` to the
+directory containing `dotnet.exe` and prepend it to this process's PATH
+with `$env:PATH = "$env:DOTNET_ROOT;$env:PATH"`. Check `dotnet --version`
+from the checkout before restoring.
 Use the full path to the verified
 [window clock engine](window-capture.md#window-shutdown-build) as `$engine`.
-Use an existing private `artifacts/` parent. Build only missing or changed
-inputs. For B3 also restore Desktop and AcceptanceUi with locked dependencies
-and run `Build-BoundedDesktop -QueueEnginePath $engine` after dot-sourcing
-the helper and before preview.
+Use only a private, local, unredirected `artifacts/` directory. Create it
+if absent. Build only missing or changed inputs. Stop on any command failure.
+Choose the steps and reason before building so Desktop scenarios include
+the matching private host.
 
 ```powershell
-dotnet restore projects/F10Recorder.WorkerChecks --locked-mode
-dotnet build projects/F10Recorder.WorkerChecks -c Release --no-restore "-p:F10QueueEnginePath=$engine"
-. ./tests/bounded-execution.ps1
-$batch = [guid]::NewGuid()
 $steps = @('active-save')
 $why = 'Verify acquisition during publication'
+if (!(Test-Path -LiteralPath ./artifacts)) {
+    New-Item -ItemType Directory -Path ./artifacts -ErrorAction Stop | Out-Null
+}
+$parent = Get-Item -LiteralPath ./artifacts -Force -ErrorAction Stop
+if (!$parent.PSIsContainer -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Expected an ordinary private artifacts directory.'
+}
+dotnet restore projects/F10Recorder.WorkerChecks --locked-mode
+dotnet build projects/F10Recorder.WorkerChecks -c Release --no-restore "-p:F10QueueEnginePath=$engine" -m:1
+. ./tests/bounded-execution.ps1
+if ($steps -match '^desktop-') {
+    dotnet restore projects/F10Recorder.Desktop --locked-mode
+    dotnet restore projects/F10Recorder.AcceptanceUi --locked-mode
+    Build-BoundedDesktop -QueueEnginePath $engine
+}
+$batch = [guid]::NewGuid()
 $plan = Get-BoundedSequence $batch $steps $why
 $plan | ConvertTo-Json -Depth 10
 ```
 
 The preview calls WorkerChecks `--bounded-recording-plan`. It cannot start
 capture. Expect `CanStart=false` pending shared reservation and producer
-write limits. Check refusal reasons, hashes, revision, NVENC availability,
-effects, history and cumulative decision. The runner performs
+write limits. Check refusal reasons, hashes, revision, effects, history
+and cumulative decision. The preview declares H.264 NVENC as a requirement.
+It does not detect encoder availability. Verify host support separately
+before requesting a turn. The runner performs
 [preflight and reservation](artifact-lifecycle.md#before-a-trial) for the
 whole step on one volume. Never issue or activate calibration for this test.
 For offline controller regressions use [the sequence checks](bounded-execution-checks.ps1).
@@ -90,6 +106,9 @@ Invoke-BoundedStep $batch $steps $why -Turn $receipt -NoticeGiven -Confirmed
 Get-Content "$($plan.Output).result.json" -Raw | ConvertFrom-Json
 ```
 
+An issued turn records `.issued.json` before refreshing the preview and
+audio readiness. Failed refreshes count against preflight, time and storage
+limits. A preview alone consumes no attempt.
 Check stage, expected and actual results, category, acquisition count,
 release, timing and bytes against the attempt record and output manifest
 when launched. Retain media, witnesses and failures through review.
