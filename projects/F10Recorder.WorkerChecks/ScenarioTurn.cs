@@ -7,10 +7,35 @@ namespace F10Recorder;
 // The coordinator verifies assignment, authorisation, holds and notice outside
 // the recorder. Its single-use checkpoint only binds those checks to this run.
 internal sealed record ScenarioTurn(Guid Turn, Guid Owner, string Host, string Output, Guid Build, string Revision,
-    DateTimeOffset ExpiresUtc, bool Reviewed, bool NoticeGiven, bool HoldsChecked, string Scenario)
+    DateTimeOffset ExpiresUtc, bool Reviewed, bool NoticeGiven, bool HoldsChecked, string Scenario,
+    string Executables, bool Authorized, bool ResourcesChecked)
 {
     internal static string CurrentRevision => typeof(ScenarioTurn).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+').Last() ?? "";
+
+    internal static string Fingerprint(string scenario)
+    {
+        string folder = AppContext.BaseDirectory;
+        var files = Directory.EnumerateFiles(folder)
+            .Where(file => Path.GetExtension(file) is ".exe" or ".dll" or ".json")
+            .Append(BackgroundCounter.Host);
+        string engine = Path.Combine(folder, "engine", "ffmpeg-queue.exe");
+        if (File.Exists(engine))
+        {
+            files = files.Append(engine);
+        }
+        if (scenario is "desktop-save" or "desktop-warning")
+        {
+            files = files.Concat(Directory.EnumerateFiles(Path.Combine(folder, "desktop"), "*", SearchOption.AllDirectories));
+        }
+        return ReplayReferenceModel.Hash(string.Join("\n", files.Order(StringComparer.Ordinal)
+            .Select(file => file + ":" + ReplayWorkerLatencyPilot.Hash(file))));
+    }
+
+    sealed record Checkpoint(Launch? Active);
+    sealed record Review(string Outcome, Guid Reviewer);
+    sealed record Launch(string Phase, Guid Turn, string Receipt, string ReceiptHash,
+        Guid Owner, Guid Coordinator, string Output, string Scenario, Review? Review);
 
     internal static ScenarioTurn Consume(string path, string root, Guid owner, string scenario)
     {
@@ -19,7 +44,8 @@ internal sealed record ScenarioTurn(Guid Turn, Guid Owner, string Host, string O
         {
             throw new IOException("Expected an absolute coordinator receipt named <turn-guid>.json.");
         }
-        using var parents = TrustedStorage.PinDirectories(Path.GetDirectoryName(path));
+        string directory = Path.GetDirectoryName(path) ?? throw new IOException("Missing turn directory.");
+        using var parents = TrustedStorage.PinDirectories(directory);
         using var receipt = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         _ = TrialCopies.SingleLinkIdentity(receipt);
         if (receipt.Length > 8192 || JsonSerializer.Deserialize<ScenarioTurn>(receipt) is not { } approval
@@ -28,9 +54,25 @@ internal sealed record ScenarioTurn(Guid Turn, Guid Owner, string Host, string O
             || approval.Build != typeof(ScenarioTurn).Module.ModuleVersionId || approval.Revision != CurrentRevision
             || CurrentRevision.Length != 40 || !CurrentRevision.All(Uri.IsHexDigit)
             || !approval.Reviewed || !approval.NoticeGiven || !approval.HoldsChecked
+            || !approval.Authorized || !approval.ResourcesChecked
             || approval.ExpiresUtc <= DateTimeOffset.UtcNow || approval.ExpiresUtc > DateTimeOffset.UtcNow.AddHours(1))
         {
             throw new IOException("Unverified or expired coordinator receipt. Reconfirm this exact plan.");
+        }
+        // Hold the checkpoint against replacement until the single-use claim is durable.
+        string checkpoint = Path.Combine(directory, $"bounded-{Environment.MachineName}.json");
+        using var state = File.OpenRead(checkpoint);
+        _ = TrialCopies.SingleLinkIdentity(state);
+        receipt.Position = 0;
+        if (JsonSerializer.Deserialize<Checkpoint>(state)?.Active is not { Phase: "Launching" } launch
+            || launch.Review is not { Outcome: "Approved" } review || review.Reviewer == Guid.Empty
+            || review.Reviewer == owner || review.Reviewer == launch.Coordinator || launch.Coordinator == Guid.Empty
+            || launch.Owner != owner || launch.Output != root || launch.Scenario != scenario
+            || launch.Turn != turn || launch.Receipt != path
+            || launch.ReceiptHash != Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(receipt))
+            || approval.Executables != Fingerprint(scenario))
+        {
+            throw new IOException("Missing current executor confirmation or changed reviewed files.");
         }
         using var claim = File.Open(path + ".used", FileMode.CreateNew, FileAccess.Write);
         JsonSerializer.Serialize(claim, approval);

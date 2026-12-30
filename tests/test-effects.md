@@ -140,17 +140,67 @@ unknown or busy input or playback. Leave volume, mute and other apps alone.
 For separate foreground work justify the need, defer unsafe transitions
 and leave focus to Windows. Rehearse and group compatible attended checks.
 
-Use the coordinator's fresh absolute `<turn-guid>.json` path as `$receipt`.
-The [receipt](../projects/F10Recorder.WorkerChecks/ScenarioTurn.cs) binds
-the turn to the executor's `CODEX_THREAD_ID`, host, exact output, scenario,
-build and revision. Confirm review, notice and holds with the coordinator.
-Allow at least 90 seconds remaining within the one-hour expiry limit.
-Run with `FFREPORT` unset. After confirmation only, invoke once.
+Use the [coordination commands](bounded-coordination.ps1) loaded with the
+controller. Run from the executor's checkout with each participant's own
+session identity. The checkpoint lives beside the shared ledger in the primary
+checkout's ignored `artifacts/bounded-<host>.json`. Keep it and its lock file.
+It stores one active turn and prior releases across linked worktrees.
+Other scopes still require explicit host coordination.
+
+The coordinator uses the assigned executor's session GUID as `$executor`.
+Use `-Assignment Delegated` below for a delegated executor. Only a verified
+standalone executor uses `-Assignment Standalone` with its own GUID.
+Describe changed permission bounds with `-PermissionScope`. For technical
+retries pass the same `-Diagnosis` and `-Correction` at preparation and execution.
 
 ```powershell
-Invoke-BoundedStep $batch $steps $why -Turn $receipt -NoticeGiven -Confirmed
-Get-Content "$($plan.Output).result.json" -Raw | ConvertFrom-Json
+$draft = New-BoundedTurn $batch $steps $why $executor -Assignment Delegated
+$turn = $draft.Turn
+Get-BoundedTurn | Select-Object Summary,ReviewedScope,Review,Unresolved
 ```
+
+Obtain the [independent review](experiment-contract.md#independent-experiment-plan-review)
+if approval was not reused. The coordinator records the reviewer's session GUID,
+actual decision (`Approved` or `Rejected`) and report reference. A rejection
+requires cancellation and release. After fresh checks and notice, the
+coordinator confirms the agreed turn, generating a five-minute receipt.
+
+```powershell
+# Only for a new review
+Set-BoundedReview $turn $decision $reportReference -Reviewer $reviewer
+# Only after approval and current human authorization
+Confirm-BoundedTurn $turn -Authorized -HoldsChecked -ResourcesChecked -NoticeGiven
+```
+
+The executor independently verifies the same turn ID, current permission,
+sources, holds, resources and notice. Leave `FFREPORT` unset. Allow at least
+90 seconds before expiry. Invoke once. The controller checks hashes and the
+[runner](../projects/F10Recorder.WorkerChecks/ScenarioTurn.cs) verifies
+the checkpoint, executables and single-use receipt before starting.
+
+```powershell
+$current = Get-BoundedTurn
+if ($current.Turn -ne $turn) { throw 'Reconfirm with coordinator.' }
+Invoke-BoundedStep $batch $steps $why -Turn $current.Receipt -NoticeGiven -Confirmed
+Get-BoundedTurn | Select-Object Summary,Observation,Unresolved,ReleaseReady
+```
+
+The executor runs `Stop-BoundedTurn $turn -Cancelled` before issue or
+`Stop-BoundedTurn $turn -ShutdownConfirmed` after verifying shutdown and
+retention. The coordinator checks `ReleaseReady` and explicitly runs
+`Close-BoundedTurn $turn -Release`. No outcome automatically releases a turn.
+
+After interruption inspect `Get-BoundedTurn`. Add `-Recover` to shutdown
+confirmation for an interrupted preflight or a verified final manifest
+missing its controller result. Recovery charges the full step allowance.
+Preserve incomplete evidence and reconcile unresolved resources, including
+the turn's own [reservation](artifact-lifecycle.md#shared-disk-reservations).
+Never clear other reservations. If the owner explicitly replaces a missing
+coordinator, the delegated executor records
+`Set-BoundedCoordinator $turn $replacement -Reassignment $evidence`.
+Cancel any previously confirmed but unissued turn and prepare a fresh one.
+Exercise the [offline coordination checks](bounded-coordination-checks.ps1)
+without recording.
 
 An issued turn records `.issued.json` before refreshing the preview and
 audio readiness. Failed refreshes count against preflight, time and storage

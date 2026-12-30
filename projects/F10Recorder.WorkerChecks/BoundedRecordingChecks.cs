@@ -175,7 +175,7 @@ internal static class BoundedRecordingChecks
         string receipt = Path.GetFullPath(Path.Combine(root, $"{turn:D}.json"));
         var approval = new ScenarioTurn(turn, owner, Environment.MachineName, root,
             typeof(ScenarioTurn).Module.ModuleVersionId, ScenarioTurn.CurrentRevision, DateTimeOffset.UtcNow.AddMinutes(2),
-            true, true, true, "active-save");
+            true, true, true, "active-save", ScenarioTurn.Fingerprint("active-save"), true, true);
         File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
         try
         {
@@ -208,6 +208,64 @@ internal static class BoundedRecordingChecks
         catch (IOException)
         {
         }
+        try
+        {
+            ScenarioTurn.Consume(receipt, root, owner, "active-save");
+            throw new InvalidOperationException("Accepted a detached receipt.");
+        }
+        catch (IOException)
+        {
+        }
+        string checkpoint = Path.Combine(root, $"bounded-{Environment.MachineName}.json");
+        var active = new
+        {
+            Phase = "Launching",
+            Turn = turn,
+            Receipt = receipt,
+            ReceiptHash = ReplayWorkerLatencyPilot.Hash(receipt).ToUpperInvariant()
+        };
+        File.WriteAllText(checkpoint, JsonSerializer.Serialize(new
+        {
+            Active = active
+        }));
+        try
+        {
+            ScenarioTurn.Consume(receipt, root, owner, "active-save");
+            throw new InvalidOperationException("Accepted incomplete checkpoint without review.");
+        }
+        catch (IOException)
+        {
+        }
+        var reviewed = new
+        {
+            active.Phase,
+            active.Turn,
+            active.Receipt,
+            active.ReceiptHash,
+            Owner = owner,
+            Output = root,
+            Scenario = approval.Scenario,
+            Review = new
+            {
+                Outcome = "Approved",
+                Reviewer = Guid.NewGuid()
+            },
+            Coordinator = owner
+        };
+        File.WriteAllText(checkpoint, JsonSerializer.Serialize(new
+        {
+            Active = reviewed
+        }));
+        File.AppendAllText(receipt, " ");
+        try
+        {
+            ScenarioTurn.Consume(receipt, root, owner, "active-save");
+            throw new InvalidOperationException("Accepted changed receipt.");
+        }
+        catch (IOException)
+        {
+        }
+        File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
         if (ScenarioTurn.Consume(receipt, root, owner, "active-save") != approval)
         {
             throw new IOException("Reviewed receipt changed.");

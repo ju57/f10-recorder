@@ -166,7 +166,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         try
         {
             Record("started");
-            using (reservation = new ScenarioReservation(root, volume))
+            using (reservation = new ScenarioReservation(root, volume, turn.Turn))
             {
                 try
                 {

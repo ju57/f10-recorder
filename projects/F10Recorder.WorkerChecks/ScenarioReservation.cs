@@ -6,7 +6,7 @@ namespace F10Recorder;
 
 internal sealed class ScenarioReservation : IDisposable
 {
-    readonly string _run = "active-save-" + Guid.NewGuid().ToString("N");
+    readonly string _run;
     readonly string _root;
     bool _stopped;
     internal bool Released
@@ -18,8 +18,9 @@ internal sealed class ScenarioReservation : IDisposable
         get;
     }
 
-    internal ScenarioReservation(string root, BoundedVolume volume)
+    internal ScenarioReservation(string root, BoundedVolume volume, Guid? turn = null)
     {
+        _run = "active-save-" + (turn ?? Guid.NewGuid()).ToString("N");
         _root = root;
         string plan = Path.Combine(root, "allocation.json");
         File.WriteAllText(plan, JsonSerializer.Serialize(BoundedRecording.ReservationPlan(

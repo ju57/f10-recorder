@@ -4,11 +4,12 @@
 # $why = 'Verify acquisition during publication'
 # $plan = Get-BoundedSequence $batch active-save $why
 # Review $plan.Preview, effects and cumulative decision. Follow experiment-contract.md.
-# Only after notice and confirmation of this exact turn by both participants:
+# Prepare with New-BoundedTurn. Follow the independent review and confirmation
+# steps in test-effects.md before invoking once. Never assemble receipts by hand.
 # Invoke-BoundedStep $batch active-save $why -Turn $receipt -NoticeGiven -Confirmed
 # Retry with a new preview, output and receipt. Supply -Correction with evidence.
 # After a technical failure, also supply -Diagnosis. Start a fresh scenario only.
-# Stop on unsettled release. Preserve every attempt and result under artifacts/.
+# Confirm shutdown via Stop-BoundedTurn and release via Close-BoundedTurn. Preserve every attempt and result under artifacts/.
 . "$PSScriptRoot/experiment-runtime.ps1"
 
 function Get-BoundedWorker {
@@ -130,7 +131,7 @@ function Get-BoundedPreview($Request) {
         $preview
     })
     [pscustomobject]@{
-        Batch=$Request.Batch; Scenario=$Scenario; Reason=$Request.Reason; Mode=$Request.Mode; Effects=$plans.Effects
+        Batch=$Request.Batch; Scenario=$Scenario; Reason=$Request.Reason; Mode=$Request.Mode; Effects=$plans.Effects; Steps=$plans
         MaxAcquisitions=3; MaxPreflightFailures=3; MaxSeconds=540; MaxCommitmentBytes=6GB
         CaptureSeconds=$Scenario.Count * 30; Saves=$Request.Saves; CommitmentBytes=$bytes; Costs=$costs
         Output=$output; Preview=$plans[[Math]::Min($decision.Passed,$Scenario.Count-1)]; History=$Request.History
@@ -141,7 +142,7 @@ function Get-BoundedPreview($Request) {
 function Write-BoundedRecord($Path,$Value) {
     $stream = [IO.File]::Open($Path,'CreateNew','Write','None')
     try {
-        $bytes = [Text.Encoding]::UTF8.GetBytes(($Value | ConvertTo-Json -Depth 8 -Compress))
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($Value | ConvertTo-Json -Depth 24 -Compress))
         $stream.Write($bytes,0,$bytes.Length)
         $stream.Flush($true)
     } finally { $stream.Dispose() }
@@ -299,20 +300,51 @@ function Invoke-BoundedStep {
         [IO.File]::Exists("$Turn.used") -or (Get-Item -LiteralPath $Turn).Length -gt 8192) {
         throw 'Fresh coordinator receipt required.'
     }
+    if ((Split-Path $Turn) -cne (Get-BoundedScope)) { throw 'Invalid receipt scope.' }
+    $lease = [IO.File]::Open("$Turn.running",'OpenOrCreate','ReadWrite','None')
+    try {
+        Invoke-ConfirmedStep $plan $Turn $Correction $Diagnosis $clock -Confirmed:$Confirmed -NoticeGiven:$NoticeGiven
+    } finally { $lease.Dispose() }
+}
+
+function Invoke-ConfirmedStep($plan,$Turn,$Correction,$Diagnosis,$clock,[switch]$Confirmed,[switch]$NoticeGiven) {
+    if (!$Confirmed -or !$NoticeGiven) { throw 'Executor confirmation required.' }
+    $Batch = $plan.Batch
+    $Scenario = $plan.Scenario
+    $retry = $plan.Decision.Action
+    $approvalId = [IO.Path]::GetFileNameWithoutExtension($Turn)
+    $admission = Invoke-TurnUpdate {
+        Assert-CurrentTurn $approvalId Confirmed
+        if ($current.Receipt -cne $Turn -or $current.Owner -ne $actor -or $current.Batch -ne $Batch -or
+            $current.ReceiptHash -cne (Get-FileHash -LiteralPath $Turn).Hash) { throw 'Changed receipt.' }
+        $current
+    }
     $approval = Read-BoundedRecord $Turn
     $output = $plan.Output
     if ($approval.Output -cne $output -or $approval.Owner -ne $env:CODEX_THREAD_ID -or
         $approval.Scenario -cne $Scenario[$plan.Decision.Passed] -or $approval.Host -cne [Environment]::MachineName -or
-        !$approval.NoticeGiven -or !$approval.HoldsChecked -or !$approval.Reviewed -or
+        !$approval.Authorized -or !$approval.ResourcesChecked -or !$approval.NoticeGiven -or !$approval.HoldsChecked -or !$approval.Reviewed -or
         [DateTimeOffset]$approval.ExpiresUtc -lt [DateTimeOffset]::UtcNow.AddSeconds(90)) {
         throw 'Receipt no longer covers this attempt.'
     }
     # Claim the attempt before refreshing volatile inputs. An interrupted refresh
     # blocks handoff until reconciled, even if no volume estimate was available.
-    Write-BoundedRecord "$output.issued.json" @{ Turn=$Turn; StartedUtc=[DateTime]::UtcNow; Output=$output }
+    Invoke-TurnUpdate {
+        Assert-CurrentTurn $approvalId Confirmed
+        $current.Phase = 'Issued'
+        $current | Add-Member -NotePropertyName ExecutorConfirmedUtc -NotePropertyValue ([datetime]::UtcNow)
+        Write-BoundedRecord "$output.issued.json" @{ Turn=$Turn; StartedUtc=[DateTime]::UtcNow; Output=$output }
+    }
     $category = 'Configuration'
     try {
+        $basis = $admission.Basis | ConvertFrom-Json
+        foreach ($binary in $basis.Binaries) {
+            if ((Get-FileHash -LiteralPath $binary.File).Hash -cne $binary.Hash) { throw 'Reviewed binary changed.' }
+        }
         $plan = Get-BoundedPreview $plan
+        if ((Get-ReviewBasis $plan $admission.PermissionScope $Correction $Diagnosis) -cne $admission.Basis) {
+            throw 'Renew review for changed scope.'
+        }
         $preview = $plan.Preview
         if ($approval.Revision -cne $preview.Revision -or $approval.Build -ne $preview.Build) {
             throw 'Receipt no longer covers this build.'
@@ -341,6 +373,10 @@ function Invoke-BoundedStep {
     $volume = $preview.Volumes[0]
     $result = Get-BoundedPreflight $volume $output $env:FFREPORT
     if (!$result) {
+        Invoke-TurnUpdate {
+            Assert-CurrentTurn $approvalId Issued
+            $current.Phase = 'Launching'
+        }
         if ($preview.Scenario -eq 'audio-save') {
             # A render thread can outlive a failed constructor. Check controller
             # exit independently and never infer a ledger release from it.
@@ -378,3 +414,4 @@ function Invoke-BoundedStep {
     Write-BoundedRecord "$output.result.json" $result
     Get-BoundedDecision ($plan.History + @($result)) $Scenario.Count 1GB $plan.Costs
 }
+. "$PSScriptRoot/bounded-coordination.ps1"
