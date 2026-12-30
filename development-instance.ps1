@@ -114,6 +114,8 @@ function Stop-DevelopmentInstance($Active, [string]$Executable, [string]$Profile
         if ($window.StartTime -ne $Active.Window.StartTime -or $recorder.StartTime -ne $Active.Recorder.StartTime) {
             throw "Development ownership changed in $Profile."
         }
+        # A delayed helper startup must consume the same deadline as UI dispatch.
+        $start.Environment['F10_DEVELOPMENT_QUIT_TICK'] = [string][Environment]::TickCount64
         $request = [Diagnostics.Process]::Start($start)
         if (-not $request.WaitForExit(15000) -or $request.ExitCode -or
             -not $recorder.WaitForExit(20000) -or -not $window.WaitForExit(5000)) {

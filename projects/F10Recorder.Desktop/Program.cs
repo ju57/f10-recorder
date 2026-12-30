@@ -45,7 +45,13 @@ internal static class Program
         {
             if (args is not ["--development", "--development-quit", var instance, var ui, "--data-dir", _] ||
                 !Guid.TryParseExact(instance, "N", out _) || !int.TryParse(ui, out int uiId) || uiId <= 0 ||
+                !long.TryParse(Environment.GetEnvironmentVariable("F10_DEVELOPMENT_QUIT_TICK"), out long issued) ||
                 !Guid.TryParseExact(RecorderHost.DevelopmentLaunchId, "N", out _))
+            {
+                return 1;
+            }
+            var exit = new DevelopmentExit(instance, uiId, issued);
+            if (!exit.IsCurrent(instance, uiId))
             {
                 return 1;
             }
@@ -54,7 +60,7 @@ internal static class Program
                 var request = new WorkerRequest
                 {
                     Command = "developmentQuit",
-                    Exit = new DevelopmentExit(instance, uiId, Environment.TickCount64)
+                    Exit = exit
                 };
                 var reply = await WorkerProtocol.CallAsync(data, request);
                 return reply.Error == null ? 0 : 1;

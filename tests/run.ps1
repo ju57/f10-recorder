@@ -38,11 +38,18 @@ if (-not $Visible) { return }
 $profileRoot = Join-Path $root 'artifacts/development/profiles'
 $persistent = Join-Path $profileRoot 'default'
 
+function Read-TestProcess([int]$Id) {
+    $process = Get-Process -Id $Id -ErrorAction SilentlyContinue
+    if (-not $process) { return }
+    try { [pscustomobject]@{ Path = $process.Path; MainWindowTitle = $process.MainWindowTitle } }
+    finally { $process.Dispose() }
+}
+
 function Read-PausedSettings([string]$Tree, [string]$Data) {
     $ui = Get-Content -LiteralPath "$Data/status.json" -Raw | ConvertFrom-Json
     $worker = Get-Content -LiteralPath "$Data/worker-status.json" -Raw | ConvertFrom-Json
-    $window = Get-Process -Id $ui.UiProcessId
-    $hostProcess = Get-Process -Id $worker.WorkerProcessId
+    $window = Read-TestProcess $ui.UiProcessId
+    $hostProcess = Read-TestProcess $worker.WorkerProcessId
     $expected = Join-Path $Tree 'bin/avalonia/F10Recorder.Desktop.exe'
     if ($ui.StartupControlEnabled -ne $false -or -not $worker.Development -or
         -not $ui.DevelopmentLaunchId -or $ui.DevelopmentLaunchId -cne $worker.DevelopmentLaunchId -or
@@ -66,17 +73,23 @@ function Stop-TestSettings([string]$Tree, [string]$Data) {
     }
     $processes = Get-Process -Id $ids -ErrorAction SilentlyContinue
     if (-not $processes) { return }
-    foreach ($process in $processes) {
-        if ($process.Path -ne $exe) { throw 'Unexpected process path. Refusing shutdown.' }
-    }
-    $start = [Diagnostics.ProcessStartInfo]::new($exe)
-    $start.UseShellExecute = $false
-    $start.Environment['DOTNET_ROOT_X64'] = Split-Path (& "$Tree/resolve-sdk.ps1" -Inspect)
-    foreach ($arg in '--quit','--data-dir',$Data) { $start.ArgumentList.Add($arg) }
-    $quit = [Diagnostics.Process]::Start($start)
-    if (-not $quit.WaitForExit(15000) -or $quit.ExitCode) { throw 'Quit command failed.' }
-    foreach ($process in $processes) {
-        if (-not $process.WaitForExit(20000)) { throw "Still running in $Data." }
+    $quit = $null
+    try {
+        foreach ($process in $processes) {
+            if ($process.Path -ne $exe) { throw 'Unexpected process path. Refusing shutdown.' }
+        }
+        $start = [Diagnostics.ProcessStartInfo]::new($exe)
+        $start.UseShellExecute = $false
+        $start.Environment['DOTNET_ROOT_X64'] = Split-Path (& "$Tree/resolve-sdk.ps1" -Inspect)
+        foreach ($arg in '--quit','--data-dir',$Data) { $start.ArgumentList.Add($arg) }
+        $quit = [Diagnostics.Process]::Start($start)
+        if (-not $quit.WaitForExit(15000) -or $quit.ExitCode) { throw 'Quit command failed.' }
+        foreach ($process in $processes) {
+            if (-not $process.WaitForExit(20000)) { throw "Still running in $Data." }
+        }
+    } finally {
+        if ($quit) { $quit.Dispose() }
+        foreach ($process in $processes) { $process.Dispose() }
     }
 }
 
@@ -90,33 +103,41 @@ try {
     # far as compilation, even when no development status files exist there.
     $aliasTree = Join-Path $scenario 'alias'
     $aliasBin = New-Item -ItemType Directory -Path "$aliasTree/bin/avalonia"
-    New-Item -ItemType HardLink -Path "$aliasBin/F10Recorder.Desktop.exe" -Target (Get-Process -Id $running.UiProcessId).Path | Out-Null
+    New-Item -ItemType HardLink -Path "$aliasBin/F10Recorder.Desktop.exe" -Target (Read-TestProcess $running.UiProcessId).Path | Out-Null
     Copy-Item "$root/build.ps1","$root/development-instance.ps1" $aliasTree
     & {
         $run = "$aliasTree/build.ps1"
         Assert-LaunchFailure 'Cannot replace running' @('-Offline')
     }
-    if (@(Get-Process -Id $running.UiProcessId,$running.WorkerProcessId).Count -ne 2) { throw 'Conflict displaced F10.' }
+    if (-not (Read-TestProcess $running.UiProcessId) -or -not (Read-TestProcess $running.WorkerProcessId)) {
+        throw 'Conflict displaced F10.'
+    }
     Write-Output 'Conflict identified without displacing F10.'
     & $run -Restart -NoBuild
     $null = Read-PausedSettings $root $persistent
-    if (Get-Process -Id $running.UiProcessId,$running.WorkerProcessId -ErrorAction SilentlyContinue) {
+    if ((Read-TestProcess $running.UiProcessId) -or (Read-TestProcess $running.WorkerProcessId)) {
         throw 'Restart left the previous instance running.'
     }
     $current = Get-Content "$persistent/status.json" -Raw | ConvertFrom-Json
     $owner = Get-Content "$persistent/worker-status.json" -Raw | ConvertFrom-Json
-    $request = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $current.UiProcessId).Path)
+    $request = [Diagnostics.ProcessStartInfo]::new((Read-TestProcess $current.UiProcessId).Path)
     $request.UseShellExecute = $false
     $request.Environment['DOTNET_ROOT_X64'] = Split-Path (& "$root/resolve-sdk.ps1" -Inspect)
     $request.Environment['F10_DEVELOPMENT_LAUNCH_ID'] = $owner.DevelopmentLaunchId
     $alias = Join-Path $profileRoot 'default/../default'
-    foreach ($arg in '--development','--development-quit',[guid]::NewGuid().ToString('N'),$current.UiProcessId,'--data-dir',$alias) {
-        $request.ArgumentList.Add($arg)
+    foreach ($instance in $owner.Instance,[guid]::NewGuid().ToString('N')) {
+        $issued = [Environment]::TickCount64
+        if ($instance -eq $owner.Instance) { $issued -= 6000 }
+        $request.Environment['F10_DEVELOPMENT_QUIT_TICK'] = [string]$issued
+        $request.ArgumentList.Clear()
+        foreach ($arg in '--development','--development-quit',$instance,$current.UiProcessId,'--data-dir',$alias) {
+            $request.ArgumentList.Add($arg)
+        }
+        $refusal = [Diagnostics.Process]::Start($request)
+        try {
+            if (-not $refusal.WaitForExit(15000) -or $refusal.ExitCode -ne 1) { throw 'Stale quit request accepted.' }
+        } finally { $refusal.Dispose() }
     }
-    $refusal = [Diagnostics.Process]::Start($request)
-    try {
-        if (-not $refusal.WaitForExit(15000) -or $refusal.ExitCode -ne 1) { throw 'Stale quit request accepted.' }
-    } finally { $refusal.Dispose() }
     $request.ArgumentList.Clear()
     foreach ($arg in '--development','--paused','--settings','--data-dir',$alias) { $request.ArgumentList.Add($arg) }
     $duplicate = [Diagnostics.Process]::Start($request)
@@ -160,7 +181,9 @@ foreach ($path in $persistent,(Join-Path ([Environment]::GetFolderPath('LocalApp
     foreach ($arg in '--build-info','--development','--data-dir',$path) { $start.ArgumentList.Add($arg) }
     $probe = [Diagnostics.Process]::Start($start)
     $expected = if ($path -eq $persistent) { 0 } else { 1 }
-    if (-not $probe.WaitForExit(5000) -or $probe.ExitCode -ne $expected) { throw 'Profile isolation probe failed.' }
+    try {
+        if (-not $probe.WaitForExit(5000) -or $probe.ExitCode -ne $expected) { throw 'Profile isolation probe failed.' }
+    } finally { $probe.Dispose() }
 }
 
 $start.ArgumentList.Clear()
@@ -177,7 +200,8 @@ try {
     Assert-LaunchFailure 'Uncertain development ownership' @('-Restart','-NoBuild')
     if ($ordinary.HasExited) { throw 'Failed launch stopped a pre-existing worker.' }
 } finally {
-    if (-not $ordinary.HasExited) { Stop-TestSettings $root $persistent }
+    try { if (-not $ordinary.HasExited) { Stop-TestSettings $root $persistent } }
+    finally { $ordinary.Dispose() }
 }
 
 $custom = Join-Path $persistent 'custom-clips'
@@ -257,7 +281,7 @@ try {
         Assert-LaunchFailure '(?s)Could not verify.*paused matching worker' @('-Offline')
     }
     $latest = Get-Content "$second/status.json" -Raw | ConvertFrom-Json
-    if (Get-Process -Id $latest.UiProcessId,$latest.WorkerProcessId -ErrorAction SilentlyContinue) {
+    if ((Read-TestProcess $latest.UiProcessId) -or (Read-TestProcess $latest.WorkerProcessId)) {
         throw 'Verification failure left an owned instance running.'
     }
 } finally { Stop-TestSettings $other $second }
