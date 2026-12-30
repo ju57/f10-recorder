@@ -1,4 +1,4 @@
-# Run in a disposable Windows checkout. Retain all publications and failure evidence.
+# Run in a disposable Windows checkout. Preserve failed attempts and test evidence.
 [CmdletBinding()]
 param([switch]$Offline)
 $ErrorActionPreference = 'Stop'
@@ -108,6 +108,10 @@ Assert-Rejection { & $verify -PackagePath $copy } 'notification'
 
 $latest = "$store/latest.json"
 $before = [IO.File]::ReadAllText($latest)
+try {
+    [IO.File]::WriteAllText($latest, $before.Insert(1, '"Current":"ambiguous",'))
+    Assert-Rejection { & $verify } 'selection.*-Publish'
+} finally { [IO.File]::WriteAllText($latest, $before) }
 $marker = "$root/dirty-$([guid]::NewGuid().ToString('N')).txt"
 [IO.File]::WriteAllText($marker, 'local edit')
 try {
@@ -142,6 +146,7 @@ if ([IO.File]::ReadAllText($latest) -cne $before -or (& $verify).PackagePath -ne
     throw 'Failed verification replaced the previous success.'
 }
 
+$pending = @(Get-ChildItem -LiteralPath $store -Filter 'latest.json.*.tmp' | ForEach-Object Name)
 $lock = [IO.File]::Open($latest, 'Open', 'Read', 'Read')
 try {
     Assert-Rejection { & $build -Publish -Offline | Tee-Object "$evidence/promotion.log" } 'latest.json'
@@ -149,4 +154,8 @@ try {
 if ([IO.File]::ReadAllText($latest) -cne $before -or (& $verify).PackagePath -ne $package.PackagePath) {
     throw 'Failed promotion replaced the previous success.'
 }
+$failed = @(Get-ChildItem -LiteralPath $store -Filter 'latest.json.*.tmp' | Where-Object Name -NotIn $pending)
+if ($failed.Count -ne 1) { throw 'Failed promotion is not distinguishable.' }
+$failedId = (Get-Content -Raw -LiteralPath $failed[0].FullName | ConvertFrom-Json).Current
+Assert-Rejection { & $verify -PackagePath "$store/$failedId" } 'Incomplete promotion'
 'Passed publication checks.'

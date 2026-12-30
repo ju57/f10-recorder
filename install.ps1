@@ -1,15 +1,18 @@
 param([switch]$NoLaunch)
 $ErrorActionPreference = 'Stop'
-$publish = (& "$PSScriptRoot/verify-publication.ps1").PackagePath
-$source = Join-Path $publish 'F10Recorder.Desktop.exe'
-$appRoot = Join-Path $env:LOCALAPPDATA 'F10Recorder'
-$destination = Join-Path $appRoot 'application'
-New-Item -ItemType Directory -Force -Path $destination | Out-Null
-$executable = Join-Path $destination 'F10Recorder.exe'
-if (Get-Process -Name F10Recorder,F10Recorder.Desktop -ErrorAction SilentlyContinue) { throw 'Quit F10 Recorder from its tray menu before reinstalling.' }
-Get-ChildItem -LiteralPath $publish -Force | Where-Object Name -notin 'F10Recorder.Desktop.exe','publication.json' |
-    Copy-Item -Destination $destination -Recurse -Force
-Copy-Item -LiteralPath $source -Destination $executable -Force
+$package = & "$PSScriptRoot/verify-publication.ps1" -AcquireLease
+try {
+    $publish = $package.PackagePath
+    $source = Join-Path $publish 'F10Recorder.Desktop.exe'
+    $appRoot = Join-Path $env:LOCALAPPDATA 'F10Recorder'
+    $destination = Join-Path $appRoot 'application'
+    New-Item -ItemType Directory -Force -Path $destination | Out-Null
+    $executable = Join-Path $destination 'F10Recorder.exe'
+    if (Get-Process -Name F10Recorder,F10Recorder.Desktop -ErrorAction SilentlyContinue) { throw 'Quit F10 Recorder from its tray menu before reinstalling.' }
+    Get-ChildItem -LiteralPath $publish -Force | Where-Object Name -notin 'F10Recorder.Desktop.exe','publication.json' |
+        Copy-Item -Destination $destination -Recurse -Force
+    Copy-Item -LiteralPath $source -Destination $executable -Force
+} finally { $package.Lease.Dispose() }
 $config = Join-Path $appRoot 'settings.json'
 if (-not (Test-Path -LiteralPath $config)) {
     $initialSettings = [ordered]@{

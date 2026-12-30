@@ -66,7 +66,6 @@ try {
         $store = Join-Path $PSScriptRoot 'bin/publications'
         $id = [guid]::NewGuid().ToString('N')
         $publishPath = Join-Path $store "staging/$id"
-        $selection = Join-Path $store 'latest.json'
     }
     if ($PSBoundParameters.ContainsKey('NoticeHostSha256')) {
         if (-not $Publish -or $NoticeHostSha256 -cnotmatch '\A[0-9a-fA-F]{64}\z') {
@@ -153,6 +152,7 @@ try {
         }
         Write-Verbose "NuGet packages $env:NUGET_PACKAGES"
         Write-Verbose "$sdk $buildArgs"
+        if ($Publish) { $sourceDigest = & "$PSScriptRoot/publication-inputs.ps1" }
         & $sdk @buildArgs
         if ($LASTEXITCODE -ne 0) { throw 'Avalonia build failed.' }
         $outputPath = if ($Publish) { $publishPath } else { Join-Path $PSScriptRoot 'bin\avalonia' }
@@ -197,6 +197,7 @@ try {
             $manifest = [ordered]@{
                 Schema = 1
                 Build = $info
+                SourceDigest = $sourceDigest
                 Runtime = $runtime.runtimeOptions.includedFrameworks[0].version
                 Engine = $engine
                 NoticeHostSha256 = $NoticeHostSha256
@@ -205,7 +206,12 @@ try {
                 Files = $files
             }
             $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$publishPath/publication.json"
-            $null = & "$PSScriptRoot/publication-payload.ps1" -PackagePath $publishPath -ExpectedEngine $engine -NoticeHostSha256 $NoticeHostSha256
+            if ($NoticeHostSha256 -or $ReleaseCandidate) {
+                $null = & "$PSScriptRoot/publication-payload.ps1" -PackagePath $publishPath -ExpectedEngine $engine -NoticeHostSha256 $NoticeHostSha256
+                if ($sourceDigest -cne (& "$PSScriptRoot/publication-inputs.ps1")) {
+                    throw 'Publication inputs changed. Run ./build.ps1 -Publish again.'
+                }
+            }
             if ($NoticeHostSha256) {
                 $destination = Join-Path $package 'desktop'
                 [IO.Directory]::Move($publishPath, $destination)
@@ -215,14 +221,7 @@ try {
                 [IO.Directory]::Move($publishPath, $destination)
             } else {
                 $destination = Join-Path $store $id
-                $previousId = if ([IO.File]::Exists($selection)) {
-                    (Get-Content -Raw -LiteralPath $selection | ConvertFrom-Json).Current
-                }
-                $pending = "$selection.$id.tmp"
-                @{ Current = $id; Previous = $previousId } | ConvertTo-Json | Set-Content -LiteralPath $pending
-                [IO.Directory]::Move($publishPath, $destination)
-                try { [IO.File]::Move($pending, $selection, $true) }
-                catch { throw "Cannot replace $selection. Preserve $pending and $destination for inspection. $_" }
+                & "$PSScriptRoot/promote-publication.ps1" -Id $id -BuildLock $lease -ExpectedEngine $engine
             }
             Write-Output "F10 publication $destination"
         }
