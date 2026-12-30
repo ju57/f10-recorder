@@ -1,0 +1,12 @@
+{
+    "Version": "9.0.2",
+    "Url": "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip",
+    "Archive": "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba",
+    "Probe": "f0d36ecbbdd3bcfac3efa078c96c7271c2e68b3810595552ac3b7f17e9a65c52",
+    "Variants": {
+        "Stock": "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec",
+        "Queue": "ac62892e9cf5f384b25ed2bbec7f7db3cf31f7c65c144e39b2c1c42b4f0d61b2",
+        "WindowStop": "c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d",
+        "WindowClock": "059e8ceecff1e2af99fe14e2f13ed613d9de5341be7dfeb9619948caf2a7eb06"
+    }
+}

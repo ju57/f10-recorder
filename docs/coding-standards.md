@@ -72,6 +72,33 @@ The precision controller also binds `tests/sdk-verification.ps1`.
 Regenerate and review a plan if any input changes or a binding is missing.
 Run `./tests/sdk.ps1` for offline fixture checks under ignored `artifacts/`.
 
+## Prepare a development recording engine
+
+Ordinary UI work needs no engine. On Windows x64, reserve 2 GiB free on
+the worktree drive and run `./setup-development.ps1 -RecordingEngine`.
+Use `-ArchivePath <zip>` for an offline first setup with the approved
+[FFmpeg archive](../THIRD_PARTY_NOTICES). For a patched build, pass the
+same `-QueueEnginePath <exe>` to setup and build. The
+[approved SHA-256 digests](../engine-checksums.json) must match
+[the worker](../src/MediaDependency.cs) and the
+[Windows project](../projects/F10Recorder.Windows/F10Recorder.Windows.csproj).
+Update them together when changing a trusted input.
+
+Setup checks the archive before extraction, then verifies both tools
+before publishing the package and upstream notices in a private directory
+under `artifacts/development/engines`. Rerunning setup reuses verified
+files offline. Inspect them without setup using
+`./development-engine.ps1 -Variant Stock` (or `Queue`, `WindowStop`,
+`WindowClock`). Each variant has its own root. Setup never installs F10,
+activates recording or changes startup. Verification alone does not
+establish capture or storage readiness.
+
+If interrupted, preserve staged files and retry. If a published engine
+fails verification, preserve it and prepare in a fresh worktree.
+Use the [artifact lifecycle](../tests/artifact-lifecycle.md) for retained
+downloads and failed attempts. Run `./tests/development-engine.ps1`
+for offline Windows fixtures with inert binaries.
+
 ## Run the C# checks
 
 Use the [pinned SDK](../global.json) on PATH from the repository root.

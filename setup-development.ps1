@@ -1,12 +1,31 @@
 <#
 .SYNOPSIS
-Prepare the repository SDK, or reuse a compatible host.
+Prepare the repository SDK or the worktree recording engine.
 .PARAMETER ArchivePath
-Use a local copy of the Microsoft Windows x64 SDK zip. The repository digest still applies.
+Use a local SDK zip or, with -RecordingEngine, the approved FFmpeg zip. Repository digests still apply.
+.PARAMETER RecordingEngine
+Prepare only the Windows x64 development engine. Reuse verified files offline.
+.PARAMETER QueueEnginePath
+Select an approved patched engine by digest, as for build.ps1. Requires -RecordingEngine.
+.EXAMPLE
+./setup-development.ps1 -RecordingEngine -ArchivePath C:\downloads\ffmpeg-9.0.2-essentials_build.zip
 #>
-[CmdletBinding()]
-param([string]$ArchivePath)
+[CmdletBinding(DefaultParameterSetName='Prepare')]
+param(
+    [Parameter(ParameterSetName='Prepare')][ValidateNotNullOrEmpty()][string]$ArchivePath,
+    [Parameter(ParameterSetName='Prepare')][switch]$RecordingEngine,
+    [Parameter(ParameterSetName='Prepare')][ValidateNotNullOrEmpty()][string]$QueueEnginePath
+)
 $ErrorActionPreference = 'Stop'
+if ($RecordingEngine) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    Write-Verbose 'Verifying the development recording engine.'
+    $result = & (Join-Path $PSScriptRoot 'development-engine.ps1') -Prepare -ArchivePath $ArchivePath -QueueEnginePath $QueueEnginePath
+    Write-Host "Verified $($result.Variant) engine in $($timer.Elapsed)."
+    return $result
+}
+if ($QueueEnginePath) { throw 'Use -QueueEnginePath with -RecordingEngine.' }
+
 $existing = & (Join-Path $PSScriptRoot 'resolve-sdk.ps1') -Optional
 if ($existing) { return }
 if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
