@@ -27,6 +27,7 @@ if (Test-Path "$root/artifacts/development/profiles") { throw 'Failed build open
 $stale = Join-Path $scenario 'stale'
 $bin = New-Item -ItemType Directory -Path "$stale/bin/avalonia"
 Copy-Item $run "$stale/run.ps1"
+Copy-Item "$root/development-instance.ps1" $stale
 Copy-Item ([object].Assembly.Location) "$bin/F10Recorder.Desktop.dll"
 'Not executable' | Set-Content "$bin/F10Recorder.Desktop.exe"
 & {
@@ -82,6 +83,9 @@ function Stop-TestSettings([string]$Tree, [string]$Data) {
 try {
     & $run
     $config = Read-PausedSettings $root $persistent
+    $running = Get-Content "$persistent/status.json" -Raw | ConvertFrom-Json
+    Assert-LaunchFailure ("(?s)Already running.*" + [regex]::Escape($persistent) + ".*" + $running.DesktopBuild.BuildId) @('-NoBuild')
+    if (-not (Get-Process -Id $running.UiProcessId,$running.WorkerProcessId)) { throw 'Conflict displaced F10.' }
     if ($config.OutputDirectory -ne (Join-Path $persistent 'clips') -or
         $config.ScreenshotDirectory -ne (Join-Path $persistent 'screenshots') -or $config.ReplayCacheDirectory) {
         throw 'Expected profile-local destinations.'
@@ -112,7 +116,7 @@ try {
         if ($ordinary.HasExited -or $timer.Elapsed.TotalSeconds -gt 15) { throw 'Ordinary worker unavailable.' }
         $worker = Get-Content "$persistent/worker-status.json" -Raw | ConvertFrom-Json
     } until ($worker.WorkerProcessId -eq $ordinary.Id -and $worker.Paused)
-    Assert-LaunchFailure 'F10 exited' @('-NoBuild')
+    Assert-LaunchFailure 'Already running' @('-NoBuild')
     if ($ordinary.HasExited) { throw 'Failed launch stopped a pre-existing worker.' }
 } finally {
     if (-not $ordinary.HasExited) { Stop-TestSettings $root $persistent }

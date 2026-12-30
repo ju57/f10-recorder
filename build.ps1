@@ -53,6 +53,10 @@ try {
             Start-Sleep -Milliseconds 250
         }
     }
+    if (-not $Publish) {
+        . "$PSScriptRoot/development-instance.ps1"
+        Assert-DesktopOutputIdle (Join-Path $PSScriptRoot 'bin/avalonia/F10Recorder.Desktop.exe')
+    }
     $receipt = Join-Path $PSScriptRoot ".tools/restore.json"
     if ($ReleaseCandidate) {
         if (-not $Publish -or $Configuration -ne 'Release') { throw 'ReleaseCandidate requires -Publish and Release.' }

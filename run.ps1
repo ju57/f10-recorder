@@ -27,6 +27,9 @@ if (-not $IsWindows) { throw 'Use PowerShell 7 on a Windows desktop.' }
 for ($directory = [IO.DirectoryInfo]::new($data); $directory -and $directory.FullName -ne $PSScriptRoot; $directory = $directory.Parent) {
     if ($directory.LinkTarget) { throw "Refusing redirected development profile path at $directory." }
 }
+. "$PSScriptRoot/development-instance.ps1"
+$active = Get-DevelopmentInstance $data
+if ($active) { throw "$($active.Description) Quit before launching again." }
 $built = $null
 if (-not $NoBuild) {
     & "$PSScriptRoot/build.ps1" -Offline:$Offline | ForEach-Object {
