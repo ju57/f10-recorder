@@ -88,6 +88,15 @@ parallel. They share downloaded packages under
 private local cache, set `F10_NUGET_CACHE` to an absolute directory.
 CLI home, intermediate files and outputs stay in the checkout.
 
+Desktop depends on Windows, which depends on Core. The build uses one
+MSBuild node (`-m:1`) because those projects compile in sequence.
+The compiler can still use multiple threads.
+`--disable-build-servers` ignores persistent build servers and
+`-p:UseSharedCompilation=false` keeps C# compilation out of the shared
+compiler server. When comparing settings, keep restore time separate
+and measure both elapsed time and peak memory across concurrent builds.
+Avoid shutting down servers that other checkouts may be using.
+
 - Ordinary builds restore in locked mode with transitive auditing and
   warnings as errors. To change dependencies deliberately, edit the project
   and run `dotnet restore projects/F10Recorder.Desktop --force-evaluate`
