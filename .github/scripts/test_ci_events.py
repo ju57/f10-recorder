@@ -40,7 +40,7 @@ class CiEvents(unittest.TestCase):
         jobs = CI["jobs"]
         gate = jobs["required"]
         self.assertEqual(gate["if"], "always()")
-        self.assertEqual(gate["needs"], ["route", "markdown", "core-ubuntu", "windows-build"])
+        self.assertEqual(gate["needs"], ["route", "markdown", "core-ubuntu", "windows-build", "development"])
         self.assertEqual(gate["strategy"]["fail-fast"], "false")
         self.assertEqual(gate["name"], "${{ github.event_name == 'pull_request' && github.run_attempt == '1' "
                          "&& toJSON(github.event.pull_request.draft) == 'false' && matrix.context "
@@ -57,6 +57,10 @@ class CiEvents(unittest.TestCase):
         self.assertEqual(gate["steps"][-1]["if"], "cancelled()")
         self.assertEqual(gate["steps"][-1]["run"], "exit 1")
         self.assertEqual(gate["steps"][0]["env"]["RESULT"], "${{ needs[matrix.suite].result }}")
+        self.assertEqual(gate["steps"][0]["env"]["SUITE"], "${{ matrix.suite }}")
+        self.assertEqual(gate["steps"][0]["env"]["DEVELOPMENT"], "${{ needs.development.result }}")
+        self.assertEqual(jobs["development"]["runs-on"], "windows-latest")
+        self.assertEqual(jobs["development"]["strategy"]["fail-fast"], "false")
         for job in ("markdown", "required"):
             self.assertEqual(jobs[job]["runs-on"], "ubuntu-latest")
             self.assertNotIn("dotnet", str(jobs[job]))
@@ -69,7 +73,7 @@ class CiEvents(unittest.TestCase):
                          "&& !contains(github.event.pull_request.labels.*.name, 'full-ci')) || "
                          "(github.event_name == 'push' && github.ref == 'refs/heads/main')")
         self.assertEqual(gate["steps"][0]["env"]["DOCS_ONLY"], "${{ needs.route.outputs.docs_only }}")
-        for suite in ("core-ubuntu", "windows-build"):
+        for suite in ("core-ubuntu", "windows-build", "development"):
             self.assertEqual(jobs[suite]["needs"], "route")
             self.assertEqual(jobs[suite]["if"], "always() && !cancelled() && (needs.route.result != 'success' || "
                              "(needs.route.outputs.docs_only != 'true' && !(" + draft + ")))")
