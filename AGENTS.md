@@ -27,6 +27,7 @@ test coverage.
   Create separate reports, snapshots or exercises only on request.
 - **Code, builds and reviews** — Follow [coding standards](docs/coding-standards.md),
   including project ownership, replay invariants, pinned builds and checks.
+  Use the [development guide](docs/development.md) for local commands and effects.
   Select [CI](.github/workflows/ci.yml) and focused tests for changed paths.
   Preserve per-profile worker ownership and current-user control. Update the
   [glossary](GLOSSARY.md) for changed terms. Explain [ADR](docs/adr/) departures.

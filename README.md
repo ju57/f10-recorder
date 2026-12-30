@@ -10,37 +10,30 @@ Replay length is configurable from **1 to 30 minutes**. Represented new-profile 
 
 Ordinary capture and replay output admission require applicable private storage calibration. **No qualified empirical model is shipped.** Missing or stale calibration rejects acquisition/save admission; building or installing the prototype does not establish recording readiness. See [storage admission](docs/storage-admission.md) and [the runtime architecture](docs/architecture.md).
 
-## Run and install
+## Quick start
 
-Run these commands in PowerShell 7 from the repository root. Development uses the SDK pinned in [global.json](global.json). The initial package restore needs internet access.
-
-```powershell
-.\setup-development.ps1 -Check
-.\setup-development.ps1 # only if the SDK is missing on Windows x64
-.\run.ps1               # build and open paused Settings
-```
-
-[Run locally](docs/coding-standards.md#open-development-settings) without installing F10 or preparing a recording engine. The development window uses a private profile per worktree. Even paused Settings can interrupt NVIDIA Instant Replay and register global shortcuts. Use **Quit** before rebuilding.
-
-For a separate Windows x64 publication run `.\build.ps1 -Publish`. Inspect it with `.\run.ps1 -Published` without rebuilding or installing. Use [SDK selection](docs/coding-standards.md#sdk-selection) to share a verified SDK across worktrees or select a specific host. Builds never download the SDK.
-
-For the Issue #83 Windows qualification build, pass `-QueueEnginePath <path-to-ffmpeg.exe>` to the same build command. It verifies the delayed desktop sampler binary against the pinned SHA-256 and includes it in the build output. Explicit setup or repair uses that binary with the inspection tool and notices from the approved base archive. Omitting the option selects the stock engine.
-
-The [production queue patch](patches/ffmpeg-9.0.2-queue.patch) applies to FFmpeg 9.0.2. Its [Windows layout check](tests/ffmpeg-queue-layout.c) reads the desktop filter’s options before queue initialization, while the queue lock is held, and after teardown without opening a capture device. The [sampler checks](tests/ffmpeg-delay-capture.c) cover long sessions, bounded queues and the clocked and legacy frame-rate paths.
-
-For selected-window minimize testing, use the [window shutdown build](tests/window-capture.md#window-shutdown-build) with `-QueueEnginePath`. It includes the queue patch and lets the encoder finish when a minimized window stops delivering frames. The original queue and stock builds remain separate. Each application build accepts one exact engine digest at runtime.
-
-Run `.\build.ps1` for a Release build in `bin/avalonia`. Add `-NoRestore` to reuse an existing restore for the same target. Publishing creates a fresh self-contained Windows x64 package under `bin/publications`. Run `./verify-publication.ps1` to check the selected package offline before installation. See [publication checks](docs/coding-standards.md#application-publications). End users do not need a separate .NET runtime. The prototype installer requires 64-bit Windows 10/11 and an NVIDIA GPU with NVENC. Codec availability depends on the actual GPU, driver and engine build.
+Use Git and PowerShell 7 from the checkout root on Windows 10/11 x64.
+The first build needs internet access for locked packages and auditing.
 
 ```powershell
-.\setup-development.ps1 -RecordingEngine
-.\install.ps1 -WhatIf
-.\install.ps1
+./setup-development.ps1 -Check
+./run.ps1 -Plan
 ```
 
-[Development installation](docs/coding-standards.md#development-installation) verifies the latest matching publication and installs it under `%LOCALAPPDATA%\F10Recorder\application`. It never builds, seeds settings or changes Windows sign-in startup. Quit the recorder and wait for pending work first. Add `-Launch` only to start F10 normally after installation. Use `-PackagePath <trusted-package-directory>` to choose another compatible publication explicitly.
+If the SDK is missing, [select an existing SDK or prepare the pinned version](docs/development.md#sdk-selection).
+Missing UI output is expected before the first build. No installation or recording engine is needed.
+**Even paused Settings can interrupt NVIDIA Instant Replay and register global shortcuts.**
 
-Setup downloads the pinned FFmpeg 9.0.2 package when no verified managed copy exists; a verified copy can be reused offline. F10 authenticates its private engine before probes and launches and ignores external PATH/profile-controlled engines. Missing or rejected bytes require explicit **Repair recording engine** or setup; worker restarts do not download dependencies. The exact package's notices and corresponding-source arrangement remain release requirements.
+```powershell
+./run.ps1
+```
+
+Look for **F10 (Development)** with replay paused. Compare the printed build ID with
+[the running app and worker](docs/development.md#identify-a-desktop-build).
+Closing Settings hides it. Choose **Quit** from the tray before rebuilding.
+
+The [development guide](docs/development.md) covers profiles, offline builds,
+published apps, recording prerequisites, installation, recovery and cleanup.
 
 ## Basic usage
 
@@ -65,7 +58,11 @@ Select checks by changed behavior and their [documented launch effects](tests/te
 Portable checks need no GPU or capture:
 
 ```powershell
-dotnet run --project projects/F10Recorder.CoreChecks -- artifacts/core-checks
+$sdk = ./resolve-sdk.ps1
+& $sdk restore projects/F10Recorder.CoreChecks --locked-mode
+if ($LASTEXITCODE) { throw 'Core restore failed.' }
+$output = Join-Path artifacts ("core-checks-" + [guid]::NewGuid())
+& $sdk run --project projects/F10Recorder.CoreChecks -c Release --no-restore -p:ContinuousIntegrationBuild=true -- $output
 ```
 
 Use the [effects index](tests/test-effects.md) to find worker, migration, security, clock, replay and native checks. Expensive game measurements also require [experiment admission](tests/experiment-contract.md). Hosted CI and synthetic checks do not establish live capture, gaming overhead or release qualification. Local evidence belongs under ignored `artifacts/`.
@@ -137,6 +134,7 @@ Initial hardware scope is NVIDIA on Windows and Linux; AMD and Intel are outside
 | Current GitHub issue | Agreed delivery scope, acceptance and live completion/dependency state |
 | [Beta specification](docs/beta-spec.md) | Accepted product requirements, numerical gates and release criteria |
 | [ADRs](docs/adr/) and [glossary](GLOSSARY.md) | Architectural decisions and shared terminology |
+| [Development guide](docs/development.md) | Local setup, build, launch, publication, installation and cleanup |
 | [Coding standards](docs/coding-standards.md) | Code organization, C# conventions, resource ownership and verification |
 | [Brand guide](docs/brand-guidelines.md) | Approved visual direction; [design skill](.agents/skills/f10-design/SKILL.md) routes UI work |
 | [Architecture](docs/architecture.md) | Runtime mechanisms and candidate-specific limitations |
@@ -148,4 +146,6 @@ An approved amendment identifies the requirement it changes, records its approva
 
 ## Uninstall
 
-Quit from the tray menu and preview removal with `./uninstall.ps1 -WhatIf`. Finish any [interrupted replacement](docs/coding-standards.md#development-installation) first. Run `./uninstall.ps1` to remove the verified application, matching managed engine files and F10 sign-in entry. Add `-RemoveSettings` to remove `settings.json` too. Media, recovery data, backups, logs, caches, unknown files and external FFmpeg installations stay in place.
+For the transitional Windows installation, quit F10 and preview with
+`./uninstall.ps1 -WhatIf`. Follow [removal and recovery](docs/development.md#development-installation)
+before removing files or the sign-in entry. Preserve your profiles and media.
