@@ -19,6 +19,19 @@ internal static class BoundedRecording
 
     internal static int Dispatch(string[] args)
     {
+        if (args is ["--bounded-recording-audio-readiness"])
+        {
+            try
+            {
+                using var probe = new CalibrationSourceReference("", mode: CalibrationSourceReference.PlaybackMode.Readiness);
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine("Defer audio-save. " + error.GetBaseException().Message);
+                return 2;
+            }
+        }
         bool run = args is ["--bounded-recording-run", _, "active-save" or "audio-save", "--reviewed-turn", var id, "--notice-given"]
             && Path.IsPathFullyQualified(id);
         string path = args.Length > 1 ? args[1] : "";
@@ -64,7 +77,7 @@ internal static class BoundedRecording
             RunArguments = new[] { "--bounded-recording-run", root, args[2], "--reviewed-turn",
                 "<absolute path to coordinator's turn-guid.json>", "--notice-given" },
             Prerequisites = "Verify assignment, permission, holds, independent plan review and host turn. Announce first."
-                + (audio ? " Defer if host or playback use is busy or unknown. Leave other media, volume and mute unchanged." : ""),
+                + (audio ? " Defer if host or playback use is busy or unknown. Check --bounded-recording-audio-readiness for local unlocked desktop, five idle seconds, unmuted active endpoint, zero peak and no active playback sessions. Leave other media, volume and mute unchanged." : ""),
             Retention = "Keep the manifest, pinned engine, pre-save segments, witnesses and replay through review.",
             Limits = "One worker, one capture, one warm-up save. No external file export, automatic retry or calibration.",
             ControllerSeconds = 25,

@@ -12,6 +12,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
     BackgroundCounter? _counter;
     ActiveSaveScope? _scope;
     CalibrationSourceReference? _render;
+    readonly RenderLifetime _renderLifetime = new();
     WindowPickerItem? _row;
     double _start;
     double _stop;
@@ -98,6 +99,8 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 volume.CommitmentBytes,
                 volume.MinimumFreeBytes,
                 released,
+                renderClosed = scenario._renderLifetime.Closed,
+                controller = Environment.ProcessId,
                 pipeFailures = scenario._scope?.Failures,
                 productionCalibrations = 0,
                 evidence = root
@@ -136,7 +139,8 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 finally
                 {
                     Record("before-release");
-                    if ((scenario._counter == null || scenario._stop > 0) && !scenario._decoderRunning)
+                    if ((scenario._counter == null || scenario._stop > 0) && !scenario._decoderRunning
+                        && scenario._renderLifetime.Closed)
                     {
                         reservation.ConfirmStopped();
                     }
@@ -229,7 +233,8 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                     {
                         _stage = "coded playback";
                         _writer.RequireOpen();
-                        _render = new CalibrationSourceReference(root, mode: CalibrationSourceReference.PlaybackMode.BoundedShort);
+                        _render = new CalibrationSourceReference(root,
+                            mode: CalibrationSourceReference.PlaybackMode.BoundedShort, lifetimeProof: _renderLifetime);
                         if (string.IsNullOrWhiteSpace(_render.Endpoint))
                         {
                             throw new IOException("Missing default playback endpoint.");

@@ -5,6 +5,67 @@ internal static class AudioSaveChecks
 {
     internal static void Run()
     {
+        using var release = new ManualResetEventSlim();
+        var thread = new Thread(() => release.Wait(5000));
+        var render = new RenderLifetime();
+        render.Track(thread);
+        if (render.Closed)
+        {
+            throw new IOException("Render startup treated as completed.");
+        }
+        thread.Start();
+        try
+        {
+            if (render.Closed)
+            {
+                throw new IOException("Unjoined render startup permitted reservation release.");
+            }
+        }
+        finally
+        {
+            release.Set();
+            thread.Join();
+        }
+        if (!render.Closed)
+        {
+            throw new IOException("Missing positive render closure.");
+        }
+        var quiet = new PlaybackReadiness(true, 5, true, false, .4f, 0, 0);
+        if (!quiet.Ready || (quiet with
+        {
+            Local = false
+        }).Ready || (quiet with
+        {
+            Idle = null
+        }).Ready
+            || (quiet with
+            {
+                Idle = 4
+            }).Ready || (quiet with
+            {
+                Connected = false
+            }).Ready
+            || (quiet with
+            {
+                Muted = true
+            }).Ready || (quiet with
+            {
+                Volume = 0
+            }).Ready
+            || (quiet with
+            {
+                Peak = float.NaN
+            }).Ready || (quiet with
+            {
+                Peak = .01f
+            }).Ready
+            || (quiet with
+            {
+                Active = 1
+            }).Ready)
+        {
+            throw new IOException("Unverified or busy playback host accepted.");
+        }
         const int seconds = 9;
         var pcm = new float[seconds * 8000 * 2];
         for (int i = 0; i < pcm.Length / 2; i++)
