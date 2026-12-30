@@ -124,12 +124,7 @@ internal static class RecorderWorker
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
-            if (RecorderHost.Development)
-            {
-                info.ArgumentList.Add("--development");
-            }
-            info.ArgumentList.Add("--data-dir");
-            info.ArgumentList.Add(data);
+            WorkerProtocol.AddProfileArguments(info, data);
             info.ArgumentList.Add(argument);
             try
             {
@@ -195,6 +190,8 @@ internal static class RecorderWorker
             var microphone = host.Microphone?.ReadStatus();
             return new WorkerStatus
             {
+                Development = RecorderHost.Development,
+                DevelopmentLaunchId = RecorderHost.DevelopmentLaunchId,
                 Build = BuildIdentity.Current,
                 CorrelatedScreenshots = correlateScreenshots,
                 ReplayRequests = replay.Requests.ToArray(),
@@ -292,7 +289,8 @@ internal static class RecorderWorker
             SaveSubmission replay = null;
             try
             {
-                if (request.Version != WorkerProtocol.Version)
+                if (request.Version != WorkerProtocol.Version &&
+                    !(RecorderHost.Development && request.Version == WorkerProtocol.DevelopmentVersion))
                 {
                     throw new InvalidDataException("Unsupported recorder protocol version.");
                 }

@@ -158,6 +158,10 @@ internal sealed record ReplayRequestStatus(Guid RequestId, Guid SessionId, long 
 }
 internal sealed class WorkerStatus
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Development;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string DevelopmentLaunchId;
     public BuildIdentity Build;
     public string Instance;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -301,6 +305,18 @@ internal static partial class WorkerProtocol
 {
     // Older clients omit AudioTracks and would reset a separate profile on Apply.
     internal const int Version = 10;
+    // Keep ordinary v10 controls compatible. Even older workers must reject
+    // development requests before attaching a UI or applying any commands.
+    internal const int DevelopmentVersion = -Version;
+    internal static void AddProfileArguments(ProcessStartInfo info, string data)
+    {
+        if (RecorderHost.Development)
+        {
+            info.ArgumentList.Add("--development");
+        }
+        info.ArgumentList.Add("--data-dir");
+        info.ArgumentList.Add(data);
+    }
     internal const int EventHistory = 64;
     internal static bool WasStopped(string data)
     {
@@ -375,8 +391,16 @@ internal static partial class WorkerProtocol
         using var pipe = new NamedPipeClientStream(".", WorkerIdentity.PipeName(data), PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await pipe.ConnectAsync(deadline.Token).ConfigureAwait(false);
+        if (RecorderHost.Development)
+        {
+            request.Version = DevelopmentVersion;
+        }
         await WriteAsync(pipe, request, deadline.Token).ConfigureAwait(false);
         var reply = await ReadAsync<WorkerReply>(pipe, deadline.Token).ConfigureAwait(false);
+        if (RecorderHost.Development && reply.Status?.Development != true)
+        {
+            throw new WorkerProtocolMismatchException("Quit the non-development worker before opening this profile.");
+        }
         if (reply.Version != Version)
         {
             throw new WorkerProtocolMismatchException("Recorder protocol version mismatch. Quit the older recorder before opening this build.");
@@ -403,12 +427,7 @@ internal static partial class WorkerProtocol
             CreateNoWindow = true
         };
         info.ArgumentList.Add("--recorder-worker");
-        if (RecorderHost.Development)
-        {
-            info.ArgumentList.Add("--development");
-        }
-        info.ArgumentList.Add("--data-dir");
-        info.ArgumentList.Add(data);
+        AddProfileArguments(info, data);
         if (paused)
         {
             info.ArgumentList.Add("--paused");

@@ -11,6 +11,7 @@ namespace F10Recorder;
 
 internal sealed class SettingsPanel : UserControl
 {
+    internal bool StartupControlEnabled => startup.IsEnabled;
     internal NoticeActions Notices
     {
         get;

@@ -23,6 +23,16 @@ function Assert-LaunchFailure([string]$Expected, [string[]]$Options) {
 Assert-LaunchFailure '(?s)Missing.*F10Recorder.Desktop.exe.*build.ps1' @('-NoBuild')
 Assert-LaunchFailure 'Prepare dependencies online' @('-Offline')
 if (Test-Path "$root/artifacts/development/profiles") { throw 'Failed build opened a profile.' }
+# An incompatible managed assembly and an inert apphost must be rejected before launch.
+$stale = Join-Path $scenario 'stale'
+$bin = New-Item -ItemType Directory -Path "$stale/bin/avalonia"
+Copy-Item $run "$stale/run.ps1"
+Copy-Item ([object].Assembly.Location) "$bin/F10Recorder.Desktop.dll"
+'Not executable' | Set-Content "$bin/F10Recorder.Desktop.exe"
+& {
+    $run = "$stale/run.ps1"
+    Assert-LaunchFailure 'unsupported development output' @('-NoBuild')
+}
 if (-not $Visible) { return }
 $profileRoot = Join-Path $root 'artifacts/development/profiles'
 $persistent = Join-Path $profileRoot 'default'
@@ -33,7 +43,9 @@ function Read-PausedSettings([string]$Tree, [string]$Data) {
     $window = Get-Process -Id $ui.UiProcessId
     $hostProcess = Get-Process -Id $worker.WorkerProcessId
     $expected = Join-Path $Tree 'bin/avalonia/F10Recorder.Desktop.exe'
-    if (-not $ui.Development -or $window.Path -ne $expected -or $hostProcess.Path -ne $expected -or
+    if ($ui.StartupControlEnabled -ne $false -or -not $worker.Development -or
+        -not $ui.DevelopmentLaunchId -or $ui.DevelopmentLaunchId -cne $worker.DevelopmentLaunchId -or
+        -not $ui.Development -or $window.Path -ne $expected -or $hostProcess.Path -ne $expected -or
         $window.MainWindowTitle -ne 'F10 (Development)' -or -not $ui.SettingsVisible -or
         -not $ui.Paused -or -not $worker.Paused -or $ui.CaptureProcessId -or
         $ui.WorkerProcessId -ne $worker.WorkerProcessId -or $ui.DesktopBuild.BuildId -ne $worker.Build.BuildId) {
@@ -43,9 +55,16 @@ function Read-PausedSettings([string]$Tree, [string]$Data) {
 }
 
 function Stop-TestSettings([string]$Tree, [string]$Data) {
-    $state = Get-Content -LiteralPath "$Data/status.json" -Raw | ConvertFrom-Json
+    if (-not $Data -or -not (Test-Path -LiteralPath "$Data/worker-status.json")) { return }
+    $worker = Get-Content -LiteralPath "$Data/worker-status.json" -Raw | ConvertFrom-Json
     $exe = Join-Path $Tree 'bin/avalonia/F10Recorder.Desktop.exe'
-    $processes = Get-Process -Id $state.UiProcessId,$state.WorkerProcessId
+    $ids = @($worker.WorkerProcessId)
+    if (Test-Path -LiteralPath "$Data/status.json") {
+        $state = Get-Content -LiteralPath "$Data/status.json" -Raw | ConvertFrom-Json
+        if ($state.WorkerProcessId -eq $worker.WorkerProcessId) { $ids += $state.UiProcessId }
+    }
+    $processes = Get-Process -Id $ids -ErrorAction SilentlyContinue
+    if (-not $processes) { return }
     foreach ($process in $processes) {
         if ($process.Path -ne $exe) { throw 'Unexpected process path. Refusing shutdown.' }
     }
@@ -60,8 +79,8 @@ function Stop-TestSettings([string]$Tree, [string]$Data) {
     }
 }
 
-& $run
 try {
+    & $run
     $config = Read-PausedSettings $root $persistent
     if ($config.OutputDirectory -ne (Join-Path $persistent 'clips') -or
         $config.ScreenshotDirectory -ne (Join-Path $persistent 'screenshots') -or $config.ReplayCacheDirectory) {
@@ -69,29 +88,68 @@ try {
     }
 } finally { Stop-TestSettings $root $persistent }
 
-$config.ReplayMinutes = 7
+$exe = Join-Path $root 'bin/avalonia/F10Recorder.Desktop.exe'
+$start = [Diagnostics.ProcessStartInfo]::new($exe)
+$start.UseShellExecute = $false
+$start.Environment['DOTNET_ROOT_X64'] = Split-Path (& "$root/resolve-sdk.ps1" -Inspect)
+$start.RedirectStandardOutput = $true
+# Read-only identity probe validates the same canonical profile before any initialization.
+foreach ($path in $persistent,(Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'F10Recorder')) {
+    $start.ArgumentList.Clear()
+    foreach ($arg in '--build-info','--development','--data-dir',$path) { $start.ArgumentList.Add($arg) }
+    $probe = [Diagnostics.Process]::Start($start)
+    $expected = if ($path -eq $persistent) { 0 } else { 1 }
+    if (-not $probe.WaitForExit(5000) -or $probe.ExitCode -ne $expected) { throw 'Profile isolation probe failed.' }
+}
+
+$start.ArgumentList.Clear()
+foreach ($arg in '--recorder-worker','--paused','--data-dir',$persistent) { $start.ArgumentList.Add($arg) }
+$ordinary = [Diagnostics.Process]::Start($start)
+try {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 150
+        if ($ordinary.HasExited -or $timer.Elapsed.TotalSeconds -gt 15) { throw 'Ordinary worker unavailable.' }
+        $worker = Get-Content "$persistent/worker-status.json" -Raw | ConvertFrom-Json
+    } until ($worker.WorkerProcessId -eq $ordinary.Id -and $worker.Paused)
+    Assert-LaunchFailure 'F10 exited' @('-NoBuild')
+    if ($ordinary.HasExited) { throw 'Failed launch stopped a pre-existing worker.' }
+} finally {
+    if (-not $ordinary.HasExited) { Stop-TestSettings $root $persistent }
+}
+
+$custom = Join-Path $persistent 'custom-clips'
+$config = @{ ReplayMinutes = 7; OutputDirectory = $custom }
 $settings = Join-Path $persistent 'settings.json'
 $config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $settings
 $before = (Get-FileHash $settings).Hash
-& $run -Offline
 try {
-    if ((Read-PausedSettings $root $persistent).ReplayMinutes -ne 7) { throw 'Lost existing preferences.' }
+    & $run -Offline
+    $retained = Read-PausedSettings $root $persistent
+    if ($retained.ReplayMinutes -ne 7 -or $retained.OutputDirectory -ne $custom -or
+        $retained.ScreenshotDirectory -ne (Join-Path $persistent 'screenshots')) {
+        throw 'Lost explicit preferences or inherited a consumer destination.'
+    }
 
-    & $run -FreshProfile -NoBuild
-    $fresh = Get-ChildItem -LiteralPath $profileRoot -Directory -Filter 'fresh-*'
     try {
+        & $run -FreshProfile -NoBuild
+        $fresh = Get-ChildItem -LiteralPath $profileRoot -Directory -Filter 'fresh-*'
         $new = Read-PausedSettings $root $fresh.FullName
         if ($new.ReplayMinutes -ne 5 -or $new.OutputDirectory -ne (Join-Path $fresh.FullName 'clips')) {
             throw 'Expected an independent first run.'
         }
-    } finally { Stop-TestSettings $root $fresh.FullName }
+    } finally {
+        foreach ($item in Get-ChildItem -LiteralPath $profileRoot -Directory -Filter 'fresh-*') {
+            Stop-TestSettings $root $item.FullName
+        }
+    }
 
     $other = Join-Path $scenario 'b'
     git clone --quiet --local --no-hardlinks --single-branch $repo $other
     if ($LASTEXITCODE) { throw 'Could not create second checkout.' }
     $second = Join-Path $other 'artifacts/development/profiles/default'
-    & "$other/run.ps1"
     try {
+        & "$other/run.ps1"
         if ((Read-PausedSettings $other $second).ReplayMinutes -ne 5 -or
             (Read-PausedSettings $root $persistent).ReplayMinutes -ne 7) {
             throw 'Concurrent checkouts shared state.'

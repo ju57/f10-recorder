@@ -212,6 +212,8 @@ public sealed class App : Application
         {
             Ui = "Avalonia",
             Development = RecorderHost.Development,
+            DevelopmentLaunchId = RecorderHost.DevelopmentLaunchId,
+            StartupControlEnabled = SettingsWindow.Panel.StartupControlEnabled,
             UiProcessId = Environment.ProcessId,
             DesktopBuild = BuildIdentity.Current,
             WorkerBuild = (Recorder as WorkerRecorder)?.Build,

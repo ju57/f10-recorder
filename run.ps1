@@ -38,6 +38,37 @@ if (-not $NoBuild) {
 if (-not [IO.File]::Exists($exe)) {
     throw "Missing $exe. Run ./build.ps1 first."
 }
+# Older Desktop versions silently ignore --development. Inspect the assembly
+# metadata without invoking even --build-info on an unknown executable.
+function Test-DevelopmentOutput([string]$Assembly) {
+    $stream = [IO.File]::OpenRead($Assembly)
+    try {
+        $pe = [Reflection.PortableExecutable.PEReader]::new($stream)
+        $metadata = [Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+        foreach ($handle in $metadata.GetAssemblyDefinition().GetCustomAttributes()) {
+            $attribute = $metadata.GetCustomAttribute($handle)
+            if ($attribute.Constructor.Kind -ne 'MemberReference') { continue }
+            $ctor = $metadata.GetMemberReference([Reflection.Metadata.MemberReferenceHandle]$attribute.Constructor)
+            if ($ctor.Parent.Kind -ne 'TypeReference') { continue }
+            $type = $metadata.GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$ctor.Parent)
+            if ($metadata.GetString($type.Name) -cne 'AssemblyMetadataAttribute' -or
+                $metadata.GetString($type.Namespace) -cne 'System.Reflection') { continue }
+            $reader = [IO.BinaryReader]::new([IO.MemoryStream]::new($metadata.GetBlobBytes($attribute.Value)))
+            try {
+                if ($reader.ReadUInt16() -eq 1 -and $reader.ReadString() -ceq 'F10DevelopmentLaunch') {
+                    return $reader.ReadString() -ceq '1'
+                }
+            } finally { $reader.Dispose() }
+        }
+        return $false
+    } finally {
+        if ($pe) { $pe.Dispose() }
+        $stream.Dispose()
+    }
+}
+try { $supported = Test-DevelopmentOutput ([IO.Path]::ChangeExtension($exe, 'dll')) }
+catch { throw "Cannot inspect Desktop. Run ./build.ps1 first. $_" }
+if (-not $supported) { throw 'Unsupported development output. Run ./build.ps1 first.' }
 $ui = (& "$PSScriptRoot/check-development.ps1" -Json | ConvertFrom-Json).ui
 if ($ui.status -ne 'ready') { throw $ui.message }
 $sdk = & "$PSScriptRoot/resolve-sdk.ps1" -Inspect
@@ -47,6 +78,8 @@ $start.UseShellExecute = $false
 $start.Environment['DOTNET_ROOT'] = Split-Path $sdk
 $start.Environment["DOTNET_ROOT_$([Runtime.InteropServices.RuntimeInformation]::OSArchitecture)"] = Split-Path $sdk
 foreach ($argument in '--development','--settings','--paused','--data-dir',$data) { $start.ArgumentList.Add($argument) }
+$launchId = [guid]::NewGuid().ToString('N')
+$start.Environment['F10_DEVELOPMENT_LAUNCH_ID'] = $launchId
 Write-Output "Development profile $data"
 $process = [Diagnostics.Process]::Start($start)
 try {
@@ -60,7 +93,7 @@ try {
         } catch [IO.IOException], [Management.Automation.ItemNotFoundException] { continue }
         if ($state.UiProcessId -ne $process.Id -or -not $state.SettingsVisible -or
             -not $state.WorkerProcessId -or $state.WorkerProcessId -ne $worker.WorkerProcessId) { continue }
-        if (-not $state.Development -or ($built -and $built -cne $state.DesktopBuild.BuildId) -or
+        if (-not $state.Development -or -not $worker.Development -or ($built -and $built -cne $state.DesktopBuild.BuildId) -or
             -not $worker.Paused -or -not $state.Paused -or -not $state.DesktopBuild.BuildId -or
             $state.DesktopBuild.BuildId -cne $worker.Build.BuildId) {
             throw "Could not verify a paused matching worker in $data."
@@ -69,6 +102,30 @@ try {
         return
     } while ($timer.Elapsed.TotalSeconds -lt 30)
     throw "Settings did not report ready. Check $data before retrying."
+} catch {
+    # Never quit a worker inherited from a previous launch. The worker may
+    # already be alive even when the new UI failed before writing status.
+    try {
+        $owned = Get-Content -LiteralPath "$data/worker-status.json" -Raw | ConvertFrom-Json
+        if ($owned.Development -and $owned.DevelopmentLaunchId -ceq $launchId -and $owned.Paused -and
+            -not ($owned.Saving -or $owned.Applying -or $owned.ScreenshotInProgress)) {
+            $child = Get-Process -Id $owned.WorkerProcessId
+            $current = Get-Content -LiteralPath "$data/status.json" -Raw -ErrorAction SilentlyContinue
+            $uiState = if ($current) { $current | ConvertFrom-Json }
+            if ($child.Path -ne $exe -or $child.StartTime -lt $process.StartTime -or
+                ($uiState -and ($uiState.UiProcessId -ne $process.Id -or $uiState.DevelopmentLaunchId -cne $launchId))) {
+                throw 'Uncertain development instance ownership.'
+            }
+            $start.ArgumentList.Clear()
+            foreach ($arg in '--quit','--data-dir',$data) { $start.ArgumentList.Add($arg) }
+            $quit = [Diagnostics.Process]::Start($start)
+            if (-not $quit.WaitForExit(15000) -or $quit.ExitCode -or
+                -not $child.WaitForExit(20000) -or -not $process.WaitForExit(5000)) {
+                throw 'Graceful shutdown not confirmed.'
+            }
+        }
+    } catch { Write-Warning "Verify processes for $data. $_" }
+    throw
 } finally {
     $process.Dispose()
 }

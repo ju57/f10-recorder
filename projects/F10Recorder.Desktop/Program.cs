@@ -2,6 +2,9 @@ using Avalonia;
 using System.Security.Cryptography;
 using System.Text;
 
+// run.ps1 inspects this capability without executing an unknown Desktop.
+[assembly: System.Reflection.AssemblyMetadata("F10DevelopmentLaunch", "1")]
+
 namespace F10Recorder;
 
 internal static class Program
@@ -23,9 +26,23 @@ internal static class Program
         {
             return 1;
         }
-        RecorderHost.Initialize(data);
         data = WorkerIdentity.DataPath(data);
         defaultData = WorkerIdentity.DataPath(defaultData);
+        if (RecorderHost.Development && string.Equals(data, defaultData, StringComparison.OrdinalIgnoreCase))
+        {
+            return 1;
+        }
+        if (args.Contains("--build-info"))
+        {
+            if (args is not ["--build-info", "--development", "--data-dir", _])
+            {
+                return 1;
+            }
+            Console.WriteLine(BuildIdentity.CurrentJson);
+            return 0;
+        }
+        RecorderHost.Initialize(data);
+        data = WorkerIdentity.DataPath(data);
         if (RecorderHost.Development && string.Equals(data, defaultData, StringComparison.OrdinalIgnoreCase))
         {
             return 1;
