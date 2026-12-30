@@ -573,6 +573,9 @@ internal static class BoundedRecordingChecks
         {
             [output, "--bounded-recording-plan", "active-save"],
             ["--window-measure", "--bounded-recording-plan", "close"],
+            ["--window-measure-plan", "--assess-calibration", "close"],
+            ["--assess-calibration", "qualification", root, output, "monitor", "1", "mixed", "--window-minimize-plan"],
+            ["--assess-calibration", "qualification", root, output, "monitor", "1", "mixed", "--bounded-recording-plan"],
             ["--bounded-recording-plan", output, "production"],
             ["--bounded-recording-plan", output, "active-save", "--microphone"],
             ["--bounded-recording-plan", output, "audio-save", "--microphone"],
