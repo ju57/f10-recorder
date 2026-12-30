@@ -34,9 +34,9 @@ try {
     $result = & "$PSScriptRoot/publication-payload.ps1" -PackagePath $directory.FullName -ExpectedEngine $ExpectedEngine `
         -NoticeHostSha256 $NoticeHostSha256 -DefaultSelection:$defaultSelection
     if ($defaultSelection) {
-        $receipt = "$store/$id.inventory.json"
-        if ((Get-FileHash -LiteralPath $receipt).Hash -cne $state.History[0].Hash -or
-            ($lease.Inventory | ConvertTo-Json -Compress) -cne [IO.File]::ReadAllText($receipt)) {
+        $receipt = [IO.File]::ReadAllBytes("$store/$id.inventory.json")
+        if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($receipt)) -cne $state.History[0].Hash -or
+            ($lease.Inventory | ConvertTo-Json -Compress) -cne [Text.Encoding]::UTF8.GetString($receipt)) {
             throw 'Invalid publication receipt. Run ./build.ps1 -Publish.'
         }
         $revision = git -C $PSScriptRoot rev-parse HEAD
