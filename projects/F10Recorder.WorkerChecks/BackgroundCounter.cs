@@ -22,6 +22,15 @@ internal sealed class BackgroundCounter
     [DllImport("user32.dll")]
     static extern bool SetWindowPos(nint handle, nint after, int x, int y, int width, int height, uint flags);
 
+    [DllImport("user32.dll")]
+    static extern bool ShowWindow(nint handle, int command);
+
+    internal void Command(string command)
+    {
+        var child = _process ?? throw new IOException("Missing counter.");
+        child.StandardInput.WriteLine(command);
+    }
+
     internal WindowCaptureChoice Start(string root)
     {
         // The real picker excludes the worker image, even in a different
@@ -72,13 +81,47 @@ internal sealed class BackgroundCounter
         {
             return 2;
         }
-        var closing = Task.Run(Console.ReadLine);
+        var command = Task.Run(Console.ReadLine);
+        bool closed = false;
+        using var decoy = new WindowMeasurement.CounterWindow(background: true) { Number = WindowFootage.Decoy };
         using var form = new WindowMeasurement.CounterWindow(background: true);
         using var timer = new Forms.Timer { Interval = 8 };
         var lifetime = Stopwatch.StartNew();
         timer.Tick += (_, _) =>
         {
-            if (closing.IsCompleted || lifetime.Elapsed.TotalSeconds > 29 || form.Number >= 4096)
+            if (command.IsCompleted)
+            {
+                string? action = command.GetAwaiter().GetResult();
+                switch (action)
+                {
+                    case "minimize":
+                        ShowWindow(form.Handle, 7); // SW_SHOWMINNOACTIVE
+                        break;
+                    case "decoy":
+                        decoy.Show();
+                        if (!SetWindowPos(decoy.Handle, 1, 0, 0, 0, 0, 0x13))
+                        {
+                            form.Close();
+                            return;
+                        }
+                        break;
+                    case "restore":
+                        decoy.Hide();
+                        ShowWindow(form.Handle, 4); // SW_SHOWNOACTIVATE
+                        if (!SetWindowPos(form.Handle, 1, 0, 0, 0, 0, 0x13))
+                        {
+                            form.Close();
+                            return;
+                        }
+                        break;
+                    default:
+                        closed = action == "close";
+                        form.Close();
+                        return;
+                }
+                command = Task.Run(Console.ReadLine);
+            }
+            if (lifetime.Elapsed.TotalSeconds > 29 || form.Number >= 4096)
             {
                 form.Close();
                 return;
@@ -100,7 +143,7 @@ internal sealed class BackgroundCounter
         };
         timer.Start();
         Forms.Application.Run(form);
-        return closing.IsCompleted && closing.GetAwaiter().GetResult() == "close" ? 0 : 1;
+        return closed ? 0 : 1;
     }
 
     internal void Close()

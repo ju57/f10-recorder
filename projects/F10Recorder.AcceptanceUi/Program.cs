@@ -11,7 +11,7 @@ namespace F10Recorder;
 
 // Hosts the unchanged frozen Avalonia App and its real WorkerRecorder in a
 // separate process. Only authority/owned lifecycle are supplied by the test.
-internal static class AcceptanceUi
+internal static partial class AcceptanceUi
 {
     static void Need(bool value, string reason) { if (!value) throw new IOException(reason); }
     static void Write(string root, string name, object value)
@@ -71,6 +71,12 @@ internal static class AcceptanceUi
     [STAThread]
     static int Main(string[] args)
     {
+#if BOUNDED_DESKTOP
+        if (args is ["--desktop-save", ..])
+        {
+            return DesktopSave(args);
+        }
+#endif
         if (args.Length != 6) return 2;
         using var job = new SingleProcessJob();
         string data = Path.GetFullPath(args[0]), authority = Path.GetFullPath(args[1]), evidence = Path.GetFullPath(args[2]);

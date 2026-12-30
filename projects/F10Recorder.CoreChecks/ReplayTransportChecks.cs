@@ -320,7 +320,7 @@ internal static class ReplayTransportChecks
     }
 
     internal static byte[] Fixture(bool firstIdr = true, int audioFrameLength = 200, bool audioGap = false, bool videoGap = false, bool changeSps = false, string layout = "single", byte[] codedPayload = null, bool audioCrc = false, int audioBlocks = 1,
-        bool separate = false, int microphoneOffset = 0)
+        bool separate = false, int microphoneOffset = 0, bool silentWindow = false)
     {
         using var output = new MemoryStream(); var counters = new Dictionary<int, int>();
         void Packetize(int pid, byte[] payload, long? pcr = null)
@@ -369,6 +369,11 @@ internal static class ReplayTransportChecks
             pmt[2] += 5;
             pmt = [.. pmt, 15, 0xe1, 2, 0xf0, 0];
         }
+        if (silentWindow)
+        {
+            pmt[2] -= 5;
+            pmt = pmt[..^5];
+        }
         Packetize(4096, Section(pmt));
         static byte[] Pes(int stream, long pts, byte[] payload)
         {
@@ -407,6 +412,13 @@ internal static class ReplayTransportChecks
         new byte[] { 255, audioCrc ? (byte)0xf0 : (byte)0xf1, 0x4c, (byte)(0x80 | (declaredAudioLength >> 11)), (byte)(declaredAudioLength >> 3), (byte)(((declaredAudioLength & 7) << 5) | 31), 0xfc }.CopyTo(audio, 0);
         if (audioCrc) { audio[7] = 0x12; audio[8] = 0x34; }
         audio = Enumerable.Range(0, audioBlocks).SelectMany(_ => audio).ToArray();
+        if (silentWindow)
+        {
+            // Frames [167, 169) have a rounded-up final CSV timestamp.
+            Packetize(256, Pes(0xe0, 250500, Video(true, true, false)), 187500);
+            Packetize(256, Pes(0xe0, 252000, Video(false, false, false)), 189000);
+            return output.ToArray();
+        }
         Packetize(256, Pes(0xe0, 253500, Video(firstIdr, true, false)), 190500);
         Packetize(257, Pes(0xc0, 251580, audio));
         Packetize(256, Pes(0xe0, videoGap ? 255001 : 255000, Video(false, changeSps, changeSps)), 192000);

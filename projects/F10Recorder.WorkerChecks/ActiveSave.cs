@@ -9,6 +9,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
     readonly BoundedWriter _writer = new(volume);
     readonly object _launch = new();
     ScenarioWorker? _worker;
+    DesktopSession? _desktop;
     BackgroundCounter? _counter;
     ActiveSaveScope? _scope;
     CalibrationSourceReference? _render;
@@ -21,10 +22,29 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
     long _freeRequired;
     bool _decoderRunning;
     bool _saveSubmitted;
-    bool _storageStop;
+    internal enum StopReason
+    {
+        None,
+        Storage,
+        Privacy
+    }
+    StopReason _stopReason;
+
+    void CheckHold(WorkerStatus status)
+    {
+        if (status.Metrics.ReplayStorageSafetyHeld)
+        {
+            _stopReason = StopReason.Storage;
+            throw new IOException("Worker reported a storage safety hold.");
+        }
+    }
     string _stage = "admission";
 
-    internal static (string Expected, string Category) Observation(string stage, string verdict, bool released)
+    internal static (bool? Attempted, bool? RestorationAttempted, int Acquisitions) LaunchState(ActiveSaveScope? scope)
+        => scope == null ? (false, false, 0) : (scope.Attempted, scope.RestorationAttempted, scope.Launches);
+
+    internal static (string Expected, string Category) Observation(string stage, string verdict, bool released,
+        StopReason reason = StopReason.None)
     {
         string expected = stage switch
         {
@@ -34,18 +54,27 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             "coded playback" => "Bounded playback on the default stereo 48 kHz endpoint",
             "audio and video timing" => "Continuous coded stereo and synchronized saved pictures within 50 ms including uncertainty",
             "worker" => "Private worker with one observed producer",
+            "desktop" => "Private Desktop refusal, recording, closure, progress and reattachment",
             "warm-up" => "Healthy acquisition and at least ten seconds buffered",
             "save" => "One accepted active save and private publication",
+            "healthy" => "Healthy acquisition before minimizing the owned window",
+            "minimize" => "Stopped producer and available retained footage",
+            "ambiguity" => "No capture while both matching windows exist",
+            "retained-save" => "Retained footage published while capture remains stopped",
+            "restore" => "Automatic fresh producer on the same window",
+            "decode-retained" => "Only completed original footage before loss",
+            "decode-fresh" => "Fresh original footage after restoration",
             "shutdown" => "Closed producers, released resources and complete witnesses",
             "decode" => "Decoded available history and acquisition during save",
             _ => "Complete the declared scenario stage within the reviewed limits"
         };
-        string category = !released || stage == "shutdown" ? "Safety"
+        string category = reason != StopReason.None || !released || stage == "shutdown" ? "Safety"
+            : verdict == "failed" && stage is "save" or "retained-save" ? "Technical"
             : verdict == "passed" ? "Passed" : "Inconclusive";
         return (expected, category);
     }
 
-    internal static int Run(string root, string receipt, BoundedVolume volume, string preview, string name)
+    internal static int Run(string root, string receipt, BoundedVolume volume, string preview, string operation)
     {
         if (!MediaDependency.SupportsWindowEpoch || Environment.GetEnvironmentVariable("FFREPORT") != null
             || !Guid.TryParse(Environment.GetEnvironmentVariable("CODEX_THREAD_ID"), out Guid owner))
@@ -57,14 +86,18 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         ScenarioTurn turn;
         try
         {
-            turn = ScenarioTurn.Consume(receipt, root, owner, name);
+            if (operation == "desktop-save")
+            {
+                DesktopSession.RequireBuild();
+            }
+            turn = ScenarioTurn.Consume(receipt, root, owner, operation);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
             Console.Error.WriteLine(error.Message);
             return 2;
         }
-        var scenario = new ActiveSave(root, volume, elapsed, name == "audio-save");
+        var scenario = new ActiveSave(root, volume, elapsed, operation == "audio-save");
         TrustedStorage.CreatePrivateDirectory(root);
         using var pin = TrustedStorage.PinDirectories(root);
         File.WriteAllText(Path.Combine(root, "plan.json"), preview);
@@ -78,21 +111,29 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         void Record(string checkpoint)
         {
             bool released = reservation?.Released == true;
-            var observation = Observation(scenario._stage, verdict, released);
+            if (scenario._writer.SafetyStopped && scenario._stopReason == StopReason.None)
+            {
+                scenario._stopReason = StopReason.Storage;
+            }
+            var observation = Observation(scenario._stage, verdict, released, scenario._stopReason);
+            var launch = LaunchState(scenario._scope);
             var result = new
             {
-                scenario = turn.Scenario,
+                scenario = operation,
                 stage = scenario._stage,
                 expected = observation.Expected,
                 actual = failure ?? (checkpoint == "manifest" && !released ? "Release unconfirmed" : verdict),
-                category = checkpoint != "manifest" ? "Pending" : scenario._storageStop ? "Safety" : observation.Category,
+                category = checkpoint != "manifest" ? "Pending" : observation.Category,
+                safetyStop = scenario._stopReason.ToString(),
                 saveSubmitted = scenario._saveSubmitted,
-                workerSaveSubmitted = name == "active-save" && scenario._saveSubmitted,
+                workerSaveSubmitted = operation != "audio-save" && scenario._saveSubmitted,
                 owner,
                 turn,
                 verdict,
                 failure,
-                attempted = scenario._scope == null ? false : scenario._scope.Attempted,
+                attempted = launch.Attempted,
+                restorationAttempted = launch.RestorationAttempted,
+                acquisitions = launch.Acquisitions,
                 availableSegments = scenario._scope?.Witness.AvailableBeforeSave,
                 recordingUpperSeconds = scenario._stop > 0 ? scenario._stop - scenario._start : (double?)null,
                 totalSeconds = elapsed.Elapsed.TotalSeconds,
@@ -119,14 +160,14 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             {
                 try
                 {
-                    bool overlap = scenario.Execute(reservation.Competing, turn.ExpiresUtc);
+                    bool overlap = scenario.Execute(reservation.Competing, turn.ExpiresUtc, operation);
                     if (overlap)
                     {
                         verdict = "passed";
                     }
                     else
                     {
-                        failure = "No independently decoded acquisition within the accepted save.";
+                        failure = scenario._inconclusive ?? "No independently decoded acquisition within the accepted save.";
                     }
                 }
                 catch (AudioSave.InconclusiveException error)
@@ -155,33 +196,38 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             verdict = "failed";
         }
         Record("manifest");
-        return verdict == "passed" && reservation?.Released == true ? 0 : 1;
+        return verdict == "passed" && reservation?.Released == true && scenario._stopReason == StopReason.None ? 0 : 1;
     }
 
     static long Measure(string path) =>
         RecordingFootprintSession.MeasureOutput(path, directory => directory.EnumerateFileSystemInfos());
 
-    void CheckStorage()
+    void CheckStorage() => ObserveStorage(false);
+
+    void Poll() => ObserveStorage(true);
+
+    void ObserveStorage(bool heartbeat)
     {
+        // Both the footprint scan and the independent writer sample must succeed.
+        // Leave the safety stop latched if either observation throws.
+        var previous = _stopReason;
+        _stopReason = StopReason.Storage;
         _peak = Math.Max(_peak, Measure(root));
         if (_peak >= volume.StopBytes || _scope?.MetadataExceeded == true)
         {
-            _storageStop = true;
             throw new IOException("Private trial reached the stop threshold.");
         }
         var sample = ReplayStorage.ObserveCapacity(root);
         if (sample.AvailableBytes < _freeRequired || sample.Volume != volume.Capacity.Volume
             || sample.AllocationUnit != volume.Capacity.AllocationUnit)
         {
-            _storageStop = true;
             throw new IOException("Private storage identity or reserved capacity was lost.");
         }
-    }
-
-    void Poll()
-    {
-        CheckStorage();
-        _writer.Observe(ReplayStorage.ObserveCapacity(root));
+        if (heartbeat)
+        {
+            _writer.Observe(ReplayStorage.ObserveCapacity(root));
+        }
+        _stopReason = previous;
     }
 
     void PrepareEngine()
@@ -195,7 +241,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         input.CopyTo(copy);
     }
 
-    bool Execute(long competing, DateTimeOffset expires)
+    bool Execute(long competing, DateTimeOffset expires, string operation)
     {
         _stage = "engine";
         _freeRequired = checked(volume.MinimumFreeBytes + volume.CommitmentBytes + competing);
@@ -209,7 +255,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         using (var watch = FunctionalWatchdog.Start(TimeSpan.FromSeconds(25), Stopwatch.StartNew()))
         {
             _writer.Start(competing, watch, Shutdown);
-            // Bind every allocation upfront, including all 32 chunks, one snapshot, one
+            // Bind each capture upfront, including all 32 chunks, one snapshot, one
             // managed MP4, observed transport prefixes, pinned engine and private metadata.
             _writer.BeforeWrite(volume.StopBytes);
             Poll();
@@ -237,6 +283,10 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                             ?? throw new IOException("Missing default playback endpoint.")
                         : null;
                     _scope = new ActiveSaveScope(root, _row.Selection, volume, _writer, endpoint);
+                    if (operation == "desktop-save")
+                    {
+                        _scope.Desktop = _desktop = new DesktopSession(root, _scope, Poll);
+                    }
                     var config = _scope.Configuration(choice.Executable, choice.ClassName);
                     _scope.Validate(config, Path.Combine(root, "profile", "buffer"), WindowCanvas.FullHd);
                     ReplayStorageCoordinator.RequireBoundedProfile(_scope, ReplayPlaybackKey.From(config),
@@ -254,8 +304,24 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                     _start = elapsed.Elapsed.TotalSeconds;
                     _worker = new ScenarioWorker(root, _scope, config, paused: false);
                 }
+                if (volume.Interruption)
+                {
+                    InterruptAndRestore(_worker, _scope, _counter);
+                }
                 _stage = "warm-up";
                 WorkerStatus before;
+                if (_desktop != null)
+                {
+                    _stage = "desktop";
+                    do
+                    {
+                        Thread.Sleep(100);
+                        before = Status(-1);
+                    }
+                    while (!before.Ready || !before.CanSave || _scope.ProducerId == null);
+                    _desktop.Reconnect(before, () => Status(-1));
+                    _stage = "warm-up";
+                }
                 do
                 {
                     Thread.Sleep(100);
@@ -277,11 +343,12 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 {
                     _stage = "save";
                     _saveSubmitted = true;
-                    admission = _worker.Send(new()
+                    admission = _desktop?.Save() ?? _worker.Send(new()
                     {
                         Command = "save"
                     });
                     Write("admission", admission);
+                    CheckHold(admission.Status);
                     if (admission.ReplayAccepted != true || admission.ReplayQueued != false
                         || admission.ReplayRequestId == null || admission.ReplaySessionId == null
                         || admission.ReplayAdmissionCoversOpenTail != true)
@@ -309,6 +376,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                                 throw new IOException("Warm-up publication failed: " + saved.Message);
                             }
                             video = saved.Message;
+                            _desktop?.Published(video);
                             break;
                         }
                         Thread.Sleep(40);
@@ -366,6 +434,10 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         {
             throw new IOException("Missing active-save evidence.");
         }
+        if (volume.Interruption)
+        {
+            return VerifyRestoration(admission, done, video, _scope);
+        }
         var timing = done.Metrics.LastSaveTiming;
         using var published = File.OpenRead(video);
         return CounterDecoder.Verify(root, video, done.Metrics.LastSaveAvailableSeconds,
@@ -383,7 +455,8 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             AfterEvent = after
         });
         var status = reply.Status;
-        if (reply.Error != null || status.Paused || status.Metrics.ReplayStorageSafetyHeld || _scope?.Exited == true
+        CheckHold(status);
+        if (reply.Error != null || status.Paused || _scope?.Exited == true
             || status.Phase is CapturePhase.Recovering or CapturePhase.TargetClosed or CapturePhase.TargetMinimized)
         {
             Write("interrupted", status);
@@ -401,7 +474,14 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         {
             try
             {
-                _worker?.Dispose();
+                try
+                {
+                    _desktop?.Stop();
+                }
+                finally
+                {
+                    _worker?.Dispose();
+                }
             }
             finally
             {

@@ -58,6 +58,29 @@ internal static class BoundedRecordingChecks
 
     internal static void Run(string root)
     {
+        if (ActiveSave.LaunchState(null) != (false, false, 0))
+        {
+            throw new IOException("A preflight refusal cannot imply a pending launch.");
+        }
+        string target = Path.GetFullPath(Path.Combine(root, "b3"));
+        using var desktopPreview = new StringWriter();
+        var outputWriter = Console.Out;
+        int code;
+        try
+        {
+            Console.SetOut(desktopPreview);
+            code = WorkerChecks.Main(["--bounded-recording-plan", target, "desktop-save"]);
+        }
+        finally
+        {
+            Console.SetOut(outputWriter);
+        }
+        using var parsed = JsonDocument.Parse(desktopPreview.ToString());
+        if (code != 0 || Path.Exists(target) || parsed.RootElement.GetProperty("RunArguments")[2].GetString() != "desktop-save"
+            || parsed.RootElement.GetProperty("ForegroundRequired").GetBoolean())
+        {
+            throw new IOException("Desktop preview must be available offline without launching Desktop.");
+        }
         CheckSegments(root);
         using var waiting = new ManualResetEventSlim();
         using var resume = new ManualResetEventSlim();
@@ -112,7 +135,10 @@ internal static class BoundedRecordingChecks
         if (ActiveSave.Observation("shutdown", "failed", false).Category != "Safety"
             || ActiveSave.Observation("decode", "inconclusive", true).Category != "Inconclusive"
             || ActiveSave.Observation("decode", "passed", false).Category != "Safety"
-            || ActiveSave.Observation("save", "failed", true).Category != "Inconclusive")
+            || ActiveSave.Observation("save", "inconclusive", true).Category != "Inconclusive"
+            || ActiveSave.Observation("save", "failed", true).Category != "Technical"
+            || ActiveSave.Observation("retained-save", "failed", true).Category != "Technical"
+            || ActiveSave.Observation("save", "failed", false).Category != "Safety")
         {
             throw new IOException("Uncertain shutdown or attribution incorrectly resolved.");
         }
@@ -145,6 +171,14 @@ internal static class BoundedRecordingChecks
             }
         }
         File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
+        try
+        {
+            ScenarioTurn.Consume(receipt, root, owner, "window-interruption");
+            throw new InvalidOperationException("Active-save review allowed a second capture.");
+        }
+        catch (IOException)
+        {
+        }
         if (ScenarioTurn.Consume(receipt, root, owner, "active-save") != approval)
         {
             throw new IOException("Reviewed receipt changed.");
@@ -210,6 +244,26 @@ internal static class BoundedRecordingChecks
         }
         var fixture = new WindowSelection(123, Environment.ProcessId, 1, Guid.NewGuid());
         var scope = new ActiveSaveScope(root, fixture, BoundedVolume.Plan(ReplayStorage.ObserveCapacity(root)));
+        var desktop = new DesktopSession(root, scope, () => { });
+        if (desktop.Accept(new()
+        {
+            Command = "save"
+        }, Environment.ProcessId)
+            || desktop.Accept(new()
+            {
+                AttachUi = true
+            }, Environment.ProcessId + 1)
+            || desktop.Accept(new()
+            {
+                Command = "quit"
+            }, Environment.ProcessId + 1)
+            || !desktop.Accept(new()
+            {
+                Command = "quit"
+            }, Environment.ProcessId))
+        {
+            throw new IOException("Desktop scenario allowed an unowned client or controller save.");
+        }
         var settings = new Settings
         {
             CaptureMode = "window",
@@ -356,7 +410,7 @@ internal static class BoundedRecordingChecks
                 writer.Observe(observation);
                 throw new InvalidOperationException("Observation lost identity or capacity without stopping.");
             }
-            catch (IOException) when (stopped.IsSet)
+            catch (IOException) when (stopped.IsSet && writer.SafetyStopped)
             {
             }
             try
@@ -375,7 +429,7 @@ internal static class BoundedRecordingChecks
             var writer = new BoundedWriter(BoundedVolume.Plan(sample));
             writer.Start(1L << 30, watch, stopped.Set);
             Interlocked.Add(ref seconds, 4);
-            if (!stopped.Wait(3000))
+            if (!stopped.Wait(3000) || !writer.SafetyStopped)
             {
                 throw new IOException("Missing observation did not stop the writer independently.");
             }
@@ -515,6 +569,7 @@ internal static class BoundedRecordingChecks
         {
             throw new IOException("Missing reviewed background run contract.");
         }
+        WindowInterruptionChecks.Preview(output, plan);
         var volume = plan.GetProperty("Volumes")[0];
         var reservation = plan.GetProperty("ReservationPlan")[0];
         if (reservation.GetProperty("budget").GetInt64() != volume.GetProperty("CommitmentBytes").GetInt64()

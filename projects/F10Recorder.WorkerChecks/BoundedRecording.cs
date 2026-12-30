@@ -32,23 +32,24 @@ internal static class BoundedRecording
                 return 2;
             }
         }
-        bool run = args is ["--bounded-recording-run", _, "active-save" or "audio-save", "--reviewed-turn", var id, "--notice-given"]
+        bool interruption = args.Length > 2 && args[2] == "window-interruption";
+        bool run = args is ["--bounded-recording-run", _, "active-save" or "desktop-save" or "window-interruption" or "audio-save", "--reviewed-turn", var id, "--notice-given"]
             && Path.IsPathFullyQualified(id);
         string path = args.Length > 1 ? args[1] : "";
         bool retained = args is ["--bounded-recording-audio-retained", _, _, _];
-        if (!run && !retained && args is not ["--bounded-recording-plan", _, "active-save" or "audio-save"]
+        if (!run && !retained && args is not ["--bounded-recording-plan", _, "active-save" or "desktop-save" or "window-interruption" or "audio-save"]
             || !FunctionalCapture.TryOutput(path, out string root) || Path.Exists(root)
             || Path.GetDirectoryName(root) is not string parent || !Directory.Exists(parent)
             || Path.GetFileName(root).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || path.EndsWith('.') || path.EndsWith(' '))
         {
-            Console.Error.WriteLine("Expected --bounded-recording-plan <fresh directory under artifacts> active-save|audio-save");
+            Console.Error.WriteLine("Expected --bounded-recording-plan <fresh directory under artifacts> active-save|audio-save|desktop-save|window-interruption");
             return 2;
         }
         BoundedVolume volume;
         try
         {
-            volume = BoundedVolume.Plan(ReplayStorage.ObserveCapacity(root));
+            volume = BoundedVolume.Plan(ReplayStorage.ObserveCapacity(root), interruption);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or OverflowException
             or System.ComponentModel.Win32Exception)
@@ -64,6 +65,7 @@ internal static class BoundedRecording
         string preview = JsonSerializer.Serialize(new
         {
             Scenario = args[2],
+            Desktop = args[2] == "desktop-save" ? DesktopSession.Preview() : null,
             Mode = "Background",
             Reason = "The owned counter and publication can be observed without activating a window.",
             Profile = Path.Combine(root, "profile"),
@@ -73,9 +75,14 @@ internal static class BoundedRecording
             Video = "1920x1080 60 FPS H.264 NVENC 20 Mbps",
             Audio = audio,
             ReplayMinutes = 1,
-            Saves = 1,
+            Acquisitions = interruption ? 2 : 1,
+            Saves = interruption ? 2 : 1,
             CaptureSeconds = 30,
-            Effects = audio
+            Effects = args[2] == "desktop-save"
+                ? "Non-activating counter, private Desktop tray and possible save notice. No global shortcuts or focus changes."
+                : interruption
+                ? "Non-activating counter window, minimize, same-title decoy, restore. No focus, games or audio."
+                : audio
                 ? "Non-activating counter window, audible coded tones (0.045 peak, up to 16 s), default system audio including other apps, stereo 48 kHz mixed. No microphone, focus or setting changes."
                 : "A non-activating 1080p counter window may be visible. No focus, games, audio or startup changes.",
             ForegroundRequired = false,
@@ -86,7 +93,9 @@ internal static class BoundedRecording
             Retention = audio
                 ? "Retain the manifest, engine, protected segments, clocks, pictures and published audio replay through review."
                 : "Keep the manifest, pinned engine, pre-save segments, witnesses and replay through review.",
-            Limits = audio
+            Limits = interruption
+                ? "One worker, two captures, retained and fresh saves. No probe, retry, calibration or external export."
+                : audio
                 ? "One worker, one capture. Export a nine-second interior interval after shutdown with AAC context. No active Save, external file export, retry or calibration."
                 : "One worker, one capture, one warm-up save. No external file export, automatic retry or calibration.",
             ControllerSeconds = 25,

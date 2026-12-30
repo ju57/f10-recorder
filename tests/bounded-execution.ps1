@@ -7,6 +7,7 @@
 # Only after notice and confirmation of this exact turn by both participants:
 # Invoke-BoundedStep $batch active-save $why -Turn $receipt -NoticeGiven -Confirmed
 # Retry with a new preview, output and receipt. Supply -Correction with evidence.
+# After a technical failure, also supply -Diagnosis. Start a fresh scenario only.
 # Stop on unsettled release. Preserve every attempt and result under artifacts/.
 . "$PSScriptRoot/experiment-runtime.ps1"
 
@@ -14,6 +15,21 @@ function Get-BoundedWorker {
     if ((Get-Location).Path -ne (Split-Path $PSScriptRoot)) { throw 'Run from the checkout root.' }
     $folder = 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows'
     (Get-Item -LiteralPath "$folder/F10Recorder.WorkerChecks.exe" -ErrorAction Stop).FullName
+}
+
+# Optional B3 only. Use the same pinned SDK, locked restore and F10QueueEnginePath
+# as WorkerChecks. Keep the existing paused acceptance build independent.
+function Build-BoundedDesktop {
+    param([Parameter(Mandatory)][string]$QueueEnginePath)
+    $ErrorActionPreference = 'Stop'
+    $worker = Get-BoundedWorker
+    $product = Join-Path $PWD 'projects/F10Recorder.Desktop/bin/Release/net10.0-windows'
+    $hostPath = Join-Path (Split-Path $worker) 'desktop'
+    $engine = (Get-Item -LiteralPath $QueueEnginePath).FullName
+    dotnet build projects/F10Recorder.Desktop -c Release --no-restore -p:F10QueueEnginePath=$engine -m:1
+    if ($LASTEXITCODE) { throw 'Matching Desktop build failed.' }
+    dotnet build projects/F10Recorder.AcceptanceUi -c Release --no-restore -m:1 -o $hostPath -p:BoundedDesktop=true -p:ContinuousIntegrationBuild=true -p:QualificationProductDirectory=$product
+    if ($LASTEXITCODE) { throw 'Desktop acceptance build failed.' }
 }
 
 function Read-BoundedRecord($Path) {
@@ -40,6 +56,7 @@ function Get-BoundedSequence {
     $costs = @(foreach ($step in $Scenario) {
         switch -CaseSensitive ($step) {
             active-save { 1 }
+            desktop-save { 1 }
             window-interruption { 2 }
             audio-save {
                 if ($Scenario.Count -ne 1) { throw 'Keep audible checks separate.' }
@@ -73,6 +90,9 @@ function Get-BoundedSequence {
     $plans = @(for ($i=0; $i -lt $Scenario.Count; $i++) {
         $step = $Scenario[$i]
         $preview = & $worker --bounded-recording-plan $output $step | ConvertFrom-Json -ErrorAction Stop
+        if ($step -eq 'desktop-save' -and !$preview.Desktop.Ready) {
+            throw "Desktop host unavailable. $($preview.Desktop.Refusal)"
+        }
         if ($LASTEXITCODE -ne 0 -or !$preview -or $preview.Output -cne $output -or
             $preview.Scenario -cne $step -or $preview.ForegroundRequired -or $preview.Audio -ne ($step -eq 'audio-save') -or
             ($preview.PSObject.Properties['Acquisitions'] -and $preview.Acquisitions -ne $costs[$i]) -or
@@ -105,11 +125,12 @@ function Write-BoundedRecord($Path,$Value) {
     } finally { $stream.Dispose() }
 }
 
-function Write-BoundedCheckpoint($Plan,$Result,[string]$Correction,[string]$Turn) {
+function Write-BoundedCheckpoint($Plan,$Result,[string]$Correction,[string]$Turn,[string]$Diagnosis) {
     Write-BoundedRecord "$($Plan.Output).attempt.json" @{
         Output=$Plan.Output; Scenario=$Plan.Scenario; Reason=$Plan.Reason; Owner=$env:CODEX_THREAD_ID
         Bytes=$Plan.Preview.Volumes[0].CommitmentBytes; Revision=$Plan.Preview.Revision
         StartedUtc=[DateTime]::UtcNow; Turn=$Turn; Correction=$Correction; Retry=$Plan.Decision.Action
+        Diagnosis=$Diagnosis
     }
     if ($Result) { Write-BoundedRecord "$($Plan.Output).result.json" $Result }
 }
@@ -120,6 +141,7 @@ function Get-BoundedDecision {
     $seconds = 0.0
     $bytes = 0L
     $action = 'Proceed'
+    $technical = $false
     foreach ($row in $History) {
         if ($row.TotalSeconds -le 0 -or $row.CommitmentBytes -lt 1) {
             $action = 'Stop'
@@ -142,6 +164,14 @@ function Get-BoundedDecision {
         }
         if ($row.Retry -eq 'Diagnose') { $diagnostics++ }
         if ($row.Retry -eq 'RetryWhenIdle') { $human++ } else { $human = 0 }
+        # Older manifests labelled rejected and failed product saves inconclusive.
+        $technical = $row.Category -eq 'Technical' -or ($row.SaveSubmitted -and
+            $row.PSObject.Properties['Stage'] -and $row.Stage -in 'save','retained-save' -and
+            $row.PSObject.Properties['Verdict'] -and $row.Verdict -eq 'failed')
+        if ($technical) {
+            $action = Get-TrialDecision -Interruption Technical
+            continue
+        }
         $action = switch ($row.Category) {
             Passed {
                 if (!$row.Attempted) { throw 'Success without acquisition.' }
@@ -172,6 +202,7 @@ function Get-BoundedDecision {
     }
     [pscustomobject]@{
         Action=$action; Acquisitions=$captures; PreflightFailures=$preflight; Passed=$passed
+        Technical=$technical
         Seconds=$seconds; Bytes=$bytes; HumanRetries=$human; DiagnosticRetries=$diagnostics
     }
 }
@@ -223,7 +254,8 @@ function Get-BoundedPreflight($Volume, $Output, $Report) {
 # One freshly confirmed coordinator turn per invocation. Never loop around a product save.
 function Invoke-BoundedStep {
     param([guid]$Batch, [string[]]$Scenario, [string]$Reason, [string]$Turn,
-        [switch]$NoticeGiven, [switch]$Confirmed, [ValidateLength(1,512)][string]$Correction)
+        [switch]$NoticeGiven, [switch]$Confirmed, [ValidateLength(1,512)][string]$Correction,
+        [ValidateLength(1,512)][string]$Diagnosis)
     $ErrorActionPreference = 'Stop'
     Set-StrictMode -Version Latest
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -231,7 +263,9 @@ function Invoke-BoundedStep {
     $gate = Get-BoundedReadiness $plan.Mode -NoticeGiven:$NoticeGiven
     if ($gate.Action -ne 'Proceed' -or !$Confirmed) { throw 'Verify notice, permissions, holds and exclusive turn.' }
     $retry = $plan.Decision.Action
-    if ($retry -in 'Complete','Exhausted','Stop','Suspend','Investigate') { throw "Batch halted ($retry)." }
+    if ($retry -eq 'Investigate' -and $plan.Decision.Technical) {
+        if ([string]::IsNullOrWhiteSpace($Diagnosis)) { throw 'Record a technical diagnosis before a fresh scenario.' }
+    } elseif ($retry -in 'Complete','Exhausted','Stop','Suspend','Investigate') { throw "Batch halted ($retry)." }
     if ($retry -ne 'Proceed' -and [string]::IsNullOrWhiteSpace($Correction)) {
         throw "Record the correction or additional observation for $retry."
     }
@@ -257,7 +291,7 @@ function Invoke-BoundedStep {
         if ($LASTEXITCODE -ne 0) { throw 'Defer audio-save until host and endpoint readiness are confirmed.' }
     }
     if ($clock.Elapsed.TotalSeconds -gt 10) { throw 'Refresh the expired preflight.' }
-    Write-BoundedCheckpoint $plan $null $Correction $Turn
+    Write-BoundedCheckpoint $plan $null $Correction $Turn $Diagnosis
     $volume = $preview.Volumes[0]
     $result = Get-BoundedPreflight $volume $output $env:FFREPORT
     if (!$result) {
