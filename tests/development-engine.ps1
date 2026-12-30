@@ -63,7 +63,7 @@ Assert-EnginePins (Split-Path $PSScriptRoot)
 $before = @(Get-ConsumerState)
 $repo = Split-Path $PSScriptRoot
 $tree = [IO.Directory]::CreateDirectory((Join-Path $repo "artifacts/engine fixture-$([guid]::NewGuid())")).FullName
-foreach ($name in 'setup-development.ps1','development-engine.ps1') {
+foreach ($name in 'private-storage.ps1','setup-development.ps1','development-engine.ps1') {
     $source = Join-Path $repo $name
     Copy-Item -LiteralPath $source -Destination $tree
 }

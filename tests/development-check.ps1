@@ -9,7 +9,7 @@ if (-not $Fixture) {
 
 $repo = Split-Path $PSScriptRoot
 $root = [IO.Directory]::CreateDirectory((Join-Path $repo "artifacts/private-check-$([guid]::NewGuid())")).FullName
-foreach ($file in 'setup-development.ps1','check-development.ps1','resolve-sdk.ps1','sdk-policy.ps1',
+foreach ($file in 'private-storage.ps1','setup-development.ps1','check-development.ps1','resolve-sdk.ps1','sdk-policy.ps1',
     'sdk-checksums.json','global.json','nuget-cache.ps1','development-engine.ps1','engine-checksums.json') {
     Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $root
 }

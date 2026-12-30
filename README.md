@@ -33,6 +33,7 @@ For selected-window minimize testing, use the [window shutdown build](tests/wind
 Run `.\build.ps1` for a Release build in `bin/avalonia`. Add `-NoRestore` to reuse an existing restore for the same target. Publishing creates a fresh self-contained Windows x64 package under `bin/publications`. Run `./verify-publication.ps1` to check the selected package offline before installation. See [publication checks](docs/coding-standards.md#application-publications). End users do not need a separate .NET runtime. The prototype installer requires 64-bit Windows 10/11 and an NVIDIA GPU with NVENC. Codec availability depends on the actual GPU, driver and engine build.
 
 ```powershell
+.\setup-development.ps1 -RecordingEngine
 .\install.ps1 -WhatIf
 .\install.ps1
 ```
@@ -147,4 +148,4 @@ An approved amendment identifies the requirement it changes, records its approva
 
 ## Uninstall
 
-Quit from the tray menu, then run `./uninstall.ps1`. This removes the app, its managed FFmpeg package and private ownership state; external FFmpeg installations are preserved. Add `-RemoveSettings` to remove configuration, logs, and temporary cache as well. Saved MP4 clips are preserved.
+Quit from the tray menu and preview removal with `./uninstall.ps1 -WhatIf`. Finish any [interrupted replacement](docs/coding-standards.md#development-installation) first. Run `./uninstall.ps1` to remove the verified application, matching managed engine files and F10 sign-in entry. Add `-RemoveSettings` to remove `settings.json` too. Media, recovery data, backups, logs, caches, unknown files and external FFmpeg installations stay in place.

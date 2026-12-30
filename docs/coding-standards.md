@@ -218,6 +218,8 @@ ordinary packages, so use a disposable checkout. Both checks accept
 Use [install.ps1](../install.ps1) on x64 Windows only for a deliberate
 per-user installation. Use `./run.ps1` for isolated UI inspection.
 Quit F10 first and wait for the worker and any accepted saves to finish.
+[Prepare the matching engine](#prepare-a-development-recording-engine)
+in the invoking checkout, even with an explicit package.
 Run `./install.ps1 -WhatIf` to validate and preview, then `./install.ps1`
 to install. Both serialize across worktrees for this Windows user.
 Each invocation independently verifies the selected publication and
@@ -233,26 +235,59 @@ Use a separate Windows account for a different build of the same
 revision or to replace a dirty build with a different build. Ancestry
 alone cannot establish that uncommitted changes survived.
 
-Installation stages a complete application, verifies it and retains the
-previous directory under `%LOCALAPPDATA%\F10Recorder\previous-<id>`.
-Preserve staging and previous directories after a failure. The installer
-leaves preferences, shortcuts, activation, pause, recovery data, media
-and Windows startup alone. Only `-Launch` opens F10 normally, which can
-activate existing recording preferences. Use the application's explicit
-engine repair if its managed recording dependency is missing.
+Installation requires private, unredirected storage on a fixed drive and enough free
+space for a second application and engine plus 64 MiB. It verifies both
+before moving either one and switches the application last. Preferences,
+shortcuts, pause intent, recoverable work, media and Windows startup are
+left alone. Only `-Launch` opens F10 normally and can activate recording.
 
-In a disposable Windows checkout after publication, preview
+- Run `./install.ps1 -Check` for application, engine, interruption and
+  sign-in diagnostics. Resolve inconsistent startup in F10 explicitly.
+- On staging failure, preserve the failed stage and retry installation.
+  On interruption, quit F10 and use `./install.ps1 -Recover -WhatIf`,
+  then `./install.ps1 -Recover` to finish the verified switch. This uses
+  the pending pair, even without the original publication. If verification
+  fails, preserve both roots for inspection. Never manually combine files.
+- For damaged files with an intact installation manifest, use
+  `./install.ps1 -Reinstall -PackagePath <original-package>`.
+  Only the identical verified publication is eligible. A missing or
+  damaged manifest needs separate investigation.
+- Preserve `%LOCALAPPDATA%\F10Recorder.Security` including pending,
+  staging and previous directories. `./uninstall.ps1 -WhatIf` previews
+  removal. Pending recovery blocks uninstall. Only verified installation
+  files and the sign-in entry are selected by default. Add `-RemoveSettings`
+  for `settings.json`. Backups, logs, cache, media and unknown files remain.
+  Uninstall refuses unexpected installation contents and changes during
+  confirmation. Close readers and preserve unexpected files before retrying.
+  If final cleanup fails, preserve the reported detached directories.
+  A fresh install can proceed without reusing them.
+
+In a disposable Windows checkout after publication and engine setup, preview
 [tests/install.ps1](../tests/install.ps1) with `-Plan`, then run it
 without that switch. It redirects LOCALAPPDATA to a fresh directory
 under `artifacts/`, temporarily adds source and payload markers, exercises
 concurrent previews and retains two application copies. It intercepts
-launch requests without starting F10. Allow 1 GiB beyond the publication.
+launch requests without starting F10. Allow 2 GiB beyond setup and publication.
 Pass `-OlderPackage <directory>` for an earlier revision. To check
 cross-worktree replacement, publish with a local source change in a
 second trusted checkout of the same revision and pass its root via
 `-DirtyCheckout`. This retains a third installation. Use `-CheckStartup`
 only in a disposable Windows account to compare the sign-in entry
 after default installation and at completion.
+
+Preview [recovery checks](../tests/install-recovery.ps1) with
+`./tests/install-recovery.ps1 -Plan`, then run without `-Plan`. Allow
+3 GiB more for retained staging, installation and recovery fixtures.
+This exercises real file locks, damage, repair and read-only uninstall
+previews. Supply `-CheckStartup` only in a disposable Windows account.
+Both tests redirect LOCALAPPDATA, intercept launches and leave evidence
+under `artifacts/`.
+
+For [uninstall checks](../tests/uninstall.ps1), preview
+`./tests/uninstall.ps1 -Installed -Plan` before dropping `-Plan`. This
+installs and removes a separate disposable pair, intercepts registry
+access and retains preservation sentinels. Allow another 1 GiB.
+Omit `-Installed` for the synthetic profile and registry checks alone.
 
 ## Prepare a development recording engine
 
