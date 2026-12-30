@@ -17,22 +17,17 @@ internal static partial class AcceptanceUi
 
     sealed class WarningObserver(string directory, DesktopEvidence writer)
     {
-        internal Task FocusSignal
-        {
-            get; private set;
-        } = Task.CompletedTask;
         readonly List<Surface> _changes = [];
         long _last, _gap;
 
-        internal void Observe(App app, IClassicDesktopStyleApplicationLifetime lifetime, WorkerRecorder client)
+        internal static bool TookFocus(IClassicDesktopStyleApplicationLifetime lifetime)
         {
             Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint foreground);
-            if (foreground == Environment.ProcessId || lifetime.Windows.Any(window => window.IsActive))
-            {
-                // Signal immediately, independent of the ordinary evidence queue.
-                FocusSignal = Task.Run(() => File.Create(Path.Combine(directory, "focus-violation")).Dispose());
-                throw new IOException("Private Desktop took focus.");
-            }
+            return foreground == Environment.ProcessId || lifetime.Windows.Any(window => window.IsActive);
+        }
+
+        internal void Observe(App app, IClassicDesktopStyleApplicationLifetime lifetime, WorkerRecorder client)
+        {
             var tray = Avalonia.Controls.TrayIcon.GetIcons(app)?.Single();
             Need(tray?.IsVisible == true, "Missing Desktop tray.");
             var cards = new List<VisibleCard>();
@@ -141,6 +136,7 @@ internal static partial class AcceptanceUi
             };
             App.RecorderFactory = (directory, dispatch, paused, title) => new WorkerRecorder(directory, dispatch, paused, title);
             var writer = new DesktopEvidence();
+            var commands = new DesktopCommands(evidence);
             void Publish(string name, object snapshot) => writer.Enqueue(() => Write(evidence, name, snapshot));
             var observer = run == "warning" ? new WarningObserver(evidence, writer) : null;
             bool ready = false, clicked = false, closed = false;
@@ -193,7 +189,7 @@ internal static partial class AcceptanceUi
                 {
                     try
                     {
-                        writer.Check();
+                        writer.Check(observer != null && WarningObserver.TookFocus(lifetime), evidence);
                         observer?.Observe(app, lifetime, client);
                         Need(clock.Elapsed.TotalSeconds < 23 && !worker.HasExited && client.DataDirectory == data
                             && client.EngineCapabilityContext.StartsWith(instance + ":", StringComparison.Ordinal)
@@ -219,13 +215,13 @@ internal static partial class AcceptanceUi
                             });
                             ready = true;
                         }
-                        if (run == "reconnect" && !clicked && File.Exists(Path.Combine(evidence, "save")))
+                        if (run == "reconnect" && !clicked && commands.Save)
                         {
                             Need(ready && client.CanSave && save.IsEnabled && !client.Saving, "Desktop save unavailable.");
                             clicked = true;
                             save.RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
                         }
-                        if (File.Exists(Path.Combine(evidence, "close")))
+                        if (commands.Close)
                         {
                             timer.Stop();
                             if (observer != null)
@@ -255,7 +251,7 @@ internal static partial class AcceptanceUi
                 // when an unrelated receipt failed before the focus change.
                 try
                 {
-                    observer?.FocusSignal.GetAwaiter().GetResult();
+                    commands.Dispose();
                 }
                 finally
                 {

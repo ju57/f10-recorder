@@ -58,7 +58,7 @@ internal static class BoundedRecordingChecks
 
     internal static void Run(string root)
     {
-        CheckDesktopEvidence();
+        CheckDesktopEvidence(Path.Combine(root, "desktop-evidence"));
         if (ActiveSave.LaunchState(null) != (false, false, 0))
         {
             throw new IOException("A preflight refusal cannot imply a pending launch.");
@@ -634,8 +634,22 @@ internal static class BoundedRecordingChecks
         }
     }
 
-    static void CheckDesktopEvidence()
+    static void CheckDesktopEvidence(string directory)
     {
+        Directory.CreateDirectory(directory);
+        using (var commands = new DesktopCommands(directory))
+        {
+            if (commands.Save || commands.Close)
+            {
+                throw new IOException("Spurious Desktop command.");
+            }
+            File.Create(Path.Combine(directory, "save")).Dispose();
+            File.Create(Path.Combine(directory, "close")).Dispose();
+            if (!SpinWait.SpinUntil(() => commands.Save && commands.Close, 2000))
+            {
+                throw new IOException("Desktop commands not observed.");
+            }
+        }
         int caller = Environment.CurrentManagedThreadId;
         using var release = new ManualResetEventSlim();
         var observed = new List<string>();
@@ -657,6 +671,19 @@ internal static class BoundedRecordingChecks
         }
         var failed = new DesktopEvidence();
         failed.Enqueue(() => throw new IOException("receipt failed"));
+        if (!SpinWait.SpinUntil(() => failed.Faulted, 2000))
+        {
+            throw new IOException("Missing controlled receipt failure.");
+        }
+        try
+        {
+            failed.Check(true, directory);
+            throw new IOException("Desktop focus violation ignored.");
+        }
+        catch (IOException error) when (error.Message == "Private Desktop took focus.")
+        {
+            // Focus must take precedence even with a faulted receipt.
+        }
         try
         {
             failed.DrainAsync().GetAwaiter().GetResult();
@@ -664,7 +691,10 @@ internal static class BoundedRecordingChecks
         }
         catch (IOException error) when (error.Message == "receipt failed")
         {
-            // The caller must receive the original writer failure.
+            if (!File.Exists(Path.Combine(directory, "focus-violation")))
+            {
+                throw new IOException("Receipt failure concealed a focus violation.");
+            }
         }
     }
 
