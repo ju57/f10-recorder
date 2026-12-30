@@ -49,12 +49,16 @@ internal static class WorkerChecks
         return FunctionalCapture.TryOutput(args[1], out path);
     }
 
+    internal static bool IsAssessmentCommand(string[] args) =>
+        args.Any(arg => arg.Trim().Equals("--assess-calibration", StringComparison.OrdinalIgnoreCase));
+
     [STAThread]
     internal static int Main(string[] args)
     {
-        if (args is ["--assess-calibration", .. var claim])
+        if (IsAssessmentCommand(args))
         {
-            return CalibrationAssessment.Run(claim);
+            return args is ["--assess-calibration", .. var claim] && !IsAssessmentCommand(claim)
+                ? CalibrationAssessment.Run(claim) : 2;
         }
         if (IsFunctionalWindowCommand(args))
         {

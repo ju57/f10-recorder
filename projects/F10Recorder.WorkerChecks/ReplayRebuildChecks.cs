@@ -128,6 +128,11 @@ internal static partial class ReplayCalibrationCatalogChecks
     {
         if (action == "assessment")
         {
+            Require(WorkerChecks.IsAssessmentCommand(["fresh-root", "--assess-calibration", "10", "--live"])
+                && WorkerChecks.IsAssessmentCommand(["root", " --ASSESS-CALIBRATION "])
+                && WorkerChecks.Main(["--assess-calibration", "qualification", root, root, "monitor",
+                    "1", "mixed", "--assess-calibration"]) == 2,
+                "Misplaced assessment selectors must be rejected before dispatch.");
             Require(CalibrationAssessment.Select(["existing"]).Decision == "ReuseEvidence"
                 && CalibrationAssessment.Select(["offline"]).Decision == "Offline"
                 && CalibrationAssessment.Select(["bounded"]).Decision == "BoundedFunctional"
@@ -212,9 +217,16 @@ internal static partial class ReplayCalibrationCatalogChecks
             "reuse" => "ReuseCalibration",
             "missing-package" => "RepairPackage",
             "missing-proof" => "RecoverProof",
-            _ => "IncompatibleBuild"
+            _ => "ReviewCompatibility"
         };
         Require(advice.Decision == expected, $"Expected {expected}. Got {advice}");
+        if (expected == "ReviewCompatibility")
+        {
+            Require(advice.Next.Contains("--storage-revalidate-export-check", StringComparison.Ordinal)
+                && advice.Next.Contains("independence", StringComparison.Ordinal)
+                && !advice.Next.Contains("direct model", StringComparison.Ordinal),
+                "Unknown independence must prompt export review before recommending any acquisitions.");
+        }
         if (action == "missing-package")
         {
             Require(result.Model == null && result.BuildProblem == ReplayBuildProblem.MissingPackage
@@ -406,6 +418,8 @@ internal static partial class ReplayCalibrationCatalogChecks
         var advice = CalibrationAssessment.Select(
             ["qualification", root, root, sourceName, "1", "mixed", key.Endpoint], ControlledHost);
         Require((advice.Decision == "ReuseCalibration") == reuse, "Unexpected window assessment. " + advice);
+        Require(!advice.Next.Contains("--storage-revalidate-export-check", StringComparison.Ordinal),
+            "A selected window has no supported retained monitor comparison.");
         if (!reuse)
         {
             Require(current.Model == null && current.BuildProblem != ReplayBuildProblem.None,

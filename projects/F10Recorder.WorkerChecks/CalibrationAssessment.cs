@@ -78,8 +78,17 @@ internal sealed record CalibrationAssessment(string Decision, string Next, strin
                         " Run --storage-build-proof with the original package and measured exporter, " +
                         "restore the verified archive under existing controls and retry.", profile);
                 case ReplayBuildProblem.Incompatible:
-                    return new("IncompatibleBuild", result.Reason +
-                        " Check exact-build restrictions and archived bytes. " + Direct, profile);
+                    // The catalog rejects cross-build reuse but cannot attribute the change to export alone.
+                    string review = !window && key is { Minutes: 1, Audio: true, TrackLayout: AudioTrackLayout.Mixed }
+                        ? " For an original v9 reference pair, preview --storage-revalidate-export-plan and " +
+                            "verify each reviewed selection with --storage-revalidate-export-check <plan> <sha256>."
+                        : " The retained one-minute mixed monitor diagnostic does not cover this profile.";
+                    return new("ReviewCompatibility", result.Reason +
+                        " Check archived bytes and respect exact-build restrictions. Before proposing acquisition, " +
+                        "prove export independence from capture growth and shutdown. If only export changed, " +
+                        "remeasure packet and exact exports from verified retained inputs for each training and " +
+                        "held-out pair, preserving roles. Otherwise identify the affected measurement first." +
+                        review + " Diagnostic results cannot authorize reuse.", profile);
             }
             using var lease = TrustedStorage.Acquire(catalog);
             bool legacy = !window && key.Audio && key.TrackLayout == AudioTrackLayout.Mixed;

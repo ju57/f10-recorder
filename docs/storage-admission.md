@@ -94,9 +94,14 @@ follow the historical procedure below and repeat the assessment. For a
 rejection, verify settings, integrity and the original build before replacing
 anything. A missing file in one catalog cannot establish absence elsewhere.
 Look for retained receipts and compatible builds before measuring the affected
-profile. If only export changed and independence is proven, use verified
-retained inputs for both variants in every training and held-out pair under
-[ADR 0007](adr/0007-replay-storage-compatibility.md). A change of issue,
+profile. For `ReviewCompatibility`, the catalog cannot establish which
+measurement changed. If only export changed and independence from capture
+and shutdown is proven, use verified retained inputs for both variants in
+every training and held-out pair under
+[ADR 0007](adr/0007-replay-storage-compatibility.md). The
+[retained comparison](../tests/replay-output-demand.md#comparing-a-retained-one-minute-pair)
+is diagnostic and limited to the one-minute mixed reference. Preserve
+exact-build restrictions even after successful comparisons. A change of issue,
 session, worktree or build alone requires no batch.
 The [synthetic rebuild checks](../tests/replay-output-demand.md#storage-rebuild-and-export-checks)
 exercise recovery using packaged files without the producer checkout.
