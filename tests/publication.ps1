@@ -59,17 +59,42 @@ $manifest = $json | ConvertFrom-Json
 $manifest.Build.BuildId = 'A' * 64
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath
 Assert-Rejection { & $verify -PackagePath $copy } 'identity'
-$manifest = $json | ConvertFrom-Json
-$changed = $original.Clone()
-$offset = [BitConverter]::ToInt32($changed, 60) + 4
-$changed[$offset] = 0x4c
-$changed[$offset + 1] = 1
-[IO.File]::WriteAllBytes($exe, $changed)
-($manifest.Files | Where-Object Path -eq 'F10Recorder.Desktop.exe').Sha256 = (Get-FileHash $exe).Hash
-$manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath
-Assert-Rejection { & $verify -PackagePath $copy } 'architecture'
-[IO.File]::WriteAllBytes($exe, $original)
 [IO.File]::WriteAllText($manifestPath, $json)
+
+function Assert-RehashedRejection([string]$Name, [byte[]]$Bytes, [string]$Reason) {
+    $target = "$copy/$Name"
+    $saved = [IO.File]::ReadAllBytes($target)
+    try {
+        [IO.File]::WriteAllBytes($target, $Bytes)
+        $manifest = $json | ConvertFrom-Json
+        $entry = $manifest.Files | Where-Object Path -eq $Name
+        $entry.Size = $Bytes.Length
+        $entry.Sha256 = (Get-FileHash -LiteralPath $target).Hash
+        $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath
+        Assert-Rejection { & $verify -PackagePath $copy } $Reason
+    } finally {
+        [IO.File]::WriteAllBytes($target, $saved)
+        [IO.File]::WriteAllText($manifestPath, $json)
+    }
+}
+foreach ($name in 'Avalonia.Base.dll','libHarfBuzzSharp.dll','en/F10Recorder.Core.resources.dll') {
+    Assert-RehashedRejection $name @() 'runtime payload'
+}
+foreach ($name in 'F10Recorder.Desktop.exe','libSkiaSharp.dll','libHarfBuzzSharp.dll') {
+    $changed = [IO.File]::ReadAllBytes("$copy/$name")
+    $offset = [BitConverter]::ToInt32($changed, 60) + 4
+    $changed[$offset] = 0x4c
+    $changed[$offset + 1] = 1
+    Assert-RehashedRejection $name $changed 'architecture'
+}
+Assert-RehashedRejection 'F10Recorder.Desktop.exe' ([IO.File]::ReadAllBytes("$copy/hostfxr.dll")) 'image type'
+Assert-RehashedRejection 'F10Recorder.Desktop.exe' ([IO.File]::ReadAllBytes("$copy/createdump.exe")) 'apphost'
+$changed = $original.Clone()
+$binding = [Text.Encoding]::ASCII.GetString($changed).IndexOf("F10Recorder.Desktop.dll`0", [StringComparison]::Ordinal)
+if ($binding -lt 0) { throw 'Fixture missing Desktop binding.' }
+$changed[$binding] = [byte][char]'X'
+$changed += [Text.Encoding]::ASCII.GetBytes("F10Recorder.Desktop.dll`0")
+Assert-RehashedRejection 'F10Recorder.Desktop.exe' $changed 'apphost'
 
 $manifest = $json | ConvertFrom-Json
 $manifest.Engine = 'WindowStop'

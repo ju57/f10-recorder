@@ -7,7 +7,7 @@ $destination = Join-Path $appRoot 'application'
 New-Item -ItemType Directory -Force -Path $destination | Out-Null
 $executable = Join-Path $destination 'F10Recorder.exe'
 if (Get-Process -Name F10Recorder,F10Recorder.Desktop -ErrorAction SilentlyContinue) { throw 'Quit F10 Recorder from its tray menu before reinstalling.' }
-Get-ChildItem -LiteralPath $publish | Where-Object Name -notin 'F10Recorder.Desktop.exe','publication.json' |
+Get-ChildItem -LiteralPath $publish -Force | Where-Object Name -notin 'F10Recorder.Desktop.exe','publication.json' |
     Copy-Item -Destination $destination -Recurse -Force
 Copy-Item -LiteralPath $source -Destination $executable -Force
 $config = Join-Path $appRoot 'settings.json'

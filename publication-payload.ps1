@@ -45,23 +45,51 @@ if ($target -cnotmatch '/win-x64$' -or -not $deps.targets[$target] -or $framewor
     $manifest.Runtime -cne $framework.version) {
     throw 'Invalid self-contained runtime.'
 }
+$nativeImages = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($name in 'F10Recorder.Desktop.exe','coreclr.dll','hostfxr.dll','hostpolicy.dll') {
+    [void]$nativeImages.Add($name)
+}
 foreach ($dependency in $deps.targets[$target].Values) {
     foreach ($asset in @($dependency.runtime.Keys) + @($dependency.native.Keys)) {
-        if ($asset -and -not $payload[[IO.Path]::GetFileName($asset)]) { throw "Missing runtime payload $asset." }
+        if ($asset -and -not $payload[[IO.Path]::GetFileName($asset)].Length) {
+            throw "Missing or empty runtime payload $asset."
+        }
     }
+    foreach ($asset in $dependency.native.Keys) {
+        if ($asset -match '\.(exe|dll)$') { [void]$nativeImages.Add([IO.Path]::GetFileName($asset)) }
+    }
+    foreach ($resource in $dependency.resources.Keys) {
+        $culture = $dependency.resources[$resource].locale
+        $path = "$culture/$([IO.Path]::GetFileName($resource))"
+        if (-not $payload[$path].Length) { throw "Missing or empty runtime payload $path." }
+    }
+}
+foreach ($name in $nativeImages) {
+    $reader = [Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($payload[$name].FullName))
+    try {
+        $headers = $reader.PEHeaders
+        if ($headers.CoffHeader.Machine -ne 'Amd64') { throw "Wrong architecture for $name." }
+        if (-not $headers.PEHeader -or $headers.IsDll -ne ($name -like '*.dll') -or
+            -not ($headers.CoffHeader.Characteristics -band [Reflection.PortableExecutable.Characteristics]::ExecutableImage)) {
+            throw "Wrong native image type for $name."
+        }
+        if ($name -eq 'F10Recorder.Desktop.exe') {
+            # The SDK writes the UTF-8 entry assembly name into the native host's data section.
+            $section = $reader.GetSectionData('.data')
+            $data = $section.GetReader().ReadBytes($section.Length)
+            if (-not [Text.Encoding]::ASCII.GetString($data).Contains("`0F10Recorder.Desktop.dll`0")) {
+                throw 'Expected an apphost bound to F10Recorder.Desktop.dll.'
+            }
+        }
+    } finally { $reader.Dispose() }
 }
 
 # Read metadata without loading any package code. Match Desktop's BuildIdentity module order.
 $metadata = @{}
 $engineHash = $null
-$modules = foreach ($name in 'F10Recorder.Desktop.exe','coreclr.dll','hostfxr.dll','hostpolicy.dll',
-    'F10Recorder.Desktop.dll','F10Recorder.Windows.dll','F10Recorder.Core.dll') {
+$modules = foreach ($name in 'F10Recorder.Desktop.dll','F10Recorder.Windows.dll','F10Recorder.Core.dll') {
     $reader = [Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($payload[$name].FullName))
     try {
-        if ($name -notlike 'F10Recorder.*.dll') {
-            if ($reader.PEHeaders.CoffHeader.Machine -ne 'Amd64') { throw "Wrong architecture for $name." }
-            continue
-        }
         $assembly = [Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($reader)
         $assembly.GetGuid($assembly.GetModuleDefinition().Mvid).ToString()
         if ($name -eq 'F10Recorder.Windows.dll') {
@@ -94,7 +122,7 @@ $modules = foreach ($name in 'F10Recorder.Desktop.exe','coreclr.dll','hostfxr.dl
 $pins = (Get-Content -Raw -LiteralPath "$PSScriptRoot/engine-checksums.json" | ConvertFrom-Json).Variants
 $variant = $manifest.Engine
 $bundled = @($payload.Keys | Where-Object { $_ -match '^engine/|(^|/)(ffmpeg|ffprobe).*\.exe$' })
-if ($variant -isnot [string] -or $variant -cnotin 'Stock','Queue','WindowClock','WindowStop' -or
+if ($variant -isnot [string] -or $variant -cnotin $pins.PSObject.Properties.Name -or
     $engineHash -notmatch '^[a-f0-9]{64}$' -or $pins.$variant -ne $engineHash -or
     ($variant -eq 'Stock' -and $bundled.Count) -or
     ($variant -ne 'Stock' -and ($bundled.Count -ne 1 -or $bundled[0] -cne 'engine/ffmpeg-queue.exe' -or
