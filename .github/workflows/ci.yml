@@ -206,6 +206,9 @@ jobs:
       - name: Build Avalonia app
         if: matrix.group == 'desktop-calibration'
         run: dotnet build projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      - name: Inject compile error in conditional Desktop source for dispatched regression control
+        if: github.event_name == 'workflow_dispatch' && matrix.group == 'desktop-calibration'
+        run: Add-Content projects/F10Recorder.AcceptanceUi/DesktopSave.cs "`n#error Bounded Desktop control"
       - name: Compile bounded Desktop acceptance harness without launching it
         if: matrix.group == 'desktop-calibration'
         shell: pwsh
@@ -240,6 +243,11 @@ jobs:
           python tests/review-trial-copies.py artifacts/recording-footprint-ci/partial --verify-source artifacts/recording-footprint-ci/fixture
           if ($LASTEXITCODE -ne 1) { throw 'Expected partial retirement requiring review' }
           exit 0
+      - name: Inject too-strict sequence limit for dispatched regression control
+        if: github.event_name == 'workflow_dispatch' && matrix.group == 'worker-storage-audio'
+        run: |
+          $p = 'tests/bounded-execution.ps1'
+          (Get-Content $p -Raw).Replace('1..3)', '1..1)') | Set-Content $p
       - name: Check bounded recording controller offline
         if: matrix.group == 'worker-storage-audio'
         shell: pwsh
@@ -556,6 +564,12 @@ jobs:
           [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($path), $acl)
       # Keep each test in its own shell. A successful rejection test may
       # leave a deliberately failing native command in $LASTEXITCODE.
+      - name: Change storage demand in the presentation-only candidate for dispatched regression control
+        if: github.event_name == 'workflow_dispatch' && matrix.group == 'storage-rebuild'
+        run: |
+          $p = 'tests/storage-rebuild-checks.ps1'
+          $mutation = "Update-FixtureSource 'projects/F10Recorder.Windows/ReplayReferenceCalibration.cs' 'const long Guard = 16 *' 'const long Guard = 17 *'"
+          (Get-Content $p -Raw).Replace('    Build-StorageCandidate consumer', "    $mutation`n    Build-StorageCandidate consumer") | Set-Content $p
       - name: Verify storage compatibility across seven isolated builds
         if: matrix.group == 'storage-rebuild'
         id: rebuild
