@@ -108,7 +108,7 @@ internal sealed partial class ActiveSave
         return failure == null && reservation.Released ? 0 : 1;
     }
 
-    static (MediaClock Clock, long Cutoff) PrepareRetained(string source, string destination, Evidence[] files,
+    static (MediaClock Clock, long CutoffQpc) PrepareRetained(string source, string destination, Evidence[] files,
         Action checkStorage)
     {
         string Copy(string name, string target, int limit)

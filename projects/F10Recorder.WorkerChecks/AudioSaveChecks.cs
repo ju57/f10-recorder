@@ -288,9 +288,9 @@ internal sealed partial class ActiveSave
             witness.Complete(i);
         }
         witness.BeforeSave();
-        const long cutoff = 12_345_678_901;
+        const long CutoffQpc = 12_345_678_901;
         var volume = BoundedVolume.Plan(ReplayStorage.ObserveCapacity(source));
-        var scenario = new ActiveSave(source, volume, Stopwatch.StartNew(), true) { _audioCutoffQpc = cutoff };
+        var scenario = new ActiveSave(source, volume, Stopwatch.StartNew(), true) { _audioCutoffQpc = CutoffQpc };
         scenario.WriteAudioSegments(witness, () => { });
         scenario.WriteCheckpoint(Manifest, "audio-save", "passed", failure: null, released: true,
             launch: (true, false, 1), turn: null, controllerStartedUtcTicks: 0);
@@ -303,7 +303,7 @@ internal sealed partial class ActiveSave
         var files = Directory.GetFiles(source).Select(path => new Evidence(path, new FileInfo(path).Length,
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))))).ToArray();
         var prepared = PrepareRetained(source, destination, files, () => { });
-        if (prepared.Cutoff != cutoff)
+        if (prepared.CutoffQpc != CutoffQpc)
         {
             throw new IOException("Retained audio cutoff changed before export.");
         }
