@@ -284,7 +284,7 @@ function Get-TurnEvidence($Entry) {
     $manifest = Read-BoundedRecord "$out/manifest.json"
     $claim = Read-BoundedRecord "$($Entry.Receipt).used"
     foreach ($field in 'Attempted','Acquisitions','SaveSubmitted','RetainedBytes','PeakObservedBytes',
-        'Stage','Controller','RenderClosed','Owner','Scenario') {
+        'Stage','Controller','ControllerStartedUtcTicks','RenderClosed','Owner','Scenario') {
         if ($manifest.$field -cne $result.$field) { $facts.Unresolved += "manifest mismatch for $field" }
     }
     if ($result.TotalSeconds -lt $manifest.totalSeconds -or $manifest.retainedBytes -gt $start.Bytes -or
@@ -295,7 +295,7 @@ function Get-TurnEvidence($Entry) {
         $manifest.retainedBytes -lt 0 -or $manifest.peakObservedBytes -lt 0 -or
         $manifest.released -isnot [bool] -or !$manifest.released -or $manifest.renderClosed -isnot [bool] -or
         !$manifest.renderClosed -or $manifest.controller -le 0 -or
-        (Get-Process -Id $manifest.controller -ErrorAction SilentlyContinue)) {
+        (Test-ControllerRunning $manifest)) {
         $facts.Unresolved += 'manifest, process or device shutdown'
     }
     $run = 'active-save-' + ([guid]$Entry.Turn).ToString('N')
@@ -321,6 +321,15 @@ function Get-TurnEvidence($Entry) {
         $facts.Unresolved += 'missing reservation'
     }
     $facts
+}
+
+function Test-ControllerRunning($Manifest) {
+    $started = $Manifest.ControllerStartedUtcTicks
+    if ($started -isnot [long] -or $started -le 0) { throw 'Unknown controller lifetime.' }
+    try { $process = [Diagnostics.Process]::GetProcessById($Manifest.Controller) }
+    catch [ArgumentException] { return $false } # No process with this ID.
+    try { $process.StartTime.ToUniversalTime().Ticks -eq $started }
+    finally { $process.Dispose() }
 }
 
 function Get-BoundedReservations {

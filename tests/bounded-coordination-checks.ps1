@@ -90,7 +90,8 @@ try {
         Write-BoundedRecord "$out/manifest.json" @{
             turn=$approval; owner=$delegated; evidence=$out; scenario='active-save'; stage='save'
             category='Technical'; attempted=$true; acquisitions=1; saveSubmitted=$true; released=$true
-            controller=2147483647; renderClosed=$true; totalSeconds=$elapsed; retainedBytes=100
+            controller=$PID; controllerStartedUtcTicks=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks;
+            renderClosed=$true; totalSeconds=$elapsed; retainedBytes=100
             peakObservedBytes=150; commitmentBytes=$plan.CommitmentBytes
         }
         if ((Get-BoundedTurn).Outcome -ne 'Technical') { throw 'Lost manifest after interruption.' }
@@ -99,6 +100,12 @@ try {
         Assert-Blocked { Stop-BoundedTurn $live.Turn -ShutdownConfirmed -Recover } 'commitment'
         $reservation.volumes.disk.committed = $plan.CommitmentBytes
         $reservation | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$out/reservation.json"
+        Assert-Blocked { Stop-BoundedTurn $live.Turn -ShutdownConfirmed -Recover } 'process'
+        # Simulate the recorded controller exiting and Windows recycling its PID.
+        $manifest = Read-BoundedRecord "$out/manifest.json"
+        if ($elapsed -eq 19) { $manifest.controllerStartedUtcTicks -= [TimeSpan]::TicksPerMinute }
+        else { $manifest.controller = [int]::MaxValue }
+        $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$out/manifest.json"
         Assert-Blocked { Stop-BoundedTurn $live.Turn -ShutdownConfirmed } 'recover'
         Stop-BoundedTurn $live.Turn -ShutdownConfirmed -Recover
         if (!(Get-BoundedTurn).ReleaseReady) { throw 'Unrelated reservation blocked release.' }

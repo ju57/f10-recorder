@@ -102,6 +102,8 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             Console.Error.WriteLine(error.Message);
             return 2;
         }
+        using var controller = Process.GetCurrentProcess();
+        long controllerStartedUtcTicks = controller.StartTime.ToUniversalTime().Ticks;
         var scenario = new ActiveSave(root, volume, elapsed, operation == "audio-save");
         TrustedStorage.CreatePrivateDirectory(root);
         using var pin = TrustedStorage.PinDirectories(root);
@@ -154,6 +156,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 released,
                 renderClosed = scenario._renderLifetime.Closed,
                 controller = Environment.ProcessId,
+                controllerStartedUtcTicks,
                 pipeFailures = scenario._scope?.Failures,
                 productionCalibrations = 0,
                 evidence = root
