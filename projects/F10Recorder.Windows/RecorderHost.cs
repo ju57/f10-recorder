@@ -157,6 +157,34 @@ internal sealed class RecorderHost : IWindowsRecorder
     public event Action<string, bool> Saved;
     internal event Action<string, bool, ReplayRequestInfo, string> ReplayOutcome;
 
+    internal static bool Development { get; set; }
+    internal static string DevelopmentLaunchId => Development
+        ? Environment.GetEnvironmentVariable("F10_DEVELOPMENT_LAUNCH_ID") : null;
+
+    // Both Desktop and its worker inherit the launcher checkout. Never derive
+    // executable trust or the canonical profile locks from the data directory.
+    internal static bool TrySelectDevelopmentEngine()
+    {
+        string checkout = Environment.GetEnvironmentVariable("F10_DEVELOPMENT_CHECKOUT");
+        if (!Development || string.IsNullOrEmpty(checkout) || !Path.IsPathFullyQualified(checkout))
+        {
+            return false;
+        }
+        MediaDependency.RootDirectory = Path.Combine(Path.GetFullPath(checkout), "artifacts",
+            "development", "engines", MediaDependency.DevelopmentVariant);
+        return true;
+    }
+
+    RecordingProfile LoadProfile()
+    {
+        var defaults = new Settings();
+        if (Development)
+        {
+            defaults.OutputDirectory = Path.Combine(DataDirectory, "clips");
+            defaults.ScreenshotDirectory = Path.Combine(DataDirectory, "screenshots");
+        }
+        return RecordingProfile.Load(DataDirectory, defaults);
+    }
     internal static void Initialize(string data)
     {
         Directory.CreateDirectory(data);
@@ -177,7 +205,7 @@ internal sealed class RecorderHost : IWindowsRecorder
         captureScreenshot = screenshotSource;
         DataDirectory = data;
         settingsPath = Path.Combine(data, "settings.json");
-        profile = RecordingProfile.Load(data);
+        profile = LoadProfile();
         Config = profile.Settings;
         if (bounded != null && (closed != null || syntheticSource || nativeMicrophone || virtualInput != null
             || qualification != null || Config.CaptureMode != "window" || !bounded.MatchesAudio(Config)))
@@ -299,7 +327,7 @@ internal sealed class RecorderHost : IWindowsRecorder
 
     void SaveMicrophone(MicrophoneChoice choice)
     {
-        var current = RecordingProfile.Load(DataDirectory);
+        var current = LoadProfile();
         if (StageMicrophone(ProfileStatus) && current.Status.Outcome == ProfileStatus.Outcome)
         {
             // Never create a partial setup or migrate settings outside the
@@ -694,7 +722,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             }
             catch
             {
-                profile = RecordingProfile.Load(DataDirectory);
+                profile = LoadProfile();
                 State = ProfileStatus.Message;
                 Changed?.Invoke();
                 throw;
@@ -816,7 +844,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             next.Save(settingsPath);
             engine?.SetSavePreferences(next);
             Config = next;
-            profile = RecordingProfile.Load(DataDirectory);
+            profile = LoadProfile();
             Changed?.Invoke();
             return;
         }
@@ -908,7 +936,7 @@ internal sealed class RecorderHost : IWindowsRecorder
                 {
                     startupWriter(startup);
                 }
-                var committed = RecordingProfile.Load(DataDirectory);
+                var committed = LoadProfile();
                 if (pendingTarget != null || Config.CaptureMode != next.CaptureMode ||
                     Config.WindowExecutable != next.WindowExecutable || Config.WindowClass != next.WindowClass)
                 {
@@ -928,7 +956,7 @@ internal sealed class RecorderHost : IWindowsRecorder
             catch
             {
                 // A startup-write failure must not leave disk and live configuration different.
-                profile = RecordingProfile.Load(DataDirectory);
+                profile = LoadProfile();
                 // A failed pre-commit check must not rewrite the original profile
                 // using salvaged/defaulted in-memory values as a "rollback".
                 if (settingsCommitted && ProfileStatus.CanWrite)
@@ -1206,29 +1234,46 @@ internal sealed class RecorderHost : IWindowsRecorder
     }
 }
 
+internal sealed class StartupRegistration(Func<bool> read, Action<bool> write)
+{
+    internal bool Enabled => !RecorderHost.Development && read();
+
+    internal void SetEnabled(bool enabled)
+    {
+        if (RecorderHost.Development)
+        {
+            throw new InvalidOperationException("Windows startup is unavailable in development.");
+        }
+        write(enabled);
+    }
+}
+
 internal static class WindowsStartup
 {
     const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    public static bool Enabled
+    static readonly StartupRegistration s_registration = new(ReadRegistry, WriteRegistry);
+
+    public static bool Enabled => s_registration.Enabled;
+    public static void SetEnabled(bool enabled) => s_registration.SetEnabled(enabled);
+
+    static bool ReadRegistry()
     {
-        get
+        try
         {
-            try
-            {
-                using var key = Registry.CurrentUser.OpenSubKey(Key);
-                return key?.GetValue("F10Recorder") != null;
-            }
-            catch (System.Security.SecurityException)
-            {
-                return false;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return false;
-            }
+            using var key = Registry.CurrentUser.OpenSubKey(Key);
+            return key?.GetValue("F10Recorder") != null;
+        }
+        catch (System.Security.SecurityException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
         }
     }
-    public static void SetEnabled(bool enabled)
+
+    static void WriteRegistry(bool enabled)
     {
         using var key = Registry.CurrentUser.CreateSubKey(Key);
         if (enabled)

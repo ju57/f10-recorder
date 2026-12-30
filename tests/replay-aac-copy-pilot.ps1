@@ -18,7 +18,9 @@ foreach ($binding in $admission.Files.PSObject.Properties) {
     } else { $hash = (Get-FileHash -LiteralPath $binding.Name).Hash }
     if ($hash -ne $binding.Value) { throw "Changed binding: $($binding.Name)" }
 }
-$sdk = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.tools/dotnet/dotnet.exe'))
+$hosts = @($admission.files.PSObject.Properties.Name | Where-Object { [IO.Path]::GetFileName($_) -eq 'dotnet.exe' })
+if ($hosts.Count -ne 1 -or -not [IO.Path]::IsPathFullyQualified($hosts[0])) { throw 'Unbound SDK or ambiguous frozen host.' }
+$sdk = $hosts[0]
 $assembly = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10Recorder.WorkerChecks.dll'))
 foreach ($role in @($sdk,$assembly)) { if ($admission.Files.PSObject.Properties.Name -notcontains $role) { throw 'Unbound actual runtime.' } }
 if ([datetime]::UtcNow.AddSeconds(75) -ge ([datetime]$admission.ExpiresUtc).ToUniversalTime()) { throw 'Complete AAC-copy admission window expired.' }

@@ -4,6 +4,8 @@ if ($Plan) {
     Write-Output 'Seven isolated Release builds. Synthetic one-minute monitor and window receipts, changed Git revision, Core presentation, Windows styles, historical proof, changed storage limits, unknown code, extension blocks, dependencies and file tampering. No devices, media, UI, account catalog or installation. Allow 512 MiB on local NTFS for builds, scratch, evidence and inventory. Keep all results for review.'
     return
 }
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1')
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') -AtRoot {
 $run = Join-Path (Get-Location) ('artifacts/storage-rebuild-' + [guid]::NewGuid().ToString('N'))
 $root = Join-Path $run 'trial'
 $scratch = Join-Path $run 'scratch'
@@ -33,7 +35,7 @@ function Copy-StorageSource {
 }
 function Invoke-StorageCheck([string]$build, [string[]]$arguments) {
     Assert-StorageBudget "$build-check"
-    $output = dotnet (Join-Path $root "$build/F10Recorder.WorkerChecks.dll") @arguments 2>&1
+    $output = & $sdk (Join-Path $root "$build/F10Recorder.WorkerChecks.dll") @arguments 2>&1
     $exitCode = $LASTEXITCODE
     [pscustomobject]@{build=$build; action=$arguments[0]; exit=$exitCode; output=($output -join [Environment]::NewLine)} |
         ConvertTo-Json -Compress | Add-Content -LiteralPath (Join-Path $root 'checks.jsonl')
@@ -53,7 +55,7 @@ function Build-StorageCandidate([string]$name, [string]$revision) {
     $output = Join-Path $root $name
     $arguments = @('build', "`"$project`"", '-p:RestoreLockedMode=true', '-c', 'Release', '-m:1',
         '--disable-build-servers', '-p:UseSharedCompilation=false', "-p:SourceRevisionId=$revision", '-o', "`"$output`"")
-    $build = Start-Process -FilePath (Get-Command dotnet).Source -WindowStyle Hidden -PassThru -ArgumentList $arguments `
+    $build = Start-Process -FilePath $sdk -WindowStyle Hidden -PassThru -ArgumentList $arguments `
         -RedirectStandardOutput "$output.log" -RedirectStandardError "$output.err"
     try {
         while (-not $build.WaitForExit(2000)) { Assert-StorageBudget $name }
@@ -158,3 +160,4 @@ try {
     if ($LASTEXITCODE) { throw "Incomplete inventory. Preserve $run for reconciliation." }
 }
 Write-Output "Storage compatibility checks passed in $run"
+}

@@ -82,6 +82,10 @@ public sealed class App : Application
         Recorder.OpenSettingsRequested += OpenSettings;
         Recorder.OverlayRequested += ToggleOverlay;
         Recorder.QuitRequested += Quit;
+        if (Recorder is WorkerRecorder worker)
+        {
+            worker.DevelopmentQuitRequested += Quit;
+        }
         Recorder.Notification += PresentNotice;
         noticeStack.AttachRecorder(Recorder);
         Recorder.PreparingScreenshot += () =>
@@ -219,7 +223,12 @@ public sealed class App : Application
         string json = new JavaScriptSerializer().Serialize(new
         {
             Ui = "Avalonia",
+            Development = RecorderHost.Development,
+            DevelopmentLaunchId = RecorderHost.DevelopmentLaunchId,
+            StartupControlEnabled = SettingsWindow.Panel.StartupControlEnabled,
             UiProcessId = Environment.ProcessId,
+            DesktopBuild = BuildIdentity.Current,
+            WorkerBuild = (Recorder as WorkerRecorder)?.Build,
             WorkerProcessId = metrics?.WorkerProcessId ?? 0,
             CaptureProcessId = Recorder.CaptureProcessId,
             CaptureMetrics = metrics,
@@ -259,7 +268,9 @@ public sealed class App : Application
             PresentNotice(new("Folder could not open", ex.Message, NotificationKind.Warning, 6000));
         }
     }
-    internal async void Quit()
+    internal void Quit() => Quit(null);
+
+    private async void Quit(DevelopmentExit exit)
     {
         if (exiting || quitting || Recorder.Applying)
         {
@@ -268,7 +279,14 @@ public sealed class App : Application
         quitting = true;
         try
         {
-            await Recorder.StopAsync();
+            if (exit != null)
+            {
+                await ((WorkerRecorder)Recorder).StopAsync(exit);
+            }
+            else
+            {
+                await Recorder.StopAsync();
+            }
         }
         catch (Exception ex)
         {

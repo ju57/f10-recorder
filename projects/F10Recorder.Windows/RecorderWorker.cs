@@ -55,6 +55,7 @@ internal static class RecorderWorker
             return 1;
         }
         using var profileLifetime = profileOwnership;
+        Log.Write("Worker build " + BuildIdentity.CurrentJson);
         var loop = new WorkerLoop();
         using var host = new RecorderHost(data, loop.Post, paused, WorkerIdentity.ControlTitle(data),
             syntheticSource: synthetic, setStartup: setStartup, screenshotSource: screenshotSource,
@@ -123,8 +124,7 @@ internal static class RecorderWorker
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
-            info.ArgumentList.Add("--data-dir");
-            info.ArgumentList.Add(data);
+            WorkerProtocol.AddProfileArguments(info, data);
             info.ArgumentList.Add(argument);
             try
             {
@@ -190,6 +190,9 @@ internal static class RecorderWorker
             var microphone = host.Microphone?.ReadStatus();
             return new WorkerStatus
             {
+                Development = RecorderHost.Development,
+                DevelopmentLaunchId = RecorderHost.DevelopmentLaunchId,
+                Build = BuildIdentity.Current,
                 CorrelatedScreenshots = correlateScreenshots,
                 ReplayRequests = replay.Requests.ToArray(),
                 CanSave = canSave,
@@ -286,7 +289,9 @@ internal static class RecorderWorker
             SaveSubmission replay = null;
             try
             {
-                if (request.Version != WorkerProtocol.Version)
+                if (request.Version != WorkerProtocol.Version &&
+                    !(RecorderHost.Development && request.Version == WorkerProtocol.DevelopmentVersion &&
+                        request.DevelopmentLaunchId == RecorderHost.DevelopmentLaunchId))
                 {
                     throw new InvalidDataException("Unsupported recorder protocol version.");
                 }
@@ -370,6 +375,27 @@ internal static class RecorderWorker
                             screenshotPrepared?.TrySetResult();
                         }
                         break;
+                    case "developmentQuit":
+                    case "quit" when request.Exit != null:
+                        // Validate twice. UI dispatch can stall or race a resume after the request.
+                        if (request.Version != WorkerProtocol.DevelopmentVersion ||
+                            !Guid.TryParseExact(request.DevelopmentLaunchId, "N", out _) ||
+                            !UiAlive() || request.Exit?.IsCurrent(instance, attachedUi.Id) != true ||
+                            !host.Paused || host.Phase != CapturePhase.Paused ||
+                            host.Saving || host.Applying || host.ScreenshotInProgress || token.IsCancellationRequested)
+                        {
+                            throw new InvalidOperationException("Development ownership changed or recorder is busy.");
+                        }
+                        if (request.Command == "developmentQuit")
+                        {
+                            Enqueue(new WorkerEvent { Kind = "developmentQuit", Exit = request.Exit });
+                            break;
+                        }
+                        if (clientPid != attachedUi.Id)
+                        {
+                            throw new InvalidOperationException("The attached UI must confirm development shutdown.");
+                        }
+                        goto case "quit";
                     case "quit":
                         await host.StopAsync();
                         stopping = true;

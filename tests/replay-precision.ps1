@@ -9,7 +9,11 @@ param(
 $ErrorActionPreference = 'Stop'
 if (@(@($Prepare,$Run,$Plan) | Where-Object { $_ }).Count -ne 1) { throw 'Choose exactly one of -Plan, -Prepare or -Run.' }
 $repo = Split-Path -Parent $PSScriptRoot
-$sdk = Join-Path $repo '.tools/dotnet/dotnet.exe'
+$sdkInputs = foreach ($leaf in 'resolve-sdk.ps1','sdk-policy.ps1','global.json','sdk-checksums.json') {
+    Join-Path (Split-Path -Parent $PSScriptRoot) $leaf
+}
+$sdkInputs += Join-Path $PSScriptRoot 'sdk-verification.ps1'
+if (-not $Run) { $sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect }
 $assembly = if($AssemblyPath){[IO.Path]::GetFullPath($AssemblyPath)}else{Join-Path $repo 'bin/issue14/F10Recorder.WorkerChecks.dll'}
 $root = [IO.Path]::GetFullPath($OutputRoot)
 $planPath = [IO.Path]::GetFullPath($PlanFile)
@@ -27,6 +31,7 @@ if ($Plan) { return [pscustomobject]$launch }
 if ($Prepare) {
     if (Test-Path -LiteralPath $planPath) { throw 'Plan already exists; retain it and choose a fresh plan.' }
     $files = [ordered]@{}
+    foreach ($inputPath in $sdkInputs) { $files[$inputPath] = (Get-FileHash -LiteralPath $inputPath).Hash }
     foreach($path in @($sdk,$assembly,(Join-Path (Split-Path $assembly) 'F10Recorder.Windows.dll'),(Join-Path (Split-Path $assembly) 'F10Recorder.Core.dll'),(Join-Path (Split-Path $assembly) 'F10Recorder.WorkerChecks.deps.json'),(Join-Path (Split-Path $assembly) 'F10Recorder.WorkerChecks.runtimeconfig.json'),(Join-Path $engineRootPath 'ffmpeg-9.0.2/bin/ffmpeg.exe'),$PSCommandPath,(Join-Path $repo 'projects/F10Recorder.WorkerChecks/ReplayPrecisionChecks.cs'),(Join-Path $repo 'projects/F10Recorder.WorkerChecks/ReplayIntegrationChecks.cs'))) {
         $absolute = [IO.Path]::GetFullPath($path); $files[$absolute]=(Get-FileHash -LiteralPath $absolute -Algorithm SHA256).Hash
     }
@@ -41,6 +46,12 @@ if ($Prepare) {
 $record = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
 if($record.root -ne $root -or $record.mode -ne $Mode -or $record.engineRoot -ne $engineRootPath){throw 'Launch differs from the frozen plan.'}
 foreach($f in $record.files.PSObject.Properties){if((Get-FileHash -LiteralPath $f.Name).Hash -ne $f.Value){throw "Precision identity changed: $($f.Name)"}}
+foreach ($inputPath in $sdkInputs) {
+    if ($record.files.PSObject.Properties.Name -notcontains $inputPath) { throw "Unbound SDK input $inputPath." }
+}
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
+if ($record.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') {
 $env:DOTNET_CLI_HOME=Join-Path $repo '.tools/home'
 $arguments=@($assembly,'--replay-precision',$planPath,(Get-FileHash -LiteralPath $planPath).Hash)
 $quoted=$arguments|ForEach-Object{if($_.Contains('"')){throw 'Quoted paths are unsupported'}; '"'+$_+'"'}
@@ -65,3 +76,4 @@ finally {
 $reportPath=Join-Path $root 'verification.json'
 $report=Get-Content -LiteralPath $reportPath -Raw|ConvertFrom-Json
 [pscustomobject]@{result=$report.result;mode=$Mode;cases=@($report.results).Count;children=$report.children;elapsedSeconds=$report.elapsedSeconds;report=$reportPath}
+}

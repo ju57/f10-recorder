@@ -357,7 +357,7 @@ From the checkout in PowerShell, set `$engine` to that file's full path.
 These commands only build and preview test effects.
 
 ```powershell
-./build-avalonia.ps1 -QueueEnginePath $engine
+./build.ps1 -QueueEnginePath $engine
 dotnet build projects/F10Recorder.WorkerChecks -c Release "-p:F10QueueEnginePath=$engine"
 $checks = 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10Recorder.WorkerChecks.dll'
 dotnet $checks --window-privacy-plan

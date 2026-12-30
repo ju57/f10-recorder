@@ -2,10 +2,14 @@ param([Parameter(Mandatory)][string]$AssemblyPath,[Parameter(Mandatory)][string]
 $ErrorActionPreference='Stop'
 if(@($Prepare,$Plan,$Run).Where({$_}).Count -ne 1){throw 'Choose -Prepare, -Plan or -Run.'}
 if($Plan){return [pscustomobject]@{NativeHelpers=1;Seconds=20;MaximumRam=512000000;MaximumThreads=128;MaximumOutputs=1000000;MinimumFree=60000000000;Effects='One capability-only process activates pinned System32 H264 class factory, minimal H264 media type and local CodecAPI properties. No media samples/decoder ProcessInput or ProcessOutput/D3D manager/quality advice/playback/capture/GPU decode/publication/profile/settings/startup/NVIDIA/install.'}}
-$sdk=Join-Path (Split-Path $PSScriptRoot) '.tools/dotnet/dotnet.exe'
+$sdkInputs = foreach ($leaf in 'resolve-sdk.ps1','sdk-policy.ps1','global.json','sdk-checksums.json') {
+    Join-Path (Split-Path -Parent $PSScriptRoot) $leaf
+}
+if (-not $Run) { $sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect }
 if($Prepare){
  if(-not $OutputRoot -or (Test-Path -LiteralPath $OutputRoot) -or (Test-Path -LiteralPath $PlanFile)){throw 'Fresh explicit output/plan required.'}
  $hostRoot=Split-Path ([IO.Path]::GetFullPath($AssemblyPath));$files=[ordered]@{}
+    foreach ($inputPath in $sdkInputs) { $files[$inputPath] = (Get-FileHash -LiteralPath $inputPath).Hash }
  foreach($f in Get-ChildItem -LiteralPath $hostRoot -File){$files[$f.FullName]=(Get-FileHash -LiteralPath $f.FullName).Hash}
  $sys=[Environment]::SystemDirectory;$decoder=Join-Path $sys 'msmpeg2vdec.dll'
  $signatures=foreach($name in @('msmpeg2vdec.dll','mfplat.dll','ole32.dll','oleaut32.dll')){
@@ -22,6 +26,11 @@ if(-not $ExpectedPlanSha256 -or (Get-FileHash -LiteralPath $PlanFile).Hash -ne $
 $p=Get-Content -LiteralPath $PlanFile -Raw|ConvertFrom-Json
 if($p.files.PSObject.Properties.Name -notcontains [IO.Path]::GetFullPath($AssemblyPath)){throw 'Wrong bound capability helper.'}
 foreach($f in $p.files.PSObject.Properties){if((Get-FileHash -LiteralPath $f.Name).Hash -ne $f.Value){throw "Bound capability input changed:$($f.Name)"}}
+foreach ($inputPath in $sdkInputs) {
+    if ($p.files.PSObject.Properties.Name -notcontains $inputPath) { throw "Unbound SDK input $inputPath." }
+}
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
+if ($p.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
 $receipt="$PlanFile.controller.json";if(Test-Path -LiteralPath $receipt){throw 'Existing capability attempt; retain it.'}
 $argsList=@(('"'+[IO.Path]::GetFullPath($AssemblyPath)+'"'),('"'+[IO.Path]::GetFullPath($PlanFile)+'"'),$ExpectedPlanSha256)
 $clock=[Diagnostics.Stopwatch]::StartNew();$owned=$null;$failure=$null;$exit=$null;$peakRam=[long]0;$peakThreads=0

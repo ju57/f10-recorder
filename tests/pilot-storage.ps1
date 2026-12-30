@@ -5,12 +5,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
-if (-not $Sdk) { $Sdk = Join-Path $repository '.tools/dotnet/dotnet.exe' }
 if (-not $DataPath) { $DataPath = Join-Path $repository ('artifacts/pilot-storage-' + [Guid]::NewGuid().ToString('N')) }
 if (@(@($Observe,$Checks,$ProcessRun,$ProcessChecks)|Where-Object {$_}).Count -gt 1) { throw 'Choose one explicit pilot entry point.' }
 $processMode=$ProcessRun -or $ProcessChecks
 $entry = if ($ProcessRun) { '--pilot-stage-run' } elseif ($ProcessChecks) { '--pilot-stage-checks' } elseif ($Observe) { '--pilot-storage-observe' } else { '--pilot-storage-checks' }
 $missingIdentity=@()
+if (-not $Sdk) { $missingIdentity+='Sdk' }
 if (-not $PSBoundParameters.ContainsKey('AssemblyPath') -or [string]::IsNullOrWhiteSpace($AssemblyPath)) { $missingIdentity+='AssemblyPath' }
 if (-not $PSBoundParameters.ContainsKey('ExpectedAssemblySha256') -or $ExpectedAssemblySha256 -notmatch '^[0-9A-Fa-f]{64}$') { $missingIdentity+='ExpectedAssemblySha256' }
 $assemblyArgument=if ($AssemblyPath) { $AssemblyPath } else { '<explicit-task-built-assembly-required>' }

@@ -11,6 +11,7 @@ namespace F10Recorder;
 
 internal sealed class SettingsPanel : UserControl
 {
+    internal bool StartupControlEnabled => startup.IsEnabled;
     internal NoticeActions Notices
     {
         get;
@@ -159,6 +160,7 @@ internal sealed class SettingsPanel : UserControl
             };
         }
         LoadDraft(ProfileEntry.HasUsableConfig(session.Config) ? session.Config : new Settings());
+        startup.IsEnabled = !RecorderHost.Development;
         startup.IsChecked = WindowsStartup.Enabled;
         estimate.Name = "RollingCacheEstimate";
         audioFormat.Name = "AudioFormat";

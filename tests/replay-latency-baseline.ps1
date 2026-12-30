@@ -6,7 +6,6 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($Plan -eq $Run) { throw 'Choose -Plan or -Run.' }
-$sdk = Join-Path (Split-Path $PSScriptRoot) '.tools/dotnet/dotnet.exe'
 if ($Plan) {
     return [pscustomobject]@{Assembly=$AssemblyPath;Plan=$PlanFile;Children=7;Acquisitions=1;CaptureSeconds=580;WholeSeconds=900;BudgetBytes=12000000000;StopBytes=11000000000;FreeFloorBytes=60000000000;Effects='Owned fullscreen moving fixture/quiet chirp; primary pixels/default system audio; real isolated worker; two full five-minute export/validation saves. No installed/startup/vendor/catalog changes.'}
 }
@@ -14,6 +13,9 @@ if (-not $ExpectedPlanSha256 -or (Get-FileHash -LiteralPath $PlanFile).Hash -ne 
 $p = Get-Content -LiteralPath $PlanFile -Raw | ConvertFrom-Json
 foreach ($f in $p.files.PSObject.Properties) { if ((Get-FileHash -LiteralPath $f.Name).Hash -ne $f.Value) { throw "Bound input changed: $($f.Name)" } }
 if ($p.kind -ne 'issue83-baseline-v1' -or $p.files.PSObject.Properties.Name -notcontains [IO.Path]::GetFullPath($AssemblyPath)) { throw 'Wrong helper/plan.' }
+$hosts = @($p.files.PSObject.Properties.Name | Where-Object { [IO.Path]::GetFileName($_) -eq 'dotnet.exe' })
+if ($hosts.Count -ne 1 -or -not [IO.Path]::IsPathFullyQualified($hosts[0])) { throw 'Unbound SDK or ambiguous frozen host.' }
+$sdk = $hosts[0]
 $receipt = "$PlanFile.controller.json"
 if (Test-Path -LiteralPath $receipt) { throw 'Attempt already started; preserve receipt.' }
 $argsOwned = @([IO.Path]::GetFullPath($AssemblyPath),'--replay-latency-run',[IO.Path]::GetFullPath($PlanFile),$ExpectedPlanSha256)

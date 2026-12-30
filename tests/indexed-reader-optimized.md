@@ -19,7 +19,8 @@ Start from a fresh ignored experiment directory. The seed is the completed first
 ```powershell
 python tests/indexed-reader-optimized.py --root artifacts/indexed-reader-new --plan
 python tests/indexed-reader-optimized.py --root artifacts/indexed-reader-new --seed artifacts/indexed-reader-20261024-a --prepare
-./.tools/dotnet/dotnet.exe build tests/IndexedReaderPrototype/IndexedReaderPrototype.csproj -c Release -o D:/repository/f10-recorder/artifacts/indexed-reader-new/reader-build -p:BaseIntermediateOutputPath=D:/repository/f10-recorder/artifacts/indexed-reader-new/reader-obj/ --ignore-failed-sources
+$sdk = ./resolve-sdk.ps1 -Inspect
+& $sdk build tests/IndexedReaderPrototype/IndexedReaderPrototype.csproj -c Release -o D:/repository/f10-recorder/artifacts/indexed-reader-new/reader-build -p:BaseIntermediateOutputPath=D:/repository/f10-recorder/artifacts/indexed-reader-new/reader-obj/ --ignore-failed-sources
 python tests/indexed-reader-optimized.py --root artifacts/indexed-reader-new --qualify
 python tests/indexed-reader-optimized.py --root artifacts/indexed-reader-new --pilot
 python tests/indexed-reader-optimized.py --root artifacts/indexed-reader-new --benchmark

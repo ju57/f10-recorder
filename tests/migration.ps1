@@ -1,8 +1,8 @@
 param([switch]$NoBuild, [switch]$FocusOnly, [ValidateRange(1,7)][int]$ShortcutModifiers = 7)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$sdk = Join-Path $root '.tools\dotnet\dotnet.exe'
-if (-not (Test-Path -LiteralPath $sdk)) { $sdk = (Get-Command dotnet -ErrorAction Stop).Source }
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1')
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') {
 $env:DOTNET_CLI_HOME = Join-Path $root '.tools\home'
 $env:NUGET_PACKAGES = Join-Path $root '.tools\packages'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
@@ -11,7 +11,7 @@ $env:DOTNET_ROOT = Split-Path -Parent $sdk
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 $output = Join-Path $root 'bin\migration-tests'
 if (-not $NoBuild) {
-    & $sdk build (Join-Path $root 'projects\F10Recorder.MigrationTests\F10Recorder.MigrationTests.csproj') -c Release -o $output -m:1 --disable-build-servers -p:UseSharedCompilation=false --ignore-failed-sources
+    Invoke-FromSdkRoot { & $sdk build (Join-Path $root 'projects\F10Recorder.MigrationTests\F10Recorder.MigrationTests.csproj') -c Release -o $output -m:1 --disable-build-servers -p:UseSharedCompilation=false --ignore-failed-sources }
     if ($LASTEXITCODE -ne 0) { throw 'Migration verification build failed.' }
 }
 $data = Join-Path $root ('artifacts\migration-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
@@ -36,3 +36,4 @@ foreach ($clip in @($report.media) + @($report.hotkeyReplayClip) + @($report.ove
 }
 Write-Host ($report | ConvertTo-Json -Depth 8)
 Write-Host "All saved MP4s decoded successfully. Previews and report: $data"
+}

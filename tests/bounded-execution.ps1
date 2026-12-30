@@ -26,9 +26,10 @@ function Build-BoundedDesktop {
     $product = Join-Path $PWD 'projects/F10Recorder.Desktop/bin/Release/net10.0-windows'
     $hostPath = Join-Path (Split-Path $worker) 'desktop'
     $engine = (Get-Item -LiteralPath $QueueEnginePath).FullName
-    dotnet build projects/F10Recorder.Desktop -c Release --no-restore -p:F10QueueEnginePath=$engine -m:1
+    $sdk = & "$PSScriptRoot/../resolve-sdk.ps1"
+    & $sdk build projects/F10Recorder.Desktop -c Release --no-restore -p:F10QueueEnginePath=$engine -m:1
     if ($LASTEXITCODE) { throw 'Matching Desktop build failed.' }
-    dotnet build projects/F10Recorder.AcceptanceUi -c Release --no-restore -m:1 -o $hostPath -p:BoundedDesktop=true -p:ContinuousIntegrationBuild=true -p:QualificationProductDirectory=$product
+    & $sdk build projects/F10Recorder.AcceptanceUi -c Release --no-restore -m:1 -o $hostPath -p:BoundedDesktop=true -p:ContinuousIntegrationBuild=true -p:QualificationProductDirectory=$product
     if ($LASTEXITCODE) { throw 'Desktop acceptance build failed.' }
 }
 

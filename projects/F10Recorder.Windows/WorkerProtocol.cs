@@ -33,11 +33,21 @@ internal static class WorkerIdentity
     }
 }
 
+internal sealed record DevelopmentExit(string Instance, int UiProcessId, long IssuedTick)
+{
+    internal bool IsCurrent(string instance, int uiId) =>
+        Instance == instance && UiProcessId == uiId && Environment.TickCount64 - IssuedTick is >= 0 and < 5000;
+}
+
 internal sealed class WorkerRequest
 {
     public int Version = WorkerProtocol.Version;
     public string Command = "status";
     public string OperationId;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string DevelopmentLaunchId;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public DevelopmentExit Exit;
     public long ReplayTriggerQpc;
     public Guid? ReplayRequestId;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -94,6 +104,8 @@ internal sealed class WorkerRequest
 }
 internal sealed class WorkerEvent
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DevelopmentExit Exit;
     public long Sequence;
     public long CreatedQpc;
     // Server-only queue tag. Never expose the window handle or its lifetime marker.
@@ -158,6 +170,11 @@ internal sealed record ReplayRequestStatus(Guid RequestId, Guid SessionId, long 
 }
 internal sealed class WorkerStatus
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Development;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string DevelopmentLaunchId;
+    public BuildIdentity Build;
     public string Instance;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool CorrelatedScreenshots;
@@ -300,6 +317,18 @@ internal static partial class WorkerProtocol
 {
     // Older clients omit AudioTracks and would reset a separate profile on Apply.
     internal const int Version = 10;
+    // Keep ordinary v10 controls compatible. Even older workers must reject
+    // development requests before attaching a UI or applying any commands.
+    internal const int DevelopmentVersion = -Version - 1;
+    internal static void AddProfileArguments(ProcessStartInfo info, string data)
+    {
+        if (RecorderHost.Development)
+        {
+            info.ArgumentList.Add("--development");
+        }
+        info.ArgumentList.Add("--data-dir");
+        info.ArgumentList.Add(data);
+    }
     internal const int EventHistory = 64;
     internal static bool WasStopped(string data)
     {
@@ -374,8 +403,19 @@ internal static partial class WorkerProtocol
         using var pipe = new NamedPipeClientStream(".", WorkerIdentity.PipeName(data), PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await pipe.ConnectAsync(deadline.Token).ConfigureAwait(false);
+        if (RecorderHost.Development)
+        {
+            request.Version = DevelopmentVersion;
+            request.DevelopmentLaunchId = RecorderHost.DevelopmentLaunchId;
+        }
         await WriteAsync(pipe, request, deadline.Token).ConfigureAwait(false);
         var reply = await ReadAsync<WorkerReply>(pipe, deadline.Token).ConfigureAwait(false);
+        if (RecorderHost.Development && (reply.Status?.Development != true ||
+            reply.Status.DevelopmentLaunchId != RecorderHost.DevelopmentLaunchId ||
+            (reply.Error != null && request.AttachUi)))
+        {
+            throw new WorkerProtocolMismatchException("Quit the existing worker before opening this profile.");
+        }
         if (reply.Version != Version)
         {
             throw new WorkerProtocolMismatchException("Recorder protocol version mismatch. Quit the older recorder before opening this build.");
@@ -402,8 +442,7 @@ internal static partial class WorkerProtocol
             CreateNoWindow = true
         };
         info.ArgumentList.Add("--recorder-worker");
-        info.ArgumentList.Add("--data-dir");
-        info.ArgumentList.Add(data);
+        AddProfileArguments(info, data);
         if (paused)
         {
             info.ArgumentList.Add("--paused");

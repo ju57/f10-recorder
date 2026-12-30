@@ -13,7 +13,9 @@ if ($admission.files.PSObject.Properties.Name -notcontains $wrapper) { throw 'Un
 foreach ($binding in $admission.files.PSObject.Properties) {
     if ((Get-FileHash -LiteralPath $binding.Name).Hash -ne $binding.Value) { throw "Changed bound input: $($binding.Name)" }
 }
-$dotnet = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.tools/dotnet/dotnet.exe'))
+$hosts = @($admission.files.PSObject.Properties.Name | Where-Object { [IO.Path]::GetFileName($_) -eq 'dotnet.exe' })
+if ($hosts.Count -ne 1 -or -not [IO.Path]::IsPathFullyQualified($hosts[0])) { throw 'Unbound SDK or ambiguous frozen host.' }
+$dotnet = $hosts[0]
 $assembly = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../projects/F10Recorder.CoreChecks/bin/Release/net10.0/F10Recorder.CoreChecks.dll'))
 foreach ($binary in @($dotnet,$assembly)) {
     if ($admission.files.PSObject.Properties.Name -notcontains $binary) { throw 'Unbound file-only runtime.' }

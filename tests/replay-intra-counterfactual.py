@@ -15,13 +15,14 @@ sha,write=h.sha,h.write
 
 
 def prepare(args):
+    from sdk_host import sdk_host
     root=args.root.resolve()
     if not root.is_relative_to(REPO/'artifacts/issue83') or root.exists():raise ValueError('Fresh owned experiment root required')
     predecessor=REPO/'artifacts/issue83/native-api/slice-reports-01/admitted-plan.json'
     previous=json.loads(predecessor.read_text());movie=Path(previous['movie'])
     mux_plan=REPO/'artifacts/issue83/plans/mux-stage-01.json';mux=json.loads(mux_plan.read_text())
     native_root=REPO/'artifacts/issue83/native-api/intra-private-01/host';native=native_root/'NativeReplayPrototype.dll'
-    lib=REPO/'artifacts/issue83/native-api/private-runtime-04/lib';dotnet=REPO/'.tools/dotnet/dotnet.exe'
+    lib=REPO/'artifacts/issue83/native-api/private-runtime-04/lib';dotnet=sdk_host()
     runtime=[p for p in native_root.glob('*') if p.is_file()]+list(lib.glob('*.dll'))
     bindings=[HERE,HERE.with_name('replay-mux-counterfactual.py'),HERE.with_name('replay-indexed-reference.py'),HERE.with_name('replay-hybrid-precision.py'),HERE.with_name('replay-hybrid-precision.ps1'),
         HERE.with_name('indexed-reader-prototype.py'),HERE.with_name('precision-export-prototype.py'),Path(sys.executable),dotnet,movie,predecessor,mux_plan,

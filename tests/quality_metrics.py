@@ -3,6 +3,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+from sdk_host import sdk_host
 import re
 import subprocess
 
@@ -16,7 +17,7 @@ def inventory():
     packages = {}
     for project in sorted(p for p in tracked if p.endswith(".csproj")):
         items = json.loads(subprocess.check_output([
-            "dotnet", "msbuild", project, "-p:Configuration=Release",
+            sdk_host(), "msbuild", project, "-p:Configuration=Release",
             "-getItem:Compile,PackageReference"]))["Items"]
         name = Path(project).stem.removeprefix("F10Recorder.")
         paths = {Path(item["FullPath"]).relative_to(Path.cwd()).as_posix()
@@ -30,7 +31,7 @@ def inventory():
 
 def analyze(paths):
     data = subprocess.check_output(
-        ["dotnet", "tests/Metrics/bin/Release/net10.0/Metrics.dll"],
+        [sdk_host(), "tests/Metrics/bin/Release/net10.0/Metrics.dll"],
         input="".join(path + "\n" for path in sorted(paths)), encoding="utf-8")
     rows = {row["path"]: row for row in map(json.loads, data.splitlines())}
     if rows.keys() != paths:

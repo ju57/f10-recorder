@@ -18,4 +18,52 @@
     <None Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../THIRD_PARTY_NOTICES" Link="THIRD_PARTY_NOTICES" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="StampDesktopBuild" BeforeTargets="GetAssemblyAttributes"
+          DependsOnTargets="InitializeSourceControlInformation"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <!-- cmd.exe discards long PATH values. Resolve Git before invoking the shell. -->
+    <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
+      <_SearchPath Include="$(PATH)" />
+      <_Git Include="%(_SearchPath.Identity)/git.exe" Condition="Exists('%(_SearchPath.Identity)/git.exe')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_GitCommand Condition="'$(_GitCommand)' == ''">%(_Git.Identity)</_GitCommand>
+      <_GitCommand Condition="'$(_GitCommand)' == ''">git</_GitCommand>
+    </PropertyGroup>
+    <Exec Command="&quot;$(_GitCommand)&quot; --no-optional-locks status --porcelain --untracked-files=normal"
+          ConsoleToMSBuild="true" StandardOutputImportance="Low" Condition="Exists('../../.git')">
+      <Output TaskParameter="ConsoleOutput" ItemName="_Changes" />
+    </Exec>
+    <PropertyGroup>
+      <_Modified Condition="Exists('../../.git')">false</_Modified>
+      <_Modified Condition="'@(_Changes->Count())' != '0'">true</_Modified>
+      <_BuildTarget>$(RuntimeIdentifier)</_BuildTarget>
+      <_BuildTarget Condition="'$(_BuildTarget)' == ''">$(NETCoreSdkRuntimeIdentifier)</_BuildTarget>
+    </PropertyGroup>
+    <ItemGroup>
+      <!-- Keep the preimage independent of checkout roots, generated intermediates and timestamps. -->
+      <_ProductInput Include="../../src/**/*.cs;../../global.json;../Directory.Build.*;../ReplayStorageGenerator.cs;
+                              ../F10Recorder.Core/**/*.cs;../F10Recorder.Windows/**/*.cs;**/*.cs;Assets/*.png;
+                              ../F10Recorder.Core/**/*.resx;../F10Recorder.Windows/**/*.resx;**/*.resx;
+                              ../F10Recorder.Core/*.csproj;../F10Recorder.Windows/*.csproj;*.csproj;
+                              ../F10Recorder.Core/packages*.lock.json;../F10Recorder.Windows/packages*.lock.json;packages*.lock.json"
+                     Exclude="../F10Recorder.Core/obj/**;../F10Recorder.Windows/obj/**;obj/**;
+                              ../F10Recorder.Core/bin/**;../F10Recorder.Windows/bin/**;bin/**" />
+    </ItemGroup>
+    <GetFileHash Files="@(_ProductInput)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_HashedInput" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)build.inputs" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="@(_HashedInput->'%(Identity) %(FileHash)')" />
+    <GetFileHash Files="$(IntermediateOutputPath)build.inputs" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_InputFingerprint" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyMetadata Include="F10Revision" Value="$(SourceRevisionId)" />
+      <AssemblyMetadata Include="F10Modified" Value="$(_Modified)" />
+      <AssemblyMetadata Include="F10InputFingerprint" Value="$(_InputFingerprint)" />
+      <AssemblyMetadata Include="F10Sdk" Value="$(NETCoreSdkVersion)" />
+      <AssemblyMetadata Include="F10Target" Value="$(_BuildTarget)" />
+    </ItemGroup>
+  </Target>
 </Project>

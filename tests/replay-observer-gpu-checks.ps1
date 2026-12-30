@@ -16,7 +16,7 @@ if($Plan){'Generated-GPU observer discovery check: one9-second320x192/60H264 col
 foreach($path in @($Helper,$EngineRoot,$OutputRoot)){if(-not [IO.Path]::IsPathFullyQualified($path)){throw 'Absolute paths required.'}}
 $prefix=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../artifacts'))+[IO.Path]::DirectorySeparatorChar
 if(-not $OutputRoot.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or (Test-Path $OutputRoot) -or -not (Test-Path (Split-Path -Parent $OutputRoot))){throw 'Fresh ignored root with existing parent required.'}
-$sdk=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.tools/dotnet/dotnet.exe'))
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
 if($ExpectedHelperSha256 -cnotmatch '^[A-F0-9]{64}$' -or $ExpectedSdkSha256 -cnotmatch '^[A-F0-9]{64}$' -or
  (Get-FileHash $Helper).Hash -cne $ExpectedHelperSha256 -or (Get-FileHash $sdk).Hash -cne $ExpectedSdkSha256){throw 'Exact independently reviewed helper/SDK launch pins required.'}
 $engine=Join-Path $EngineRoot 'ffmpeg-9.0.2\bin\ffmpeg.exe'

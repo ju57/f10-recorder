@@ -46,10 +46,11 @@ public sealed class RecordingProfile
     {
         _directory = Path.GetFullPath(directory);
     }
-    public static RecordingProfile Load(string directory)
+    public static RecordingProfile Load(string directory) => Load(directory, new Settings());
+    internal static RecordingProfile Load(string directory, Settings defaults)
     {
         var profile = new RecordingProfile(directory);
-        var settings = ProfileDocuments.ReadSettings(Path.Combine(directory, "settings.json"));
+        var settings = ProfileDocuments.ReadSettings(Path.Combine(directory, "settings.json"), defaults);
         var state = ProfileDocuments.ReadState(Path.Combine(directory, "worker-state.json"));
         profile.Settings = settings.Value;
         profile.State = state.Value;
@@ -187,9 +188,9 @@ internal static class ProfileDocuments
             return null;
         }
     }
-    internal static ProfileDocument<Settings> ReadSettings(string path)
+    internal static ProfileDocument<Settings> ReadSettings(string path, Settings defaults = null)
     {
-        var result = new ProfileDocument<Settings>(new Settings());
+        var result = new ProfileDocument<Settings>(defaults ?? new Settings());
         using var document = Read(path, result);
         if (document == null)
         {

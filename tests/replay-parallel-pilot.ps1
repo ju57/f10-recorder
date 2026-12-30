@@ -7,7 +7,9 @@ $p=Get-Content -LiteralPath $PlanFile -Raw | ConvertFrom-Json
 if($p.kind -ne 'issue83-parallel-full-pilot-v1' -or $p.files.PSObject.Properties.Name -notcontains [IO.Path]::GetFullPath($AssemblyPath)){throw 'Wrong bound helper/plan.'}
 foreach($f in $p.files.PSObject.Properties){if((Get-FileHash -LiteralPath $f.Name).Hash -ne $f.Value){throw "Bound input changed: $($f.Name)"}}
 $receipt="$PlanFile.controller.json";if(Test-Path -LiteralPath $receipt){throw 'Existing attempt; preserve it.'}
-$sdk=Join-Path (Split-Path $PSScriptRoot) '.tools/dotnet/dotnet.exe'
+$hosts = @($p.files.PSObject.Properties.Name | Where-Object { [IO.Path]::GetFileName($_) -eq 'dotnet.exe' })
+if ($hosts.Count -ne 1 -or -not [IO.Path]::IsPathFullyQualified($hosts[0])) { throw 'Unbound SDK or ambiguous frozen host.' }
+$sdk = $hosts[0]
 $ownedArgs=@([IO.Path]::GetFullPath($AssemblyPath),'--replay-parallel-pilot-run',[IO.Path]::GetFullPath($PlanFile),$ExpectedPlanSha256)
 $quoted=$ownedArgs|ForEach-Object{if($_.Contains('"')){throw 'Quotes unsupported.'};'"'+$_+'"'}
 $clock=[Diagnostics.Stopwatch]::StartNew();$owned=$null;$exit=$null;$failure=$null

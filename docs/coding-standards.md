@@ -29,14 +29,143 @@ Keep capture and export alive independently of UI controls. Send commands asynch
 - Await work without blocking the UI with `.Result`, `.Wait()` or `.GetAwaiter().GetResult()`. Forward the caller's cancellation token when supported. If an operation must finish despite cancellation, make that choice explicit and explain the boundary. Consume a `ValueTask` only once.
 - Catch specific exceptions where recovery is possible. Distinguish cancellation from failure, preserve the stack with `throw;` when rethrowing, and give the caller an actionable diagnostic. Explain intentionally ignored failures. Avoid repeated logging on every captured frame.
 
+## Development command requirements
+
+The [development guide](development.md) owns the contributor workflow.
+Preserve the following requirements when changing public commands.
+Preview supported plans, check [effects](../tests/test-effects.md)
+and follow [artifact safeguards](../tests/artifact-lifecycle.md) for all
+verification routes below. Retain failed and inconclusive evidence.
+
+### SDK and restore
+
+Keep [SDK selection](development.md#sdk-selection) consistent with
+[global.json](../global.json). Verify SDK archives against
+[sdk-checksums.json](../sdk-checksums.json) before activation.
+Update this digest independently from the Microsoft release checksum
+when changing the pin.
+
+Use `./resolve-sdk.ps1 -Inspect` for a file-only lookup before preparing
+a frozen plan. Recheck the selected host against the reviewed inputs
+before execution. When a producer records its own host (for example
+WorkerChecks using `Environment.ProcessPath`), launch through the single
+reviewed absolute `dotnet.exe` binding. Prepare those plans with
+`& $sdk <path-to-WorkerChecks.dll> <arguments>` so the producer records
+the selected host. The counterfactual Python pilots
+also resolve the host only during preparation. Changing PATH or an override
+does not redirect a frozen launch.
+
+Plans that invoke the resolver **during execution** must bind `resolve-sdk.ps1`,
+`sdk-policy.ps1`, `global.json` and `sdk-checksums.json` alongside the host.
+The precision controller also binds `tests/sdk-verification.ps1`.
+Regenerate and review a plan if any input changes or a binding is missing.
+Run `./tests/sdk.ps1` for offline fixture checks under ignored `artifacts/`.
+
+Desktop depends on Windows, which depends on Core. The build uses one
+MSBuild node (`-m:1`) because those projects compile in sequence.
+The compiler can still use multiple threads.
+`--disable-build-servers` ignores persistent build servers and
+`-p:UseSharedCompilation=false` keeps C# compilation out of the shared
+compiler server. When comparing settings, keep restore time separate
+and measure both elapsed time and peak memory across concurrent builds.
+Avoid shutting down servers that other checkouts may be using.
+
+Ordinary builds restore in locked mode with transitive auditing and
+warnings as errors. To change dependencies deliberately, edit the project
+and run `dotnet restore projects/F10Recorder.Desktop --force-evaluate`
+and again with `-r win-x64` using the selected SDK. Review and commit
+both sets of lock changes with the project. Verify both build targets.
+
+Run [tests/build.ps1](../tests/build.ps1) with network access for the
+build command checks. It creates two local checkouts of HEAD under
+`artifacts/`, overlays the current build scripts and checks cleanup in
+the second checkout. No application window or capture session is needed.
+
+### Desktop identity and launch
+
+Keep development profiles separate from user data. Require a matching
+paused editor and worker before reporting a successful launch. Recheck
+ownership and pending work before any restart. Never force shutdown.
+Follow [launcher checks](../tests/test-effects.md#development-launcher)
+for both ordinary and published output.
+
+In a clean, disposable Windows worktree with a restored Release build, run [tests/build-identity.ps1](../tests/build-identity.ps1) to check successive temporary source and resource edits, binary reuse and restoration.
+
+Run [the diagnostics fixtures](../tests/development-check.ps1) offline
+with `./tests/development-check.ps1`.
+
+### Publication and retirement
+
+Verify architecture, source and payload identity, engine pins and notices
+before promotion. Keep candidates and signed notification hosts separate.
+Preserve the selected pair, evidence, external references and active users.
+Require proof of ownership and unchanged file identities before retirement.
+Follow [the reader protocol](development.md#application-publications)
+and [storage safeguards](development.md#development-storage).
+
+Run [tests/publication.ps1](../tests/publication.ps1) in a disposable Windows
+checkout with the selected SDK. It retains altered copies and failed
+publications, exercises interrupted selection and never opens a window.
+Run [tests/publication-rotation.ps1](../tests/publication-rotation.ps1)
+for successive edits, shared readers and protected history. It retires
+ordinary packages, so use a disposable checkout. Both checks accept
+`-Offline` after a successful ordinary online `-Publish`.
+
+Run [tests/clean.ps1](../tests/clean.ps1) offline with disposable Windows
+fixtures under `artifacts/`.
+
+### Recording engine and installation
+
+The [approved SHA-256 digests](../engine-checksums.json) must match
+[the worker](../src/MediaDependency.cs) and the
+[Windows project](../projects/F10Recorder.Windows/F10Recorder.Windows.csproj).
+Update them together when changing a trusted input.
+
+Run `./tests/development-engine.ps1` for offline Windows fixtures with
+inert binaries. Preserve current-user controls, profile preferences, media,
+startup and recovery during replacement. Require verified application and
+engine inputs and refuse ambiguous downgrades. Check [recovery and removal](development.md#development-installation)
+in disposable environments.
+
+In a disposable Windows checkout after publication and engine setup, preview
+[tests/install.ps1](../tests/install.ps1) with `-Plan`, then run it
+without that switch. It redirects LOCALAPPDATA to a fresh directory
+under `artifacts/`, temporarily adds source and payload markers, exercises
+concurrent previews and retains two application copies. It intercepts
+launch requests without starting F10. Allow 2 GiB beyond setup and publication.
+Pass `-OlderPackage <directory>` for an earlier revision. To check
+cross-worktree replacement, publish with a local source change in a
+second trusted checkout of the same revision and pass its root via
+`-DirtyCheckout`. This retains a third installation. Use `-CheckStartup`
+only in a disposable Windows account to compare the sign-in entry
+after default installation and at completion.
+
+Preview [recovery checks](../tests/install-recovery.ps1) with
+`./tests/install-recovery.ps1 -Plan`, then run without `-Plan`. Allow
+3 GiB more for retained staging, installation and recovery fixtures.
+This exercises real file locks, damage, repair and read-only uninstall
+previews. Supply `-CheckStartup` only in a disposable Windows account.
+Both tests redirect LOCALAPPDATA, intercept launches and leave evidence
+under `artifacts/`.
+
+For [uninstall checks](../tests/uninstall.ps1), preview
+`./tests/uninstall.ps1 -Installed -Plan` before dropping `-Plan`. This
+installs and removes a separate disposable pair, intercepts registry
+access and retains preservation sentinels. Allow another 1 GiB.
+Omit `-Installed` for the synthetic profile and registry checks alone.
+
 ## Run the C# checks
 
-Use the [pinned SDK](../global.json) on PATH from the repository root.
+Run from the repository root with the [pinned SDK](../global.json).
+For an SDK outside PATH, follow [SDK selection](development.md#sdk-selection)
+and substitute `& $sdk` for `dotnet` in PowerShell. Use the
+[development guide](development.md) to build, launch and
+[identify the running application](development.md#identify-a-desktop-build).
 
 | Purpose | Route |
 | --- | --- |
 | Reproduce CI for affected C# changes | Run the source check below, build the consuming projects and run the [locked Release build and Guards](#check-product-behaviour). |
-| Exercise the local app or worker | Use [`./build-avalonia.ps1`](../build-avalonia.ps1) for `bin/avalonia`. Some launchers already run it. Check their plan first. |
+| Exercise the local app or worker | Use [`./build.ps1`](../build.ps1) for `bin/avalonia`. Some launchers already run it. Check their plan first. |
 | Verify a C# change through the running app | Use both routes on the same candidate. Verify the launched binaries and record any custom variant. |
 
 [Core checks on Ubuntu](../.github/workflows/ci.yml) run the same source check.

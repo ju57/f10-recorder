@@ -61,6 +61,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
     }
     public Settings Config => status.Config;
+    internal BuildIdentity Build => status.Phase == CapturePhase.Reconnecting ? null : status.Build;
     public string NotificationDisplayName => status.NotificationDisplayName;
     internal MicrophoneState Microphone => status.Microphone;
     internal MicrophoneDevice[] MicrophoneDevices => status.MicrophoneDevices;
@@ -126,6 +127,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public RecorderMetrics Metrics => status.Metrics;
     public string EngineCapabilityContext => status.Instance + ":" + status.EngineCapabilityContext;
     public event Action Changed, OpenSettingsRequested, OverlayRequested, QuitRequested, PreparingScreenshot;
+    internal event Action<DevelopmentExit> DevelopmentQuitRequested;
     public event Action<RecorderNotice> Notification;
     public event Action<string, bool> Saved;
     internal void Update(WorkerStatus next, string polledAfterApply = null)
@@ -193,6 +195,13 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                     break;
                 case "quit":
                     QuitRequested?.Invoke();
+                    break;
+                case "developmentQuit":
+                    if (status.Development && status.Paused && !status.Saving && !status.Applying &&
+                        item.Exit?.IsCurrent(status.Instance, Environment.ProcessId) == true)
+                    {
+                        DevelopmentQuitRequested?.Invoke(item.Exit);
+                    }
                     break;
                 case "prepareScreenshot":
                     _ = PrepareScreenshotAsync(item);
@@ -277,31 +286,9 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                     break;
                 }
                 Log.Write("Recorder connection unavailable: " + ex.Message);
-                post(() =>
-                {
-                    if (!disposed)
-                    {
-                        capabilityRevision++;
-                        modeKnown = false;
-                        status.Ready = false;
-                        status.CanSave = false;
-                        status.Phase = CapturePhase.Reconnecting;
-                        status.State = "Recorder unavailable · reconnecting…";
-                        Changed?.Invoke();
-                    }
-                });
+                post(() => ConnectionLost(ex));
                 if (ex is WorkerProtocolMismatchException)
                 {
-                    post(() =>
-                    {
-                        if (!disposed)
-                        {
-                            status.State = ex.Message;
-                            Notification?.Invoke(new("Recorder build mismatch", ex.Message, NotificationKind.Warning,
-                                6000));
-                            Changed?.Invoke();
-                        }
-                    });
                     break;
                 }
                 if (!stopping && WorkerProtocol.WasStopped(DataDirectory))
@@ -331,6 +318,26 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 break;
             }
         }
+    }
+
+    internal void ConnectionLost(Exception error)
+    {
+        if (disposed)
+        {
+            return;
+        }
+        capabilityRevision++;
+        modeKnown = false;
+        status.Ready = false;
+        status.CanSave = false;
+        status.Phase = CapturePhase.Reconnecting;
+        status.State = "Recorder unavailable · reconnecting…";
+        if (error is WorkerProtocolMismatchException)
+        {
+            status.State = error.Message;
+            Notification?.Invoke(new("Recorder build mismatch", error.Message, NotificationKind.Warning, 6000));
+        }
+        Changed?.Invoke();
     }
 
     internal void Reconnect(Func<WorkerReply> ensureWorker)
@@ -558,12 +565,19 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             throw new InvalidOperationException("Wait for the recorder to confirm the replay requests.");
         }
     }
-    public async Task StopAsync()
+    public Task StopAsync() => StopAsync(null);
+
+    internal async Task StopAsync(DevelopmentExit exit)
     {
         RequireConfirmedSaves();
         stopping = true;
         try
         {
+            if (exit != null)
+            {
+                await Command(new WorkerRequest { Command = "quit", Exit = exit });
+                return;
+            }
             using var worker = System.Diagnostics.Process.GetProcessById(status.WorkerProcessId);
             if (worker.HasExited)
             {
@@ -571,7 +585,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             }
             await Command(new WorkerRequest { Command = "quit" });
         }
-        catch (ArgumentException)
+        catch (ArgumentException) when (exit == null)
         {
         }
         catch

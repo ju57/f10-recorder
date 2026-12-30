@@ -5,6 +5,45 @@ to every route. Verify that current authority covers this batch or retry
 before recording screen or system audio. Confirm any outstanding
 manual actions, disruptive effects and real microphone opt-in separately.
 
+## Development launcher
+
+Preview [the launcher](../run.ps1) with `./run.ps1 -Plan` and
+[its checks](run.ps1) with `./tests/run.ps1 -Plan -Visible`.
+The default check uses a private clone of HEAD under `artifacts/` for
+missing output and unprepared offline failures. On Windows, `-Visible`
+adds a second clone, locked builds, intentional compilation and identity
+failures, a read-only rejection probe for the installed profile, a paused
+ordinary worker on test data, alias and concurrent launches, graceful
+restarts, stale shutdown requests, copied busy status fixtures and
+simultaneous paused development windows and workers. Busy reports simulate
+saves, manual recording and finalization without capture. Allow 4 GiB plus
+package cache growth. Retain the clones and their profile evidence.
+These checks request no capture. They can take focus, enumerate devices,
+register global shortcuts and interrupt NVIDIA Instant Replay.
+Reserve the desktop and leave controls alone until the checks quit their
+own instances. Check the printed profile paths if a launch times out.
+
+### Published Settings
+
+In a disposable Windows checkout, run [the publication launcher checks](run-published.ps1)
+before publishing with `./tests/run-published.ps1`. Then run
+`./build.ps1 -Publish` with 3 GiB free plus package cache growth.
+Preview `./tests/run-published.ps1 -Plan -Visible` and
+`./tests/published-smoke.ps1 -Plan`. Apply the same desktop precautions
+as above. Run the following separately with recording off.
+
+- `./tests/run-published.ps1 -Visible` needs an unused default development
+  profile. It checks paused Settings, worker identity, conflict handling,
+  unavailable SDK, installed files and startup. After graceful quit it adds
+  a temporary source file, checks stale rejection, opens the older package
+  explicitly, then quits and retains the edit under `artifacts/`.
+- [`./tests/published-smoke.ps1`](published-smoke.ps1) opens ordinary paused
+  Settings in a new directory directly under `artifacts/` with test-only
+  shortcuts. It dispatches a paused Save, toggles the overlay twice and
+  checks notice placement, preferences and both process exits. Add `-PackagePath`
+  for a trusted explicit package. Avoid `-KeepOpen` unless taking manual
+  ownership of the probe. Retain the profiles and logs after shutdown.
+
 ## Bounded recording
 
 Start with [the open claim](experiment-contract.md#before-new-recordings).
@@ -32,11 +71,10 @@ question, choose the smallest supported observation.
 
 ### Preview and run one step
 
-Run PowerShell 7 from a private Windows checkout root with Python on PATH.
-For a private [pinned SDK](../global.json), set `$env:DOTNET_ROOT` to the
-directory containing `dotnet.exe` and prepend it to this process's PATH
-with `$env:PATH = "$env:DOTNET_ROOT;$env:PATH"`. Check `dotnet --version`
-from the checkout before restoring.
+Start a fresh PowerShell 7 process at the private Windows checkout root with
+Python on PATH. Use the [selected SDK](../docs/development.md#sdk-selection)
+for all builds and point the app hosts at its runtime in this process.
+Close the shell when finished to discard these environment changes.
 Use the full path to the verified
 [window clock engine](window-capture.md#window-shutdown-build) as `$engine`.
 Use only a private, local, unredirected `artifacts/` directory. Create it
@@ -54,12 +92,20 @@ $parent = Get-Item -LiteralPath ./artifacts -Force -ErrorAction Stop
 if (!$parent.PSIsContainer -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'Expected an ordinary private artifacts directory.'
 }
-dotnet restore projects/F10Recorder.WorkerChecks --locked-mode
-dotnet build projects/F10Recorder.WorkerChecks -c Release --no-restore "-p:F10QueueEnginePath=$engine" -m:1
+$sdk = ./resolve-sdk.ps1
+$env:F10_DOTNET = $sdk
+$env:DOTNET_ROOT = Split-Path $sdk
+$env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
+& $sdk restore projects/F10Recorder.WorkerChecks --locked-mode
+if ($LASTEXITCODE) { throw 'WorkerChecks restore failed.' }
+& $sdk build projects/F10Recorder.WorkerChecks -c Release --no-restore "-p:F10QueueEnginePath=$engine" -m:1
+if ($LASTEXITCODE) { throw 'WorkerChecks build failed.' }
 . ./tests/bounded-execution.ps1
 if ($steps -match '^desktop-') {
-    dotnet restore projects/F10Recorder.Desktop --locked-mode
-    dotnet restore projects/F10Recorder.AcceptanceUi --locked-mode
+    & $sdk restore projects/F10Recorder.Desktop --locked-mode
+    if ($LASTEXITCODE) { throw 'Desktop restore failed.' }
+    & $sdk restore projects/F10Recorder.AcceptanceUi --locked-mode
+    if ($LASTEXITCODE) { throw 'AcceptanceUi restore failed.' }
     Build-BoundedDesktop -QueueEnginePath $engine
 }
 $batch = [guid]::NewGuid()

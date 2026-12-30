@@ -9,8 +9,8 @@ $mode = if ($LiveDesktop) { 'LiveDesktop' } else { 'Synthetic' }
 $launch = Get-VerificationLaunchPlan -Suite Worker -Mode $mode -Root $root -DataDirectory $data -Desktop $desktop -SoakSeconds $SoakSeconds -FramesPerSecond $FramesPerSecond -GpuFixture:$GpuFixture
 Assert-VerificationLaunchPlan $launch
 if ($Plan) { return $launch }
-$sdk = Join-Path $root '.tools\dotnet\dotnet.exe'
-if (-not (Test-Path -LiteralPath $sdk)) { $sdk = (Get-Command dotnet -ErrorAction Stop).Source }
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1')
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') {
 $env:DOTNET_CLI_HOME = Join-Path $root '.tools\home'
 $env:NUGET_PACKAGES = Join-Path $root '.tools\packages'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
@@ -19,8 +19,8 @@ $env:DOTNET_ROOT = Split-Path -Parent $sdk
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 $output = Join-Path $root 'bin\worker-checks'
 if (-not $NoBuild) {
-    & (Join-Path $root 'build-avalonia.ps1')
-    & $sdk build (Join-Path $root 'projects\F10Recorder.WorkerChecks\F10Recorder.WorkerChecks.csproj') -c Release -o $output -m:1 --disable-build-servers -p:UseSharedCompilation=false --ignore-failed-sources
+    & (Join-Path $root 'build.ps1')
+    Invoke-FromSdkRoot { & $sdk build (Join-Path $root 'projects\F10Recorder.WorkerChecks\F10Recorder.WorkerChecks.csproj') -c Release -o $output -m:1 --disable-build-servers -p:UseSharedCompilation=false --ignore-failed-sources }
     if ($LASTEXITCODE -ne 0) { throw 'Worker verification build failed.' }
 }
 $process = Start-VerificationLaunchPlan $launch
@@ -78,3 +78,4 @@ $summary = [ordered]@{
 }
 $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $data 'measurements.json') -Encoding utf8
 Write-Host ($summary | ConvertTo-Json -Depth 8)
+}

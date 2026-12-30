@@ -1,0 +1,186 @@
+# Windows only. All deletions target synthetic data in the new fixture.
+[CmdletBinding()]
+param()
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot
+$root = Join-Path $repo "artifacts/clean-$([guid]::NewGuid())"
+$tool = "$root/clean.ps1"
+$store = "$root/bin/publications"
+$priorSdk, $priorPackages = $env:F10_SDK_CACHE, $env:F10_NUGET_CACHE
+try {
+    $env:F10_SDK_CACHE = "$root/shared/sdk"
+    $env:F10_NUGET_CACHE = "$root/shared/packages"
+    foreach ($path in '.tools','bin/avalonia','bin/publications','shared/sdk','shared/packages','artifacts','profiles') {
+        [void][IO.Directory]::CreateDirectory("$root/$path")
+    }
+    foreach ($file in 'clean.ps1','build-output.ps1','development-instance.ps1','HeldPublication.cs','publication-selection.ps1','sdk-policy.ps1','sdk-checksums.json','global.json','nuget-cache.ps1') {
+        Copy-Item -LiteralPath "$repo/$file" -Destination $root
+    }
+    [IO.File]::WriteAllText("$root/.tools/build.lock", '')
+    [IO.File]::WriteAllText("$root/bin/avalonia/F10Recorder.Desktop.dll", '123')
+    [IO.File]::WriteAllText("$store/orphan", '1234')
+    [IO.File]::WriteAllText("$root/shared/sdk/host", '12345')
+    [IO.File]::WriteAllText("$root/shared/packages/library", '123456')
+    [IO.File]::WriteAllText("$root/artifacts/evidence", 'retain')
+    [IO.File]::WriteAllText("$root/profiles/media", 'retain')
+    $null = New-Item -ItemType HardLink -Path "$root/shared/packages/link" -Target "$root/shared/sdk/host"
+    $report = & $tool -Report
+    if ($report.Build.Bytes -ne 3 -or $report.Publish.Bytes -ne 4 -or $report.SharedSdk.Bytes -ne 5 -or
+        $report.SharedPackages.Bytes -ne 6 -or !$report.SharedPackages.Reason -or $report.ReclaimableBytes -ne 0) {
+        throw 'Incorrect inventory, explanation or duplicate hardlink.'
+    }
+    $history = foreach ($index in 1..5) {
+        $id = [guid]::NewGuid().ToString('N')
+        $path = "$store/$id"
+        [void][IO.Directory]::CreateDirectory($path)
+        [IO.File]::WriteAllText("$path/publication.json", '1234567')
+        $lease = [HeldPublication]::new($path, $false)
+        try { [IO.File]::WriteAllText("$path.inventory.json", ($lease.Inventory | ConvertTo-Json -Compress)) }
+        finally { $lease.Dispose() }
+        @{ Id=$id; Hash=(Get-FileHash -LiteralPath "$path.inventory.json").Hash }
+    }
+    @{ Current=$history[0].Id; Previous=$history[1].Id; History=$history } |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$store/latest.json"
+    $third = "$store/$($history[2].Id)"
+    $partial = "$store/$($history[4].Id)"
+    [IO.File]::WriteAllText("$partial.retirement.log", 'Failed. Retirement may be partial.')
+    [IO.File]::WriteAllText("$third.reference", 'Other worktree')
+    $before = (Get-ChildItem -LiteralPath $root -File -Recurse -Force | Get-FileHash).Hash -join ','
+    $preview = & $tool -Publish -WhatIf
+    if ($preview.ReclaimableBytes -ne 7 -or
+        $before -cne ((Get-ChildItem -LiteralPath $root -File -Recurse -Force | Get-FileHash).Hash -join ',')) {
+        throw 'Preview changed files or included referenced or selected packages.'
+    }
+    $tail = "$store/$($history[3].Id)"
+    foreach ($file in "$root/.tools/build.lock","$tail/publication.json") {
+        $reader = [IO.File]::OpenRead($file)
+        try {
+            $blocked = & $tool -Publish
+            if ($blocked.ReclaimableBytes -or !(Test-Path -LiteralPath $tail)) { throw 'Active files not protected.' }
+        } finally { $reader.Dispose() }
+    }
+    $result = & $tool -Publish
+    if ((Test-Path -LiteralPath $tail) -or !(Test-Path -LiteralPath $third) -or
+        !(Test-Path -LiteralPath $partial) -or !($result.Exclusions -match 'retirement.log') -or
+        $result.RemovedBytes -ne 7 -or !(Test-Path -LiteralPath "$tail.inventory.json") -or
+        !(Select-String -LiteralPath "$tail.retirement.log" -Pattern '^Complete') -or
+        (& $tool).ReclaimableBytes -ne 0) { throw 'Publication accounting or audit failure.' }
+    $build = "$root/bin/avalonia"
+    $cache = "$root/.tools/nuget-http"
+    [void][IO.Directory]::CreateDirectory($cache)
+    [IO.File]::WriteAllText("$cache/clip.mp4", 'personal')
+    $held = [HeldPublication]::new($cache, $false)
+    $id = [guid]::NewGuid().ToString('N')
+    try { [IO.File]::WriteAllText("$cache.$id.inventory.json", ($held.Inventory | ConvertTo-Json -Compress)) }
+    finally { $held.Dispose() }
+    [IO.File]::WriteAllText("$cache.owner", "$id $((Get-FileHash "$cache.$id.inventory.json").Hash)")
+    if ((& $tool -Dependencies -WhatIf).ReclaimableBytes) { throw 'Unexpected media in cache considered disposable.' }
+    [IO.Directory]::Move($cache, "$cache.protected")
+    [IO.File]::Move("$cache.owner", "$cache.protected.owner")
+    [void][IO.Directory]::CreateDirectory($cache)
+    $feed = [IO.Directory]::CreateDirectory("$cache/$('a'*40)`$feed")
+    [IO.File]::WriteAllText("$($feed.FullName)/index.dat", 'download')
+    foreach ($path in $build,$cache) {
+        $lease = [HeldPublication]::new($path, $false)
+        $id = [guid]::NewGuid().ToString('N')
+        try { [IO.File]::WriteAllText("$path.$id.inventory.json", ($lease.Inventory | ConvertTo-Json -Compress)) }
+        finally { $lease.Dispose() }
+        [IO.File]::WriteAllText("$path.owner", "$id $((Get-FileHash "$path.$id.inventory.json").Hash)")
+    }
+    $preview = & $tool -Dependencies -WhatIf
+    if ($preview.ReclaimableBytes -ne 8 -or !(Test-Path -LiteralPath $cache)) { throw 'Dependency preview.' }
+    $result = & $tool -Dependencies
+    if ($result.RemovedBytes -ne 8 -or (Test-Path -LiteralPath $cache) -or !(Test-Path -LiteralPath $build)) {
+        throw 'Dependency scope failure.'
+    }
+    $env:F10_NUGET_CACHE = "$root/bin"
+    if ((& $tool -Build).RemovedBytes) { throw 'Overlapping shared dependency retired.' }
+    $env:F10_NUGET_CACHE = "$root/alias"
+    $null = New-Item -ItemType Junction -Path $env:F10_NUGET_CACHE -Target $build
+    if ((& $tool -Build -WhatIf).ReclaimableBytes) { throw 'Redirected shared cache alias.' }
+    $env:F10_NUGET_CACHE = "$root/shared/packages"
+    $preview = & $tool -Build -WhatIf
+    if ($preview.ReclaimableBytes -ne 3) { throw 'Build preview.' }
+    $dll = "$build/F10Recorder.Desktop.dll"
+    [IO.File]::WriteAllText($dll, '321')
+    if ((& $tool -Build).RemovedBytes -or !(Test-Path -LiteralPath $dll)) { throw 'Changed build retired.' }
+    [IO.File]::WriteAllText($dll, '123')
+    & $tool -Build -Verbose 4>&1 | ForEach-Object {
+        if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message.Contains('Retire 3 bytes')) {
+            [IO.File]::WriteAllText("$build/late.txt", 'arrived during confirmation')
+        }
+    }
+    if (!(Test-Path -LiteralPath "$build/late.txt") -or !(Test-Path -LiteralPath $dll)) {
+        throw 'Confirmation drift damaged output.'
+    }
+    [IO.File]::Move("$build/late.txt", "$root/late.txt")
+    $result = & $tool -Build
+    if ($result.RemovedBytes -ne 3 -or (Test-Path -LiteralPath $build) -or (& $tool).Build.Bytes -ne 0) {
+        throw 'Build cleanup or post-cleanup accounting failed.'
+    }
+    $records = Get-ChildItem -File -LiteralPath "$root/bin","$root/.tools" |
+        Where-Object Name -Match '^(avalonia|nuget-http)\.(?:[a-f0-9]{32}\.)?(owner|retirement\.log|inventory\.json)$'
+    if ((& $tool).AuditBytes -ne ($records | Measure-Object Length -Sum).Sum) { throw 'Missing audit bytes.' }
+    $null = New-Item -ItemType Junction -Path $build -Target "$root/profiles"
+    $redirect = & $tool -Build
+    if ($redirect.RemovedBytes -or !($redirect.Exclusions -match 'Redirected')) { throw 'Junction refusal.' }
+    foreach ($path in "$root/profiles/media","$root/artifacts/evidence") {
+        if ([IO.File]::ReadAllText($path) -cne 'retain') { throw "Protected data changed at $path" }
+    }
+    # A concurrent writer adds an ordinary file or named stream after
+    # the first removal. Keep each partial result in a separate checkout.
+    foreach ($kind in 'file','stream') {
+        $trial = "$root/$kind"
+        $trialTool = "$trial/clean.ps1"
+        $cache = "$trial/.tools/nuget-http"
+        [void][IO.Directory]::CreateDirectory("$trial/.tools")
+        [IO.File]::WriteAllText("$trial/.tools/build.lock", '')
+        foreach ($script in Get-ChildItem -LiteralPath $root -File) {
+            Copy-Item -LiteralPath $script.FullName -Destination $trial
+        }
+        $feed = [IO.Directory]::CreateDirectory("$cache/$('b'*40)`$feed")
+        $arrival = if ($kind -eq 'file') { "$($feed.FullName)/arrived" } else { "$($feed.FullName):arrived" }
+        [IO.File]::WriteAllText("$($feed.FullName)/index.dat", 'download')
+        $lease = [HeldPublication]::new($cache, $false)
+        $id = [guid]::NewGuid().ToString('N')
+        try { [IO.File]::WriteAllText("$cache.$id.inventory.json", ($lease.Inventory | ConvertTo-Json -Compress)) }
+        finally { $lease.Dispose() }
+        [IO.File]::WriteAllText("$cache.owner", "$id $((Get-FileHash "$cache.$id.inventory.json").Hash)")
+        $failure = $null
+        try {
+            & $trialTool -Dependencies -Verbose 4>&1 | ForEach-Object {
+                if ($_ -is [Management.Automation.VerboseRecord]) {
+                    if ($_.Message -match '^Removed .*index\.dat$') {
+                        $writer = [IO.File]::Open($arrival, 'CreateNew', 'Write', 'ReadWrite,Delete')
+                        try { $writer.Write([Text.Encoding]::ASCII.GetBytes('new')) }
+                        finally { $writer.Dispose() }
+                    }
+                } else { $failure = $_ }
+            }
+            throw 'Expected partial retirement.'
+        } catch { if ($_.Exception.Message -notmatch 'may be partial') { throw } }
+        if (!$failure.Failures.Count -or $null -ne $failure.RemovedBytes -or
+            [IO.File]::ReadAllText($arrival) -cne 'new' -or
+            !(Select-String -LiteralPath "$cache.$id.retirement.log" -Pattern '^Failed') -or
+            (Test-Path -LiteralPath "$($feed.FullName)/index.dat") -or (& $trialTool -Dependencies).RemovedBytes) {
+            throw 'Incorrect partial retirement accounting or recovery.'
+        }
+    }
+    # Automatic rotation calls Retire directly after comparing the inventory.
+    $late = "$store/$([guid]::NewGuid().ToString('N'))"
+    [void][IO.Directory]::CreateDirectory($late)
+    [IO.File]::WriteAllText("$late/publication.json", 'original')
+    $held = [HeldPublication]::new($late, $true)
+    try {
+        [IO.File]::WriteAllText("$late/arrival", 'unexpected')
+        try { $held.Retire("$late.retirement.log"); throw 'Accepted a changed publication.' }
+        catch { if ($_.Exception.Message -notmatch 'New entry') { throw } }
+    } finally { $held.Dispose() }
+    if ((Test-Path -LiteralPath "$late.retirement.log") -or
+        [IO.File]::ReadAllText("$late/publication.json") -cne 'original') {
+        throw 'Retirement began after a late arrival.'
+    }
+    'Passed cleanup checks.'
+} finally {
+    $env:F10_SDK_CACHE, $env:F10_NUGET_CACHE = $priorSdk, $priorPackages
+}
