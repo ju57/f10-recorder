@@ -178,11 +178,12 @@ internal static class BoundedRecordingChecks
             typeof(ScenarioTurn).Module.ModuleVersionId, ScenarioTurn.CurrentRevision, DateTimeOffset.UtcNow.AddMinutes(2),
             true, true, true, "active-save", ScenarioTurn.Fingerprint("active-save"), true, true);
         File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
+        string sharedScope = ScenarioTurn.SharedScope();
         void RequireRefusal(string scenario, string message, bool shared = false)
         {
             try
             {
-                ScenarioTurn.Consume(receipt, root, owner, scenario, shared ? ScenarioTurn.SharedScope() : fixtureScope);
+                ScenarioTurn.Consume(receipt, root, owner, scenario, shared ? sharedScope : fixtureScope);
                 throw new InvalidOperationException(message);
             }
             catch (IOException)
