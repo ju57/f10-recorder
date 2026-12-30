@@ -87,7 +87,7 @@ Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**,
 
 Before weakening enforcement, adding suppressions, expanding diagnostic baselines or reducing test coverage, explain the reason, alternatives and narrowest exception. Obtain explicit owner consent in chat. Never post, edit or simulate owner approval.
 
-The [review verifier](.github/scripts/codex_review.py) flags potential protected changes. Inspect the diff even when no advisory appears. Verify consent before merging. One message may authorize both the change and its merge.
+The [review verifier](.github/scripts/codex_review.py) flags potential protected changes. Inspect the diff even when no advisory appears. Every protected change requires explicit owner consent in chat before merge, even when enforcement stays intact. Identify the PR and reviewed SHA, explain the effect, alternatives and narrowest scope, and verify consent for that revision. One message may authorize both the change and its merge.
 
 ### CI events and merge checks
 

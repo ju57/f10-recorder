@@ -30,7 +30,7 @@ test coverage.
   Select [CI](.github/workflows/ci.yml) and focused tests for changed paths.
   Preserve per-profile worker ownership and current-user control. Update the
   [glossary](GLOSSARY.md) for changed terms. Explain [ADR](docs/adr/) departures.
-- **UI, interaction, accessibility or identity** — Use [F10 design](.agents/skills/f10-design/SKILL.md).
+- **UI, interaction, accessibility or identity** — [F10 design](.agents/skills/f10-design/SKILL.md).
 - **Performance** — Measure end-to-end save latency and capture CPU, GPU, RAM
   and disk I/O, including shifted work. Repeat [five-minute benchmarks](docs/beta-spec.md#accepted-numerical-gates).
   Check one and thirty minutes for accuracy, A/V sync, continuity and resource
