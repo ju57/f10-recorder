@@ -83,6 +83,18 @@ $start = [Diagnostics.ProcessStartInfo]::new($Executable, $arguments)
 $start.UseShellExecute = $false; $start.CreateNoWindow = $true; $start.WindowStyle = 'Hidden'
 $start.Environment['DOTNET_ROOT'] = Join-Path $DataDirectory 'no-installed-runtime'
 $start.Environment['DOTNET_ROOT_X64'] = $start.Environment['DOTNET_ROOT']
+function Invoke-ProbeCommand([string]$Command) {
+    $request = [Diagnostics.ProcessStartInfo]::new($Executable)
+    $request.UseShellExecute = $false
+    $request.CreateNoWindow = $true
+    foreach ($arg in $Command,'--data-dir',$DataDirectory) { $request.ArgumentList.Add($arg) }
+    $helper = [Diagnostics.Process]::Start($request)
+    try {
+        if (-not $helper.WaitForExit(45000)) { throw "$Command timed out for $DataDirectory." }
+        if ($helper.ExitCode -ne 0) { throw "$Command exited with $($helper.ExitCode) for $DataDirectory." }
+    } finally { $helper.Dispose() }
+}
+$worker = $null
 $process = [Diagnostics.Process]::Start($start)
 $statusFile = Join-Path $DataDirectory 'status.json'
 function Wait-State([scriptblock]$Condition) {
@@ -98,12 +110,15 @@ function Wait-State([scriptblock]$Condition) {
 }
 try {
     Wait-State { $probeState.Ui -eq 'Avalonia' -and $probeState.Paused -and $probeState.SettingsVisible }
+    $worker = Get-Process -Id $probeState.WorkerProcessId
+    # Hold the original process handle even if the UI exits first.
+    $null = $worker.Handle
     $controlTitle = $probeState.ControlTitle
     if (-not $probeState.DesktopBuild.BuildId) { throw 'Desktop did not report its build identity.' }
     $selected = & $Executable --build-info | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $selected.BuildId -cnotmatch '^[A-F0-9]{64}$' -or
         $selected.BuildId -cne $package.Build.BuildId -or $process.Path -ne $Executable -or
-        (Get-Process -Id $probeState.WorkerProcessId).Path -ne $Executable -or
+        $worker.Id -eq $process.Id -or $worker.Path -ne $Executable -or
         $probeState.DesktopBuild.BuildId -cne $selected.BuildId -or
         $probeState.WorkerBuild.BuildId -cne $selected.BuildId) {
         throw 'Desktop or worker does not match the selected executable.'
@@ -121,8 +136,7 @@ try {
     $notice = [F10PublishedProbe]::Notice($process.Id)
     $before = [F10PublishedProbe]::VisibleBounds($notice, $process.Id)
     # Send through a second copy of the published executable: proves single-instance routing.
-    $toggle = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]::new($Executable, '--overlay --data-dir "' + $DataDirectory + '"'))
-    $toggle.WaitForExit(); if ($toggle.ExitCode -ne 0) { throw 'Published overlay command failed.' }
+    Invoke-ProbeCommand '--overlay'
     Wait-State { $probeState.OverlayVisible }
     # The overlay opens at the left edge. The same card should stay visible on the right.
     $beside = [F10PublishedProbe]::VisibleBounds($notice, $process.Id)
@@ -131,15 +145,25 @@ try {
         $beside.Right -gt $overlay.Left -and $beside.Top -lt $overlay.Bottom -and $beside.Bottom -gt $overlay.Top)) {
         throw 'Notification moved from the right edge or overlapped the controls.'
     }
-    $toggle = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]::new($Executable, '--overlay --data-dir "' + $DataDirectory + '"')); $toggle.WaitForExit()
+    Invoke-ProbeCommand '--overlay'
     Wait-State { -not $probeState.OverlayVisible -and $probeState.SettingsVisible }
     if ((Get-FileHash -LiteralPath (Join-Path $DataDirectory 'settings.json')).Hash -ne $configBefore) { throw 'Cold launch changed recording preferences.' }
-    'Passed: self-contained cold launch, visible Settings, paused state, single-instance commands, notification placement and preserved preferences.'
+    if ($process.HasExited -or $worker.HasExited) { throw 'Published pair exited unexpectedly.' }
 } finally {
-    if (-not $KeepOpen -and -not $process.HasExited) {
-        $quitStart = [Diagnostics.ProcessStartInfo]::new($Executable, '--quit --data-dir "' + $DataDirectory + '"'); $quitStart.UseShellExecute = $false; $quitStart.CreateNoWindow = $true; $quitStart.WindowStyle = 'Hidden'
-        $quit = [Diagnostics.Process]::Start($quitStart); $quit.WaitForExit()
-        if (-not $process.WaitForExit(20000)) { Write-Warning 'The isolated published probe is still running.' }
+    try {
+        if (-not $KeepOpen) {
+            # Profile-specific Quit routes directly to the worker if its UI exited first.
+            Invoke-ProbeCommand '--quit'
+            $uiStopped = $process.WaitForExit(20000)
+            $workerStopped = $worker -and $worker.WaitForExit(20000)
+            if (-not $uiStopped -or -not $workerStopped -or $process.ExitCode -ne 0 -or $worker.ExitCode -ne 0) {
+                throw "Could not verify clean UI and worker shutdown for $DataDirectory."
+            }
+        }
+    } finally {
+        if ($worker) { $worker.Dispose() }
+        $process.Dispose()
     }
 }
-} finally { if ($package) { $package.Lease.Dispose() } }
+'Passed: self-contained cold launch, visible Settings, paused state, single-instance commands, notification placement and preserved preferences.'
+} finally { $package.Lease.Dispose() }

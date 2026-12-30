@@ -34,11 +34,13 @@ as above. Run the following separately with recording off.
 
 - `./tests/run-published.ps1 -Visible` needs an unused default development
   profile. It checks paused Settings, worker identity, conflict handling,
-  unavailable SDK, installed files and startup, then requests graceful quit.
+  unavailable SDK, installed files and startup. After graceful quit it adds
+  a temporary source file, checks stale rejection, opens the older package
+  explicitly, then quits and retains the edit under `artifacts/`.
 - [`./tests/published-smoke.ps1`](published-smoke.ps1) opens ordinary paused
   Settings in a new directory directly under `artifacts/` with test-only
   shortcuts. It dispatches a paused Save, toggles the overlay twice and
-  checks notice placement and unchanged preferences. Add `-PackagePath`
+  checks notice placement, preferences and both process exits. Add `-PackagePath`
   for a trusted explicit package. Avoid `-KeepOpen` unless taking manual
   ownership of the probe. Retain the profiles and logs after shutdown.
 

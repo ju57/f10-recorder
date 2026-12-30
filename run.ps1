@@ -40,21 +40,6 @@ function Get-LaunchPublication {
     try { & "$PSScriptRoot/verify-publication.ps1" -AcquireLease @options }
     catch { throw "Cannot use publication. Run ./build.ps1 -Publish or select a verified -PackagePath. $_" }
 }
-if ($Plan) {
-    if ($Published) {
-        $package = Get-LaunchPublication
-        try { $exe = Join-Path $package.PackagePath 'F10Recorder.Desktop.exe' }
-        finally { $package.Lease.Dispose() }
-    }
-    Write-Output "Build: $(-not ($NoBuild -or $Published)) Offline: $Offline Restart: $Restart. Launch $exe with $data"
-    Write-Output 'Visible paused Settings and independent worker. Global shortcuts and NVIDIA Instant Replay may be affected.'
-    return
-}
-if (-not $IsWindows) { throw 'Use PowerShell 7 on a Windows desktop.' }
-for ($directory = [IO.DirectoryInfo]::new($data); $directory -and $directory.FullName -ne $PSScriptRoot; $directory = $directory.Parent) {
-    if ($directory.LinkTarget) { throw "Refusing redirected development profile path at $directory." }
-}
-. "$PSScriptRoot/development-instance.ps1"
 # Older Desktop versions silently ignore --development. Inspect the assembly
 # metadata without invoking even --build-info on an unknown executable.
 function Test-DevelopmentOutput([string]$Assembly) {
@@ -188,18 +173,30 @@ function Open-DevelopmentWindow([string]$Built) {
     }
 }
 
-$tools = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '.tools'))
-try { $launch = [IO.File]::Open((Join-Path $tools.FullName 'launch.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
-catch [IO.IOException] { throw 'Another development launch is in progress. Retry when it finishes.' }
-$package = $null
+$launch = $package = $null
 try {
+    if (-not $Plan) {
+        if (-not $IsWindows) { throw 'Use PowerShell 7 on a Windows desktop.' }
+        for ($directory = [IO.DirectoryInfo]::new($data); $directory -and $directory.FullName -ne $PSScriptRoot; $directory = $directory.Parent) {
+            if ($directory.LinkTarget) { throw "Refusing redirected development profile path at $directory." }
+        }
+        . "$PSScriptRoot/development-instance.ps1"
+        $tools = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '.tools'))
+        try { $launch = [IO.File]::Open((Join-Path $tools.FullName 'launch.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+        catch [IO.IOException] { throw 'Another development launch is in progress. Retry when it finishes.' }
+    }
     if ($Published) {
         $package = Get-LaunchPublication
         $exe = Join-Path $package.PackagePath 'F10Recorder.Desktop.exe'
         Write-Output "Publication $($package.PackagePath) $($package.Build | ConvertTo-Json -Compress)"
     }
+    if ($Plan) {
+        Write-Output "Build: $(-not ($NoBuild -or $Published)) Offline: $Offline Restart: $Restart. Launch $exe with $data"
+        Write-Output 'Visible paused Settings and independent worker. Global shortcuts and NVIDIA Instant Replay may be affected.'
+        return
+    }
     Invoke-DevelopmentLaunch
 } finally {
     if ($package) { $package.Lease.Dispose() }
-    $launch.Dispose()
+    if ($launch) { $launch.Dispose() }
 }
