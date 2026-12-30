@@ -108,6 +108,13 @@ internal static class BoundedRecordingChecks
         }
         AudioSaveChecks.Run();
         var turn = Guid.NewGuid();
+        if (ActiveSave.Observation("shutdown", "failed", false).Category != "Safety"
+            || ActiveSave.Observation("decode", "inconclusive", true).Category != "Inconclusive"
+            || ActiveSave.Observation("decode", "passed", false).Category != "Safety"
+            || ActiveSave.Observation("save", "failed", true).Category != "Inconclusive")
+        {
+            throw new IOException("Uncertain shutdown or attribution incorrectly resolved.");
+        }
         var owner = Guid.NewGuid();
         string receipt = Path.GetFullPath(Path.Combine(root, $"{turn:D}.json"));
         var approval = new ScenarioTurn(turn, owner, Environment.MachineName, root,
@@ -122,6 +129,21 @@ internal static class BoundedRecordingChecks
         catch (IOException)
         {
         }
+        foreach (var scenario in new[] { "", "desktop-save" })
+        {
+            var invalid = JsonSerializer.SerializeToNode(approval)!;
+            invalid["Scenario"] = scenario;
+            File.WriteAllText(receipt, invalid.ToJsonString());
+            try
+            {
+                ScenarioTurn.Consume(receipt, root, owner, "active-save");
+                throw new InvalidOperationException("Accepted a turn for a different scenario.");
+            }
+            catch (IOException)
+            {
+            }
+        }
+        File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
         if (ScenarioTurn.Consume(receipt, root, owner, "active-save") != approval)
         {
             throw new IOException("Reviewed receipt changed.");
@@ -440,6 +462,8 @@ internal static class BoundedRecordingChecks
             using var preview = JsonDocument.Parse(audio.ToString());
             var scenario = preview.RootElement;
             if (!scenario.GetProperty("Audio").GetBoolean() || scenario.GetProperty("RunArguments")[2].GetString() != "audio-save"
+                || scenario.GetProperty("Mode").GetString() != "Background"
+                || !scenario.GetProperty("Prerequisites").GetString()!.Contains("busy or unknown", StringComparison.Ordinal)
                 || !scenario.GetProperty("Effects").GetString()!.Contains("audible", StringComparison.Ordinal))
             {
                 throw new IOException("Missing system audio or playback notice.");

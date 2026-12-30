@@ -46,6 +46,8 @@ internal static class BoundedRecording
         string preview = JsonSerializer.Serialize(new
         {
             Scenario = args[2],
+            Mode = "Background",
+            Reason = "The owned counter and publication can be observed without activating a window.",
             Profile = Path.Combine(root, "profile"),
             Source = "owned child counter window, same checks assembly via distinct host",
             FixtureHost = BackgroundCounter.Host,
@@ -61,7 +63,8 @@ internal static class BoundedRecording
             ForegroundRequired = false,
             RunArguments = new[] { "--bounded-recording-run", root, args[2], "--reviewed-turn",
                 "<absolute path to coordinator's turn-guid.json>", "--notice-given" },
-            Prerequisites = "Verify assignment, permission, holds, independent plan review and host turn. Announce first.",
+            Prerequisites = "Verify assignment, permission, holds, independent plan review and host turn. Announce first."
+                + (audio ? " Defer if host or playback use is busy or unknown. Leave other media, volume and mute unchanged." : ""),
             Retention = "Keep the manifest, pinned engine, pre-save segments, witnesses and replay through review.",
             Limits = "One worker, one capture, one warm-up save. No external file export, automatic retry or calibration.",
             ControllerSeconds = 25,
