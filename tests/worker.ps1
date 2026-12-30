@@ -19,7 +19,7 @@ $env:DOTNET_ROOT = Split-Path -Parent $sdk
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 $output = Join-Path $root 'bin\worker-checks'
 if (-not $NoBuild) {
-    & (Join-Path $root 'build-avalonia.ps1')
+    & (Join-Path $root 'build.ps1')
     & $sdk build (Join-Path $root 'projects\F10Recorder.WorkerChecks\F10Recorder.WorkerChecks.csproj') -c Release -o $output -m:1 --disable-build-servers -p:UseSharedCompilation=false --ignore-failed-sources
     if ($LASTEXITCODE -ne 0) { throw 'Worker verification build failed.' }
 }

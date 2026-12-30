@@ -10,4 +10,4 @@ $archive = Join-Path $directory 'dotnet-sdk.zip'
 Invoke-WebRequest -Uri $sdkUrl -OutFile $archive
 if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ne $sdkSha512) { throw 'SDK SHA-512 verification failed.' }
 Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $directory 'dotnet') -Force
-Write-Host "Workspace SDK ready. Run .\build-avalonia.ps1 to restore and build Avalonia."
+Write-Host "Workspace SDK ready. Run .\build.ps1 to restore and build Avalonia."

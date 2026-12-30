@@ -31,7 +31,7 @@ generated-source oracle below supplies that separate evidence.
 
 ## Reproduce without device capture
 
-Build with the pinned SDK and `build-avalonia.ps1`; build WorkerChecks to
+Build with the pinned SDK and `build.ps1`; build WorkerChecks to
 `bin/issue14`. Supply an existing approved managed engine root, not a PATH tool.
 The script never provisions or downloads an engine. Preview effects before
 preparing a fresh plan:

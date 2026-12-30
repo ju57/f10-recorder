@@ -12,11 +12,11 @@ Ordinary capture and replay output admission require applicable private storage 
 
 ## Run and install
 
-Development uses the SDK pinned in [global.json](global.json). The initial package restore needs internet access.
+Run these commands in PowerShell 7 from the repository root. Development uses the SDK pinned in [global.json](global.json). The initial package restore needs internet access.
 
 ```powershell
 .\setup-development.ps1 # optional: installs the pinned SDK inside .tools only
-.\build-avalonia.ps1 -Publish
+.\build.ps1 -Publish
 ```
 
 For the Issue #83 Windows qualification build, pass `-QueueEnginePath <path-to-ffmpeg.exe>` to the same build command. It verifies the delayed desktop sampler binary against the pinned SHA-256 and includes it in the build output. Explicit setup or repair uses that binary with the inspection tool and notices from the approved base archive. Omitting the option selects the stock engine.
@@ -25,7 +25,7 @@ The [production queue patch](patches/ffmpeg-9.0.2-queue.patch) applies to FFmpeg
 
 For selected-window minimize testing, use the [window shutdown build](tests/window-capture.md#window-shutdown-build) with `-QueueEnginePath`. It includes the queue patch and lets the encoder finish when a minimized window stops delivering frames. The original queue and stock builds remain separate. Each application build accepts one exact engine digest at runtime.
 
-Without `-Publish`, the build goes to `bin/avalonia`; publishing produces the self-contained Windows application. End users do not need a separate .NET runtime. The prototype installer requires 64-bit Windows 10/11 and an NVIDIA GPU with NVENC; codec availability depends on the actual GPU, driver and engine build.
+Run `.\build.ps1` for a Release build in `bin/avalonia`. Add `-NoRestore` to reuse an existing restore for the same target. Publishing produces the self-contained Windows x64 application in `bin/avalonia-publish`. End users do not need a separate .NET runtime. The prototype installer requires 64-bit Windows 10/11 and an NVIDIA GPU with NVENC; codec availability depends on the actual GPU, driver and engine build.
 
 ```powershell
 .\install.ps1 -NoLaunch

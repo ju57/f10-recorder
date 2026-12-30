@@ -92,7 +92,8 @@ def protected_change(item):
         if (path.startswith((".github/", "tests/guards/", "tests/lint_csharp",
                              "tests/test_lint_csharp"))
                 or path.rsplit("/", 1)[-1] in {"agents.md", "global.json", ".gitattributes",
-                                              "coding-standards.md", "issue-tracker.md", "build-avalonia.ps1"}
+                                              "coding-standards.md", "issue-tracker.md",
+                                              "build-avalonia.ps1", "build.ps1"}
                 or path.endswith((".editorconfig", ".globalconfig", ".ruleset", ".props",
                                   ".targets", ".csproj", ".rsp"))):
             return True

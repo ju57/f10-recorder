@@ -2,7 +2,7 @@ param([switch]$NoLaunch)
 $ErrorActionPreference = 'Stop'
 $publish = Join-Path $PSScriptRoot 'bin\avalonia-publish'
 $source = Join-Path $publish 'F10Recorder.Desktop.exe'
-if (-not (Test-Path -LiteralPath $source)) { & (Join-Path $PSScriptRoot 'build-avalonia.ps1') -Publish }
+if (-not (Test-Path -LiteralPath $source)) { & (Join-Path $PSScriptRoot 'build.ps1') -Publish }
 $appRoot = Join-Path $env:LOCALAPPDATA 'F10Recorder'
 $destination = Join-Path $appRoot 'application'
 New-Item -ItemType Directory -Force -Path $destination | Out-Null

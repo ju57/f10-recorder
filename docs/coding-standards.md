@@ -36,7 +36,7 @@ Use the [pinned SDK](../global.json) on PATH from the repository root.
 | Purpose | Route |
 | --- | --- |
 | Reproduce CI for affected C# changes | Run the source check below, build the consuming projects and run the [locked Release build and Guards](#check-product-behaviour). |
-| Exercise the local app or worker | Use [`./build-avalonia.ps1`](../build-avalonia.ps1) for `bin/avalonia`. Some launchers already run it. Check their plan first. |
+| Exercise the local app or worker | Use [`./build.ps1`](../build.ps1) for `bin/avalonia`. Some launchers already run it. Check their plan first. |
 | Verify a C# change through the running app | Use both routes on the same candidate. Verify the launched binaries and record any custom variant. |
 
 [Core checks on Ubuntu](../.github/workflows/ci.yml) run the same source check.
