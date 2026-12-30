@@ -95,12 +95,17 @@ if (!$parent.PSIsContainer -or ($parent.Attributes -band [IO.FileAttributes]::Re
 $sdk = ./resolve-sdk.ps1
 $env:F10_DOTNET = $sdk
 $env:DOTNET_ROOT = Split-Path $sdk
+$env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 & $sdk restore projects/F10Recorder.WorkerChecks --locked-mode
+if ($LASTEXITCODE) { throw 'WorkerChecks restore failed.' }
 & $sdk build projects/F10Recorder.WorkerChecks -c Release --no-restore "-p:F10QueueEnginePath=$engine" -m:1
+if ($LASTEXITCODE) { throw 'WorkerChecks build failed.' }
 . ./tests/bounded-execution.ps1
 if ($steps -match '^desktop-') {
     & $sdk restore projects/F10Recorder.Desktop --locked-mode
+    if ($LASTEXITCODE) { throw 'Desktop restore failed.' }
     & $sdk restore projects/F10Recorder.AcceptanceUi --locked-mode
+    if ($LASTEXITCODE) { throw 'AcceptanceUi restore failed.' }
     Build-BoundedDesktop -QueueEnginePath $engine
 }
 $batch = [guid]::NewGuid()
