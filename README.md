@@ -33,10 +33,11 @@ For selected-window minimize testing, use the [window shutdown build](tests/wind
 Run `.\build.ps1` for a Release build in `bin/avalonia`. Add `-NoRestore` to reuse an existing restore for the same target. Publishing creates a fresh self-contained Windows x64 package under `bin/publications`. Run `./verify-publication.ps1` to check the selected package offline before installation. See [publication checks](docs/coding-standards.md#application-publications). End users do not need a separate .NET runtime. The prototype installer requires 64-bit Windows 10/11 and an NVIDIA GPU with NVENC. Codec availability depends on the actual GPU, driver and engine build.
 
 ```powershell
-.\install.ps1 -NoLaunch
+.\install.ps1 -WhatIf
+.\install.ps1
 ```
 
-Installation copies the application, runtime and license notices to `%LOCALAPPDATA%\F10Recorder\application`, prepares the approved managed FFmpeg dependency, and enables Windows sign-in startup. `-NoLaunch` suppresses the immediate application launch; startup is still enabled. Omitting it launches the app, subject to profile activation, pause and storage-admission checks. Quit existing recorder processes before reinstalling. Use an isolated profile and the relevant effects plan for verification.
+[Development installation](docs/coding-standards.md#development-installation) verifies the latest matching publication and installs it under `%LOCALAPPDATA%\F10Recorder\application`. It never builds, seeds settings or changes Windows sign-in startup. Quit the recorder and wait for pending work first. Add `-Launch` only to start F10 normally after installation. Use `-PackagePath <trusted-package-directory>` to choose another compatible publication explicitly.
 
 Setup downloads the pinned FFmpeg 9.0.2 package when no verified managed copy exists; a verified copy can be reused offline. F10 authenticates its private engine before probes and launches and ignores external PATH/profile-controlled engines. Missing or rejected bytes require explicit **Repair recording engine** or setup; worker restarts do not download dependencies. The exact package's notices and corresponding-source arrangement remain release requirements.
 
@@ -44,15 +45,7 @@ Setup downloads the pinned FFmpeg 9.0.2 package when no verified managed copy ex
 
 Double-click the tray icon, choose **Settings…**, or launch the executable again to open the running editor. Configure Capture, Audio, Controls and Storage there. Replay pause/resume is immediate; other edits use **Apply changes**. Valid existing preferences take precedence over defaults.
 
-Shortcut defaults currently depend on how the profile was created:
-
-| Action | Fresh `Settings` defaults | Profile created by `install.ps1` |
-| --- | --- | --- |
-| Save replay | F10 | Ctrl+Shift+F10 |
-| Open/close overlay | Alt+Z | Ctrl+Shift+F9 |
-| Take screenshot | Alt+F1 | Ctrl+Shift+F8 |
-
-These differences are present in [Settings.cs](src/Settings.cs) and [install.ps1](install.ps1); this documentation cleanup does not change them. Check **Controls** for your actual bindings. A registered shortcut conflict is reported; choose an available shortcut.
+[New profiles](src/Settings.cs) use F10 to save a replay, Alt+Z for the overlay and Alt+F1 for a screenshot. Existing valid bindings are preserved, including shortcuts from older installations. Check **Controls** for your actual bindings. A registered shortcut conflict is reported. Choose an available shortcut.
 
 Replays are MP4 files in an application-name subfolder below the recordings root, normally Videos/F10 Recorder. Naming uses the foreground application at save time; whole-monitor history can span several applications. Screenshots are full-resolution PNGs in their separate destination, normally Pictures/F10 Recorder, and remain available while replay is paused. Existing clips are never automatically deleted.
 

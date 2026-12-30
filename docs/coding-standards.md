@@ -213,6 +213,47 @@ for successive edits, shared readers and protected history. It retires
 ordinary packages, so use a disposable checkout. Both checks accept
 `-Offline` after a successful ordinary online `-Publish`.
 
+## Development installation
+
+Use [install.ps1](../install.ps1) on x64 Windows only for a deliberate
+per-user installation. Use `./run.ps1` for isolated UI inspection.
+Quit F10 first and wait for the worker and any accepted saves to finish.
+Run `./install.ps1 -WhatIf` to validate and preview, then `./install.ps1`
+to install. Both serialize across worktrees for this Windows user.
+Each invocation independently verifies the selected publication and
+pins its files. Republish with `./build.ps1 -Publish` if missing or stale.
+
+Use `./install.ps1 -PackagePath <directory>` for a trusted compatible
+publication from another checkout. This skips checkout freshness only.
+The manifest does not authenticate the publisher. Use a separate Windows
+account for a legacy installation without a verifiable manifest or for
+older or unrelated revisions. Replacement requires the same or a newer
+runtime and local Git history proving ancestry when revisions differ.
+Use a separate Windows account for a different build of the same
+revision or to replace a dirty build with a different build. Ancestry
+alone cannot establish that uncommitted changes survived.
+
+Installation stages a complete application, verifies it and retains the
+previous directory under `%LOCALAPPDATA%\F10Recorder\previous-<id>`.
+Preserve staging and previous directories after a failure. The installer
+leaves preferences, shortcuts, activation, pause, recovery data, media
+and Windows startup alone. Only `-Launch` opens F10 normally, which can
+activate existing recording preferences. Use the application's explicit
+engine repair if its managed recording dependency is missing.
+
+In a disposable Windows checkout after publication, preview
+[tests/install.ps1](../tests/install.ps1) with `-Plan`, then run it
+without that switch. It redirects LOCALAPPDATA to a fresh directory
+under `artifacts/`, temporarily adds source and payload markers, exercises
+concurrent previews and retains two application copies. It intercepts
+launch requests without starting F10. Allow 1 GiB beyond the publication.
+Pass `-OlderPackage <directory>` for an earlier revision. To check
+cross-worktree replacement, publish with a local source change in a
+second trusted checkout of the same revision and pass its root via
+`-DirtyCheckout`. This retains a third installation. Use `-CheckStartup`
+only in a disposable Windows account to compare the sign-in entry
+after default installation and at completion.
+
 ## Prepare a development recording engine
 
 Ordinary UI work needs no engine. On Windows x64, reserve 2 GiB free on
