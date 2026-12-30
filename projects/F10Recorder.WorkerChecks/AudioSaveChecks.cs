@@ -80,8 +80,47 @@ internal static class AudioSaveChecks
         }
     }
 
+    static void CheckExportClosure()
+    {
+        foreach (var uncertainty in new[] { "none", "decoder", "mux", "source" })
+        {
+            var lifetime = new ReplayExportLifetime();
+            var request = new ReplayExportRequest(new("unused", "", 60, 20, 60, "h264_nvenc", ".ts", true, true),
+                new(0, 9, 9), [], "unused", "unused", new());
+            try
+            {
+                AudioSave.Observe(lifetime, request, running =>
+                {
+                    if (uncertainty == "mux")
+                    {
+                        request.Closure.BeginPacketMux();
+                    }
+                    if (uncertainty == "source")
+                    {
+                        request.Closure.SourceOpened();
+                    }
+                    running(true);
+                    if (uncertainty != "decoder")
+                    {
+                        running(false);
+                    }
+                    throw new AudioSave.InconclusiveException("No usable marker.");
+                });
+                throw new IOException("Inconclusive audio result was swallowed.");
+            }
+            catch (AudioSave.InconclusiveException)
+            {
+                if (lifetime.Stopped != (uncertainty == "none"))
+                {
+                    throw new IOException("Unexpected audio reservation state with uncertainty: " + uncertainty);
+                }
+            }
+        }
+    }
+
     internal static void Run()
     {
+        CheckExportClosure();
         var interval = AudioSave.Interior(226500);
         if (interval.Start != 211d / 60 || interval.End != 751d / 60 || interval.Seconds != 9)
         {

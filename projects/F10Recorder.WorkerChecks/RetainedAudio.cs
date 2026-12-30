@@ -32,7 +32,6 @@ internal sealed partial class ActiveSave
         using var pin = TrustedStorage.PinDirectories(destination);
         string? failure = null;
         var reservation = new ScenarioReservation(destination, budget);
-        bool exporting = false;
         var build = typeof(ActiveSave).Module.ModuleVersionId;
         try
         {
@@ -86,21 +85,19 @@ internal sealed partial class ActiveSave
             {
                 Copy($"chunk-{i:D9}.ts", $"available-{i:D2}.ts", 8 << 20);
             }
-            exporting = true;
-            AudioSave.Export(destination, clock, cutoff, scenario.CheckStorage, value => scenario._decoderRunning = value);
-            reservation.ConfirmStopped();
+            AudioSave.Export(destination, clock, cutoff, scenario.CheckStorage, scenario._audioExport);
         }
         catch (Exception error)
         {
             failure = error.ToString();
             Console.Error.WriteLine(failure);
-            if (!exporting)
-            {
-                reservation.ConfirmStopped();
-            }
         }
         finally
         {
+            if (scenario._audioExport.Stopped)
+            {
+                reservation.ConfirmStopped();
+            }
             reservation.Dispose();
             scenario.Write("manifest", new
             {
@@ -109,6 +106,7 @@ internal sealed partial class ActiveSave
                 build,
                 exportRevision = ScenarioTurn.CurrentRevision,
                 failure,
+                exportStopped = scenario._audioExport.Stopped,
                 reservation.Released,
                 budget.CommitmentBytes,
                 retainedBytes = Measure(destination),

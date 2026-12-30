@@ -13,6 +13,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
     ActiveSaveScope? _scope;
     CalibrationSourceReference? _render;
     readonly RenderLifetime _renderLifetime = new();
+    readonly ReplayExportLifetime _audioExport = new();
     WindowPickerItem? _row;
     double _start;
     double _stop;
@@ -141,7 +142,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 {
                     Record("before-release");
                     if ((scenario._counter == null || scenario._stop > 0) && !scenario._decoderRunning
-                        && scenario._renderLifetime.Closed)
+                        && scenario._renderLifetime.Closed && scenario._audioExport.Stopped)
                     {
                         reservation.ConfirmStopped();
                     }
@@ -358,7 +359,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 _scope.Witness.WriteAvailable(Path.Combine(root, $"available-{i:D2}.ts"), i);
             }
             _saveSubmitted = true;
-            AudioSave.Export(root, _scope.Clock, cutoff, CheckStorage, value => _decoderRunning = value);
+            AudioSave.Export(root, _scope.Clock, cutoff, CheckStorage, _audioExport);
             return true;
         }
         if (done == null || admission == null || video == null)

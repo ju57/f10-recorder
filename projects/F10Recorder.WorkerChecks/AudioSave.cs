@@ -99,7 +99,20 @@ internal static class AudioSave
         return new((firstPts + 90000) / 90000d, (firstPts + 900000) / 90000d, 9);
     }
 
-    internal static void Export(string root, MediaClock? clock, long cutoff, Action check, Action<bool> running)
+    internal static void Observe(ReplayExportLifetime lifetime, ReplayExportRequest request, Action<Action<bool>> run)
+    {
+        using var scope = lifetime.Begin();
+        try
+        {
+            run(running => lifetime.ChildStopped(!running));
+        }
+        finally
+        {
+            lifetime.ObserveRequest(request);
+        }
+    }
+
+    internal static void Export(string root, MediaClock? clock, long cutoff, Action check, ReplayExportLifetime lifetime)
     {
         string Source(int n) => Path.Combine(root, $"available-{n:D2}.ts");
         using var first = File.OpenRead(Source(1));
@@ -125,10 +138,19 @@ internal static class AudioSave
         {
             MaximumPacketBytes = 128L << 20
         };
+        Observe(lifetime, request, running => ExportAndVerify(root, clock, cutoff, request, check, running));
+    }
+
+    static void ExportAndVerify(string root, MediaClock clock, long cutoff, ReplayExportRequest request,
+        Action check, Action<bool> running)
+    {
+        var interval = request.Interval;
+        double begin = interval.Start, end = interval.End;
+        var inputs = request.Inputs;
         ReplaySaveExport.Run(request, (_, _) => throw new IOException("External export is outside the private limit."),
             check, ReplaySaveExport.DefaultConstruction);
         if (request.ManagedMux is not { Closed: true, InputHashesComplete: true, State: "Completed" }
-            || !request.IndexReaders.Joined || request.IndexBatch?.FinishedSources != inputs.Length)
+            || !request.IndexReaders.Joined || request.IndexBatch?.FinishedSources != inputs.Count)
         {
             throw new IOException("Unconfirmed managed export closure.");
         }
