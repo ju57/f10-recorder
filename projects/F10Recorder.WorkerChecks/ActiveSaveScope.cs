@@ -81,6 +81,7 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
         }
     }
     public WindowSelection Fixture => fixture;
+    public string? PlaybackEndpoint => endpoint;
     public long OutputLimit => 128L << 20;
 
     internal Settings Configuration(string executable, string windowClass) => new()

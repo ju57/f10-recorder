@@ -3,6 +3,83 @@ namespace F10Recorder;
 
 internal static class AudioSaveChecks
 {
+    sealed class CapacityFiles(ReplayVolumeCapacity capacity) : ReplayFiles
+    {
+        internal override ReplayVolumeCapacity ObserveCapacity(string directory) => capacity;
+    }
+
+    internal static void CheckStorage(string root)
+    {
+        var profile = Path.Combine(root, "profile");
+        var cache = Path.Combine(profile, "buffer");
+        var authority = Path.Combine(root, "authority");
+        var output = Path.Combine(root, "clips");
+        foreach (var path in new[] { root, profile, cache, authority, output })
+        {
+            TrustedStorage.CreatePrivateDirectory(path);
+        }
+        var capacity = ReplayStorage.ObserveCapacity(root) with
+        {
+            AvailableBytes = 120L << 30
+        };
+        using var scope = new ActiveSaveScope(root, new(0, 0, 0, Guid.Empty),
+            BoundedVolume.Plan(capacity), endpoint: "fixture");
+        using var watch = new FunctionalWatchdog(TimeSpan.FromSeconds(10), () => TimeSpan.Zero,
+            () => throw new IOException("Unexpected offline timeout."));
+        scope.Writer.Start(0, watch, () => { });
+        try
+        {
+            scope.Writer.BeforeWrite(scope.Writer.Volume.StopBytes);
+            using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(profile, authority),
+                new ReplayVolumeReservations(authority), new CapacityFiles(capacity), bounded: scope);
+            var settings = scope.Configuration("fixture.exe", "fixture");
+            storage.RequireAdmission(cache, output, settings);
+            var key = ReplayPlaybackKey.From(settings);
+            bool stopped = false;
+            void Begin(ReplayPlaybackKey candidate, bool window = true, int minutes = 1) =>
+                storage.BeginCapture(null, cache, output, () => stopped = true, replayMinutes: minutes,
+                    playback: candidate, window: window);
+            void Reject(ReplayPlaybackKey candidate, bool window = true, int minutes = 1)
+            {
+                try
+                {
+                    Begin(candidate, window, minutes);
+                }
+                catch (IOException)
+                {
+                    return;
+                }
+                storage.CompleteCapture(true);
+                throw new IOException("Unexpected private audio key admitted.");
+            }
+            Reject(new(1, false, ""));
+            Reject(new(1, true, ""));
+            Reject(new(1, true, "different"));
+            Reject(new(5, true, "fixture"));
+            Reject(key, window: false);
+            Reject(key with
+            {
+                TrackLayout = AudioTrackLayout.Separate
+            });
+            Reject(key with
+            {
+                Canvas = WindowCanvas.Native900
+            });
+            Reject(key, minutes: 5);
+            Begin(key);
+            storage.CompleteCapture(true);
+            if (stopped || storage.Hold.Held)
+            {
+                throw new IOException("Private audio capture guard failed.");
+            }
+            Console.WriteLine("Passed bounded audio storage admission, BeginCapture and closure without devices.");
+        }
+        finally
+        {
+            scope.Writer.Stop();
+        }
+    }
+
     internal static void Run()
     {
         using var release = new ManualResetEventSlim();

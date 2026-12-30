@@ -11,6 +11,10 @@ internal interface IBoundedWorker
     }
     void Validate(Settings settings, string cache, WindowCanvas canvas);
     bool MatchesAudio(Settings settings);
+    string? PlaybackEndpoint
+    {
+        get;
+    }
     void ObserveClock(MediaClock clock, Func<bool>? continuousPlayback);
     ReplayCaptureHeadroom Headroom(string cache, string output);
     string OpenSegments(Settings settings, WindowTargetSnapshot target, string directory);

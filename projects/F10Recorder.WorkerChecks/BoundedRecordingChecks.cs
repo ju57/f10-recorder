@@ -107,6 +107,7 @@ internal static class BoundedRecordingChecks
             throw new IOException("Controlled source discontinuity or missing history escaped validation.");
         }
         AudioSaveChecks.Run();
+        AudioSaveChecks.CheckStorage(Path.GetFullPath(Path.Combine(root, "audio-storage")));
         var turn = Guid.NewGuid();
         if (ActiveSave.Observation("shutdown", "failed", false).Category != "Safety"
             || ActiveSave.Observation("decode", "inconclusive", true).Category != "Inconclusive"

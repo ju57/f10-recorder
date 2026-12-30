@@ -229,23 +229,27 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                         throw new IOException("Owned counter is not independently selectable by the worker.");
                     }
                     _row = new WindowPickerItem(choice);
+                    string? endpoint = audio
+                        ? LoopbackAudio.PlaybackDevices().SingleOrDefault(device => device.IsDefault)?.Id
+                            ?? throw new IOException("Missing default playback endpoint.")
+                        : null;
+                    _scope = new ActiveSaveScope(root, _row.Selection, volume, _writer, endpoint);
+                    var config = _scope.Configuration(choice.Executable, choice.ClassName);
+                    _scope.Validate(config, Path.Combine(root, "profile", "buffer"), WindowCanvas.FullHd);
+                    ReplayStorageCoordinator.RequireBoundedProfile(_scope, ReplayPlaybackKey.From(config),
+                        config.CaptureMode == "window");
                     if (audio)
                     {
                         _stage = "coded playback";
                         _writer.RequireOpen();
                         _render = new CalibrationSourceReference(root,
-                            mode: CalibrationSourceReference.PlaybackMode.BoundedShort, lifetimeProof: _renderLifetime);
-                        if (string.IsNullOrWhiteSpace(_render.Endpoint))
-                        {
-                            throw new IOException("Missing default playback endpoint.");
-                        }
+                            mode: CalibrationSourceReference.PlaybackMode.BoundedShort, lifetimeProof: _renderLifetime,
+                            expectedEndpoint: endpoint);
                     }
                     _writer.RequireOpen();
-                    _scope = new ActiveSaveScope(root, _row.Selection, volume, _writer, _render?.Endpoint);
                     _stage = "worker";
                     _start = elapsed.Elapsed.TotalSeconds;
-                    _worker = new ScenarioWorker(root, _scope, _scope.Configuration(choice.Executable, choice.ClassName),
-                        paused: false);
+                    _worker = new ScenarioWorker(root, _scope, config, paused: false);
                 }
                 _stage = "warm-up";
                 WorkerStatus before;

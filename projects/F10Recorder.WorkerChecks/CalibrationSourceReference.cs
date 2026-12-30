@@ -41,12 +41,12 @@ internal sealed partial class CalibrationSourceReference : IDisposable
         return (float)(.045 * envelope * Math.Sin(2 * Math.PI * frequency * within));
     }
     internal CalibrationSourceReference(string root,long qualificationArmQpc=0,PlaybackMode mode=PlaybackMode.Reference,
-        RenderLifetime lifetimeProof = null)
+        RenderLifetime lifetimeProof = null, string expectedEndpoint = null)
     {
         this.mode = mode;
         this.root = root;this.qualificationArmQpc=qualificationArmQpc;
         if(qualificationArmQpc<0)throw new IOException("Negative qualification arm");
-        thread = new Thread(Render) { IsBackground = true, Name = "C00-source-render-reference" };
+        thread = new Thread(() => Render(expectedEndpoint)) { IsBackground = true, Name = "C00-source-render-reference" };
         thread.SetApartmentState(ApartmentState.MTA);
         lifetimeProof?.Track(thread);
         thread.Start();
@@ -54,7 +54,7 @@ internal sealed partial class CalibrationSourceReference : IDisposable
         catch { stopping = true; if (!thread.Join(5000)) throw new IOException("Failed reference constructor has unconfirmed render closure."); ready.Dispose(); throw; }
     }
     internal void Check() { if (error != null) throw new IOException("Independent source reference failed.", error); }
-    void Render()
+    void Render(string expectedEndpoint)
     {
         IntPtr enumerator = IntPtr.Zero, device = IntPtr.Zero, client = IntPtr.Zero, render = IntPtr.Zero, clock = IntPtr.Zero, format = IntPtr.Zero;
         bool started = false, initialized = false, clockRunning=false; long submitted = 0; int rows = 0;
@@ -67,6 +67,10 @@ internal sealed partial class CalibrationSourceReference : IDisposable
             HR(Method<DefaultEndpoint>(enumerator, 4)(enumerator, 0, 0, out device));
             HR(Method<DeviceId>(device, 5)(device, out var name));
             try { Endpoint = Marshal.PtrToStringUni(name); } finally { Marshal.FreeCoTaskMem(name); }
+            if (mode == PlaybackMode.BoundedShort && (string.IsNullOrWhiteSpace(Endpoint) || Endpoint != expectedEndpoint))
+            {
+                throw new IOException("Default playback endpoint changed after private storage validation.");
+            }
             iid = new("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2");
             HR(Method<Activate>(device, 3)(device, in iid, 23, IntPtr.Zero, out client));
             HR(Method<GetFormat>(client, 8)(client, out format));
