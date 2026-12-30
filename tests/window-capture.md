@@ -1,5 +1,9 @@
 # Experimental selected-window capture
 
+For routine worker and Desktop checks, start with [bounded recording](test-effects.md#bounded-recording).
+Use the ordinary live path below for remaining product integration and
+qualification requirements.
+
 This development branch adds an explicit **Application window** video source. Old
 profiles retain monitor capture. No installation or default switch is implied.
 `tests/window-capture.ps1` defaults to headless synthetic monitor compatibility;
@@ -25,6 +29,64 @@ The isolated checks below cover paused worker behavior, standalone acquisition
 and export from closed inputs separately. The [reference PC recovery check](../docs/research/selected-window-recovery.md)
 used the integrated worker, an opt-in clock build and a private one-minute
 admission. Other builds need their own evidence or verified compatibility.
+
+## Bounded worker interruption
+
+For functional minimize, ambiguity and restore checks, use the
+[window clock build](#window-shutdown-build) of WorkerChecks. Preview from
+the checkout with an existing private parent and a fresh output directory.
+
+```powershell
+$checksExe = 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10Recorder.WorkerChecks.exe'
+& $checksExe --bounded-recording-plan artifacts/window-01 window-interruption
+```
+
+This low-level preview shows effects only. Execute through the
+[bounded sequence](test-effects.md#bounded-recording) with its permission,
+preflight, independent review and single-use turn checks. Announce
+the visible windows in advance. The owned counter minimizes without
+activation, shows a same-title decoy, then hides it and restores the original
+without requesting focus. No audio, games, display capture or Desktop UI.
+
+One private worker can make two sequential 1080p60 H.264 NVENC captures
+at 20 Mbps with a one-minute buffer and one save each. The runner reserves
+the entire preview commitment on the output volume, including both captures
+and exports, before capture. The controller has 25 seconds plus five for
+shutdown, then 15 seconds for independent decoding. Keep both publications,
+segment witnesses, paint timestamps, plans and failure records for review.
+
+Check for a stopped producer and available history while minimized and
+ambiguous, then a different replay session after automatic restoration.
+Compare the decoded frames with the completed segments and source paint
+clock for each interval. Missing counters are inconclusive. A repeated
+decoy code is evidence of substitution. This check covers the corresponding
+video-only worker observations from the live route. Keep separate evidence
+for screenshots, UI, audio, physical presentation, games, duration and
+production storage qualification. Use the [standalone minimize check](#stop-on-minimize)
+only for its distinct producer-level observations.
+
+### Desktop warning and recovery
+
+Use `desktop-warning` with the same window build and the matching private
+Desktop from [Build-BoundedDesktop](bounded-execution.ps1). Preview with
+`Get-BoundedSequence` and use the same permission, review and storage
+checks as above. Announce the passive notices and tray icon as well as
+the counter windows. This route keeps the two captures and both saves.
+Only the controller requests saves. Desktop follows the same worker.
+
+Compare the native-visible Avalonia cards and tray text in
+`warning/observed.json` with worker state and the command timestamps in
+`warning-result.json`. Check the two-second warning deadline from the
+minimize command and ten-second recovery from restore. A past-tense
+interruption may remain briefly. Check dismissal without repeated or
+stale advice. Missing samples or late feedback require investigation
+before attributing a product defect. Reuse the worker evidence when
+investigating presentation alone.
+
+Keep [installed fullscreen host checks](../docs/architecture.md#build-and-packaging),
+physical legibility, real-game and attended presentation checks separate.
+The private host cannot opt into the installed UIAccess path. Rehearse
+and coordinate any attended checks before requesting user intervention.
 
 ## Loss and recovery
 
@@ -333,16 +395,16 @@ after close. Decode both clips even when the shutdown check fails.
   window open atomic with validation.
 - Minimize/loss clears current readiness, stops acquisition and retains completed
   footage for saving. Save waits for producer and storage closure. A new press
-  after loss ends at the earliest of the frozen clock, the last closed segment
-  and the last complete video frame covered by the final AAC packet. The AAC
-  check uses the retained transport timestamps and the 33-bit wrap boundary.
+  after loss cannot exceed the frozen clock or last closed segment. For indexed
+  60 FPS H.264 transport, F10 also checks the last physical picture boundary,
+  including for silent windows. With audio, the final AAC packet must cover
+  that picture. The check accounts for the 33-bit timestamp wrap boundary.
   If the final row cannot be verified, F10 checks just the preceding row.
   Save stays unavailable when neither row can be verified or the segment list
   was unreadable at closure. Each inspection reads up to 8 MiB from one
   protected file with a five-second cancellation deadline.
-  For a new request with verified audio history, the listed end cannot
-  exceed the last physical picture boundary. A first segment timestamp
-  rounded up to six decimal places is mapped back to its frame boundary.
+  For verified history, a first segment timestamp rounded up to six decimal
+  places is mapped back to its frame boundary.
   This prevents a false extra frame or a false subsecond rejection.
   An earlier accepted request keeps its original endpoint and can fail if the
   source never reached it. At least one usable second must remain after warmup

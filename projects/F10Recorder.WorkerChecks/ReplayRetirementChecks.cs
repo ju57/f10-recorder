@@ -619,6 +619,24 @@ internal static class ReplayRetirementChecks
         }
     }
 
+    static void CheckSilentWindowTail(string root, bool damaged)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(root, damaged ? "invalid-window" : "silent-window")).FullName;
+        var info = new ReplaySessionInfo(folder, Path.Combine(folder, "segments.csv"), 60, 20, 60,
+            "h264_nvenc", ".ts", false, false);
+        byte[] tail = ReplayTransportChecks.Fixture(silentWindow: true);
+        File.WriteAllBytes(Path.Combine(folder, "chunk-000000000.ts"), [1, 2]);
+        File.WriteAllBytes(Path.Combine(folder, "chunk-000000001.ts"), damaged ? tail[..188] : tail);
+        File.WriteAllText(info.Manifest, "chunk-000000000.ts,0,2.783333\nchunk-000000001.ts,2.783333,2.816667\n");
+        using var cache = new ReplayCache();
+        var id = cache.RegisterSession(new ReplayAudioTrackChecks.GeneratedSource(info, folder, null, true));
+        cache.StopWindowAcquisitionAsync(id, Stopwatch.GetTimestamp()).GetAwaiter().GetResult();
+        var expected = damaged ? ReplayHistoryConfirmation.Unverified : ReplayHistoryConfirmation.Available;
+        Require(cache.ConfirmStoppedHistory(id) == expected &&
+            cache.GetStatus(id).BufferedSeconds == (damaged ? 0 : 169d / 60),
+            "Silent window loss did not use the verified picture boundary.");
+    }
+
     static void CheckStoppedTail(string root, bool twoFailures)
     {
         string folder = Directory.CreateDirectory(Path.Combine(root, twoFailures ? "both-tails" : "last-tail")).FullName;
@@ -936,6 +954,8 @@ internal static class ReplayRetirementChecks
                 }
             }
             Check("retained-separate-audio", () => CheckTrackCoverage(root));
+            Check("silent-window-tail", () => CheckSilentWindowTail(root, false));
+            Check("invalid-window-tail", () => CheckSilentWindowTail(root, true));
             Check("previous-verified-tail", () => CheckStoppedTail(root, false));
             Check("no-verified-tail", () => CheckStoppedTail(root, true));
             Check("exit-before-repair", () => CheckDisplayNotice(root, DisplayEvent.ObservedExit));

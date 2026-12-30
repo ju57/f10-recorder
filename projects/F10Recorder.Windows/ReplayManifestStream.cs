@@ -16,13 +16,14 @@ internal sealed class ReplayManifestStream
     readonly Regex entry;
     readonly Queue<string> lines = new();
     readonly Func<string, string, List<Segment>> read;
+    readonly Action<long> beforePublish;
     readonly TaskCompletionSource completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     Exception failure;
     long lastIndex = -1;
     double lastStart = -1, lastEnd = -1;
 
     internal ReplayManifestStream(string directory, string extension, int maximumEntries,
-        Func<string, string, List<Segment>> read = null)
+        Func<string, string, List<Segment>> read = null, Action<long> beforePublish = null)
     {
         if (maximumEntries is < 1 or > 4000 || extension is not (".ts" or ".mkv"))
         {
@@ -32,6 +33,7 @@ internal sealed class ReplayManifestStream
         manifest = Path.Combine(this.directory, "segments.csv");
         this.maximumEntries = maximumEntries;
         this.read = read ?? ReplaySelection.Read;
+        this.beforePublish = beforePublish;
         entry = new Regex("^(chunk-([0-9]{9})" + Regex.Escape(extension) +
             "),([0-9]+(?:\\.[0-9]+)?),([0-9]+(?:\\.[0-9]+)?)$", RegexOptions.CultureInvariant);
     }
@@ -41,6 +43,28 @@ internal sealed class ReplayManifestStream
         if (line == null || (!line.StartsWith("chunk-", StringComparison.Ordinal) && !line.Contains(',')))
         {
             return false;
+        }
+        // Never block a history reader on a pending transport pipe. The normal
+        // publication gate below rechecks completion and sequence after drain.
+        if (beforePublish != null && line.Length <= 256 && !completed.Task.IsCompleted)
+        {
+            var candidate = entry.Match(line);
+            if (candidate.Success)
+            {
+                try
+                {
+                    beforePublish(long.Parse(candidate.Groups[2].Value, CultureInfo.InvariantCulture));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                    or ArgumentException or OverflowException)
+                {
+                    lock (gate)
+                    {
+                        failure ??= error;
+                    }
+                    return true;
+                }
+            }
         }
         lock (gate)
         {

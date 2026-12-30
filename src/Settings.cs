@@ -241,10 +241,15 @@ namespace F10Recorder
         static readonly object s_gate = new object();
         public static string DirectoryPath;
         public static string FileName = "recorder.log";
+        internal static Func<int, bool> CanAppend;
         public static void Write(string message)
         {
             lock (s_gate)
             {
+                if (CanAppend != null && !CanAppend(64 + System.Text.Encoding.UTF8.GetByteCount(message ?? "")))
+                {
+                    return;
+                }
                 try
                 {
                     string path = Path.Combine(DirectoryPath, FileName);

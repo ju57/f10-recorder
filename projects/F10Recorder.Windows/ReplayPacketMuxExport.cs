@@ -85,9 +85,9 @@ internal static class ReplayPacketMuxExport
                 ??
                     new(request.Partial, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 65536,
                     FileOptions.SequentialScan);
-            if (pipeline)
+            if (pipeline || request.MaximumPacketBytes.HasValue)
             {
-                guardedOutput = new(output, Check);
+                guardedOutput = new(output, Check, request.MaximumPacketBytes);
             }
             writer = new((Stream)guardedOutput ?? output, request.Info.FramesPerSecond,
                 plan.FirstFrame / (double)request.Info.FramesPerSecond - request.Interval.Start,

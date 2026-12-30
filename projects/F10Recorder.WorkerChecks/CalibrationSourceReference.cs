@@ -7,12 +7,12 @@ namespace F10Recorder;
 
 // Explicit v10 and selected-window fixtures only. It is not a
 // recorder/audio-clock replacement. No native call occurs in Signal/CheckBounds.
-internal sealed class CalibrationSourceReference : IDisposable
+internal sealed partial class CalibrationSourceReference : IDisposable
 {
     internal const int Rate = 48000, Block = 96000, Symbol = 2400;
     internal const string Policy = ReplayCalibrationCatalog.SameCaptureOracle;
     readonly string root;
-    internal enum PlaybackMode { Reference, WindowShort, WindowMinute }
+    internal enum PlaybackMode { Reference, WindowShort, WindowMinute, BoundedShort, Readiness }
     readonly PlaybackMode mode;
     readonly long qualificationArmQpc;
     readonly Thread thread;
@@ -40,18 +40,21 @@ internal sealed class CalibrationSourceReference : IDisposable
         double envelope = Math.Min(1, Math.Min(within * 1000, (.05 - within) * 1000));
         return (float)(.045 * envelope * Math.Sin(2 * Math.PI * frequency * within));
     }
-    internal CalibrationSourceReference(string root,long qualificationArmQpc=0,PlaybackMode mode=PlaybackMode.Reference)
+    internal CalibrationSourceReference(string root,long qualificationArmQpc=0,PlaybackMode mode=PlaybackMode.Reference,
+        RenderLifetime lifetimeProof = null, string expectedEndpoint = null)
     {
         this.mode = mode;
         this.root = root;this.qualificationArmQpc=qualificationArmQpc;
         if(qualificationArmQpc<0)throw new IOException("Negative qualification arm");
-        thread = new Thread(Render) { IsBackground = true, Name = "C00-source-render-reference" };
-        thread.SetApartmentState(ApartmentState.MTA); thread.Start();
+        thread = new Thread(() => Render(expectedEndpoint)) { IsBackground = true, Name = "C00-source-render-reference" };
+        thread.SetApartmentState(ApartmentState.MTA);
+        lifetimeProof?.Track(thread);
+        thread.Start();
         try { if (!ready.Wait(5000)) throw new IOException("Reference render startup5s deadline."); Check(); }
         catch { stopping = true; if (!thread.Join(5000)) throw new IOException("Failed reference constructor has unconfirmed render closure."); ready.Dispose(); throw; }
     }
     internal void Check() { if (error != null) throw new IOException("Independent source reference failed.", error); }
-    void Render()
+    void Render(string expectedEndpoint)
     {
         IntPtr enumerator = IntPtr.Zero, device = IntPtr.Zero, client = IntPtr.Zero, render = IntPtr.Zero, clock = IntPtr.Zero, format = IntPtr.Zero;
         bool started = false, initialized = false, clockRunning=false; long submitted = 0; int rows = 0;
@@ -64,6 +67,10 @@ internal sealed class CalibrationSourceReference : IDisposable
             HR(Method<DefaultEndpoint>(enumerator, 4)(enumerator, 0, 0, out device));
             HR(Method<DeviceId>(device, 5)(device, out var name));
             try { Endpoint = Marshal.PtrToStringUni(name); } finally { Marshal.FreeCoTaskMem(name); }
+            if (mode == PlaybackMode.BoundedShort && (string.IsNullOrWhiteSpace(Endpoint) || Endpoint != expectedEndpoint))
+            {
+                throw new IOException("Default playback endpoint changed after private storage validation.");
+            }
             iid = new("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2");
             HR(Method<Activate>(device, 3)(device, in iid, 23, IntPtr.Zero, out client));
             HR(Method<GetFormat>(client, 8)(client, out format));
@@ -72,6 +79,20 @@ internal sealed class CalibrationSourceReference : IDisposable
             if (tag == 0xFFFE && (ushort)Marshal.ReadInt16(format,16) >= 22 && Marshal.PtrToStructure<Guid>(format + 24) == new Guid("00000003-0000-0010-8000-00aa00389b71")) tag = 3;
             if (tag != 3 || channels != 2 || rate != Rate || bits != 32 || Marshal.ReadInt16(format,12) != 8 || Marshal.ReadInt32(format,8) != Rate * 8)
                 throw new IOException("Reference requires unchanged stereo48k float mix; no device reconfiguration.");
+            if (mode is PlaybackMode.Readiness or PlaybackMode.BoundedShort)
+            {
+                var observation = ReadPlayback(device, Endpoint);
+                Console.WriteLine(JsonSerializer.Serialize(observation));
+                if (!observation.Ready)
+                {
+                    throw new IOException("Host or playback endpoint is busy, muted, disconnected or unverified.");
+                }
+                if (mode == PlaybackMode.Readiness)
+                {
+                    ready.Set();
+                    return;
+                }
+            }
             Guid session = Guid.NewGuid();
             HR(Method<Initialize>(client, 3)(client, 0, 0, 1_000_000, 0, format, in session));
             HR(Method<GetUInt>(client, 4)(client, out uint capacity));
@@ -85,6 +106,10 @@ internal sealed class CalibrationSourceReference : IDisposable
             void Fill(uint count)
             {
                 if (count == 0) return;
+                if (mode == PlaybackMode.BoundedShort && submitted + count > 16 * Rate)
+                {
+                    throw new IOException("Bounded system audio playback limit reached.");
+                }
                 HR(Method<GetBuffer>(render, 3)(render, count, out var data));
                 try
                 {
@@ -97,7 +122,12 @@ internal sealed class CalibrationSourceReference : IDisposable
                 finally { HR(Method<ReleaseBuffer>(render, 4)(render, count, 0)); }
                 submitted += count;
             }
-            Fill(capacity); HR(Method<Simple>(client, 10)(client)); started = true; watch.Restart();
+            Fill(capacity);
+            if (mode == PlaybackMode.BoundedShort && (!ReadPlayback(device, Endpoint).Ready || stopping))
+            {
+                throw new IOException("Playback readiness changed before render start.");
+            }
+            HR(Method<Simple>(client, 10)(client)); started = true; watch.Restart();
             if (mode != PlaybackMode.Reference)
                 File.WriteAllText(Path.Combine(root, "source-reference-policy.json"), JsonSerializer.Serialize(new {
                     Policy = "selected-window-diagnostic", Endpoint, Rate, channels, blockSamples = Block, symbolSamples = Symbol,
@@ -142,6 +172,12 @@ internal sealed class CalibrationSourceReference : IDisposable
     {
         stopping = true;
         if (!thread.Join(5000)) throw new IOException("Reference render closure unconfirmed.");
+        if (mode == PlaybackMode.Readiness)
+        {
+            ready.Dispose();
+            Check();
+            return;
+        }
         using(var process=Process.GetCurrentProcess())
             File.WriteAllText(Path.Combine(root,"source-reference-costs.json"),JsonSerializer.Serialize(new {
                 renderThreadAbsent=true,seconds=lifetime.Elapsed.TotalSeconds,processCpuMilliseconds=process.TotalProcessorTime.TotalMilliseconds-initialCpu,

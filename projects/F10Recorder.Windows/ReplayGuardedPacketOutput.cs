@@ -4,13 +4,14 @@ namespace F10Recorder;
 
 // Packet readers borrow the Save owner's storage guard. Keep their owner
 // responsive while Windows is extending, writing or flushing the main file.
-internal sealed class ReplayGuardedPacketOutput(Stream destination, Action check) : Stream
+internal sealed class ReplayGuardedPacketOutput(Stream destination, Action check, long? maximumBytes = null) : Stream
 {
     internal const int Capacity = 1024 * 1024;
     readonly byte[] buffer = new byte[Capacity];
     int used;
     Task pending;
     bool failed;
+    long charged;
     internal bool Joined => pending == null || pending.IsCompleted;
 
     void Run(Func<CancellationToken, Task> operation)
@@ -70,6 +71,14 @@ internal sealed class ReplayGuardedPacketOutput(Stream destination, Action check
     }
     public override void Write(ReadOnlySpan<byte> bytes)
     {
+        if (maximumBytes is long limit)
+        {
+            if (charged > limit - bytes.Length || Position > limit - bytes.Length)
+            {
+                throw new IOException("Private MP4 write ceiling exceeded.");
+            }
+            charged += bytes.Length;
+        }
         while (!bytes.IsEmpty)
         {
             int count = Math.Min(bytes.Length, buffer.Length - used);

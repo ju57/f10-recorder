@@ -24,6 +24,7 @@ internal static class ReplayHybridPlanChecks
                     "All selected source streams require one common-clock translation.");
             }
         const int rate = 60;
+        ActiveWarmUp();
         // A silent display interruption left fourteen complete seconds and
         // 21 pictures. Both CSV endpoints rounded up by a third of a µs.
         var silent = Enumerable.Range(0, 15).Select(n =>
@@ -113,6 +114,35 @@ internal static class ReplayHybridPlanChecks
         var warm = ReplayHybridPlan.Create(regular, new(0, 2, 300), 60, false);
         Require(warm.FirstFrame == 0 && warm.EndFrame == 120, "Video-only warm-up invented requested history.");
         Console.WriteLine("Passed: hybrid physical cuts at1/5/30minutes,24/60/120FPS,33-bit epoch mapping, honest warm-up and source/AAC gap rejection.");
+    }
+
+    static void ActiveWarmUp()
+    {
+        const double press = 12.5041157;
+        foreach (int first in new[] { 145, 146 })
+        {
+            var source = Enumerable.Range(0, 11).Select(n => Input(first + 60 * n, 60, 60))
+                .Select(s => s with { Start = Math.Round(s.Start, 6), End = Math.Round(s.End, 6) }).ToArray();
+            List<Segment> segments = [new() { Start = source[0].Start }];
+            var interval = ReplayInterval.AtRequest(segments, press, 60, verifiedActiveFps: 60);
+            var plan = ReplayHybridPlan.Create(source, interval, 60, false);
+            Require(plan.FirstFrame == first && plan.Parts[0].First == 0 && interval.End == press &&
+                plan.EndFrame == 751, "Active warm-up skipped an eligible picture or changed the press.");
+            Require(ReplayInterval.AtRequest(segments, press, 60).Start == segments[0].Start,
+                "Unverified history was adjusted.");
+            var limited = ReplayInterval.AtRequest(segments, 61, 60, verifiedActiveFps: 60);
+            Require(limited.LimitedHistory && ReplayHybridPlan.FrameAtOrAfter(limited.Start, 60) == first,
+                "A later availability-limited press lost the first picture.");
+            double checkpoint = Math.BitIncrement(first / 60d);
+            var unsaved = interval.Since(checkpoint);
+            Require(unsaved.Start == checkpoint && ReplayHybridPlan.Create(source, unsaved, 60, false).FirstFrame ==
+                first + 1, "Only new footage included a picture before the checkpoint.");
+            double later = first / 60d + 60.0000001;
+            var full = ReplayInterval.AtRequest(segments, later, 60, verifiedActiveFps: 60);
+            Require(full.Start == later - 60 && full.End == later &&
+                ReplayHybridPlan.FrameAtOrAfter(full.Start, 60) == first + 1,
+                "Rounded a full request into the preceding picture.");
+        }
     }
 
     internal static ReplayTransportInput Input(long firstFrame, int count, int fps)

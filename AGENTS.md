@@ -45,8 +45,9 @@ test coverage.
   user media, settings, startup state and game/NVIDIA preferences.
   Restore temporary changes and stop only task-owned processes.
 - Before harnesses, recordings, calibration or expensive trials, apply
-  [experiment admission](tests/experiment-contract.md). Start offline. A rebuild alone
-  never justifies recalibration.
+  [experiment admission](tests/experiment-contract.md). Reuse evidence and start
+  offline. For routine recording checks use the [bounded worker or Desktop](tests/test-effects.md#bounded-recording).
+  Preserve qualification gates. A rebuild alone never justifies recalibration.
   Serialize shared capture, calibration and benchmarks. Verify
   [recording permission](tests/experiment-contract.md#recording-permission)
   per batch or retry. Microphone use requires explicit opt-in.
