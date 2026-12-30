@@ -96,6 +96,10 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         void Record(string checkpoint)
         {
             bool released = reservation?.Released == true;
+            if (scenario._writer.SafetyStopped && scenario._stopReason == StopReason.None)
+            {
+                scenario._stopReason = StopReason.Storage;
+            }
             var observation = Observation(scenario._stage, verdict, released, scenario._stopReason);
             var result = new
             {
@@ -168,33 +172,38 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             verdict = "failed";
         }
         Record("manifest");
-        return verdict == "passed" && reservation?.Released == true ? 0 : 1;
+        return verdict == "passed" && reservation?.Released == true && scenario._stopReason == StopReason.None ? 0 : 1;
     }
 
     static long Measure(string path) =>
         RecordingFootprintSession.MeasureOutput(path, directory => directory.EnumerateFileSystemInfos());
 
-    void CheckStorage()
+    void CheckStorage() => ObserveStorage(false);
+
+    void Poll() => ObserveStorage(true);
+
+    void ObserveStorage(bool heartbeat)
     {
+        // Both the footprint scan and the independent writer sample must succeed.
+        // Leave the safety stop latched if either observation throws.
+        var previous = _stopReason;
+        _stopReason = StopReason.Storage;
         _peak = Math.Max(_peak, Measure(root));
         if (_peak >= volume.StopBytes || _scope?.MetadataExceeded == true)
         {
-            _stopReason = StopReason.Storage;
             throw new IOException("Private trial reached the stop threshold.");
         }
         var sample = ReplayStorage.ObserveCapacity(root);
         if (sample.AvailableBytes < _freeRequired || sample.Volume != volume.Capacity.Volume
             || sample.AllocationUnit != volume.Capacity.AllocationUnit)
         {
-            _stopReason = StopReason.Storage;
             throw new IOException("Private storage identity or reserved capacity was lost.");
         }
-    }
-
-    void Poll()
-    {
-        CheckStorage();
-        _writer.Observe(ReplayStorage.ObserveCapacity(root));
+        if (heartbeat)
+        {
+            _writer.Observe(ReplayStorage.ObserveCapacity(root));
+        }
+        _stopReason = previous;
     }
 
     void PrepareEngine()

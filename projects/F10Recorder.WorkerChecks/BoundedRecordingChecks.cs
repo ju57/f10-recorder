@@ -320,7 +320,7 @@ internal static class BoundedRecordingChecks
                 writer.Observe(observation);
                 throw new InvalidOperationException("Observation lost identity or capacity without stopping.");
             }
-            catch (IOException) when (stopped.IsSet)
+            catch (IOException) when (stopped.IsSet && writer.SafetyStopped)
             {
             }
             try
@@ -339,7 +339,7 @@ internal static class BoundedRecordingChecks
             var writer = new BoundedWriter(BoundedVolume.Plan(sample));
             writer.Start(1L << 30, watch, stopped.Set);
             Interlocked.Add(ref seconds, 4);
-            if (!stopped.Wait(3000))
+            if (!stopped.Wait(3000) || !writer.SafetyStopped)
             {
                 throw new IOException("Missing observation did not stop the writer independently.");
             }

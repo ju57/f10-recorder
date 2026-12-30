@@ -122,6 +122,10 @@ internal sealed class BoundedWriter(BoundedVolume volume)
     Lazy<Task>? _stop;
     long _remaining;
     bool _closed;
+    internal bool SafetyStopped
+    {
+        get; private set;
+    }
 
     internal void Start(long? competingBytes, FunctionalWatchdog watch, Action stopAndVerifyRelease)
     {
@@ -171,6 +175,7 @@ internal sealed class BoundedWriter(BoundedVolume volume)
                 _watch.Poll();
                 return;
             }
+            SafetyStopped = true;
         }
         Stop();
         throw new IOException("Missing or changed private volume observation or insufficient reserved space.");
@@ -211,6 +216,10 @@ internal sealed class BoundedWriter(BoundedVolume volume)
         Lazy<Task>? stop;
         lock (_gate)
         {
+            if (!_closed && _watch != null && !_watch.IsSupervising(Stop))
+            {
+                SafetyStopped = true;
+            }
             _closed = true;
             stop = _stop;
         }

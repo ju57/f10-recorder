@@ -368,16 +368,16 @@ after close. Decode both clips even when the shutdown check fails.
   window open atomic with validation.
 - Minimize/loss clears current readiness, stops acquisition and retains completed
   footage for saving. Save waits for producer and storage closure. A new press
-  after loss ends at the earliest of the frozen clock, the last closed segment
-  and the last complete video frame covered by the final AAC packet. The AAC
-  check uses the retained transport timestamps and the 33-bit wrap boundary.
+  after loss cannot exceed the frozen clock or last closed segment. For indexed
+  60 FPS H.264 transport, F10 also checks the last physical picture boundary,
+  including for silent windows. With audio, the final AAC packet must cover
+  that picture. The check accounts for the 33-bit timestamp wrap boundary.
   If the final row cannot be verified, F10 checks just the preceding row.
   Save stays unavailable when neither row can be verified or the segment list
   was unreadable at closure. Each inspection reads up to 8 MiB from one
   protected file with a five-second cancellation deadline.
-  For a new request with verified audio history, the listed end cannot
-  exceed the last physical picture boundary. A first segment timestamp
-  rounded up to six decimal places is mapped back to its frame boundary.
+  For verified history, a first segment timestamp rounded up to six decimal
+  places is mapped back to its frame boundary.
   This prevents a false extra frame or a false subsecond rejection.
   An earlier accepted request keeps its original endpoint and can fail if the
   source never reached it. At least one usable second must remain after warmup

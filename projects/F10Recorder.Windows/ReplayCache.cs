@@ -219,7 +219,10 @@ internal sealed partial class ReplayCache : IDisposable
         internal long? StoppedAtQpc;
         // A voluntary pause freezes the same bounds without inventing a source loss.
         internal ReplaySourceLoss? Loss;
-        internal bool VerifyRetainedBounds => History != null && (Info.RecordAudio || Loss != ReplaySourceLoss.Window);
+        // Every supported transport, including a silent window, can have a CSV
+        // endpoint rounded past the last physical picture. Only owned, indexed
+        // sources have this proof. Never move an already accepted cutoff.
+        internal bool VerifyRetainedBounds => History != null;
         internal double? FrozenSourceEnd;
         internal ReplayHistoryConfirmation Confirmation;
         internal readonly HashSet<Task> Saves = [];
