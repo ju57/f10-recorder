@@ -1,7 +1,9 @@
 param([string]$Executable, [string]$DataDirectory, [switch]$KeepOpen)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $Executable) { $Executable = Join-Path $root 'bin\avalonia-publish\F10Recorder.Desktop.exe' }
+if (-not $Executable) {
+    $Executable = Join-Path (& "$root/verify-publication.ps1").PackagePath 'F10Recorder.Desktop.exe'
+}
 $customData = -not [string]::IsNullOrWhiteSpace($DataDirectory)
 if (-not $DataDirectory) { $DataDirectory = Join-Path $root ('artifacts\published-smoke-' + (Get-Date -Format 'yyyyMMdd-HHmmss')); $customData = $true }
 $DataDirectory = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($DataDirectory))
