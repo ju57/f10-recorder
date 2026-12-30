@@ -1,18 +1,37 @@
+<img src="docs/design/assets/f10-logo.png" alt="F10 keycap" width="104">
+
 # F10
 
-F10 aims to be a lightweight, high-performance, open-source ShadowPlay alternative for Windows and Linux. Fast replay saves and low CPU/GPU, RAM and disk overhead are primary design goals.
+Save the last few minutes of gameplay with one hotkey. F10 is an open-source
+alternative to NVIDIA ShadowPlay. Recordings stay on your computer. F10 uploads
+neither footage nor telemetry.
 
-**Current status: Windows/NVIDIA prototype using C#/.NET and Avalonia. Linux capture is not implemented; public binary release preparation is incomplete.** The modern .NET/Avalonia application is the only maintained product. F10's own code is [MIT licensed](LICENSE); dependency licenses are described in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+## Features
 
-The prototype saves recent local footage with a configurable global hotkey. It supports monitor capture and experimental selected-window capture, system audio, screenshots, and an independent recorder worker. Closing Settings hides the editor; **Quit** stops the application and worker when active work permits. No recording or telemetry is uploaded.
+- Keep 1–30 minutes of replay history with system audio. New profiles start at five minutes.
+- Capture a monitor or try experimental single-window capture.
+- Save MP4 replays and full-resolution PNG screenshots with configurable shortcuts.
 
-Replay length is configurable from **1 to 30 minutes**. Represented new-profile defaults are five minutes, primary monitor, system audio, native display resolution at 60 FPS, and H.264 at 20 Mbps. Existing valid preferences and shortcuts survive migration. Unversioned profiles wait for explicit Resume; migration itself never starts capture. The approved new-user setup and Overview shell remain separate implementation work.
+## Current status
 
-Ordinary capture and replay output admission require applicable private storage calibration. **No qualified empirical model is shipped.** Missing or stale calibration rejects acquisition/save admission; building or installing the prototype does not establish recording readiness. See [storage admission](docs/storage-admission.md) and [the runtime architecture](docs/architecture.md).
+**Windows 10/11 x64 prototype for NVIDIA GPUs.** Public binaries are still in
+preparation. [Linux capture](docs/architecture.md#cross-platform-direction) is planned.
+
+You can try Settings without recording. Recording requires an
+[approved engine](docs/development.md#prepare-a-development-recording-engine)
+and valid [storage calibration](docs/storage-admission.md). No qualified model
+ships with the prototype. Missing or stale calibration blocks capture and replay saves.
+
+### Fullscreen compatibility
+
+Exclusive fullscreen can freeze capture or leave you without a replay.
+Try Borderless or Windowed and check for motion in a short saved clip.
+Game compatibility, HDR, device changes and NVIDIA coexistence remain
+[under evaluation](docs/beta-spec.md#fullscreen-coverage).
 
 ## Quick start
 
-Use Git and PowerShell 7 from the checkout root on Windows 10/11 x64.
+From the checkout root, use PowerShell 7 on Windows with Git installed.
 The first build needs internet access for locked packages and auditing.
 
 ```powershell
@@ -20,144 +39,62 @@ The first build needs internet access for locked packages and auditing.
 ./run.ps1 -Plan
 ```
 
-If the SDK is missing, [select an existing SDK or prepare the pinned version](docs/development.md#sdk-selection).
-Missing UI output is expected before the first build. No installation or recording engine is needed.
-**Even paused Settings can interrupt NVIDIA Instant Replay and register global shortcuts.**
+[Select or prepare the pinned SDK](docs/development.md#sdk-selection) if needed.
+Missing UI output is expected before the first build.
 
-```powershell
-./run.ps1
-```
-
-Look for **F10 (Development)** with replay paused. Compare the printed build ID with
-[the running app and worker](docs/development.md#identify-a-desktop-build).
-Closing Settings hides it. Choose **Quit** from the tray before rebuilding.
-
-The [development guide](docs/development.md) covers profiles, offline builds,
-published apps, recording prerequisites, installation, recovery and cleanup.
+**Opening Settings can interrupt NVIDIA Instant Replay and register global
+shortcuts even while replay is paused.** When ready, run `./run.ps1`.
+Look for **F10 (Development)** with replay paused. You can
+[verify the running build](docs/development.md#identify-a-desktop-build).
 
 ## Basic usage
 
-Double-click the tray icon, choose **Settings…**, or launch the executable again to open the running editor. Configure Capture, Audio, Controls and Storage there. Replay pause/resume is immediate; other edits use **Apply changes**. Valid existing preferences take precedence over defaults.
+Double-click the tray icon to open Settings. Pause or resume replay immediately.
+Choose **Apply changes** for other edits. Check **Controls** for conflicts and
+existing bindings, which take precedence over [new profile defaults](src/Settings.cs).
 
-[New profiles](src/Settings.cs) use F10 to save a replay, Alt+Z for the overlay and Alt+F1 for a screenshot. Existing valid bindings are preserved, including shortcuts from older installations. Check **Controls** for your actual bindings. A registered shortcut conflict is reported. Choose an available shortcut.
+| Shortcut | Action |
+| --- | --- |
+| F10 | Save a replay, normally under Videos/F10 Recorder |
+| Alt+Z | Open the overlay. Press Escape to dismiss it. |
+| Alt+F1 | Take a screenshot, even while paused, normally under Pictures/F10 Recorder |
 
-Replays are MP4 files in an application-name subfolder below the recordings root, normally Videos/F10 Recorder. Naming uses the foreground application at save time; whole-monitor history can span several applications. Screenshots are full-resolution PNGs in their separate destination, normally Pictures/F10 Recorder, and remain available while replay is paused. Existing clips are never automatically deleted.
+During warm-up, saves need at least one second of history. Wait for the final
+save result before quitting. Clips are grouped by the foreground app at save
+time, but monitor replays can include other apps. F10 never auto-deletes clips.
 
-The overlay offers Save replay, Screenshot, Pause/Resume and Recording settings. Escape, its close button or the backdrop dismisses it. Tray actions and `F10Recorder.exe --overlay` / `--screenshot` invoke the corresponding controls. Wait for the final save result before quitting: request acceptance is distinct from a checked, published MP4. Warm-up saves disclose available/requested history and require at least one second.
+Closing Settings hides it. Choose **Quit** from the tray before rebuilding.
 
-### Fullscreen compatibility
+### Uninstall
 
-F10 targets Windowed, Borderless and modern optimized Fullscreen for beta. A game's Fullscreen label alone cannot tell you how Windows displays it. In genuine exclusive fullscreen, recording can freeze or leave you without a replay. If that happens, try Borderless or Windowed Fullscreen and check that a short saved clip shows moving gameplay before relying on replay.
-
-See the [beta coverage decision](docs/beta-spec.md#fullscreen-coverage) and [post-beta work](https://github.com/ju57/f10-recorder/issues/106). Game compatibility, HDR fidelity, source/device transitions and NVIDIA coexistence are not broadly qualified. Showing capture-excluded F10 surfaces interrupted NVIDIA Instant Replay in a controlled comparison, including paused UI. See [window capture](tests/window-capture.md) and [the architecture](docs/architecture.md) for the precise limits. The [accepted visual direction](docs/brand-guidelines.md) describes the intended UI rebuild.
-
-## Verify
-
-Select checks by changed behavior and their [documented launch effects](tests/test-effects.md). Preview supported `-Plan` routes before execution. Follow the [recording policy](tests/experiment-contract.md#recording-permission) and [artifact cleanup procedures](tests/artifact-lifecycle.md#scoped-cleanup).
-
-Portable checks need no GPU or capture:
-
-```powershell
-$sdk = ./resolve-sdk.ps1
-& $sdk restore projects/F10Recorder.CoreChecks --locked-mode
-if ($LASTEXITCODE) { throw 'Core restore failed.' }
-$output = Join-Path artifacts ("core-checks-" + [guid]::NewGuid())
-& $sdk run --project projects/F10Recorder.CoreChecks -c Release --no-restore -p:ContinuousIntegrationBuild=true -- $output
-```
-
-Use the [effects index](tests/test-effects.md) to find worker, migration, security, clock, replay and native checks. Expensive game measurements also require [experiment admission](tests/experiment-contract.md). Hosted CI and synthetic checks do not establish live capture, gaming overhead or release qualification. Local evidence belongs under ignored `artifacts/`.
-
-## Contributing
-
-Follow [AGENTS.md](AGENTS.md) and keep local authorization outside version control.
-
-Follow the [coding standards](docs/coding-standards.md) and use the [glossary](GLOSSARY.md) for shared terms.
-
-Use a feature branch and open a pull request against `main`. Follow the [review requirements](docs/agents/issue-tracker.md#review-before-merge). Mark drafts ready to start GitHub Codex review. Every PR needs that review on its latest commit.
-
-Merge requires **Core checks (Ubuntu)**, **Windows build**, **Codex PR review**, resolved conversations and linear history. Direct pushes, force pushes and branch deletion are blocked on `main`, including for administrators. Agents need explicit owner approval in chat to merge the exact reviewed head. Pin the merge to that SHA and obtain fresh approval if it changes.
-
-[CI](.github/workflows/ci.yml) checks Markdown formatting with markdownlint-cli2 and local links with Lychee. Ready PRs run the portable Linux and Windows suites unless they qualify for the documentation shortcut below. Hosted CI does not validate GPU capture or fullscreen games. Use the local Windows/NVIDIA migration suite for those checks. CI is read-only. A separate [review workflow](.github/workflows/codex-review.yml) reads PR metadata and can write commit statuses. It runs only trusted code from `main`. Action versions are pinned to commit hashes. Keep recordings, machine paths, credentials, vendor binaries and raw reverse-engineering extracts out of PRs.
-
-### Protected changes
-
-Before weakening enforcement, adding suppressions, expanding diagnostic baselines or reducing test coverage, explain the reason, alternatives and narrowest exception. Obtain explicit owner consent in chat. Never post, edit or simulate owner approval.
-
-The [review verifier](.github/scripts/codex_review.py) flags potential protected changes. Inspect the diff even when no advisory appears. Every protected change requires explicit owner consent in chat before merge, even when enforcement stays intact. Identify the PR and reviewed SHA, explain the effect, alternatives and narrowest scope, and verify consent for that revision. One message may authorize both the change and its merge.
-
-### CI events and merge checks
-
-Drafts run Markdown, artifact and review checks. Marking a PR ready starts
-a fresh run. Label changes and new commits replace earlier automatic runs.
-Ready PRs and main pushes that change only regular Markdown documents under
-`docs/`, `README.md` or `GLOSSARY.md` can skip the portable and Windows suites.
-Markdown and local links must pass. Both required gates verify the routing
-decision and expected suite results. CI changes and mixed changes run both
-suites. Add `full-ci` to force both suites on any PR, including drafts.
-Tags and manual dispatches always run both suites.
-
-On full runs the Windows build gate requires every Windows development job.
-The Windows suites check the bounded recording controller offline and compile
-the bounded Desktop harness without launching it. Separate disposable runners
-check setup and offline builds, build identity, publication, rotation, storage
-compatibility across seven synthetic rebuilds, installation with uninstall,
-and recovery. Installation and recovery prepare the approved engine and
-publish from source. They compare
-sign-in state in the runner account and use private installation directories.
-Use the [launcher checks](tests/test-effects.md#development-launcher)
-on a local Windows desktop for visible Settings, worker identity and restart.
-Hosted launch checks cover rejection paths without opening a window.
-
-For merge, check the latest automatic ready PR event on the current head
-and labels. Require both gates from attempt one and a separate current
-Codex review. Reject cancelled runs, missing jobs and stale or partial
-reruns. Diagnose failures from the original job logs. Manual runs and
-retries are diagnostic only. Test event changes with
-`python -B .github/scripts/test_ci_events.py` and verify hosted results.
-Keep tag testing offline. Test manual dispatch only with separate
-authorization. After merge, check the main push by merge SHA.
-If a required event disappears, pause merges, repair the workflow through
-review and recheck affected events before resuming. Never bypass missing
-checks. See the [archived rollout procedure](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/ci-events.md#verify-a-rollout).
-
-## Public release milestones
-
-The near-term target is a **Windows + NVIDIA public beta**, with Linux following separately. The [beta specification](docs/beta-spec.md) owns accepted behavior and mandatory release gates; the [release plan](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/release-plan.md) retains milestone ordering and the dated planning decisions. Current delivery scope and completion are recorded in GitHub issues. Source integration, planning closeout and passing CI do not establish binary-release acceptance.
-
-Remaining beta work includes faster qualified replay saves, new-footage save policy and queues, manual recording, audio/device integration, the accepted interface, supported hardware/game qualification, trusted offline packaging, signing and external-beta acceptance. The [ticket graph](https://github.com/ju57/f10-recorder/blob/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs/beta-implementation-tickets.md) is the publication-time map; follow its live issue links for current dependencies and state.
-
-The [beta work packages](https://github.com/ju57/f10-recorder/issues/10)
-progress from approved scope through security and capture, recording
-features, integrated UI, frozen candidate qualification and external
-validation. Only the maintainer can approve the exact public artifacts.
-For historical paths cited in the beta specification, see the
-[planning archive](https://github.com/ju57/f10-recorder/tree/c14c84d9ab42cdc4e1fb866d4a3d6a86daad44a1/docs).
-The current [design references](docs/design/README.md) include the
-approved logo and layouts.
-
-## Cross-platform direction
-
-Initial hardware scope is NVIDIA on Windows and Linux; AMD and Intel are outside the initial release scope. Linux X11 and Wayland need separately qualified capture/audio, shortcuts, ownership and packaging. Avalonia UI support supplies no recording backend. See [platform and architecture details](docs/architecture.md#cross-platform-direction).
+Quit F10 and preview removal with `./uninstall.ps1 -WhatIf`. Follow
+[removal and recovery](docs/development.md#development-installation)
+to preserve profiles and media.
 
 ## Documentation
 
-| Source | Responsibility |
-| --- | --- |
-| Current GitHub issue | Agreed delivery scope, acceptance and live completion/dependency state |
-| [Beta specification](docs/beta-spec.md) | Accepted product requirements, numerical gates and release criteria |
-| [ADRs](docs/adr/) and [glossary](GLOSSARY.md) | Architectural decisions and shared terminology |
-| [Development guide](docs/development.md) | Local setup, build, launch, publication, installation and cleanup |
-| [Coding standards](docs/coding-standards.md) | Code organization, C# conventions, resource ownership and verification |
-| [Brand guide](docs/brand-guidelines.md) | Approved visual direction; [design skill](.agents/skills/f10-design/SKILL.md) routes UI work |
-| [Architecture](docs/architecture.md) | Runtime mechanisms and candidate-specific limitations |
-| [Test-effects index](tests/test-effects.md) and linked test pages | Verification procedures, effects, bounds and evidence limits |
-| [Agent guidance](AGENTS.md) and [issue workflow](docs/agents/issue-tracker.md) | Repository work and issue/PR closeout conventions |
-| Dated research, review and verification reports | Findings bound to their stated candidate, workload and retained evidence |
+- [Development](docs/development.md) covers builds, profiles, installation and recovery.
+- [Architecture](docs/architecture.md), [decisions](docs/adr/) and the [glossary](GLOSSARY.md) explain the recorder.
+- [Brand guidelines](docs/brand-guidelines.md) and [design references](docs/design/README.md) define the interface.
+- [Test effects](tests/test-effects.md) describes checks, safeguards and evidence limits.
 
-An approved amendment identifies the requirement it changes, records its approval/source, and is linked from the affected documentation. A newer timestamp alone does not override an accepted requirement. Keep each rule in its owning document and use links elsewhere. Current task scope does not silently reduce product requirements or release gates. Historical reports preserve their original results; verify applicability before reusing them.
+### Public release milestones
 
-## Uninstall
+The first target is a Windows/NVIDIA public beta. The [beta specification](docs/beta-spec.md)
+defines requirements and release gates. [Issues](https://github.com/ju57/f10-recorder/issues)
+track delivery. Only the maintainer can approve exact public artifacts.
 
-For the transitional Windows installation, quit F10 and preview with
-`./uninstall.ps1 -WhatIf`. Follow [removal and recovery](docs/development.md#development-installation)
-before removing files or the sign-in entry. Preserve your profiles and media.
+Link approved amendments from affected documents and identify the changed
+requirement and approval source. Neither recency nor task scope overrides
+accepted requirements. Check that historical evidence applies to the build
+and workload before reusing it.
+
+## Contributing
+
+Start with the [contributor guide](CONTRIBUTING.md) to choose work, find
+checks and open a pull request.
+
+## License
+
+F10 uses the [MIT license](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES)
+for dependency licenses.

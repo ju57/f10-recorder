@@ -68,7 +68,7 @@ uncertain results. Preserve unresolved findings and active holds.
 ## Review before merge
 
 Use Matt Pocock's `code-review` skill for implementation,
-infrastructure and [protected changes](../../README.md#protected-changes).
+infrastructure and [protected changes](../../CONTRIBUTING.md#protected-changes).
 Reuse applicable reviews performed by the implementation workflow.
 Recheck subsequent changes according to their impact.
 
@@ -80,9 +80,19 @@ Investigate findings, verify corrections and document justified
 disagreements. Resolve outstanding findings before merging.
 
 Verify the current base, reviewed head and merge eligibility.
-Assess intervening changes to main and refresh the branch when
-necessary. Revalidate affected behaviour and obtain fresh approval
-if the head changes.
+Assess intervening changes to main, refresh when necessary and
+revalidate affected behaviour.
+
+Verify the latest automatic CI run for the current PR head and labels.
+Investigate failures using original logs. Manual runs and retries are
+diagnostic only.
+
+Verify authorization for the exact reviewed SHA and pin the merge
+to it. Check the main push by merge SHA afterwards.
+
+If a required event disappears, pause merges, repair the workflow
+through review and recheck affected events before resuming.
+Never bypass missing checks.
 
 ## Delivery and closeout
 
