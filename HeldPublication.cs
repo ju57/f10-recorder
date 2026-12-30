@@ -247,6 +247,7 @@ public sealed class HeldPublication : IDisposable
 
     void RetireHeld(string journal, string reason)
     {
+        CheckMembership();
         using var log = new StreamWriter(new FileStream(journal, FileMode.CreateNew, FileAccess.Write)) { AutoFlush = true };
         var drive = new DriveInfo(Path.GetPathRoot(_root));
         log.WriteLine($"Retiring {_root} {reason}. Free {drive.AvailableFreeSpace}");

@@ -166,6 +166,20 @@ try {
             throw 'Incorrect partial retirement accounting or recovery.'
         }
     }
+    # Automatic rotation calls Retire directly after comparing the inventory.
+    $late = "$store/$([guid]::NewGuid().ToString('N'))"
+    [void][IO.Directory]::CreateDirectory($late)
+    [IO.File]::WriteAllText("$late/publication.json", 'original')
+    $held = [HeldPublication]::new($late, $true)
+    try {
+        [IO.File]::WriteAllText("$late/arrival", 'unexpected')
+        try { $held.Retire("$late.retirement.log"); throw 'Accepted a changed publication.' }
+        catch { if ($_.Exception.Message -notmatch 'New entry') { throw } }
+    } finally { $held.Dispose() }
+    if ((Test-Path -LiteralPath "$late.retirement.log") -or
+        [IO.File]::ReadAllText("$late/publication.json") -cne 'original') {
+        throw 'Retirement began after a late arrival.'
+    }
     'Passed cleanup checks.'
 } finally {
     $env:F10_SDK_CACHE, $env:F10_NUGET_CACHE = $priorSdk, $priorPackages

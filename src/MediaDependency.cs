@@ -31,14 +31,18 @@ namespace F10Recorder
         internal static bool SupportsDelayedDesktop => true;
 #if F10_WINDOW_CLOCK_ENGINE
         internal const string ExecutableSha256 = "059e8ceecff1e2af99fe14e2f13ed613d9de5341be7dfeb9619948caf2a7eb06";
+        internal const string DevelopmentVariant = "WindowClock";
 #elif F10_WINDOW_STOP_ENGINE
         internal const string ExecutableSha256 = "c8b8529bb1bd69ec70fcf8e4b96e90e63c941ad1cb8d64d31fd9c861bfe18b0d";
+        internal const string DevelopmentVariant = "WindowStop";
 #else
         internal const string ExecutableSha256 = "ac62892e9cf5f384b25ed2bbec7f7db3cf31f7c65c144e39b2c1c42b4f0d61b2";
+        internal const string DevelopmentVariant = "Queue";
 #endif
 #else
         internal static bool SupportsDelayedDesktop => false;
         internal const string ExecutableSha256 = "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec";
+        internal const string DevelopmentVariant = "Stock";
 #endif
 #if F10_WINDOW_CLOCK_ENGINE
         internal static bool SupportsWindowEpoch => true;

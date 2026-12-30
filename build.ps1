@@ -60,6 +60,7 @@ try {
     $receipt = Join-Path $PSScriptRoot ".tools/restore.json"
     if ($ReleaseCandidate) {
         if (-not $Publish -or $Configuration -ne 'Release') { throw 'ReleaseCandidate requires -Publish and Release.' }
+        $sourceDigest = & "$PSScriptRoot/publication-inputs.ps1" -RequireTracked
         $changes = git -C $PSScriptRoot --no-optional-locks status --porcelain --untracked-files=normal
         if ($LASTEXITCODE -or $changes) { throw 'Release candidates require a clean checkout.' }
     }
@@ -129,7 +130,7 @@ try {
                 Select-Object -ExpandProperty Name
             if (-not $engine) { throw 'Expected an approved queue engine.' }
         }
-    } elseif ($Publish) {
+    } else {
         $buildArgs += '-p:F10QueueEnginePath='
     }
     $settings = @{
@@ -166,7 +167,7 @@ try {
         }
         Write-Verbose "NuGet packages $env:NUGET_PACKAGES"
         Write-Verbose "$sdk $buildArgs"
-        if ($Publish) { $sourceDigest = & "$PSScriptRoot/publication-inputs.ps1" }
+        if ($Publish -and !$ReleaseCandidate) { $sourceDigest = & "$PSScriptRoot/publication-inputs.ps1" }
         . "$PSScriptRoot/build-output.ps1"
         $localBuild = if (!$Publish) { Start-OutputInventory (Join-Path $PSScriptRoot 'bin/avalonia') }
         $downloads = if (!$Offline -and !$NoRestore) { Start-OutputInventory $settings.NUGET_HTTP_CACHE_PATH }
@@ -225,7 +226,7 @@ try {
             $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$publishPath/publication.json"
             if ($NoticeHostSha256 -or $ReleaseCandidate) {
                 $null = & "$PSScriptRoot/publication-payload.ps1" -PackagePath $publishPath -ExpectedEngine $engine -NoticeHostSha256 $NoticeHostSha256
-                if ($sourceDigest -cne (& "$PSScriptRoot/publication-inputs.ps1")) {
+                if ($sourceDigest -cne (& "$PSScriptRoot/publication-inputs.ps1" -RequireTracked:$ReleaseCandidate)) {
                     throw 'Publication inputs changed. Run ./build.ps1 -Publish again.'
                 }
             }

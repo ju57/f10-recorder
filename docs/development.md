@@ -273,7 +273,10 @@ before publishing the package and upstream notices in a private directory
 under `artifacts/development/engines`. Rerunning setup reuses verified
 files offline. Inspect them without setup using
 `./development-engine.ps1 -Variant Stock` (or `Queue`, `WindowStop`,
-`WindowClock`). Each variant has its own root. Setup never installs F10,
+`WindowClock`). Each variant has its own root. Both ordinary and published
+development runs use the variant compiled into the build under the launching
+worktree's engine directory, even for an explicit package from another checkout.
+Opening Settings leaves missing engines absent. Setup never installs F10,
 activates recording or changes startup. Verification alone does not
 establish capture or storage readiness.
 

@@ -128,6 +128,13 @@ $marker = "$root/dirty-$([guid]::NewGuid().ToString('N')).txt"
 try {
     Assert-Rejection { & $build -Publish -Offline -ReleaseCandidate } 'clean checkout'
 } finally { [IO.File]::Move($marker, "$evidence/dirty.txt") }
+$vendor = "$root/projects/F10Recorder.Desktop/vendor"
+[void][IO.Directory]::CreateDirectory($vendor)
+$probe = "$vendor/Probe-$([guid]::NewGuid()).cs"
+[IO.File]::WriteAllText($probe, '// ignored compile input')
+try {
+    Assert-Rejection { & $build -Publish -Offline -ReleaseCandidate } 'untracked publication input'
+} finally { [IO.File]::Move($probe, "$evidence/ignored.cs") }
 $manifest = $json | ConvertFrom-Json
 $manifest.ReleaseCandidate = $true
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath

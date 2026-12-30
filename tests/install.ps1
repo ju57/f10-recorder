@@ -73,7 +73,42 @@ try {
     }
     $profileRoot = "$local/F10Recorder"
     $application = "$profileRoot/application"
+    function Assert-ConfirmationDrift([scriptblock]$Change) {
+        Assert-Refused {
+            & $install -Verbose 4>&1 | ForEach-Object {
+                if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message.Contains('Install ')) {
+                    & $Change
+                }
+            }
+        } 'changed during installation|Stale publication'
+        if (Test-Path -LiteralPath "$local/F10Recorder.Security/pending-install") {
+            throw 'Rejected install left an activatable pending replacement.'
+        }
+    }
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try { $sid = $user.User.Value } finally { $user.Dispose() }
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetSecurityDescriptorSddlForm("O:${sid}D:P(A;OICI;FA;;;$sid)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+    [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($profileRoot), $acl)
+    Assert-ConfirmationDrift {
+        [void][IO.Directory]::CreateDirectory($application)
+        [IO.File]::WriteAllText("$application/arrival", 'unexpected')
+    }
+    [IO.Directory]::Move($application, "$local/arrival")
+    if (![IO.File]::Exists("$local/arrival/arrival")) { throw 'New installation displaced.' }
+    $version = (Get-Content -Raw -LiteralPath "$root/engine-checksums.json" | ConvertFrom-Json).Version
+    $securityRoot = "$local/F10Recorder.Security"
+    [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($securityRoot), $acl)
+    $engine = "$securityRoot/ffmpeg-$version"
+    Assert-ConfirmationDrift { [void][IO.Directory]::CreateDirectory($engine) }
+    [IO.Directory]::Move($engine, "$local/arrived-engine")
     & $install
+    try { Assert-ConfirmationDrift { [IO.File]::WriteAllText($marker, 'changed at confirmation') } }
+    finally { if (Test-Path -LiteralPath $marker) { [IO.File]::Move($marker, "$local/changed.txt") } }
+    foreach ($active in $application,$engine) {
+        Assert-ConfirmationDrift { [IO.File]::WriteAllText("$active/arrival", 'unexpected') }
+        [IO.File]::Move("$active/arrival", "$local/$([guid]::NewGuid()).txt")
+    }
     if ($CheckStartup -and $before -cne (Read-Startup)) { throw 'Default installation changed sign-in registration.' }
     if (Test-Path "$profileRoot/settings.json") { throw 'Installer seeded a profile.' }
     if (Get-Process -Name F10Recorder,F10Recorder.Desktop -ErrorAction SilentlyContinue) { throw 'Unexpected launch.' }

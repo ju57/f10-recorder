@@ -58,7 +58,7 @@ function Test-DevelopmentOutput([string]$Assembly) {
             $reader = [IO.BinaryReader]::new([IO.MemoryStream]::new($metadata.GetBlobBytes($attribute.Value)))
             try {
                 if ($reader.ReadUInt16() -eq 1 -and $reader.ReadString() -ceq 'F10DevelopmentLaunch') {
-                    return $reader.ReadString() -ceq '2'
+                    return $reader.ReadString() -ceq '3'
                 }
             } finally { $reader.Dispose() }
         }

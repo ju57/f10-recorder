@@ -130,6 +130,9 @@ function New-DevelopmentStart([string]$Executable, [switch]$SelfContained) {
     $start = [Diagnostics.ProcessStartInfo]::new($Executable)
     $start.WorkingDirectory = Split-Path $Executable
     $start.UseShellExecute = $false
+    # An explicit publication may reside in another checkout. The development
+    # profile and recording tools belong to the launcher, even in that case.
+    $start.Environment['F10_DEVELOPMENT_CHECKOUT'] = $PSScriptRoot
     if ($SelfContained) { return $start }
     $sdk = & "$PSScriptRoot/resolve-sdk.ps1" -Inspect
     $start.Environment['DOTNET_ROOT'] = Split-Path $sdk

@@ -79,11 +79,17 @@ function Complete-Replacement([bool]$SwitchApp, [bool]$SwitchEngine) {
     $previous = "$pending/previous-application"
     $previousEngine = "$pending/previous-engine"
     try {
-        Assert-InstallationIdle
+        if ($Recover) { Assert-InstallationIdle }
         if ($SwitchApp) {
-            if ([IO.Directory]::Exists($destination)) { [IO.Directory]::Move($destination, $previous) }
+            # Never move an arrival into history when absence was approved.
+            # A conflicting arrival instead makes the new directory rename fail.
+            if ($Recover ? [IO.Directory]::Exists($destination) : $existing) {
+                [IO.Directory]::Move($destination, $previous)
+            }
             if ($SwitchEngine) {
-                if ([IO.Directory]::Exists($engine)) { [IO.Directory]::Move($engine, $previousEngine) }
+                if ($Recover ? [IO.Directory]::Exists($engine) : ($null -ne $approvedEngine)) {
+                    [IO.Directory]::Move($engine, $previousEngine)
+                }
                 [IO.Directory]::Move($nextEngine, $engine)
             }
             [IO.Directory]::Move($next, $destination)
@@ -97,9 +103,36 @@ function Get-ReplacementIdentity([string]$Path) {
     if (!('HeldPublication' -as [type])) { Add-Type -Path "$PSScriptRoot/HeldPublication.cs" }
     $held = [HeldPublication]::new($Path, $false)
     try {
+        $held.CheckMembership()
         $json = $held.Inventory | ConvertTo-Json -Compress
         [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json)))
     } finally { $held.Dispose() }
+}
+function Get-ActiveIdentity([string]$Path) {
+    Assert-LocalPath $Path
+    if (Test-Path -LiteralPath $Path) {
+        Assert-PrivateStorage $Path
+        Get-ReplacementIdentity $Path
+    }
+}
+function Assert-ApprovedInstallation {
+    # Reopen the selection to check latest.json, source freshness and new siblings.
+    # The original lease protects the approved package files throughout staging.
+    $current = Read-Package
+    try {
+        if ($current.PackagePath -cne $package.PackagePath -or
+            $current.Build.BuildId -cne $package.Build.BuildId) {
+            throw 'Selected package changed during installation. Preview again.'
+        }
+    } finally { $current.Lease.Dispose() }
+    foreach ($path in $appRoot,$private) {
+        if (Test-Path -LiteralPath $path) { Assert-PrivateStorage $path }
+    }
+    if ((Test-Path -LiteralPath $pending) -or
+        $approvedApp -cne (Get-ActiveIdentity $destination) -or
+        $approvedEngine -cne (Get-ActiveIdentity $engine)) {
+        throw 'Active pair changed during installation. Preview again.'
+    }
 }
 function Read-Replacement {
     $WhatIfPreference = $false
@@ -206,14 +239,17 @@ try {
     }
     if (Test-Path -LiteralPath $pending) { throw 'Interrupted replacement. Run ./install.ps1 -Recover first.' }
     $package = Read-Package
-    $existing = Test-Path -LiteralPath $destination
+    $approvedApp = Get-ActiveIdentity $destination
+    $approvedEngine = Get-ActiveIdentity $engine
+    $existing = $null -ne $approvedApp
     if ($existing) {
         if (!(Test-Path -LiteralPath "$destination/publication.json")) {
             throw 'Legacy or unknown installation. Preserve it and use a separate Windows account for testing.'
         }
+        Assert-PrivateStorage "$destination/publication.json"
+        $previousManifest = (Get-FileHash -LiteralPath "$destination/publication.json").Hash
         if ($Reinstall) {
-            Assert-PrivateStorage "$destination/publication.json"
-            if ((Get-FileHash -LiteralPath "$destination/publication.json").Hash -cne
+            if ($previousManifest -cne
                 (Get-FileHash -LiteralPath "$($package.PackagePath)/publication.json").Hash) {
                 throw 'Reinstallation requires the exact original publication.'
             }
@@ -249,6 +285,7 @@ try {
     $action = "Install $($package.Build.BuildId) from $($package.PackagePath)"
     if ($Launch) { $action += ' and launch F10' }
     if (!$PSCmdlet.ShouldProcess($destination, $action)) { return }
+    Assert-ApprovedInstallation
     New-PrivateDirectory $appRoot
     New-PrivateDirectory $private
     $stageRoot = Join-Path $private "stage-$([guid]::NewGuid().ToString('N'))"
@@ -271,10 +308,11 @@ try {
             EngineDirectory = $name
             Application = Get-ReplacementIdentity $stage
             Engine = Get-ReplacementIdentity "$stageRoot/$name"
-            Previous = if ($existing) { (Get-FileHash -LiteralPath "$destination/publication.json").Hash }
+            Previous = if ($existing) { $previousManifest }
         }
         [IO.File]::WriteAllText("$stageRoot/receipt.json", ($receipt | ConvertTo-Json))
     } catch { throw "Staging failed. Preserve $stageRoot and retry installation. $($_.Exception.Message)" }
+    Assert-ApprovedInstallation
     Assert-InstallationIdle
     [IO.Directory]::Move($stageRoot, $pending)
     Complete-Replacement $true $true

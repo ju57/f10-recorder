@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 
 // run.ps1 inspects this capability without executing an unknown Desktop.
-[assembly: System.Reflection.AssemblyMetadata("F10DevelopmentLaunch", "2")]
+[assembly: System.Reflection.AssemblyMetadata("F10DevelopmentLaunch", "3")]
 
 namespace F10Recorder;
 
@@ -69,6 +69,10 @@ internal static class Program
             {
                 return 1;
             }
+        }
+        if (RecorderHost.Development && !RecorderHost.TrySelectDevelopmentEngine())
+        {
+            return 1;
         }
         RecorderHost.Initialize(data);
         data = WorkerIdentity.DataPath(data);
