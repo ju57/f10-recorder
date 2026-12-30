@@ -58,6 +58,7 @@ function Get-BoundedSequence {
             active-save { 1 }
             desktop-save { 1 }
             window-interruption { 2 }
+            desktop-warning { 2 }
             audio-save {
                 if ($Scenario.Count -ne 1) { throw 'Keep audible checks separate.' }
                 1
@@ -90,7 +91,7 @@ function Get-BoundedSequence {
     $plans = @(for ($i=0; $i -lt $Scenario.Count; $i++) {
         $step = $Scenario[$i]
         $preview = & $worker --bounded-recording-plan $output $step | ConvertFrom-Json -ErrorAction Stop
-        if ($step -eq 'desktop-save' -and !$preview.Desktop.Ready) {
+        if ($step -in 'desktop-save','desktop-warning' -and !$preview.Desktop.Ready) {
             throw "Desktop host unavailable. $($preview.Desktop.Refusal)"
         }
         if ($LASTEXITCODE -ne 0 -or !$preview -or $preview.Output -cne $output -or

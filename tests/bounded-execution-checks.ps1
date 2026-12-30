@@ -137,6 +137,7 @@ $broken = New-Observation Safety $true
 if ((Get-BoundedDecision @($broken) 1 1GB).Acquisitions -ne 1) { throw 'Lost a stopped producer' }
 
 Expect-Refusal { Get-BoundedSequence $batch window-interruption,window-interruption $why } 'limit'
+Expect-Refusal { Get-BoundedSequence $batch desktop-warning,window-interruption $why } 'limit'
 Expect-Refusal { Get-BoundedSequence $batch active-save,audio-save $why } 'separate'
 $twice = New-Observation Passed $true
 $twice | Add-Member -NotePropertyName Acquisitions -NotePropertyValue 2

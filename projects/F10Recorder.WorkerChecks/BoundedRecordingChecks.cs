@@ -245,6 +245,21 @@ internal static class BoundedRecordingChecks
         var fixture = new WindowSelection(123, Environment.ProcessId, 1, Guid.NewGuid());
         var scope = new ActiveSaveScope(root, fixture, BoundedVolume.Plan(ReplayStorage.ObserveCapacity(root)));
         var desktop = new DesktopSession(root, scope, () => { });
+        try
+        {
+            desktop.RequireWarningObserver();
+            throw new InvalidOperationException("Continued without a live warning observer.");
+        }
+        catch (IOException)
+        {
+        }
+        string warning = Directory.CreateDirectory(Path.Combine(root, "warning")).FullName;
+        File.Create(Path.Combine(warning, "focus-violation")).Dispose();
+        if (!desktop.FocusViolation || ActiveSave.Observation("warning", "failed", true,
+            ActiveSave.StopReason.Focus).Category != "Safety")
+        {
+            throw new IOException("Desktop focus violation did not stop the batch.");
+        }
         if (desktop.Accept(new()
         {
             Command = "save"

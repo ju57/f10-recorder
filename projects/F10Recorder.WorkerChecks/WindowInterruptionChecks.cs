@@ -5,6 +5,68 @@ namespace F10Recorder;
 
 internal static class WindowInterruptionChecks
 {
+    static void CheckWarnings()
+    {
+        const string active = "F10 Recorder · Replay recording active";
+        var healthy = new WarningSample(0, 10, active, []);
+        var lost = new WarningSample(2100, 0, "F10 Recorder · Application unavailable · minimized",
+            [new("Selected window minimized", "Application unavailable. Restore the selected window to resume.", 12)]);
+        var waiting = new WarningSample(2300, 0, "F10 Recorder · Waiting for a window",
+            [new("Waiting for a window", "Multiple matching windows are open. Close the extra windows to resume.", 12)]);
+        var restored = new WarningSample(3000, 11, active,
+            [new("Selected window was unavailable", "Capture was interrupted. Check recording status for current availability.", 12)]);
+        var end = new WarningSample(7150, 11, active, []);
+        string? Check(params WarningSample[] samples) =>
+            WarningSample.Evaluate(samples, 100, 2200, 2500, 8100, 1000, 10, 11);
+        var replaced = restored with
+        {
+            At = 3100,
+            Cards = [restored.Cards.Single() with { Handle = 24 }]
+        };
+        var wrongTray = lost with
+        {
+            At = 2150,
+            Tray = active
+        };
+        var wrongProducer = waiting with
+        {
+            At = 2350,
+            Producer = 10
+        };
+        if (Check(healthy, lost, waiting, restored, end) != null
+            || Check(healthy, lost, waiting, restored, replaced, end) == null
+            || Check(healthy, lost, wrongTray, waiting, restored, end) == null
+            || Check(healthy, lost, waiting, wrongProducer, restored, end) == null
+            || Check(healthy, waiting, restored, end) == null
+            || Check(healthy, lost with
+            {
+                At = 2101
+            }, waiting, restored, end) == null
+            || Check(healthy, lost with
+            {
+                Cards = []
+            }, waiting, restored, end) == null
+            || Check(healthy, lost, waiting, restored with
+            {
+                Cards = waiting.Cards
+            }, end) == null
+            || Check(healthy, lost, waiting, restored, end with
+            {
+                Cards = restored.Cards
+            }) == null
+            || Check(healthy, lost, waiting, restored with
+            {
+                Cards = [.. restored.Cards, .. restored.Cards]
+            }, end) == null
+            || Check(healthy, lost, waiting, restored, end with
+            {
+                Tray = waiting.Tray
+            }) == null)
+        {
+            throw new IOException("Missing, late, duplicated or stale Desktop feedback escaped detection.");
+        }
+    }
+
     static void CheckFootage()
     {
         long step = System.Diagnostics.Stopwatch.Frequency / 60;
@@ -31,6 +93,30 @@ internal static class WindowInterruptionChecks
     internal static void Preview(string output, JsonElement single)
     {
         CheckFootage();
+        CheckWarnings();
+        using var warning = new StringWriter();
+        var console = Console.Out;
+        try
+        {
+            Console.SetOut(warning);
+            if (WorkerChecks.Main(["--bounded-recording-plan", output, "desktop-warning"]) != 0
+                || Path.Exists(output))
+            {
+                throw new IOException("Missing side-effect-free Desktop warning plan.");
+            }
+        }
+        finally
+        {
+            Console.SetOut(console);
+        }
+        using var preview = JsonDocument.Parse(warning.ToString());
+        var desktop = preview.RootElement;
+        if (desktop.GetProperty("Desktop").ValueKind != JsonValueKind.Object
+            || desktop.GetProperty("Acquisitions").GetInt32() != 2 || desktop.GetProperty("ForegroundRequired").GetBoolean()
+            || desktop.GetProperty("RunArguments")[2].GetString() != "desktop-warning")
+        {
+            throw new IOException("Expected private Desktop attachment and both window acquisitions.");
+        }
         using var scope = new ActiveSaveScope(output, new(0, 0, 0, Guid.Empty),
             BoundedVolume.Plan(ReplayStorage.ObserveCapacity(output), interruption: true));
         bool Accept(string command) => scope.Accept(new()

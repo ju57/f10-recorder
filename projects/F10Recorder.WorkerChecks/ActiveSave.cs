@@ -26,7 +26,8 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
     {
         None,
         Storage,
-        Privacy
+        Privacy,
+        Focus
     }
     StopReason _stopReason;
 
@@ -54,6 +55,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             "coded playback" => "Bounded playback on the default stereo 48 kHz endpoint",
             "audio and video timing" => "Continuous coded stereo and synchronized saved pictures within 50 ms including uncertainty",
             "worker" => "Private worker with one observed producer",
+            "warning" => "Private Desktop warning, status, recovery and dismissal",
             "desktop" => "Private Desktop refusal, recording, closure, progress and reattachment",
             "warm-up" => "Healthy acquisition and at least ten seconds buffered",
             "save" => "One accepted active save and private publication",
@@ -86,7 +88,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         ScenarioTurn turn;
         try
         {
-            if (operation == "desktop-save")
+            if (operation is "desktop-save" or "desktop-warning")
             {
                 DesktopSession.RequireBuild();
             }
@@ -111,6 +113,10 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         void Record(string checkpoint)
         {
             bool released = reservation?.Released == true;
+            if (operation == "desktop-warning" && scenario._desktop?.FocusViolation == true)
+            {
+                scenario._stopReason = StopReason.Focus;
+            }
             if (scenario._writer.SafetyStopped && scenario._stopReason == StopReason.None)
             {
                 scenario._stopReason = StopReason.Storage;
@@ -283,7 +289,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                             ?? throw new IOException("Missing default playback endpoint.")
                         : null;
                     _scope = new ActiveSaveScope(root, _row.Selection, volume, _writer, endpoint);
-                    if (operation == "desktop-save")
+                    if (operation is "desktop-save" or "desktop-warning")
                     {
                         _scope.Desktop = _desktop = new DesktopSession(root, _scope, Poll);
                     }
@@ -310,7 +316,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 }
                 _stage = "warm-up";
                 WorkerStatus before;
-                if (_desktop != null)
+                if (_desktop != null && !volume.Interruption)
                 {
                     _stage = "desktop";
                     do
@@ -343,7 +349,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 {
                     _stage = "save";
                     _saveSubmitted = true;
-                    admission = _desktop?.Save() ?? _worker.Send(new()
+                    admission = (volume.Interruption ? null : _desktop?.Save()) ?? _worker.Send(new()
                     {
                         Command = "save"
                     });
@@ -376,7 +382,10 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                                 throw new IOException("Warm-up publication failed: " + saved.Message);
                             }
                             video = saved.Message;
-                            _desktop?.Published(video);
+                            if (!volume.Interruption)
+                            {
+                                _desktop?.Published(video);
+                            }
                             break;
                         }
                         Thread.Sleep(40);
