@@ -1,5 +1,7 @@
 #nullable enable
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
@@ -13,8 +15,12 @@ internal static partial class AcceptanceUi
     sealed record VisibleCard(string Heading, string Detail, long Handle);
     sealed record Surface(long At, int Producer, string Tray, VisibleCard[] Cards);
 
-    sealed class WarningObserver(string directory)
+    sealed class WarningObserver(string directory, DesktopEvidence writer)
     {
+        internal Task FocusSignal
+        {
+            get; private set;
+        } = Task.CompletedTask;
         readonly List<Surface> _changes = [];
         long _last, _gap;
 
@@ -23,7 +29,8 @@ internal static partial class AcceptanceUi
             Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint foreground);
             if (foreground == Environment.ProcessId || lifetime.Windows.Any(window => window.IsActive))
             {
-                File.Create(Path.Combine(directory, "focus-violation")).Dispose();
+                // Signal immediately, independent of the ordinary evidence queue.
+                FocusSignal = Task.Run(() => File.Create(Path.Combine(directory, "focus-violation")).Dispose());
                 throw new IOException("Private Desktop took focus.");
             }
             var tray = Avalonia.Controls.TrayIcon.GetIcons(app)?.Single();
@@ -64,14 +71,17 @@ internal static partial class AcceptanceUi
             if (current.Producer == 0 && cards.Count > 0)
             {
                 string signal = Path.Combine(directory, client.Phase.ToString());
-                if (!File.Exists(signal))
+                writer.Enqueue(() =>
                 {
-                    File.Create(signal).Dispose();
-                }
+                    if (!File.Exists(signal))
+                    {
+                        File.Create(signal).Dispose();
+                    }
+                });
             }
         }
 
-        internal void Finish() => Write(directory, "observed.json", new { changes = _changes, finished = _last, gap = _gap });
+        internal object Snapshot() => new { changes = _changes.ToArray(), finished = _last, gap = _gap };
     }
 
     static int DesktopSave(string[] args)
@@ -130,7 +140,9 @@ internal static partial class AcceptanceUi
                 Need(Interlocked.Add(ref statusBytes, -bytes) >= 0, "Desktop status budget exhausted.");
             };
             App.RecorderFactory = (directory, dispatch, paused, title) => new WorkerRecorder(directory, dispatch, paused, title);
-            var observer = run == "warning" ? new WarningObserver(evidence) : null;
+            var writer = new DesktopEvidence();
+            void Publish(string name, object snapshot) => writer.Enqueue(() => Write(evidence, name, snapshot));
+            var observer = run == "warning" ? new WarningObserver(evidence, writer) : null;
             bool ready = false, clicked = false, closed = false;
             Exception? failure = null;
             Task? drained = null;
@@ -151,7 +163,7 @@ internal static partial class AcceptanceUi
                     try
                     {
                         Need(clicked && admission.Status.Instance == instance, "Unexpected Desktop admission.");
-                        Write(evidence, "admission.json", admission);
+                        Publish("admission.json", JsonSerializer.SerializeToElement(admission, WorkerProtocol.Json));
                     }
                     catch (Exception error)
                     {
@@ -167,7 +179,7 @@ internal static partial class AcceptanceUi
                             return; // The controller verifies the retained save through the worker and decoded footage.
                         }
                         Need(clicked && success, "Desktop reported unsuccessful publication.");
-                        Write(evidence, "saved.json", new
+                        Publish("saved.json", new
                         {
                             file
                         });
@@ -181,6 +193,7 @@ internal static partial class AcceptanceUi
                 {
                     try
                     {
+                        writer.Check();
                         observer?.Observe(app, lifetime, client);
                         Need(clock.Elapsed.TotalSeconds < 23 && !worker.HasExited && client.DataDirectory == data
                             && client.EngineCapabilityContext.StartsWith(instance + ":", StringComparison.Ordinal)
@@ -190,7 +203,7 @@ internal static partial class AcceptanceUi
                             "Private Desktop lost capture or opened an unexpected window.");
                         if (!ready && client.CanSave && save.IsEnabled)
                         {
-                            Write(evidence, "ready.json", new
+                            Publish("ready.json", new
                             {
                                 pid = Environment.ProcessId,
                                 data,
@@ -215,7 +228,10 @@ internal static partial class AcceptanceUi
                         if (File.Exists(Path.Combine(evidence, "close")))
                         {
                             timer.Stop();
-                            observer?.Finish();
+                            if (observer != null)
+                            {
+                                Publish("observed.json", observer.Snapshot());
+                            }
                             drained = app.CompleteStatusAsync();
                             closed = true;
                             lifetime.Shutdown();
@@ -228,10 +244,27 @@ internal static partial class AcceptanceUi
                 };
                 timer.Start();
             };
-            int code = Program.BuildAvaloniaApp().StartWithClassicDesktopLifetime([]);
+            int code;
+            try
+            {
+                code = Program.BuildAvaloniaApp().StartWithClassicDesktopLifetime([]);
+            }
+            finally
+            {
+                // The dispatcher has stopped. Preserve the safety signal even
+                // when an unrelated receipt failed before the focus change.
+                try
+                {
+                    observer?.FocusSignal.GetAwaiter().GetResult();
+                }
+                finally
+                {
+                    writer.DrainAsync().GetAwaiter().GetResult();
+                }
+            }
             if (failure != null)
             {
-                throw failure;
+                ExceptionDispatchInfo.Throw(failure);
             }
             Need(code == 0 && ready && closed && drained?.Wait(1000) == true && !worker.HasExited
                 && logBytes >= 0 && statusBytes >= 0, "Incomplete Desktop closure.");

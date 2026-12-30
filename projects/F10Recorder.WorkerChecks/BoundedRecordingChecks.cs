@@ -58,6 +58,7 @@ internal static class BoundedRecordingChecks
 
     internal static void Run(string root)
     {
+        CheckDesktopEvidence();
         if (ActiveSave.LaunchState(null) != (false, false, 0))
         {
             throw new IOException("A preflight refusal cannot imply a pending launch.");
@@ -132,14 +133,26 @@ internal static class BoundedRecordingChecks
         AudioSaveChecks.Run();
         AudioSaveChecks.CheckStorage(Path.GetFullPath(Path.Combine(root, "audio-storage")));
         var turn = Guid.NewGuid();
-        var refusal = JsonSerializer.SerializeToElement(new { run = "mine", reserved = false, estimateFits = false });
+        var refusal = JsonSerializer.SerializeToElement(new
+        {
+            run = "mine",
+            reserved = false,
+            estimateFits = false
+        });
         if (!ScenarioReservation.CapacityRefused("reservation", 1, refusal, "mine")
             || ScenarioReservation.CapacityRefused("reservation", 2, refusal, "mine")
             || ScenarioReservation.CapacityRefused("reservation", 1, refusal, "other")
             || ScenarioReservation.CapacityRefused("reservation", 1,
-                JsonSerializer.SerializeToElement(new { run = "mine", estimateFits = false }), "mine")
+                JsonSerializer.SerializeToElement(new
+                {
+                    run = "mine",
+                    estimateFits = false
+                }), "mine")
             || !ScenarioReservation.CapacityRefused("preflight", 1,
-                JsonSerializer.SerializeToElement(new { estimateFits = false }), "mine")
+                JsonSerializer.SerializeToElement(new
+                {
+                    estimateFits = false
+                }), "mine")
             || ActiveSave.Observation("admission", "refused", true).Category != "Capacity"
             || ActiveSave.Observation("admission", "refused", false).Category != "Safety")
         {
@@ -618,6 +631,40 @@ internal static class BoundedRecordingChecks
             || plan.GetProperty("ProductionAdmission").GetBoolean() || plan.GetProperty("IssuesCalibration").GetBoolean())
         {
             throw new IOException("A preview cannot authorize recording or issue calibration.");
+        }
+    }
+
+    static void CheckDesktopEvidence()
+    {
+        int caller = Environment.CurrentManagedThreadId;
+        using var release = new ManualResetEventSlim();
+        var observed = new List<string>();
+        var writer = new DesktopEvidence();
+        writer.Enqueue(() =>
+        {
+            if (Environment.CurrentManagedThreadId == caller || !release.Wait(2000))
+            {
+                throw new IOException("Desktop evidence blocked the caller.");
+            }
+            observed.Add("ready");
+        });
+        writer.Enqueue(() => observed.Add("saved"));
+        release.Set();
+        writer.DrainAsync().GetAwaiter().GetResult();
+        if (!observed.SequenceEqual(["ready", "saved"]))
+        {
+            throw new IOException("Desktop closure lost or reordered evidence.");
+        }
+        var failed = new DesktopEvidence();
+        failed.Enqueue(() => throw new IOException("receipt failed"));
+        try
+        {
+            failed.DrainAsync().GetAwaiter().GetResult();
+            throw new IOException("Desktop closure ignored a failed write.");
+        }
+        catch (IOException error) when (error.Message == "receipt failed")
+        {
+            // The caller must receive the original writer failure.
         }
     }
 
