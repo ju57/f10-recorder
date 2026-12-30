@@ -89,9 +89,8 @@ head and labels. Reject cancelled runs, missing jobs and stale or
 partial reruns. Diagnose failures from original logs. Manual runs
 and retries are diagnostic only.
 
-Agents need explicit owner approval in chat to merge into main.
-Pin the merge to the exact reviewed SHA and obtain fresh approval
-if it changes. Check the main push by merge SHA afterwards.
+Verify authorization for the exact reviewed SHA and pin the merge
+to it. Check the main push by merge SHA afterwards.
 
 If a required event disappears, pause merges, repair the workflow
 through review and recheck affected events before resuming.

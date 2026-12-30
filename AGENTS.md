@@ -15,13 +15,11 @@ For issue operations and concurrent work, follow the
 Follow the [contributing workflow](CONTRIBUTING.md)
 and [review requirements](docs/agents/issue-tracker.md#review-before-merge).
 
-Obtain explicit owner approval before weakening enforcement,
-adding suppressions, expanding diagnostic baselines or reducing
-test coverage.
+Obtain explicit owner approval before [protected changes](CONTRIBUTING.md#protected-changes).
 
 ## Read only what applies
 
-- **Documentation** — Update the [owning source](README.md#documentation).
+- **Documentation** — Maintain [one source](README.md#documentation) per rule. Link instead of repeating.
   Check content and links. Verify defaults in code. Add documents only for lasting
   guidance without a home. Keep results in issues or PRs.
   Create separate reports, snapshots or exercises only on request.

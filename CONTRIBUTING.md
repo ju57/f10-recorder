@@ -5,7 +5,7 @@
 Follow the [quick start](README.md#quick-start) to try Settings.
 The [development guide](docs/development.md) covers setup and build commands.
 Agents also follow [repository instructions](AGENTS.md) and the
-[issue workflow](docs/agents/issue-tracker.md). Keep local authorization private.
+[issue workflow](docs/agents/issue-tracker.md).
 
 ## Choosing work
 
@@ -16,7 +16,7 @@ starting overlapping work.
 ## Making changes
 
 Work on a feature branch from `main`. Follow the [coding standards](docs/coding-standards.md)
-and [glossary](GLOSSARY.md). Update the [document that owns the rule](README.md#documentation).
+and [glossary](GLOSSARY.md). Update the [relevant documentation](README.md#documentation).
 
 ### Protected changes
 

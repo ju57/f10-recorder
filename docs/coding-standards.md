@@ -186,7 +186,7 @@ Build the consuming project too. [Project builds](../projects/Directory.Build.pr
 | CA2200 | Lost stack information on rethrow | projects and src |
 | CA2016 | Missed cancellation forwarding | Core, Windows, Desktop and src |
 
-Private field naming and brace insertion are editor suggestions. Reviewers check those conventions, resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Before adding any suppression, weakening enforcement or reducing coverage, obtain [explicit owner approval](../CONTRIBUTING.md#protected-changes). Explain the approved exception in review.
+Private field naming and brace insertion are editor suggestions. Reviewers check those conventions, resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Follow the [protected change requirements](../CONTRIBUTING.md#protected-changes). Explain the approved exception in review.
 
 ## Check product behaviour
 
