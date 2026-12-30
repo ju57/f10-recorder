@@ -100,7 +100,8 @@ CLI home, intermediate files and outputs stay in the checkout.
   audit. No fresh vulnerability data is available offline. Changes to
   the SDK, cache, target, configuration, projects, locks or restore outputs
   can require another online build. Source edits alone do not. Signed
-  notification host packaging requires a separate, fresh destination.
+  notification host packaging requires a separate, fresh destination and
+  its own online restore. Omit `-NoRestore` and `-Offline` for that route.
 
 Run [tests/build.ps1](../tests/build.ps1) with network access for the
 build command checks. It creates two local checkouts of HEAD under

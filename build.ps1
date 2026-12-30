@@ -59,6 +59,9 @@ try {
         if (-not $Publish -or $NoticeHostSha256 -cnotmatch '\A[0-9a-fA-F]{64}\z') {
             throw 'NoticeHostSha256 requires -Publish and the SHA-256 of the final signed notification host.'
         }
+        if ($NoRestore -or $Offline) {
+            throw 'Notification host packaging requires a fresh restore. Omit -NoRestore and -Offline.'
+        }
         # Keep the opt-in Desktop and all intermediate files out of the per-user installer.
         $package = Join-Path $PSScriptRoot 'artifacts\notice-package'
         $publishPath = Join-Path $package 'desktop'
@@ -89,6 +92,7 @@ try {
         DOTNET_NOLOGO = '1'
         DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
     }
+    if ($Offline) { $settings.AVALONIA_TELEMETRY_OPTOUT = '1' }
     $previous = @{}
     Push-Location -LiteralPath $PSScriptRoot
     try {
@@ -100,13 +104,13 @@ try {
         if ($Offline) {
             try {
                 $saved = Get-Content -LiteralPath $receipt -Raw
-                if ($NoticeHostSha256 -or $saved -cne (& $state $sdk $Configuration -Publish:$Publish)) {
+                if ($saved -cne (& $state $sdk $Configuration -Publish:$Publish)) {
                     throw 'Restore inputs or target have changed.'
                 }
             } catch { throw "Prepare dependencies online with ./build.ps1 for this target. $_" }
             Write-Output 'Offline build using prior locked restore and audit. No fresh vulnerability data.'
         }
-        if ($NoRestore -and -not ($Offline -or $NoticeHostSha256)) {
+        if ($NoRestore -and -not $Offline) {
             try { $null = & $state $sdk $Configuration -Publish:$Publish }
             catch { throw "Avalonia build failed. Run ./build.ps1 for this target without -NoRestore. $_" }
         }

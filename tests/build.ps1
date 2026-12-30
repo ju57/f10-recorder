@@ -27,6 +27,7 @@ try {
 
     Assert-BuildFailure 'prepare.*online' @('-Offline')
 
+    Assert-BuildFailure 'requires a fresh restore' @('-Publish','-NoticeHostSha256',('a' * 64),'-NoRestore')
     $desktop = "$root/projects/F10Recorder.Desktop"
     $project = "$desktop/F10Recorder.Desktop.csproj"
     $lock = "$desktop/packages.lock.json"
@@ -55,6 +56,7 @@ try {
 
     $dll = "$root/bin/avalonia/F10Recorder.Desktop.dll"
     $written = (Get-Item $dll).LastWriteTimeUtc
+    Assert-BuildFailure 'Prepare dependencies online' @('-Offline','-Configuration','Debug')
     $offline = & $build -Offline
     if (-not ($offline -match 'prior.*audit') -or (Get-Item $dll).LastWriteTimeUtc -ne $written) {
         throw 'Expected an incremental build using prior audited inputs.'
@@ -62,7 +64,19 @@ try {
     $marker = "$root/bin/avalonia-publish/keep.txt"
     [IO.Directory]::CreateDirectory((Split-Path $marker)) | Out-Null
     [IO.File]::WriteAllText($marker, 'preserve')
-    $clean = & $build -Clean -Offline
+    $probe = Join-Path $scenario 'offline.targets'
+    Set-Content $probe '<Project>
+      <Target Name="CheckOfflineEnvironment" BeforeTargets="CoreCompile">
+        <Error Condition="&apos;$(AVALONIA_TELEMETRY_OPTOUT)&apos; != &apos;1&apos;" Text="Avalonia telemetry not disabled" />
+      </Target>
+    </Project>'
+    $previousImport = $env:CustomAfterMicrosoftCommonTargets
+    $previousOptOut = $env:AVALONIA_TELEMETRY_OPTOUT
+    try {
+        $env:CustomAfterMicrosoftCommonTargets = $probe
+        $clean = & $build -Clean -Offline
+        if ($env:AVALONIA_TELEMETRY_OPTOUT -cne $previousOptOut) { throw 'Changed telemetry preference.' }
+    } finally { $env:CustomAfterMicrosoftCommonTargets = $previousImport }
     if ([IO.File]::ReadAllText($marker) -ne 'preserve') { throw 'Clean touched a publication.' }
     if ((Get-Item $dll).LastWriteTimeUtc -le $written) { throw 'Clean did not rebuild Desktop.' }
     $debugBuild = & $build -NoRestore -Configuration Debug
@@ -75,6 +89,10 @@ try {
         throw 'Concurrent builds did not report serialization and both complete.'
     }
     Assert-BuildFailure 'matching locked' @('-NoRestore', '-Publish')
+    $targets = Get-Item "$env:F10_NUGET_CACHE/avalonia/*/buildTransitive/Avalonia.targets"
+    Rename-Item -LiteralPath $targets.FullName -NewName 'held.targets'
+    try { Assert-BuildFailure 'Missing cached package' @('-Offline') }
+    finally { Rename-Item -LiteralPath (Join-Path $targets.DirectoryName 'held.targets') -NewName 'Avalonia.targets' }
     Set-Content "$desktop/Broken.cs" '#error deliberate build failure'
     $failed = $false
     $compilerLog = Join-Path $scenario 'compiler.log'
