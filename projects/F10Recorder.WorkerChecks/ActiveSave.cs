@@ -22,6 +22,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
     long _freeRequired;
     bool _decoderRunning;
     bool _saveSubmitted;
+    long _audioCutoffQpc;
     internal enum StopReason
     {
         None,
@@ -135,6 +136,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 safetyStop = scenario._stopReason.ToString(),
                 saveSubmitted = scenario._saveSubmitted,
                 workerSaveSubmitted = operation != "audio-save" && scenario._saveSubmitted,
+                audioCutoffQpc = scenario._audioCutoffQpc,
                 owner,
                 turn,
                 verdict,
@@ -264,7 +266,6 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         WorkerReply? admission = null;
         WorkerStatus? done = null;
         string? video = null;
-        long cutoff = 0;
         using (var watch = FunctionalWatchdog.Start(TimeSpan.FromSeconds(25), Stopwatch.StartNew()))
         {
             _writer.Start(competing, watch, Shutdown);
@@ -349,7 +350,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 _scope.Witness.BeforeSave();
                 if (audio)
                 {
-                    cutoff = Stopwatch.GetTimestamp();
+                    _audioCutoffQpc = Stopwatch.GetTimestamp();
                     _scope.CheckPlayback();
                 }
                 else
@@ -443,7 +444,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 _scope.Witness.WriteAvailable(Path.Combine(root, $"available-{i:D2}.ts"), i);
             }
             _saveSubmitted = true;
-            AudioSave.Export(root, _scope.Clock, cutoff, CheckStorage, _audioExport);
+            AudioSave.Export(root, _scope.Clock, _audioCutoffQpc, CheckStorage, _audioExport);
             return true;
         }
         if (done == null || admission == null || video == null)

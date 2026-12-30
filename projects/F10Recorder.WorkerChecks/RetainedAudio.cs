@@ -9,6 +9,32 @@ internal sealed partial class ActiveSave
 {
     sealed record Evidence(string Path, long Length, string Hash);
 
+    internal static (long Cutoff, bool WorkerChunks) RetainedInputs(JsonElement capture, MediaClock clock,
+        Func<string, JsonElement> readVerified)
+    {
+        // The original worker Save retained its admission and numbered cache chunks.
+        // Later offline exports preserve the actual transport prefixes instead.
+        if (!capture.TryGetProperty("workerSaveSubmitted", out var submitted) || submitted.GetBoolean())
+        {
+            long requested = readVerified("admission.json").EnumerateObject()
+                .Single(p => p.Name.Equals("ReplayRequestedQpc", StringComparison.OrdinalIgnoreCase)).Value.GetInt64();
+            return (requested, true);
+        }
+        if (capture.TryGetProperty("audioCutoffQpc", out var cutoff))
+        {
+            return (cutoff.GetInt64(), false);
+        }
+        // Successful exports before the manifest recorded the cutoff retained it in audio.json.
+        var audio = readVerified("audio.json");
+        if (audio.GetProperty("QpcEpoch").GetInt64() != clock.QpcEpoch
+            || audio.GetProperty("QpcFrequency").GetInt64() != clock.QpcFrequency
+            || audio.GetProperty("BridgeUncertaintyTicks").GetInt64() != clock.BridgeUncertaintyTicks)
+        {
+            throw new IOException("Retained audio clock differs from the worker clock.");
+        }
+        return (audio.GetProperty("cutoff").GetInt64(), false);
+    }
+
     // Reuse a closed acquisition without reissuing a worker request or touching its profile.
     internal static int Retained(string destination, BoundedVolume budget, string inventory, string digest)
     {
@@ -75,15 +101,18 @@ internal sealed partial class ActiveSave
             var match = Regex.Match(clockLine, @"Media clock: QPC=(\d+); frequency=(\d+); UTC microseconds=(\d+); bridge bracket ticks=(\d+)$");
             long Field(int i) => long.Parse(match.Groups[i].Value);
             var clock = new MediaClock(Field(1), Field(2), Field(3), Field(4));
-            string admission = Copy("admission.json", "capture-admission.json", 1 << 20);
-            using var trigger = JsonDocument.Parse(File.ReadAllText(admission));
-            long cutoff = trigger.RootElement.EnumerateObject()
-                .Single(p => p.Name.Equals("ReplayRequestedQpc", StringComparison.OrdinalIgnoreCase)).Value.GetInt64();
+            var (cutoff, workerChunks) = RetainedInputs(capture, clock, name =>
+                JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Copy(name, "capture-" + name, 1 << 20))));
+            if (cutoff <= clock.QpcEpoch)
+            {
+                throw new IOException("Missing or invalid retained audio cutoff.");
+            }
             Copy("paint.csv", "paint.csv", 1 << 20);
             Copy("source-render-clock.csv", "source-render-clock.csv", 4 << 20);
             for (int i = 1; i <= 11; i++)
             {
-                Copy($"chunk-{i:D9}.ts", $"available-{i:D2}.ts", 8 << 20);
+                string available = $"available-{i:D2}.ts";
+                Copy(workerChunks ? $"chunk-{i:D9}.ts" : available, available, 8 << 20);
             }
             AudioSave.Export(destination, clock, cutoff, scenario.CheckStorage, scenario._audioExport);
         }

@@ -1,4 +1,5 @@
 #nullable enable
+using System.Text.Json;
 namespace F10Recorder;
 
 internal static class AudioSaveChecks
@@ -118,8 +119,38 @@ internal static class AudioSaveChecks
         }
     }
 
+    static void CheckRetainedInputs()
+    {
+        var clock = new MediaClock(100, 10, 0, 1);
+        JsonElement Parse(string json) => JsonSerializer.Deserialize<JsonElement>(json);
+        JsonElement Read(string name) => name switch
+        {
+            "audio.json" => Parse("""{"QpcEpoch":100,"QpcFrequency":10,"BridgeUncertaintyTicks":1,"cutoff":230}"""),
+            "admission.json" => Parse("""{"ReplayRequestedQpc":240}"""),
+            _ => throw new IOException("Unexpected retained metadata.")
+        };
+        var current = Parse("""{"workerSaveSubmitted":false,"audioCutoffQpc":220}""");
+        var prior = Parse("""{"workerSaveSubmitted":false}""");
+        if (ActiveSave.RetainedInputs(current, clock, Read) != (220L, false)
+            || ActiveSave.RetainedInputs(prior, clock, Read) != (230L, false)
+            || ActiveSave.RetainedInputs(Parse("{}"), clock, Read) != (240L, true))
+        {
+            throw new IOException("Wrong audio cutoff or transport source.");
+        }
+        try
+        {
+            ActiveSave.RetainedInputs(prior, new MediaClock(101, 10, 0, 1), Read);
+            throw new InvalidOperationException("Accepted a cutoff from another acquisition.");
+        }
+        catch (IOException)
+        {
+            // A successful older export must match the retained worker clock.
+        }
+    }
+
     internal static void Run()
     {
+        CheckRetainedInputs();
         CheckExportClosure();
         var interval = AudioSave.Interior(226500);
         if (interval.Start != 211d / 60 || interval.End != 751d / 60 || interval.Seconds != 9)
