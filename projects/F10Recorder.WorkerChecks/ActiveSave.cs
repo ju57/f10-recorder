@@ -9,6 +9,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
     readonly BoundedWriter _writer = new(volume);
     readonly object _launch = new();
     ScenarioWorker? _worker;
+    DesktopSession? _desktop;
     BackgroundCounter? _counter;
     ActiveSaveScope? _scope;
     WindowPickerItem? _row;
@@ -29,6 +30,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             "engine" => "Verified private window capture engine",
             "fixture" => "Independently selectable owned background window",
             "worker" => "Private worker with one observed producer",
+            "desktop" => "Private Desktop refusal, recording, closure, progress and reattachment",
             "warm-up" => "Healthy acquisition and at least ten seconds buffered",
             "save" => "One accepted active save and private publication",
             "shutdown" => "Closed producers, released resources and complete witnesses",
@@ -40,7 +42,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         return (expected, category);
     }
 
-    internal static int Run(string root, string receipt, BoundedVolume volume, string preview)
+    internal static int Run(string root, string receipt, BoundedVolume volume, string preview, string operation)
     {
         if (!MediaDependency.SupportsWindowEpoch || Environment.GetEnvironmentVariable("FFREPORT") != null
             || !Guid.TryParse(Environment.GetEnvironmentVariable("CODEX_THREAD_ID"), out Guid owner))
@@ -52,7 +54,11 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         ScenarioTurn turn;
         try
         {
-            turn = ScenarioTurn.Consume(receipt, root, owner, "active-save");
+            if (operation == "desktop-save")
+            {
+                DesktopSession.RequireBuild();
+            }
+            turn = ScenarioTurn.Consume(receipt, root, owner, operation);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -76,7 +82,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             var observation = Observation(scenario._stage, verdict, released);
             var result = new
             {
-                scenario = "active-save",
+                scenario = operation,
                 stage = scenario._stage,
                 expected = observation.Expected,
                 actual = failure ?? (checkpoint == "manifest" && !released ? "Release unconfirmed" : verdict),
@@ -111,7 +117,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             {
                 try
                 {
-                    bool overlap = scenario.Execute(reservation.Competing, turn.ExpiresUtc);
+                    bool overlap = scenario.Execute(reservation.Competing, turn.ExpiresUtc, operation);
                     if (overlap)
                     {
                         verdict = "passed";
@@ -182,7 +188,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         input.CopyTo(copy);
     }
 
-    bool Execute(long competing, DateTimeOffset expires)
+    bool Execute(long competing, DateTimeOffset expires, string operation)
     {
         _stage = "engine";
         _freeRequired = checked(volume.MinimumFreeBytes + volume.CommitmentBytes + competing);
@@ -217,6 +223,10 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 }
                 _row = new WindowPickerItem(choice);
                 _scope = new ActiveSaveScope(root, _row.Selection, volume, _writer);
+                if (operation == "desktop-save")
+                {
+                    _scope.Desktop = _desktop = new DesktopSession(root, _scope, Poll);
+                }
                 _stage = "worker";
                 _start = elapsed.Elapsed.TotalSeconds;
                 _worker = new ScenarioWorker(root, _scope, _scope.Configuration(choice.Executable, choice.ClassName),
@@ -226,6 +236,18 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             {
                 _stage = "warm-up";
                 WorkerStatus before;
+                if (_desktop != null)
+                {
+                    _stage = "desktop";
+                    do
+                    {
+                        Thread.Sleep(100);
+                        before = Status(-1);
+                    }
+                    while (!before.Ready || !before.CanSave || _scope.ProducerId == null);
+                    _desktop.Reconnect(before, () => Status(-1));
+                    _stage = "warm-up";
+                }
                 do
                 {
                     Thread.Sleep(100);
@@ -239,7 +261,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 _stage = "save";
                 _scope.Witness.BeforeSave();
                 _saveSubmitted = true;
-                admission = _worker.Send(new()
+                admission = _desktop?.Save() ?? _worker.Send(new()
                 {
                     Command = "save"
                 });
@@ -271,6 +293,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                             throw new IOException("Warm-up publication failed: " + saved.Message);
                         }
                         video = saved.Message;
+                        _desktop?.Published(video);
                         break;
                     }
                     Thread.Sleep(40);
@@ -334,7 +357,14 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         {
             try
             {
-                _worker?.Dispose();
+                try
+                {
+                    _desktop?.Stop();
+                }
+                finally
+                {
+                    _worker?.Dispose();
+                }
             }
             finally
             {

@@ -8,6 +8,7 @@ internal sealed class AcquisitionWitness
     internal sealed record Prefix(int Segment, long Received, byte[] Payload);
     readonly Dictionary<int, MemoryStream> _buffers = [];
     int _completed;
+    internal int Completed => Volatile.Read(ref _completed);
     internal int AvailableBeforeSave
     {
         get; private set;

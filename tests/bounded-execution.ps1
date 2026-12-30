@@ -16,6 +16,21 @@ function Get-BoundedWorker {
     (Get-Item -LiteralPath "$folder/F10Recorder.WorkerChecks.exe" -ErrorAction Stop).FullName
 }
 
+# Optional B3 only. Use the same pinned SDK, locked restore and F10QueueEnginePath
+# as WorkerChecks. Keep the existing paused acceptance build independent.
+function Build-BoundedDesktop {
+    param([Parameter(Mandatory)][string]$QueueEnginePath)
+    $ErrorActionPreference = 'Stop'
+    $worker = Get-BoundedWorker
+    $product = Join-Path $PWD 'projects/F10Recorder.Desktop/bin/Release/net10.0-windows'
+    $hostPath = Join-Path (Split-Path $worker) 'desktop'
+    $engine = (Get-Item -LiteralPath $QueueEnginePath).FullName
+    dotnet build projects/F10Recorder.Desktop -c Release --no-restore -p:F10QueueEnginePath=$engine -m:1
+    if ($LASTEXITCODE) { throw 'Matching Desktop build failed.' }
+    dotnet build projects/F10Recorder.AcceptanceUi -c Release --no-restore -m:1 -o $hostPath -p:BoundedDesktop=true -p:ContinuousIntegrationBuild=true -p:QualificationProductDirectory=$product
+    if ($LASTEXITCODE) { throw 'Desktop acceptance build failed.' }
+}
+
 function Read-BoundedRecord($Path) {
     # Retry only Win32 sharing/lock contention, before consuming a coordinator turn.
     for ($retry=0; $retry -le 2; $retry++) {
@@ -40,6 +55,7 @@ function Get-BoundedSequence {
     $costs = @(foreach ($step in $Scenario) {
         switch -CaseSensitive ($step) {
             active-save { 1 }
+            desktop-save { 1 }
             window-interruption { 2 }
             audio-save {
                 if ($Scenario.Count -ne 1) { throw 'Keep audible checks separate.' }
@@ -73,6 +89,9 @@ function Get-BoundedSequence {
     $plans = @(for ($i=0; $i -lt $Scenario.Count; $i++) {
         $step = $Scenario[$i]
         $preview = & $worker --bounded-recording-plan $output $step | ConvertFrom-Json -ErrorAction Stop
+        if ($step -eq 'desktop-save' -and !$preview.Desktop.Ready) {
+            throw "Desktop host unavailable. $($preview.Desktop.Refusal)"
+        }
         if ($LASTEXITCODE -ne 0 -or !$preview -or $preview.Output -cne $output -or
             $preview.Scenario -cne $step -or $preview.ForegroundRequired -or $preview.Audio -ne ($step -eq 'audio-save') -or
             ($preview.PSObject.Properties['Acquisitions'] -and $preview.Acquisitions -ne $costs[$i]) -or

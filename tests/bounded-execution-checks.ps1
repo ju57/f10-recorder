@@ -16,6 +16,15 @@ $why = 'Verify repeated private warm-up saves in separate sessions'
 $plan = Get-BoundedSequence -Batch $batch -Scenario active-save,active-save -Reason $why
 if ($plan.CaptureSeconds -ne 60 -or $plan.Saves -ne 2 -or $plan.CommitmentBytes -lt 2*900MB -or
     $plan.Mode -ne 'Background' -or (Test-Path $plan.Output)) { throw 'Incorrect combined preview' }
+$desktop = & (Get-BoundedWorker) --bounded-recording-plan $plan.Output desktop-save | ConvertFrom-Json
+if ($desktop.Desktop.Ready) {
+    $b3 = Get-BoundedSequence $batch desktop-save $why
+    if ($b3.Preview.Scenario -ne 'desktop-save' -or $b3.Saves -ne 1 -or $b3.Mode -ne 'Background') {
+        throw 'Incorrect Desktop preview'
+    }
+} else {
+    Expect-Refusal { Get-BoundedSequence $batch desktop-save $why } 'Desktop host unavailable'
+}
 Expect-Refusal { Get-BoundedSequence $batch active-save,microphone $why } 'unsupported'
 Expect-Refusal { Get-BoundedSequence $batch (@('active-save')*4) $why } 'limit'
 

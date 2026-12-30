@@ -59,7 +59,21 @@ internal static class BoundedRecordingChecks
     internal static void Run(string root)
     {
         string target = Path.GetFullPath(Path.Combine(root, "b3"));
-        if (WorkerChecks.Main(["--bounded-recording-plan", target, "desktop-save"]) != 0 || Path.Exists(target))
+        using var desktopPreview = new StringWriter();
+        var outputWriter = Console.Out;
+        int code;
+        try
+        {
+            Console.SetOut(desktopPreview);
+            code = WorkerChecks.Main(["--bounded-recording-plan", target, "desktop-save"]);
+        }
+        finally
+        {
+            Console.SetOut(outputWriter);
+        }
+        using var parsed = JsonDocument.Parse(desktopPreview.ToString());
+        if (code != 0 || Path.Exists(target) || parsed.RootElement.GetProperty("RunArguments")[2].GetString() != "desktop-save"
+            || parsed.RootElement.GetProperty("ForegroundRequired").GetBoolean())
         {
             throw new IOException("Desktop preview must be available offline without launching Desktop.");
         }
@@ -204,6 +218,26 @@ internal static class BoundedRecordingChecks
         }
         var fixture = new WindowSelection(123, Environment.ProcessId, 1, Guid.NewGuid());
         var scope = new ActiveSaveScope(root, fixture, BoundedVolume.Plan(ReplayStorage.ObserveCapacity(root)));
+        var desktop = new DesktopSession(root, scope, () => { });
+        if (desktop.Accept(new()
+        {
+            Command = "save"
+        }, Environment.ProcessId)
+            || desktop.Accept(new()
+            {
+                AttachUi = true
+            }, Environment.ProcessId + 1)
+            || desktop.Accept(new()
+            {
+                Command = "quit"
+            }, Environment.ProcessId + 1)
+            || !desktop.Accept(new()
+            {
+                Command = "quit"
+            }, Environment.ProcessId))
+        {
+            throw new IOException("Desktop scenario allowed an unowned client or controller save.");
+        }
         var settings = new Settings
         {
             CaptureMode = "window",

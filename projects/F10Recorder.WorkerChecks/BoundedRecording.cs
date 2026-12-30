@@ -19,16 +19,16 @@ internal static class BoundedRecording
 
     internal static int Dispatch(string[] args)
     {
-        bool run = args is ["--bounded-recording-run", _, "active-save", "--reviewed-turn", var id, "--notice-given"]
+        bool run = args is ["--bounded-recording-run", _, "active-save" or "desktop-save", "--reviewed-turn", var id, "--notice-given"]
             && Path.IsPathFullyQualified(id);
         string path = args.Length > 1 ? args[1] : "";
-        if (!run && args is not ["--bounded-recording-plan", _, "active-save"]
+        if (!run && args is not ["--bounded-recording-plan", _, "active-save" or "desktop-save"]
             || !FunctionalCapture.TryOutput(path, out string root) || Path.Exists(root)
             || Path.GetDirectoryName(root) is not string parent || !Directory.Exists(parent)
             || Path.GetFileName(root).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || path.EndsWith('.') || path.EndsWith(' '))
         {
-            Console.Error.WriteLine("Expected --bounded-recording-plan <fresh directory under artifacts> active-save");
+            Console.Error.WriteLine("Expected --bounded-recording-plan <fresh directory under artifacts> active-save|desktop-save");
             return 2;
         }
         BoundedVolume volume;
@@ -44,7 +44,8 @@ internal static class BoundedRecording
         }
         string preview = JsonSerializer.Serialize(new
         {
-            Scenario = "active-save",
+            Scenario = args[2],
+            Desktop = args[2] == "desktop-save" ? DesktopSession.Preview() : null,
             Mode = "Background",
             Reason = "The owned counter and publication can be observed without activating a window.",
             Profile = Path.Combine(root, "profile"),
@@ -56,9 +57,11 @@ internal static class BoundedRecording
             ReplayMinutes = 1,
             Saves = 1,
             CaptureSeconds = 30,
-            Effects = "A non-activating 1080p counter window may be visible. No focus, games, audio or startup changes.",
+            Effects = args[2] == "desktop-save"
+                ? "Non-activating counter, private Desktop tray and possible save notice. No global shortcuts or focus changes."
+                : "A non-activating 1080p counter window may be visible. No focus, games, audio or startup changes.",
             ForegroundRequired = false,
-            RunArguments = new[] { "--bounded-recording-run", root, "active-save", "--reviewed-turn",
+            RunArguments = new[] { "--bounded-recording-run", root, args[2], "--reviewed-turn",
                 "<absolute path to coordinator's turn-guid.json>", "--notice-given" },
             Prerequisites = "Verify assignment, permission, holds, independent plan review and host turn. Announce first.",
             Retention = "Keep the manifest, pinned engine, pre-save segments, witnesses and replay through review.",
@@ -81,7 +84,7 @@ internal static class BoundedRecording
         });
         if (run)
         {
-            return ActiveSave.Run(root, args[4], volume, preview);
+            return ActiveSave.Run(root, args[4], volume, preview, args[2]);
         }
         Console.WriteLine(preview);
         return 0;
