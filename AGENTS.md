@@ -12,7 +12,7 @@ For issue operations and concurrent work, follow the
 
 ## Delivery and review
 
-Follow the [contributing workflow](README.md#contributing)
+Follow the [contributing workflow](CONTRIBUTING.md)
 and [review requirements](docs/agents/issue-tracker.md#review-before-merge).
 
 Obtain explicit owner approval before weakening enforcement,
