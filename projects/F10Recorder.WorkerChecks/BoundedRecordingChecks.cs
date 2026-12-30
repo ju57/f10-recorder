@@ -132,6 +132,19 @@ internal static class BoundedRecordingChecks
         AudioSaveChecks.Run();
         AudioSaveChecks.CheckStorage(Path.GetFullPath(Path.Combine(root, "audio-storage")));
         var turn = Guid.NewGuid();
+        var refusal = JsonSerializer.SerializeToElement(new { run = "mine", reserved = false, estimateFits = false });
+        if (!ScenarioReservation.CapacityRefused("reservation", 1, refusal, "mine")
+            || ScenarioReservation.CapacityRefused("reservation", 2, refusal, "mine")
+            || ScenarioReservation.CapacityRefused("reservation", 1, refusal, "other")
+            || ScenarioReservation.CapacityRefused("reservation", 1,
+                JsonSerializer.SerializeToElement(new { run = "mine", estimateFits = false }), "mine")
+            || !ScenarioReservation.CapacityRefused("preflight", 1,
+                JsonSerializer.SerializeToElement(new { estimateFits = false }), "mine")
+            || ActiveSave.Observation("admission", "refused", true).Category != "Capacity"
+            || ActiveSave.Observation("admission", "refused", false).Category != "Safety")
+        {
+            throw new IOException("Capacity refusal confused with unknown release.");
+        }
         if (ActiveSave.Observation("shutdown", "failed", false).Category != "Safety"
             || ActiveSave.Observation("decode", "inconclusive", true).Category != "Inconclusive"
             || ActiveSave.Observation("decode", "passed", false).Category != "Safety"

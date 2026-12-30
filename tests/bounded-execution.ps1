@@ -45,7 +45,7 @@ function Read-BoundedRecord($Path) {
     }
 }
 
-function Get-BoundedSequence {
+function Get-BoundedBatch {
     param([guid]$Batch, [string[]]$Scenario, [string]$Reason)
     Set-StrictMode -Version Latest
     if ($Batch -eq [guid]::Empty -or [string]::IsNullOrWhiteSpace($Reason) -or $Reason.Length -gt 512) {
@@ -74,6 +74,9 @@ function Get-BoundedSequence {
         $attempt = "$prefix.attempt.json"
         $result = "$prefix.result.json"
         if (!(Test-Path -LiteralPath $attempt -ErrorAction Stop)) {
+            if (Test-Path -LiteralPath "$prefix.issued.json" -ErrorAction Stop) {
+                throw "Incomplete issued preflight. Reconcile $prefix."
+            }
             if (Test-Path -LiteralPath $result -ErrorAction Stop) { throw 'Missing start checkpoint.' }
             continue
         }
@@ -86,6 +89,24 @@ function Get-BoundedSequence {
         $history += $row
     }
     $output = Join-Path $PWD "artifacts/$Batch-$($history.Count)"
+    [pscustomobject]@{
+        Batch=$Batch; Scenario=$Scenario; Reason=$Reason; Mode='Background'; Costs=$costs
+        Output=$output; History=$history; Decision=(Get-BoundedDecision $history $Scenario.Count 1GB $costs)
+        Saves=$captures
+    }
+}
+
+function Get-BoundedSequence {
+    param([guid]$Batch, [string[]]$Scenario, [string]$Reason)
+    Get-BoundedPreview (Get-BoundedBatch $Batch $Scenario $Reason)
+}
+
+function Get-BoundedPreview($Request) {
+    Set-StrictMode -Version Latest
+    $Scenario = $Request.Scenario
+    $output = $Request.Output
+    $costs = $Request.Costs
+    $decision = $Request.Decision
     $worker = Get-BoundedWorker
     $bytes = 0L
     $plans = @(for ($i=0; $i -lt $Scenario.Count; $i++) {
@@ -107,12 +128,11 @@ function Get-BoundedSequence {
         $bytes += $cost
         $preview
     })
-    $decision = Get-BoundedDecision $history $Scenario.Count 1GB $costs
     [pscustomobject]@{
-        Batch=$Batch; Scenario=$Scenario; Reason=$Reason; Mode='Background'; Effects=$plans.Effects
+        Batch=$Request.Batch; Scenario=$Scenario; Reason=$Request.Reason; Mode=$Request.Mode; Effects=$plans.Effects
         MaxAcquisitions=3; MaxPreflightFailures=3; MaxSeconds=540; MaxCommitmentBytes=6GB
-        CaptureSeconds=$Scenario.Count * 30; Saves=$captures; CommitmentBytes=$bytes; Costs=$costs
-        Output=$output; Preview=$plans[[Math]::Min($decision.Passed,$Scenario.Count-1)]; History=$history
+        CaptureSeconds=$Scenario.Count * 30; Saves=$Request.Saves; CommitmentBytes=$bytes; Costs=$costs
+        Output=$output; Preview=$plans[[Math]::Min($decision.Passed,$Scenario.Count-1)]; History=$Request.History
         Decision=$decision
     }
 }
@@ -126,10 +146,11 @@ function Write-BoundedRecord($Path,$Value) {
     } finally { $stream.Dispose() }
 }
 
-function Write-BoundedCheckpoint($Plan,$Result,[string]$Correction,[string]$Turn,[string]$Diagnosis) {
+function Write-BoundedCheckpoint($Plan,$Result,[string]$Correction,[string]$Turn,[string]$Diagnosis,
+    [long]$Bytes=$Plan.Preview.Volumes[0].CommitmentBytes, [string]$Revision=$Plan.Preview.Revision) {
     Write-BoundedRecord "$($Plan.Output).attempt.json" @{
         Output=$Plan.Output; Scenario=$Plan.Scenario; Reason=$Plan.Reason; Owner=$env:CODEX_THREAD_ID
-        Bytes=$Plan.Preview.Volumes[0].CommitmentBytes; Revision=$Plan.Preview.Revision
+        Bytes=$Bytes; Revision=$Revision
         StartedUtc=[DateTime]::UtcNow; Turn=$Turn; Correction=$Correction; Retry=$Plan.Decision.Action
         Diagnosis=$Diagnosis
     }
@@ -261,7 +282,7 @@ function Invoke-BoundedStep {
     $ErrorActionPreference = 'Stop'
     Set-StrictMode -Version Latest
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $plan = Get-BoundedSequence $Batch $Scenario $Reason
+    $plan = Get-BoundedBatch $Batch $Scenario $Reason
     $gate = Get-BoundedReadiness $plan.Mode -NoticeGiven:$NoticeGiven
     if ($gate.Action -ne 'Proceed' -or !$Confirmed) { throw 'Verify notice, permissions, holds and exclusive turn.' }
     $retry = $plan.Decision.Action
@@ -278,21 +299,43 @@ function Invoke-BoundedStep {
         throw 'Fresh coordinator receipt required.'
     }
     $approval = Read-BoundedRecord $Turn
-    $preview = $plan.Preview
     $output = $plan.Output
     if ($approval.Output -cne $output -or $approval.Owner -ne $env:CODEX_THREAD_ID -or
-        $approval.Scenario -cne $preview.Scenario -or $approval.Revision -cne $preview.Revision -or
-        $approval.Build -ne $preview.Build -or $approval.Host -cne [Environment]::MachineName -or
+        $approval.Scenario -cne $Scenario[$plan.Decision.Passed] -or $approval.Host -cne [Environment]::MachineName -or
         !$approval.NoticeGiven -or !$approval.HoldsChecked -or !$approval.Reviewed -or
         [DateTimeOffset]$approval.ExpiresUtc -lt [DateTimeOffset]::UtcNow.AddSeconds(90)) {
         throw 'Receipt no longer covers this attempt.'
     }
-    $worker = Get-BoundedWorker
-    if ($preview.Scenario -eq 'audio-save') {
-        & $worker --bounded-recording-audio-readiness | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw 'Defer audio-save until host and endpoint readiness are confirmed.' }
+    # Claim the attempt before refreshing volatile inputs. An interrupted refresh
+    # blocks handoff until reconciled, even if no volume estimate was available.
+    Write-BoundedRecord "$output.issued.json" @{ Turn=$Turn; StartedUtc=[DateTime]::UtcNow; Output=$output }
+    $category = 'Configuration'
+    try {
+        $plan = Get-BoundedPreview $plan
+        $preview = $plan.Preview
+        if ($approval.Revision -cne $preview.Revision -or $approval.Build -ne $preview.Build) {
+            throw 'Receipt no longer covers this build.'
+        }
+        $worker = Get-BoundedWorker
+        if ($preview.Scenario -eq 'audio-save') {
+            & $worker --bounded-recording-audio-readiness | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                $category = 'Contention'
+                throw 'Defer audio-save until host and endpoint readiness are confirmed.'
+            }
+        }
+        if ($clock.Elapsed.TotalSeconds -gt 10) { throw 'Refresh the expired preflight.' }
+    } catch {
+        $bytes = 1GB * $plan.Costs[$plan.Decision.Passed]
+        $result = [pscustomobject]@{
+            Stage='preflight'; Expected='Current reviewed build and ready host within ten seconds'
+            Actual=$_.Exception.Message; Category=$category; Attempted=$false; Released=$true
+            SaveSubmitted=$false; CommitmentBytes=$bytes; Evidence=$output; Retry=$retry
+            TotalSeconds=$clock.Elapsed.TotalSeconds
+        }
+        Write-BoundedCheckpoint $plan $result $Correction $Turn $Diagnosis $bytes $approval.Revision
+        return Get-BoundedDecision ($plan.History + @($result)) $Scenario.Count 1GB $plan.Costs
     }
-    if ($clock.Elapsed.TotalSeconds -gt 10) { throw 'Refresh the expired preflight.' }
     Write-BoundedCheckpoint $plan $null $Correction $Turn $Diagnosis
     $volume = $preview.Volumes[0]
     $result = Get-BoundedPreflight $volume $output $env:FFREPORT

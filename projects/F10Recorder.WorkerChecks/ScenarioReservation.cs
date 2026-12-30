@@ -39,6 +39,15 @@ internal sealed class ScenarioReservation : IDisposable
         }
     }
 
+    internal sealed class CapacityException(string stage) : IOException($"Insufficient capacity at {stage}. No allocation made.");
+
+    internal static bool CapacityRefused(string stage, int exit, JsonElement report, string run) =>
+        exit == 1 && report.ValueKind == JsonValueKind.Object
+        && report.TryGetProperty("estimateFits", out var fits) && fits.ValueKind == JsonValueKind.False
+        && (stage == "preflight" || stage == "reservation"
+            && report.TryGetProperty("run", out var id) && id.GetString() == run
+            && report.TryGetProperty("reserved", out var reserved) && reserved.ValueKind == JsonValueKind.False);
+
     JsonElement Check(string stage, string script, params string[] arguments)
     {
         var start = new ProcessStartInfo("python")
@@ -94,6 +103,10 @@ internal sealed class ScenarioReservation : IDisposable
             throw;
         }
         File.WriteAllText(Path.Combine(_root, stage + ".json"), json);
+        if (process.ExitCode == 1 && CapacityRefused(stage, process.ExitCode, JsonSerializer.Deserialize<JsonElement>(json), _run))
+        {
+            throw new CapacityException(stage);
+        }
         if (process.ExitCode != 0)
         {
             throw new IOException($"Private {stage} failed. Check {_root}.");

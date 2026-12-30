@@ -33,6 +33,28 @@ if ($desktop.Desktop.Ready) {
 Expect-Refusal { Get-BoundedSequence $batch active-save,microphone $why } 'unsupported'
 Expect-Refusal { Get-BoundedSequence $batch (@('active-save')*4) $why } 'limit'
 
+# Simulate a host disappearing after approval. No controller or endpoint is touched.
+& {
+    function Get-BoundedWorker { throw 'Desktop host unavailable' }
+    $issued = [guid]::NewGuid()
+    Expect-Refusal { Get-BoundedSequence $issued desktop-save $why } 'Desktop host unavailable'
+    foreach ($index in 0..2) {
+        $output = Join-Path $PWD "artifacts/$issued-$index"
+        $turn = [guid]::NewGuid()
+        $receipt = Join-Path $PWD "artifacts/$turn.json"
+        Write-BoundedRecord $receipt @{
+            Output=$output; Owner=$env:CODEX_THREAD_ID; Host=[Environment]::MachineName; Turn=$turn
+            Scenario='desktop-save'; Revision='a'*40; Build=[guid]::NewGuid()
+            NoticeGiven=$true; HoldsChecked=$true; Reviewed=$true; ExpiresUtc=[DateTimeOffset]::UtcNow.AddMinutes(5)
+        }
+        $next = Invoke-BoundedStep $issued desktop-save $why -Turn $receipt -NoticeGiven -Confirmed -Correction 'Rechecked host'
+        if ($next.PreflightFailures -ne $index+1 -or $next.Acquisitions -or $next.Seconds -le 0 -or
+            $next.Bytes -ne ($index+1)*1GB -or (Test-Path $output)) { throw 'Lost issued preflight.' }
+    }
+    if ($next.Action -ne 'Exhausted') { throw 'Unlimited issued preflights.' }
+    Expect-Refusal { Invoke-BoundedStep $issued desktop-save $why -Turn $receipt -NoticeGiven -Confirmed } 'Exhausted'
+}
+
 # A failed preflight consumes elapsed time and storage but no acquisition.
 function New-Observation($category, $acquired, $seconds=12) {
     [pscustomobject]@{

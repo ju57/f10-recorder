@@ -71,6 +71,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             _ => "Complete the declared scenario stage within the reviewed limits"
         };
         string category = reason != StopReason.None || !released || stage == "shutdown" ? "Safety"
+            : stage == "admission" && verdict == "refused" ? "Capacity"
             : verdict == "failed" && stage is "save" or "retained-save" or "decode" or "decode-retained"
                 or "decode-fresh" or "audio and video timing" ? "Technical"
             : verdict == "passed" ? "Passed" : "Inconclusive";
@@ -113,7 +114,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         ScenarioReservation? reservation = null;
         void Record(string checkpoint)
         {
-            bool released = reservation?.Released == true;
+            bool released = reservation?.Released == true || verdict == "refused";
             if (operation == "desktop-warning" && scenario._desktop?.FocusViolation == true)
             {
                 scenario._stopReason = StopReason.Focus;
@@ -196,6 +197,11 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                     }
                 }
             }
+        }
+        catch (ScenarioReservation.CapacityException error) when (reservation == null)
+        {
+            failure = error.Message;
+            verdict = "refused";
         }
         catch (Exception error)
         {
