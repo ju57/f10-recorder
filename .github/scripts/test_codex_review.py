@@ -32,7 +32,7 @@ class WorkflowTrustTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         for relative, expected in {
             "workflows/codex-review.yml": "da310c940c7a14721f270b1895f2a798e623653651360f0412b7ecc18b996094",
-            "scripts/codex_review.py": "00be50d15b936857a80e14abe65ef3bd2477bfebd27fadcd69ab392746237855",
+            "scripts/codex_review.py": "cc61da900f6c4fd680da318fc22b9b50b37dc307d79568d4944f0dbc185698bb",
         }.items():
             with self.subTest(path=relative):
                 source = (root / relative).read_text(encoding="utf-8")
@@ -113,6 +113,10 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue(gate.protected_change(dict(filename=new, previous_filename=old, status="renamed")))
         self.assertTrue(gate.protected_change(dict(filename="other.ps1", previous_filename=old, status="renamed")))
         self.assertTrue(gate.protected_change(dict(filename=new, status="modified", patch="+Write-Host 'build'")))
+
+    def test_notice_host_build_is_separate_from_the_root_command(self):
+        self.assertFalse(gate.protected_change(dict(filename="projects/F10Recorder.NoticeHost/build.ps1",
+                                                    status="modified", patch="+Write-Host 'build'")))
 
     def test_protected_paths_and_suppressions(self):
         for name in ("tests/Guards/Program.cs", ".github/workflows/ci.yml", "docs/agents/issue-tracker.md",
