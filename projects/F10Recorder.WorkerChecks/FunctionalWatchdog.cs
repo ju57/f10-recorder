@@ -49,6 +49,7 @@ internal sealed class FunctionalWatchdog : IDisposable
     TimeSpan _heartbeat;
     Action? _stop;
     bool _expired;
+    bool _exclusive;
 
     internal FunctionalWatchdog(TimeSpan limit, Func<TimeSpan> elapsed, Action terminate, TimeSpan? shutdown = null)
     {
@@ -65,12 +66,17 @@ internal sealed class FunctionalWatchdog : IDisposable
 
     void Watch()
     {
-        while (!_finished.Wait(50))
+        while (true)
         {
+            _finished.Wait(50);
             Action? stop;
             lock (_gate)
             {
-                if (_finished.IsSet || !Expired(_elapsed()))
+                if (_finished.IsSet && !_exclusive)
+                {
+                    return;
+                }
+                if (!_finished.IsSet && !Expired(_elapsed()))
                 {
                     continue;
                 }
@@ -89,7 +95,14 @@ internal sealed class FunctionalWatchdog : IDisposable
             }
             catch (AggregateException error)
             {
-                AwaitCleanup();
+                if (_exclusive)
+                {
+                    _terminate();
+                }
+                else
+                {
+                    AwaitCleanup();
+                }
                 throw new IOException("Functional emergency shutdown failed.", error);
             }
             AwaitCleanup();
@@ -129,11 +142,16 @@ internal sealed class FunctionalWatchdog : IDisposable
         }
     }
 
-    internal void Arm(Action? stop)
+    internal void Arm(Action? stop, bool exclusive = false)
     {
         lock (_gate)
         {
+            if (_finished.IsSet || _exclusive || (exclusive && _stop != null))
+            {
+                throw new IOException("Supervisor unavailable or already assigned.");
+            }
             Poll();
+            _exclusive = exclusive;
             _stop = stop;
         }
     }
@@ -174,7 +192,10 @@ internal sealed class FunctionalWatchdog : IDisposable
 
     public void Dispose()
     {
-        _finished.Set();
+        lock (_gate)
+        {
+            _finished.Set();
+        }
         try
         {
             _watch.GetAwaiter().GetResult();

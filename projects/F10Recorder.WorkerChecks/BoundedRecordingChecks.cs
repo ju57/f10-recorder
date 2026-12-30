@@ -37,6 +37,15 @@ internal static class BoundedRecordingChecks
             catch (IOException)
             {
             }
+            try
+            {
+                var contender = new BoundedWriter(BoundedVolume.Plan(new ReplayVolumeCapacity(volumeId, 4096, exact)));
+                contender.Start(1L << 30, second, stopped.Set);
+                throw new InvalidOperationException("Independent plan spent an outstanding volume reservation.");
+            }
+            catch (IOException)
+            {
+            }
             writer.BeforeWrite(budget.StopBytes - 1);
             // The producer cannot spend the shutdown reserve even if the polling thread has stalled.
             try
@@ -101,6 +110,19 @@ internal static class BoundedRecordingChecks
         using (var watch = new FunctionalWatchdog(TimeSpan.FromSeconds(30), () => TimeSpan.Zero, fallback.Set))
         {
             interrupted.Start(1L << 30, watch, stopped.Set);
+            var other = new BoundedWriter(BoundedVolume.Plan(new ReplayVolumeCapacity("other", 4096, exact)));
+            try
+            {
+                other.Start(1L << 30, watch, fallback.Set);
+                throw new InvalidOperationException("Second writer replaced the first stop callback.");
+            }
+            catch (IOException)
+            {
+            }
+        }
+        if (!stopped.IsSet)
+        {
+            throw new IOException("Disposal left an idle producer running.");
         }
         try
         {
@@ -110,10 +132,49 @@ internal static class BoundedRecordingChecks
         catch (IOException) when (stopped.IsSet)
         {
         }
+        using var release = new ManualResetEventSlim();
+        using var shutdownReturned = new ManualResetEventSlim();
+        fallback.Reset();
+        try
+        {
+            using (var watch = new FunctionalWatchdog(TimeSpan.FromSeconds(30), () => TimeSpan.Zero,
+                fallback.Set, TimeSpan.FromMilliseconds(100)))
+            {
+                var blocked = new BoundedWriter(BoundedVolume.Plan(sample));
+                blocked.Start(1L << 30, watch, () =>
+                {
+                    release.Wait(5000);
+                    shutdownReturned.Set();
+                });
+            }
+            if (!fallback.IsSet || shutdownReturned.IsSet)
+            {
+                throw new IOException("Disposal failed to bound a blocked producer shutdown.");
+            }
+            using var next = new FunctionalWatchdog(TimeSpan.FromSeconds(30), () => TimeSpan.Zero, fallback.Set);
+            try
+            {
+                new BoundedWriter(BoundedVolume.Plan(sample)).Start(1L << 30, next, stopped.Set);
+                throw new InvalidOperationException("Blocked shutdown released its volume prematurely.");
+            }
+            catch (IOException)
+            {
+            }
+        }
+        finally
+        {
+            release.Set();
+            if (!shutdownReturned.Wait(3000))
+            {
+                throw new IOException("Blocked shutdown fixture did not return.");
+            }
+        }
         string output = Path.GetFullPath(Path.Combine(root, "preview"));
         string[] args = ["--bounded-recording-plan", output, "active-save"];
         foreach (var invalid in new string[][]
         {
+            [output, "--bounded-recording-plan", "active-save"],
+            ["--window-measure", "--bounded-recording-plan", "close"],
             ["--bounded-recording-plan", output, "production"],
             ["--bounded-recording-plan", output, "active-save", "--microphone"],
             ["--bounded-recording-plan", Path.GetFullPath("."), "active-save"],

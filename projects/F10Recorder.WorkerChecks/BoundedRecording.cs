@@ -51,7 +51,7 @@ internal static class BoundedRecording
                     budget = volume.CommitmentBytes,
                     reserve = volume.MinimumFreeBytes,
                     shutdown = volume.CommitmentBytes - volume.StopBytes,
-                    outputs = volume.Allocations.Where(row => row.Role is not ("observation" or "shutdown"))
+                    outputs = volume.Spendable
                         .ToDictionary(row => row.Role, row => new { bytes = row.ReservedBytes })
                 }
             },

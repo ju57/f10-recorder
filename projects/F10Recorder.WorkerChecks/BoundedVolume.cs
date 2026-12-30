@@ -5,6 +5,9 @@ namespace F10Recorder;
 // These are ceilings for the whole run, never predictions from the requested encoder bitrate.
 internal sealed class BoundedVolume
 {
+    // The scenario permits one writer group per volume. Serialize independent local plans too.
+    // Live callers still need the cross-worktree ledger before entering this process.
+    static readonly HashSet<string> s_reserved = new(StringComparer.OrdinalIgnoreCase);
     int _claimed;
 
     BoundedVolume(ReplayVolumeCapacity capacity, Allocation[] allocations)
@@ -28,14 +31,29 @@ internal sealed class BoundedVolume
         {
             throw new IOException("Private commitment already used. Obtain a fresh reservation.");
         }
+        lock (s_reserved)
+        {
+            if (!s_reserved.Add(Capacity.Volume))
+            {
+                throw new IOException("Another private trial already holds this volume.");
+            }
+        }
+    }
+
+    internal void Release()
+    {
+        lock (s_reserved)
+        {
+            s_reserved.Remove(Capacity.Volume);
+        }
     }
 
     internal sealed record Allocation(string Role, long PayloadBytes, int Entries, long ReservedBytes);
 
     public long MinimumFreeBytes => 100L << 30;
     public long CommitmentBytes => Allocations.Sum(row => row.ReservedBytes);
-    public long StopBytes => Allocations.Where(row => row.Role is not ("observation" or "shutdown"))
-        .Sum(row => row.ReservedBytes);
+    internal IEnumerable<Allocation> Spendable => Allocations.Where(row => row.Role is not ("observation" or "shutdown"));
+    public long StopBytes => Spendable.Sum(row => row.ReservedBytes);
 
     internal string[] Refusals(long? competingBytes, BoundedWriter? writer)
     {
@@ -89,13 +107,13 @@ internal sealed class BoundedWriter(BoundedVolume volume)
     readonly object _gate = new();
     FunctionalWatchdog? _watch;
     long _requiredFree;
-    Action? _stop;
+    Lazy<Task>? _stop;
     long _remaining;
     bool _closed;
 
-    internal void Start(long? competingBytes, FunctionalWatchdog watch, Action stop)
+    internal void Start(long? competingBytes, FunctionalWatchdog watch, Action stopAndVerifyRelease)
     {
-        ArgumentNullException.ThrowIfNull(stop);
+        ArgumentNullException.ThrowIfNull(stopAndVerifyRelease);
         lock (_gate)
         {
             string[] reasons = Volume.Refusals(competingBytes, this);
@@ -104,15 +122,28 @@ internal sealed class BoundedWriter(BoundedVolume volume)
                 throw new IOException("Private writer admission refused. " + string.Join(" ", reasons));
             }
             Volume.Claim();
-            watch.Arm(Stop);
-            if (!watch.IsSupervising(Stop))
+            try
             {
-                throw new IOException("Independent supervision is unavailable.");
+                watch.Arm(Stop, exclusive: true);
+                if (!watch.IsSupervising(Stop))
+                {
+                    throw new IOException("Independent supervision is unavailable.");
+                }
+            }
+            catch
+            {
+                // No writer was admitted.
+                Volume.Release();
+                throw;
             }
             _remaining = Volume.StopBytes;
             _requiredFree = checked(Volume.MinimumFreeBytes + Volume.CommitmentBytes + competingBytes.GetValueOrDefault());
             _watch = watch;
-            _stop = stop;
+            _stop = new(() => Task.Run(() =>
+            {
+                stopAndVerifyRelease();
+                Volume.Release();
+            }));
         }
     }
 
@@ -154,17 +185,14 @@ internal sealed class BoundedWriter(BoundedVolume volume)
 
     void Stop()
     {
-        Action? stop;
+        Lazy<Task>? stop;
         lock (_gate)
         {
-            if (_closed)
-            {
-                return;
-            }
             _closed = true;
             stop = _stop;
         }
-        stop?.Invoke();
+        // All stop paths join the same shutdown, including a stalled controller.
+        stop?.Value.GetAwaiter().GetResult();
     }
 
     internal BoundedVolume Volume { get; } = volume;
