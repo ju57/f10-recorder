@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace F10Recorder;
 
-internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stopwatch elapsed)
+internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stopwatch elapsed, bool audio)
 {
     readonly BoundedWriter _writer = new(volume);
     readonly object _launch = new();
@@ -12,6 +12,8 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
     DesktopSession? _desktop;
     BackgroundCounter? _counter;
     ActiveSaveScope? _scope;
+    CalibrationSourceReference? _render;
+    readonly RenderLifetime _renderLifetime = new();
     WindowPickerItem? _row;
     double _start;
     double _stop;
@@ -48,6 +50,8 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             "admission" => "Fresh shared reservation covering every allocation",
             "engine" => "Verified private window capture engine",
             "fixture" => "Independently selectable owned background window",
+            "coded playback" => "Bounded playback on the default stereo 48 kHz endpoint",
+            "audio and video timing" => "Continuous coded stereo and synchronized saved pictures within 50 ms including uncertainty",
             "worker" => "Private worker with one observed producer",
             "desktop" => "Private Desktop refusal, recording, closure, progress and reattachment",
             "warm-up" => "Healthy acquisition and at least ten seconds buffered",
@@ -92,7 +96,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             Console.Error.WriteLine(error.Message);
             return 2;
         }
-        var scenario = new ActiveSave(root, volume, elapsed);
+        var scenario = new ActiveSave(root, volume, elapsed, operation == "audio-save");
         TrustedStorage.CreatePrivateDirectory(root);
         using var pin = TrustedStorage.PinDirectories(root);
         File.WriteAllText(Path.Combine(root, "plan.json"), preview);
@@ -121,6 +125,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 category = checkpoint != "manifest" ? "Pending" : observation.Category,
                 safetyStop = scenario._stopReason.ToString(),
                 saveSubmitted = scenario._saveSubmitted,
+                workerSaveSubmitted = operation != "audio-save" && scenario._saveSubmitted,
                 owner,
                 turn,
                 verdict,
@@ -136,6 +141,8 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 volume.CommitmentBytes,
                 volume.MinimumFreeBytes,
                 released,
+                renderClosed = scenario._renderLifetime.Closed,
+                controller = Environment.ProcessId,
                 pipeFailures = scenario._scope?.Failures,
                 productionCalibrations = 0,
                 evidence = root
@@ -162,6 +169,10 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                         failure = scenario._inconclusive ?? "No independently decoded acquisition within the accepted save.";
                     }
                 }
+                catch (AudioSave.InconclusiveException error)
+                {
+                    failure = error.Message;
+                }
                 catch (Exception error)
                 {
                     failure = error.ToString();
@@ -170,7 +181,8 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 finally
                 {
                     Record("before-release");
-                    if ((scenario._counter == null || scenario._stop > 0) && !scenario._decoderRunning)
+                    if ((scenario._counter == null || scenario._stop > 0) && !scenario._decoderRunning
+                        && scenario._renderLifetime.Closed)
                     {
                         reservation.ConfirmStopped();
                     }
@@ -235,9 +247,10 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         CheckStorage();
         PrepareEngine();
         using var lease = MediaDependency.OpenVerifiedExecutable(MediaDependency.ExecutablePath);
-        WorkerReply admission;
-        WorkerStatus done;
-        string video;
+        WorkerReply? admission = null;
+        WorkerStatus? done = null;
+        string? video = null;
+        long cutoff = 0;
         using (var watch = FunctionalWatchdog.Start(TimeSpan.FromSeconds(25), Stopwatch.StartNew()))
         {
             _writer.Start(competing, watch, Shutdown);
@@ -246,34 +259,50 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             _writer.BeforeWrite(volume.StopBytes);
             Poll();
             _stage = "fixture";
-            lock (_launch)
-            {
-                _writer.RequireOpen();
-                if (expires <= DateTimeOffset.UtcNow.AddSeconds(30))
-                {
-                    throw new IOException("Insufficient time remaining on the reviewed turn.");
-                }
-                _counter = new BackgroundCounter();
-                var choice = _counter.Start(root);
-                if (choice == null || choice.ProcessId != _counter.ProcessId || choice.ProcessId == Environment.ProcessId
-                    || !WindowCaptureTarget.List(choice.Executable, choice.ClassName)
-                        .Any(item => item.Handle == choice.Handle && item.ProcessId == choice.ProcessId))
-                {
-                    throw new IOException("Owned counter is not independently selectable by the worker.");
-                }
-                _row = new WindowPickerItem(choice);
-                _scope = new ActiveSaveScope(root, _row.Selection, volume, _writer);
-                if (operation == "desktop-save")
-                {
-                    _scope.Desktop = _desktop = new DesktopSession(root, _scope, Poll);
-                }
-                _stage = "worker";
-                _start = elapsed.Elapsed.TotalSeconds;
-                _worker = new ScenarioWorker(root, _scope, _scope.Configuration(choice.Executable, choice.ClassName),
-                    paused: false);
-            }
             try
             {
+                lock (_launch)
+                {
+                    _writer.RequireOpen();
+                    if (expires <= DateTimeOffset.UtcNow.AddSeconds(30))
+                    {
+                        throw new IOException("Insufficient time remaining on the reviewed turn.");
+                    }
+                    _counter = new BackgroundCounter();
+                    var choice = _counter.Start(root);
+                    if (choice == null || choice.ProcessId != _counter.ProcessId || choice.ProcessId == Environment.ProcessId
+                        || !WindowCaptureTarget.List(choice.Executable, choice.ClassName)
+                            .Any(item => item.Handle == choice.Handle && item.ProcessId == choice.ProcessId))
+                    {
+                        throw new IOException("Owned counter is not independently selectable by the worker.");
+                    }
+                    _row = new WindowPickerItem(choice);
+                    string? endpoint = audio
+                        ? LoopbackAudio.PlaybackDevices().SingleOrDefault(device => device.IsDefault)?.Id
+                            ?? throw new IOException("Missing default playback endpoint.")
+                        : null;
+                    _scope = new ActiveSaveScope(root, _row.Selection, volume, _writer, endpoint);
+                    if (operation == "desktop-save")
+                    {
+                        _scope.Desktop = _desktop = new DesktopSession(root, _scope, Poll);
+                    }
+                    var config = _scope.Configuration(choice.Executable, choice.ClassName);
+                    _scope.Validate(config, Path.Combine(root, "profile", "buffer"), WindowCanvas.FullHd);
+                    ReplayStorageCoordinator.RequireBoundedProfile(_scope, ReplayPlaybackKey.From(config),
+                        config.CaptureMode == "window");
+                    if (audio)
+                    {
+                        _stage = "coded playback";
+                        _writer.RequireOpen();
+                        _render = new CalibrationSourceReference(root,
+                            mode: CalibrationSourceReference.PlaybackMode.BoundedShort, lifetimeProof: _renderLifetime,
+                            expectedEndpoint: endpoint);
+                    }
+                    _writer.RequireOpen();
+                    _stage = "worker";
+                    _start = elapsed.Elapsed.TotalSeconds;
+                    _worker = new ScenarioWorker(root, _scope, config, paused: false);
+                }
                 if (volume.Interruption)
                 {
                     InterruptAndRestore(_worker, _scope, _counter);
@@ -297,63 +326,81 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                     Thread.Sleep(100);
                     before = Status(-1);
                 }
-                while (!before.Ready || !before.CanSave || before.Metrics.BufferedSeconds < 10);
+                while (!before.Ready || !before.CanSave || before.Metrics.BufferedSeconds < 10
+                    || audio && _scope.Witness.Completed < 12);
                 if (before.Saving || before.Metrics.CaptureProcessId != _scope.ProducerId)
                 {
                     throw new IOException("Expected one healthy private capture before save.");
                 }
-                _stage = "save";
                 _scope.Witness.BeforeSave();
-                _saveSubmitted = true;
-                admission = _desktop?.Save() ?? _worker.Send(new()
+                if (audio)
                 {
-                    Command = "save"
-                });
-                Write("admission", admission);
-                CheckHold(admission.Status);
-                if (admission.ReplayAccepted != true || admission.ReplayQueued != false
-                    || admission.ReplayRequestId == null || admission.ReplaySessionId == null
-                    || admission.ReplayAdmissionCoversOpenTail != true)
-                {
-                    throw new IOException(admission.Error ?? admission.ReplayRejection ?? "Missing active save admission.");
+                    cutoff = Stopwatch.GetTimestamp();
+                    _scope.CheckPlayback();
                 }
-                while (true)
+                else
                 {
-                    done = Status(before.Sequence);
-                    if (!done.Ready || done.Metrics.CaptureProcessId != _scope.ProducerId)
+                    _stage = "save";
+                    _saveSubmitted = true;
+                    admission = _desktop?.Save() ?? _worker.Send(new()
                     {
-                        throw new IOException("Lost capture during save: " + done.State);
+                        Command = "save"
+                    });
+                    Write("admission", admission);
+                    CheckHold(admission.Status);
+                    if (admission.ReplayAccepted != true || admission.ReplayQueued != false
+                        || admission.ReplayRequestId == null || admission.ReplaySessionId == null
+                        || admission.ReplayAdmissionCoversOpenTail != true)
+                    {
+                        throw new IOException(admission.Error ?? admission.ReplayRejection ?? "Missing active save admission.");
                     }
-                    var saved = done.Events.FirstOrDefault(e => e.Kind == "saved"
-                        && e.ReplayRequestId == admission.ReplayRequestId);
-                    if (saved != null)
+                    while (true)
                     {
-                        Write("publication", done);
-                        if (!saved.Success || !done.Metrics.LastSaveSucceeded
-                            || done.Metrics.LastSaveRequestId != admission.ReplayRequestId
-                            || !done.Metrics.LastSaveLimitedHistory || done.Metrics.LastSaveAvailableSeconds is < 9 or >= 30
-                            || !File.Exists(saved.Message) || !Path.GetFullPath(saved.Message).StartsWith(
-                                Path.Combine(root, "clips") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        done = Status(before.Sequence);
+                        if (!done.Ready || done.Metrics.CaptureProcessId != _scope.ProducerId)
                         {
-                            throw new IOException("Warm-up publication failed: " + saved.Message);
+                            throw new IOException("Lost capture during save: " + done.State);
                         }
-                        video = saved.Message;
-                        _desktop?.Published(video);
-                        break;
+                        var saved = done.Events.FirstOrDefault(e => e.Kind == "saved"
+                            && e.ReplayRequestId == admission.ReplayRequestId);
+                        if (saved != null)
+                        {
+                            Write("publication", done);
+                            if (!saved.Success || !done.Metrics.LastSaveSucceeded
+                                || done.Metrics.LastSaveRequestId != admission.ReplayRequestId
+                                || !done.Metrics.LastSaveLimitedHistory || done.Metrics.LastSaveAvailableSeconds is < 9 or >= 30
+                                || !File.Exists(saved.Message) || !Path.GetFullPath(saved.Message).StartsWith(
+                                    Path.Combine(root, "clips") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                            {
+                                throw new IOException("Warm-up publication failed: " + saved.Message);
+                            }
+                            video = saved.Message;
+                            _desktop?.Published(video);
+                            break;
+                        }
+                        Thread.Sleep(40);
                     }
-                    Thread.Sleep(40);
                 }
             }
             finally
             {
-                var closing = Task.Run(_worker.Dispose);
-                while (!closing.IsCompleted)
+                try
                 {
-                    Poll();
-                    Thread.Sleep(100);
+                    if (_worker != null)
+                    {
+                        var closing = Task.Run(_worker.Dispose);
+                        while (!closing.IsCompleted)
+                        {
+                            Poll();
+                            Thread.Sleep(100);
+                        }
+                        closing.GetAwaiter().GetResult();
+                    }
                 }
-                closing.GetAwaiter().GetResult();
-                _writer.Stop();
+                finally
+                {
+                    _writer.Stop();
+                }
             }
         }
         _stage = "shutdown";
@@ -368,12 +415,30 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         }
         _stage = "decode";
         using var decoderWatch = FunctionalWatchdog.Start(TimeSpan.FromSeconds(15), Stopwatch.StartNew());
-        var timing = done.Metrics.LastSaveTiming;
         CheckStorage();
+        if (audio)
+        {
+            _stage = "audio and video timing";
+            _scope.CheckPlayback();
+            for (int i = 1; i <= 11; i++)
+            {
+                CheckStorage();
+                _scope.Witness.WriteAvailable(Path.Combine(root, $"available-{i:D2}.ts"), i);
+            }
+            _saveSubmitted = true;
+            AudioSave.Export(root, _scope.Clock, cutoff, CheckStorage, value => _decoderRunning = value);
+            return true;
+        }
+        if (done == null || admission == null || video == null)
+        {
+            throw new IOException("Missing active-save evidence.");
+        }
         if (volume.Interruption)
         {
             return VerifyRestoration(admission, done, video, _scope);
         }
+        var timing = done.Metrics.LastSaveTiming;
+        using var published = File.OpenRead(video);
         return CounterDecoder.Verify(root, video, done.Metrics.LastSaveAvailableSeconds,
             admission.ReplayRequestedQpc ?? 0, timing?.Accepted ?? long.MaxValue,
             timing?.PublicationStarted ?? 0, _scope.Witness, CheckStorage, value => _decoderRunning = value);
@@ -382,6 +447,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
     WorkerStatus Status(long after)
     {
         Poll();
+        _render?.Check();
         var current = _worker ?? throw new IOException("Missing private worker.");
         var reply = current.Send(new()
         {
@@ -424,8 +490,15 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 }
                 finally
                 {
-                    _row?.Dispose();
-                    _counter?.Close();
+                    try
+                    {
+                        _render?.Dispose();
+                    }
+                    finally
+                    {
+                        _row?.Dispose();
+                        _counter?.Close();
+                    }
                 }
             }
             if (_worker != null)

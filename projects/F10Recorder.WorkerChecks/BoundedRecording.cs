@@ -19,18 +19,31 @@ internal static class BoundedRecording
 
     internal static int Dispatch(string[] args)
     {
+        if (args is ["--bounded-recording-audio-readiness"])
+        {
+            try
+            {
+                using var probe = new CalibrationSourceReference("", mode: CalibrationSourceReference.PlaybackMode.Readiness);
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine("Defer audio-save. " + error.GetBaseException().Message);
+                return 2;
+            }
+        }
         bool interruption = args.Length > 2 && args[2] == "window-interruption";
-        bool run = args is ["--bounded-recording-run", _, "active-save" or "desktop-save" or "window-interruption",
-            "--reviewed-turn", var id, "--notice-given"]
+        bool run = args is ["--bounded-recording-run", _, "active-save" or "desktop-save" or "window-interruption" or "audio-save", "--reviewed-turn", var id, "--notice-given"]
             && Path.IsPathFullyQualified(id);
         string path = args.Length > 1 ? args[1] : "";
-        if (!run && args is not ["--bounded-recording-plan", _, "active-save" or "desktop-save" or "window-interruption"]
+        bool retained = args is ["--bounded-recording-audio-retained", _, _, _];
+        if (!run && !retained && args is not ["--bounded-recording-plan", _, "active-save" or "desktop-save" or "window-interruption" or "audio-save"]
             || !FunctionalCapture.TryOutput(path, out string root) || Path.Exists(root)
             || Path.GetDirectoryName(root) is not string parent || !Directory.Exists(parent)
             || Path.GetFileName(root).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || path.EndsWith('.') || path.EndsWith(' '))
         {
-            Console.Error.WriteLine("Expected --bounded-recording-plan <fresh directory under artifacts> active-save|desktop-save|window-interruption");
+            Console.Error.WriteLine("Expected --bounded-recording-plan <fresh directory under artifacts> active-save|audio-save|desktop-save|window-interruption");
             return 2;
         }
         BoundedVolume volume;
@@ -44,6 +57,11 @@ internal static class BoundedRecording
             Console.Error.WriteLine($"Cannot verify private storage: {error.Message}");
             return 2;
         }
+        if (retained)
+        {
+            return ActiveSave.Retained(root, volume, args[2], args[3]);
+        }
+        bool audio = args[2] == "audio-save";
         string preview = JsonSerializer.Serialize(new
         {
             Scenario = args[2],
@@ -55,7 +73,7 @@ internal static class BoundedRecording
             FixtureHost = BackgroundCounter.Host,
             FixtureHostSha256 = ReplayWorkerLatencyPilot.Hash(BackgroundCounter.Host),
             Video = "1920x1080 60 FPS H.264 NVENC 20 Mbps",
-            Audio = false,
+            Audio = audio,
             ReplayMinutes = 1,
             Acquisitions = interruption ? 2 : 1,
             Saves = interruption ? 2 : 1,
@@ -63,15 +81,22 @@ internal static class BoundedRecording
             Effects = args[2] == "desktop-save"
                 ? "Non-activating counter, private Desktop tray and possible save notice. No global shortcuts or focus changes."
                 : interruption
-                    ? "Non-activating counter window, minimize, same-title decoy, restore. No focus, games or audio."
-                    : "A non-activating 1080p counter window may be visible. No focus, games, audio or startup changes.",
+                ? "Non-activating counter window, minimize, same-title decoy, restore. No focus, games or audio."
+                : audio
+                ? "Non-activating counter window, audible coded tones (0.045 peak, up to 16 s), default system audio including other apps, stereo 48 kHz mixed. No microphone, focus or setting changes."
+                : "A non-activating 1080p counter window may be visible. No focus, games, audio or startup changes.",
             ForegroundRequired = false,
             RunArguments = new[] { "--bounded-recording-run", root, args[2], "--reviewed-turn",
                 "<absolute path to coordinator's turn-guid.json>", "--notice-given" },
-            Prerequisites = "Verify assignment, permission, holds, independent plan review and host turn. Announce first.",
-            Retention = "Keep the manifest, pinned engine, pre-save segments, witnesses and replay through review.",
+            Prerequisites = "Verify assignment, permission, holds, independent plan review and host turn. Announce first."
+                + (audio ? " Defer if host or playback use is busy or unknown. Check --bounded-recording-audio-readiness for local unlocked desktop, five idle seconds, unmuted active endpoint, zero peak and no active playback sessions. Leave other media, volume and mute unchanged." : ""),
+            Retention = audio
+                ? "Retain the manifest, engine, protected segments, clocks, pictures and published audio replay through review."
+                : "Keep the manifest, pinned engine, pre-save segments, witnesses and replay through review.",
             Limits = interruption
                 ? "One worker, two captures, retained and fresh saves. No probe, retry, calibration or external export."
+                : audio
+                ? "One worker, one capture. Export a nine-second interior interval after shutdown with AAC context. No active Save, external file export, retry or calibration."
                 : "One worker, one capture, one warm-up save. No external file export, automatic retry or calibration.",
             ControllerSeconds = 25,
             DecoderSeconds = 15,

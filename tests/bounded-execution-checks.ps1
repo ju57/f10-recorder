@@ -16,6 +16,11 @@ $why = 'Verify repeated private warm-up saves in separate sessions'
 $plan = Get-BoundedSequence -Batch $batch -Scenario active-save,active-save -Reason $why
 if ($plan.CaptureSeconds -ne 60 -or $plan.Saves -ne 2 -or $plan.CommitmentBytes -lt 2*900MB -or
     $plan.Mode -ne 'Background' -or (Test-Path $plan.Output)) { throw 'Incorrect combined preview' }
+$audio = Get-BoundedSequence $batch audio-save 'Verify synchronized playback after shutdown'
+if (!$audio.Preview.Audio -or $audio.Preview.Acquisitions -ne 1 -or $audio.Saves -ne 1 -or
+    $audio.Preview.RunArguments[2] -cne 'audio-save' -or (Test-Path $audio.Output)) {
+    throw 'Incorrect standalone audio preview'
+}
 $desktop = & (Get-BoundedWorker) --bounded-recording-plan $plan.Output desktop-save | ConvertFrom-Json
 if ($desktop.Desktop.Ready) {
     $b3 = Get-BoundedSequence $batch desktop-save $why

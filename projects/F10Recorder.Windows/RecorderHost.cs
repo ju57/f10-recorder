@@ -180,9 +180,9 @@ internal sealed class RecorderHost : IWindowsRecorder
         profile = RecordingProfile.Load(data);
         Config = profile.Settings;
         if (bounded != null && (closed != null || syntheticSource || nativeMicrophone || virtualInput != null
-            || qualification != null || Config.CaptureMode != "window" || Config.SystemAudio))
+            || qualification != null || Config.CaptureMode != "window" || !bounded.MatchesAudio(Config)))
         {
-            throw new IOException("Bounded checks require a private video-only window worker.");
+            throw new IOException("Bounded checks require a private window worker with the approved audio profile.");
         }
         if (qualification != null && (closed != null || syntheticSource || nativeMicrophone || virtualInput != null))
         {

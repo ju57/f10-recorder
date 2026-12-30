@@ -103,14 +103,21 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         return SourceQualification is WindowReceiptBinding selected ? selected.Canvas : WindowCanvas.FullHd;
     }
 
+    internal static void RequireBoundedProfile(IBoundedWorker worker, ReplayPlaybackKey key, bool window)
+    {
+        string endpoint = worker.PlaybackEndpoint;
+        if (!window || endpoint != null && string.IsNullOrWhiteSpace(endpoint)
+            || key != new ReplayPlaybackKey(1, endpoint != null, endpoint ?? ""))
+        {
+            throw new IOException("Private capture profile changed.");
+        }
+    }
+
     ReplayCalibrationAvailability Qualification(ReplayPlaybackKey key, bool window)
     {
         if (Bounded != null)
         {
-            if (!window || key != new ReplayPlaybackKey(1, false, ""))
-            {
-                throw new IOException("Private capture profile changed.");
-            }
+            RequireBoundedProfile(Bounded, key, window);
             return new(null, "Private functional run, no calibration.");
         }
         if (!window && key.Canvas != WindowCanvas.FullHd)
@@ -192,6 +199,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         if (Bounded != null)
         {
             Bounded.Validate(settings, cache, canvas);
+            RequireBoundedProfile(Bounded, key, window);
             var sample = Observe(cache, Bounded.Headroom(cache, output));
             if (!sample.SafeToResume)
             {
@@ -322,6 +330,10 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             destination = output;
             requestStop = stop;
             var key = playback ?? ReplayPlaybackKey.Legacy(replayMinutes);
+            if (Bounded != null && key.Minutes != replayMinutes)
+            {
+                throw new IOException("Private capture profile changed.");
+            }
             var qualification = Qualification(key, window);
             if (expectedRevision != null && qualification.Model?.Revision != expectedRevision)
             {

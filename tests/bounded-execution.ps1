@@ -286,14 +286,43 @@ function Invoke-BoundedStep {
         throw 'Receipt no longer covers this attempt.'
     }
     $worker = Get-BoundedWorker
+    if ($preview.Scenario -eq 'audio-save') {
+        & $worker --bounded-recording-audio-readiness | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw 'Defer audio-save until host and endpoint readiness are confirmed.' }
+    }
     if ($clock.Elapsed.TotalSeconds -gt 10) { throw 'Refresh the expired preflight.' }
     Write-BoundedCheckpoint $plan $null $Correction $Turn $Diagnosis
     $volume = $preview.Volumes[0]
     $result = Get-BoundedPreflight $volume $output $env:FFREPORT
     if (!$result) {
-        & $worker --bounded-recording-run $output $preview.Scenario --reviewed-turn $Turn --notice-given | Out-Host
-        $exit = $LASTEXITCODE
+        if ($preview.Scenario -eq 'audio-save') {
+            # A render thread can outlive a failed constructor. Check controller
+            # exit independently and never infer a ledger release from it.
+            $start = [Diagnostics.ProcessStartInfo]::new($worker)
+            $start.UseShellExecute = $false
+            $start.CreateNoWindow = $true
+            foreach ($arg in '--bounded-recording-run',$output,$preview.Scenario,'--reviewed-turn',$Turn,'--notice-given') {
+                $start.ArgumentList.Add($arg)
+            }
+            $controller = [Diagnostics.Process]::Start($start)
+            try {
+                $pidExpected = $controller.Id
+                if (!$controller.WaitForExit(70000) -or !$controller.HasExited) {
+                    throw "Unconfirmed audio controller exit for PID $pidExpected. Retain the turn."
+                }
+                $exit = $controller.ExitCode
+            } finally { $controller.Dispose() }
+        } else {
+            & $worker --bounded-recording-run $output $preview.Scenario --reviewed-turn $Turn --notice-given | Out-Host
+            $exit = $LASTEXITCODE
+        }
         $result = [IO.File]::ReadAllText("$output/manifest.json") | ConvertFrom-Json
+        if ($preview.Scenario -eq 'audio-save') {
+            if ($result.controller -ne $pidExpected -or $result.renderClosed -isnot [bool] -or !$result.renderClosed) {
+                throw 'Unconfirmed playback closure. Retain the turn and reconcile the reservation.'
+            }
+            $result | Add-Member -NotePropertyName ControllerExited -NotePropertyValue $true
+        }
         if ($result.turn.Turn -ne $approval.Turn -or $result.evidence -cne $output -or
             $result.scenario -cne $preview.Scenario -or $result.CommitmentBytes -ne $volume.CommitmentBytes -or
             ($result.category -eq 'Passed') -ne ($exit -eq 0)) { throw 'Reconcile worker and manifest.' }
