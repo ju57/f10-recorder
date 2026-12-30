@@ -79,6 +79,51 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         return (expected, category);
     }
 
+    const string Manifest = "manifest";
+
+    string WriteCheckpoint(string checkpoint, string operation, string verdict, string? failure, bool released,
+        (bool? Attempted, bool? RestorationAttempted, int Acquisitions) launch, ScenarioTurn? turn,
+        long controllerStartedUtcTicks)
+    {
+        var observation = Observation(_stage, verdict, released, _stopReason);
+        var result = new
+        {
+            scenario = operation,
+            stage = _stage,
+            expected = observation.Expected,
+            actual = failure ?? (checkpoint == Manifest && !released ? "Release unconfirmed" : verdict),
+            category = checkpoint != Manifest ? "Pending" : observation.Category,
+            safetyStop = _stopReason.ToString(),
+            saveSubmitted = _saveSubmitted,
+            workerSaveSubmitted = operation != "audio-save" && _saveSubmitted,
+            audioCutoffQpc = _audioCutoffQpc,
+            owner = turn?.Owner,
+            turn,
+            verdict,
+            failure,
+            attempted = launch.Attempted,
+            restorationAttempted = launch.RestorationAttempted,
+            acquisitions = launch.Acquisitions,
+            availableSegments = _scope?.Witness.AvailableBeforeSave,
+            recordingUpperSeconds = _stop > 0 ? _stop - _start : (double?)null,
+            totalSeconds = elapsed.Elapsed.TotalSeconds,
+            peakObservedBytes = _peak,
+            retainedBytes = Measure(root),
+            volume.CommitmentBytes,
+            volume.MinimumFreeBytes,
+            released,
+            renderClosed = _renderLifetime.Closed,
+            controller = Environment.ProcessId,
+            controllerStartedUtcTicks,
+            pipeFailures = _scope?.Failures,
+            productionCalibrations = 0,
+            evidence = root
+        };
+        string json = JsonSerializer.Serialize(result);
+        File.WriteAllText(Path.Combine(root, checkpoint + ".json"), json);
+        return json;
+    }
+
     internal static int Run(string root, string receipt, BoundedVolume volume, string preview, string operation)
     {
         if (!MediaDependency.SupportsWindowEpoch || Environment.GetEnvironmentVariable("FFREPORT") != null
@@ -126,43 +171,8 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             {
                 scenario._stopReason = StopReason.Storage;
             }
-            var observation = Observation(scenario._stage, verdict, released, scenario._stopReason);
-            var launch = LaunchState(scenario._scope);
-            var result = new
-            {
-                scenario = operation,
-                stage = scenario._stage,
-                expected = observation.Expected,
-                actual = failure ?? (checkpoint == "manifest" && !released ? "Release unconfirmed" : verdict),
-                category = checkpoint != "manifest" ? "Pending" : observation.Category,
-                safetyStop = scenario._stopReason.ToString(),
-                saveSubmitted = scenario._saveSubmitted,
-                workerSaveSubmitted = operation != "audio-save" && scenario._saveSubmitted,
-                audioCutoffQpc = scenario._audioCutoffQpc,
-                owner,
-                turn,
-                verdict,
-                failure,
-                attempted = launch.Attempted,
-                restorationAttempted = launch.RestorationAttempted,
-                acquisitions = launch.Acquisitions,
-                availableSegments = scenario._scope?.Witness.AvailableBeforeSave,
-                recordingUpperSeconds = scenario._stop > 0 ? scenario._stop - scenario._start : (double?)null,
-                totalSeconds = elapsed.Elapsed.TotalSeconds,
-                peakObservedBytes = scenario._peak,
-                retainedBytes = Measure(root),
-                volume.CommitmentBytes,
-                volume.MinimumFreeBytes,
-                released,
-                renderClosed = scenario._renderLifetime.Closed,
-                controller = Environment.ProcessId,
-                controllerStartedUtcTicks,
-                pipeFailures = scenario._scope?.Failures,
-                productionCalibrations = 0,
-                evidence = root
-            };
-            string json = JsonSerializer.Serialize(result);
-            File.WriteAllText(Path.Combine(root, checkpoint + ".json"), json);
+            string json = scenario.WriteCheckpoint(checkpoint, operation, verdict, failure, released,
+                LaunchState(scenario._scope), turn, controllerStartedUtcTicks);
             Console.WriteLine(json);
         }
 
@@ -213,7 +223,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             failure = failure + error;
             verdict = "failed";
         }
-        Record("manifest");
+        Record(Manifest);
         return verdict == "passed" && reservation?.Released == true && scenario._stopReason == StopReason.None ? 0 : 1;
     }
 
@@ -441,12 +451,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
         {
             _stage = "audio and video timing";
             _scope.CheckPlayback();
-            for (int i = 1; i <= 11; i++)
-            {
-                CheckStorage();
-                _scope.Witness.WriteAvailable(Path.Combine(root, $"available-{i:D2}.ts"), i);
-            }
-            _saveSubmitted = true;
+            WriteAudioSegments(_scope.Witness, CheckStorage);
             AudioSave.Export(root, _scope.Clock, _audioCutoffQpc, CheckStorage, _audioExport);
             return true;
         }
@@ -483,6 +488,16 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             throw new IOException(reply.Error ?? status.State);
         }
         return status;
+    }
+
+    void WriteAudioSegments(AcquisitionWitness witness, Action checkStorage)
+    {
+        for (int i = 1; i <= 11; i++)
+        {
+            checkStorage();
+            witness.WriteAvailable(Path.Combine(root, $"available-{i:D2}.ts"), i);
+        }
+        _saveSubmitted = true;
     }
 
     void Write(string name, object value) => File.WriteAllText(Path.Combine(root, name + ".json"),

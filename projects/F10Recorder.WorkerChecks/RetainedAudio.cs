@@ -74,46 +74,7 @@ internal sealed partial class ActiveSave
             scenario.CheckStorage();
             scenario.PrepareEngine();
             using var engine = MediaDependency.OpenVerifiedExecutable(MediaDependency.ExecutablePath);
-            string Copy(string name, string target, int limit)
-            {
-                scenario.CheckStorage();
-                var row = files.Single(f => Path.GetFileName(f.Path) == name);
-                using var input = TrialCopies.OpenFixture(row.Path, row.Hash, limit);
-                if (input.Length != row.Length)
-                {
-                    throw new IOException("Retained inventory length changed.");
-                }
-                string path = Path.Combine(destination, target);
-                using var output = File.Open(path, FileMode.CreateNew, FileAccess.Write);
-                input.CopyTo(output);
-                return path;
-            }
-            using var manifest = JsonDocument.Parse(File.ReadAllText(Copy("manifest.json", "capture.json", 65536)));
-            var capture = manifest.RootElement;
-            if (capture.GetProperty("scenario").GetString() != "audio-save"
-                || !capture.GetProperty("released").GetBoolean() || !capture.GetProperty("renderClosed").GetBoolean()
-                || !capture.GetProperty("attempted").GetBoolean() || capture.GetProperty("evidence").GetString() != source)
-            {
-                throw new IOException("Expected a released worker audio trial.");
-            }
-            string log = Copy("worker.log", "capture.log", 1 << 20);
-            var clockLine = File.ReadLines(log).Single(line => line.Contains("Media clock: QPC=", StringComparison.Ordinal));
-            var match = Regex.Match(clockLine, @"Media clock: QPC=(\d+); frequency=(\d+); UTC microseconds=(\d+); bridge bracket ticks=(\d+)$");
-            long Field(int i) => long.Parse(match.Groups[i].Value);
-            var clock = new MediaClock(Field(1), Field(2), Field(3), Field(4));
-            var (cutoff, workerChunks) = RetainedInputs(capture, clock, name =>
-                JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Copy(name, "capture-" + name, 1 << 20))));
-            if (cutoff <= clock.QpcEpoch)
-            {
-                throw new IOException("Missing or invalid retained audio cutoff.");
-            }
-            Copy("paint.csv", "paint.csv", 1 << 20);
-            Copy("source-render-clock.csv", "source-render-clock.csv", 4 << 20);
-            for (int i = 1; i <= 11; i++)
-            {
-                string available = $"available-{i:D2}.ts";
-                Copy(workerChunks ? $"chunk-{i:D9}.ts" : available, available, 8 << 20);
-            }
+            var (clock, cutoff) = PrepareRetained(source, destination, files, scenario.CheckStorage);
             AudioSave.Export(destination, clock, cutoff, scenario.CheckStorage, scenario._audioExport);
         }
         catch (Exception error)
@@ -145,5 +106,51 @@ internal sealed partial class ActiveSave
             });
         }
         return failure == null && reservation.Released ? 0 : 1;
+    }
+
+    static (MediaClock Clock, long Cutoff) PrepareRetained(string source, string destination, Evidence[] files,
+        Action checkStorage)
+    {
+        string Copy(string name, string target, int limit)
+        {
+            checkStorage();
+            var row = files.Single(f => Path.GetFileName(f.Path) == name);
+            using var input = TrialCopies.OpenFixture(row.Path, row.Hash, limit);
+            if (input.Length != row.Length)
+            {
+                throw new IOException("Retained inventory length changed.");
+            }
+            string path = Path.Combine(destination, target);
+            using var output = File.Open(path, FileMode.CreateNew, FileAccess.Write);
+            input.CopyTo(output);
+            return path;
+        }
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Copy("manifest.json", "capture.json", 65536)));
+        var capture = manifest.RootElement;
+        if (capture.GetProperty("scenario").GetString() != "audio-save"
+            || !capture.GetProperty("released").GetBoolean() || !capture.GetProperty("renderClosed").GetBoolean()
+            || !capture.GetProperty("attempted").GetBoolean() || capture.GetProperty("evidence").GetString() != source)
+        {
+            throw new IOException("Expected a released worker audio trial.");
+        }
+        string log = Copy("worker.log", "capture.log", 1 << 20);
+        var clockLine = File.ReadLines(log).Single(line => line.Contains("Media clock: QPC=", StringComparison.Ordinal));
+        var match = Regex.Match(clockLine, @"Media clock: QPC=(\d+); frequency=(\d+); UTC microseconds=(\d+); bridge bracket ticks=(\d+)$");
+        long Field(int i) => long.Parse(match.Groups[i].Value);
+        var clock = new MediaClock(Field(1), Field(2), Field(3), Field(4));
+        var (cutoff, workerChunks) = RetainedInputs(capture, clock, name =>
+            JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Copy(name, "capture-" + name, 1 << 20))));
+        if (cutoff <= clock.QpcEpoch)
+        {
+            throw new IOException("Missing or invalid retained audio cutoff.");
+        }
+        Copy("paint.csv", "paint.csv", 1 << 20);
+        Copy("source-render-clock.csv", "source-render-clock.csv", 4 << 20);
+        for (int i = 1; i <= 11; i++)
+        {
+            string available = $"available-{i:D2}.ts";
+            Copy(workerChunks ? $"chunk-{i:D9}.ts" : available, available, 8 << 20);
+        }
+        return (clock, cutoff);
     }
 }

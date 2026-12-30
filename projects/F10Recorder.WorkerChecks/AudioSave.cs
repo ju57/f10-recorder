@@ -112,9 +112,11 @@ internal static class AudioSave
         }
     }
 
+    internal static string ExportSource(string root, int index) => Path.Combine(root, $"available-{index:D2}.ts");
+
     internal static void Export(string root, MediaClock? clock, long cutoff, Action check, ReplayExportLifetime lifetime)
     {
-        string Source(int n) => Path.Combine(root, $"available-{n:D2}.ts");
+        string Source(int n) => ExportSource(root, n);
         using var first = File.OpenRead(Source(1));
         long pts = ReplayTransportReader.Read(first, first.Length, 60, true, check).Pictures[0].Pts;
         var interval = Interior(pts);

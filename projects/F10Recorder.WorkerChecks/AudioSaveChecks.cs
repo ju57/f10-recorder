@@ -1,4 +1,6 @@
 #nullable enable
+using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 namespace F10Recorder;
 
@@ -268,5 +270,50 @@ internal static class AudioSaveChecks
         {
         }
         Console.WriteLine("Passed coded stereo, missing audio, dropout, A/V offset and uncertain clock controls.");
+    }
+}
+
+internal sealed partial class ActiveSave
+{
+    internal static void CheckAudioRoundTrip(string root)
+    {
+        string source = Path.Combine(root, "audio-source");
+        string destination = Path.Combine(root, "audio-retained");
+        TrustedStorage.CreatePrivateDirectory(source);
+        TrustedStorage.CreatePrivateDirectory(destination);
+        var witness = new AcquisitionWitness();
+        for (int i = 0; i <= 11; i++)
+        {
+            witness.Record(i, [(byte)i], i);
+            witness.Complete(i);
+        }
+        witness.BeforeSave();
+        const long cutoff = 12_345_678_901;
+        var volume = BoundedVolume.Plan(ReplayStorage.ObserveCapacity(source));
+        var scenario = new ActiveSave(source, volume, Stopwatch.StartNew(), true) { _audioCutoffQpc = cutoff };
+        scenario.WriteAudioSegments(witness, () => { });
+        scenario.WriteCheckpoint(Manifest, "audio-save", "passed", failure: null, released: true,
+            launch: (true, false, 1), turn: null, controllerStartedUtcTicks: 0);
+
+        // Stub the external observations, then inventory what the writer actually produced.
+        File.WriteAllText(Path.Combine(source, "worker.log"),
+            "Media clock: QPC=100; frequency=10000000; UTC microseconds=1; bridge bracket ticks=1");
+        File.WriteAllText(Path.Combine(source, "paint.csv"), "");
+        File.WriteAllText(Path.Combine(source, "source-render-clock.csv"), "");
+        var files = Directory.GetFiles(source).Select(path => new Evidence(path, new FileInfo(path).Length,
+            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))))).ToArray();
+        var prepared = PrepareRetained(source, destination, files, () => { });
+        if (prepared.Cutoff != cutoff)
+        {
+            throw new IOException("Retained audio cutoff changed before export.");
+        }
+        for (int i = 1; i <= 11; i++)
+        {
+            if (!File.ReadAllBytes(AudioSave.ExportSource(destination, i)).AsSpan().SequenceEqual([(byte)i]))
+            {
+                throw new IOException($"Retained audio segment {i} changed before export.");
+            }
+        }
+        Console.WriteLine("Passed retained audio cutoff and eleven ordered segment checks.");
     }
 }
