@@ -9,8 +9,57 @@ function Get-ConsumerState {
             (Get-Item -LiteralPath $path).LastWriteTimeUtc.Ticks
         } else { 'absent' }
     }
+    $state = Join-Path $base 'F10Recorder/worker-state.json'
+    if (Test-Path -LiteralPath $state -PathType Leaf) {
+        "worker-state:$((Get-FileHash -LiteralPath $state -Algorithm SHA256).Hash)"
+    } else { 'worker-state:absent' }
     Get-Process -Name 'F10Recorder*','ffmpeg' -ErrorAction SilentlyContinue | Sort-Object Id | Select-Object -ExpandProperty Id
 }
+# Check real trust roots before substituting the inert fixture policy.
+function Assert-EnginePins([string]$Root) {
+    $policy = Get-Content -Raw -LiteralPath "$Root/engine-checksums.json" | ConvertFrom-Json
+    $worker = Get-Content -Raw -LiteralPath "$Root/src/MediaDependency.cs"
+    $constants = @{
+        PackageVersion = $policy.Version
+        PackageUrl = $policy.Url
+        PackageSha256 = $policy.Archive
+        ProbeSha256 = $policy.Probe
+    }
+    foreach ($name in $constants.Keys) {
+        $value = [regex]::Escape($constants[$name])
+        if ($worker -cnotmatch ('const\s+string\s+' + $name + '\s*=\s*"' + $value + '"')) {
+            throw "$name differs from the worker pin."
+        }
+    }
+
+    $variants = $policy.Variants
+    # Match the worker's nested preprocessor branches, including both defaults.
+    $branches = @{
+        WindowClock = '#if F10_WINDOW_CLOCK_ENGINE'
+        WindowStop = '#elif F10_WINDOW_STOP_ENGINE'
+        Queue = '#else'
+        Stock = 'SupportsDelayedDesktop => false;'
+    }
+    if (Compare-Object @($branches.Keys) @($variants.PSObject.Properties.Name)) { throw 'Unexpected engine variants.' }
+    foreach ($name in $branches.Keys) {
+        $pattern = [regex]::Escape($branches[$name]) + '\s+internal const string ExecutableSha256\s*=\s*"([a-fA-F0-9]{64})"'
+        if ($worker -notmatch $pattern -or $Matches[1] -ne $variants.$name) { throw "$name differs from the worker pin." }
+    }
+
+    [xml]$project = Get-Content -Raw -LiteralPath "$Root/projects/F10Recorder.Windows/F10Recorder.Windows.csproj"
+    $target = $project.Project.Target | Where-Object Name -eq 'VerifyQueueEngine'
+    $allowed = [regex]::Matches($target.Error.Condition, '[a-fA-F0-9]{64}').Value
+    if (Compare-Object @($variants.Queue,$variants.WindowClock,$variants.WindowStop) @($allowed)) {
+        throw 'Windows build and development engine pins differ.'
+    }
+    foreach ($name in 'WindowClock','WindowStop') {
+        $symbol = if ($name -eq 'WindowClock') { 'F10_WINDOW_CLOCK_ENGINE' } else { 'F10_WINDOW_STOP_ENGINE' }
+        $group = $target.PropertyGroup | Where-Object { $_.DefineConstants -like "*;$symbol" }
+        if ($group.Condition -notlike "*'$($variants.$name)'") { throw "Windows build selects the wrong $name pin." }
+    }
+}
+
+Assert-EnginePins (Split-Path $PSScriptRoot)
 $before = @(Get-ConsumerState)
 $repo = Split-Path $PSScriptRoot
 $tree = [IO.Directory]::CreateDirectory((Join-Path $repo "artifacts/engine fixture-$([guid]::NewGuid())")).FullName

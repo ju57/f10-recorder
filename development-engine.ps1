@@ -58,7 +58,8 @@ function Assert-LocalPath([string]$Path) {
 }
 
 # Mirror the Windows worker's TrustedStorage policy before staging or reporting readiness.
-$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$user = [Security.Principal.WindowsIdentity]::GetCurrent()
+try { $sid = $user.User.Value } finally { $user.Dispose() }
 function Assert-PrivateStorage([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { throw "Missing $Path. Repair with $remedy in a fresh checkout." }
     $item = Get-Item -LiteralPath $Path -Force
