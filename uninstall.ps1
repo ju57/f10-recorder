@@ -17,7 +17,20 @@ $settings = Join-Path $appRoot settings.json
 $policy = Get-Content -LiteralPath "$PSScriptRoot/engine-checksums.json" -Raw | ConvertFrom-Json
 $engine = Join-Path $privateRoot "ffmpeg-$($policy.Version)"
 
-function Get-RemovalPlan {
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+function Read-StartupEntry {
+    try { $run = Get-Item -LiteralPath $runKey -ErrorAction Stop }
+    catch [Management.Automation.ItemNotFoundException] { return }
+    try {
+        if ('F10Recorder' -notin $run.GetValueNames()) { return }
+        $type = $run.GetValueKind('F10Recorder')
+        $value = $run.GetValue('F10Recorder', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($null -eq $value) { throw 'Cannot verify F10Recorder sign-in entry.' }
+        ConvertTo-Json -InputObject ([ordered]@{ Type = $type.ToString(); Value = $value }) -Compress
+    } finally { $run.Dispose() }
+}
+
+function Get-RemovalPlan([switch]$CheckLocks) {
     $WhatIfPreference = $false
     Assert-LocalPath $appRoot
     Assert-LocalPath $privateRoot
@@ -61,10 +74,26 @@ function Get-RemovalPlan {
         Assert-PrivateStorage $path
         if (![IO.File]::Exists($path)) { throw "Expected an ordinary file at $path." }
     }
+    $roots = @($application,$engine | Where-Object { $directories.Contains($_) })
+    $known = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($path in $files + $directories) { [void]$known.Add([IO.Path]::GetFullPath($path)) }
+    foreach ($path in $roots) {
+        foreach ($child in Get-ChildItem -LiteralPath $path -Recurse -Force) {
+            if (!$known.Contains($child.FullName)) { throw "Unexpected installation content. Preserve $child before retrying." }
+        }
+    }
+    if ($CheckLocks -and $roots.Count) {
+        if (!('HeldPublication' -as [type])) { Add-Type -Path "$PSScriptRoot/HeldPublication.cs" }
+        foreach ($path in $roots) {
+            # Demand delete access and exclusive file handles before any change.
+            $lease = [HeldPublication]::new($path, $true)
+            $lease.Dispose()
+        }
+    }
     $digests = foreach ($path in $files) { (Get-FileHash -LiteralPath $path).Hash }
     if ((Get-Process -Name F10Recorder,F10Recorder.Desktop -ErrorAction SilentlyContinue) -or
         (Get-DevelopmentInstance $appRoot)) { throw 'Quit F10 Recorder from its tray menu first.' }
-    [pscustomobject]@{ Files = $files; Directories = $directories; Digests = $digests }
+    [pscustomobject]@{ Roots = $roots; Files = $files; Directories = $directories; Digests = $digests; Startup = Read-StartupEntry }
 }
 $acquired = $false
 $lock = [Threading.Mutex]::new($true, "Global\F10Recorder.Install.$sid", [ref]$acquired)
@@ -74,18 +103,42 @@ try {
     $targets = "F10Recorder sign-in entry, verified files in $application and $engine"
     if ($RemoveSettings) { $targets += ", $settings" }
     if (!$PSCmdlet.ShouldProcess($targets, 'Remove')) { return }
-    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-    $entry = try { (Get-ItemProperty -LiteralPath $runKey -ErrorAction Stop).F10Recorder }
-        catch [Management.Automation.ItemNotFoundException] { $null }
-    $current = Get-RemovalPlan
-    if (($current.Files -join '|') -cne ($plan.Files -join '|') -or
+    $current = Get-RemovalPlan -CheckLocks
+    if ($current.Startup -cne $plan.Startup -or
+        ($current.Files -join '|') -cne ($plan.Files -join '|') -or
         ($current.Digests -join '|') -cne ($plan.Digests -join '|')) {
         throw 'Removal targets changed. Preview again.'
     }
-    if ($null -ne $entry) { Remove-ItemProperty -LiteralPath $runKey -Name F10Recorder -ErrorAction Stop -Confirm:$false }
-    foreach ($path in $current.Files) { [IO.File]::Delete($path) }
-    foreach ($directory in $current.Directories) {
-        if (!(Get-ChildItem -LiteralPath $directory -Force)) { [IO.Directory]::Delete($directory) }
+    # Never prune a live installation. If either rename fails, restore
+    # intact directories before returning. A later cleanup failure leaves
+    # only detached remnants and does not obstruct a fresh installation.
+    $detached = [ordered]@{}
+    $id = [guid]::NewGuid().ToString('N')
+    try {
+        foreach ($path in $current.Roots) {
+            [IO.Directory]::Move($path, "$path.removed-$id")
+            $detached[$path] = "$path.removed-$id"
+        }
+        if ($null -ne $current.Startup) {
+            Remove-ItemProperty -LiteralPath $runKey -Name F10Recorder -ErrorAction Stop -Confirm:$false
+        }
+    } catch {
+        foreach ($path in $detached.Keys) { [IO.Directory]::Move($detached[$path], $path) }
+        throw
+    }
+    function Get-DetachedPath([string]$Path) {
+        if ($Path -eq $settings) { return $settings }
+        foreach ($root in $detached.Keys) {
+            $relative = [IO.Path]::GetRelativePath($root, $Path)
+            if (!$relative.StartsWith('..')) { return [IO.Path]::GetFullPath($relative, $detached[$root]) }
+        }
+        throw "Unexpected removal target $Path."
+    }
+    try {
+        foreach ($path in $current.Files) { [IO.File]::Delete((Get-DetachedPath $path)) }
+        foreach ($path in $current.Directories) { [IO.Directory]::Delete((Get-DetachedPath $path)) }
+    } catch {
+        throw "Removal incomplete. Preserve detached files ($($detached.Values -join ', ')). You can reinstall. $($_.Exception.Message)"
     }
     Write-Host 'Removed verified F10 files. Media, recovery data and backups were preserved.'
 } finally {

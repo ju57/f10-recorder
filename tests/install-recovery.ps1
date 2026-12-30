@@ -34,6 +34,12 @@ try {
     $engine = "$private/ffmpeg-$($policy.Version)"
     if (!$CheckStartup) {
         # Emulate only the registry read. Never inspect a personal sign-in entry.
+        function Get-Item {
+            [CmdletBinding()]
+            param([string]$LiteralPath, [switch]$Force)
+            if ($LiteralPath -like 'HKCU:*') { throw [Management.Automation.ItemNotFoundException]::new() }
+            Microsoft.PowerShell.Management\Get-Item @PSBoundParameters
+        }
         function Get-ItemProperty { [pscustomobject]@{ F10Recorder = '"C:\old\F10Recorder.exe"' } }
     } else {
         $key = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run'

@@ -213,6 +213,10 @@ left alone. Only `-Launch` opens F10 normally and can activate recording.
   removal. Pending recovery blocks uninstall. Only verified installation
   files and the sign-in entry are selected by default. Add `-RemoveSettings`
   for `settings.json`. Backups, logs, cache, media and unknown files remain.
+  Uninstall refuses unexpected installation contents and changes during
+  confirmation. Close readers and preserve unexpected files before retrying.
+  If final cleanup fails, preserve the reported detached directories.
+  A fresh install can proceed without reusing them.
 
 In a disposable Windows checkout after publication and engine setup, preview
 [tests/install.ps1](../tests/install.ps1) with `-Plan`, then run it

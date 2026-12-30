@@ -13,6 +13,18 @@ $profileRoot = "$local/F10Recorder"
 $private = "$local/F10Recorder.Security"
 $original = $env:LOCALAPPDATA
 $registry = @{ F10Recorder = 'old' }
+$kind = @{ Current = 'String' }
+$key = [pscustomobject]@{}
+$key | Add-Member ScriptMethod GetValueNames { @($registry.Keys) }
+$key | Add-Member ScriptMethod GetValueKind { $kind.Current }
+$key | Add-Member ScriptMethod GetValue { $registry.F10Recorder }
+$key | Add-Member ScriptMethod Dispose {}
+function Get-Item {
+    [CmdletBinding()]
+    param([string]$LiteralPath, [switch]$Force)
+    if ($LiteralPath -like 'HKCU:*') { return $key }
+    Microsoft.PowerShell.Management\Get-Item @PSBoundParameters
+}
 function Get-ItemProperty { [pscustomobject]$registry }
 function Remove-ItemProperty {
     if ($denyWrite) { throw 'Registry removal denied.' }
@@ -40,6 +52,19 @@ try {
     $denyWrite = $true
     Assert-Refused { & "$root/uninstall.ps1" -RemoveSettings } 'Registry removal denied'
     $denyWrite = $false
+    foreach ($change in 'Value','Type','Created') {
+        if ($change -eq 'Created') { $registry.Remove('F10Recorder') }
+        Assert-Refused {
+            & "$root/uninstall.ps1" -RemoveSettings -Verbose 4>&1 | ForEach-Object {
+                if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message.Contains('F10Recorder sign-in entry')) {
+                    if ($change -eq 'Type') { $kind.Current = 'ExpandString' }
+                    else { $registry.F10Recorder = 'new' }
+                }
+            }
+        } 'changed'
+        $registry.F10Recorder = 'old'
+        $kind.Current = 'String'
+    }
     $report = "$profileRoot/worker-status.json"
     Assert-Refused {
         & "$root/uninstall.ps1" -RemoveSettings -Verbose 4>&1 | ForEach-Object {
@@ -60,6 +85,19 @@ try {
         function Start-Process { throw 'Unexpected launch.' }
         function Set-ItemProperty { throw 'Unexpected registry write.' }
         & "$root/install.ps1"
+        $engine = (Get-ChildItem -LiteralPath $private -Directory -Filter 'ffmpeg-*').FullName
+        $reader = [IO.File]::OpenRead("$engine/bin/ffmpeg.exe")
+        try { Assert-Refused { & "$root/uninstall.ps1" -RemoveSettings } 'in use|locked' }
+        finally { $reader.Dispose() }
+        $unknown = "$profileRoot/application/empty"
+        [void][IO.Directory]::CreateDirectory($unknown)
+        Assert-Refused { & "$root/uninstall.ps1" -RemoveSettings } 'unexpected'
+        [IO.Directory]::Move($unknown, "$local/preserved")
+        $denyWrite = $true
+        Assert-Refused { & "$root/uninstall.ps1" -RemoveSettings } 'Registry removal denied'
+        $denyWrite = $false
+        if (![IO.File]::Exists("$engine/bin/ffmpeg.exe")) { throw 'Lost managed engine.' }
+        if (!([IO.File]::Exists("$profileRoot/application/publication.json"))) { throw 'Lost installed manifest.' }
     }
     & "$root/uninstall.ps1" -RemoveSettings
     if ($Installed -and ((Test-Path -LiteralPath "$profileRoot/application") -or
