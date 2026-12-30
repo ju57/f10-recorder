@@ -88,6 +88,15 @@ parallel. They share downloaded packages under
 private local cache, set `F10_NUGET_CACHE` to an absolute directory.
 CLI home, intermediate files and outputs stay in the checkout.
 
+Desktop depends on Windows, which depends on Core. The build uses one
+MSBuild node (`-m:1`) because those projects compile in sequence.
+The compiler can still use multiple threads.
+`--disable-build-servers` ignores persistent build servers and
+`-p:UseSharedCompilation=false` keeps C# compilation out of the shared
+compiler server. When comparing settings, keep restore time separate
+and measure both elapsed time and peak memory across concurrent builds.
+Avoid shutting down servers that other checkouts may be using.
+
 - Ordinary builds restore in locked mode with transitive auditing and
   warnings as errors. To change dependencies deliberately, edit the project
   and run `dotnet restore projects/F10Recorder.Desktop --force-evaluate`
@@ -107,6 +116,37 @@ Run [tests/build.ps1](../tests/build.ps1) with network access for the
 build command checks. It creates two local checkouts of HEAD under
 `artifacts/`, overlays the current build scripts and keeps their isolated
 cache and outputs. No application window or capture session is needed.
+
+### Application publications
+
+Run `./build.ps1 -Publish` with at least 3 GiB free in the checkout.
+The command stages a fresh self-contained Windows x64 package under
+`bin/publications/staging`. On success it prints the package path and
+atomically replaces `bin/publications/latest.json`. The selection names
+the current and previous ordinary package IDs. Preserve interrupted
+staging directories, pending selection files and unselected packages.
+The installer and published smoke check use the selected package by
+default. Republish to migrate older output.
+
+Run [verify-publication.ps1](../verify-publication.ps1) to inspect the
+selection without executing the application. Add `-PackagePath <directory>`
+for a specific package or `-ExpectedEngine Stock` to require the ordinary
+engine. Patched variants are `Queue`, `WindowClock` and `WindowStop`.
+The verifier checks `publication.json` against assembly metadata, runtime
+dependencies, Windows x64 native headers, engine pins, required notices
+and each payload file's size and SHA-256. These structural checks cannot
+authenticate a publisher. Only run packages from trusted builds.
+
+Local packages allow modified sources. Add `-ReleaseCandidate` to
+`-Publish` to require a clean Release build under `bin/publications/candidates`.
+[Signed notification host packaging](architecture.md#build-and-packaging)
+remains separate. Supply the same `-NoticeHostSha256` when verifying its
+explicit package path. Neither route changes the ordinary selection.
+
+Run [tests/publication.ps1](../tests/publication.ps1) in a disposable Windows
+checkout with the selected SDK. It retains altered copies and failed
+publications, exercises interrupted selection and never opens a window.
+Use `-Offline` after a successful ordinary online `-Publish`.
 
 ## Prepare a development recording engine
 
@@ -220,7 +260,7 @@ Private field naming and brace insertion are editor suggestions. Reviewers check
 
 ### Identify a Desktop build
 
-The final `F10 build` line from [build.ps1](../build.ps1) contains JSON from the built application. To inspect an existing build without opening a profile or starting the worker, run `dotnet bin/avalonia/F10Recorder.Desktop.dll --build-info` with the selected SDK. For a self-contained publication use `& ./bin/avalonia-publish/F10Recorder.Desktop.exe --build-info | ConvertFrom-Json`.
+The final `F10 build` line from [build.ps1](../build.ps1) contains JSON from the built application. To inspect an existing build without opening a profile or starting the worker, run `dotnet bin/avalonia/F10Recorder.Desktop.dll --build-info` with the selected SDK. For a self-contained publication use `(./verify-publication.ps1).Build`.
 
 Compare `BuildId` with `DesktopBuild` and `WorkerBuild` in the profile's `status.json`, `Build` in `worker-status.json`, and the startup entries in `recorder.log` and `worker.log`. A missing worker identity is unknown. A reused worker can have a different build. The identifier hashes the loaded Desktop, Windows and Core module IDs. Use separate file hashes for integrity and qualification.
 
