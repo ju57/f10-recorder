@@ -140,6 +140,14 @@ _Avoid_: Incremental recording
 
 ### Save lifecycle
 
+**Functional verification**:
+Evidence that a specific behavior works under stated conditions. A bounded worker or Desktop check can establish a functional claim.
+_Avoid_: Qualification from a short run
+
+**Qualification**:
+Evidence of compliance under the prescribed operating conditions, measurements and acceptance criteria for a claim.
+_Avoid_: Any test using production components
+
 **Replay storage calibration**:
 Measurements of the space needed to capture replay history, stop recording and save a replay under specific conditions.
 _Avoid_: Performance qualification

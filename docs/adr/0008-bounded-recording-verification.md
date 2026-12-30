@@ -28,9 +28,10 @@ verified hard capacity boundary covering every destination or refuse to start.
 A bitrate forecast, a free-space poll and a timeout cannot bound a burst between
 observations. A reservation alone cannot constrain a producer.
 
-The initial WorkerChecks preview accepts one fresh tree on one volume with
+The [WorkerChecks preview](../../tests/test-effects.md#bounded-recording)
+accepts one fresh tree on one volume with
 profile and scratch inside it. The offline checks exercise the debit limit and
-watchdog. The preview cannot start an external encoder. A live adapter must
+watchdog. The preview cannot start an external encoder. The live runner must
 verify the producer bound, pin the private destinations, obtain the shared
 reservation, recheck permissions and holds, and establish supervision before
 acquisition. On failure request shutdown, verify producer release and preserve

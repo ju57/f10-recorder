@@ -1,5 +1,9 @@
 # Experimental selected-window capture
 
+For routine worker and Desktop checks, start with [bounded recording](test-effects.md#bounded-recording).
+Use the ordinary live path below for remaining product integration and
+qualification requirements.
+
 This development branch adds an explicit **Application window** video source. Old
 profiles retain monitor capture. No installation or default switch is implied.
 `tests/window-capture.ps1` defaults to headless synthetic monitor compatibility;
@@ -37,18 +41,17 @@ $checksExe = 'projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10R
 & $checksExe --bounded-recording-plan artifacts/window-01 window-interruption
 ```
 
-Apply [recording permission](experiment-contract.md#recording-permission)
-and [artifact preflight](artifact-lifecycle.md#before-a-trial) first. Use
-the preview's run arguments only with an independently reviewed, single-use
-turn for this exact output, build, revision, owner and scenario. Announce
+This low-level preview shows effects only. Execute through the
+[bounded sequence](test-effects.md#bounded-recording) with its permission,
+preflight, independent review and single-use turn checks. Announce
 the visible windows in advance. The owned counter minimizes without
 activation, shows a same-title decoy, then hides it and restores the original
 without requesting focus. No audio, games, display capture or Desktop UI.
 
 One private worker can make two sequential 1080p60 H.264 NVENC captures
-at 20 Mbps with a one-minute buffer and one save each. Reserve the entire
-preview commitment on the output volume, including both captures and
-exports, before starting. The controller has 25 seconds plus five for
+at 20 Mbps with a one-minute buffer and one save each. The runner reserves
+the entire preview commitment on the output volume, including both captures
+and exports, before capture. The controller has 25 seconds plus five for
 shutdown, then 15 seconds for independent decoding. Keep both publications,
 segment witnesses, paint timestamps, plans and failure records for review.
 
@@ -59,7 +62,8 @@ clock for each interval. Missing counters are inconclusive. A repeated
 decoy code is evidence of substitution. This check covers the corresponding
 video-only worker observations from the live route. Keep separate evidence
 for screenshots, UI, audio, physical presentation, games, duration and
-production storage qualification. No existing route is retired here.
+production storage qualification. Use the [standalone minimize check](#stop-on-minimize)
+only for its distinct producer-level observations.
 
 ### Desktop warning and recovery
 

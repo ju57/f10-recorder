@@ -5,6 +5,106 @@ to every route. Verify that current authority covers this batch or retry
 before recording screen or system audio. Confirm any outstanding
 manual actions, disruptive effects and real microphone opt-in separately.
 
+## Bounded recording
+
+Start with [the open claim](experiment-contract.md#before-new-recordings).
+Reuse matching results and offline checks first. For a remaining functional
+question, choose the smallest supported observation.
+
+- Use `active-save` for video-only acquisition during a warm-up Save (B2).
+  Check decoded frames against available history and distinct new source
+  counters between acceptance and publication. Later health alone leaves
+  overlap inconclusive. Inspect `frames.json`, `history.json` and `overlap.json`.
+- Use [`window-interruption`](window-capture.md#bounded-worker-interruption)
+  for minimize, same-title ambiguity, retained Save and resumed recording
+  of the original window. It consumes two acquisitions.
+- Use `desktop-save` for the private Desktop (B3) rejecting the wrong
+  instance, closing while segments advance, reconnecting and invoking Save.
+  Use [`desktop-warning`](window-capture.md#desktop-warning-and-recovery)
+  for visible interruption and dismissal across the two acquisitions.
+  Check Desktop observations and `desktop-isolation.json` separately
+  from the worker reply. Neither exercises installed global shortcuts.
+- Run `audio-save` alone. It plays audible coded tones for up to 16 seconds
+  and captures default system audio, potentially including other apps.
+  Check decoded video, AAC and marker timing in `audio.json` for a nine-second interior
+  export after shutdown. Concurrent audio Save and endpoint accuracy remain
+  separate claims. No scenario uses a microphone.
+
+### Preview and run one step
+
+Use Windows, the [pinned SDK](../global.json), PowerShell 7 and Python on
+PATH from the checkout root. For a private SDK set the process variable
+`$env:DOTNET_ROOT` to its directory so the WorkerChecks executable uses it.
+Use the full path to the verified
+[window clock engine](window-capture.md#window-shutdown-build) as `$engine`.
+Use an existing private `artifacts/` parent. Build only missing or changed
+inputs. For B3 also restore Desktop and AcceptanceUi with locked dependencies
+and run `Build-BoundedDesktop -QueueEnginePath $engine` after dot-sourcing
+the helper and before preview.
+
+```powershell
+dotnet restore projects/F10Recorder.WorkerChecks --locked-mode
+dotnet build projects/F10Recorder.WorkerChecks -c Release --no-restore "-p:F10QueueEnginePath=$engine"
+. ./tests/bounded-execution.ps1
+$batch = [guid]::NewGuid()
+$steps = @('active-save')
+$why = 'Verify acquisition during publication'
+$plan = Get-BoundedSequence $batch $steps $why
+$plan | ConvertTo-Json -Depth 10
+```
+
+The preview calls WorkerChecks `--bounded-recording-plan`. It cannot start
+capture. Expect `CanStart=false` pending shared reservation and producer
+write limits. Check refusal reasons, hashes, revision, NVENC availability,
+effects, history and cumulative decision. The runner performs
+[preflight and reservation](artifact-lifecycle.md#before-a-trial) for the
+whole step on one volume. Never issue or activate calibration for this test.
+For offline controller regressions use [the sequence checks](bounded-execution-checks.ps1).
+
+Review the whole sequence independently. Combine reviewed steps only within
+authorized effects and cumulative allowances (at most three acquisitions,
+three failed preflights, 540 seconds and 6 GiB committed). Preserve batch ID,
+ordered steps, reason and checkout across retries and handoffs. Justify a
+temporary diagnostic by the unanswered observation. Recheck changed effects,
+resource bounds and permissions before running. Retain the evidence and keep
+only repeatable regression checks with lasting value.
+
+Before **each** live step verify [permission and exclusive turn](experiment-contract.md#recording-permission).
+Announce the visible non-activating 1080p60 counter, relevant effects,
+sources, duration (30 seconds capture limit, 90 seconds step allowance)
+and stop conditions. All five run in the background. For audio also check
+`& (Get-BoundedWorker) --bounded-recording-audio-readiness` and defer on
+unknown or busy input or playback. Leave volume, mute and other apps alone.
+For separate foreground work justify the need, defer unsafe transitions
+and leave focus to Windows. Rehearse and group compatible attended checks.
+
+Use the coordinator's fresh absolute `<turn-guid>.json` path as `$receipt`.
+The [receipt](../projects/F10Recorder.WorkerChecks/ScenarioTurn.cs) binds
+the turn to the executor's `CODEX_THREAD_ID`, host, exact output, scenario,
+build and revision. Confirm review, notice and holds with the coordinator.
+Allow at least 90 seconds remaining within the one-hour expiry limit.
+Run with `FFREPORT` unset. After confirmation only, invoke once.
+
+```powershell
+Invoke-BoundedStep $batch $steps $why -Turn $receipt -NoticeGiven -Confirmed
+Get-Content "$($plan.Output).result.json" -Raw | ConvertFrom-Json
+```
+
+Check stage, expected and actual results, category, acquisition count,
+release, timing and bytes against the attempt record and output manifest
+when launched. Retain media, witnesses and failures through review.
+Confirm producer, Desktop, renderer and reservation release as applicable
+before releasing the turn. Stop on missing results, safety violations or
+uncertain release. Reconcile before any further work on that host.
+
+Refresh `Get-BoundedSequence` for the same batch. Respect its decision and
+stricter [retry limits](experiment-contract.md#trial-interruptions).
+Correct configuration, reassess capacity, wait out verified contention or
+interference, repair faults or add a diagnostic observation as indicated.
+Record `-Correction` for a permitted retry and `-Diagnosis` for a technical
+failure before a fresh scenario. Never loop or resubmit a failed Save.
+Stop on suspension, exhaustion or completion.
+
 ## Generated audio track replays
 
 The [offline replay procedure](audio-clock.md#generated-audio-track-replays)
