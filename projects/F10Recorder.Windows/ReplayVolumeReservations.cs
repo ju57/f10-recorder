@@ -118,7 +118,11 @@ internal sealed class ReplayVolumeReservations
         root = Path.GetFullPath(storageRoot);
         ledgerPath = Path.Combine(root, "replay-volume-reservations.json");
     }
-    internal ReplayVolumeReservations CreatePeer() => new(root, minimumUnreservedBytes, observations);
+    internal Action<int> BeforePersist { get; init; }
+    internal ReplayVolumeReservations CreatePeer() => new(root, minimumUnreservedBytes, observations)
+    {
+        BeforePersist = BeforePersist
+    };
     internal ReplayReservationObservations.Registration RegisterObservation(string owner,
         Func<ReplayReservationObservations.Registration, ReplayVolumeClaim, string, string, ReplayReservationFact> observe)
         => observations.Register(owner, observe);
@@ -288,6 +292,7 @@ internal sealed class ReplayVolumeReservations
                 FileOptions.WriteThrough))
             {
                 TrustedStorage.ValidateFile(temporary);
+                BeforePersist?.Invoke(bytes.Length);
                 stream.Write(bytes);
                 stream.Flush(true);
             }

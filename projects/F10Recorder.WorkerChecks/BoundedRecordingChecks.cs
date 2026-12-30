@@ -5,8 +5,153 @@ namespace F10Recorder;
 
 internal static class BoundedRecordingChecks
 {
+    internal static int Rehearse(string root)
+    {
+        TrustedStorage.CreatePrivateDirectory(root);
+        using var reservation = new ScenarioReservation(root, BoundedVolume.Plan(ReplayStorage.ObserveCapacity(root)));
+        using var scope = new ActiveSaveScope(root, new(0, 0, 0, Guid.Empty),
+            BoundedVolume.Plan(ReplayStorage.ObserveCapacity(root)));
+        using var worker = new ScenarioWorker(root, scope, new Settings
+        {
+            CaptureMode = "window",
+            WindowExecutable = Environment.ProcessPath ?? throw new IOException("Missing rehearsal executable."),
+            WindowClass = "fixture",
+            SystemAudio = false,
+            OutputDirectory = Path.Combine(root, "clips"),
+            ScreenshotDirectory = Path.Combine(root, "pictures")
+        }, paused: true);
+        var status = worker.Send(new()).Status;
+        if (!status.Paused || status.Metrics.CaptureProcessId != 0 || status.SaveRegistered ||
+            worker.Send(new()
+            {
+                Command = "restart"
+            }).Error == null)
+        {
+            throw new IOException("Unexpected private control or capture state.");
+        }
+        Console.WriteLine("Passed paused worker identity and control checks.");
+        var watch = new FunctionalWatchdog(TimeSpan.FromSeconds(10), () => TimeSpan.Zero,
+            () => throw new IOException("Unexpected offline timeout."));
+        scope.Writer.Start(reservation.Competing, watch, worker.Dispose);
+        scope.Writer.BeforeWrite(scope.Writer.Volume.StopBytes);
+        var profile = Path.Combine(root, "profile");
+        var cache = ReplayCacheLocations.Default(profile);
+        TrustedStorage.CreatePrivateDirectory(cache);
+        var reservations = new ReplayVolumeReservations(ProfileOwnership.RootDirectory,
+            ReplayStorageSafety.MinimumBytes);
+        using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(profile), reservations,
+            bounded: scope);
+        var settings = status.Config;
+        settings.FramesPerSecond = 60;
+        settings.BitrateMbps = 20;
+        settings.VideoCodec = "h264_nvenc";
+        settings.ReplayMinutes = 1;
+        storage.RequireAdmission(cache, settings.OutputDirectory, settings);
+        using var ordinary = new ReplayStorageCoordinator(new ReplayStorageStopLatch(profile), reservations);
+        try
+        {
+            ordinary.RequireAdmission(cache, settings.OutputDirectory, settings);
+            throw new InvalidOperationException("Ordinary worker inherited private storage admission.");
+        }
+        catch (IOException)
+        {
+        }
+        Console.WriteLine("Passed isolation from ordinary worker admission.");
+        watch.Dispose();
+        reservation.ConfirmStopped();
+        return 0;
+    }
+
     internal static void Run(string root)
     {
+        CheckSegments(root);
+        var blockedPipe = new SegmentPipes(Directory.CreateDirectory(Path.Combine(root, "blocked")).FullName, _ => { });
+        using (var client = new System.IO.Pipes.NamedPipeClientStream(".", blockedPipe.Name(0),
+            System.IO.Pipes.PipeDirection.Out))
+        {
+            client.Connect(1000);
+            client.WriteByte(1);
+            client.WaitForPipeDrain();
+            blockedPipe.Dispose();
+            if (blockedPipe.Failures.Length == 0)
+            {
+                throw new IOException("Connected producer interruption was mistaken for an unused slot.");
+            }
+        }
+        byte[] counter = [255, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 255, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255];
+        if (CounterDecoder.Read(counter) != 5)
+        {
+            throw new IOException("Wrong controlled source counter.");
+        }
+        counter[16] = 255;
+        if (CounterDecoder.Read(counter) != null)
+        {
+            throw new IOException("Accepted inconsistent controlled source pixels.");
+        }
+        var witness = new AcquisitionWitness();
+        witness.Record(0, new byte[188], 50);
+        witness.Record(0, new byte[188], 120);
+        witness.Record(1, new byte[188], 201);
+        var overlap = witness.During(100, 200);
+        if (overlap.Length != 1 || overlap[0].Payload.Length != 376 || overlap[0].Received != 120
+            || witness.During(121, 201).Length != 0)
+        {
+            throw new IOException("Overlap used stale or post-publication footage.");
+        }
+        using var outputBytes = new MemoryStream();
+        using var outputGuard = new ReplayGuardedPacketOutput(outputBytes, () => { }, maximumBytes: 16);
+        outputGuard.Write(new byte[16]);
+        outputGuard.Flush();
+        try
+        {
+            outputGuard.WriteByte(1);
+            throw new InvalidOperationException("MP4 writer exceeded its bound.");
+        }
+        catch (IOException) when (outputBytes.Length == 16)
+        {
+        }
+        var fixture = new WindowSelection(123, Environment.ProcessId, 1, Guid.NewGuid());
+        var scope = new ActiveSaveScope(root, fixture, BoundedVolume.Plan(ReplayStorage.ObserveCapacity(root)));
+        var settings = new Settings
+        {
+            CaptureMode = "window",
+            WindowExecutable = "fixture.exe",
+            WindowClass = "fixture",
+            SystemAudio = false,
+            VideoCodec = "h264_nvenc",
+            FramesPerSecond = 60,
+            BitrateMbps = 20,
+            ReplayMinutes = 1,
+            OutputDirectory = Path.Combine(root, "clips")
+        };
+        scope.Validate(settings, Path.Combine(root, "profile", "buffer"), WindowCanvas.FullHd);
+        scope.ChargeMetadata(16 << 20);
+        try
+        {
+            scope.ChargeMetadata(1);
+            throw new InvalidOperationException("Private metadata writes exceeded their ceiling.");
+        }
+        catch (IOException)
+        {
+        }
+        try
+        {
+            scope.Demand(new("selection", "exporter", settings.OutputDirectory, 10, false, []));
+            throw new InvalidOperationException("An unsupervised profile acquired output admission.");
+        }
+        catch (IOException)
+        {
+        }
+        settings.SystemAudio = true;
+        try
+        {
+            scope.Validate(settings, Path.Combine(root, "profile", "buffer"), WindowCanvas.FullHd);
+            throw new InvalidOperationException("Unreviewed audio enabled.");
+        }
+        catch (IOException)
+        {
+        }
         // 992 MiB plus 1,040 allocation units, alongside 1 GiB already promised.
         const long exact = (101L << 30) + (992L << 20) + 1040L * 4096;
         var volumeId = @"\\?\Volume{00000000-0000-0000-0000-000000000001}\";
@@ -177,6 +322,8 @@ internal static class BoundedRecordingChecks
             ["--window-measure", "--bounded-recording-plan", "close"],
             ["--bounded-recording-plan", output, "production"],
             ["--bounded-recording-plan", output, "active-save", "--microphone"],
+            ["--bounded-recording-run", output, "active-save"],
+            ["--bounded-recording-run", output, "active-save", "--reviewed-turn", "unverified", "--notice-given"],
             ["--bounded-recording-plan", Path.GetFullPath("."), "active-save"],
             ["--bounded-recording-plan", root, "active-save"],
             ["--bounded-recording-plan", output + ":stream", "active-save"],
@@ -204,6 +351,11 @@ internal static class BoundedRecordingChecks
         }
         using var result = JsonDocument.Parse(buffer.ToString());
         var plan = result.RootElement;
+        if (plan.GetProperty("ForegroundRequired").GetBoolean()
+            || plan.GetProperty("RunArguments").GetArrayLength() != 6)
+        {
+            throw new IOException("Missing reviewed background run contract.");
+        }
         var volume = plan.GetProperty("Volumes")[0];
         var reservation = plan.GetProperty("ReservationPlan")[0];
         if (reservation.GetProperty("budget").GetInt64() != volume.GetProperty("CommitmentBytes").GetInt64()
@@ -221,6 +373,45 @@ internal static class BoundedRecordingChecks
             || plan.GetProperty("ProductionAdmission").GetBoolean() || plan.GetProperty("IssuesCalibration").GetBoolean())
         {
             throw new IOException("A preview cannot authorize recording or issue calibration.");
+        }
+    }
+
+    static void CheckSegments(string root)
+    {
+        var path = Path.Combine(root, "chunk-000000000.ts");
+        long remaining = 188;
+        using var segments = new SegmentPipes(root, bytes =>
+        {
+            if (Interlocked.Add(ref remaining, -bytes) < 0)
+            {
+                throw new IOException("Over budget.");
+            }
+        });
+        var manifest = new ReplayManifestStream(root, ".ts", 32,
+            beforePublish: index => segments.Finish(index, Environment.ProcessId));
+        for (int i = 0; i < 2; i++)
+        {
+            using var client = new System.IO.Pipes.NamedPipeClientStream(".", segments.Name(i),
+                System.IO.Pipes.PipeDirection.Out);
+            client.Connect(1000);
+            client.Write(new byte[188]);
+            client.Dispose();
+            try
+            {
+                manifest.Accept($"chunk-{i:D9}.ts,{i}.0,{i + 1}.0");
+                manifest.CheckHealthy();
+                if (i != 0 || new FileInfo(path).Length != 188)
+                {
+                    throw new InvalidOperationException("Manifest advanced without a bounded, closed segment.");
+                }
+            }
+            catch (IOException) when (i == 1 && !Path.Exists(Path.Combine(root, "chunk-000000001.ts")))
+            {
+            }
+        }
+        if (File.ReadAllLines(Path.Combine(root, "segments.csv")).Length != 1)
+        {
+            throw new IOException("Uncharged file entered completed history.");
         }
     }
 }

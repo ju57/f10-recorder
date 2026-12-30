@@ -5,9 +5,25 @@ namespace F10Recorder;
 
 internal static class BoundedRecording
 {
+    internal static object ReservationPlan(string parent, BoundedVolume volume) => new[]
+    {
+        new
+        {
+            parent,
+            budget = volume.CommitmentBytes,
+            reserve = volume.MinimumFreeBytes,
+            shutdown = volume.CommitmentBytes - volume.StopBytes,
+            outputs = volume.Spendable.ToDictionary(row => row.Role, row => new { bytes = row.ReservedBytes })
+        }
+    };
+
     internal static int Preview(string[] args)
     {
-        if (args is not ["--bounded-recording-plan", var path, "active-save"]
+        Guid turn = Guid.Empty;
+        bool run = args is ["--bounded-recording-run", _, "active-save", "--reviewed-turn", var id, "--notice-given"]
+            && Guid.TryParseExact(id, "D", out turn) && turn != Guid.Empty;
+        string path = args.Length > 1 ? args[1] : "";
+        if (!run && args is not ["--bounded-recording-plan", _, "active-save"]
             || !FunctionalCapture.TryOutput(path, out string root) || Path.Exists(root)
             || Path.GetDirectoryName(root) is not string parent || !Directory.Exists(parent)
             || Path.GetFileName(root).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
@@ -27,7 +43,7 @@ internal static class BoundedRecording
             Console.Error.WriteLine($"Cannot verify private storage: {error.Message}");
             return 2;
         }
-        Console.WriteLine(JsonSerializer.Serialize(new
+        string preview = JsonSerializer.Serialize(new
         {
             Scenario = "active-save",
             Profile = Path.Combine(root, "profile"),
@@ -37,29 +53,33 @@ internal static class BoundedRecording
             ReplayMinutes = 1,
             Saves = 1,
             CaptureSeconds = 30,
-            Effects = "Preview only. Execution opens a window, records video and retains a private replay and evidence.",
+            Effects = "A non-activating 1080p counter window may be visible. No focus, games, audio or startup changes.",
+            ForegroundRequired = false,
+            RunArguments = new[] { "--bounded-recording-run", root, "active-save", "--reviewed-turn",
+                "<current exclusive turn GUID>", "--notice-given" },
+            Prerequisites = "Verify assignment, permission, holds, independent plan review and host turn. Announce first.",
+            Retention = "Keep the manifest, pinned engine, witnessed bytes and replay through review, including failures.",
+            Limits = "One worker, one capture, one warm-up save. No external file export, automatic retry or calibration.",
+            ControllerSeconds = 25,
+            DecoderSeconds = 15,
+            Engine = MediaDependency.ExecutableSha256,
+            Build = typeof(BoundedRecording).Assembly.ManifestModule.ModuleVersionId,
             ProductionAdmission = false,
             IssuesCalibration = false,
             Output = root,
             Scratch = Path.Combine(root, "scratch"),
             Volumes = new[] { volume },
-            ReservationPlan = new[]
-            {
-                new
-                {
-                    parent,
-                    budget = volume.CommitmentBytes,
-                    reserve = volume.MinimumFreeBytes,
-                    shutdown = volume.CommitmentBytes - volume.StopBytes,
-                    outputs = volume.Spendable
-                        .ToDictionary(row => row.Role, row => new { bytes = row.ReservedBytes })
-                }
-            },
+            ReservationPlan = ReservationPlan(parent, volume),
             ObservationSeconds = FunctionalWatchdog.HeartbeatSeconds,
             ShutdownSeconds = FunctionalWatchdog.ShutdownSeconds,
             CanStart = false,
             Refusals = volume.Refusals(null, null)
-        }));
+        });
+        if (run)
+        {
+            return ActiveSave.Run(root, turn, volume, preview);
+        }
+        Console.WriteLine(preview);
         return 0;
     }
 }

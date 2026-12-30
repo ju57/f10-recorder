@@ -1,0 +1,126 @@
+#nullable enable
+namespace F10Recorder;
+
+internal sealed class ActiveSaveScope(string root, WindowSelection fixture, BoundedVolume volume,
+    BoundedWriter? writer = null)
+    : IBoundedWorker, IDisposable
+{
+    readonly string _scope = ReplayReferenceModel.Hash(root);
+    int _saves;
+    long _remaining = 128L << 20;
+    long _metadata = 16L << 20;
+    internal bool MetadataExceeded => Interlocked.Read(ref _metadata) < 0;
+    internal bool TryCharge(int bytes) => bytes > 0 && Interlocked.Add(ref _metadata, -bytes) >= 0;
+
+    public void ChargeMetadata(int bytes)
+    {
+        if (!TryCharge(bytes))
+        {
+            throw new IOException("Private metadata limit reached.");
+        }
+    }
+    SegmentPipes? _segments;
+    System.Diagnostics.Process? _producer;
+    public void ObserveProducer(int pid)
+    {
+        _producer = System.Diagnostics.Process.GetProcessById(pid);
+        _ = _producer.Handle;
+    }
+
+    internal int? ProducerId => _producer?.Id;
+    internal BoundedWriter Writer { get; } = writer ?? new(volume);
+    internal string[] Failures => _segments?.Failures ?? [];
+    internal bool Launched => _producer != null;
+    internal bool Exited => _producer?.HasExited == true;
+    internal AcquisitionWitness Witness { get; } = new();
+    public WindowSelection Fixture => fixture;
+    public long OutputLimit => 128L << 20;
+
+    public bool Accept(WorkerRequest request, int clientPid) =>
+        clientPid == Environment.ProcessId && !request.AttachUi &&
+        (request.Command is "status" or "quit" ||
+            request.Command == "save" && Interlocked.Increment(ref _saves) == 1);
+
+    public ReplayCaptureHeadroom Headroom(string cache, string output)
+    {
+        Writer.RequireOpen();
+        string buffer = Path.Combine(root, "profile", "buffer");
+        if (cache != buffer && Path.GetDirectoryName(cache) != buffer || output != Path.Combine(root, "clips"))
+        {
+            throw new IOException("Unexpected private capture destination.");
+        }
+        var capacity = volume.Capacity;
+        return new(_scope, capacity.Volume, capacity.AllocationUnit, volume.StopBytes,
+            volume.CommitmentBytes - volume.StopBytes, ReplayCapacityPolicy.CoverageMilliseconds);
+    }
+
+    public ReplayOutputDemand Demand(ReplayOutputSelection selection)
+    {
+        Writer.RequireOpen();
+        string clips = Path.Combine(root, "clips");
+        if (_segments == null || selection.Destination != clips && Path.GetDirectoryName(selection.Destination) != clips
+            || selection.Inputs.Count > 32 || selection.Inputs.Sum(i => i.Extent.Length) > 128L << 20)
+        {
+            throw new IOException("Save is outside the private capture commitment.");
+        }
+        var capacity = volume.Capacity;
+        return new(ReplayOutputEvidenceKind.SourceBound, _scope, selection.Identity, selection.ExporterIdentity,
+            capacity.Volume, capacity.AllocationUnit, OutputLimit + (64L << 20), true, "",
+            128L * 1024 * 1024 + 128 * capacity.AllocationUnit, new(32L << 20, 16L << 20));
+    }
+
+    public string OpenSegments(Settings settings, WindowTargetSnapshot target, string directory)
+    {
+        string cache = Path.GetDirectoryName(directory) ?? throw new IOException("Missing private cache.");
+        Validate(settings, cache, WindowCanvas.FullHd);
+        Headroom(directory, settings.OutputDirectory);
+        if (_segments != null || target.ProcessId != fixture.ProcessId || target.Handle != fixture.Handle
+            || !WindowCaptureTarget.Present(fixture) || !WindowReplayProfile.ReferenceSize(target))
+        {
+            throw new IOException("Expected one launch for the original owned 1080p window.");
+        }
+        _segments = new(directory, bytes =>
+        {
+            // These bytes were already committed before launch. The pipe must
+            // also drain during a supported stop, after new writes are fenced.
+            if (Interlocked.Add(ref _remaining, -bytes) < 0)
+            {
+                throw new IOException("Private capture byte limit reached.");
+            }
+        }, Witness);
+        return _segments.Pattern;
+    }
+
+    public void FinishSegment(long index, int producer) =>
+        (_segments ?? throw new IOException("Missing private segment receiver.")).Finish(index, producer);
+
+    public void Dispose()
+    {
+        try
+        {
+            if (_producer != null && !_producer.WaitForExit(1000))
+            {
+                throw new IOException("Capture process still alive.");
+            }
+        }
+        finally
+        {
+            _producer?.Dispose();
+            _segments?.Dispose();
+        }
+    }
+
+    public void Validate(Settings settings, string cache, WindowCanvas canvas)
+    {
+        if (settings is not
+            {
+                CaptureMode: "window", SystemAudio: false, ReplayMinutes: 1,
+                FramesPerSecond: 60, VideoCodec: "h264_nvenc", BitrateMbps: 20, ReplayCacheDirectory: ""
+            }
+            || canvas != WindowCanvas.FullHd || settings.OutputDirectory != Path.Combine(root, "clips")
+            || cache != Path.Combine(root, "profile", "buffer"))
+        {
+            throw new IOException("Active save requires a private 1080p60 video-only window and private storage.");
+        }
+    }
+}

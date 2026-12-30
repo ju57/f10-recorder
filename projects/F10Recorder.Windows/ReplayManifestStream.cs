@@ -16,13 +16,14 @@ internal sealed class ReplayManifestStream
     readonly Regex entry;
     readonly Queue<string> lines = new();
     readonly Func<string, string, List<Segment>> read;
+    readonly Action<long> beforePublish;
     readonly TaskCompletionSource completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     Exception failure;
     long lastIndex = -1;
     double lastStart = -1, lastEnd = -1;
 
     internal ReplayManifestStream(string directory, string extension, int maximumEntries,
-        Func<string, string, List<Segment>> read = null)
+        Func<string, string, List<Segment>> read = null, Action<long> beforePublish = null)
     {
         if (maximumEntries is < 1 or > 4000 || extension is not (".ts" or ".mkv"))
         {
@@ -32,6 +33,7 @@ internal sealed class ReplayManifestStream
         manifest = Path.Combine(this.directory, "segments.csv");
         this.maximumEntries = maximumEntries;
         this.read = read ?? ReplaySelection.Read;
+        this.beforePublish = beforePublish;
         entry = new Regex("^(chunk-([0-9]{9})" + Regex.Escape(extension) +
             "),([0-9]+(?:\\.[0-9]+)?),([0-9]+(?:\\.[0-9]+)?)$", RegexOptions.CultureInvariant);
     }
@@ -68,6 +70,7 @@ internal sealed class ReplayManifestStream
                 {
                     throw new IOException("Completed replay segment identity/timeline did not progress.");
                 }
+                beforePublish?.Invoke(index);
                 lines.Enqueue(line);
                 while (lines.Count > maximumEntries)
                 {

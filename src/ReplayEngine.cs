@@ -22,6 +22,7 @@ namespace F10Recorder
         readonly bool recordAudio;
         readonly string directory, manifest;
         readonly ReplayManifestStream manifestStream;
+        readonly IBoundedWorker _bounded;
         readonly TaskCompletionSource diagnosticsCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // Count before bridge parsing, redaction and tail truncation. EOF makes
         // the count final even when the process exits ahead of its reader.
@@ -120,7 +121,7 @@ namespace F10Recorder
             get; private set;
         }
         readonly ReplayExportLifetime exportLifetime = new();
-        string IReplaySessionSource.OutputDemandIdentity => ObserveOutputDemand || OutputCalibration != null ?
+        string IReplaySessionSource.OutputDemandIdentity => ObserveOutputDemand || OutputCalibration != null || _bounded != null ?
             ReplayReferenceModel.ExporterIdentity : null;
         bool IReplaySessionSource.OutputProducerStopped => exportLifetime.Stopped && (preparation?.Joined ?? true);
         ReplayOutputDemand IReplaySessionSource.OutputDemandStatus => LastOutputDemand ??
@@ -133,6 +134,10 @@ namespace F10Recorder
         ReplayOutputDemand IReplaySessionSource.RecheckOutputDemand(ReplayOutputSelection selection) => RecheckOutputDemand(selection);
         ReplayOutputDemand RecheckOutputDemand(ReplayOutputSelection selection)
         {
+            if (_bounded != null)
+            {
+                return _bounded.Demand(selection);
+            }
             var qualification = ObserveOutputDemand
                 ? new ReplayCalibrationAvailability(OutputCalibration, outputCalibrationReason)
                 :
@@ -333,9 +338,19 @@ namespace F10Recorder
             WindowTargetSnapshot target, Func<bool> sourceStillValid = null, Action<CaptureSession> beforeLaunch = null,
             Action<CaptureSession> afterLaunch = null, bool qualifyDesktopTiming = false,
             bool playbackPreselected = false, WorkerMicrophone microphone = null, MonitorReplayBinding monitor = null,
-            ReplayQualificationBinding qualificationBinding = null)
+            ReplayQualificationBinding qualificationBinding = null, IBoundedWorker bounded = null)
         {
             settings = config;
+            _bounded = bounded;
+            if (_bounded != null)
+            {
+                if (synthetic || config.CaptureMode != "window" || config.SystemAudio || qualificationBinding != null)
+                {
+                    throw new IOException("Unexpected source for private worker.");
+                }
+                // This warm-up starts at segment zero. No external boundary process is admitted.
+                StagedPreparationEnabled = false;
+            }
             _sourceQualification = qualificationBinding;
             recordAudio = synthetic || settings.SystemAudio;
             // Leave window acquisition headroom before the downstream output-FPS filter.
@@ -346,7 +361,8 @@ namespace F10Recorder
             Directory.CreateDirectory(directory);
             manifest = Path.Combine(directory, "segments.csv");
             manifestStream = new ReplayManifestStream(directory, settings.SegmentExtension,
-                settings.ReplayMinutes * 60 + 20);
+                settings.ReplayMinutes * 60 + 20,
+                beforePublish: bounded == null ? null : index => bounded.FinishSegment(index, process.Id));
             replayInfo = new ReplaySessionInfo(directory, manifest, settings.ReplayMinutes * 60, settings.BitrateMbps,
                 settings.FramesPerSecond, settings.VideoCodec, settings.SegmentExtension, !synthetic, recordAudio)
             {
@@ -431,6 +447,10 @@ namespace F10Recorder
                 {
                     args = argumentProbe(args);
                 }
+                if (_bounded != null)
+                {
+                    args[^1] = _bounded.OpenSegments(settings, target, directory);
+                }
                 CaptureArguments = args.ToArray();
                 RecorderRuntime.CaptureArgumentObserver?.Invoke(CaptureArguments);
                 var launchFormat = audio?.LaunchFormat ?? (Rate: 0, Channels: 0, Format: "");
@@ -500,6 +520,7 @@ namespace F10Recorder
                     captureProducerAbsent = false;
                     process = StartProcess(executable, args, directory);
                     job.Add(process);
+                    _bounded?.ObserveProducer(process.Id);
                 }
                 if (!synthetic)
                 {
@@ -1054,13 +1075,20 @@ namespace F10Recorder
             LastIndexBatch = null;
             LastIntegrityGate = request.IntegrityGateTiming;
             LastExportTiming = request.Timing;
+            request.MaximumPacketBytes = _bounded?.OutputLimit;
             request.ExternalProducersAbsent = () => exportLifetime.ChildrenAbsent &&
                 (request.Preparation?.Stopped ?? true);
             try
             {
                 ReplaySaveExport.Run(request,
-                    (arguments, guard) => Export(arguments, snapshot, producerChanged, guard,
-                    inputLease: request.SourceProtection), checkStorage, construction);
+                    (arguments, guard) =>
+                    {
+                        if (_bounded != null)
+                        {
+                            throw new IOException("Private warm-up requires managed packet mux without external writes.");
+                        }
+                        Export(arguments, snapshot, producerChanged, guard, inputLease: request.SourceProtection);
+                    }, checkStorage, construction);
             }
             finally
             {
@@ -1078,6 +1106,10 @@ namespace F10Recorder
         void ExportSingle(IReadOnlyList<string> arguments, string snapshot, Action<ReplayProducerProof> producerChanged,
             Action checkStorage)
         {
+            if (_bounded != null)
+            {
+                throw new IOException("External file export is outside the private write ceiling.");
+            }
             using var activity = exportLifetime.Begin();
             exportProcesses.Clear();
             LastExport = LastValidation = null;
@@ -2345,6 +2377,7 @@ namespace F10Recorder
             var recovery = new WindowReturnProbe();
             long generation = -1;
             bool capturing = false, awaitingLoss = false;
+            bool privateAttempted = false;
             int failures = 0;
             WindowTargetSnapshot CheckReturn(WindowTargetSnapshot expected, WindowTargetSnapshot waiting)
             {
@@ -2415,6 +2448,11 @@ namespace F10Recorder
             {
                 while (!capture.Closing)
                 {
+                    if (privateAttempted && !capturing)
+                    {
+                        // A return probe or relaunch would be a second acquisition.
+                        break;
+                    }
                     var (paused, reset) = capture.ReadSupervisorRequest();
                     WindowTargetSnapshot target = null;
                     try
@@ -2539,13 +2577,14 @@ namespace F10Recorder
                             settings.Validate();
                             var expected = target;
                             var starting = attempt;
+                            privateAttempted = storage.Bounded != null;
                             current = new CaptureSession(settings, cache, false, () => !capture.IsCurrent(starting),
                                 target,
                                 () => binding.CheckLaunch(expected, windowTarget(), capture, starting,
                                     Volatile.Read(ref storageSession)?.WindowInputLost == true),
                                 BeforeCaptureLaunch, AfterCaptureLaunch, playbackPreselected: true,
                                 microphone: microphone,
-                                qualificationBinding: storage.SourceQualification);
+                                qualificationBinding: storage.SourceQualification, bounded: storage.Bounded);
                             currentReplay = replays.RegisterSession(current);
                             PreserveStorageSession(currentReplay);
                             var verified = binding.Verify(windowTarget());

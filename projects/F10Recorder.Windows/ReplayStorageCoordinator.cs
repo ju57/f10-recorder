@@ -11,6 +11,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     readonly ReplayStorageStopLatch latch;
     readonly ReplayVolumeReservations reservations;
     readonly ReplayFiles files;
+    internal IBoundedWorker Bounded { get; }
     readonly Func<ReplayPlaybackKey, ReplayCalibrationAvailability> catalog;
     internal ReplayQualificationBinding SourceQualification
     {
@@ -75,7 +76,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
         ReplayFiles files = null, Func<ReplayCalibrationAvailability> catalog = null,
         Func<ReplayReferenceModel, string, bool> applicable = null,
         Func<ReplayPlaybackKey, ReplayCalibrationAvailability> playbackCatalog = null,
-        ReplayQualificationBinding qualification = null)
+        ReplayQualificationBinding qualification = null, IBoundedWorker bounded = null)
     {
         this.latch = latch;
         this.reservations = reservations;
@@ -86,6 +87,7 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             throw new ArgumentException("Private qualification requires the standard storage checks.");
         }
         SourceQualification = qualification;
+        Bounded = bounded;
         this.catalog = playbackCatalog ?? (catalog == null ? null : _ => catalog());
         this.applicable = applicable ??
             ((model, path) => ReplayCalibrationCatalog.IsApplicableToDestination(model, path));
@@ -103,6 +105,14 @@ internal sealed class ReplayStorageCoordinator : IDisposable
 
     ReplayCalibrationAvailability Qualification(ReplayPlaybackKey key, bool window)
     {
+        if (Bounded != null)
+        {
+            if (!window || key != new ReplayPlaybackKey(1, false, ""))
+            {
+                throw new IOException("Private capture profile changed.");
+            }
+            return new(null, "Private functional run, no calibration.");
+        }
         if (!window && key.Canvas != WindowCanvas.FullHd)
         {
             return new(null, "Selected-window evidence cannot qualify a display.");
@@ -179,6 +189,16 @@ internal sealed class ReplayStorageCoordinator : IDisposable
     {
         var key = settings == null ? ReplayPlaybackKey.Legacy(5) : ReplayPlaybackKey.From(settings, canvas);
         bool window = settings?.CaptureMode == "window";
+        if (Bounded != null)
+        {
+            Bounded.Validate(settings, cache, canvas);
+            var sample = Observe(cache, Bounded.Headroom(cache, output));
+            if (!sample.SafeToResume)
+            {
+                throw new IOException(sample.Reason);
+            }
+            return;
+        }
         var qualification = CheckBuild(key, window);
         var model = qualification.Model;
         if (model == null && SourceQualification is WindowReceiptBinding)
@@ -313,7 +333,8 @@ internal sealed class ReplayStorageCoordinator : IDisposable
             {
                 throw new IOException("Capture calibration belongs to another replay duration.");
             }
-            var headroom = Headroom(qualification.Model, scope, directory, destination);
+            var headroom = Bounded == null ? Headroom(qualification.Model, scope, directory, destination)
+                : Bounded.Headroom(directory, destination);
             if ((window || key.TrackLayout == AudioTrackLayout.Separate) && headroom == null)
             {
                 string reason = window ? "Selected-window capture does not match qualified storage evidence."
@@ -400,7 +421,8 @@ internal sealed class ReplayStorageCoordinator : IDisposable
                     {
                         throw new IOException("The durable capture storage guard changed or became unavailable.");
                     }
-                    return Observe(cachePath, captureModel?.CaptureHeadroom, excluded);
+                    return Observe(cachePath, Bounded == null ? captureModel?.CaptureHeadroom
+                        : Bounded.Headroom(cachePath, outputPath), excluded);
                 });
             }
             catch (Exception ex)

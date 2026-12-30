@@ -164,6 +164,17 @@ internal sealed class BoundedWriter(BoundedVolume volume)
         throw new IOException("Missing or changed private volume observation or insufficient reserved space.");
     }
 
+    internal void RequireOpen()
+    {
+        lock (_gate)
+        {
+            if (_closed || _stop == null || _watch?.IsSupervising(Stop) != true)
+            {
+                throw new IOException("Private supervision unavailable.");
+            }
+        }
+    }
+
     internal void BeforeWrite(long maximumAllocatedBytes)
     {
         lock (_gate)
@@ -183,7 +194,7 @@ internal sealed class BoundedWriter(BoundedVolume volume)
         throw new IOException("Private supervision ended or the write exceeds the storage limit.");
     }
 
-    void Stop()
+    internal void Stop()
     {
         Lazy<Task>? stop;
         lock (_gate)

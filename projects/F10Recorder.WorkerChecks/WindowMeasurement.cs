@@ -38,11 +38,27 @@ internal static class WindowMeasurement
 
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
 
-    sealed class CounterWindow : Forms.Form
+    internal sealed class CounterWindow : Forms.Form
     {
         internal int Number;
-        internal CounterWindow()
+        readonly bool _background;
+        protected override bool ShowWithoutActivation => _background;
+        protected override Forms.CreateParams CreateParams
         {
+            get
+            {
+                var style = base.CreateParams;
+                if (_background)
+                {
+                    style.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+                }
+                return style;
+            }
+        }
+        internal CounterWindow(bool background = false)
+        {
+            _background = background;
+            ShowInTaskbar = !background;
             FormBorderStyle = Forms.FormBorderStyle.None;
             StartPosition = Forms.FormStartPosition.Manual;
             Bounds = new(0, 0, 1920, 1080);

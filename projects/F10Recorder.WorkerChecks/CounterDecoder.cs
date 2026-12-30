@@ -1,0 +1,137 @@
+#nullable enable
+using System.Diagnostics;
+using System.Text.Json;
+
+namespace F10Recorder;
+
+internal static class CounterDecoder
+{
+    internal static int? Read(ReadOnlySpan<byte> pixels)
+    {
+        int value = 0;
+        for (int bit = 0; bit < 16; bit++)
+        {
+            int difference = pixels[bit] - pixels[bit + 16];
+            if (Math.Abs(difference) < 128)
+            {
+                return null;
+            }
+            if (difference > 0)
+            {
+                value |= 1 << bit;
+            }
+        }
+        return value;
+    }
+
+    static int[] Decode(string path, bool prefix, Action check, Action<bool> running)
+    {
+        var start = new ProcessStartInfo(MediaDependency.ExecutablePath)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            ArgumentList = { "-nostdin", "-v", "error" }
+        };
+        if (!prefix)
+        {
+            start.ArgumentList.Add("-xerror");
+        }
+        foreach (var arg in new[] { "-protocol_whitelist", "file", "-i", path, "-map", "0:v:0",
+            "-vf", "crop=1024:128:64:64,scale=16:2:flags=area,format=gray", "-fps_mode", "passthrough",
+            "-frames:v", "1801", "-f", "rawvideo", "pipe:1" })
+        {
+            start.ArgumentList.Add(arg);
+        }
+        check();
+        running(true);
+        using var decoder = Process.Start(start) ?? throw new IOException("Cannot start independent decoder.");
+        using var bytes = new MemoryStream();
+        string diagnostics;
+        try
+        {
+            var error = decoder.StandardError.ReadToEndAsync();
+            var drain = decoder.StandardOutput.BaseStream.CopyToAsync(bytes);
+            while (!decoder.WaitForExit(100))
+            {
+                check();
+                if (drain.IsFaulted)
+                {
+                    drain.GetAwaiter().GetResult();
+                }
+            }
+            drain.GetAwaiter().GetResult();
+            diagnostics = error.GetAwaiter().GetResult();
+        }
+        finally
+        {
+            if (!decoder.HasExited)
+            {
+                decoder.Kill();
+            }
+            if (!decoder.WaitForExit(2000))
+            {
+                throw new IOException("Independent decoder release unconfirmed.");
+            }
+            running(false);
+        }
+        if (!prefix && (decoder.ExitCode != 0 || diagnostics.Length != 0 || bytes.Length == 0 || bytes.Length % 32 != 0))
+        {
+            throw new IOException("Published video failed independent decode. " + diagnostics);
+        }
+        if (prefix && diagnostics.Length != 0)
+        {
+            Console.Error.WriteLine("Incomplete transport prefix: " + diagnostics);
+        }
+        return Enumerable.Range(0, (int)bytes.Length / 32)
+            .Select(i => Read(bytes.GetBuffer().AsSpan(i * 32, 32)) ?? -1).ToArray();
+    }
+
+    internal static bool Verify(string root, string video, double seconds, long trigger, long accepted,
+        long publicationStarted, AcquisitionWitness witness, Action check, Action<bool> running)
+    {
+        var paints = File.ReadLines(Path.Combine(root, "paint.csv")).Select(line => line.Split(','))
+            .ToDictionary(fields => int.Parse(fields[0]), fields => long.Parse(fields[1]));
+        var frames = Decode(video, false, check, running);
+        check();
+        File.WriteAllText(Path.Combine(root, "frames.json"), JsonSerializer.Serialize(frames));
+        if (frames.Length < 2 || Math.Abs(frames.Length - seconds * 60) > 2
+            || frames.Any(number => !paints.ContainsKey(number))
+            || frames.Zip(frames.Skip(1)).Any(pair => pair.First > pair.Second)
+            || Math.Abs(Stopwatch.GetElapsedTime(paints[frames[^1]], trigger).TotalSeconds) > 0.25
+            || Math.Abs(Stopwatch.GetElapsedTime(paints[frames[0]], trigger).TotalSeconds - seconds) > 0.35)
+        {
+            throw new IOException("Decoded counters, frame count or source endpoints differ from available history.");
+        }
+
+        foreach (var prefix in witness.During(accepted, publicationStarted))
+        {
+            if (prefix.Payload.Length < 188 * 3)
+            {
+                continue;
+            }
+            string path = Path.Combine(root, $"witness-{prefix.Segment}.ts");
+            check();
+            File.WriteAllBytes(path, prefix.Payload);
+            // A transport prefix can end in a partial picture. Discard its
+            // last decoded frame and require two consistent fresh counters.
+            var fresh = Decode(path, true, check, running).SkipLast(1).Where(n => paints.TryGetValue(n, out long painted)
+                && painted > accepted && painted < prefix.Received).ToArray();
+            if (fresh.Zip(fresh.Skip(1)).Any(pair => pair.Second > pair.First))
+            {
+                File.WriteAllText(Path.Combine(root, "overlap.json"), JsonSerializer.Serialize(new
+                {
+                    accepted,
+                    fresh,
+                    prefix.Received,
+                    publicationStarted,
+                    prefix.Segment,
+                    Stopwatch.Frequency
+                }));
+                return true;
+            }
+        }
+        return false;
+    }
+}
