@@ -11,8 +11,10 @@ Preview [the launcher](../run.ps1) with `./run.ps1 -Plan` and
 [its checks](run.ps1) with `./tests/run.ps1 -Plan -Visible`.
 The default check uses a private clone of HEAD under `artifacts/` for
 missing output and unprepared offline failures. On Windows, `-Visible`
-adds a second clone, locked builds, intentional compilation failure,
-and simultaneous paused Settings windows and workers. Allow 4 GiB plus
+adds a second clone, locked builds, intentional compilation and identity
+failures, a read-only rejection probe for the installed profile, a paused
+ordinary worker on test data, and simultaneous paused development windows
+and workers. Allow 4 GiB plus
 package cache growth. Retain the clones and their profile evidence.
 These checks request no capture. They can take focus, enumerate devices,
 register global shortcuts and interrupt NVIDIA Instant Replay.

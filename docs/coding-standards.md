@@ -176,6 +176,8 @@ Closing Settings hides it. Choose **Quit** from the tray before rebuilding.
 
 - `./run.ps1 -Offline` rebuilds after a successful online build of the same target.
 - `./run.ps1 -NoBuild` reuses existing local output, ignoring source edits.
+  Rebuild if the output predates development mode. An ordinary worker on
+  the selected profile must quit before the development window can open.
 - `./run.ps1 -FreshProfile` selects a new `fresh-<guid>` directory every time.
   Combine with `-NoBuild` to compare profiles on one build.
 

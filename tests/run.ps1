@@ -162,3 +162,16 @@ $last = (Get-FileHash "$persistent/status.json").Hash
 '#error Intentional launch test' | Set-Content "$root/projects/F10Recorder.Desktop/Fail.cs"
 Assert-LaunchFailure 'Intentional launch test' @()
 if ((Get-FileHash "$persistent/status.json").Hash -ne $last) { throw 'Failed build launched stale output.' }
+# Report a mismatched identity after a successful build in the disposable second checkout.
+# The resulting failed launch may quit only its newly started, paused pair.
+'Write-Output ''F10 build {"BuildId":"unexpected"}''' | Add-Content "$other/build.ps1"
+try {
+    & {
+        $run = "$other/run.ps1"
+        Assert-LaunchFailure '(?s)Could not verify.*paused matching worker' @('-Offline')
+    }
+    $latest = Get-Content "$second/status.json" -Raw | ConvertFrom-Json
+    if (Get-Process -Id $latest.UiProcessId,$latest.WorkerProcessId -ErrorAction SilentlyContinue) {
+        throw 'Verification failure left an owned instance running.'
+    }
+} finally { Stop-TestSettings $other $second }
