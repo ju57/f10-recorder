@@ -526,7 +526,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [commands, identity, publication, rotation, install, recovery]
+        group: [commands, identity, publication, rotation, install, recovery, storage-rebuild]
     needs: route
     if: >-
       always() && !cancelled() && (needs.route.result != 'success' ||
@@ -556,6 +556,20 @@ jobs:
           [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($path), $acl)
       # Keep each test in its own shell. A successful rejection test may
       # leave a deliberately failing native command in $LASTEXITCODE.
+      - name: Verify storage compatibility across seven isolated builds
+        if: matrix.group == 'storage-rebuild'
+        id: rebuild
+        shell: pwsh
+        run: |
+          ./tests/storage-rebuild-checks.ps1 -Plan
+          ./tests/storage-rebuild-checks.ps1
+      - name: Retain synthetic storage rebuild evidence
+        if: always() && steps.rebuild.outcome != 'skipped' && matrix.group == 'storage-rebuild'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: storage-rebuild-${{ github.run_attempt }}
+          path: artifacts/storage-rebuild-*/
+          if-no-files-found: error
       - name: Check SDK selection and preparation
         if: matrix.group == 'commands'
         run: pwsh -NoProfile -File ./tests/sdk.ps1
