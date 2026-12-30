@@ -1,6 +1,10 @@
 <#
 .SYNOPSIS
-Prepare the repository SDK or the worktree recording engine.
+Inspect development prerequisites or prepare the repository SDK or worktree recording engine.
+.PARAMETER Check
+Report Desktop prerequisites by file inspection without setup, restore or launch.
+.PARAMETER Json
+Return one JSON report. Implies Check. Inspect the status of each activity.
 .PARAMETER ArchivePath
 Use a local SDK zip or, with -RecordingEngine, the approved FFmpeg zip. Repository digests still apply.
 .PARAMETER RecordingEngine
@@ -8,15 +12,23 @@ Prepare only the Windows x64 development engine. Reuse verified files offline.
 .PARAMETER QueueEnginePath
 Select an approved patched engine by digest, as for build.ps1. Requires -RecordingEngine.
 .EXAMPLE
+./setup-development.ps1 -Check -Json | ConvertFrom-Json
+.EXAMPLE
 ./setup-development.ps1 -RecordingEngine -ArchivePath C:\downloads\ffmpeg-9.0.2-essentials_build.zip
 #>
 [CmdletBinding(DefaultParameterSetName='Prepare')]
 param(
     [Parameter(ParameterSetName='Prepare')][ValidateNotNullOrEmpty()][string]$ArchivePath,
     [Parameter(ParameterSetName='Prepare')][switch]$RecordingEngine,
-    [Parameter(ParameterSetName='Prepare')][ValidateNotNullOrEmpty()][string]$QueueEnginePath
+    [Parameter(ParameterSetName='Prepare')][ValidateNotNullOrEmpty()][string]$QueueEnginePath,
+    [Parameter(ParameterSetName='Check')][switch]$Check,
+    [Parameter(ParameterSetName='Check')][switch]$Json
 )
 $ErrorActionPreference = 'Stop'
+if ($PSCmdlet.ParameterSetName -eq 'Check') {
+    & (Join-Path $PSScriptRoot 'check-development.ps1') -Json:$Json
+    return
+}
 if ($RecordingEngine) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     Write-Verbose 'Verifying the development recording engine.'
