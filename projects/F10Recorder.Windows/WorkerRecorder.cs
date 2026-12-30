@@ -61,6 +61,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
     }
     public Settings Config => status.Config;
+    internal BuildIdentity Build => status.Phase == CapturePhase.Reconnecting ? null : status.Build;
     public string NotificationDisplayName => status.NotificationDisplayName;
     internal MicrophoneState Microphone => status.Microphone;
     internal MicrophoneDevice[] MicrophoneDevices => status.MicrophoneDevices;
@@ -277,31 +278,9 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                     break;
                 }
                 Log.Write("Recorder connection unavailable: " + ex.Message);
-                post(() =>
-                {
-                    if (!disposed)
-                    {
-                        capabilityRevision++;
-                        modeKnown = false;
-                        status.Ready = false;
-                        status.CanSave = false;
-                        status.Phase = CapturePhase.Reconnecting;
-                        status.State = "Recorder unavailable · reconnecting…";
-                        Changed?.Invoke();
-                    }
-                });
+                post(() => ConnectionLost(ex));
                 if (ex is WorkerProtocolMismatchException)
                 {
-                    post(() =>
-                    {
-                        if (!disposed)
-                        {
-                            status.State = ex.Message;
-                            Notification?.Invoke(new("Recorder build mismatch", ex.Message, NotificationKind.Warning,
-                                6000));
-                            Changed?.Invoke();
-                        }
-                    });
                     break;
                 }
                 if (!stopping && WorkerProtocol.WasStopped(DataDirectory))
@@ -331,6 +310,26 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                 break;
             }
         }
+    }
+
+    internal void ConnectionLost(Exception error)
+    {
+        if (disposed)
+        {
+            return;
+        }
+        capabilityRevision++;
+        modeKnown = false;
+        status.Ready = false;
+        status.CanSave = false;
+        status.Phase = CapturePhase.Reconnecting;
+        status.State = "Recorder unavailable · reconnecting…";
+        if (error is WorkerProtocolMismatchException)
+        {
+            status.State = error.Message;
+            Notification?.Invoke(new("Recorder build mismatch", error.Message, NotificationKind.Warning, 6000));
+        }
+        Changed?.Invoke();
     }
 
     internal void Reconnect(Func<WorkerReply> ensureWorker)

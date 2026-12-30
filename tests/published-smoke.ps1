@@ -46,6 +46,18 @@ $controlTitle = 'F10Recorder.ControlWindow' + $suffix
 try {
     Wait-State { $probeState.Ui -eq 'Avalonia' -and $probeState.Paused -and $probeState.SettingsVisible }
     $controlTitle = $probeState.ControlTitle
+    if (-not $probeState.DesktopBuild.BuildId) { throw 'Desktop did not report its build identity.' }
+    $selected = & $Executable --build-info | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $selected.BuildId -cnotmatch '^[A-F0-9]{64}$' -or
+        $probeState.DesktopBuild.BuildId -cne $selected.BuildId -or
+        $probeState.WorkerBuild.BuildId -cne $selected.BuildId) {
+        throw 'Desktop or worker does not match the selected executable.'
+    }
+    foreach ($log in 'recorder.log', 'worker.log') {
+        if (-not (Select-String -LiteralPath (Join-Path $DataDirectory $log) -SimpleMatch $selected.BuildId -Quiet)) {
+            throw "$log did not identify the selected build."
+        }
+    }
     $window = [F10PublishedProbe]::FindByTitle($controlTitle)
     if ($window -eq [IntPtr]::Zero) { throw 'Native control window was not created.' }
     # Save while paused produces a passive notice without recording any footage.

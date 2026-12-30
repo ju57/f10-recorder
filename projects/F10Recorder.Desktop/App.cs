@@ -212,6 +212,8 @@ public sealed class App : Application
         {
             Ui = "Avalonia",
             UiProcessId = Environment.ProcessId,
+            DesktopBuild = BuildIdentity.Current,
+            WorkerBuild = (Recorder as WorkerRecorder)?.Build,
             WorkerProcessId = metrics?.WorkerProcessId ?? 0,
             CaptureProcessId = Recorder.CaptureProcessId,
             CaptureMetrics = metrics,

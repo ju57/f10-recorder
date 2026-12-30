@@ -102,6 +102,14 @@ Build the consuming project too. [Project builds](../projects/Directory.Build.pr
 
 Private field naming and brace insertion are editor suggestions. Reviewers check those conventions, resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Before adding any suppression, weakening enforcement or reducing coverage, obtain [explicit owner approval](../README.md#protected-changes). Explain the approved exception in review.
 
+### Identify a Desktop build
+
+The final `F10 build` line from [build.ps1](../build.ps1) contains JSON from the built application. To inspect an existing build without opening a profile or starting the worker, run `dotnet bin/avalonia/F10Recorder.Desktop.dll --build-info` with the selected SDK. For a self-contained publication use `& ./bin/avalonia-publish/F10Recorder.Desktop.exe --build-info | ConvertFrom-Json`.
+
+Compare `BuildId` with `DesktopBuild` and `WorkerBuild` in the profile's `status.json`, `Build` in `worker-status.json`, and the startup entries in `recorder.log` and `worker.log`. A missing worker identity is unknown. A reused worker can have a different build. The identifier hashes the loaded Desktop, Windows and Core module IDs. Use separate file hashes for integrity and qualification.
+
+The assembly records the Git revision and modified state at build time, including untracked files outside Git ignores. The input fingerprint covers product sources, resources, project and build rules, SDK policy and lock files using relative paths. Configuration, target runtime and SDK are reported separately. In a clean, disposable Windows worktree with a restored Release build, run [tests/build-identity.ps1](../tests/build-identity.ps1) to check successive temporary source and resource edits, binary reuse and restoration.
+
 ## Check product behaviour
 
 From the repository root on Windows, build the Release app before running the [product checks](../tests/Guards/Program.cs). These checks use the SDK compiler and the evaluated project inputs, including linked source. They inspect the ordinary Release configuration. Check other build variants separately when affected.
