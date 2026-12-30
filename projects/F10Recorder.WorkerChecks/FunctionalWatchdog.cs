@@ -106,6 +106,15 @@ internal sealed class FunctionalWatchdog : IDisposable
         }
     }
 
+    // A write must not refresh the independent observer's heartbeat.
+    internal bool IsSupervising(Action stop)
+    {
+        lock (_gate)
+        {
+            return !_watch.IsCompleted && !_finished.IsSet && _stop == stop && !Expired(_elapsed());
+        }
+    }
+
     internal void Poll()
     {
         lock (_gate)

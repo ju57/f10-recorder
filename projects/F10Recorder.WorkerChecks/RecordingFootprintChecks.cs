@@ -40,6 +40,7 @@ internal static class RecordingFootprintChecks
     {
         if (Path.Exists(root)) throw new IOException("Fresh synthetic output required.");
         Directory.CreateDirectory(root);
+        BoundedRecordingChecks.Run(root);
         CheckRetirementDuringScan(root);
         TrialCopyChecks.Run(Path.GetFullPath(root));
         string originalTemp = Environment.GetEnvironmentVariable("TEMP"), originalTmp = Environment.GetEnvironmentVariable("TMP");

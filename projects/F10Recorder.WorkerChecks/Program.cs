@@ -79,6 +79,10 @@ internal static class WorkerChecks
             }
             return WindowPrivacyChecks.Run(path, args[0]);
         }
+        if (args.Any(arg => arg.TrimStart().StartsWith("--bounded-recording", StringComparison.OrdinalIgnoreCase)))
+        {
+            return BoundedRecording.Preview(args);
+        }
         if (args.Any(a => a.StartsWith("--notice-", StringComparison.OrdinalIgnoreCase)))
         {
             bool manual = args is ["--notice-loss-source", _, _, _];
