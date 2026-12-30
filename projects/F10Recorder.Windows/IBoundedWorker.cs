@@ -5,6 +5,7 @@ namespace F10Recorder;
 // or calibration document can construct it. The normal worker always uses the catalog.
 internal interface IBoundedWorker
 {
+    bool CanAwaitRestoration => false;
     WindowSelection Fixture
     {
         get;

@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace F10Recorder;
 
-internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch elapsed)
+internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stopwatch elapsed)
 {
     readonly BoundedWriter _writer = new(volume);
     readonly object _launch = new();
@@ -19,10 +19,26 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
     long _freeRequired;
     bool _decoderRunning;
     bool _saveSubmitted;
-    bool _storageStop;
+    internal enum StopReason
+    {
+        None,
+        Storage,
+        Privacy
+    }
+    StopReason _stopReason;
+
+    void CheckHold(WorkerStatus status)
+    {
+        if (status.Metrics.ReplayStorageSafetyHeld)
+        {
+            _stopReason = StopReason.Storage;
+            throw new IOException("Worker reported a storage safety hold.");
+        }
+    }
     string _stage = "admission";
 
-    internal static (string Expected, string Category) Observation(string stage, string verdict, bool released)
+    internal static (string Expected, string Category) Observation(string stage, string verdict, bool released,
+        StopReason reason = StopReason.None)
     {
         string expected = stage switch
         {
@@ -33,11 +49,18 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             "desktop" => "Private Desktop refusal, recording, closure, progress and reattachment",
             "warm-up" => "Healthy acquisition and at least ten seconds buffered",
             "save" => "One accepted active save and private publication",
+            "healthy" => "Healthy acquisition before minimizing the owned window",
+            "minimize" => "Stopped producer and available retained footage",
+            "ambiguity" => "No capture while both matching windows exist",
+            "retained-save" => "Retained footage published while capture remains stopped",
+            "restore" => "Automatic fresh producer on the same window",
+            "decode-retained" => "Only completed original footage before loss",
+            "decode-fresh" => "Fresh original footage after restoration",
             "shutdown" => "Closed producers, released resources and complete witnesses",
             "decode" => "Decoded available history and acquisition during save",
             _ => "Complete the declared scenario stage within the reviewed limits"
         };
-        string category = !released || stage == "shutdown" ? "Safety"
+        string category = reason != StopReason.None || !released || stage == "shutdown" ? "Safety"
             : verdict == "passed" ? "Passed" : "Inconclusive";
         return (expected, category);
     }
@@ -79,20 +102,27 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         void Record(string checkpoint)
         {
             bool released = reservation?.Released == true;
-            var observation = Observation(scenario._stage, verdict, released);
+            if (scenario._writer.SafetyStopped && scenario._stopReason == StopReason.None)
+            {
+                scenario._stopReason = StopReason.Storage;
+            }
+            var observation = Observation(scenario._stage, verdict, released, scenario._stopReason);
             var result = new
             {
                 scenario = operation,
                 stage = scenario._stage,
                 expected = observation.Expected,
                 actual = failure ?? (checkpoint == "manifest" && !released ? "Release unconfirmed" : verdict),
-                category = checkpoint != "manifest" ? "Pending" : scenario._storageStop ? "Safety" : observation.Category,
+                category = checkpoint != "manifest" ? "Pending" : observation.Category,
+                safetyStop = scenario._stopReason.ToString(),
                 saveSubmitted = scenario._saveSubmitted,
                 owner,
                 turn,
                 verdict,
                 failure,
                 attempted = scenario._scope == null ? false : scenario._scope.Attempted,
+                restorationAttempted = scenario._scope?.RestorationAttempted,
+                acquisitions = scenario._scope?.Launches,
                 availableSegments = scenario._scope?.Witness.AvailableBeforeSave,
                 recordingUpperSeconds = scenario._stop > 0 ? scenario._stop - scenario._start : (double?)null,
                 totalSeconds = elapsed.Elapsed.TotalSeconds,
@@ -124,7 +154,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                     }
                     else
                     {
-                        failure = "No independently decoded acquisition within the accepted save.";
+                        failure = scenario._inconclusive ?? "No independently decoded acquisition within the accepted save.";
                     }
                 }
                 catch (Exception error)
@@ -148,33 +178,38 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             verdict = "failed";
         }
         Record("manifest");
-        return verdict == "passed" && reservation?.Released == true ? 0 : 1;
+        return verdict == "passed" && reservation?.Released == true && scenario._stopReason == StopReason.None ? 0 : 1;
     }
 
     static long Measure(string path) =>
         RecordingFootprintSession.MeasureOutput(path, directory => directory.EnumerateFileSystemInfos());
 
-    void CheckStorage()
+    void CheckStorage() => ObserveStorage(false);
+
+    void Poll() => ObserveStorage(true);
+
+    void ObserveStorage(bool heartbeat)
     {
+        // Both the footprint scan and the independent writer sample must succeed.
+        // Leave the safety stop latched if either observation throws.
+        var previous = _stopReason;
+        _stopReason = StopReason.Storage;
         _peak = Math.Max(_peak, Measure(root));
         if (_peak >= volume.StopBytes || _scope?.MetadataExceeded == true)
         {
-            _storageStop = true;
             throw new IOException("Private trial reached the stop threshold.");
         }
         var sample = ReplayStorage.ObserveCapacity(root);
         if (sample.AvailableBytes < _freeRequired || sample.Volume != volume.Capacity.Volume
             || sample.AllocationUnit != volume.Capacity.AllocationUnit)
         {
-            _storageStop = true;
             throw new IOException("Private storage identity or reserved capacity was lost.");
         }
-    }
-
-    void Poll()
-    {
-        CheckStorage();
-        _writer.Observe(ReplayStorage.ObserveCapacity(root));
+        if (heartbeat)
+        {
+            _writer.Observe(ReplayStorage.ObserveCapacity(root));
+        }
+        _stopReason = previous;
     }
 
     void PrepareEngine()
@@ -201,7 +236,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         using (var watch = FunctionalWatchdog.Start(TimeSpan.FromSeconds(25), Stopwatch.StartNew()))
         {
             _writer.Start(competing, watch, Shutdown);
-            // Bind every allocation upfront, including all 32 chunks, one snapshot, one
+            // Bind each capture upfront, including all 32 chunks, one snapshot, one
             // managed MP4, observed transport prefixes, pinned engine and private metadata.
             _writer.BeforeWrite(volume.StopBytes);
             Poll();
@@ -234,6 +269,10 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             }
             try
             {
+                if (volume.Interruption)
+                {
+                    InterruptAndRestore(_worker, _scope, _counter);
+                }
                 _stage = "warm-up";
                 WorkerStatus before;
                 if (_desktop != null)
@@ -266,6 +305,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                     Command = "save"
                 });
                 Write("admission", admission);
+                CheckHold(admission.Status);
                 if (admission.ReplayAccepted != true || admission.ReplayQueued != false
                     || admission.ReplayRequestId == null || admission.ReplaySessionId == null
                     || admission.ReplayAdmissionCoversOpenTail != true)
@@ -325,6 +365,10 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         using var decoderWatch = FunctionalWatchdog.Start(TimeSpan.FromSeconds(15), Stopwatch.StartNew());
         var timing = done.Metrics.LastSaveTiming;
         CheckStorage();
+        if (volume.Interruption)
+        {
+            return VerifyRestoration(admission, done, video, _scope);
+        }
         return CounterDecoder.Verify(root, video, done.Metrics.LastSaveAvailableSeconds,
             admission.ReplayRequestedQpc ?? 0, timing?.Accepted ?? long.MaxValue,
             timing?.PublicationStarted ?? 0, _scope.Witness, CheckStorage, value => _decoderRunning = value);
@@ -339,7 +383,8 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             AfterEvent = after
         });
         var status = reply.Status;
-        if (reply.Error != null || status.Paused || status.Metrics.ReplayStorageSafetyHeld || _scope?.Exited == true
+        CheckHold(status);
+        if (reply.Error != null || status.Paused || _scope?.Exited == true
             || status.Phase is CapturePhase.Recovering or CapturePhase.TargetClosed or CapturePhase.TargetMinimized)
         {
             Write("interrupted", status);

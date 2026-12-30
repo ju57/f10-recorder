@@ -153,6 +153,14 @@ internal static class BoundedRecordingChecks
             }
         }
         File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
+        try
+        {
+            ScenarioTurn.Consume(receipt, root, owner, "window-interruption");
+            throw new InvalidOperationException("Active-save review allowed a second capture.");
+        }
+        catch (IOException)
+        {
+        }
         if (ScenarioTurn.Consume(receipt, root, owner, "active-save") != approval)
         {
             throw new IOException("Reviewed receipt changed.");
@@ -351,7 +359,7 @@ internal static class BoundedRecordingChecks
                 writer.Observe(observation);
                 throw new InvalidOperationException("Observation lost identity or capacity without stopping.");
             }
-            catch (IOException) when (stopped.IsSet)
+            catch (IOException) when (stopped.IsSet && writer.SafetyStopped)
             {
             }
             try
@@ -370,7 +378,7 @@ internal static class BoundedRecordingChecks
             var writer = new BoundedWriter(BoundedVolume.Plan(sample));
             writer.Start(1L << 30, watch, stopped.Set);
             Interlocked.Add(ref seconds, 4);
-            if (!stopped.Wait(3000))
+            if (!stopped.Wait(3000) || !writer.SafetyStopped)
             {
                 throw new IOException("Missing observation did not stop the writer independently.");
             }
@@ -483,6 +491,7 @@ internal static class BoundedRecordingChecks
         {
             throw new IOException("Missing reviewed background run contract.");
         }
+        WindowInterruptionChecks.Preview(output, plan);
         var volume = plan.GetProperty("Volumes")[0];
         var reservation = plan.GetProperty("ReservationPlan")[0];
         if (reservation.GetProperty("budget").GetInt64() != volume.GetProperty("CommitmentBytes").GetInt64()
