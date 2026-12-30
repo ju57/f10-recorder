@@ -128,6 +128,28 @@ $marker = "$root/dirty-$([guid]::NewGuid().ToString('N')).txt"
 try {
     Assert-Rejection { & $build -Publish -Offline -ReleaseCandidate } 'clean checkout'
 } finally { [IO.File]::Move($marker, "$evidence/dirty.txt") }
+$vendor = "$root/projects/F10Recorder.Desktop/vendor"
+[void][IO.Directory]::CreateDirectory($vendor)
+$probe = "$vendor/Probe-$([guid]::NewGuid()).cs"
+[IO.File]::WriteAllText($probe, '// ignored compile input')
+try {
+    Assert-Rejection { & $build -Publish -Offline -ReleaseCandidate } 'untracked publication input'
+} finally { [IO.File]::Move($probe, "$evidence/ignored.cs") }
+# Exercise both hidden-edit flags without touching the checkout index.
+$originalIndex = $env:GIT_INDEX_FILE
+try {
+    foreach ($flag in 'assume-unchanged','skip-worktree') {
+        $env:GIT_INDEX_FILE = "$evidence/$flag.index"
+        git -C $root read-tree HEAD
+        if ($LASTEXITCODE) { throw 'Cannot prepare test index.' }
+        git -C $root update-index "--$flag" -- src/MediaDependency.cs
+        if ($LASTEXITCODE) { throw "Cannot set $flag in test index." }
+        Assert-Rejection { & $build -Publish -Offline -ReleaseCandidate } 'hidden publication input'
+    }
+} finally {
+    if ($null -eq $originalIndex) { Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue }
+    else { $env:GIT_INDEX_FILE = $originalIndex }
+}
 $manifest = $json | ConvertFrom-Json
 $manifest.ReleaseCandidate = $true
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath

@@ -24,6 +24,7 @@ internal static class ProfileStatusTransportChecks
         try
         {
             CheckStartupIsolation();
+            CheckDevelopmentEngine(root);
             checks.Add(new { name = "development-startup", result = "passed" });
         }
         catch (Exception error)
@@ -115,6 +116,45 @@ internal static class ProfileStatusTransportChecks
         state.Events = [new WorkerEvent { Kind = "developmentQuit", Sequence = 3, Exit = current }];
         client.Update(state);
         Require(quit, "A current quit failed to reach the paused development UI.");
+    }
+
+    static void CheckDevelopmentEngine(string root)
+    {
+        const string variable = "F10_DEVELOPMENT_CHECKOUT";
+        string previous = Environment.GetEnvironmentVariable(variable);
+        string media = MediaDependency.RootDirectory;
+        string ownership = ProfileOwnership.RootDirectory;
+        string log = Log.DirectoryPath;
+        bool development = RecorderHost.Development;
+        try
+        {
+            string checkout = Path.Combine(root, Guid.NewGuid().ToString("N"));
+            string tools = Path.Combine(checkout, "artifacts", "development", "engines");
+            Environment.SetEnvironmentVariable(variable, checkout);
+            RecorderHost.Development = true;
+            Require(RecorderHost.TrySelectDevelopmentEngine(), "Development engine selection failed.");
+            RecorderHost.Initialize(Path.Combine(root, "independent-profile"));
+            Require(MediaDependency.RootDirectory == Path.Combine(tools, MediaDependency.DevelopmentVariant),
+                "Development used a different recording engine root.");
+            Require(!Directory.Exists(tools), "Opening Settings created engine storage.");
+            Require(ProfileOwnership.RootDirectory == ownership, "Development redirected ownership.");
+            try
+            {
+                MediaDependency.ResolveExecutable();
+                throw new InvalidOperationException("A missing development engine resolved.");
+            }
+            catch (IOException)
+            {
+                Require(!Directory.Exists(tools), "Resolution created engine storage.");
+            }
+        }
+        finally
+        {
+            RecorderHost.Development = development;
+            MediaDependency.RootDirectory = media;
+            Log.DirectoryPath = log;
+            Environment.SetEnvironmentVariable(variable, previous);
+        }
     }
 
     static void CheckStartupIsolation()

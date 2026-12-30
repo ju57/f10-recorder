@@ -29,7 +29,11 @@ function Read-BuildIdentity {
 
 $changes = git -C $root status --porcelain
 if ($LASTEXITCODE -ne 0) { throw 'Could not determine checkout state.' }
-$initial = Read-BuildIdentity
+$inherited = $env:F10QueueEnginePath
+try {
+    $env:F10QueueEnginePath = Join-Path $root "artifacts/missing-$([guid]::NewGuid()).exe"
+    $initial = Read-BuildIdentity
+} finally { $env:F10QueueEnginePath = $inherited }
 if ($initial.Modified -ne [bool]$changes) { throw 'Build did not reflect the initial checkout state.' }
 $probe = Join-Path $root "projects/F10Recorder.Desktop/Assets/Identity-$([guid]::NewGuid())"
 try {

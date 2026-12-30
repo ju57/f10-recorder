@@ -1,9 +1,13 @@
 # Windows-only. Inert bytes in an isolated checkout with its own trust pins.
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Development engine checks require Windows.' }
+function Get-StartupState($Value = [Microsoft.Win32.Registry]::GetValue(
+    'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','F10Recorder',$null)) {
+    "startup:$(ConvertTo-Json -InputObject $Value -Compress)"
+}
 function Get-ConsumerState {
     $base = [Environment]::GetFolderPath('LocalApplicationData')
-    [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','F10Recorder','')
+    Get-StartupState
     foreach ($path in "$base/F10Recorder/application","$base/F10Recorder.Security","$base/F10Recorder/settings.json") {
         if (Test-Path -LiteralPath $path) {
             (Get-Item -LiteralPath $path).LastWriteTimeUtc.Ticks
@@ -60,6 +64,12 @@ function Assert-EnginePins([string]$Root) {
 }
 
 Assert-EnginePins (Split-Path $PSScriptRoot)
+# A new Windows account may have no Run key. An empty value is still an entry.
+$missing = @(Get-StartupState $null)
+if ((Compare-Object $missing @(Get-StartupState $null)) -or
+    !(Compare-Object $missing @(Get-StartupState ''))) {
+    throw 'Startup comparison must distinguish absent and empty entries.'
+}
 $before = @(Get-ConsumerState)
 $repo = Split-Path $PSScriptRoot
 $tree = [IO.Directory]::CreateDirectory((Join-Path $repo "artifacts/engine fixture-$([guid]::NewGuid())")).FullName
@@ -146,5 +156,5 @@ $engineHome = Join-Path $tree 'artifacts/development/engines'
 $null = New-Item -ItemType Junction -Path $engineHome -Target $untrusted
 Expect-Rejection { & $setup -RecordingEngine -ArchivePath $zip } 'reparse'
 if (Get-ChildItem -LiteralPath $untrusted -Force) { throw 'Profile was modified.' }
-if (Compare-Object $before @(Get-ConsumerState)) { throw 'Consumer state changed during the fixture.' }
+if (Compare-Object $before @(Get-ConsumerState) -CaseSensitive) { throw 'Consumer state changed during the fixture.' }
 'Development engine checks passed.'

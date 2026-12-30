@@ -256,6 +256,8 @@ authenticate a publisher. Only run packages from trusted builds.
 
 Local packages allow modified sources. Add `-ReleaseCandidate` to
 `-Publish` to require a clean Release build under `bin/publications/candidates`.
+Use a full checkout. Ignored product inputs and inputs marked
+`assume-unchanged` or `skip-worktree` prevent candidate creation.
 [Signed notification host packaging](architecture.md#build-and-packaging)
 remains separate. Supply the same `-NoticeHostSha256` when verifying its
 explicit package path. Neither route changes the ordinary selection.
@@ -273,7 +275,10 @@ before publishing the package and upstream notices in a private directory
 under `artifacts/development/engines`. Rerunning setup reuses verified
 files offline. Inspect them without setup using
 `./development-engine.ps1 -Variant Stock` (or `Queue`, `WindowStop`,
-`WindowClock`). Each variant has its own root. Setup never installs F10,
+`WindowClock`). Each variant has its own root. Both ordinary and published
+development runs use the variant compiled into the build under the launching
+worktree's engine directory, even for an explicit package from another checkout.
+Opening Settings leaves missing engines absent. Setup never installs F10,
 activates recording or changes startup. Verification alone does not
 establish capture or storage readiness.
 
@@ -333,8 +338,10 @@ left alone. Only `-Launch` opens F10 normally and can activate recording.
 - On staging failure, preserve the failed stage and retry installation.
   On interruption, quit F10 and use `./install.ps1 -Recover -WhatIf`,
   then `./install.ps1 -Recover` to finish the verified switch. This uses
-  the pending pair, even without the original publication. If verification
-  fails, preserve both roots for inspection. Never manually combine files.
+  the pending pair, even without the original publication. Recovery requires
+  a receipt identifying both previous directories or their expected absence.
+  If verification fails or an older receipt lacks these identities, preserve
+  both roots for inspection. Never manually combine files.
 - For damaged files with an intact installation manifest, use
   `./install.ps1 -Reinstall -PackagePath <original-package>`.
   Only the identical verified publication is eligible. A missing or

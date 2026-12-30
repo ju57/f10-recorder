@@ -71,7 +71,7 @@ function Read-Installed([string]$Path) {
     $WhatIfPreference = $false
     & "$PSScriptRoot/publication-payload.ps1" -PackagePath $Path -Installed
 }
-function Complete-Replacement([bool]$SwitchApp, [bool]$SwitchEngine) {
+function Complete-Replacement([bool]$SwitchApp, [bool]$SwitchEngine, [bool]$MoveApp, [bool]$MoveEngine) {
     # A rename publishes the entire verified pair as pending before either active
     # directory is moved. Each subsequent rename consumes exactly one source.
     $next = "$pending/application"
@@ -79,11 +79,17 @@ function Complete-Replacement([bool]$SwitchApp, [bool]$SwitchEngine) {
     $previous = "$pending/previous-application"
     $previousEngine = "$pending/previous-engine"
     try {
-        Assert-InstallationIdle
+        if ($Recover) { Assert-InstallationIdle }
         if ($SwitchApp) {
-            if ([IO.Directory]::Exists($destination)) { [IO.Directory]::Move($destination, $previous) }
+            # Never move an arrival into history when absence was approved.
+            # A conflicting arrival instead makes the new directory rename fail.
+            if ($MoveApp) {
+                [IO.Directory]::Move($destination, $previous)
+            }
             if ($SwitchEngine) {
-                if ([IO.Directory]::Exists($engine)) { [IO.Directory]::Move($engine, $previousEngine) }
+                if ($MoveEngine) {
+                    [IO.Directory]::Move($engine, $previousEngine)
+                }
                 [IO.Directory]::Move($nextEngine, $engine)
             }
             [IO.Directory]::Move($next, $destination)
@@ -97,18 +103,61 @@ function Get-ReplacementIdentity([string]$Path) {
     if (!('HeldPublication' -as [type])) { Add-Type -Path "$PSScriptRoot/HeldPublication.cs" }
     $held = [HeldPublication]::new($Path, $false)
     try {
+        $held.CheckMembership()
         $json = $held.Inventory | ConvertTo-Json -Compress
         [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json)))
     } finally { $held.Dispose() }
 }
+function Get-ActiveIdentity([string]$Path) {
+    Assert-LocalPath $Path
+    if (Test-Path -LiteralPath $Path) {
+        Assert-PrivateStorage $Path
+        Get-ReplacementIdentity $Path
+    }
+}
+function Assert-ApprovedInstallation {
+    # Reopen the selection to check latest.json, source freshness and new siblings.
+    # The original lease protects the approved package files throughout staging.
+    $current = Read-Package
+    try {
+        if ($current.PackagePath -cne $package.PackagePath -or
+            $current.Build.BuildId -cne $package.Build.BuildId) {
+            throw 'Selected package changed during installation. Preview again.'
+        }
+    } finally { $current.Lease.Dispose() }
+    foreach ($path in $appRoot,$private) {
+        if (Test-Path -LiteralPath $path) { Assert-PrivateStorage $path }
+    }
+    if ((Test-Path -LiteralPath $pending) -or
+        $approvedApp -cne (Get-ActiveIdentity $destination) -or
+        $approvedEngine -cne (Get-ActiveIdentity $engine)) {
+        throw 'Active pair changed during installation. Preview again.'
+    }
+}
+function Test-PreviousMove([string]$Side, [string]$Active, [string]$Previous, $Expected) {
+    # A previous directory proves a move only if it is the approved one and
+    # the active path is still vacant. Null means absence was approved.
+    $moved = Test-Path -LiteralPath $Previous
+    if ($moved) {
+        if ((Test-Path -LiteralPath $Active) -or $Expected -cne (Get-ActiveIdentity $Previous)) {
+            throw "Unexpected active $Side during recovery."
+        }
+        return $false
+    }
+    if ($Expected -cne (Get-ActiveIdentity $Active)) { throw "Unexpected active $Side during recovery." }
+    return $null -ne $Expected
+}
 function Read-Replacement {
     $WhatIfPreference = $false
     Assert-PrivateStorage "$pending/receipt.json"
-    $receipt = Get-Content -Raw -LiteralPath "$pending/receipt.json" | ConvertFrom-Json
+    $receiptJson = [IO.File]::ReadAllText("$pending/receipt.json")
+    $receipt = $receiptJson | ConvertFrom-Json
     $app = if ([IO.Directory]::Exists("$pending/application")) { "$pending/application" } else { $destination }
     $tools = if ([IO.Directory]::Exists("$pending/$name")) { "$pending/$name" } else { $engine }
     Assert-PrivateStorage $app
-    if ($receipt.EngineDirectory -cne $name -or
+    if ('PreviousApplication' -notin $receipt.PSObject.Properties.Name -or
+        'PreviousEngine' -notin $receipt.PSObject.Properties.Name -or
+        $receipt.EngineDirectory -cne $name -or
         ($app -eq $destination -and $tools -ne $engine) -or
         $receipt.Application -cne (Get-ReplacementIdentity $app) -or
         $receipt.Engine -cne (Get-ReplacementIdentity $tools)) {
@@ -116,17 +165,19 @@ function Read-Replacement {
     }
     $candidate = Read-Installed $app
     Assert-Engine $tools $candidate.Engine
-    if ($app -ne $destination -and [IO.Directory]::Exists($destination)) {
-        if (!$receipt.Previous -or $receipt.Previous -cne (Get-FileHash -LiteralPath "$destination/publication.json").Hash) {
-            throw 'Unexpected active installation during recovery.'
-        }
-    }
     [pscustomobject]@{
         BuildId = $candidate.Build.BuildId
         Application = $receipt.Application
         Engine = $receipt.Engine
         SwitchApp = $app -ne $destination
         SwitchEngine = $tools -ne $engine
+        MoveApp = if ($app -ne $destination) {
+            Test-PreviousMove application $destination "$pending/previous-application" $receipt.PreviousApplication
+        }
+        MoveEngine = if ($tools -ne $engine) {
+            Test-PreviousMove engine $engine "$pending/previous-engine" $receipt.PreviousEngine
+        }
+        ReceiptJson = $receiptJson
     }
 }
 function Get-InstallationState {
@@ -196,24 +247,29 @@ try {
             foreach ($path in $appRoot,$private,$pending) { Assert-PrivateStorage $path }
             $current = Read-Replacement
             if ($approved.Application -cne $current.Application -or $approved.Engine -cne $current.Engine -or
+                $approved.ReceiptJson -cne $current.ReceiptJson -or
+                $approved.MoveApp -ne $current.MoveApp -or $approved.MoveEngine -ne $current.MoveEngine -or
                 $approved.SwitchApp -ne $current.SwitchApp -or $approved.SwitchEngine -ne $current.SwitchEngine) {
                 throw 'Pending replacement changed. Preview recovery again.'
             }
-            Complete-Replacement $current.SwitchApp $current.SwitchEngine
+            Complete-Replacement $current.SwitchApp $current.SwitchEngine $current.MoveApp $current.MoveEngine
             Write-Host "Recovered $($current.BuildId) in $destination"
         }
         return
     }
     if (Test-Path -LiteralPath $pending) { throw 'Interrupted replacement. Run ./install.ps1 -Recover first.' }
     $package = Read-Package
-    $existing = Test-Path -LiteralPath $destination
+    $approvedApp = Get-ActiveIdentity $destination
+    $approvedEngine = Get-ActiveIdentity $engine
+    $existing = $null -ne $approvedApp
     if ($existing) {
         if (!(Test-Path -LiteralPath "$destination/publication.json")) {
             throw 'Legacy or unknown installation. Preserve it and use a separate Windows account for testing.'
         }
+        Assert-PrivateStorage "$destination/publication.json"
+        $previousManifest = (Get-FileHash -LiteralPath "$destination/publication.json").Hash
         if ($Reinstall) {
-            Assert-PrivateStorage "$destination/publication.json"
-            if ((Get-FileHash -LiteralPath "$destination/publication.json").Hash -cne
+            if ($previousManifest -cne
                 (Get-FileHash -LiteralPath "$($package.PackagePath)/publication.json").Hash) {
                 throw 'Reinstallation requires the exact original publication.'
             }
@@ -249,6 +305,7 @@ try {
     $action = "Install $($package.Build.BuildId) from $($package.PackagePath)"
     if ($Launch) { $action += ' and launch F10' }
     if (!$PSCmdlet.ShouldProcess($destination, $action)) { return }
+    Assert-ApprovedInstallation
     New-PrivateDirectory $appRoot
     New-PrivateDirectory $private
     $stageRoot = Join-Path $private "stage-$([guid]::NewGuid().ToString('N'))"
@@ -259,6 +316,8 @@ try {
             [IO.File]::Copy("$($source.Root)/$name/$file", "$stageRoot/$name/$file")
         }
         Assert-Engine "$stageRoot/$name" $package.Engine
+        $stagedEngine = Get-ReplacementIdentity "$stageRoot/$name"
+        Write-Verbose "Staging application in $stage"
         foreach ($entry in $package.Files) {
             $target = Join-Path $stage $entry.Path
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
@@ -266,18 +325,29 @@ try {
         }
         [IO.File]::Copy("$($package.PackagePath)/publication.json", "$stage/publication.json")
         [IO.File]::Move("$stage/F10Recorder.Desktop.exe", "$stage/F10Recorder.exe")
-        $null = Read-Installed $stage
         $receipt = @{
             EngineDirectory = $name
             Application = Get-ReplacementIdentity $stage
-            Engine = Get-ReplacementIdentity "$stageRoot/$name"
-            Previous = if ($existing) { (Get-FileHash -LiteralPath "$destination/publication.json").Hash }
+            Engine = $stagedEngine
+            PreviousApplication = $approvedApp
+            PreviousEngine = $approvedEngine
         }
-        [IO.File]::WriteAllText("$stageRoot/receipt.json", ($receipt | ConvertTo-Json))
+        $null = Read-Installed $stage
+        $receiptJson = $receipt | ConvertTo-Json
+        [IO.File]::WriteAllText("$stageRoot/receipt.json", $receiptJson)
     } catch { throw "Staging failed. Preserve $stageRoot and retry installation. $($_.Exception.Message)" }
+    Assert-ApprovedInstallation
+    Assert-Engine "$stageRoot/$name" $package.Engine
+    if ($receiptJson -cne [IO.File]::ReadAllText("$stageRoot/receipt.json") -or
+        $receipt.Engine -cne (Get-ReplacementIdentity "$stageRoot/$name") -or
+        $receipt.Application -cne (Get-ReplacementIdentity $stage) -or
+        (Get-FileHash -LiteralPath "$stage/publication.json").Hash -cne
+        (Get-FileHash -LiteralPath "$($package.PackagePath)/publication.json").Hash) {
+        throw 'Staged replacement changed. Preserve the stage and retry installation.'
+    }
     Assert-InstallationIdle
     [IO.Directory]::Move($stageRoot, $pending)
-    Complete-Replacement $true $true
+    Complete-Replacement $true $true $existing ($null -ne $approvedEngine)
     Write-Host "Installed $($package.Build.BuildId) in $destination"
     if ($Launch) { Start-Process -FilePath "$destination/F10Recorder.exe" }
 } finally {

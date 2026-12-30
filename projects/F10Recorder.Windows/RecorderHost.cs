@@ -161,6 +161,20 @@ internal sealed class RecorderHost : IWindowsRecorder
     internal static string DevelopmentLaunchId => Development
         ? Environment.GetEnvironmentVariable("F10_DEVELOPMENT_LAUNCH_ID") : null;
 
+    // Both Desktop and its worker inherit the launcher checkout. Never derive
+    // executable trust or the canonical profile locks from the data directory.
+    internal static bool TrySelectDevelopmentEngine()
+    {
+        string checkout = Environment.GetEnvironmentVariable("F10_DEVELOPMENT_CHECKOUT");
+        if (!Development || string.IsNullOrEmpty(checkout) || !Path.IsPathFullyQualified(checkout))
+        {
+            return false;
+        }
+        MediaDependency.RootDirectory = Path.Combine(Path.GetFullPath(checkout), "artifacts",
+            "development", "engines", MediaDependency.DevelopmentVariant);
+        return true;
+    }
+
     RecordingProfile LoadProfile()
     {
         var defaults = new Settings();

@@ -124,6 +124,7 @@ try {
     $request.UseShellExecute = $false
     $request.Environment['DOTNET_ROOT_X64'] = Split-Path (& "$root/resolve-sdk.ps1" -Inspect)
     $request.Environment['F10_DEVELOPMENT_LAUNCH_ID'] = $owner.DevelopmentLaunchId
+    $request.Environment['F10_DEVELOPMENT_CHECKOUT'] = $root
     $alias = Join-Path $profileRoot 'default/../default'
     foreach ($instance in $owner.Instance,[guid]::NewGuid().ToString('N')) {
         $issued = [Environment]::TickCount64
