@@ -15,6 +15,7 @@ internal sealed record BuildIdentity(
     string BuildId)
 {
     internal static BuildIdentity Current { get; } = Read();
+    internal static string CurrentJson { get; } = System.Text.Json.JsonSerializer.Serialize(Current);
 
     private static BuildIdentity Read()
     {

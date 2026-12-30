@@ -11,7 +11,7 @@ internal static class Program
     {
         if (args is ["--build-info"])
         {
-            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(BuildIdentity.Current));
+            Console.WriteLine(BuildIdentity.CurrentJson);
             return 0;
         }
         string defaultData = Path.TrimEndingDirectorySeparator(
@@ -94,7 +94,7 @@ internal static class Program
             var window = Native.FindWindow(null, controlTitle + ".UI");
             return window != IntPtr.Zero && Native.PostMessage(window, HotkeyWindow.CommandMessage, new IntPtr(command), IntPtr.Zero) ? 0 : 1;
         }
-        Log.Write("Desktop build " + System.Text.Json.JsonSerializer.Serialize(BuildIdentity.Current));
+        Log.Write("Desktop build " + BuildIdentity.CurrentJson);
         App.DataDirectory = data;
         App.ControlTitle = controlTitle;
         App.Arguments = args;

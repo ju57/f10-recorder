@@ -33,5 +33,17 @@ if ($QueueEnginePath) {
 if ($LASTEXITCODE -ne 0) { throw 'Avalonia build failed.' }
 $outputPath = if ($Publish) { $publishPath } else { Join-Path $PSScriptRoot 'bin\avalonia' }
 $identity = & $sdk (Join-Path $outputPath 'F10Recorder.Desktop.dll') --build-info
-if ($LASTEXITCODE -ne 0 -or -not $identity) { throw 'Could not read the built Desktop identity.' }
+if ($LASTEXITCODE -ne 0 -or $identity -isnot [string] -or -not (Test-Json -Json $identity -ErrorAction SilentlyContinue)) {
+    throw 'Expected a single JSON response from Desktop --build-info.'
+}
+$info = ConvertFrom-Json -InputObject $identity -AsHashtable -NoEnumerate
+if ($info -isnot [System.Collections.IDictionary] -or $info.Modified -isnot [bool] -or
+    $info.Revision -isnot [string] -or $info.Revision -cnotmatch '^[0-9a-f]{40}$' -or
+    $info.InputFingerprint -isnot [string] -or $info.InputFingerprint -cnotmatch '^[A-F0-9]{64}$' -or
+    $info.BuildId -isnot [string] -or $info.BuildId -cnotmatch '^[A-F0-9]{64}$' -or
+    $info.Configuration -isnot [string] -or $info.Configuration -cnotin 'Release', 'Debug' -or
+    $info.Target -isnot [string] -or $info.Target -cnotmatch '^[a-z0-9.-]+-(x64|x86|arm64|arm)$' -or
+    $info.Sdk -isnot [string] -or $info.Sdk -cnotmatch '^\d+\.\d+\.\d+$') {
+    throw 'Desktop returned an invalid build identity.'
+}
 Write-Output "F10 build $identity"

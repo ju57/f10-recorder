@@ -43,7 +43,8 @@
     <ItemGroup>
       <!-- Keep the preimage independent of checkout roots, generated intermediates and timestamps. -->
       <_ProductInput Include="../../src/**/*.cs;../../global.json;../Directory.Build.*;../ReplayStorageGenerator.cs;
-                              ../F10Recorder.Core/**/*.cs;../F10Recorder.Core/*.resx;../F10Recorder.Windows/**/*.cs;**/*.cs;Assets/*.png;
+                              ../F10Recorder.Core/**/*.cs;../F10Recorder.Windows/**/*.cs;**/*.cs;Assets/*.png;
+                              ../F10Recorder.Core/**/*.resx;../F10Recorder.Windows/**/*.resx;**/*.resx;
                               ../F10Recorder.Core/*.csproj;../F10Recorder.Windows/*.csproj;*.csproj;
                               ../F10Recorder.Core/packages*.lock.json;../F10Recorder.Windows/packages*.lock.json;packages*.lock.json"
                      Exclude="../F10Recorder.Core/obj/**;../F10Recorder.Windows/obj/**;obj/**;

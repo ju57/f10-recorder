@@ -65,7 +65,7 @@ The final `F10 build` line from [build.ps1](../build.ps1) contains JSON from the
 
 Compare `BuildId` with `DesktopBuild` and `WorkerBuild` in the profile's `status.json`, `Build` in `worker-status.json`, and the startup entries in `recorder.log` and `worker.log`. A missing worker identity is unknown. A reused worker can have a different build. The identifier hashes the loaded Desktop, Windows and Core module IDs. Use separate file hashes for integrity and qualification.
 
-The assembly records the Git revision and modified state at build time, including untracked files outside Git ignores. The input fingerprint covers product sources, resources, project and build rules, SDK policy and lock files using relative paths. Configuration, target runtime and SDK are reported separately. In a clean, disposable Windows worktree with a restored Release build, run [tests/build-identity.ps1](../tests/build-identity.ps1) to check two temporary source edits, binary reuse and restoration.
+The assembly records the Git revision and modified state at build time, including untracked files outside Git ignores. The input fingerprint covers product sources, resources, project and build rules, SDK policy and lock files using relative paths. Configuration, target runtime and SDK are reported separately. In a clean, disposable Windows worktree with a restored Release build, run [tests/build-identity.ps1](../tests/build-identity.ps1) to check successive temporary source and resource edits, binary reuse and restoration.
 
 ## Check product behaviour
 

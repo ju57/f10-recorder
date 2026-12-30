@@ -37,6 +37,15 @@ internal static class ProfileStatusTransportChecks
                 using (var client = new WorkerRecorder(received.Status, _ => Task.FromResult(received)))
                 {
                     Require(client.Build == source.Build, "Worker identity lost on the wire or replaced by the UI build.");
+                    foreach (var error in new IOException[] { new IOException(), new WorkerProtocolMismatchException("Mismatch") })
+                    {
+                        client.ConnectionLost(error);
+                        Require(client.Build == null, "A disconnected worker retained its previous build.");
+                        var recovered = source.ForClient();
+                        recovered.Revision = ++source.Revision;
+                        client.Reconnect(() => new WorkerReply { Status = recovered });
+                        Require(client.Build == source.Build, "Worker identity did not recover with a fresh reply.");
+                    }
                     var replacement = source.ForClient(); replacement.Instance = "replacement-worker"; replacement.Revision = 2;
                     replacement.Build = null;
                     client.Update(replacement); client.Update(received.Status);
