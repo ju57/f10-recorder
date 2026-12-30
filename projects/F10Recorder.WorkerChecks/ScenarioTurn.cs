@@ -108,6 +108,16 @@ internal sealed record ScenarioTurn(Guid Turn, Guid Owner, string Host, string O
         {
             throw new IOException("Missing current executor confirmation or changed reviewed files.");
         }
+        // A crash can leave Launching visible after recovery committed its preflight result.
+        try
+        {
+            _ = File.GetAttributes(root + ".result.json");
+            throw new IOException("Attempt already has a result.");
+        }
+        catch (FileNotFoundException)
+        {
+            // Only confirmed absence permits a new claim.
+        }
         using var claim = File.Open(path + ".used", FileMode.CreateNew, FileAccess.Write);
         JsonSerializer.Serialize(claim, approval);
         claim.Flush(true);

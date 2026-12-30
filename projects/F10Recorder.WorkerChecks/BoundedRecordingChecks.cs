@@ -243,6 +243,12 @@ internal static class BoundedRecordingChecks
         {
             RequireRefusal("active-save", "Claimed a receipt while the coordinator was recovering it.");
         }
+        // Recovery can publish its result and then lose the checkpoint update.
+        using (new FileStream(root + ".result.json", FileMode.CreateNew, FileAccess.Write, FileShare.Read,
+            4096, FileOptions.DeleteOnClose))
+        {
+            RequireRefusal("active-save", "Claimed a receipt after interrupted recovery published its result.");
+        }
         if (ScenarioTurn.Consume(receipt, root, owner, "active-save", fixtureScope) != approval)
         {
             throw new IOException("Reviewed receipt changed.");
