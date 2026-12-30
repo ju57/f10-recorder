@@ -1,7 +1,7 @@
 # Worker lifecycle and soak verification
 
 Read the [launch-effects index](test-effects.md) and preview `./tests/worker.ps1 -Plan`
-before execution. Apply the [recording policy](../docs/agents/issue-tracker.md#recording-permission) for live tests. Synthetic UI
+before execution. Apply the [recording policy](experiment-contract.md#recording-permission) for live tests. Synthetic UI
 can also affect NVIDIA Instant Replay, as described below. The bounds and effects
 of the selected route apply in addition to its test assertions.
 

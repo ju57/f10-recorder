@@ -128,7 +128,7 @@ Never retire the ledger or its sidecars as test output.
 
 The reservation coordinates participating sessions only. It cannot reserve
 physical blocks, control other clones or replace live checks, source consent
-or the [shared host turn](../docs/agents/issue-tracker.md#shared-host-turn).
+or the [shared host turn](experiment-contract.md#shared-host-turn).
 Recheck actual space at start and during execution. Stop only the owner's
 trial through supported shutdown before exceeding a limit.
 
@@ -272,7 +272,7 @@ An identical copy is a reuse candidate, never proof that it can be deleted.
 
 ## Scoped cleanup
 
-Check the [current assignment and grant](../docs/agents/issue-tracker.md#verify-permission)
+Check the [current assignment and grant](../AGENTS.md#choose-the-task)
 before acting. A verified user authorization can cover either case below
 without repeated prompts. Apply it only to the responsible executor or
 assigned maintenance agent. A review, coordination role, inventory or

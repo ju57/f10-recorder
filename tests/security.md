@@ -54,7 +54,7 @@ account within three minutes. The fixture refuses a same-account client and
 never creates accounts or requests credentials.
 
 Live WASAPI/FFmpeg integration uses system audio under the
-[recording policy](../docs/agents/issue-tracker.md#recording-permission).
+[recording policy](experiment-contract.md#recording-permission).
 Synthetic worker recording bypasses that path. The explicit
 `--security-live-audio <new-directory> <verified-test-managed-root>` mode captures
 about eight seconds of default-output system audio with generated video and

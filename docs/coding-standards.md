@@ -57,7 +57,7 @@ Build the consuming project too. [Project builds](../projects/Directory.Build.pr
 | CA2200 | Lost stack information on rethrow | projects and src |
 | CA2016 | Missed cancellation forwarding | Core, Windows, Desktop and src |
 
-Private field naming and brace insertion are editor suggestions. Reviewers check those conventions, resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Before adding any suppression, weakening enforcement or reducing coverage, obtain [explicit owner approval](agents/issue-tracker.md#owner-approval-for-enforcement-changes). Explain the approved exception in review.
+Private field naming and brace insertion are editor suggestions. Reviewers check those conventions, resource ownership, thread boundaries and replay behaviour. Fix the cause of failures. Before adding any suppression, weakening enforcement or reducing coverage, obtain [explicit owner approval](../README.md#protected-changes). Explain the approved exception in review.
 
 ## Check product behaviour
 
@@ -80,7 +80,7 @@ dotnet run --project tests/Guards -c Release
 | Diagnostics | Keep analyzers and warnings as errors enabled. Check warning pragmas, suppression attributes and project warning exclusions. |
 | Replay | Inspect actual segment output arguments for all three codecs with synthetic input and real-input command variants with and without system audio. Reject `-segment_wrap`. The test constructs commands without recording. |
 
-The [baseline](../tests/Guards/baseline.txt) identifies existing cases by operation, location and count. It includes a bounded command-line wait before UI startup. A changed operation may need reassessment. Delete the matching entry when fixing a finding. Duplicate, new and stale entries fail. Never regenerate the baseline to clear CI. Follow the [owner approval process](agents/issue-tracker.md#owner-approval-for-enforcement-changes) for exceptions. Every new rule needs a passing example and a failing example in the [sensitivity tests](../tests/Guards/GuardTests.cs).
+The [baseline](../tests/Guards/baseline.txt) identifies existing cases by operation, location and count. It includes a bounded command-line wait before UI startup. A changed operation may need reassessment. Delete the matching entry when fixing a finding. Duplicate, new and stale entries fail. Never regenerate the baseline to clear CI. Follow the [owner approval process](../README.md#protected-changes) for exceptions. Every new rule needs a passing example and a failing example in the [sensitivity tests](../tests/Guards/GuardTests.cs).
 
 Inspect advisories about allocations, waits, I/O, task creation and logging in the audio capture loop and packet handlers. Review other capture paths manually for the same costs, uncontrolled background work and unbounded queues. Measure before claiming an improvement. These diagnostics identify review sites and cannot establish a performance regression.
 
@@ -108,7 +108,8 @@ Use the [session ownership decision](adr/0005-replay-save-and-session-ownership.
 
 - In scripts, declare inputs and output locations, check native exit codes and return failure on invalid or incomplete results. Keep evidence separate from user media. Restrict cleanup to owned resources and preserve failed results.
 - Pair a behavior change with a check that distinguishes the previous behavior from the new one. Include the relevant boundary or failure case. For audio layout changes, verify the exported track count, order, timing and independently decoded content. Distinguish known silence from missing or corrupt audio.
-- Follow the [build routes](#run-the-c-checks) and applicable [CI commands](../.github/workflows/ci.yml). Keep dependency changes and corresponding lock files together. Follow [recording permission](agents/issue-tracker.md#recording-permission) and [artifact limits](../tests/artifact-lifecycle.md#before-a-trial).
+- Exercise the application path early for product changes. Keep release qualification separate unless assigned.
+- Follow the [build routes](#run-the-c-checks) and applicable [CI commands](../.github/workflows/ci.yml). Keep dependency changes and corresponding lock files together. Follow [recording permission](../tests/experiment-contract.md#recording-permission) and [artifact limits](../tests/artifact-lifecycle.md#before-a-trial).
 - For performance claims report end-to-end request-to-publication latency alongside capture CPU, GPU, RAM and disk I/O. Include work moved to acquisition or background preparation. State the tested build, duration, workload and evidence limits.
 
 When a change introduces a shared product term or changes its meaning, update the glossary in the same change. Keep implementation details in code or [architecture](architecture.md). Flag conflicts with an ADR for explicit resolution.

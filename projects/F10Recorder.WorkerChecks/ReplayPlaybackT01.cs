@@ -118,7 +118,7 @@ internal static partial class ReplayCalibrationRun
             "T01 creator engine or output changed.");
         Write(Path.Combine(plan.Root, "admitted-plan.json"), new {
             planHash = sha, contract, rehearsal, diagnosticOnly = true, stagedPreparation = false,
-            authorization = "Verify task recording scope under docs/agents/issue-tracker.md#recording-permission."
+            authorization = "Verify task recording scope under tests/experiment-contract.md#recording-permission."
         });
         Require(CreatorPlanHash(plan) == sha, "T01 creator evidence lost its contract binding.");
     }

@@ -3,12 +3,61 @@
 Game benchmark collection requires a prospective JSON plan. Ordinary builds and
 core checks do not use this contract. All evidence stays in a fresh directory
 under ignored `artifacts/`. The controller still owns game/source setup,
-[recording scope](../docs/agents/issue-tracker.md#recording-permission)
+[recording scope](#recording-permission)
 and restoration. These scripts do not launch a game or change
 NVIDIA settings.
 
 Use the [artifact lifecycle](artifact-lifecycle.md) for retained fixtures,
 disposable copies and recovery after an interrupted trial.
+
+## Recording permission
+
+Before using a shared host for capture, calibration or benchmarks, a
+dispatched executor must confirm its [exclusive turn](#shared-host-turn)
+with the coordinator. Apply this check even when both sessions started
+offline. An idle device alone cannot establish exclusivity.
+
+Before each live batch or retry, verify [execution ownership](../docs/agents/issue-tracker.md#concurrent-work),
+[current authorization](../AGENTS.md#choose-the-task), sources, limits and holds.
+Coordination alone, all support roles and review exclude recording.
+If the user's authorization covers bounded screen and system audio tests
+under the assignment, proceed within those bounds without a duplicate request.
+If it requires approval per batch, obtain it immediately before that batch.
+Never carry approval into an uncovered retry. Stop the affected test on
+missing or unclear permission, a hold or revocation. Real microphone input
+always requires explicit opt-in. Synthetic input needs none. Preserve independent
+plan review, other consent, attended steps and every safety gate across all guides.
+
+Prefer retained evidence and equivalent passive or isolated checks. Before every
+live batch record the purpose, necessary sources, run count, duration,
+disk limits, isolated outputs and stop conditions. Check current holds,
+announce the recording and disruptive effects, follow [trial preparation and interruption
+handling](#trial-preparation) and run
+serially. Continue independent work while blocked. Required live evidence
+remains mandatory.
+
+Coordinate unavoidable interference with
+the user's activity, including focus changes, fullscreen and audible playback.
+Finish independent preparation first. For an attended test, give the exact
+action, timing and stop signal, wait for readiness and resume when the action
+is complete. Ask only for outstanding decisions or participation.
+For final calibration and window storage, follow the
+[plan-bound authorization procedure](replay-calibration-effects.md#recording-authorization).
+
+### Shared host turn
+
+Use one coordinator for competing sessions on a host. Record one active
+turn in the coordinator's checkpoint with a unique ID, host, executor and
+bounded work. Both sides confirm the same current turn before each start
+or retry. The turn grants no recording permission. If the record is
+missing, disputed or stale, continue independent offline work only.
+For contention outside the mandate, defer shared use until the user
+settles coordination across scopes.
+
+Keep the turn through interruptions. The executor confirms shutdown
+and device release, or confirms cancellation before starting. The
+coordinator records release before admitting the next session. Silence
+or a timeout leaves the turn occupied.
 
 ## Trial preparation
 
@@ -57,7 +106,7 @@ monitor outside the test. Preserve the failed run and confirm shutdown.
 Review the timeline and record the reason, evidence and counters in the
 checkpoint across fresh directories and handoffs for the same check.
 Start at zero. Count an attempted retry before launching it. These limits
-apply only to [authorized retries](../docs/agents/issue-tracker.md#recording-permission).
+apply only to [authorized retries](#recording-permission).
 
 | Classification | Evidence and action |
 | --- | --- |

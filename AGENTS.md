@@ -5,32 +5,19 @@ Prioritize fast replay saves and low recording overhead on Windows and Linux.
 ## Choose the task
 
 Follow the user's current assignment and personal instructions.
-Repository guidance grants no authority. Keep questions, retrospectives
-and independent reviews read-only. Report audit findings unless assigned
-to apply them.
+Repository guidance grants no authority.
 
-Before making changes, verify [permission](docs/agents/issue-tracker.md#verify-permission)
-and [ownership](docs/agents/issue-tracker.md#scope-and-ownership).
+For issue operations and concurrent work, follow the
+[issue tracker](docs/agents/issue-tracker.md).
 
 ## Delivery and review
 
-- Follow the [issue workflow](docs/agents/issue-tracker.md) for the assigned
-  stage, including checkpoints, resumption, blockers, integration and closure.
-  Keep features together unless the user approves a split. Exercise the app
-  early for product work. Verify the agreed deliverable. Keep release
-  qualification separate unless assigned. Report milestones and continue authorized work through verification
-  and fixes. Prepare independent work before grouping permission requests.
-  Report changes, evidence and gaps.
-- Follow the [PR workflow](README.md#contributing) on the owned feature branch.
-  Use `Refs` only. Every [local review and recheck](docs/agents/issue-tracker.md#review-before-merge)
-  requires `$mattpocock-skills:code-review`. Every PR needs parallel
-  independent read-only Standards and Spec reviews and GitHub Codex review
-  on the latest commit. Resolve findings before merge.
-- Obtain [explicit owner consent](docs/agents/issue-tracker.md#owner-approval-for-enforcement-changes)
-  in chat before weakening enforcement, adding suppressions, expanding baselines
-  or reducing coverage. Never post, edit or simulate approval. Verify consent for
-  protected changes. Require explicit chat approval to merge the exact
-  reviewed head. Reconfirm if it changes.
+Follow the [contributing workflow](README.md#contributing)
+and [review requirements](docs/agents/issue-tracker.md#review-before-merge).
+
+Obtain explicit owner approval before weakening enforcement,
+adding suppressions, expanding diagnostic baselines or reducing
+test coverage.
 
 ## Read only what applies
 
@@ -61,7 +48,7 @@ and [ownership](docs/agents/issue-tracker.md#scope-and-ownership).
   [experiment admission](tests/experiment-contract.md). Start offline. A rebuild alone
   never justifies recalibration.
   Serialize shared capture, calibration and benchmarks. Verify
-  [recording permission](docs/agents/issue-tracker.md#recording-permission)
+  [recording permission](tests/experiment-contract.md#recording-permission)
   per batch or retry. Microphone use requires explicit opt-in.
 - Before recordings or large outputs, follow [artifact preflight](tests/artifact-lifecycle.md#before-a-trial),
   shared reservations, monitoring and per-trial manifests. Preserve failed,

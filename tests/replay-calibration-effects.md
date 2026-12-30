@@ -18,7 +18,7 @@ cohorts. Current completion state belongs to the owning issue.
 
 ## Recording authorization
 
-Follow [recording permission](../docs/agents/issue-tracker.md#recording-permission)
+Follow [recording permission](experiment-contract.md#recording-permission)
 before each live batch or retry. Check source permissions, restrictions, independent plan review,
 resource authority and the user's availability for disruptive steps first.
 Preparation and `PREFLIGHT.json` cannot establish those facts.
@@ -29,10 +29,10 @@ Preserve the record and review evidence with the attempt. Use one authority.
 
 - **Manual.** Keep the actual nonblank `questionItemId` and approval time.
   Leave `executor` and the process pin absent.
-- **Assigned executor.** Use only when [current authority](../docs/agents/issue-tracker.md#verify-permission)
+- **Assigned executor.** Use only when [current authority](../AGENTS.md#choose-the-task)
   covers this plan under the assignment. If batch approval is required,
   use the manual route above. Otherwise omit `questionItemId` and verify
-  [ownership](../docs/agents/issue-tracker.md#scope-and-ownership) and holds.
+  [ownership](../docs/agents/issue-tracker.md#concurrent-work) and holds.
   Record the following seven fields in an `executor` object.
 
 | Field | Verified value |

@@ -259,7 +259,7 @@ activate a catalog entry, qualify a release or launch T02.
    the waiting screen to a private 1920×1080 PNG offline and checks that
    a focused click clears the manual instructions before release. Allow
    50 MB. Neither preparation nor checking launches a child or captures media.
-3. After verifying the exact desktop test under the [recording policy](../docs/agents/issue-tracker.md#recording-permission), use
+3. After verifying the exact desktop test under the [recording policy](experiment-contract.md#recording-permission), use
    `--playback-t01-run <t01.json> <SHA256> --record-primary-video-once`.
    The silent, topmost 1920×1080 test keeps the display awake. Unless using
    [automatic start](#click-free-silent-calibration), click anywhere
@@ -336,7 +336,7 @@ paths and uppercase digests. All three offline modes leave capture disabled.
    process accounting and final loader. Simulated admissions start no tools.
    The reserved `continuation/` directory must remain absent.
 
-After verifying primary monitor scope under the [recording policy](../docs/agents/issue-tracker.md#recording-permission), use
+After verifying primary monitor scope under the [recording policy](experiment-contract.md#recording-permission), use
 `--playback-continuation-run <continuation.json> <sha256> --record-five-primary-video-cases`.
 It verifies both plans and the retained inputs again, charges the original
 time, storage and child counts once, and creates the reserved directory
@@ -474,7 +474,7 @@ reads the new receipt back through the protected loader. It writes one
 receipt and `assembly.json` in the fresh folder, under 256 KiB combined.
 It opens no media and never modifies the account catalog. Existing live
 plans exclude the additional probes. Review child, time and storage bounds
-and verify the [recording policy](../docs/agents/issue-tracker.md#recording-permission) before acquisition.
+and verify the [recording policy](experiment-contract.md#recording-permission) before acquisition.
 
 ### Separate audio collector
 
@@ -1137,7 +1137,7 @@ for initial, sealed and duplicate-sealed cases without files or native calls.
 `--replay-capacity-drain-plan` previews a separate actual capture-stop control.
 Preparation reads display/default-audio metadata and pins a fresh plan; it records
 no media. `tests/replay-capacity-drain.ps1 -PlanFile <plan> -Plan` previews it.
-Run needs verified [recording scope](../docs/agents/issue-tracker.md#recording-permission) and independent exact-plan review.
+Run needs verified [recording scope](experiment-contract.md#recording-permission) and independent exact-plan review.
 It uses a 15-second primary-desktop/default-system-audio acquisition deadline,
 plus 25 seconds reserved for owned stopping/cleanup, with one owned moving
 fixture/quiet chirp, using unchanged qualified binaries and a real
