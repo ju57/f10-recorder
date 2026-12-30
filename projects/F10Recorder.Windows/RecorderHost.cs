@@ -180,7 +180,7 @@ internal sealed class RecorderHost : IWindowsRecorder
     public RecorderHost(string data, Action<Action> dispatch, bool paused, string controlTitle,
         bool syntheticSource = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null,
         Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null,
-        bool nativeMicrophone = false, ReplayQualificationBinding qualification = null)
+        bool nativeMicrophone = false, ReplayQualificationBinding qualification = null, IBoundedWorker bounded = null)
     {
         data = WorkerIdentity.DataPath(data);
         Initialize(data);
@@ -193,6 +193,11 @@ internal sealed class RecorderHost : IWindowsRecorder
         settingsPath = Path.Combine(data, "settings.json");
         profile = LoadProfile();
         Config = profile.Settings;
+        if (bounded != null && (closed != null || syntheticSource || nativeMicrophone || virtualInput != null
+            || qualification != null || Config.CaptureMode != "window" || !bounded.MatchesAudio(Config)))
+        {
+            throw new IOException("Bounded checks require a private window worker with the approved audio profile.");
+        }
         if (qualification != null && (closed != null || syntheticSource || nativeMicrophone || virtualInput != null))
         {
             throw new InvalidOperationException("Private qualification requires a dedicated worker.");
@@ -214,8 +219,11 @@ internal sealed class RecorderHost : IWindowsRecorder
         }
         this.closed = closed;
         storage = closed?.Storage ?? new ReplayStorageCoordinator(new ReplayStorageStopLatch(data),
-            new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes),
-            qualification: qualification);
+            new ReplayVolumeReservations(ProfileOwnership.RootDirectory, ReplayStorageSafety.MinimumBytes)
+            {
+                BeforePersist = bounded == null ? null : bounded.ChargeMetadata
+            },
+            qualification: qualification, bounded: bounded);
         Paused = storage.Hold.Held || paused || profile.State.Paused || profile.State.UserStopped ||
             ProfileStatus.ActivationRequired;
         savedPauseIntent = paused || profile.State.Paused;
@@ -256,6 +264,16 @@ internal sealed class RecorderHost : IWindowsRecorder
             }
             Notification?.Invoke(item);
         });
+        if (bounded != null)
+        {
+            // The test worker must not register global hotkeys or receive alternate control commands.
+            if (!paused)
+            {
+                windowTarget = new WindowCaptureTarget(Config, bounded.Fixture);
+            }
+            StartEngine();
+            return;
+        }
         shortcuts.Pressed += () => ShortcutAction(SaveReplay);
         shortcuts.OverlayPressed += () => OverlayRequested?.Invoke();
         shortcuts.ScreenshotPressed += TakeScreenshot;

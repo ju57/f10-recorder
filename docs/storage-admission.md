@@ -59,6 +59,53 @@ growth, closure and every save recheck still apply. The recorder logs reuse
 at admission without displaying a success notice. Performance and release
 qualification remain specific to the tested build.
 
+### Assess a proposed calibration
+
+Use the consuming Windows WorkerChecks build. Apply the
+[experiment contract](../tests/experiment-contract.md) to one claim at a time.
+Specify `existing` for evidence already verified to cover the claim, `offline`
+for a reproducible offline observation or `bounded` for a supported isolated
+functional check. These inputs describe your evidence assessment. They cannot
+waive a required qualification. For qualification, inspect the actual catalog
+on the target host before proposing another batch.
+
+```powershell
+dotnet $checks --assess-calibration offline
+dotnet $checks --assess-calibration qualification $catalog $destination monitor 1 video -
+dotnet $checks --assess-calibration qualification $catalog $destination window 5 mixed $endpointId
+```
+
+Use the protected catalog directory, intended destination directory, source
+(`monitor`, `window` for Full HD or `native900`), direct duration in minutes
+(`1`, `5` or `30`), and `video -`, `mixed` or `separate` with the exact
+playback endpoint ID for audio. Window receipts require mixed audio. Check the
+requested capture recipe against the measured scope. Other settings, frozen
+consumers, private pins and intermediate durations still need their own
+prescribed checks.
+
+Read the JSON decision and next action. Exit zero means the assessment ran.
+It grants no admission or recording permission. The command never activates
+evidence or starts a calibration. Caller-visible space can reveal a shortfall.
+The worker still has to check all volumes and reservations. A shortfall needs
+space, even when valid measurements exist.
+
+For `RepairPackage`, restore original verification files. For `RecoverProof`,
+follow the historical procedure below and repeat the assessment. For a
+rejection, verify settings, integrity and the original build before replacing
+anything. A missing file in one catalog cannot establish absence elsewhere.
+Look for retained receipts and compatible builds before measuring the affected
+profile. For `ReviewCompatibility`, the catalog cannot establish which
+measurement changed. If only export changed and independence from capture
+and shutdown is proven, use verified retained inputs for both variants in
+every training and held-out pair under
+[ADR 0007](adr/0007-replay-storage-compatibility.md). The
+[retained comparison](../tests/replay-output-demand.md#comparing-a-retained-one-minute-pair)
+is diagnostic and limited to the one-minute mixed reference. Preserve
+exact-build restrictions even after successful comparisons. A change of issue,
+session, worktree or build alone requires no batch.
+The [synthetic rebuild checks](../tests/replay-output-demand.md#storage-rebuild-and-export-checks)
+exercise recovery using packaged files without the producer checkout.
+
 ### Historical receipts
 
 Keep the original receipt, build identity, measured DLLs and both adjacent

@@ -83,14 +83,15 @@ try {
     Build-StorageCandidate measured ('1' * 40)
     Invoke-StorageCheck measured @('--storage-rebuild-check','issue',$fixture)
     Invoke-StorageCheck measured @('--storage-rebuild-check','historical',$old)
+    Invoke-StorageCheck measured @('--storage-rebuild-check','assessment',$old)
     Update-FixtureSource 'projects/F10Recorder.Core/NoticeTitles.en.resx' 'Replay recording active' 'Changed presentation fixture'
     Update-FixtureSource 'src/ReplayStatus.cs' '"Replay paused"' '"Changed pause heading fixture"'
     Update-FixtureSource 'projects/F10Recorder.Windows/WindowStyles.cs' 'Layered | Transparent);' 'Layered | Transparent | 1u);'
     Build-StorageCandidate consumer ('2' * 40)
     Invoke-StorageCheck consumer @('--storage-notice-check','Changed presentation fixture','Changed pause heading fixture')
     Invoke-StorageCheck consumer @('--storage-rebuild-check','reuse',$fixture)
-    Invoke-StorageCheck consumer @('--storage-rebuild-check','reject',$old)
-    $receipt = (Get-Content (Get-ChildItem $old -Filter 'playback*.json').FullName -Raw | ConvertFrom-Json).Measurement
+    Invoke-StorageCheck consumer @('--storage-rebuild-check','missing-proof',$old)
+    $receipt = (Get-Content (Get-ChildItem $old -File -Filter 'playback*.json').FullName -Raw | ConvertFrom-Json).Measurement
     $proof = Invoke-StorageCheck consumer @('--storage-build-proof',(Join-Path $root 'measured'),$receipt.ExporterIdentity) | ConvertFrom-Json
     Copy-Item -LiteralPath (Join-Path $root 'measured/F10Recorder.Windows.dll') -Destination (Join-Path $old $proof.Windows)
     Copy-Item -LiteralPath (Join-Path $root 'measured/F10Recorder.Windows.storage.sha256') -Destination (Join-Path $old $proof.WindowsDigest)

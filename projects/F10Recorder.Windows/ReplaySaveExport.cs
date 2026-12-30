@@ -9,6 +9,7 @@ internal sealed record ReplayExportRequest(ReplaySessionInfo Info, ReplayInterva
     IReadOnlyList<ReplayOutputInput> Inputs, string Concat, string Partial, ReplaySaveTiming Timing)
 {
     internal bool OwnWorkDirectory;
+    internal long? MaximumPacketBytes;
     internal ReplayNativeExportScope NativeFiles;
     internal ReplaySavePreparation Preparation;
     internal ReplayMp4Expectation Integrity

@@ -61,7 +61,10 @@ or a timeout leaves the turn occupied.
 
 ## Trial preparation
 
-Use the game benchmark as the first route for this read-only report.
+For [bounded recording](test-effects.md#bounded-recording), use the sequence
+preview and existing checkpoint to cover the same prerequisites below.
+Keep other routes' existing reports. Use the game benchmark as the first
+route for this read-only report.
 In the existing checkpoint below the summary, fill in each row with
 **result, source and remaining check**. Use verified, blocked, unknown,
 runtime-only or inapplicable with a reason. Stop on unknown prerequisites.
@@ -137,8 +140,8 @@ Skip any step whose evidence is already sufficient.
 | Level | Use when | Evidence boundary |
 | --- | --- | --- |
 | Offline | A simulation, generated input or [verified closed segments](window-capture.md#retained-replay-from-closed-samples) can reproduce the failure. | No new recording. A closed Save cannot prove live acquisition or timing. |
-| Functional | The question needs a controlled real source. For example, observe [one minimize](window-capture.md#stop-on-minimize) or [a private Save after loss](window-capture.md#selected-window-measurements). | Only a documented isolated test route with its own limits can run without production calibration. Report the exact observation. Keep worker, storage, performance and release evidence separate. |
-| Qualification | The criterion needs the actual worker, storage admission, a benchmark or release evidence. | Use the required product path and its full checks. Check compatible measurements first. A private profile alone changes no admission rules. |
+| Functional | Use [bounded recording](test-effects.md#bounded-recording) for a controlled real worker. Attach Desktop when the observation requires it. | Only a documented isolated test route with its own limits can run without production calibration. Report the exact observation and its limits. |
+| Qualification | The criterion prescribes operating conditions or gates such as ordinary storage admission, full duration, a benchmark or release evidence. | Use the required product path and its full checks. [Assess applicable calibration](../docs/storage-admission.md#assess-a-proposed-calibration) first. A private profile alone changes no admission rules. |
 
 Before any recording, put four answers in the existing plan or checkpoint.
 
@@ -150,7 +153,13 @@ Before any recording, put four answers in the existing plan or checkpoint.
 After a correction repeat only the affected observations during development.
 Retain mandatory regression and final checks. If no bounded route fits,
 leave that claim open, explain the missing product evidence and continue
-independent checks. Never substitute a private budget for worker admission.
+independent checks. Never substitute a private budget for ordinary admission.
+
+For example, decoded source progression during a warm-up Save can settle
+the functional overlap question. A claim about five-minute Save latency
+still requires the repeated benchmark below. Keep prescribed full-duration
+A/V, physical presentation, real-game and release checks even if all
+functional observations pass. See [ADR 0008](../docs/adr/0008-bounded-recording-verification.md).
 
 **A new build alone never justifies six recordings.** Before proposing a
 training and held-out batch, identify the exact failed or missing check in

@@ -349,6 +349,8 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         post(() => Update(reply.Status, afterApply));
     }
 
+    internal event Action<WorkerReply> ReplayAdmission;
+
     async Task Command(WorkerRequest request)
     {
         var reply = await (send == null ? WorkerProtocol.SendAsync(DataDirectory, request, lifetime.Token) :
@@ -357,6 +359,10 @@ internal sealed class WorkerRecorder : IWindowsRecorder
         if (reply.Error != null)
         {
             throw new InvalidOperationException(reply.Error);
+        }
+        if (request.Command == "save")
+        {
+            ReplayAdmission?.Invoke(reply);
         }
         if (request.Command == "save" && reply.ReplayAccepted == false)
         {

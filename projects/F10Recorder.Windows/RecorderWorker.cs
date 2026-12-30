@@ -37,7 +37,7 @@ internal static class RecorderWorker
     internal static int Run(string data, bool paused, string uiExecutable = null,
         bool synthetic = false, Action<bool> setStartup = null, Func<int, string, string> screenshotSource = null,
         Func<int> repairEngine = null, ClosedReplayCheck closed = null, WorkerMicrophone virtualInput = null,
-        bool nativeMicrophone = false, ReplayQualificationBinding qualification = null)
+        bool nativeMicrophone = false, ReplayQualificationBinding qualification = null, IBoundedWorker bounded = null)
     {
         data = WorkerIdentity.DataPath(data);
         RecorderHost.Initialize(data);
@@ -60,7 +60,7 @@ internal static class RecorderWorker
         using var host = new RecorderHost(data, loop.Post, paused, WorkerIdentity.ControlTitle(data),
             syntheticSource: synthetic, setStartup: setStartup, screenshotSource: screenshotSource,
             repairEngine: repairEngine, closed: closed, virtualInput: virtualInput,
-            nativeMicrophone: nativeMicrophone, qualification: qualification);
+            nativeMicrophone: nativeMicrophone, qualification: qualification, bounded: bounded);
         using var lifetime = new CancellationTokenSource();
         var events = new Queue<WorkerEvent>();
         long sequence = 0;
@@ -294,6 +294,10 @@ internal static class RecorderWorker
                         request.DevelopmentLaunchId == RecorderHost.DevelopmentLaunchId))
                 {
                     throw new InvalidDataException("Unsupported recorder protocol version.");
+                }
+                if (bounded != null && !bounded.Accept(request, clientPid))
+                {
+                    throw new InvalidOperationException("Command outside the private recording scenario.");
                 }
                 if (virtualInput != null &&
                     (request.AttachUi || request.Command is not ("status" or "microphone" or "quit" or "apply")

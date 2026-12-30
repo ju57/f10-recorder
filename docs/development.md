@@ -113,7 +113,7 @@ The recorder worker owns its profile independently of the editor.
 Aliases of the same directory still identify one profile. Separate profiles
 isolate files, while global shortcuts and
 the desktop remain shared. See [profile ownership](adr/0003-protected-profile-ownership.md)
-and [development isolation](adr/0008-isolate-development-runs.md).
+and [development isolation](adr/0009-isolate-development-runs.md).
 
 ## Identify a Desktop build
 

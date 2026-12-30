@@ -8,6 +8,15 @@
     <!-- The frozen product grants its existing test assembly access. -->
     <AssemblyName>F10Recorder.MigrationTests</AssemblyName>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(BoundedDesktop)' == 'true'">
+    <DefineConstants>$(DefineConstants);BOUNDED_DESKTOP</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BoundedDesktop)' != 'true'">
+    <Compile Remove="DesktopSave.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BoundedDesktop)' == 'true'">
+    <Compile Include="../F10Recorder.WorkerChecks/DesktopEvidence.cs" Link="DesktopEvidence.cs" />
+  </ItemGroup>
   <Target Name="RequireFrozenProduct" BeforeTargets="ResolveReferences">
     <Error Condition="'$(QualificationProductDirectory)' == ''" Text="A frozen QualificationProductDirectory is required; this harness never builds product projects." />
   </Target>

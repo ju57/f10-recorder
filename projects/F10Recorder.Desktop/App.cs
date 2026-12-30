@@ -31,6 +31,7 @@ public sealed class App : Application
     internal static string[] Arguments = [];
     internal static Func<string, Action<Action>, bool, string, IWindowsRecorder> RecorderFactory;
     internal static Action<App> Started;
+    internal static Action<string> BeforeBackgroundStatusWrite { get; set; }
     internal IWindowsRecorder Recorder;
     internal SettingsWindow SettingsWindow;
     internal NoticeWindow Notice;
@@ -56,7 +57,12 @@ public sealed class App : Application
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DataDirectory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
         string directory = DataDirectory;
-        _statusWriter = new DesktopStatusWriter(json => DesktopStatusWriter.Replace(directory, json));
+        var beforeWrite = RecorderFactory == null ? null : BeforeBackgroundStatusWrite;
+        _statusWriter = new DesktopStatusWriter(json =>
+        {
+            beforeWrite?.Invoke(json);
+            DesktopStatusWriter.Replace(directory, json);
+        });
         Action<Action> dispatch = action => Dispatcher.UIThread.Post(() =>
             {
                 if (!exiting)
@@ -152,7 +158,9 @@ public sealed class App : Application
                 DisposeRecorder();
             }
         };
-        if (Arguments.Contains("--settings") || !Recorder.SaveRegistered || !Recorder.OverlayRegistered || !Recorder.ScreenshotRegistered)
+        // The private verification host deliberately registers no global shortcuts.
+        if (Arguments.Contains("--settings") || beforeWrite == null
+            && (!Recorder.SaveRegistered || !Recorder.OverlayRegistered || !Recorder.ScreenshotRegistered))
         {
             OpenSettings();
         }

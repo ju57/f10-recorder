@@ -49,6 +49,12 @@ internal static class WorkerChecks
         return FunctionalCapture.TryOutput(args[1], out path);
     }
 
+    internal static bool IsAssessmentCommand(string[] args) =>
+        args.Any(arg => arg.Trim().Equals("--assess-calibration", StringComparison.OrdinalIgnoreCase));
+
+    static bool IsBoundedRecordingCommand(string[] args) =>
+        args.Any(arg => arg.TrimStart().StartsWith("--bounded-recording", StringComparison.OrdinalIgnoreCase));
+
     [STAThread]
     internal static int Main(string[] args)
     {
@@ -78,6 +84,24 @@ internal static class WorkerChecks
                 return 0;
             }
             return WindowPrivacyChecks.Run(path, args[0]);
+        }
+        if (IsAssessmentCommand(args))
+        {
+            return args is ["--assess-calibration", .. var claim] && !IsAssessmentCommand(claim)
+                && !IsBoundedRecordingCommand(claim) ? CalibrationAssessment.Run(claim) : 2;
+        }
+        if (IsBoundedRecordingCommand(args))
+        {
+            if (args is ["--bounded-recording-fixture"])
+            {
+                return BackgroundCounter.Fixture();
+            }
+            if (args is ["--bounded-recording-rehearsal", var destination]
+                && FunctionalCapture.TryOutput(destination, out string root) && !Path.Exists(root))
+            {
+                return BoundedRecordingChecks.Rehearse(root);
+            }
+            return BoundedRecording.Dispatch(args);
         }
         if (args.Any(a => a.StartsWith("--notice-", StringComparison.OrdinalIgnoreCase)))
         {
