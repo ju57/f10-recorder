@@ -85,7 +85,7 @@ function Assert-DesktopOutputIdle([string]$Executable) {
     throw "Cannot replace running $Executable. Verify the profile and quit before rebuilding."
 }
 
-function Stop-DevelopmentInstance($Active, [string]$Executable, [string]$Profile) {
+function Stop-DevelopmentInstance($Active, [string]$Executable, [string]$Profile, [switch]$SelfContained) {
     $ui = $Active.Ui
     $worker = $Active.Worker
     if (-not $ui.Development -or -not $worker.Development -or
@@ -102,7 +102,7 @@ function Stop-DevelopmentInstance($Active, [string]$Executable, [string]$Profile
         $worker.ManualRecording -or $worker.Finalizing -or $ui.ManualRecording -or $ui.Finalizing) {
         throw "Recorder busy in $Profile. Pause and wait for work to finish."
     }
-    $start = New-DevelopmentStart $Executable
+    $start = New-DevelopmentStart $Executable -SelfContained:$SelfContained
     $start.Environment['F10_DEVELOPMENT_LAUNCH_ID'] = $worker.DevelopmentLaunchId
     foreach ($arg in '--development','--development-quit',$worker.Instance,$ui.UiProcessId,'--data-dir',$Profile) {
         $start.ArgumentList.Add($arg)
@@ -126,11 +126,12 @@ function Stop-DevelopmentInstance($Active, [string]$Executable, [string]$Profile
     }
 }
 
-function New-DevelopmentStart([string]$Executable) {
-    $sdk = & "$PSScriptRoot/resolve-sdk.ps1" -Inspect
+function New-DevelopmentStart([string]$Executable, [switch]$SelfContained) {
     $start = [Diagnostics.ProcessStartInfo]::new($Executable)
     $start.WorkingDirectory = Split-Path $Executable
     $start.UseShellExecute = $false
+    if ($SelfContained) { return $start }
+    $sdk = & "$PSScriptRoot/resolve-sdk.ps1" -Inspect
     $start.Environment['DOTNET_ROOT'] = Split-Path $sdk
     $start.Environment["DOTNET_ROOT_$([Runtime.InteropServices.RuntimeInformation]::OSArchitecture)"] = Split-Path $sdk
     $start
