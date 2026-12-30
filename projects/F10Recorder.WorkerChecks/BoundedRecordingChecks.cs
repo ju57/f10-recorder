@@ -58,6 +58,11 @@ internal static class BoundedRecordingChecks
 
     internal static void Run(string root)
     {
+        string target = Path.GetFullPath(Path.Combine(root, "b3"));
+        if (WorkerChecks.Main(["--bounded-recording-plan", target, "desktop-save"]) != 0 || Path.Exists(target))
+        {
+            throw new IOException("Desktop preview must be available offline without launching Desktop.");
+        }
         CheckSegments(root);
         using var waiting = new ManualResetEventSlim();
         using var resume = new ManualResetEventSlim();
