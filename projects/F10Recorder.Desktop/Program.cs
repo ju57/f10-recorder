@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 
 // run.ps1 inspects this capability without executing an unknown Desktop.
-[assembly: System.Reflection.AssemblyMetadata("F10DevelopmentLaunch", "1")]
+[assembly: System.Reflection.AssemblyMetadata("F10DevelopmentLaunch", "2")]
 
 namespace F10Recorder;
 
@@ -40,6 +40,30 @@ internal static class Program
             }
             Console.WriteLine(BuildIdentity.CurrentJson);
             return 0;
+        }
+        if (args.Contains("--development-quit"))
+        {
+            if (args is not ["--development", "--development-quit", var instance, var ui, "--data-dir", _] ||
+                !Guid.TryParseExact(instance, "N", out _) || !int.TryParse(ui, out int uiId) || uiId <= 0 ||
+                !Guid.TryParseExact(RecorderHost.DevelopmentLaunchId, "N", out _))
+            {
+                return 1;
+            }
+            try
+            {
+                var request = new WorkerRequest
+                {
+                    Command = "developmentQuit",
+                    OperationId = instance,
+                    ExpectedUiProcessId = uiId
+                };
+                var reply = WorkerProtocol.CallAsync(data, request).GetAwaiter().GetResult();
+                return reply.Error == null ? 0 : 1;
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException)
+            {
+                return 1;
+            }
         }
         RecorderHost.Initialize(data);
         data = WorkerIdentity.DataPath(data);

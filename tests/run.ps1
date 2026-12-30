@@ -86,6 +86,12 @@ try {
     $running = Get-Content "$persistent/status.json" -Raw | ConvertFrom-Json
     Assert-LaunchFailure ("(?s)Already running.*" + [regex]::Escape($persistent) + ".*" + $running.DesktopBuild.BuildId) @('-NoBuild')
     if (-not (Get-Process -Id $running.UiProcessId,$running.WorkerProcessId)) { throw 'Conflict displaced F10.' }
+    Write-Output 'Conflict identified without displacing F10.'
+    & $run -Restart -NoBuild
+    $null = Read-PausedSettings $root $persistent
+    if (Get-Process -Id $running.UiProcessId,$running.WorkerProcessId -ErrorAction SilentlyContinue) {
+        throw 'Restart left the previous instance running.'
+    }
     if ($config.OutputDirectory -ne (Join-Path $persistent 'clips') -or
         $config.ScreenshotDirectory -ne (Join-Path $persistent 'screenshots') -or $config.ReplayCacheDirectory) {
         throw 'Expected profile-local destinations.'

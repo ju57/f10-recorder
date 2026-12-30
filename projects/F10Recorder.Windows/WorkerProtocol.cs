@@ -38,6 +38,10 @@ internal sealed class WorkerRequest
     public int Version = WorkerProtocol.Version;
     public string Command = "status";
     public string OperationId;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string DevelopmentLaunchId;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int ExpectedUiProcessId;
     public long ReplayTriggerQpc;
     public Guid? ReplayRequestId;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -307,7 +311,7 @@ internal static partial class WorkerProtocol
     internal const int Version = 10;
     // Keep ordinary v10 controls compatible. Even older workers must reject
     // development requests before attaching a UI or applying any commands.
-    internal const int DevelopmentVersion = -Version;
+    internal const int DevelopmentVersion = -Version - 1;
     internal static void AddProfileArguments(ProcessStartInfo info, string data)
     {
         if (RecorderHost.Development)
@@ -394,12 +398,15 @@ internal static partial class WorkerProtocol
         if (RecorderHost.Development)
         {
             request.Version = DevelopmentVersion;
+            request.DevelopmentLaunchId = RecorderHost.DevelopmentLaunchId;
         }
         await WriteAsync(pipe, request, deadline.Token).ConfigureAwait(false);
         var reply = await ReadAsync<WorkerReply>(pipe, deadline.Token).ConfigureAwait(false);
-        if (RecorderHost.Development && reply.Status?.Development != true)
+        if (RecorderHost.Development && (reply.Status?.Development != true ||
+            reply.Status.DevelopmentLaunchId != RecorderHost.DevelopmentLaunchId ||
+            (reply.Error != null && request.AttachUi)))
         {
-            throw new WorkerProtocolMismatchException("Quit the non-development worker before opening this profile.");
+            throw new WorkerProtocolMismatchException("Quit the existing worker before opening this profile.");
         }
         if (reply.Version != Version)
         {

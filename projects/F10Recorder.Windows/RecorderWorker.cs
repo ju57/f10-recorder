@@ -290,7 +290,8 @@ internal static class RecorderWorker
             try
             {
                 if (request.Version != WorkerProtocol.Version &&
-                    !(RecorderHost.Development && request.Version == WorkerProtocol.DevelopmentVersion))
+                    !(RecorderHost.Development && request.Version == WorkerProtocol.DevelopmentVersion &&
+                        request.DevelopmentLaunchId == RecorderHost.DevelopmentLaunchId))
                 {
                     throw new InvalidDataException("Unsupported recorder protocol version.");
                 }
@@ -369,6 +370,19 @@ internal static class RecorderWorker
                         {
                             screenshotPrepared?.TrySetResult();
                         }
+                        break;
+                    case "developmentQuit":
+                        // Recheck the actual owner on its dispatch thread. Request normal UI Quit so
+                        // unconfirmed submissions and StopAsync can still veto a concurrent exit.
+                        if (request.Version != WorkerProtocol.DevelopmentVersion ||
+                            !Guid.TryParseExact(request.DevelopmentLaunchId, "N", out _) ||
+                            request.OperationId != instance || !UiAlive() || attachedUi.Id != request.ExpectedUiProcessId ||
+                            !host.Paused || host.Phase != CapturePhase.Paused ||
+                            host.Saving || host.Applying || host.ScreenshotInProgress)
+                        {
+                            throw new InvalidOperationException("Development ownership changed or recorder is busy.");
+                        }
+                        Event("quit");
                         break;
                     case "quit":
                         await host.StopAsync();

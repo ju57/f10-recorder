@@ -36,3 +36,42 @@ function Assert-DesktopOutputIdle([string]$Executable) {
     }
     throw "Cannot replace running $Executable. Verify the profile and quit before rebuilding."
 }
+
+function Stop-DevelopmentInstance($Active, [string]$Executable, [string]$Profile) {
+    $ui = $Active.Ui
+    $worker = $Active.Worker
+    if (-not $ui.Development -or -not $worker.Development -or
+        $Active.Window.Path -ne $Executable -or $Active.Recorder.Path -ne $Executable -or
+        $ui.WorkerProcessId -ne $Active.Recorder.Id -or $ui.DevelopmentLaunchId -cnotmatch '^[a-f0-9]{32}$' -or
+        $ui.DevelopmentLaunchId -cne $worker.DevelopmentLaunchId -or $worker.Instance -cnotmatch '^[a-f0-9]{32}$' -or
+        -not $worker.Build.BuildId -or $ui.DesktopBuild.BuildId -cne $worker.Build.BuildId -or
+        $ui.WorkerBuild.BuildId -cne $worker.Build.BuildId) {
+        throw "Uncertain development ownership in $Profile. Verify the instance and quit manually."
+    }
+    if (-not $worker.Paused -or -not $ui.Paused -or $ui.CaptureProcessId -or $ui.SavingReplay -or
+        $worker.Saving -or $worker.Applying -or $worker.ScreenshotInProgress -or $worker.Stopping) {
+        throw "Recorder busy in $Profile. Pause and wait for work to finish."
+    }
+    $start = New-DevelopmentStart $Executable
+    $start.Environment['F10_DEVELOPMENT_LAUNCH_ID'] = $worker.DevelopmentLaunchId
+    foreach ($arg in '--development','--development-quit',$worker.Instance,$ui.UiProcessId,'--data-dir',$Profile) {
+        $start.ArgumentList.Add($arg)
+    }
+    $request = [Diagnostics.Process]::Start($start)
+    try {
+        if (-not $request.WaitForExit(15000) -or $request.ExitCode -or
+            -not $Active.Recorder.WaitForExit(20000) -or -not $Active.Window.WaitForExit(5000)) {
+            throw "Graceful shutdown not confirmed in $Profile. Check F10 before retrying."
+        }
+    } finally { $request.Dispose() }
+}
+
+function New-DevelopmentStart([string]$Executable) {
+    $sdk = & "$PSScriptRoot/resolve-sdk.ps1" -Inspect
+    $start = [Diagnostics.ProcessStartInfo]::new($Executable)
+    $start.WorkingDirectory = Split-Path $Executable
+    $start.UseShellExecute = $false
+    $start.Environment['DOTNET_ROOT'] = Split-Path $sdk
+    $start.Environment["DOTNET_ROOT_$([Runtime.InteropServices.RuntimeInformation]::OSArchitecture)"] = Split-Path $sdk
+    $start
+}
