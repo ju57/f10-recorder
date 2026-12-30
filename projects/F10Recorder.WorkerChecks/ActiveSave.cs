@@ -17,7 +17,28 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
     long _peak;
     long _freeRequired;
     bool _decoderRunning;
+    bool _saveSubmitted;
+    bool _storageStop;
     string _stage = "admission";
+
+    internal static (string Expected, string Category) Observation(string stage, string verdict, bool released)
+    {
+        string expected = stage switch
+        {
+            "admission" => "Fresh shared reservation covering every allocation",
+            "engine" => "Verified private window capture engine",
+            "fixture" => "Independently selectable owned background window",
+            "worker" => "Private worker with one observed producer",
+            "warm-up" => "Healthy acquisition and at least ten seconds buffered",
+            "save" => "One accepted active save and private publication",
+            "shutdown" => "Closed producers, released resources and complete witnesses",
+            "decode" => "Decoded available history and acquisition during save",
+            _ => "Complete the declared scenario stage within the reviewed limits"
+        };
+        string category = !released || stage == "shutdown" ? "Safety"
+            : verdict == "passed" ? "Passed" : "Inconclusive";
+        return (expected, category);
+    }
 
     internal static int Run(string root, string receipt, BoundedVolume volume, string preview)
     {
@@ -31,7 +52,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         ScenarioTurn turn;
         try
         {
-            turn = ScenarioTurn.Consume(receipt, root, owner);
+            turn = ScenarioTurn.Consume(receipt, root, owner, "active-save");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -49,12 +70,18 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         string verdict = "inconclusive";
         string? failure = null;
         ScenarioReservation? reservation = null;
-        void Record(string name)
+        void Record(string checkpoint)
         {
+            bool released = reservation?.Released == true;
+            var observation = Observation(scenario._stage, verdict, released);
             var result = new
             {
                 scenario = "active-save",
                 stage = scenario._stage,
+                expected = observation.Expected,
+                actual = failure ?? (checkpoint == "manifest" && !released ? "Release unconfirmed" : verdict),
+                category = checkpoint != "manifest" ? "Pending" : scenario._storageStop ? "Safety" : observation.Category,
+                saveSubmitted = scenario._saveSubmitted,
                 owner,
                 turn,
                 verdict,
@@ -67,13 +94,13 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 retainedBytes = Measure(root),
                 volume.CommitmentBytes,
                 volume.MinimumFreeBytes,
-                released = reservation?.Released == true,
+                released,
                 pipeFailures = scenario._scope?.Failures,
                 productionCalibrations = 0,
                 evidence = root
             };
             string json = JsonSerializer.Serialize(result);
-            File.WriteAllText(Path.Combine(root, name + ".json"), json);
+            File.WriteAllText(Path.Combine(root, checkpoint + ".json"), json);
             Console.WriteLine(json);
         }
 
@@ -126,12 +153,14 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         _peak = Math.Max(_peak, Measure(root));
         if (_peak >= volume.StopBytes || _scope?.MetadataExceeded == true)
         {
+            _storageStop = true;
             throw new IOException("Private trial reached the stop threshold.");
         }
         var sample = ReplayStorage.ObserveCapacity(root);
         if (sample.AvailableBytes < _freeRequired || sample.Volume != volume.Capacity.Volume
             || sample.AllocationUnit != volume.Capacity.AllocationUnit)
         {
+            _storageStop = true;
             throw new IOException("Private storage identity or reserved capacity was lost.");
         }
     }
@@ -209,6 +238,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 }
                 _stage = "save";
                 _scope.Witness.BeforeSave();
+                _saveSubmitted = true;
                 admission = _worker.Send(new()
                 {
                     Command = "save"
