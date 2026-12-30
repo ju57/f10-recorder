@@ -138,6 +138,9 @@ internal static class BoundedRecordingChecks
             || ActiveSave.Observation("save", "inconclusive", true).Category != "Inconclusive"
             || ActiveSave.Observation("save", "failed", true).Category != "Technical"
             || ActiveSave.Observation("retained-save", "failed", true).Category != "Technical"
+            || ActiveSave.Observation("audio and video timing", "failed", true).Category != "Technical"
+            || ActiveSave.Observation("audio and video timing", "inconclusive", true).Category != "Inconclusive"
+            || ActiveSave.Observation("decode", "failed", true).Category != "Technical"
             || ActiveSave.Observation("save", "failed", false).Category != "Safety")
         {
             throw new IOException("Uncertain shutdown or attribution incorrectly resolved.");

@@ -167,7 +167,8 @@ function Get-BoundedDecision {
         if ($row.Retry -eq 'RetryWhenIdle') { $human++ } else { $human = 0 }
         # Older manifests labelled rejected and failed product saves inconclusive.
         $technical = $row.Category -eq 'Technical' -or ($row.SaveSubmitted -and
-            $row.PSObject.Properties['Stage'] -and $row.Stage -in 'save','retained-save' -and
+            $row.PSObject.Properties['Stage'] -and
+            $row.Stage -in 'save','retained-save','decode','decode-retained','decode-fresh','audio and video timing' -and
             $row.PSObject.Properties['Verdict'] -and $row.Verdict -eq 'failed')
         if ($technical) {
             $action = Get-TrialDecision -Interruption Technical

@@ -71,7 +71,8 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             _ => "Complete the declared scenario stage within the reviewed limits"
         };
         string category = reason != StopReason.None || !released || stage == "shutdown" ? "Safety"
-            : verdict == "failed" && stage is "save" or "retained-save" ? "Technical"
+            : verdict == "failed" && stage is "save" or "retained-save" or "decode" or "decode-retained"
+                or "decode-fresh" or "audio and video timing" ? "Technical"
             : verdict == "passed" ? "Passed" : "Inconclusive";
         return (expected, category);
     }

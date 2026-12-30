@@ -97,6 +97,8 @@ $failure = New-Observation Inconclusive $true
 $failure.SaveSubmitted = $true
 $failure | Add-Member -NotePropertyMembers @{ Stage='retained-save'; Verdict='failed' }
 if ((Get-BoundedDecision @($failure) 1 1GB).Action -ne 'Investigate') { throw 'Legacy failed save retried' }
+$failure.Stage = 'audio and video timing'
+if (!(Get-BoundedDecision @($failure) 1 1GB).Technical) { throw 'Legacy failed audio export retried' }
 $failure.Category = 'Technical'
 $failure.Stage = 'save'
 Save-Fixture $preview $failure

@@ -33,11 +33,14 @@ internal static class BoundedRecording
             }
         }
         bool interruption = args.Length > 2 && args[2] is "window-interruption" or "desktop-warning";
-        bool run = args is ["--bounded-recording-run", _, "active-save" or "desktop-save" or "window-interruption" or "desktop-warning" or "audio-save", "--reviewed-turn", var id, "--notice-given"]
+        bool supported = args.Length > 2 && args[2] is "active-save" or "desktop-save" or "window-interruption"
+            or "desktop-warning" or "audio-save";
+        bool run = supported && args is ["--bounded-recording-run", _, _, "--reviewed-turn", var id, "--notice-given"]
             && Path.IsPathFullyQualified(id);
         string path = args.Length > 1 ? args[1] : "";
         bool retained = args is ["--bounded-recording-audio-retained", _, _, _];
-        if (!run && !retained && args is not ["--bounded-recording-plan", _, "active-save" or "desktop-save" or "window-interruption" or "desktop-warning" or "audio-save"]
+        bool plan = supported && args is ["--bounded-recording-plan", _, _];
+        if (!run && !retained && !plan
             || !FunctionalCapture.TryOutput(path, out string root) || Path.Exists(root)
             || Path.GetDirectoryName(root) is not string parent || !Directory.Exists(parent)
             || Path.GetFileName(root).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
