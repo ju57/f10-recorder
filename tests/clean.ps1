@@ -127,32 +127,44 @@ try {
     foreach ($path in "$root/profiles/media","$root/artifacts/evidence") {
         if ([IO.File]::ReadAllText($path) -cne 'retain') { throw "Protected data changed at $path" }
     }
-    # A writer creates a new file after the first removal. Windows refuses
-    # to remove its nonempty directory. Keep journal, inventory and survivors.
-    $feed = [IO.Directory]::CreateDirectory("$cache/$('b'*40)`$feed")
-    [IO.File]::WriteAllText("$($feed.FullName)/index.dat", 'download')
-    $lease = [HeldPublication]::new($cache, $false)
-    $id = [guid]::NewGuid().ToString('N')
-    try { [IO.File]::WriteAllText("$cache.$id.inventory.json", ($lease.Inventory | ConvertTo-Json -Compress)) }
-    finally { $lease.Dispose() }
-    [IO.File]::Move("$cache.owner", "$cache.prior.owner")
-    [IO.File]::WriteAllText("$cache.owner", "$id $((Get-FileHash "$cache.$id.inventory.json").Hash)")
-    $failure = $null
-    try {
-        & $tool -Dependencies -Verbose 4>&1 | ForEach-Object {
-            if ($_ -is [Management.Automation.VerboseRecord]) {
-                if ($_.Message -match '^Removed .*index\.dat$') {
-                    [IO.File]::WriteAllText("$($feed.FullName)/arrived", 'new')
-                }
-            } else { $failure = $_ }
+    # A concurrent writer adds an ordinary file or named stream after
+    # the first removal. Keep each partial result in a separate checkout.
+    foreach ($kind in 'file','stream') {
+        $trial = "$root/$kind"
+        $trialTool = "$trial/clean.ps1"
+        $cache = "$trial/.tools/nuget-http"
+        [void][IO.Directory]::CreateDirectory("$trial/.tools")
+        [IO.File]::WriteAllText("$trial/.tools/build.lock", '')
+        foreach ($script in Get-ChildItem -LiteralPath $root -File) {
+            Copy-Item -LiteralPath $script.FullName -Destination $trial
         }
-        throw 'Expected partial retirement.'
-    } catch { if ($_.Exception.Message -notmatch 'may be partial') { throw } }
-    if (!$failure.Failures.Count -or $null -ne $failure.RemovedBytes -or
-        !(Test-Path -LiteralPath "$($feed.FullName)/arrived") -or
-        !(Select-String -LiteralPath "$cache.$id.retirement.log" -Pattern '^Failed') -or
-        (Test-Path -LiteralPath "$($feed.FullName)/index.dat") -or (& $tool -Dependencies).RemovedBytes) {
-        throw 'Incorrect partial retirement accounting or recovery.'
+        $feed = [IO.Directory]::CreateDirectory("$cache/$('b'*40)`$feed")
+        $arrival = if ($kind -eq 'file') { "$($feed.FullName)/arrived" } else { "$($feed.FullName):arrived" }
+        [IO.File]::WriteAllText("$($feed.FullName)/index.dat", 'download')
+        $lease = [HeldPublication]::new($cache, $false)
+        $id = [guid]::NewGuid().ToString('N')
+        try { [IO.File]::WriteAllText("$cache.$id.inventory.json", ($lease.Inventory | ConvertTo-Json -Compress)) }
+        finally { $lease.Dispose() }
+        [IO.File]::WriteAllText("$cache.owner", "$id $((Get-FileHash "$cache.$id.inventory.json").Hash)")
+        $failure = $null
+        try {
+            & $trialTool -Dependencies -Verbose 4>&1 | ForEach-Object {
+                if ($_ -is [Management.Automation.VerboseRecord]) {
+                    if ($_.Message -match '^Removed .*index\.dat$') {
+                        $writer = [IO.File]::Open($arrival, 'CreateNew', 'Write', 'ReadWrite,Delete')
+                        try { $writer.Write([Text.Encoding]::ASCII.GetBytes('new')) }
+                        finally { $writer.Dispose() }
+                    }
+                } else { $failure = $_ }
+            }
+            throw 'Expected partial retirement.'
+        } catch { if ($_.Exception.Message -notmatch 'may be partial') { throw } }
+        if (!$failure.Failures.Count -or $null -ne $failure.RemovedBytes -or
+            [IO.File]::ReadAllText($arrival) -cne 'new' -or
+            !(Select-String -LiteralPath "$cache.$id.retirement.log" -Pattern '^Failed') -or
+            (Test-Path -LiteralPath "$($feed.FullName)/index.dat") -or (& $trialTool -Dependencies).RemovedBytes) {
+            throw 'Incorrect partial retirement accounting or recovery.'
+        }
     }
     'Passed cleanup checks.'
 } finally {

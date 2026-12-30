@@ -26,7 +26,7 @@ public sealed class HeldPublication : IDisposable
 
     readonly List<FileStream> _readers = new();
     readonly List<SafeFileHandle> _handles = new();
-    readonly List<(SafeFileHandle Handle, string Path)> _targets = new();
+    readonly List<(SafeFileHandle Handle, string Path, bool Directory)> _targets = new();
     readonly string _root;
     readonly bool _retiring;
     public SortedDictionary<string, string> Inventory { get; } = new(StringComparer.Ordinal);
@@ -171,7 +171,7 @@ public sealed class HeldPublication : IDisposable
             Inventory.Add(name, $"{id} {file.Length} {hash}");
             _readers.Add(file);
         }
-        _targets.Add((handle, path));
+        _targets.Add((handle, path, directory));
     }
 
     static void CheckFile(SafeFileHandle handle, string path)
@@ -256,6 +256,22 @@ public sealed class HeldPublication : IDisposable
             {
                 log.WriteLine("Removing " + target.Path);
                 int delete = 1;
+                // A directory can acquire a named stream while children retire.
+                // Unlike an ordinary child, this does not prevent deletion.
+                if (target.Directory)
+                {
+                    const int ErrorHandleEof = 38;
+                    byte[] streams = new byte[256];
+                    if (GetFileInformationByHandleEx(target.Handle, FileStreamInfo, streams, streams.Length))
+                    {
+                        throw new IOException("Unexpected directory stream: " + target.Path);
+                    }
+                    int error = Marshal.GetLastWin32Error();
+                    if (error != ErrorHandleEof)
+                    {
+                        throw new Win32Exception(error);
+                    }
+                }
                 if (!SetFileInformationByHandle(target.Handle, FileDispositionInfo, ref delete, sizeof(int)))
                 {
                     throw new Win32Exception();
