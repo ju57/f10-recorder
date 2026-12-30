@@ -99,6 +99,15 @@ decision and expected suite results. CI changes and mixed changes run both
 suites. Add `full-ci` to force both suites on any PR, including drafts.
 Tags and manual dispatches always run both suites.
 
+On full runs the Windows build gate requires every Windows development job.
+Separate disposable runners check setup and offline builds, build identity,
+publication, rotation, installation with uninstall, and recovery. The last
+two prepare the approved engine and publish from source. They compare
+sign-in state in the runner account and use private installation directories.
+Use the [launcher checks](tests/test-effects.md#development-launcher)
+on a local Windows desktop for visible Settings, worker identity and restart.
+Hosted launch checks cover rejection paths without opening a window.
+
 For merge, check the latest automatic ready PR event on the current head
 and labels. Require both gates from attempt one and a separate current
 Codex review. Reject cancelled runs, missing jobs and stale or partial

@@ -50,8 +50,35 @@ class DocumentationPaths(unittest.TestCase):
             check(start, docs, "false", latest)
             check(renamed, commit("AGENTS.md"), "false")
 
+            for path in ("setup-development.ps1", "build.ps1", "run.ps1", "verify-publication.ps1",
+                         "install.ps1", "uninstall.ps1", "clean.ps1", "resolve-sdk.ps1",
+                         "private-storage.ps1", "tests/sdk.ps1", "src/MediaDependency.cs"):
+                with self.subTest(path=path):
+                    base = git("rev-parse", "HEAD")
+                    tip = commit(path)
+                    check(base, tip, "false", tip)
+                    check(base, tip, "false")
+
 
 class RequiredGate(unittest.TestCase):
+    def test_windows_requires_development_suite(self):
+        bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else "bash"
+        for docs, draft, suite in [("false", "false", "success"), ("true", "false", "skipped"),
+                                   ("false", "true", "skipped")]:
+            for result in ("success", "failure", "cancelled", "skipped", ""):
+                env = dict(os.environ, ROUTE="success", MARKDOWN="success", RESULT=suite,
+                           LIGHTWEIGHT=draft, DOCS_ONLY=docs, FORCE_FULL="false",
+                           SUITE="windows-build", DEVELOPMENT=result)
+                code = subprocess.call([bash, "-eo", "pipefail", "-c", GATE], env=env)
+                self.assertEqual(code == 0, result == suite, (docs, draft, result))
+
+    def test_missing_suite_cannot_bypass_development(self):
+        bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else "bash"
+        env = dict(os.environ, ROUTE="success", MARKDOWN="success", RESULT="success",
+                   LIGHTWEIGHT="false", DOCS_ONLY="false", FORCE_FULL="false",
+                   SUITE="", DEVELOPMENT="failure")
+        self.assertNotEqual(subprocess.call([bash, "-eo", "pipefail", "-c", GATE], env=env), 0)
+
     def test_docs_require_markdown_and_skipped_suites(self):
         bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else "bash"
         for route, markdown, result, force, expected in [
@@ -62,7 +89,7 @@ class RequiredGate(unittest.TestCase):
             ("success", "success", "failure", "false", False),
             ("success", "success", "cancelled", "false", False),
         ]:
-            env = dict(os.environ, ROUTE=route, MARKDOWN=markdown, RESULT=result,
+            env = dict(os.environ, SUITE="core-ubuntu", ROUTE=route, MARKDOWN=markdown, RESULT=result,
                        LIGHTWEIGHT="false", DOCS_ONLY="true", FORCE_FULL=force)
             code = subprocess.call([bash, "-eo", "pipefail", "-c", GATE], env=env)
             self.assertEqual(code == 0, expected)
@@ -74,7 +101,8 @@ class RequiredGate(unittest.TestCase):
             for markdown in states:
                 for result in states:
                     for lightweight in ("true", "false"):
-                        env = dict(os.environ, MARKDOWN=markdown, RESULT=result, LIGHTWEIGHT=lightweight,
+                        env = dict(os.environ, SUITE="core-ubuntu", MARKDOWN=markdown, RESULT=result,
+                                   LIGHTWEIGHT=lightweight,
                                    ROUTE="success", DOCS_ONLY="false", FORCE_FULL="false")
                         code = subprocess.call([bash, "-eo", "pipefail", "-c", GATE], env=env, cwd=root)
                         expected = "skipped" if lightweight == "true" else "success"

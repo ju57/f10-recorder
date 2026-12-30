@@ -93,7 +93,7 @@ jobs:
           python3 -I -B -m unittest discover -s .github/scripts -p 'test_codex_review.py' -v
 
   required:
-    needs: [route, markdown, core-ubuntu, windows-build]
+    needs: [route, markdown, core-ubuntu, windows-build, development]
     if: always()
     strategy:
       fail-fast: false
@@ -118,11 +118,18 @@ jobs:
           FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           MARKDOWN: ${{ needs.markdown.result }}
           LIGHTWEIGHT: ${{ github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          SUITE: ${{ matrix.suite }}
+          DEVELOPMENT: ${{ needs.development.result }}
           RESULT: ${{ needs[matrix.suite].result }}
         shell: bash
         run: |
           [[ "$ROUTE" == success && "$MARKDOWN" == success ]]
           [[ "$DOCS_ONLY" == true || "$DOCS_ONLY" == false ]]
+          if [[ "$SUITE" == windows-build ]]; then
+            [[ "$DEVELOPMENT" == "$RESULT" ]]
+          else
+            [[ "$SUITE" == core-ubuntu ]]
+          fi
           if [[ "$LIGHTWEIGHT" == true || "$DOCS_ONLY" == true ]]; then
             [[ "$FORCE_FULL" == false ]]
             [[ "$RESULT" == skipped ]]
@@ -501,6 +508,105 @@ jobs:
           ./tests/pilot-storage.ps1 -Plan -ProcessChecks -Sdk (Get-Command dotnet).Source -AssemblyPath $assembly -ExpectedAssemblySha256 $assemblySha256
           ./tests/pilot-storage.ps1 -ProcessChecks -NoBuild -Sdk (Get-Command dotnet).Source -AssemblyPath $assembly -ExpectedAssemblySha256 $assemblySha256
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  development:
+    name: Windows development (${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [commands, identity, publication, rotation, install, recovery]
+    needs: route
+    if: >-
+      always() && !cancelled() && (needs.route.result != 'success' ||
+      (needs.route.outputs.docs_only != 'true' &&
+      !(github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'full-ci'))))
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.401
+      - name: Create private fixture storage on the disposable runner
+        shell: pwsh
+        run: |
+          $path = Join-Path $PWD 'artifacts'
+          if (Test-Path -LiteralPath $path) { throw 'Expected a fresh checkout.' }
+          $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+          try { $sid = $identity.User.Value } finally { $identity.Dispose() }
+          $acl = [Security.AccessControl.DirectorySecurity]::new()
+          $acl.SetSecurityDescriptorSddlForm("O:${sid}D:P(A;OICI;FA;;;$sid)")
+          [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($path), $acl)
+      # Keep each test in its own shell. A successful rejection test may
+      # leave a deliberately failing native command in $LASTEXITCODE.
+      - name: Check SDK selection and preparation
+        if: matrix.group == 'commands'
+        run: pwsh -NoProfile -File ./tests/sdk.ps1
+      - name: Check readiness diagnostics
+        if: matrix.group == 'commands'
+        run: pwsh -NoProfile -File ./tests/development-check.ps1
+      - name: Check engine trust with inert fixtures
+        if: matrix.group == 'commands'
+        run: pwsh -NoProfile -File ./tests/development-engine.ps1
+      - name: Check bounded cleanup
+        if: matrix.group == 'commands'
+        run: pwsh -NoProfile -File ./tests/clean.ps1
+      - name: Preview launcher checks
+        if: matrix.group == 'commands'
+        run: pwsh -NoProfile -File ./tests/run.ps1 -Plan
+      - name: Reject missing builds and offline launches without opening Settings
+        if: matrix.group == 'commands'
+        run: pwsh -NoProfile -File ./tests/run.ps1
+      - name: Check concurrent builds, locked restore failure and offline reuse
+        if: matrix.group == 'commands'
+        run: pwsh -NoProfile -File ./tests/build.ps1
+      - name: Build Release
+        if: matrix.group == 'identity'
+        run: pwsh -NoProfile -File ./build.ps1
+      - name: Check successive edits and binary identity
+        if: matrix.group == 'identity'
+        run: pwsh -NoProfile -File ./tests/build-identity.ps1
+      - name: Preview published launcher checks
+        if: matrix.group == 'publication'
+        run: pwsh -NoProfile -File ./tests/run-published.ps1 -Plan
+      - name: Reject missing publications without opening Settings
+        if: matrix.group == 'publication'
+        run: pwsh -NoProfile -File ./tests/run-published.ps1
+      - name: Check tampering and interrupted publication
+        if: matrix.group == 'publication'
+        run: pwsh -NoProfile -File ./tests/publication.ps1
+      - name: Check stale selection, rotation and protected readers
+        if: matrix.group == 'rotation'
+        run: pwsh -NoProfile -File ./tests/publication-rotation.ps1
+      - name: Prepare the approved recording engine
+        if: matrix.group == 'install' || matrix.group == 'recovery'
+        run: pwsh -NoProfile -File ./setup-development.ps1 -RecordingEngine
+      - name: Publish for disposable installation
+        if: matrix.group == 'install' || matrix.group == 'recovery'
+        run: pwsh -NoProfile -File ./build.ps1 -Publish
+      - name: Preview installation checks
+        if: matrix.group == 'install'
+        run: pwsh -NoProfile -File ./tests/install.ps1 -CheckStartup -Plan
+      - name: Check installation and unchanged startup
+        if: matrix.group == 'install'
+        run: pwsh -NoProfile -File ./tests/install.ps1 -CheckStartup
+      - name: Preview uninstall checks
+        if: matrix.group == 'install'
+        run: pwsh -NoProfile -File ./tests/uninstall.ps1 -Installed -Plan
+      - name: Check uninstall with a separate disposable installation
+        if: matrix.group == 'install'
+        run: pwsh -NoProfile -File ./tests/uninstall.ps1 -Installed
+      - name: Preview installation recovery checks
+        if: matrix.group == 'recovery'
+        run: pwsh -NoProfile -File ./tests/install-recovery.ps1 -CheckStartup -Plan
+      - name: Check blocked replacement, recovery and unchanged startup
+        if: matrix.group == 'recovery'
+        run: pwsh -NoProfile -File ./tests/install-recovery.ps1 -CheckStartup
 
 # Hardware/UI acceptance is a separate local suite. Hosted runners do not
 # establish NVIDIA capture, fullscreen behavior, or driver performance.
