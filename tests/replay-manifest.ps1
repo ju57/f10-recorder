@@ -5,8 +5,7 @@ param(
     [switch]$Run
 )
 $ErrorActionPreference = 'Stop'
-$sdk = Join-Path (Split-Path -Parent $PSScriptRoot) '.tools/dotnet/dotnet.exe'
-if (-not (Test-Path -LiteralPath $sdk)) { $sdk = (Get-Command dotnet -ErrorAction Stop).Source }
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
 $assembly = [IO.Path]::GetFullPath($AssemblyPath)
 $data = [IO.Path]::GetFullPath($DataDirectory)
 $launch = [pscustomobject]@{

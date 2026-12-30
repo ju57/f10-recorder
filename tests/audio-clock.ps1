@@ -4,7 +4,8 @@ $root=Split-Path -Parent $PSScriptRoot
 $data=Join-Path $root ('artifacts\audio-clock-contract-'+(Get-Date -Format 'yyyyMMdd-HHmmss'))
 $env:DOTNET_CLI_HOME=Join-Path $root '.tools\home'
 $env:NUGET_PACKAGES=Join-Path $root '.tools\packages'
-& (Join-Path $root '.tools\dotnet\dotnet.exe') run --project (Join-Path $root 'projects\F10Recorder.CoreChecks') -c Release --no-restore -- $data
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1')
+& $sdk run --project (Join-Path $root 'projects\F10Recorder.CoreChecks') -c Release --no-restore -- $data
 if($LASTEXITCODE -ne 0){throw 'Core clock checks failed.'}
 $template=Get-Content (Join-Path $data 'clock-filter.txt') -Raw
 $probe=Join-Path (Split-Path -Parent $Ffmpeg) 'ffprobe.exe'

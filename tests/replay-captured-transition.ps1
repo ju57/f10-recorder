@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (@(@($Plan,$Prepare,$Run) | Where-Object { $_ }).Count -ne 1) { throw 'Choose one mode.' }
-$repo=Split-Path -Parent $PSScriptRoot; $sdk=Join-Path $repo '.tools/dotnet/dotnet.exe'
+$repo=Split-Path -Parent $PSScriptRoot
 $assembly=[IO.Path]::GetFullPath($AssemblyPath); $root=[IO.Path]::GetFullPath($OutputRoot); $planPath=[IO.Path]::GetFullPath($PlanFile)
 $source=[IO.Path]::GetFullPath($CapturedSource); $engineDirectory=[IO.Path]::GetFullPath($EngineRoot)
 $artifactPrefix=[IO.Path]::GetFullPath((Join-Path $repo 'artifacts'))+[IO.Path]::DirectorySeparatorChar
@@ -17,6 +17,7 @@ foreach($path in @($root,$planPath,$source)){if(-not $path.StartsWith($artifactP
 if($planPath.StartsWith($root+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Plan must be outside fresh output.'}
 $effects='Bounded trace stall/overflow/error controls plus650ms injected trace-write stall during real sampling. Existing closed captured TS inputs only; onehelper/oneNVENCencoder/oneCPUvalidator,210s total,26GB retained-family cap60GB floor. Actual exact-export and product storage callbacks, readonly validation only after successful encoder closure; publication suppressed. No acquisition, audio/device capture, window, startup/preferences or catalog activation.'
 if($Plan){return [pscustomobject]@{root=$root;maximumChildren=3;deadlineSeconds=210;budgetBytes=26000000000;effects=$effects}}
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
 if($Prepare){
     if((Test-Path -LiteralPath $root)-or(Test-Path -LiteralPath $planPath)){throw 'Fresh output/plan required.'}
     $files=[ordered]@{}
@@ -29,6 +30,7 @@ if($Prepare){
 if(-not $ExpectedPlanSha256-or(Get-FileHash -LiteralPath $planPath).Hash-ne$ExpectedPlanSha256){throw 'Reviewed transition plan changed.'}
 $record=Get-Content -LiteralPath $planPath -Raw|ConvertFrom-Json
 if($record.root-ne$root-or$record.capturedSource-ne$source-or$record.engineRoot-ne$engineDirectory){throw 'Launch differs from frozen transition.'}
+if ($record.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
 foreach($file in $record.files.PSObject.Properties){if((Get-FileHash -LiteralPath $file.Name).Hash-ne$file.Value){throw 'Transition binding changed.'}}
 $receipt="$planPath.controller.json"; $stdout="$planPath.stdout.txt"; $stderr="$planPath.stderr.txt"
 if(Test-Path -LiteralPath $receipt){throw 'Attempt already started; retain it.'}

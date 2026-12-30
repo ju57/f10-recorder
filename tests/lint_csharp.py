@@ -1,6 +1,7 @@
 """Check new C# paths against a Git base without formatting legacy source."""
 import os
 from pathlib import Path
+from sdk_host import sdk_host
 import re
 import shutil
 import subprocess
@@ -46,7 +47,7 @@ def check(files):
             shutil.copyfile(path, target)
 
         result = subprocess.run([
-            "dotnet", "format", "whitespace", str(root), "--folder",
+            sdk_host(), "format", "whitespace", str(root), "--folder",
             "--verify-no-changes", "--include-generated",
         ], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if result.returncode:

@@ -14,7 +14,7 @@ twelve release gates, including G-CAP, open.
 ```
 
 Default/`-Plan` is lexical: no target stat/hash, native observation, directory,
-build or process. Missing explicit DLL/hash prerequisites remain visible.
+build or process. Missing explicit host/DLL/hash prerequisites remain visible.
 `PilotStageRunner.Preview(request)` likewise accepts missing identities without
 reading their paths. Preview describes intent and does not admit execution.
 
@@ -24,7 +24,7 @@ Neither this wrapper nor the runner provisions tools or builds implicitly.
 For an already reviewed task build:
 
 ```powershell
-$sdk = 'D:/repository/f10-recorder/.tools/dotnet/dotnet.exe'
+$sdk = ./resolve-sdk.ps1 -Inspect
 $assembly = Join-Path $PWD 'artifacts/pilot-process-writer/build/bin/F10Recorder.WorkerChecks/release/F10Recorder.WorkerChecks.dll'
 $sha256 = (Get-FileHash -LiteralPath $assembly -Algorithm SHA256).Hash
 $root = Join-Path $PWD ('artifacts/pilot-process-' + [guid]::NewGuid().ToString('N'))
@@ -33,7 +33,7 @@ $root = Join-Path $PWD ('artifacts/pilot-process-' + [guid]::NewGuid().ToString(
 if ($LASTEXITCODE) { throw 'Guarded process checks failed; retain their evidence.' }
 ```
 
-The sample SDK location is local; CI supplies its explicitly installed pinned
+The sample resolves the host before preview. CI supplies its explicitly installed pinned
 SDK. Computing a hash identifies bytes, not their review or authorization.
 Execution requires a reviewed build and the declared effects in
 [test effects](test-effects.md). The wrapper holds its own DLL read-only, rejects

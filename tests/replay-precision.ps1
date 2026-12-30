@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (@(@($Prepare,$Run,$Plan) | Where-Object { $_ }).Count -ne 1) { throw 'Choose exactly one of -Plan, -Prepare or -Run.' }
 $repo = Split-Path -Parent $PSScriptRoot
-$sdk = Join-Path $repo '.tools/dotnet/dotnet.exe'
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
 $assembly = if($AssemblyPath){[IO.Path]::GetFullPath($AssemblyPath)}else{Join-Path $repo 'bin/issue14/F10Recorder.WorkerChecks.dll'}
 $root = [IO.Path]::GetFullPath($OutputRoot)
 $planPath = [IO.Path]::GetFullPath($PlanFile)
@@ -40,6 +40,7 @@ if ($Prepare) {
 }
 $record = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
 if($record.root -ne $root -or $record.mode -ne $Mode -or $record.engineRoot -ne $engineRootPath){throw 'Launch differs from the frozen plan.'}
+if ($record.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
 foreach($f in $record.files.PSObject.Properties){if((Get-FileHash -LiteralPath $f.Name).Hash -ne $f.Value){throw "Precision identity changed: $($f.Name)"}}
 $env:DOTNET_CLI_HOME=Join-Path $repo '.tools/home'
 $arguments=@($assembly,'--replay-precision',$planPath,(Get-FileHash -LiteralPath $planPath).Hash)

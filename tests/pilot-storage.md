@@ -22,7 +22,7 @@ No PATH/engine discovery, provisioning or automatic build happens in the wrapper
 ## Build and checks
 
 Use the pinned SDK from `global.json`, an existing package cache and a dedicated
-artifact output. For example, with `$sdk` set to that absolute `dotnet.exe` path:
+artifact output. Resolve the host before preview with `$sdk = ./resolve-sdk.ps1 -Inspect`.
 
 ```powershell
 $build = Join-Path $PWD 'artifacts/pilot-storage-build'

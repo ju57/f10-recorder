@@ -5,7 +5,7 @@ if($Plan){'One pinned helper; 45s work/60s outer including5s cleanup; 512MiB/409
 $rootPath=[IO.Path]::GetFullPath($Root);$helperPath=(Resolve-Path -LiteralPath $Helper).Path
 $prefix=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../artifacts/issue83-same-capture-plan-20261114'))+'\'
 if(-not$rootPath.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)-or(Test-Path -LiteralPath $rootPath)){throw 'Fresh readiness dummy root required'}
-$runtime=(Resolve-Path (Join-Path $PSScriptRoot '../.tools/dotnet/dotnet.exe')).Path
+$runtime = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
 $start=[Diagnostics.ProcessStartInfo]::new($runtime);$start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
 foreach($argument in @($helperPath,$Selector,$rootPath)){$start.ArgumentList.Add($argument)}
 $watch=[Diagnostics.Stopwatch]::StartNew();$owned=$null;$errorText=$null;$forced=$false;$exitCode=$null;$peak=0L;$handles=0

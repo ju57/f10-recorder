@@ -1,7 +1,8 @@
 param([Parameter(Mandatory)][string]$Package, [switch]$NoBuild, [string]$Dotnet)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $Dotnet) { $Dotnet = Join-Path $root '.tools/dotnet/dotnet.exe'; if (-not (Test-Path -LiteralPath $Dotnet)) { $Dotnet = (Get-Command dotnet -ErrorAction Stop).Source } }
+if (-not $Dotnet) { $Dotnet = $env:F10_DOTNET }
+$Dotnet = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Dotnet $Dotnet
 $env:DOTNET_ROOT = Split-Path -Parent $Dotnet
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 $env:DOTNET_CLI_HOME = Join-Path $root '.tools/home'

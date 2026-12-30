@@ -1,13 +1,62 @@
+<#
+.SYNOPSIS
+Prepare the repository SDK, or reuse a compatible host.
+.PARAMETER ArchivePath
+Use a local copy of the Microsoft Windows x64 SDK zip. The repository digest still applies.
+#>
+[CmdletBinding()]
+param([string]$ArchivePath)
 $ErrorActionPreference = 'Stop'
-$sdkVersion = '10.0.401'
-$sdkUrl = 'https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.401/dotnet-sdk-10.0.401-win-x64.zip'
-$sdkSha512 = '24b670ad3d923bfcf47df6c3b034152398b42f6dbc388e10d783aee1cfb5e5817d399fc0ae2a12cfa822a55e61d34830ccb15c50ef6efee437ab874bb7c79430'
-$directory = Join-Path $PSScriptRoot '.tools'
-$executable = Join-Path $directory 'dotnet\dotnet.exe'
-if (Test-Path -LiteralPath $executable) { if ((& $executable --version) -eq $sdkVersion) { Write-Host "Workspace SDK $sdkVersion already available."; return } }
-New-Item -ItemType Directory -Force -Path $directory | Out-Null
-$archive = Join-Path $directory 'dotnet-sdk.zip'
-Invoke-WebRequest -Uri $sdkUrl -OutFile $archive
-if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ne $sdkSha512) { throw 'SDK SHA-512 verification failed.' }
-Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $directory 'dotnet') -Force
-Write-Host "Workspace SDK ready. Run .\build.ps1 to restore and build Avalonia."
+$existing = & (Join-Path $PSScriptRoot 'resolve-sdk.ps1') -Optional
+if ($existing) { return }
+if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+    throw 'Only Windows x64 has an approved download. Supply a compatible SDK via F10_DOTNET or PATH.'
+}
+$policy = & (Join-Path $PSScriptRoot 'sdk-policy.ps1')
+$version = $policy.Version
+if ($policy.Sha512 -notmatch '^[0-9a-f]{128}$') { throw "No approved Windows x64 checksum for $version." }
+$cache = [IO.Directory]::CreateDirectory((Split-Path $policy.Directory)).FullName
+$timer = [Diagnostics.Stopwatch]::StartNew()
+while ($true) {
+    try {
+        $lease = [IO.File]::Open("$($policy.Directory).lock", 'OpenOrCreate', 'ReadWrite', 'None')
+        break
+    } catch [IO.IOException] {
+        if (($_.Exception.HResult -band 65535) -ne 32 -or $timer.Elapsed.TotalMinutes -ge 5) { throw }
+        Start-Sleep -Milliseconds 250
+    }
+}
+try {
+    # A peer may have published while we waited. Never repair in place.
+    $existing = & (Join-Path $PSScriptRoot 'resolve-sdk.ps1') -Optional
+    if ($existing) { return }
+    if (Test-Path -LiteralPath $policy.Directory) {
+        throw "Unverified SDK at $($policy.Directory). Preserve it and choose a new F10_SDK_CACHE."
+    }
+    $volume = (Get-Item -LiteralPath $cache).PSDrive
+    if ($volume.Free -lt 3GB) { throw "Need 3 GiB free for SDK download and extraction under $cache." }
+    $stage = Join-Path $cache "$version-$([guid]::NewGuid())"
+    $download = -not $ArchivePath
+    if ($download) {
+        $ArchivePath = "$stage.zip"
+        $url = "https://builds.dotnet.microsoft.com/dotnet/Sdk/$version/dotnet-sdk-$version-win-x64.zip"
+        Invoke-WebRequest -Uri $url -OutFile $ArchivePath
+    }
+    $file = [IO.File]::OpenRead((Get-Item -LiteralPath $ArchivePath).FullName)
+    try {
+        if ((Get-FileHash -InputStream $file -Algorithm SHA512).Hash -ne $policy.Sha512) {
+            throw "SDK SHA-512 verification failed. Preserved $ArchivePath."
+        }
+        $file.Position = 0
+        [IO.Compression.ZipFile]::ExtractToDirectory($file, $stage)
+    } finally { $file.Dispose() }
+    $hostPath = Join-Path $stage 'dotnet.exe'
+    $null = & (Join-Path $PSScriptRoot 'resolve-sdk.ps1') -Dotnet $hostPath -Exact
+    @{ archive = $policy.Sha512; host = (Get-FileHash -LiteralPath $hostPath).Hash } |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'verified.json')
+    [IO.Directory]::Move($stage, $policy.Directory)
+    $null = & (Join-Path $PSScriptRoot 'resolve-sdk.ps1')
+    if ($download -and (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA512).Hash -eq $policy.Sha512) {
+        Remove-Item -LiteralPath $ArchivePath
+    }
+} finally { $lease.Dispose() }

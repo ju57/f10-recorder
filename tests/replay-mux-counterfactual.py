@@ -6,6 +6,7 @@ decoded; compressed payload/clock checks isolate the header-placement change.
 from __future__ import annotations
 import argparse, contextlib, datetime as dt, importlib.util, json, math, os, sys, time
 from pathlib import Path
+from sdk_host import sdk_host
 import numpy as np
 
 HERE=Path(__file__).resolve();REPO=HERE.parents[1]
@@ -72,7 +73,7 @@ def prepare(args):
     bounds.update(children=16,seconds=300,child_seconds=40,outer_seconds=320,output_bytes=4500000000,
         early_stop_bytes=4000000000,stage_stdout_bytes=150000000,stage_derivative_bytes=1000000000,
         cumulative_helpers_before=258,metadata_helpers=1,cumulative_helpers_ceiling=276)
-    runtime=REPO/'artifacts/issue83/native-api/private-runtime-04';native=runtime/'host/NativeReplayPrototype.dll';dotnet=REPO/'.tools/dotnet/dotnet.exe'
+    runtime=REPO/'artifacts/issue83/native-api/private-runtime-04';native=runtime/'host/NativeReplayPrototype.dll';dotnet=sdk_host()
     runtime_files=list((runtime/'host').glob('*'))+list((runtime/'lib').glob('*.dll'))
     runtime_files=[p for p in runtime_files if p.is_file()]
     bindings=[HERE,HERE.with_name('replay-indexed-reference.py'),HERE.with_name('replay-hybrid-precision.py'),HERE.with_name('replay-hybrid-precision.ps1'),

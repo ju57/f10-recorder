@@ -2,7 +2,7 @@ param([Parameter(Mandatory)][string]$AssemblyPath,[Parameter(Mandatory)][string]
 $ErrorActionPreference='Stop'
 if(@($Prepare,$Plan,$Run).Where({$_}).Count -ne 1){throw 'Choose -Prepare, -Plan or -Run.'}
 if($Plan){return [pscustomobject]@{NativeHelpers=1;Seconds=20;MaximumRam=512000000;MaximumThreads=128;MaximumOutputs=1000000;MinimumFree=60000000000;Effects='One capability-only process activates pinned System32 H264 class factory, minimal H264 media type and local CodecAPI properties. No media samples/decoder ProcessInput or ProcessOutput/D3D manager/quality advice/playback/capture/GPU decode/publication/profile/settings/startup/NVIDIA/install.'}}
-$sdk=Join-Path (Split-Path $PSScriptRoot) '.tools/dotnet/dotnet.exe'
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
 if($Prepare){
  if(-not $OutputRoot -or (Test-Path -LiteralPath $OutputRoot) -or (Test-Path -LiteralPath $PlanFile)){throw 'Fresh explicit output/plan required.'}
  $hostRoot=Split-Path ([IO.Path]::GetFullPath($AssemblyPath));$files=[ordered]@{}
@@ -21,6 +21,7 @@ if($Prepare){
 if(-not $ExpectedPlanSha256 -or (Get-FileHash -LiteralPath $PlanFile).Hash -ne $ExpectedPlanSha256){throw 'Reviewed exact capability plan required.'}
 $p=Get-Content -LiteralPath $PlanFile -Raw|ConvertFrom-Json
 if($p.files.PSObject.Properties.Name -notcontains [IO.Path]::GetFullPath($AssemblyPath)){throw 'Wrong bound capability helper.'}
+if ($p.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
 foreach($f in $p.files.PSObject.Properties){if((Get-FileHash -LiteralPath $f.Name).Hash -ne $f.Value){throw "Bound capability input changed:$($f.Name)"}}
 $receipt="$PlanFile.controller.json";if(Test-Path -LiteralPath $receipt){throw 'Existing capability attempt; retain it.'}
 $argsList=@(('"'+[IO.Path]::GetFullPath($AssemblyPath)+'"'),('"'+[IO.Path]::GetFullPath($PlanFile)+'"'),$ExpectedPlanSha256)

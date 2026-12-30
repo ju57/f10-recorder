@@ -3,8 +3,7 @@ $ErrorActionPreference = 'Stop'
 if ($Download -and $Package) { throw 'Choose either -Package or -Download.' }
 if (-not $Download -and -not $Package) { throw 'Supply the pinned archive with -Package or explicitly choose -Download.' }
 $root = Split-Path -Parent $PSScriptRoot
-$sdk = Join-Path $root '.tools/dotnet/dotnet.exe'
-if (-not (Test-Path -LiteralPath $sdk)) { $sdk = (Get-Command dotnet -ErrorAction Stop).Source }
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1')
 $env:DOTNET_CLI_HOME = Join-Path $root '.tools/home'
 $env:NUGET_PACKAGES = Join-Path $root '.tools/packages'
 $env:DOTNET_ROOT = Split-Path -Parent $sdk

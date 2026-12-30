@@ -10,7 +10,8 @@ $p=Get-Content -LiteralPath $PlanFile -Raw|ConvertFrom-Json
 if($p.files.PSObject.Properties.Name -notcontains [IO.Path]::GetFullPath($AssemblyPath)){throw 'Wrong bound coordinator.'}
 foreach($f in $p.files.PSObject.Properties){if((Get-FileHash -LiteralPath $f.Name).Hash -ne $f.Value){throw "Bound file changed: $($f.Name)"}}
 $receipt="$PlanFile.controller.json";if(Test-Path -LiteralPath $receipt){throw 'Existing native cohort; retain it.'}
-$sdk=Join-Path (Split-Path $PSScriptRoot) '.tools/dotnet/dotnet.exe'
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
+if ($p.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
 $ownedArgs=@([IO.Path]::GetFullPath($AssemblyPath),'--native-api-run',[IO.Path]::GetFullPath($PlanFile),$ExpectedPlanSha256)
 $quoted=$ownedArgs|ForEach-Object{if($_.Contains('"')){throw 'Quotes unsupported.'};'"'+$_+'"'}
 $clock=[Diagnostics.Stopwatch]::StartNew();$owned=$null;$exit=$null;$failure=$null

@@ -37,7 +37,7 @@ for($dir=$data;$dir;$dir=[IO.Path]::GetDirectoryName($dir)){
         throw 'Linked experiment paths are unsupported.'
     }
 }
-$env:DOTNET_ROOT = Join-Path $root '.tools\dotnet'
+$env:DOTNET_ROOT = Split-Path -Parent (& (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect)
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $session = [Diagnostics.Process]::GetCurrentProcess().SessionId

@@ -1,6 +1,7 @@
 """THROWAWAY follow-up: persistent managed reader and combined boundary process."""
 import argparse, ctypes, importlib.util, json, math, msvcrt, os, shutil, subprocess, threading, time
 from pathlib import Path
+from sdk_host import sdk_host
 from fractions import Fraction
 
 HERE=Path(__file__).resolve()
@@ -25,7 +26,7 @@ class Worker:
         while (root/f'managed-reader-{num:02d}.json').exists():num+=1
         self.record=root/f'managed-reader-{num:02d}.json'
         self.log=open(root/f'managed-reader-{num:02d}.stderr.txt','wb')
-        self.host=REPO/'.tools/dotnet/dotnet.exe';self.dll=root/'reader-build/IndexedReaderPrototype.dll'
+        self.host=sdk_host();self.dll=root/'reader-build/IndexedReaderPrototype.dll'
         self.hashes={str(p):fixture.sha(p) for p in [self.host,*sorted((root/'reader-build').glob('*.dll')),
             *sorted((root/'reader-build').glob('*.json'))]}
         for path,digest in self.hashes.items():

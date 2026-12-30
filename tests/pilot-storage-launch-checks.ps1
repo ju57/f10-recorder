@@ -21,6 +21,8 @@ function Check([string]$Name,[scriptblock]$Body) {
 try {
     Check 'preview-with-absent-build-remains-inert' {
         $before=LaunchFiles
+        $unbound=& $wrapper -Plan
+        Require ($unbound.MissingExecutionRequirements -contains 'Sdk') 'Preview hid the missing reviewed host.'
         $absent=Join-Path $OutputRoot 'absent/F10Recorder.WorkerChecks.dll'
         $preview=& $wrapper -Plan -Checks -Sdk $blockedSdk -AssemblyPath $absent -ExpectedAssemblySha256 ('0'*64)
         Require ($preview.Arguments[0] -eq $absent) 'Preview substituted a default assembly.'

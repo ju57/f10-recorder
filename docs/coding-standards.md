@@ -29,6 +29,38 @@ Keep capture and export alive independently of UI controls. Send commands asynch
 - Await work without blocking the UI with `.Result`, `.Wait()` or `.GetAwaiter().GetResult()`. Forward the caller's cancellation token when supported. If an operation must finish despite cancellation, make that choice explicit and explain the boundary. Consume a `ValueTask` only once.
 - Catch specific exceptions where recovery is possible. Distinguish cancellation from failure, preserve the stack with `throw;` when rethrowing, and give the caller an actionable diagnostic. Explain intentionally ignored failures. Avoid repeated logging on every captured frame.
 
+## SDK selection
+
+From the repository root in PowerShell 7, run `$sdk = ./resolve-sdk.ps1`
+to print the selected version and capture the absolute host path. Use
+`& $sdk` in place of bare `dotnet` in the checks below when the SDK is
+outside PATH. The Python source and metrics checks use `pwsh` for lookup.
+
+Resolution follows [global.json](../global.json), including stable patches
+in the same feature band. The first compatible host wins in this order.
+
+1. `$env:F10_DOTNET`, an absolute path to the host executable. An invalid
+   override stops selection. Remove the variable to resume automatic selection.
+2. The worktree's existing `.tools/dotnet` host.
+3. The verified version under `%LOCALAPPDATA%/F10Recorder/sdk/<version>`
+   on Windows. Set `F10_SDK_CACHE` to an absolute, private local directory
+   to isolate the cache. Use the same directory in all participating worktrees.
+4. A compatible host on PATH.
+
+Only [explicit setup](../setup-development.ps1) downloads a missing SDK.
+Windows x64 setup needs 3 GiB free and verifies the zip against the
+[approved SHA-512](../sdk-checksums.json) before staging. Update this
+digest independently from the Microsoft release checksum when changing
+the pin. Use `-ArchivePath` for an existing zip. Setup preserves supplied
+archives, failed attempts and existing versions. It removes its own
+download only after successful publication. No system SDK or PATH changes
+are required. Other platforms need an existing compatible host.
+
+Use `./resolve-sdk.ps1 -Inspect` for a file-only lookup before preparing
+a frozen plan. Recheck the selected host against the reviewed inputs
+before execution. Regenerate and review a plan if the host changes.
+Run `./tests/sdk.ps1` for offline fixture checks under ignored `artifacts/`.
+
 ## Run the C# checks
 
 Use the [pinned SDK](../global.json) on PATH from the repository root.

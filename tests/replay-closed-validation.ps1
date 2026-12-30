@@ -11,7 +11,6 @@ param(
 $ErrorActionPreference = 'Stop'
 if (@(@($Plan,$Prepare,$Run) | Where-Object { $_ }).Count -ne 1) { throw 'Choose one mode.' }
 $repo = Split-Path -Parent $PSScriptRoot
-$sdk = Join-Path $repo '.tools/dotnet/dotnet.exe'
 $assembly = [IO.Path]::GetFullPath($AssemblyPath); $root = [IO.Path]::GetFullPath($OutputRoot)
 $planPath = [IO.Path]::GetFullPath($PlanFile); $source = [IO.Path]::GetFullPath($DummySource)
 $media = [IO.Path]::GetFullPath($MediaFile); $engineDirectory = [IO.Path]::GetFullPath($EngineRoot)
@@ -20,6 +19,7 @@ foreach ($path in @($root,$planPath,$source,$media)) { if (-not $path.StartsWith
 if ($planPath.StartsWith($root + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'Plan must be outside fresh output.' }
 $effects = 'Onehelper/twoCPU full decoders;210s whole-run/5s cleanup;26GB retained-family cap60GB floor. One750MB owned copy then hardlink of existing closed MP4, real replay storage callbacks,30s warmup per mode. No acquisition, encoder, GPU, UI, devices, startup/preferences/model activation; publication intentionally suppressed and failed live cases stay failed.'
 if ($Plan) { return [pscustomobject]@{root=$root;maximumChildren=3;deadlineSeconds=210;budgetBytes=26000000000;floorBytes=60000000000;effects=$effects} }
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
 if ($Prepare) {
     if ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $planPath)) { throw 'Fresh plan/output required.' }
     $files = [ordered]@{}
@@ -31,6 +31,7 @@ if ($Prepare) {
 if (-not $ExpectedPlanSha256 -or (Get-FileHash -LiteralPath $planPath).Hash -ne $ExpectedPlanSha256) { throw 'Reviewed diagnostic plan changed.' }
 $record = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
 if ($record.root -ne $root -or $record.media -ne $media -or $record.dummySource -ne $source -or $record.engineRoot -ne $engineDirectory) { throw 'Launch differs from plan.' }
+if ($record.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
 foreach ($file in $record.files.PSObject.Properties) { if ((Get-FileHash -LiteralPath $file.Name).Hash -ne $file.Value) { throw 'Bound diagnostic input changed.' } }
 $stdout = "$planPath.stdout.txt"; $stderr = "$planPath.stderr.txt"; $receipt = "$planPath.controller.json"
 if (Test-Path -LiteralPath $receipt) { throw 'Attempt already started; retain it.' }

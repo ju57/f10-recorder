@@ -1,16 +1,22 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 GuardTests.Run();
+// dotnet run sets the apphost's architecture-specific root to the selected CLI.
+var root = Environment.GetEnvironmentVariable($"DOTNET_ROOT_{RuntimeInformation.ProcessArchitecture.ToString().ToUpperInvariant()}");
+var host = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
+var sdk = Path.GetFileName(Environment.ProcessPath) == host ? Environment.ProcessPath!
+    : string.IsNullOrEmpty(root) ? host : Path.Combine(root, host);
 string? windowsPath = null;
 var findings = new List<string>();
 foreach (string layer in new[] { "Core", "Windows", "Desktop" })
 {
     string project = $"projects/F10Recorder.{layer}/F10Recorder.{layer}.csproj";
-    var start = new ProcessStartInfo("dotnet")
+    var start = new ProcessStartInfo(sdk)
     {
         RedirectStandardOutput = true,
         ArgumentList =

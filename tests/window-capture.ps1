@@ -7,8 +7,7 @@ $data=Join-Path $root ('artifacts/window-'+$Mode.ToLowerInvariant()+'-'+(Get-Dat
 $launch=Get-VerificationLaunchPlan -Suite WindowCapture -Mode $Mode -Root $root -DataDirectory $data -Desktop (Join-Path $output 'app/F10Recorder.Desktop.exe')
 Assert-VerificationLaunchPlan $launch
 if ($Plan) { return $launch }
-$sdk=Join-Path $root '.tools/dotnet/dotnet.exe'
-if(-not(Test-Path -LiteralPath $sdk)){$sdk=(Get-Command dotnet -ErrorAction Stop).Source}
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1')
 $env:DOTNET_CLI_HOME=Join-Path $root '.tools/home'
 $env:NUGET_PACKAGES=Join-Path $root '.tools/packages'
 $env:DOTNET_ROOT=Split-Path -Parent $sdk

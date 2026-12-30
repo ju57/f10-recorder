@@ -9,8 +9,7 @@ $mode = if ($LiveDesktop) { 'LiveDesktop' } else { 'Synthetic' }
 $launch = Get-VerificationLaunchPlan -Suite Worker -Mode $mode -Root $root -DataDirectory $data -Desktop $desktop -SoakSeconds $SoakSeconds -FramesPerSecond $FramesPerSecond -GpuFixture:$GpuFixture
 Assert-VerificationLaunchPlan $launch
 if ($Plan) { return $launch }
-$sdk = Join-Path $root '.tools\dotnet\dotnet.exe'
-if (-not (Test-Path -LiteralPath $sdk)) { $sdk = (Get-Command dotnet -ErrorAction Stop).Source }
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1')
 $env:DOTNET_CLI_HOME = Join-Path $root '.tools\home'
 $env:NUGET_PACKAGES = Join-Path $root '.tools\packages'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'

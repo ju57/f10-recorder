@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (@(@($Plan,$Prepare,$Run) | Where-Object { $_ }).Count -ne 1) { throw 'Choose exactly one mode.' }
 $repo = Split-Path -Parent $PSScriptRoot
-$sdk = Join-Path $repo '.tools/dotnet/dotnet.exe'
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
 $assembly = [IO.Path]::GetFullPath($AssemblyPath)
 $root = [IO.Path]::GetFullPath($OutputRoot)
 $planPath = [IO.Path]::GetFullPath($PlanFile)
@@ -36,6 +36,7 @@ if ($Prepare) {
 $record = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
 if (-not $ExpectedPlanSha256 -or (Get-FileHash -LiteralPath $planPath).Hash -ne $ExpectedPlanSha256) { throw 'Reviewed plan identity changed.' }
 if ($record.root -ne $root -or $record.dummySource -ne $source) { throw 'Probe differs from frozen plan.' }
+if ($record.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
 foreach ($file in $record.files.PSObject.Properties) { if ((Get-FileHash -LiteralPath $file.Name).Hash -ne $file.Value) { throw 'Probe input changed.' } }
 $stdout = "$planPath.stdout.txt"; $stderr = "$planPath.stderr.txt"; $receipt = "$planPath.controller.json"
 if (Test-Path -LiteralPath $receipt) { throw 'Attempt already started; retain it.' }

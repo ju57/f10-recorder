@@ -18,7 +18,7 @@ foreach ($binding in $admission.Files.PSObject.Properties) {
     } else { $hash = (Get-FileHash -LiteralPath $binding.Name).Hash }
     if ($hash -ne $binding.Value) { throw "Changed binding: $($binding.Name)" }
 }
-$sdk = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.tools/dotnet/dotnet.exe'))
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
 $assembly = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10Recorder.WorkerChecks.dll'))
 foreach ($role in @($sdk,$assembly)) { if ($admission.Files.PSObject.Properties.Name -notcontains $role) { throw 'Unbound actual runtime.' } }
 if ([datetime]::UtcNow.AddSeconds(75) -ge ([datetime]$admission.ExpiresUtc).ToUniversalTime()) { throw 'Complete AAC-copy admission window expired.' }

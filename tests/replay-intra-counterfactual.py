@@ -7,6 +7,7 @@ freshly decoded. No capture settings or installed binaries are modified.
 from __future__ import annotations
 import argparse, contextlib, datetime as dt, importlib.util, json, re, sys, time
 from pathlib import Path
+from sdk_host import sdk_host
 
 HERE=Path(__file__).resolve();REPO=HERE.parents[1]
 s=importlib.util.spec_from_file_location('mux',HERE.with_name('replay-mux-counterfactual.py'))
@@ -21,7 +22,7 @@ def prepare(args):
     previous=json.loads(predecessor.read_text());movie=Path(previous['movie'])
     mux_plan=REPO/'artifacts/issue83/plans/mux-stage-01.json';mux=json.loads(mux_plan.read_text())
     native_root=REPO/'artifacts/issue83/native-api/intra-private-01/host';native=native_root/'NativeReplayPrototype.dll'
-    lib=REPO/'artifacts/issue83/native-api/private-runtime-04/lib';dotnet=REPO/'.tools/dotnet/dotnet.exe'
+    lib=REPO/'artifacts/issue83/native-api/private-runtime-04/lib';dotnet=sdk_host()
     runtime=[p for p in native_root.glob('*') if p.is_file()]+list(lib.glob('*.dll'))
     bindings=[HERE,HERE.with_name('replay-mux-counterfactual.py'),HERE.with_name('replay-indexed-reference.py'),HERE.with_name('replay-hybrid-precision.py'),HERE.with_name('replay-hybrid-precision.ps1'),
         HERE.with_name('indexed-reader-prototype.py'),HERE.with_name('precision-export-prototype.py'),Path(sys.executable),dotnet,movie,predecessor,mux_plan,

@@ -32,7 +32,8 @@ $effects = [pscustomobject]@{
 }
 if ($Plan) { return $effects }
 if ($DesktopOnly -and -not $SnapshotsPath) { throw 'Supply real worker snapshots with -SnapshotsPath.' }
-if (-not $Dotnet) { $Dotnet = Join-Path $root '.tools/dotnet/dotnet.exe'; if (-not (Test-Path -LiteralPath $Dotnet)) { $Dotnet = (Get-Command dotnet -ErrorAction Stop).Source } }
+if (-not $Dotnet) { $Dotnet = $env:F10_DOTNET }
+$Dotnet = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Dotnet $Dotnet
 $env:DOTNET_ROOT = Split-Path -Parent $Dotnet
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 $env:DOTNET_CLI_HOME = if ($BudgetApplyOnly) { Join-Path $DataDirectory 'sdk-home' } else { Join-Path $root 'artifacts/profile-migration-sdk-home' }
