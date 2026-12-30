@@ -59,6 +59,36 @@ and device release, or confirms cancellation before starting. The
 coordinator records release before admitting the next session. Silence
 or a timeout leaves the turn occupied.
 
+For [bounded Worker and Desktop checks](test-effects.md#bounded-recording),
+use the shared controller checkpoint. A standalone executor may coordinate
+itself only after verifying that it has neither a parent nor an orchestrator.
+For delegated work the parent, orchestrator or explicitly designated
+coordinator prepares the turn. Verify this from the actual assignment.
+A session ID identifies a participant but cannot prove parentage, consent
+or absence of holds. If ownership is disputed or the parent disappears,
+stop until explicitly reassigned. Never promote a delegated executor.
+
+### Independent experiment plan review
+
+Before confirmation, give a separate read-only reviewer the draft,
+preview, history and relevant evidence. The reviewer checks the following.
+
+- Identify the unanswered question and why existing or offline evidence
+  cannot answer it. Check the method and observable pass and stop criteria.
+- Verify sources, disruptive effects, permission boundaries, private
+  profile and output isolation, and ownership of each process and device.
+- Check time, acquisition and storage limits across retries, competing
+  reservations, shutdown, evidence retention and recovery.
+- After technical failure, check the diagnosis, correction and affected
+  assumptions before another attempt.
+
+The reviewer reports approval or rejection and the evidence to the coordinator,
+who records it against the reviewed scope. This review grants no permission
+to record. Implementation code review remains separate.
+Reuse approval for unchanged eligible steps and retries. Renew it when
+the build, sources, scenarios, effects, permission scope, limits or relevant
+assumptions change. A new turn always requires fresh confirmation.
+
 ## Trial preparation
 
 For [bounded recording](test-effects.md#bounded-recording), use the sequence

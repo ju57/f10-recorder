@@ -138,6 +138,20 @@ _Avoid_: Last button press
 Retained footage after the **replay checkpoint** up to the **replay cutoff**. Without a checkpoint in that **capture session**, the available rolling history applies.
 _Avoid_: Incremental recording
 
+### Experiment coordination
+
+**Host turn**:
+Exclusive use of a shared host by one executor for one bounded attempt until the coordinator records release.
+_Avoid_: Recording permission
+
+**Turn receipt**:
+An expiring, single-use record binding a confirmed **host turn** to its executor, output, scenario and reviewed build.
+_Avoid_: Plan approval
+
+**Independent experiment plan review**:
+A read-only assessment of the need, method, acceptance criteria and safeguards for an experiment.
+_Avoid_: Implementation code review, recording consent
+
 ### Save lifecycle
 
 **Functional verification**:

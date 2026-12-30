@@ -35,24 +35,39 @@ Expect-Refusal { Get-BoundedSequence $batch (@('active-save')*4) $why } 'limit'
 
 # Simulate a host disappearing after approval. No controller or endpoint is touched.
 & {
-    function Get-BoundedWorker { throw 'Desktop host unavailable' }
-    $issued = [guid]::NewGuid()
-    Expect-Refusal { Get-BoundedSequence $issued desktop-save $why } 'Desktop host unavailable'
-    foreach ($index in 0..2) {
-        $output = Join-Path $PWD "artifacts/$issued-$index"
-        $turn = [guid]::NewGuid()
-        $receipt = Join-Path $PWD "artifacts/$turn.json"
-        Write-BoundedRecord $receipt @{
-            Output=$output; Owner=$env:CODEX_THREAD_ID; Host=[Environment]::MachineName; Turn=$turn
-            Scenario='desktop-save'; Revision='a'*40; Build=[guid]::NewGuid()
-            NoticeGiven=$true; HoldsChecked=$true; Reviewed=$true; ExpiresUtc=[DateTimeOffset]::UtcNow.AddMinutes(5)
-        }
-        $next = Invoke-BoundedStep $issued desktop-save $why -Turn $receipt -NoticeGiven -Confirmed -Correction 'Rechecked host'
-        if ($next.PreflightFailures -ne $index+1 -or $next.Acquisitions -or $next.Seconds -le 0 -or
-            $next.Bytes -ne ($index+1)*1GB -or (Test-Path $output)) { throw 'Lost issued preflight.' }
+    $isolated = [IO.Directory]::CreateDirectory((Join-Path $PWD "artifacts/check-$([guid]::NewGuid())")).FullName
+    function Get-BoundedScope { $isolated }
+    $workerPath = Get-BoundedWorker
+    function Get-BoundedWorker {
+        if ($missing) { throw 'Desktop host unavailable' }
+        $workerPath
     }
-    if ($next.Action -ne 'Exhausted') { throw 'Unlimited issued preflights.' }
-    Expect-Refusal { Invoke-BoundedStep $issued desktop-save $why -Turn $receipt -NoticeGiven -Confirmed } 'Exhausted'
+    $issued = [guid]::NewGuid()
+    $missing = $true
+    Expect-Refusal { Get-BoundedSequence $issued desktop-save $why } 'Desktop host unavailable'
+    $original = $env:CODEX_THREAD_ID
+    try {
+        $env:CODEX_THREAD_ID = [guid]::NewGuid()
+        $owner = $env:CODEX_THREAD_ID
+        foreach ($index in 0..2) {
+            $missing = $false
+            $draft = New-BoundedTurn $issued active-save $why $owner -Assignment Standalone
+            $output = $draft.Output
+            if (!$draft.Review) {
+                if ($index) { throw 'Repeated unchanged review.' }
+                Set-BoundedReview $draft.Turn Approved 'Offline host disappearance' -Reviewer ([guid]::NewGuid())
+            }
+            $receipt = Confirm-BoundedTurn $draft.Turn -Authorized -HoldsChecked -ResourcesChecked -NoticeGiven
+            $missing = $true
+            $next = Invoke-BoundedStep $issued active-save $why -Turn $receipt -NoticeGiven -Confirmed -Correction 'Rechecked host'
+            Stop-BoundedTurn $draft.Turn -ShutdownConfirmed
+            Close-BoundedTurn $draft.Turn -Release
+            if ($next.PreflightFailures -ne $index+1 -or $next.Acquisitions -or $next.Seconds -le 0 -or
+                $next.Bytes -ne ($index+1)*1GB -or (Test-Path $output)) { throw 'Lost issued preflight.' }
+        }
+        if ($next.Action -ne 'Exhausted') { throw 'Unlimited issued preflights.' }
+        Expect-Refusal { Invoke-BoundedStep $issued active-save $why -Turn $receipt -NoticeGiven -Confirmed } 'Exhausted'
+    } finally { $env:CODEX_THREAD_ID = $original }
 }
 
 # A failed preflight consumes elapsed time and storage but no acquisition.
