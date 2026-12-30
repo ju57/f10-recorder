@@ -21,6 +21,15 @@ internal sealed class AcquisitionWitness
         }
     }
 
+    internal void Retained()
+    {
+        AvailableBeforeSave = Volatile.Read(ref _completed);
+        if (AvailableBeforeSave < 4)
+        {
+            throw new IOException("Insufficient independent completed history at interruption.");
+        }
+    }
+
     internal void BeforeSave()
     {
         AvailableBeforeSave = Volatile.Read(ref _completed);

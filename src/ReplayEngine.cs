@@ -2484,6 +2484,11 @@ namespace F10Recorder
                             if (observed?.Available == true && !target.Available &&
                                 observed.Generation == binding.InterruptedGeneration)
                             {
+                                if (storage.Bounded != null)
+                                {
+                                    // A read-only motion probe is an additional acquisition too.
+                                    break;
+                                }
                                 target = WindowReplayProfile.ForSession(CheckReturn(observed, target), null);
                             }
                         }
@@ -2518,6 +2523,14 @@ namespace F10Recorder
                                 stopping.GetAwaiter().GetResult();
                                 CompleteStorageCapture();
                                 capturing = false;
+                                if (privateAttempted && target?.Phase == CapturePhase.TargetMinimized &&
+                                    current.CaptureProducerAbsent && CaptureClosedSafely &&
+                                    storage.Bounded.CanAwaitRestoration)
+                                {
+                                    // Only the reviewed two-capture scenario can await restoration.
+                                    // OpenSegments still gates the second launch on a completed retained save.
+                                    privateAttempted = false;
+                                }
                             }
                             ConfirmWindowStop();
                             if (capture.Paused || capture.RestartPending)

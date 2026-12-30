@@ -16,6 +16,11 @@ internal sealed class BoundedVolume
         Allocations = Array.AsReadOnly(allocations);
     }
 
+    internal bool Interruption
+    {
+        get; private init;
+    }
+
     public ReplayVolumeCapacity Capacity
     {
         get;
@@ -74,7 +79,7 @@ internal sealed class BoundedVolume
         return reasons.ToArray();
     }
 
-    internal static BoundedVolume Plan(ReplayVolumeCapacity capacity)
+    internal static BoundedVolume Plan(ReplayVolumeCapacity capacity, bool interruption = false)
     {
         long unit = capacity.AllocationUnit;
         if (string.IsNullOrWhiteSpace(capacity.Volume) || capacity.AvailableBytes < 0
@@ -83,8 +88,12 @@ internal sealed class BoundedVolume
             throw new IOException("Missing volume identity, allocation unit or caller-visible free space.");
         }
         // Allow a full additional allocation unit per entry. No credit for links, rotation or retirement.
-        Allocation Reserve(string role, int mib, int entries) =>
-            new(role, (long)mib << 20, entries, checked(((long)mib << 20) + unit * entries));
+        Allocation Reserve(string role, int mib, int entries)
+        {
+            int copies = interruption ? 2 : 1;
+            return new(role, (long)mib * copies << 20, entries * copies,
+                checked(((long)mib << 20) + unit * entries) * copies);
+        }
 
         return new(capacity, [
             Reserve("capture", 128, 128),
@@ -96,7 +105,10 @@ internal sealed class BoundedVolume
             Reserve("retention", 32, 128),
             Reserve("observation", 32 * FunctionalWatchdog.HeartbeatSeconds, 128),
             Reserve("shutdown", 32 * FunctionalWatchdog.ShutdownSeconds, 128)
-        ]);
+        ])
+        {
+            Interruption = interruption
+        };
     }
 }
 

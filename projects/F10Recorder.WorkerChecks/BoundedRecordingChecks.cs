@@ -111,15 +111,23 @@ internal static class BoundedRecordingChecks
         string receipt = Path.GetFullPath(Path.Combine(root, $"{turn:D}.json"));
         var approval = new ScenarioTurn(turn, owner, Environment.MachineName, root,
             typeof(ScenarioTurn).Module.ModuleVersionId, ScenarioTurn.CurrentRevision, DateTimeOffset.UtcNow.AddMinutes(2),
-            true, true, true);
+            true, true, true, "active-save");
         File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
-        if (ScenarioTurn.Consume(receipt, root, owner) != approval)
+        try
+        {
+            ScenarioTurn.Consume(receipt, root, owner, "window-interruption");
+            throw new InvalidOperationException("Active-save review allowed a second capture.");
+        }
+        catch (IOException)
+        {
+        }
+        if (ScenarioTurn.Consume(receipt, root, owner, "active-save") != approval)
         {
             throw new IOException("Reviewed receipt changed.");
         }
         try
         {
-            ScenarioTurn.Consume(receipt, root, owner);
+            ScenarioTurn.Consume(receipt, root, owner, "active-save");
             throw new InvalidOperationException("Reused turn authorized another capture.");
         }
         catch (IOException)
@@ -423,6 +431,7 @@ internal static class BoundedRecordingChecks
         {
             throw new IOException("Missing reviewed background run contract.");
         }
+        WindowInterruptionChecks.Preview(output, plan);
         var volume = plan.GetProperty("Volumes")[0];
         var reservation = plan.GetProperty("ReservationPlan")[0];
         if (reservation.GetProperty("budget").GetInt64() != volume.GetProperty("CommitmentBytes").GetInt64()

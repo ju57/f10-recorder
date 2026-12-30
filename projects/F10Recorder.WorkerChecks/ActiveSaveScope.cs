@@ -7,6 +7,38 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
 {
     readonly string _scope = ReplayReferenceModel.Hash(root);
     int _saves;
+    volatile bool _restored;
+    volatile bool _expectMinimize;
+    public bool CanAwaitRestoration => volume.Interruption && _expectMinimize && !_restored && Exited;
+    internal void ExpectMinimize() => _expectMinimize = true;
+
+    internal void PrepareRestoration()
+    {
+        Writer.RequireOpen();
+        if (!CanAwaitRestoration || _producer == null || _producer.ExitCode != 0 || _segments == null
+            || Volatile.Read(ref _saves) != 1)
+        {
+            throw new IOException("Missing verified stop and retained save before restoration.");
+        }
+        _segments.Dispose();
+        if (Failures.Length != 0)
+        {
+            throw new IOException(string.Join(" ", Failures));
+        }
+        _producer.Dispose();
+        _producer = null;
+        _segments = null;
+        Witness = new();
+        _remaining = 128L << 20;
+        _saves = 0;
+        _restored = true;
+    }
+
+    internal int Launches
+    {
+        get; private set;
+    }
+    internal bool? RestorationAttempted { get; private set; } = false;
     long _remaining = 128L << 20;
     long _metadata = 16L << 20;
     internal bool MetadataExceeded => Interlocked.Read(ref _metadata) < 0;
@@ -32,8 +64,15 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
 
     public void BeforeLaunch()
     {
-        Attempted = null;
-        Record("launch-pending", new
+        if (_restored)
+        {
+            RestorationAttempted = null;
+        }
+        else
+        {
+            Attempted = null;
+        }
+        Record(_restored ? "restored-launch-pending" : "launch-pending", new
         {
             state = "uncertain",
             rehearsal = fixture.Marker == Guid.Empty,
@@ -47,8 +86,13 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
     {
         _producer = System.Diagnostics.Process.GetProcessById(pid);
         _ = _producer.Handle;
+        Launches++;
+        if (_restored)
+        {
+            RestorationAttempted = true;
+        }
         Attempted = true;
-        Record("producer", new
+        Record(_restored ? "restored-producer" : "producer", new
         {
             pid,
             started = _producer.StartTime.ToUniversalTime(),
@@ -60,7 +104,7 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
     internal BoundedWriter Writer { get; } = writer ?? new(volume);
     internal string[] Failures => _segments?.Failures ?? [];
     internal bool Exited => _producer?.HasExited == true;
-    internal AcquisitionWitness Witness { get; } = new();
+    internal AcquisitionWitness Witness { get; private set; } = new();
     public WindowSelection Fixture => fixture;
     public long OutputLimit => 128L << 20;
 
@@ -117,10 +161,11 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
         string cache = Path.GetDirectoryName(directory) ?? throw new IOException("Missing private cache.");
         Validate(settings, cache, WindowCanvas.FullHd);
         Headroom(directory, settings.OutputDirectory);
-        if (_segments != null || target.ProcessId != fixture.ProcessId || target.Handle != fixture.Handle
+        if (_segments != null || Launches != (_restored ? 1 : 0)
+            || target.ProcessStartedUtcTicks != fixture.ProcessStartedUtcTicks || target.ProcessId != fixture.ProcessId || target.Handle != fixture.Handle
             || !WindowCaptureTarget.Present(fixture) || !WindowReplayProfile.ReferenceSize(target))
         {
-            throw new IOException("Expected one launch for the original owned 1080p window.");
+            throw new IOException("Expected an admitted launch for the original owned 1080p window.");
         }
         _segments = new(directory, bytes =>
         {

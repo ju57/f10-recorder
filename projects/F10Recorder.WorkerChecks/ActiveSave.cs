@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace F10Recorder;
 
-internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch elapsed)
+internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stopwatch elapsed)
 {
     readonly BoundedWriter _writer = new(volume);
     readonly object _launch = new();
@@ -19,7 +19,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
     bool _decoderRunning;
     string _stage = "admission";
 
-    internal static int Run(string root, string receipt, BoundedVolume volume, string preview)
+    internal static int Run(string root, string receipt, BoundedVolume volume, string preview, string name)
     {
         if (!MediaDependency.SupportsWindowEpoch || Environment.GetEnvironmentVariable("FFREPORT") != null
             || !Guid.TryParse(Environment.GetEnvironmentVariable("CODEX_THREAD_ID"), out Guid owner))
@@ -31,7 +31,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         ScenarioTurn turn;
         try
         {
-            turn = ScenarioTurn.Consume(receipt, root, owner);
+            turn = ScenarioTurn.Consume(receipt, root, owner, name);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -49,17 +49,19 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         string verdict = "inconclusive";
         string? failure = null;
         ScenarioReservation? reservation = null;
-        void Record(string name)
+        void Record(string stageFile)
         {
             var result = new
             {
-                scenario = "active-save",
+                scenario = name,
                 stage = scenario._stage,
                 owner,
                 turn,
                 verdict,
                 failure,
                 attempted = scenario._scope == null ? false : scenario._scope.Attempted,
+                restorationAttempted = scenario._scope?.RestorationAttempted,
+                acquisitions = scenario._scope?.Launches,
                 availableSegments = scenario._scope?.Witness.AvailableBeforeSave,
                 recordingUpperSeconds = scenario._stop > 0 ? scenario._stop - scenario._start : (double?)null,
                 totalSeconds = elapsed.Elapsed.TotalSeconds,
@@ -73,7 +75,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 evidence = root
             };
             string json = JsonSerializer.Serialize(result);
-            File.WriteAllText(Path.Combine(root, name + ".json"), json);
+            File.WriteAllText(Path.Combine(root, stageFile + ".json"), json);
             Console.WriteLine(json);
         }
 
@@ -91,7 +93,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                     }
                     else
                     {
-                        failure = "No independently decoded acquisition within the accepted save.";
+                        failure = scenario._inconclusive ?? "No independently decoded acquisition within the accepted save.";
                     }
                 }
                 catch (Exception error)
@@ -166,7 +168,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         using (var watch = FunctionalWatchdog.Start(TimeSpan.FromSeconds(25), Stopwatch.StartNew()))
         {
             _writer.Start(competing, watch, Shutdown);
-            // Bind every allocation upfront, including all 32 chunks, one snapshot, one
+            // Bind each capture upfront, including all 32 chunks, one snapshot, one
             // managed MP4, observed transport prefixes, pinned engine and private metadata.
             _writer.BeforeWrite(volume.StopBytes);
             Poll();
@@ -195,6 +197,10 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             }
             try
             {
+                if (volume.Interruption)
+                {
+                    InterruptAndRestore(_worker, _scope, _counter);
+                }
                 _stage = "warm-up";
                 WorkerStatus before;
                 do
@@ -272,6 +278,10 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         using var decoderWatch = FunctionalWatchdog.Start(TimeSpan.FromSeconds(15), Stopwatch.StartNew());
         var timing = done.Metrics.LastSaveTiming;
         CheckStorage();
+        if (volume.Interruption)
+        {
+            return VerifyRestoration(admission, done, video, _scope);
+        }
         return CounterDecoder.Verify(root, video, done.Metrics.LastSaveAvailableSeconds,
             admission.ReplayRequestedQpc ?? 0, timing?.Accepted ?? long.MaxValue,
             timing?.PublicationStarted ?? 0, _scope.Witness, CheckStorage, value => _decoderRunning = value);
