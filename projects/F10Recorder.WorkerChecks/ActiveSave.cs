@@ -180,9 +180,11 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 }
                 _counter = new BackgroundCounter();
                 var choice = _counter.Start(root);
-                if (choice?.ProcessId != Environment.ProcessId)
+                if (choice == null || choice.ProcessId != _counter.ProcessId || choice.ProcessId == Environment.ProcessId
+                    || !WindowCaptureTarget.List(choice.Executable, choice.ClassName)
+                        .Any(item => item.Handle == choice.Handle && item.ProcessId == choice.ProcessId))
                 {
-                    throw new IOException("Controlled window belongs to another process.");
+                    throw new IOException("Owned counter is not independently selectable by the worker.");
                 }
                 _row = new WindowPickerItem(choice);
                 _scope = new ActiveSaveScope(root, _row.Selection, volume, _writer);

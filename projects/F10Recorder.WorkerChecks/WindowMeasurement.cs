@@ -50,7 +50,9 @@ internal static class WindowMeasurement
                 var style = base.CreateParams;
                 if (_background)
                 {
-                    style.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+                    // Keep the fixture unowned for ordinary worker enumeration.
+                    // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, without WS_EX_APPWINDOW.
+                    style.ExStyle = (style.ExStyle & ~0x40000) | 0x08000080;
                 }
                 return style;
             }
@@ -58,7 +60,6 @@ internal static class WindowMeasurement
         internal CounterWindow(bool background = false)
         {
             _background = background;
-            ShowInTaskbar = !background;
             FormBorderStyle = Forms.FormBorderStyle.None;
             StartPosition = Forms.FormStartPosition.Manual;
             Bounds = new(0, 0, 1920, 1080);

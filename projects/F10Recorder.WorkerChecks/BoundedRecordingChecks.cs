@@ -119,23 +119,22 @@ internal static class BoundedRecordingChecks
         {
         }
         var blockedPipe = new SegmentPipes(Directory.CreateDirectory(Path.Combine(root, "blocked")).FullName, _ => { });
-        using (var client = new System.IO.Pipes.NamedPipeClientStream(".", blockedPipe.Name(0),
-            System.IO.Pipes.PipeDirection.Out))
+        try
         {
-            try
-            {
-                client.Connect(1000);
-                client.WriteByte(1);
-                client.WaitForPipeDrain();
-            }
-            finally
-            {
-                blockedPipe.Dispose();
-            }
-            if (blockedPipe.Failures.Length == 0)
-            {
-                throw new IOException("Connected producer interruption was mistaken for an unused slot.");
-            }
+            using var client = new System.IO.Pipes.NamedPipeClientStream(".", blockedPipe.Name(0),
+                System.IO.Pipes.PipeDirection.Out);
+            client.Connect(1000);
+            client.WriteByte(1);
+            client.WaitForPipeDrain();
+            blockedPipe.Dispose();
+        }
+        finally
+        {
+            blockedPipe.Dispose();
+        }
+        if (blockedPipe.Failures.Length == 0)
+        {
+            throw new IOException("Connected producer interruption was mistaken for an unused slot.");
         }
         byte[] counter = [255, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             0, 255, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255];
@@ -411,6 +410,8 @@ internal static class BoundedRecordingChecks
         using var result = JsonDocument.Parse(buffer.ToString());
         var plan = result.RootElement;
         if (plan.GetProperty("ForegroundRequired").GetBoolean()
+            || plan.GetProperty("FixtureHost").GetString() == Environment.ProcessPath
+            || plan.GetProperty("FixtureHostSha256").GetString()?.Length != 64
             || plan.GetProperty("RunArguments").GetArrayLength() != 6)
         {
             throw new IOException("Missing reviewed background run contract.");

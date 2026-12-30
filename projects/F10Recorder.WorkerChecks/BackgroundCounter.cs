@@ -7,9 +7,14 @@ namespace F10Recorder;
 
 internal sealed class BackgroundCounter
 {
-    readonly TaskCompletionSource<WindowCaptureChoice> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    volatile bool _closing;
+    Process? _process;
+    Task? _paints;
+    internal int? ProcessId => _process?.Id;
+    static string RuntimeHost => Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(),
+        "..", "..", "..", "dotnet.exe"));
+    internal static string Host => string.Equals(Environment.ProcessPath, RuntimeHost,
+        StringComparison.OrdinalIgnoreCase) ? Path.Combine(AppContext.BaseDirectory, "F10Recorder.WorkerChecks.exe")
+        : RuntimeHost;
 
     [DllImport("dwmapi.dll")]
     static extern int DwmFlush();
@@ -19,44 +24,67 @@ internal sealed class BackgroundCounter
 
     internal WindowCaptureChoice Start(string root)
     {
-        var thread = new Thread(() =>
+        // The real picker excludes the worker image, even in a different
+        // process. Use the same assembly through the other pinned host.
+        var start = new ProcessStartInfo(Host)
         {
-            try
-            {
-                Show(root);
-                _finished.SetResult();
-            }
-            catch (Exception error)
-            {
-                _ready.TrySetException(error);
-                _finished.SetException(error);
-            }
-        })
-        {
-            IsBackground = true
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true
         };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        return _ready.Task.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        if (Host == RuntimeHost)
+        {
+            start.ArgumentList.Add(typeof(BackgroundCounter).Assembly.Location);
+        }
+        start.ArgumentList.Add("--bounded-recording-fixture");
+        // Inherits the supervisor's kill-on-close job before its first instruction.
+        _process = Process.Start(start) ?? throw new IOException("Counter did not start.");
+        _process.StandardInput.WriteLine("start");
+        string? line = _process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(2))
+            .GetAwaiter().GetResult();
+        if (!long.TryParse(line, out long handle))
+        {
+            throw new IOException("Missing counter window identity.");
+        }
+        _paints = RecordAsync(_process.StandardOutput, root);
+        return WindowCaptureTarget.Inspect(new IntPtr(handle));
     }
 
-    void Show(string root)
+    static async Task RecordAsync(StreamReader stream, string root)
     {
-        using var form = new WindowMeasurement.CounterWindow(background: true);
         using var paints = new StreamWriter(new FileStream(Path.Combine(root, "paint.csv"), FileMode.CreateNew,
             FileAccess.Write, FileShare.Read));
+        int lines = 0;
+        while (await stream.ReadLineAsync() is string line)
+        {
+            if (line.Length > 64 || ++lines > 4096)
+            {
+                throw new IOException("Controlled window paint log exceeded its limit.");
+            }
+            paints.WriteLine(line);
+        }
+    }
+
+    internal static int Fixture()
+    {
+        if (!Console.IsInputRedirected || !Console.IsOutputRedirected || Console.ReadLine() != "start")
+        {
+            return 2;
+        }
+        var closing = Task.Run(Console.ReadLine);
+        using var form = new WindowMeasurement.CounterWindow(background: true);
         using var timer = new Forms.Timer { Interval = 8 };
         var lifetime = Stopwatch.StartNew();
         timer.Tick += (_, _) =>
         {
-            if (_closing || lifetime.Elapsed.TotalSeconds > 29 || form.Number >= 4096)
+            if (closing.IsCompleted || lifetime.Elapsed.TotalSeconds > 29 || form.Number >= 4096)
             {
                 form.Close();
                 return;
             }
             if (form.Number == 0 && !SetWindowPos(form.Handle, 1, 0, 0, 0, 0, 0x13))
             {
-                _ready.TrySetException(new IOException("Could not place fixture behind existing windows."));
                 form.Close();
                 return;
             }
@@ -64,19 +92,37 @@ internal sealed class BackgroundCounter
             long before = Stopwatch.GetTimestamp();
             form.Refresh();
             Marshal.ThrowExceptionForHR(DwmFlush());
-            paints.WriteLine($"{form.Number},{before},{Stopwatch.GetTimestamp()}");
-            if (form.Number == 2)
+            if (form.Number == 1)
             {
-                _ready.TrySetResult(WindowCaptureTarget.Inspect(form.Handle));
+                Console.WriteLine(form.Handle.ToInt64());
             }
+            Console.WriteLine($"{form.Number},{before},{Stopwatch.GetTimestamp()}");
         };
         timer.Start();
         Forms.Application.Run(form);
+        return closing.IsCompleted && closing.GetAwaiter().GetResult() == "close" ? 0 : 1;
     }
 
     internal void Close()
     {
-        _closing = true;
-        _finished.Task.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        using var child = _process;
+        if (child == null)
+        {
+            return;
+        }
+        if (!child.HasExited)
+        {
+            child.StandardInput.WriteLine("close");
+            child.StandardInput.Close();
+        }
+        if (!child.WaitForExit(2000))
+        {
+            throw new IOException("Counter process did not exit.");
+        }
+        _paints?.WaitAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+        if (child.ExitCode != 0)
+        {
+            throw new IOException("Counter process failed.");
+        }
     }
 }

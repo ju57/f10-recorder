@@ -46,7 +46,9 @@ internal static class BoundedRecording
         {
             Scenario = "active-save",
             Profile = Path.Combine(root, "profile"),
-            Source = "owned controlled window",
+            Source = "owned child counter window, same checks assembly via distinct host",
+            FixtureHost = BackgroundCounter.Host,
+            FixtureHostSha256 = ReplayWorkerLatencyPilot.Hash(BackgroundCounter.Host),
             Video = "1920x1080 60 FPS H.264 NVENC 20 Mbps",
             Audio = false,
             ReplayMinutes = 1,

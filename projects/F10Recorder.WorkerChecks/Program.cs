@@ -89,6 +89,10 @@ internal static class WorkerChecks
         }
         if (args.Any(arg => arg.TrimStart().StartsWith("--bounded-recording", StringComparison.OrdinalIgnoreCase)))
         {
+            if (args is ["--bounded-recording-fixture"])
+            {
+                return BackgroundCounter.Fixture();
+            }
             if (args is ["--bounded-recording-rehearsal", var destination]
                 && FunctionalCapture.TryOutput(destination, out string root) && !Path.Exists(root))
             {
