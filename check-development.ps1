@@ -67,9 +67,33 @@ $build = if (-not $IsWindows) {
 } else {
     Result ready 'Desktop build inputs detected. Run ./build.ps1 to validate them.'
 }
+function Test-UiRuntime {
+    try {
+        $directory = Join-Path $PSScriptRoot 'bin/avalonia'
+        $deps = Get-Content -Raw -LiteralPath (Join-Path $directory 'F10Recorder.Desktop.deps.json') |
+            ConvertFrom-Json -AsHashtable
+        $target = $deps.targets[$deps.runtimeTarget.name]
+        $rid = 'win-' + [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+        $hasAvalonia = $false
+        foreach ($library in $target.Values) {
+            foreach ($path in $library.runtime.Keys) {
+                $leaf = [IO.Path]::GetFileName($path)
+                if (-not [IO.File]::Exists((Join-Path $directory $leaf))) { return $false }
+                if ($leaf -eq 'Avalonia.Base.dll') { $hasAvalonia = $true }
+            }
+            foreach ($path in $library.runtimeTargets.Keys) {
+                $asset = $library.runtimeTargets[$path]
+                if ($asset.rid -ne $rid -or $asset.assetType -ne 'native' -or $path -notlike '*.dll') { continue }
+                $leaf = [IO.Path]::GetFileName($path)
+                if (-not [IO.File]::Exists((Join-Path $directory "runtimes/$rid/native/$leaf"))) { return $false }
+            }
+        }
+        return $hasAvalonia
+    } catch { return $false }
+}
 $ui = if (-not $IsWindows) {
     Result blocked 'Use a Windows desktop.'
-} elseif ($sdk.status -ne 'ready' -or -not (Test-Inputs $output)) {
+} elseif ($sdk.status -ne 'ready' -or -not (Test-Inputs $output) -or -not (Test-UiRuntime)) {
     Result blocked 'Prepare the SDK and run ./build.ps1 to create local UI output.'
 } else {
     Result ready 'Local UI output detected. Rebuild to inspect current changes.'

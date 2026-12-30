@@ -86,6 +86,24 @@ Add-Input '.tools/restore.json'
 if ((Read-Report).ui.status -ne 'blocked') { throw 'Incomplete local UI output passed inspection.' }
 Add-Input 'bin/avalonia/F10Recorder.Core.dll'
 Add-Input 'bin/avalonia/F10Recorder.Windows.dll'
+$rid = 'win-' + [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+Add-Input 'bin/avalonia/F10Recorder.Desktop.deps.json' @"
+{
+  "runtimeTarget": { "name": ".NETCoreApp,Version=v10.0" },
+  "targets": { ".NETCoreApp,Version=v10.0": {
+    "Avalonia/12.1.4": { "runtime": { "lib/net10.0/Avalonia.Base.dll": {}, "lib/net10.0/Avalonia.Controls.dll": {} } },
+    "SkiaSharp.NativeAssets.Win32/3.119.4": { "runtimeTargets": {
+      "runtimes/$rid/native/libSkiaSharp.dll": { "rid": "$rid", "assetType": "native" }
+    } }
+  } }
+}
+"@
+if ((Read-Report).ui.status -ne 'blocked') { throw 'Missing Avalonia runtime passed inspection.' }
+Add-Input 'bin/avalonia/Avalonia.Base.dll'
+if ((Read-Report).ui.status -ne 'blocked') { throw 'Partial Avalonia runtime passed inspection.' }
+Add-Input 'bin/avalonia/Avalonia.Controls.dll'
+if ((Read-Report).ui.status -ne 'blocked') { throw 'Missing native runtime passed inspection.' }
+Add-Input "bin/avalonia/runtimes/$rid/native/libSkiaSharp.dll"
 $prepared = Read-Report
 $expected = if ($IsWindows) { 'ready' } else { 'blocked' }
 if ($prepared.build.status -ne $expected -or $prepared.ui.status -ne $expected) {
@@ -97,7 +115,8 @@ if ($prepared.recording.status -ne 'blocked' -or $prepared.calibration.status -n
 if ($IsWindows -and [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'X64') {
     $policy = Get-Content -Raw (Join-Path $root 'engine-checksums.json') | ConvertFrom-Json
     $parent = [IO.Directory]::CreateDirectory((Join-Path $root 'artifacts/development'))
-    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try { $sid = $identity.User.Value } finally { $identity.Dispose() }
     $acl = [Security.AccessControl.DirectorySecurity]::new()
     $acl.SetSecurityDescriptorSddlForm("O:${sid}D:P(A;OICI;FA;;;$sid)")
     [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new((Join-Path $parent.FullName 'engines')), $acl)

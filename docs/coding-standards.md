@@ -90,8 +90,10 @@ Read each entry's `status` and `message` to decide what to do next.
 `dependencies` checks NuGet markers against the ordinary Desktop project
 locks. `build` also looks for Git, project files, assets and a restore
 receipt. Only a build validates compilation and offline reuse.
-`ui` checks for the SDK and local Desktop output on Windows. The output
-can be stale. Rebuild before inspecting edits.
+`ui` checks for the SDK and local Desktop output on Windows, including
+managed libraries and native DLLs for the host architecture listed in
+`F10Recorder.Desktop.deps.json`. File presence cannot establish freshness
+or a successful launch. Rebuild before inspecting edits.
 
 UI work does not require the stock development `engine`. Even when its
 files verify, `calibration` remains unknown because replay storage depends
