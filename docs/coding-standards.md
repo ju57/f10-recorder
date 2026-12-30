@@ -31,7 +31,7 @@ Keep capture and export alive independently of UI controls. Send commands asynch
 
 ## Development command requirements
 
-The [development guide](development.md) owns the contributor workflow.
+The [development guide](development.md) owns local development commands.
 Preserve the following requirements when changing public commands.
 Preview supported plans, check [effects](../tests/test-effects.md)
 and follow [artifact safeguards](../tests/artifact-lifecycle.md) for all
