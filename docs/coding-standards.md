@@ -185,8 +185,9 @@ The manifest does not authenticate the publisher. Use a separate Windows
 account for a legacy installation without a verifiable manifest or for
 older or unrelated revisions. Replacement requires the same or a newer
 runtime and local Git history proving ancestry when revisions differ.
-For different builds on one revision, republish current inputs and use
-the default selection.
+Use a separate Windows account for a different build of the same
+revision or to replace a dirty build with a different build. Ancestry
+alone cannot establish that uncommitted changes survived.
 
 Installation stages a complete application, verifies it and retains the
 previous directory under `%LOCALAPPDATA%\F10Recorder\previous-<id>`.
@@ -199,11 +200,15 @@ engine repair if its managed recording dependency is missing.
 In a disposable Windows checkout after publication, preview
 [tests/install.ps1](../tests/install.ps1) with `-Plan`, then run it
 without that switch. It redirects LOCALAPPDATA to a fresh directory
-under `artifacts/`, temporarily adds source and payload markers, exercises concurrent
-previews and retains two application copies. Allow 1 GiB beyond the
-publication. Pass `-OlderPackage <directory>` for an earlier revision.
-Use `-CheckStartup` only in a disposable Windows account to compare
-the sign-in entry before and after the test.
+under `artifacts/`, temporarily adds source and payload markers, exercises
+concurrent previews and retains two application copies. It intercepts
+launch requests without starting F10. Allow 1 GiB beyond the publication.
+Pass `-OlderPackage <directory>` for an earlier revision. To check
+cross-worktree replacement, publish with a local source change in a
+second trusted checkout of the same revision and pass its root via
+`-DirtyCheckout`. This retains a third installation. Use `-CheckStartup`
+only in a disposable Windows account to compare the sign-in entry
+after default installation and at completion.
 
 ## Prepare a development recording engine
 

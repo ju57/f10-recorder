@@ -3,11 +3,13 @@
 param(
     [switch]$Plan,
     [switch]$CheckStartup,
-    [string]$OlderPackage
+    [string]$OlderPackage,
+    [string]$DirtyCheckout
 )
 $ErrorActionPreference = 'Stop'
 if ($Plan) {
     'Verify and install into a fresh artifacts directory. No launch, startup writes or recording.'
+    if ($DirtyCheckout) { 'Also install a distinct dirty publication in a separate fixture.' }
     if ($CheckStartup) { 'Compare sign-in registration in the disposable Windows account.' }
     return
 }
@@ -26,6 +28,13 @@ function Assert-Refused([scriptblock]$Action, [string]$Reason) {
     }
     throw "Expected refusal matching $Reason."
 }
+# Intercept the process boundary in this script's scope, including transient launches.
+$launches = [Collections.Generic.List[string]]::new()
+function Start-Process([string]$FilePath) {
+    $launches.Add([IO.Path]::GetFullPath($FilePath))
+}
+# Fail on even a transient attempt through the old installer's registry writer.
+function Set-ItemProperty { throw 'Unexpected property write during installation.' }
 if ($CheckStartup) { $before = Read-Startup }
 $package = & "$root/verify-publication.ps1"
 $local = "$root/artifacts/install-$([guid]::NewGuid().ToString('N'))"
@@ -50,9 +59,22 @@ try {
         Assert-Refused { & $install -WhatIf } 'payload|receipt'
         Assert-Refused { & $install -PackagePath $package.PackagePath -WhatIf } 'payload'
     } finally { [IO.File]::Move($extra, "$local/extra.txt") }
+    if ($DirtyCheckout) {
+        $dirty = & "$DirtyCheckout/verify-publication.ps1"
+        if (!$dirty.Build.Modified -or $dirty.Build.BuildId -eq $package.Build.BuildId) {
+            throw 'Supply a distinct dirty publication in the other checkout.'
+        }
+        $env:LOCALAPPDATA = "$local/dirty"
+        try {
+            & $install -PackagePath $dirty.PackagePath
+            Assert-Refused { & $install -WhatIf } 'dirty.*downgrade'
+            Assert-Refused { & $install -PackagePath $package.PackagePath -WhatIf } 'dirty.*downgrade'
+        } finally { $env:LOCALAPPDATA = $local }
+    }
     $profileRoot = "$local/F10Recorder"
     $application = "$profileRoot/application"
     & $install
+    if ($CheckStartup -and $before -cne (Read-Startup)) { throw 'Default installation changed sign-in registration.' }
     if (Test-Path "$profileRoot/settings.json") { throw 'Installer seeded a profile.' }
     if (Get-Process -Name F10Recorder,F10Recorder.Desktop -ErrorAction SilentlyContinue) { throw 'Unexpected launch.' }
     foreach ($entry in $package.Files) {
@@ -68,7 +90,11 @@ try {
     $sentinels = @{ 'settings.json' = $settings; 'worker-state.json' = '{"Paused":true,"UserStopped":true}'
         'profile-migration.json' = 'pending'; 'saved.mp4' = 'keep' }
     foreach ($item in $sentinels.GetEnumerator()) { [IO.File]::WriteAllText("$profileRoot/$($item.Key)", $item.Value) }
-    & $install -PackagePath $package.PackagePath
+    if ($launches.Count) { throw 'Preview or default installation attempted to launch.' }
+    & $install -PackagePath $package.PackagePath -Launch
+    if ($launches.Count -ne 1 -or $launches[0] -ne [IO.Path]::GetFullPath("$application/F10Recorder.exe")) {
+        throw 'Expected exactly one launch of the installed executable.'
+    }
     foreach ($item in $sentinels.GetEnumerator()) {
         if ([IO.File]::ReadAllText("$profileRoot/$($item.Key)") -cne $item.Value) { throw "Changed $($item.Key)." }
     }
@@ -77,23 +103,34 @@ try {
     }
     $report = "$profileRoot/worker-status.json"
     @{ WorkerProcessId = $PID } | ConvertTo-Json | Set-Content -LiteralPath $report
-    try { Assert-Refused { & $install -WhatIf } 'Quit F10' }
+    try { Assert-Refused { & $install -Launch } 'Quit F10' }
     finally { [IO.File]::Move($report, "$local/worker.json") }
 
     $ready = [Threading.Barrier]::new(2)
-    $other = Start-ThreadJob -ScriptBlock {
-        if (!($using:ready).SignalAndWait(10000)) { throw 'Preview synchronization timed out.' }
-        try { & $using:install -WhatIf; 'accepted' }
-        catch { if ($_.Exception.Message -notmatch 'installation in progress') { throw }; 'busy' }
-    }
+    $other = $null
     try {
+        $other = Start-ThreadJob -ScriptBlock {
+            function Start-Process { throw 'Concurrent preview attempted to launch.' }
+            function Set-ItemProperty { throw 'Unexpected property write during preview.' }
+            if (!($using:ready).SignalAndWait(10000)) { throw 'Preview synchronization timed out.' }
+            try { & $using:install -WhatIf; 'accepted' }
+            catch { if ($_.Exception.Message -notmatch 'installation in progress') { throw }; 'busy' }
+        }
         if (!$ready.SignalAndWait(10000)) { throw 'Preview synchronization timed out.' }
         try { & $install -WhatIf; $result = 'accepted' }
         catch { if ($_.Exception.Message -notmatch 'installation in progress') { throw }; $result = 'busy' }
         $peer = Receive-Job $other -Wait
         if ($peer -notin 'accepted','busy' -or $result -eq $peer) { throw 'Concurrent checks were not serialized.' }
-    } finally { $ready.Dispose() }
+    } finally {
+        if ($other) {
+            Stop-Job -Job $other
+            $null = Wait-Job -Job $other
+            Remove-Job -Job $other
+        }
+        $ready.Dispose()
+    }
 
+    if ($launches.Count -ne 1) { throw 'Refusal or preview attempted to launch.' }
     if ($CheckStartup -and $before -cne (Read-Startup)) { throw 'Sign-in registration changed.' }
     if (Get-Process -Name F10Recorder,F10Recorder.Desktop -ErrorAction SilentlyContinue) { throw 'Unexpected launch.' }
     "Verified installation of $($package.Build.BuildId) under $local."
