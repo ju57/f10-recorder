@@ -58,86 +58,98 @@ function Test-DevelopmentOutput([string]$Assembly) {
         $stream.Dispose()
     }
 }
+function Start-DevelopmentSettings([string]$Built) {
+    if (-not [IO.File]::Exists($exe)) {
+        throw "Missing $exe. Run ./build.ps1 first."
+    }
+    try { $supported = Test-DevelopmentOutput ([IO.Path]::ChangeExtension($exe, 'dll')) }
+    catch { throw "Cannot inspect Desktop. Run ./build.ps1 first. $_" }
+    if (-not $supported) { throw 'Unsupported development output. Run ./build.ps1 first.' }
+    $ui = (& "$PSScriptRoot/check-development.ps1" -Json | ConvertFrom-Json).ui
+    if ($ui.status -ne 'ready') { throw $ui.message }
+    if (-not $Built) {
+        $sdk = & "$PSScriptRoot/resolve-sdk.ps1" -Inspect
+        $identity = & $sdk ([IO.Path]::ChangeExtension($exe, 'dll')) --build-info | ConvertFrom-Json
+        if ($LASTEXITCODE -or $identity.BuildId -cnotmatch '^[A-F0-9]{64}$') { throw 'Cannot identify existing build.' }
+        $Built = $identity.BuildId
+    }
+    Open-DevelopmentWindow $Built
+}
+
 function Invoke-DevelopmentLaunch {
-$active = Get-DevelopmentInstance $data
-if ($active) {
-    if (-not $Restart) { throw "$($active.Description) Quit or use -Restart when paused." }
-    Write-Output $active.Description
-    if (-not (Test-DevelopmentOutput ([IO.Path]::ChangeExtension($exe, 'dll')))) {
-        throw 'Unsupported development output. Quit manually and rebuild.'
-    }
-    Stop-DevelopmentInstance $active $exe $data
-}
-$built = $null
-if (-not $NoBuild) {
-    & "$PSScriptRoot/build.ps1" -Offline:$Offline | ForEach-Object {
-        if ($_ -cmatch '^F10 build (.+)$') { $built = ($Matches[1] | ConvertFrom-Json).BuildId }
-        $_
-    }
-    if (-not $built) { throw 'Build did not report an identity. Launch cancelled.' }
-}
-if (-not [IO.File]::Exists($exe)) {
-    throw "Missing $exe. Run ./build.ps1 first."
-}
-try { $supported = Test-DevelopmentOutput ([IO.Path]::ChangeExtension($exe, 'dll')) }
-catch { throw "Cannot inspect Desktop. Run ./build.ps1 first. $_" }
-if (-not $supported) { throw 'Unsupported development output. Run ./build.ps1 first.' }
-$ui = (& "$PSScriptRoot/check-development.ps1" -Json | ConvertFrom-Json).ui
-if ($ui.status -ne 'ready') { throw $ui.message }
-$start = New-DevelopmentStart $exe
-foreach ($argument in '--development','--settings','--paused','--data-dir',$data) { $start.ArgumentList.Add($argument) }
-$launchId = [guid]::NewGuid().ToString('N')
-$start.Environment['F10_DEVELOPMENT_LAUNCH_ID'] = $launchId
-Write-Output "Development profile $data"
-$process = [Diagnostics.Process]::Start($start)
-try {
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        Start-Sleep -Milliseconds 150
-        if ($process.HasExited) { throw "F10 exited ($($process.ExitCode)). Check for an existing instance and inspect logs in $data." }
-        try {
-            $state = Get-Content -LiteralPath "$data/status.json" -Raw | ConvertFrom-Json
-            $worker = Get-Content -LiteralPath "$data/worker-status.json" -Raw | ConvertFrom-Json
-        } catch [IO.IOException], [Management.Automation.ItemNotFoundException] { continue }
-        if ($state.UiProcessId -ne $process.Id -or -not $state.SettingsVisible -or
-            -not $state.WorkerProcessId -or $state.WorkerProcessId -ne $worker.WorkerProcessId) { continue }
-        if (-not $state.Development -or -not $worker.Development -or ($built -and $built -cne $state.DesktopBuild.BuildId) -or
-            $state.DevelopmentLaunchId -cne $launchId -or $worker.DevelopmentLaunchId -cne $launchId -or
-            $state.WorkerBuild.BuildId -cne $worker.Build.BuildId -or $state.CaptureProcessId -or
-            -not $worker.Paused -or -not $state.Paused -or -not $state.DesktopBuild.BuildId -or
-            $state.DesktopBuild.BuildId -cne $worker.Build.BuildId) {
-            throw "Could not verify a paused matching worker in $data."
+    $active = Get-DevelopmentInstance $data
+    if ($active) {
+        if (-not $Restart) { throw "$($active.Description) Quit or use -Restart when paused." }
+        Write-Output $active.Description
+        if (-not (Test-DevelopmentOutput ([IO.Path]::ChangeExtension($exe, 'dll')))) {
+            throw 'Unsupported development output. Quit manually and rebuild.'
         }
-        if (-not ($worker.SaveRegistered -and $worker.OverlayRegistered -and $worker.ScreenshotRegistered)) {
-            Write-Warning 'Some global shortcuts are unavailable. Other applications retain their bindings.'
+        Stop-DevelopmentInstance $active $exe $data
+    }
+    $built = $null
+    if (-not $NoBuild) {
+        & "$PSScriptRoot/build.ps1" -Offline:$Offline | ForEach-Object {
+            if ($_ -cmatch '^F10 build (.+)$') { $built = ($Matches[1] | ConvertFrom-Json).BuildId }
+            $_
         }
-        Write-Output "Paused Settings PID $($process.Id), worker $($state.WorkerProcessId), build $($state.DesktopBuild.BuildId)"
-        return
-    } while ($timer.Elapsed.TotalSeconds -lt 30)
-    throw "Settings did not report ready. Check $data before retrying."
-} catch {
-    # Never quit a worker inherited from a previous launch. The worker may
-    # already be alive even when the new UI failed before writing status.
+        if (-not $built) { throw 'Build did not report an identity. Launch cancelled.' }
+    }
+    try { $output = [IO.File]::Open((Join-Path $tools.FullName 'build.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch [IO.IOException] { throw 'Build in progress. Retry when it finishes.' }
+    try { Start-DevelopmentSettings $built }
+    finally { $output.Dispose() }
+}
+
+function Open-DevelopmentWindow([string]$Built) {
+    $start = New-DevelopmentStart $exe
+    foreach ($argument in '--development','--settings','--paused','--data-dir',$data) { $start.ArgumentList.Add($argument) }
+    $launchId = [guid]::NewGuid().ToString('N')
+    $start.Environment['F10_DEVELOPMENT_LAUNCH_ID'] = $launchId
+    Write-Output "Development profile $data"
+    $process = [Diagnostics.Process]::Start($start)
     try {
-        $owned = Get-Content -LiteralPath "$data/worker-status.json" -Raw | ConvertFrom-Json
-        if ($owned.Development -and $owned.DevelopmentLaunchId -ceq $launchId -and $owned.Paused -and
-            -not ($owned.Saving -or $owned.Applying -or $owned.ScreenshotInProgress)) {
-            $child = Get-Process -Id $owned.WorkerProcessId
-            $current = Get-Content -LiteralPath "$data/status.json" -Raw -ErrorAction SilentlyContinue
-            $uiState = if ($current) { $current | ConvertFrom-Json }
-            if ($child.Path -ne $exe -or $child.StartTime -lt $process.StartTime -or
-                ($uiState -and ($uiState.UiProcessId -ne $process.Id -or $uiState.DevelopmentLaunchId -cne $launchId))) {
-                throw 'Uncertain development instance ownership.'
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            Start-Sleep -Milliseconds 150
+            if ($process.HasExited) { throw "F10 exited ($($process.ExitCode)). Check for an existing instance and inspect logs in $data." }
+            try {
+                $state = Get-Content -LiteralPath "$data/status.json" -Raw | ConvertFrom-Json
+                $worker = Get-Content -LiteralPath "$data/worker-status.json" -Raw | ConvertFrom-Json
+            } catch [IO.IOException], [Management.Automation.ItemNotFoundException] { continue }
+            if ($state.UiProcessId -ne $process.Id -or -not $state.SettingsVisible -or
+                -not $state.WorkerProcessId -or $state.WorkerProcessId -ne $worker.WorkerProcessId) { continue }
+            $process.Refresh()
+            if ($process.MainWindowTitle -ne 'F10 (Development)') { continue }
+            if (-not $state.Development -or -not $worker.Development -or $Built -cne $state.DesktopBuild.BuildId -or
+                (Get-Process -Id $state.WorkerProcessId).Path -ne $exe -or
+                $state.DevelopmentLaunchId -cne $launchId -or $worker.DevelopmentLaunchId -cne $launchId -or
+                $state.WorkerBuild.BuildId -cne $worker.Build.BuildId -or $state.CaptureProcessId -or
+                -not $worker.Paused -or -not $state.Paused -or -not $state.DesktopBuild.BuildId -or
+                $state.DesktopBuild.BuildId -cne $worker.Build.BuildId) {
+                throw "Could not verify a paused matching worker in $data."
             }
+            if (-not ($worker.SaveRegistered -and $worker.OverlayRegistered -and $worker.ScreenshotRegistered)) {
+                Write-Warning 'Some global shortcuts are unavailable. Other applications retain their bindings.'
+            }
+            Write-Output "Paused Settings PID $($process.Id), worker $($state.WorkerProcessId), build $($state.DesktopBuild.BuildId)"
+            return
+        } while ($timer.Elapsed.TotalSeconds -lt 30)
+        throw "Settings did not report ready. Check $data before retrying."
+    } catch {
+        # A failed launch can leave a worker. Quit only a confirmed pair.
+        try {
             $pair = Get-DevelopmentInstance $data
-            if ($pair.Ui.DevelopmentLaunchId -cne $launchId) { throw 'Uncertain development instance ownership.' }
-            Stop-DevelopmentInstance $pair $exe $data
-        }
-    } catch { Write-Warning "Verify processes for $data. $_" }
-    throw
-} finally {
-    $process.Dispose()
-}
+            if ($pair.Worker.DevelopmentLaunchId -ceq $launchId) {
+                if ($pair.Window.Id -ne $process.Id -or $pair.Recorder.StartTime -lt $process.StartTime) {
+                    throw 'Uncertain development instance ownership.'
+                }
+                Stop-DevelopmentInstance $pair $exe $data
+            }
+        } catch { Write-Warning "Verify processes for $data. $_" }
+        throw
+    } finally {
+        $process.Dispose()
+    }
 }
 
 $tools = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '.tools'))

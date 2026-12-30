@@ -49,7 +49,8 @@ function Stop-DevelopmentInstance($Active, [string]$Executable, [string]$Profile
         throw "Uncertain development ownership in $Profile. Verify the instance and quit manually."
     }
     if (-not $worker.Paused -or -not $ui.Paused -or $ui.CaptureProcessId -or $ui.SavingReplay -or
-        $worker.Saving -or $worker.Applying -or $worker.ScreenshotInProgress -or $worker.Stopping) {
+        $worker.Saving -or $worker.Applying -or $worker.ScreenshotInProgress -or $worker.Stopping -or
+        $worker.ManualRecording -or $worker.Finalizing -or $ui.ManualRecording -or $ui.Finalizing) {
         throw "Recorder busy in $Profile. Pause and wait for work to finish."
     }
     $start = New-DevelopmentStart $Executable

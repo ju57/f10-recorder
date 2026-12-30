@@ -2,7 +2,7 @@
 param([switch]$Plan, [switch]$Visible)
 $ErrorActionPreference = 'Stop'
 if ($Plan) {
-    Write-Output 'Private checkout under artifacts. -Visible builds and shows paused Settings and workers, claims global shortcuts and can interrupt NVIDIA Instant Replay. No recording. Retain all fixtures.'
+    Write-Output 'Private checkout under artifacts. -Visible builds, launches concurrently and restarts paused Settings and workers. May claim global shortcuts and interrupt NVIDIA Instant Replay. No recording. Retain all fixtures.'
     return
 }
 $repo = Split-Path $PSScriptRoot
@@ -85,18 +85,55 @@ try {
     $config = Read-PausedSettings $root $persistent
     $running = Get-Content "$persistent/status.json" -Raw | ConvertFrom-Json
     Assert-LaunchFailure ("(?s)Already running.*" + [regex]::Escape($persistent) + ".*" + $running.DesktopBuild.BuildId) @('-NoBuild')
-    if (-not (Get-Process -Id $running.UiProcessId,$running.WorkerProcessId)) { throw 'Conflict displaced F10.' }
+    Assert-LaunchFailure 'Already running' @('-Offline','-FreshProfile')
+    if (@(Get-Process -Id $running.UiProcessId,$running.WorkerProcessId).Count -ne 2) { throw 'Conflict displaced F10.' }
     Write-Output 'Conflict identified without displacing F10.'
     & $run -Restart -NoBuild
     $null = Read-PausedSettings $root $persistent
     if (Get-Process -Id $running.UiProcessId,$running.WorkerProcessId -ErrorAction SilentlyContinue) {
         throw 'Restart left the previous instance running.'
     }
+    $current = Get-Content "$persistent/status.json" -Raw | ConvertFrom-Json
+    $owner = Get-Content "$persistent/worker-status.json" -Raw | ConvertFrom-Json
+    $request = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $current.UiProcessId).Path)
+    $request.UseShellExecute = $false
+    $request.Environment['DOTNET_ROOT_X64'] = Split-Path (& "$root/resolve-sdk.ps1" -Inspect)
+    $request.Environment['F10_DEVELOPMENT_LAUNCH_ID'] = $owner.DevelopmentLaunchId
+    $alias = Join-Path $profileRoot 'default/../default'
+    foreach ($arg in '--development','--development-quit',[guid]::NewGuid().ToString('N'),$current.UiProcessId,'--data-dir',$alias) {
+        $request.ArgumentList.Add($arg)
+    }
+    $refusal = [Diagnostics.Process]::Start($request)
+    if (-not $refusal.WaitForExit(15000) -or $refusal.ExitCode -ne 1) { throw 'Stale quit request accepted.' }
+    $request.ArgumentList.Clear()
+    foreach ($arg in '--development','--paused','--settings','--data-dir',$alias) { $request.ArgumentList.Add($arg) }
+    $duplicate = [Diagnostics.Process]::Start($request)
+    if (-not $duplicate.WaitForExit(15000) -or $duplicate.ExitCode -ne 2) { throw 'Alias bypassed UI ownership.' }
+    $null = Read-PausedSettings $root $persistent
     if ($config.OutputDirectory -ne (Join-Path $persistent 'clips') -or
         $config.ScreenshotDirectory -ne (Join-Path $persistent 'screenshots') -or $config.ReplayCacheDirectory) {
         throw 'Expected profile-local destinations.'
     }
 } finally { Stop-TestSettings $root $persistent }
+
+# A copied report is never authority to quit the instance it describes.
+# Exercise busy reports without accepting work or recording on this desktop.
+try {
+    & $run -NoBuild -FreshProfile
+    $live = (Get-ChildItem $profileRoot -Directory -Filter 'fresh-*').FullName
+    Copy-Item "$live/status.json" "$persistent/status.json"
+    foreach ($flag in 'Saving','Applying','ScreenshotInProgress','ManualRecording','Finalizing') {
+        $status = Get-Content "$live/worker-status.json" -Raw | ConvertFrom-Json -AsHashtable
+        $status[$flag] = $true
+        $status | ConvertTo-Json -Depth 30 | Set-Content "$persistent/worker-status.json"
+        Assert-LaunchFailure 'Recorder busy' @('-NoBuild','-Restart')
+    }
+    Copy-Item "$live/worker-status.json" "$persistent/worker-status.json"
+    Assert-LaunchFailure 'Graceful shutdown not confirmed' @('-NoBuild','-Restart')
+    $null = Read-PausedSettings $root $live
+} finally {
+    if ($live) { Stop-TestSettings $root $live }
+}
 
 $exe = Join-Path $root 'bin/avalonia/F10Recorder.Desktop.exe'
 $start = [Diagnostics.ProcessStartInfo]::new($exe)
@@ -123,6 +160,7 @@ try {
         $worker = Get-Content "$persistent/worker-status.json" -Raw | ConvertFrom-Json
     } until ($worker.WorkerProcessId -eq $ordinary.Id -and $worker.Paused)
     Assert-LaunchFailure 'Already running' @('-NoBuild')
+    Assert-LaunchFailure 'Uncertain development ownership' @('-Restart','-NoBuild')
     if ($ordinary.HasExited) { throw 'Failed launch stopped a pre-existing worker.' }
 } finally {
     if (-not $ordinary.HasExited) { Stop-TestSettings $root $persistent }
@@ -134,7 +172,24 @@ $settings = Join-Path $persistent 'settings.json'
 $config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $settings
 $before = (Get-FileHash $settings).Hash
 try {
-    & $run -Offline
+    $contenders = foreach ($index in 1,2) {
+        $command = [Diagnostics.ProcessStartInfo]::new('pwsh')
+        $command.UseShellExecute = $false
+        $command.RedirectStandardOutput = $true
+        $command.RedirectStandardError = $true
+        foreach ($arg in '-NoProfile','-File',$run,'-NoBuild') { $command.ArgumentList.Add($arg) }
+        [Diagnostics.Process]::Start($command)
+    }
+    foreach ($contender in $contenders) {
+        if (-not $contender.WaitForExit(45000)) { throw 'Concurrent launch timed out.' }
+        $errorText = $contender.StandardError.ReadToEnd()
+        if ($contender.ExitCode -and $errorText -notmatch 'launch is in progress|Already running') {
+            throw "Unexpected concurrent launch failure. $errorText"
+        }
+    }
+    if (@($contenders | Where-Object ExitCode -eq 0).Count -ne 1) { throw 'Expected one successful launch.' }
+    $null = Read-PausedSettings $root $persistent
+    & $run -Restart -Offline
     $retained = Read-PausedSettings $root $persistent
     if ($retained.ReplayMinutes -ne 7 -or $retained.OutputDirectory -ne $custom -or
         $retained.ScreenshotDirectory -ne (Join-Path $persistent 'screenshots')) {
@@ -143,13 +198,14 @@ try {
 
     try {
         & $run -FreshProfile -NoBuild
-        $fresh = Get-ChildItem -LiteralPath $profileRoot -Directory -Filter 'fresh-*'
+        $fresh = Get-ChildItem -LiteralPath $profileRoot -Directory -Filter 'fresh-*' |
+            Where-Object FullName -ne $live
         $new = Read-PausedSettings $root $fresh.FullName
         if ($new.ReplayMinutes -ne 5 -or $new.OutputDirectory -ne (Join-Path $fresh.FullName 'clips')) {
             throw 'Expected an independent first run.'
         }
     } finally {
-        foreach ($item in Get-ChildItem -LiteralPath $profileRoot -Directory -Filter 'fresh-*') {
+        foreach ($item in Get-ChildItem -LiteralPath $profileRoot -Directory -Filter 'fresh-*' | Where-Object FullName -ne $live) {
             Stop-TestSettings $root $item.FullName
         }
     }
