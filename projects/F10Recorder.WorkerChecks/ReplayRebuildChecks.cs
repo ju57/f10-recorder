@@ -126,6 +126,37 @@ internal static partial class ReplayCalibrationCatalogChecks
 
     internal static int Rebuild(string action, string root)
     {
+        if (action == "assessment")
+        {
+            Require(CalibrationAssessment.Select(["existing"]).Decision == "ReuseEvidence"
+                && CalibrationAssessment.Select(["offline"]).Decision == "Offline"
+                && CalibrationAssessment.Select(["bounded"]).Decision == "BoundedFunctional"
+                && CalibrationAssessment.Select(["qualification"]).Decision == "InspectCatalog",
+                "The claim must determine the next verification step.");
+            string[] profile = ["qualification", root, root, "monitor", "1", "mixed", "controlled"];
+            var decision = CalibrationAssessment.Select(profile, ControlledHost);
+            Require(decision.Decision == "ReuseCalibration" && decision.Scope != null,
+                "Applicable storage evidence should preserve scope. " + decision);
+            var absent = CalibrationAssessment.Select(
+                ["qualification", root, root, "monitor", "5", "video", "-"], ControlledHost);
+            Require(absent.Decision == "MissingMeasurement" && absent.Next.Contains("T01", StringComparison.Ordinal)
+                && absent.Next.Contains("H03", StringComparison.Ordinal) && absent.Profile?.Contains("5m") == true,
+                "Identify the missing duration and all required pairs. " + absent);
+            Require(CalibrationAssessment.Select(
+                ["qualification", root, root, "monitor", "30", "video", "-"], ControlledHost).Decision == "Rejected",
+                "A blocked catalog entry must not prompt fresh measurements.");
+            Require(CalibrationAssessment.Select(profile, Hash("wrong host")).Decision == "Rejected",
+                "A different host must not inherit evidence.");
+            Require(CalibrationAssessment.Select(
+                ["qualification", root, root, "window", "1", "video", "-"], ControlledHost).Decision
+                == "IncompatibleSettings", "Do not prescribe a batch for an unsupported window profile.");
+            var capacity = ReplayStorage.ObserveCapacity(root);
+            Require(CalibrationAssessment.Select(profile, ControlledHost, capacity with
+            {
+                AvailableBytes = ReplayStorageSafety.MinimumBytes
+            }).Decision == "InsufficientCapacity", "A full disk needs space, not another measurement.");
+            return 0;
+        }
         var key = new ReplayPlaybackKey(1, true, "controlled");
         var silent = new ReplayPlaybackKey(1, false, "");
         var separate = key with
@@ -147,6 +178,7 @@ internal static partial class ReplayCalibrationCatalogChecks
             else if (action == "historical")
             {
                 fixture = Rehash(fixture, null);
+                Directory.CreateDirectory(Path.Combine(root, new ReplayPlaybackKey(30, false, "").FileName));
             }
             else
             {
@@ -173,6 +205,16 @@ internal static partial class ReplayCalibrationCatalogChecks
         byte[] bytes = ReplayCalibrationCatalog.ReadPlaybackFile(root, key);
         var original = ReplayCalibrationCatalog.ReadEvidence<ReplayPlaybackReceipt>(bytes);
         var result = ReplayCalibrationCatalog.LoadPlaybackFrom(root, key, ControlledHost);
+        var advice = CalibrationAssessment.Select(
+            ["qualification", root, root, "monitor", "1", "mixed", "controlled"], ControlledHost);
+        string expected = action switch
+        {
+            "reuse" => "ReuseCalibration",
+            "missing-package" => "RepairPackage",
+            "missing-proof" => "RecoverProof",
+            _ => "IncompatibleBuild"
+        };
+        Require(advice.Decision == expected, $"Expected {expected}. Got {advice}");
         if (action == "missing-package")
         {
             Require(result.Model == null && result.BuildProblem == ReplayBuildProblem.MissingPackage
@@ -198,7 +240,7 @@ internal static partial class ReplayCalibrationCatalogChecks
                 && ReplayCalibrationCatalog.LoadPlaybackFrom(root, separate, ControlledHost).Model == null,
                 "A receipt crossed a host, duration or audio boundary.");
         }
-        if (action is "reject" or "unsupported" or "incompatible")
+        if (action is "reject" or "unsupported" or "incompatible" or "missing-proof")
         {
             Require(result.Model == null && result.BuildProblem != ReplayBuildProblem.None,
                 "Expected an exporter rejection.");
@@ -360,6 +402,10 @@ internal static partial class ReplayCalibrationCatalogChecks
             Canvas = key.Canvas
         };
         var current = ReplayCalibrationCatalog.LoadPrivateWindow(pin, key, ControlledHost);
+        string sourceName = key.Canvas == WindowCanvas.Native900 ? "native900" : "window";
+        var advice = CalibrationAssessment.Select(
+            ["qualification", root, root, sourceName, "1", "mixed", key.Endpoint], ControlledHost);
+        Require((advice.Decision == "ReuseCalibration") == reuse, "Unexpected window assessment. " + advice);
         if (!reuse)
         {
             Require(current.Model == null && current.BuildProblem != ReplayBuildProblem.None,

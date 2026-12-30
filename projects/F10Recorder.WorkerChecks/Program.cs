@@ -52,6 +52,10 @@ internal static class WorkerChecks
     [STAThread]
     internal static int Main(string[] args)
     {
+        if (args is ["--assess-calibration", .. var claim])
+        {
+            return CalibrationAssessment.Run(claim);
+        }
         if (IsFunctionalWindowCommand(args))
         {
             if (args is ["--window-measure-plan" or "--window-privacy-plan"])
