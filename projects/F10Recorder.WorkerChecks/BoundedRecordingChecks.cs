@@ -172,54 +172,88 @@ internal static class BoundedRecordingChecks
             throw new IOException("Uncertain shutdown or attribution incorrectly resolved.");
         }
         var owner = Guid.NewGuid();
-        string receipt = Path.GetFullPath(Path.Combine(root, $"{turn:D}.json"));
+        string fixtureScope = Path.GetFullPath(root);
+        string receipt = Path.Combine(fixtureScope, $"{turn:D}.json");
         var approval = new ScenarioTurn(turn, owner, Environment.MachineName, root,
             typeof(ScenarioTurn).Module.ModuleVersionId, ScenarioTurn.CurrentRevision, DateTimeOffset.UtcNow.AddMinutes(2),
-            true, true, true, "active-save");
+            true, true, true, "active-save", ScenarioTurn.Fingerprint("active-save"), true, true);
         File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
-        try
+        string sharedScope = ScenarioTurn.SharedScope();
+        void RequireRefusal(string scenario, string message, bool shared = false)
         {
-            ScenarioTurn.Consume(receipt, root, owner, "audio-save");
-            throw new InvalidOperationException("Video-only approval authorized audible playback.");
-        }
-        catch (IOException)
-        {
-        }
-        foreach (var scenario in new[] { "", "desktop-save" })
-        {
-            var invalid = JsonSerializer.SerializeToNode(approval)!;
-            invalid["Scenario"] = scenario;
-            File.WriteAllText(receipt, invalid.ToJsonString());
             try
             {
-                ScenarioTurn.Consume(receipt, root, owner, "active-save");
-                throw new InvalidOperationException("Accepted a turn for a different scenario.");
+                ScenarioTurn.Consume(receipt, root, owner, scenario, shared ? sharedScope : fixtureScope);
+                throw new InvalidOperationException(message);
             }
             catch (IOException)
             {
             }
         }
+        RequireRefusal("audio-save", "Video-only approval authorized audible playback.");
+        foreach (var scenario in new[] { "", "desktop-save" })
+        {
+            var invalid = JsonSerializer.SerializeToNode(approval)!;
+            invalid["Scenario"] = scenario;
+            File.WriteAllText(receipt, invalid.ToJsonString());
+            RequireRefusal("active-save", "Accepted a turn for a different scenario.");
+        }
         File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
-        try
+        RequireRefusal("window-interruption", "Active-save review allowed a second capture.");
+        RequireRefusal("active-save", "Accepted a detached receipt.");
+        string checkpoint = Path.Combine(root, $"bounded-{Environment.MachineName}.json");
+        File.WriteAllBytes(checkpoint + ".lock", [1]);
+        var active = new
         {
-            ScenarioTurn.Consume(receipt, root, owner, "window-interruption");
-            throw new InvalidOperationException("Active-save review allowed a second capture.");
-        }
-        catch (IOException)
+            Phase = "Launching",
+            Turn = turn,
+            Receipt = receipt,
+            ReceiptHash = ReplayWorkerLatencyPilot.Hash(receipt).ToUpperInvariant()
+        };
+        File.WriteAllText(checkpoint, JsonSerializer.Serialize(new
         {
+            Active = active
+        }));
+        RequireRefusal("active-save", "Accepted incomplete checkpoint without review.");
+        var reviewed = new
+        {
+            active.Phase,
+            active.Turn,
+            active.Receipt,
+            active.ReceiptHash,
+            Owner = owner,
+            Output = root,
+            Scenario = approval.Scenario,
+            Review = new
+            {
+                Outcome = "Approved",
+                Reviewer = Guid.NewGuid()
+            },
+            Coordinator = owner
+        };
+        File.WriteAllText(checkpoint, JsonSerializer.Serialize(new
+        {
+            Active = reviewed
+        }));
+        RequireRefusal("active-save", "Accepted a private copy outside shared coordination.", shared: true);
+        File.AppendAllText(receipt, " ");
+        RequireRefusal("active-save", "Accepted changed receipt.");
+        File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
+        using (File.Open(checkpoint + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            RequireRefusal("active-save", "Claimed a receipt while the coordinator was recovering it.");
         }
-        if (ScenarioTurn.Consume(receipt, root, owner, "active-save") != approval)
+        // Recovery can publish its result and then lose the checkpoint update.
+        using (new FileStream(root + ".result.json", FileMode.CreateNew, FileAccess.Write, FileShare.Read,
+            4096, FileOptions.DeleteOnClose))
+        {
+            RequireRefusal("active-save", "Claimed a receipt after interrupted recovery published its result.");
+        }
+        if (ScenarioTurn.Consume(receipt, root, owner, "active-save", fixtureScope) != approval)
         {
             throw new IOException("Reviewed receipt changed.");
         }
-        try
-        {
-            ScenarioTurn.Consume(receipt, root, owner, "active-save");
-            throw new InvalidOperationException("Reused turn authorized another capture.");
-        }
-        catch (IOException)
-        {
-        }
+        RequireRefusal("active-save", "Reused turn authorized another capture.");
         var blockedPipe = new SegmentPipes(Directory.CreateDirectory(Path.Combine(root, "blocked")).FullName, _ => { });
         try
         {

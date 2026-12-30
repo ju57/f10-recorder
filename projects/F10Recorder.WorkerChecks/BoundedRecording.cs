@@ -107,6 +107,9 @@ internal static class BoundedRecording
             Engine = MediaDependency.ExecutableSha256,
             Build = typeof(BoundedRecording).Assembly.ManifestModule.ModuleVersionId,
             Revision = ScenarioTurn.CurrentRevision,
+            Executables = args[2] is not ("desktop-save" or "desktop-warning")
+                || Directory.Exists(Path.Combine(AppContext.BaseDirectory, "desktop"))
+                ? ScenarioTurn.Fingerprint(args[2]) : null,
             ProductionAdmission = false,
             IssuesCalibration = false,
             Output = root,
