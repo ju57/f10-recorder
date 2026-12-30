@@ -94,6 +94,7 @@ function Invoke-ProbeCommand([string]$Command) {
         if ($helper.ExitCode -ne 0) { throw "$Command exited with $($helper.ExitCode) for $DataDirectory." }
     } finally { $helper.Dispose() }
 }
+$probeFailure = $null
 $worker = $null
 $process = [Diagnostics.Process]::Start($start)
 $statusFile = Join-Path $DataDirectory 'status.json'
@@ -149,6 +150,9 @@ try {
     Wait-State { -not $probeState.OverlayVisible -and $probeState.SettingsVisible }
     if ((Get-FileHash -LiteralPath (Join-Path $DataDirectory 'settings.json')).Hash -ne $configBefore) { throw 'Cold launch changed recording preferences.' }
     if ($process.HasExited -or $worker.HasExited) { throw 'Published pair exited unexpectedly.' }
+} catch {
+    $probeFailure = $_.Exception
+    throw
 } finally {
     try {
         if (-not $KeepOpen) {
@@ -160,6 +164,12 @@ try {
                 throw "Could not verify clean UI and worker shutdown for $DataDirectory."
             }
         }
+    } catch {
+        if ($probeFailure) {
+            throw [AggregateException]::new('Published probe and shutdown failed.',
+                [Exception[]]@($probeFailure, $_.Exception))
+        }
+        throw
     } finally {
         if ($worker) { $worker.Dispose() }
         $process.Dispose()
