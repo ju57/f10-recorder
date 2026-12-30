@@ -2,7 +2,7 @@
 namespace F10Recorder;
 
 internal sealed class ActiveSaveScope(string root, WindowSelection fixture, BoundedVolume volume,
-    BoundedWriter? writer = null)
+    BoundedWriter? writer = null, string? endpoint = null)
     : IBoundedWorker, IDisposable
 {
     readonly string _scope = ReplayReferenceModel.Hash(root);
@@ -61,6 +61,25 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
     internal string[] Failures => _segments?.Failures ?? [];
     internal bool Exited => _producer?.HasExited == true;
     internal AcquisitionWitness Witness { get; } = new();
+    internal MediaClock? Clock
+    {
+        get; private set;
+    }
+    Func<bool>? _continuousPlayback;
+    public void ObserveClock(MediaClock clock, Func<bool>? continuousPlayback)
+    {
+        Clock = clock;
+        _continuousPlayback = continuousPlayback;
+        CheckPlayback();
+    }
+
+    internal void CheckPlayback()
+    {
+        if (endpoint != null && _continuousPlayback?.Invoke() != true)
+        {
+            throw new AudioSave.InconclusiveException("Unverified or interrupted 48 kHz stereo endpoint.");
+        }
+    }
     public WindowSelection Fixture => fixture;
     public long OutputLimit => 128L << 20;
 
@@ -71,7 +90,8 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
         WindowClass = windowClass,
         OutputDirectory = Path.Combine(root, "clips"),
         ScreenshotDirectory = Path.Combine(root, "pictures"),
-        SystemAudio = false,
+        SystemAudio = endpoint != null,
+        PlaybackEndpointId = endpoint ?? "",
         VideoCodec = "h264_nvenc",
         BitrateMbps = 20,
         FramesPerSecond = 60,
@@ -156,17 +176,22 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
         }
     }
 
+    public bool MatchesAudio(Settings settings) =>
+        settings is { MicrophoneMode: "disabled", MicrophoneEndpointId: "", AudioTracks: "mixed" }
+        && (endpoint == null ? !settings.SystemAudio && settings.PlaybackEndpointId == ""
+            : settings.SystemAudio && !string.IsNullOrWhiteSpace(endpoint) && settings.PlaybackEndpointId == endpoint);
+
     public void Validate(Settings settings, string cache, WindowCanvas canvas)
     {
         if (settings is not
             {
-                CaptureMode: "window", SystemAudio: false, ReplayMinutes: 1,
+                CaptureMode: "window", ReplayMinutes: 1,
                 FramesPerSecond: 60, VideoCodec: "h264_nvenc", BitrateMbps: 20, ReplayCacheDirectory: ""
             }
-            || canvas != WindowCanvas.FullHd || settings.OutputDirectory != Path.Combine(root, "clips")
+            || !MatchesAudio(settings) || canvas != WindowCanvas.FullHd || settings.OutputDirectory != Path.Combine(root, "clips")
             || cache != Path.Combine(root, "profile", "buffer"))
         {
-            throw new IOException("Active save requires a private 1080p60 video-only window and private storage.");
+            throw new IOException("Expected private 1080p60 window, approved audio profile and private storage.");
         }
     }
 }

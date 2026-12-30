@@ -19,16 +19,16 @@ internal static class BoundedRecording
 
     internal static int Dispatch(string[] args)
     {
-        bool run = args is ["--bounded-recording-run", _, "active-save", "--reviewed-turn", var id, "--notice-given"]
+        bool run = args is ["--bounded-recording-run", _, "active-save" or "audio-save", "--reviewed-turn", var id, "--notice-given"]
             && Path.IsPathFullyQualified(id);
         string path = args.Length > 1 ? args[1] : "";
-        if (!run && args is not ["--bounded-recording-plan", _, "active-save"]
+        if (!run && args is not ["--bounded-recording-plan", _, "active-save" or "audio-save"]
             || !FunctionalCapture.TryOutput(path, out string root) || Path.Exists(root)
             || Path.GetDirectoryName(root) is not string parent || !Directory.Exists(parent)
             || Path.GetFileName(root).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || path.EndsWith('.') || path.EndsWith(' '))
         {
-            Console.Error.WriteLine("Expected --bounded-recording-plan <fresh directory under artifacts> active-save");
+            Console.Error.WriteLine("Expected --bounded-recording-plan <fresh directory under artifacts> active-save|audio-save");
             return 2;
         }
         BoundedVolume volume;
@@ -42,21 +42,24 @@ internal static class BoundedRecording
             Console.Error.WriteLine($"Cannot verify private storage: {error.Message}");
             return 2;
         }
+        bool audio = args[2] == "audio-save";
         string preview = JsonSerializer.Serialize(new
         {
-            Scenario = "active-save",
+            Scenario = args[2],
             Profile = Path.Combine(root, "profile"),
             Source = "owned child counter window, same checks assembly via distinct host",
             FixtureHost = BackgroundCounter.Host,
             FixtureHostSha256 = ReplayWorkerLatencyPilot.Hash(BackgroundCounter.Host),
             Video = "1920x1080 60 FPS H.264 NVENC 20 Mbps",
-            Audio = false,
+            Audio = audio,
             ReplayMinutes = 1,
             Saves = 1,
             CaptureSeconds = 30,
-            Effects = "A non-activating 1080p counter window may be visible. No focus, games, audio or startup changes.",
+            Effects = audio
+                ? "Non-activating counter window, audible coded tones (0.045 peak, up to 16 s), default system audio including other apps, stereo 48 kHz mixed. No microphone, focus or setting changes."
+                : "A non-activating 1080p counter window may be visible. No focus, games, audio or startup changes.",
             ForegroundRequired = false,
-            RunArguments = new[] { "--bounded-recording-run", root, "active-save", "--reviewed-turn",
+            RunArguments = new[] { "--bounded-recording-run", root, args[2], "--reviewed-turn",
                 "<absolute path to coordinator's turn-guid.json>", "--notice-given" },
             Prerequisites = "Verify assignment, permission, holds, independent plan review and host turn. Announce first.",
             Retention = "Keep the manifest, pinned engine, pre-save segments, witnesses and replay through review.",
@@ -79,7 +82,7 @@ internal static class BoundedRecording
         });
         if (run)
         {
-            return ActiveSave.Run(root, args[4], volume, preview);
+            return ActiveSave.Run(root, args[4], volume, preview, args[2]);
         }
         Console.WriteLine(preview);
         return 0;

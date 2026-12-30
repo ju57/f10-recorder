@@ -106,20 +106,29 @@ internal static class BoundedRecordingChecks
         {
             throw new IOException("Controlled source discontinuity or missing history escaped validation.");
         }
+        AudioSaveChecks.Run();
         var turn = Guid.NewGuid();
         var owner = Guid.NewGuid();
         string receipt = Path.GetFullPath(Path.Combine(root, $"{turn:D}.json"));
         var approval = new ScenarioTurn(turn, owner, Environment.MachineName, root,
             typeof(ScenarioTurn).Module.ModuleVersionId, ScenarioTurn.CurrentRevision, DateTimeOffset.UtcNow.AddMinutes(2),
-            true, true, true);
+            true, true, true, "active-save");
         File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
-        if (ScenarioTurn.Consume(receipt, root, owner) != approval)
+        try
+        {
+            ScenarioTurn.Consume(receipt, root, owner, "audio-save");
+            throw new InvalidOperationException("Video-only approval authorized audible playback.");
+        }
+        catch (IOException)
+        {
+        }
+        if (ScenarioTurn.Consume(receipt, root, owner, "active-save") != approval)
         {
             throw new IOException("Reviewed receipt changed.");
         }
         try
         {
-            ScenarioTurn.Consume(receipt, root, owner);
+            ScenarioTurn.Consume(receipt, root, owner, "active-save");
             throw new InvalidOperationException("Reused turn authorized another capture.");
         }
         catch (IOException)
@@ -216,6 +225,39 @@ internal static class BoundedRecordingChecks
         }
         catch (IOException)
         {
+        }
+        using var audioScope = new ActiveSaveScope(root, fixture, scope.Writer.Volume, endpoint: "fixture");
+        var playback = audioScope.Configuration("fixture.exe", "fixture");
+        string cache = Path.Combine(root, "profile", "buffer");
+        audioScope.Validate(playback, cache, WindowCanvas.FullHd);
+        bool continuous = true;
+        audioScope.ObserveClock(MediaClock.Capture(), () => continuous);
+        audioScope.CheckPlayback();
+        continuous = false;
+        try
+        {
+            audioScope.CheckPlayback();
+            throw new InvalidOperationException("Accepted an interrupted playback endpoint.");
+        }
+        catch (AudioSave.InconclusiveException)
+        {
+        }
+        foreach (Action<Settings> change in new Action<Settings>[]
+        {
+            s => s.PlaybackEndpointId = "other", s => s.MicrophoneMode = "enabled",
+            s => s.SystemAudio = false, s => s.AudioTracks = "separate"
+        })
+        {
+            var invalidAudio = audioScope.Configuration("fixture.exe", "fixture");
+            change(invalidAudio);
+            try
+            {
+                audioScope.Validate(invalidAudio, cache, WindowCanvas.FullHd);
+                throw new InvalidOperationException("Unexpected bounded audio configuration.");
+            }
+            catch (IOException)
+            {
+            }
         }
         // 992 MiB plus 1,040 allocation units, alongside 1 GiB already promised.
         const long exact = (101L << 30) + (992L << 20) + 1040L * 4096;
@@ -380,6 +422,29 @@ internal static class BoundedRecordingChecks
             }
         }
         string output = Path.GetFullPath(Path.Combine(root, "preview"));
+        using (var audio = new StringWriter())
+        {
+            var console = Console.Out;
+            try
+            {
+                Console.SetOut(audio);
+                if (WorkerChecks.Main(["--bounded-recording-plan", output, "audio-save"]) != 0 || Path.Exists(output))
+                {
+                    throw new IOException("Expected an offline audio-save preview.");
+                }
+            }
+            finally
+            {
+                Console.SetOut(console);
+            }
+            using var preview = JsonDocument.Parse(audio.ToString());
+            var scenario = preview.RootElement;
+            if (!scenario.GetProperty("Audio").GetBoolean() || scenario.GetProperty("RunArguments")[2].GetString() != "audio-save"
+                || !scenario.GetProperty("Effects").GetString()!.Contains("audible", StringComparison.Ordinal))
+            {
+                throw new IOException("Missing system audio or playback notice.");
+            }
+        }
         string[] args = ["--bounded-recording-plan", output, "active-save"];
         foreach (var invalid in new string[][]
         {
@@ -387,6 +452,8 @@ internal static class BoundedRecordingChecks
             ["--window-measure", "--bounded-recording-plan", "close"],
             ["--bounded-recording-plan", output, "production"],
             ["--bounded-recording-plan", output, "active-save", "--microphone"],
+            ["--bounded-recording-plan", output, "audio-save", "--microphone"],
+            ["--bounded-recording-run", output, "audio-save"],
             ["--bounded-recording-run", output, "active-save"],
             ["--bounded-recording-run", output, "active-save", "--reviewed-turn", "unverified", "--notice-given"],
             ["--bounded-recording-plan", Path.GetFullPath("."), "active-save"],

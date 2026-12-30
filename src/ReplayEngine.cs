@@ -344,7 +344,8 @@ namespace F10Recorder
             _bounded = bounded;
             if (_bounded != null)
             {
-                if (synthetic || config.CaptureMode != "window" || config.SystemAudio || qualificationBinding != null)
+                if (synthetic || config.CaptureMode != "window" || !bounded.MatchesAudio(config)
+                    || microphone != null || qualificationBinding != null)
                 {
                     throw new IOException("Unexpected source for private worker.");
                 }
@@ -449,6 +450,9 @@ namespace F10Recorder
                 }
                 if (_bounded != null)
                 {
+                    _bounded.ObserveClock(mediaClock, audio == null ? null : () =>
+                        audio.EndpointId == settings.PlaybackEndpointId &&
+                        audio.LaunchFormat == (48000, 2, "f32le") && ContinuousPlayback);
                     args[^1] = _bounded.OpenSegments(settings, target, directory);
                 }
                 CaptureArguments = args.ToArray();

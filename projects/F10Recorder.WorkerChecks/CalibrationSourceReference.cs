@@ -12,7 +12,7 @@ internal sealed class CalibrationSourceReference : IDisposable
     internal const int Rate = 48000, Block = 96000, Symbol = 2400;
     internal const string Policy = ReplayCalibrationCatalog.SameCaptureOracle;
     readonly string root;
-    internal enum PlaybackMode { Reference, WindowShort, WindowMinute }
+    internal enum PlaybackMode { Reference, WindowShort, WindowMinute, BoundedShort }
     readonly PlaybackMode mode;
     readonly long qualificationArmQpc;
     readonly Thread thread;
@@ -85,6 +85,10 @@ internal sealed class CalibrationSourceReference : IDisposable
             void Fill(uint count)
             {
                 if (count == 0) return;
+                if (mode == PlaybackMode.BoundedShort && submitted + count > 16 * Rate)
+                {
+                    throw new IOException("Bounded system audio playback limit reached.");
+                }
                 HR(Method<GetBuffer>(render, 3)(render, count, out var data));
                 try
                 {

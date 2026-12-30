@@ -4,13 +4,14 @@ using System.Text.Json;
 
 namespace F10Recorder;
 
-internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch elapsed)
+internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch elapsed, bool audio)
 {
     readonly BoundedWriter _writer = new(volume);
     readonly object _launch = new();
     ScenarioWorker? _worker;
     BackgroundCounter? _counter;
     ActiveSaveScope? _scope;
+    CalibrationSourceReference? _render;
     WindowPickerItem? _row;
     double _start;
     double _stop;
@@ -19,7 +20,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
     bool _decoderRunning;
     string _stage = "admission";
 
-    internal static int Run(string root, string receipt, BoundedVolume volume, string preview)
+    internal static int Run(string root, string receipt, BoundedVolume volume, string preview, string name)
     {
         if (!MediaDependency.SupportsWindowEpoch || Environment.GetEnvironmentVariable("FFREPORT") != null
             || !Guid.TryParse(Environment.GetEnvironmentVariable("CODEX_THREAD_ID"), out Guid owner))
@@ -31,14 +32,14 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         ScenarioTurn turn;
         try
         {
-            turn = ScenarioTurn.Consume(receipt, root, owner);
+            turn = ScenarioTurn.Consume(receipt, root, owner, name);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
             Console.Error.WriteLine(error.Message);
             return 2;
         }
-        var scenario = new ActiveSave(root, volume, elapsed);
+        var scenario = new ActiveSave(root, volume, elapsed, name == "audio-save");
         TrustedStorage.CreatePrivateDirectory(root);
         using var pin = TrustedStorage.PinDirectories(root);
         File.WriteAllText(Path.Combine(root, "plan.json"), preview);
@@ -53,7 +54,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         {
             var result = new
             {
-                scenario = "active-save",
+                scenario = turn.Scenario,
                 stage = scenario._stage,
                 owner,
                 turn,
@@ -93,6 +94,10 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                     {
                         failure = "No independently decoded acquisition within the accepted save.";
                     }
+                }
+                catch (AudioSave.InconclusiveException error)
+                {
+                    failure = error.Message;
                 }
                 catch (Exception error)
                 {
@@ -171,30 +176,41 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             _writer.BeforeWrite(volume.StopBytes);
             Poll();
             _stage = "fixture";
-            lock (_launch)
-            {
-                _writer.RequireOpen();
-                if (expires <= DateTimeOffset.UtcNow.AddSeconds(30))
-                {
-                    throw new IOException("Insufficient time remaining on the reviewed turn.");
-                }
-                _counter = new BackgroundCounter();
-                var choice = _counter.Start(root);
-                if (choice == null || choice.ProcessId != _counter.ProcessId || choice.ProcessId == Environment.ProcessId
-                    || !WindowCaptureTarget.List(choice.Executable, choice.ClassName)
-                        .Any(item => item.Handle == choice.Handle && item.ProcessId == choice.ProcessId))
-                {
-                    throw new IOException("Owned counter is not independently selectable by the worker.");
-                }
-                _row = new WindowPickerItem(choice);
-                _scope = new ActiveSaveScope(root, _row.Selection, volume, _writer);
-                _stage = "worker";
-                _start = elapsed.Elapsed.TotalSeconds;
-                _worker = new ScenarioWorker(root, _scope, _scope.Configuration(choice.Executable, choice.ClassName),
-                    paused: false);
-            }
             try
             {
+                lock (_launch)
+                {
+                    _writer.RequireOpen();
+                    if (expires <= DateTimeOffset.UtcNow.AddSeconds(30))
+                    {
+                        throw new IOException("Insufficient time remaining on the reviewed turn.");
+                    }
+                    _counter = new BackgroundCounter();
+                    var choice = _counter.Start(root);
+                    if (choice == null || choice.ProcessId != _counter.ProcessId || choice.ProcessId == Environment.ProcessId
+                        || !WindowCaptureTarget.List(choice.Executable, choice.ClassName)
+                            .Any(item => item.Handle == choice.Handle && item.ProcessId == choice.ProcessId))
+                    {
+                        throw new IOException("Owned counter is not independently selectable by the worker.");
+                    }
+                    _row = new WindowPickerItem(choice);
+                    if (audio)
+                    {
+                        _stage = "coded playback";
+                        _writer.RequireOpen();
+                        _render = new CalibrationSourceReference(root, mode: CalibrationSourceReference.PlaybackMode.BoundedShort);
+                        if (string.IsNullOrWhiteSpace(_render.Endpoint))
+                        {
+                            throw new IOException("Missing default playback endpoint.");
+                        }
+                    }
+                    _writer.RequireOpen();
+                    _scope = new ActiveSaveScope(root, _row.Selection, volume, _writer, _render?.Endpoint);
+                    _stage = "worker";
+                    _start = elapsed.Elapsed.TotalSeconds;
+                    _worker = new ScenarioWorker(root, _scope, _scope.Configuration(choice.Executable, choice.ClassName),
+                        paused: false);
+                }
                 _stage = "warm-up";
                 WorkerStatus before;
                 do
@@ -248,14 +264,23 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             }
             finally
             {
-                var closing = Task.Run(_worker.Dispose);
-                while (!closing.IsCompleted)
+                try
                 {
-                    Poll();
-                    Thread.Sleep(100);
+                    if (_worker != null)
+                    {
+                        var closing = Task.Run(_worker.Dispose);
+                        while (!closing.IsCompleted)
+                        {
+                            Poll();
+                            Thread.Sleep(100);
+                        }
+                        closing.GetAwaiter().GetResult();
+                    }
                 }
-                closing.GetAwaiter().GetResult();
-                _writer.Stop();
+                finally
+                {
+                    _writer.Stop();
+                }
             }
         }
         _stage = "shutdown";
@@ -272,14 +297,24 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         using var decoderWatch = FunctionalWatchdog.Start(TimeSpan.FromSeconds(15), Stopwatch.StartNew());
         var timing = done.Metrics.LastSaveTiming;
         CheckStorage();
-        return CounterDecoder.Verify(root, video, done.Metrics.LastSaveAvailableSeconds,
+        using var published = File.OpenRead(video);
+        bool overlap = CounterDecoder.Verify(root, video, done.Metrics.LastSaveAvailableSeconds,
             admission.ReplayRequestedQpc ?? 0, timing?.Accepted ?? long.MaxValue,
             timing?.PublicationStarted ?? 0, _scope.Witness, CheckStorage, value => _decoderRunning = value);
+        if (audio)
+        {
+            _stage = "audio and video timing";
+            _scope.CheckPlayback();
+            AudioSave.Verify(root, video, _scope.Clock, admission, done.Metrics.LastSaveAvailableSeconds,
+                CheckStorage, value => _decoderRunning = value);
+        }
+        return overlap;
     }
 
     WorkerStatus Status(long after)
     {
         Poll();
+        _render?.Check();
         var current = _worker ?? throw new IOException("Missing private worker.");
         var reply = current.Send(new()
         {
@@ -314,8 +349,15 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 }
                 finally
                 {
-                    _row?.Dispose();
-                    _counter?.Close();
+                    try
+                    {
+                        _render?.Dispose();
+                    }
+                    finally
+                    {
+                        _row?.Dispose();
+                        _counter?.Close();
+                    }
                 }
             }
             if (_worker != null)

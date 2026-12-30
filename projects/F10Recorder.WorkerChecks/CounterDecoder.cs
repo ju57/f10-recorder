@@ -44,6 +44,17 @@ internal static class CounterDecoder
         {
             start.ArgumentList.Add(arg);
         }
+        var bytes = DecodeBytes(start, prefix, check, running);
+        if (!prefix && bytes.Length % 32 != 0)
+        {
+            throw new IOException("Incomplete published video frame.");
+        }
+        return Enumerable.Range(0, bytes.Length / 32)
+            .Select(i => Read(bytes.AsSpan(i * 32, 32)) ?? -1).ToArray();
+    }
+
+    internal static byte[] DecodeBytes(ProcessStartInfo start, bool prefix, Action check, Action<bool> running)
+    {
         check();
         running(true);
         using var decoder = Process.Start(start) ?? throw new IOException("Cannot start independent decoder.");
@@ -98,16 +109,15 @@ internal static class CounterDecoder
             }
             throw;
         }
-        if (!prefix && (decoder.ExitCode != 0 || diagnostics.Length != 0 || bytes.Length == 0 || bytes.Length % 32 != 0))
+        if (!prefix && (decoder.ExitCode != 0 || diagnostics.Length != 0 || bytes.Length == 0))
         {
-            throw new IOException("Published video failed independent decode. " + diagnostics);
+            throw new IOException("Media failed independent decode. " + diagnostics);
         }
         if (prefix && diagnostics.Length != 0)
         {
             Console.Error.WriteLine("Incomplete transport prefix: " + diagnostics);
         }
-        return Enumerable.Range(0, (int)bytes.Length / 32)
-            .Select(i => Read(bytes.GetBuffer().AsSpan(i * 32, 32)) ?? -1).ToArray();
+        return bytes.ToArray();
     }
 
     // Real capture excludes the startup segment. Decode it for the record,
