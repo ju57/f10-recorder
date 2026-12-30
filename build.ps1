@@ -31,3 +31,7 @@ if ($QueueEnginePath) {
 }
 & $sdk @buildArgs
 if ($LASTEXITCODE -ne 0) { throw 'Avalonia build failed.' }
+$outputPath = if ($Publish) { $publishPath } else { Join-Path $PSScriptRoot 'bin\avalonia' }
+$identity = & $sdk (Join-Path $outputPath 'F10Recorder.Desktop.dll') --build-info
+if ($LASTEXITCODE -ne 0 -or -not $identity) { throw 'Could not read the built Desktop identity.' }
+Write-Output "F10 build $identity"

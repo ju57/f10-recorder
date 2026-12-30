@@ -61,6 +61,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "F10Recorder");
     }
     public Settings Config => status.Config;
+    internal BuildIdentity Build => status.Build;
     public string NotificationDisplayName => status.NotificationDisplayName;
     internal MicrophoneState Microphone => status.Microphone;
     internal MicrophoneDevice[] MicrophoneDevices => status.MicrophoneDevices;

@@ -158,6 +158,7 @@ internal sealed record ReplayRequestStatus(Guid RequestId, Guid SessionId, long 
 }
 internal sealed class WorkerStatus
 {
+    public BuildIdentity Build;
     public string Instance;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool CorrelatedScreenshots;

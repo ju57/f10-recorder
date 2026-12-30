@@ -55,6 +55,7 @@ internal static class RecorderWorker
             return 1;
         }
         using var profileLifetime = profileOwnership;
+        Log.Write("Worker build " + JsonSerializer.Serialize(BuildIdentity.Current));
         var loop = new WorkerLoop();
         using var host = new RecorderHost(data, loop.Post, paused, WorkerIdentity.ControlTitle(data),
             syntheticSource: synthetic, setStartup: setStartup, screenshotSource: screenshotSource,
@@ -190,6 +191,7 @@ internal static class RecorderWorker
             var microphone = host.Microphone?.ReadStatus();
             return new WorkerStatus
             {
+                Build = BuildIdentity.Current,
                 CorrelatedScreenshots = correlateScreenshots,
                 ReplayRequests = replay.Requests.ToArray(),
                 CanSave = canSave,

@@ -26,6 +26,7 @@ internal static class ProfileStatusTransportChecks
                 var profile = RecordingProfile.Load(folder);
                 Require(WorkerProtocol.MaxBytes == 1048576 && profile.Status.CanWrite && profile.Settings.AdditionalPreferences["OpaquePreference"].GetString() == opaque, "Load-admitted input or the unchanged 1 MiB limit was lost.");
                 var source = new WorkerStatus { Instance = "original-worker", Revision = 1, Config = profile.Settings, ProfileStatus = profile.Status, Paused = true, Phase = CapturePhase.Paused, Metrics = new RecorderMetrics() };
+                source.Build = BuildIdentity.Current with { BuildId = new string('A', 64) };
                 var projected = source.ForClient();
                 Require(projected.Config.AdditionalPreferences.Count == 0 && projected.RetainedPreferenceCount == 1 && projected.ForClient().RetainedPreferenceCount == 1, "Opaque preference receipt/projection is missing or not stable.");
                 using var stream = new MemoryStream();
@@ -35,8 +36,11 @@ internal static class ProfileStatusTransportChecks
                 Require(framedBytes <= 1048576 + 4 && received.Status.Config.VideoCodec == "hevc_nvenc" && !received.Status.Config.SystemAudio && received.Status.Config.DisplayIndex == 0 && received.Status.Config.SaveModifiers == 0 && received.Status.Paused && received.Status.ProfileStatus.ActivationRequired, "Bounded roundtrip changed represented intent or activation.");
                 using (var client = new WorkerRecorder(received.Status, _ => Task.FromResult(received)))
                 {
+                    Require(client.Build == source.Build, "Worker identity lost on the wire or replaced by the UI build.");
                     var replacement = source.ForClient(); replacement.Instance = "replacement-worker"; replacement.Revision = 2;
+                    replacement.Build = null;
                     client.Update(replacement); client.Update(received.Status);
+                    Require(client.Build == null, "A legacy worker inherited another build identity.");
                     Require(client.EngineCapabilityContext.StartsWith("replacement-worker:") && client.Config.AdditionalPreferences.Count == 0 && client.Config.VideoCodec == "hevc_nvenc" && client.Paused, "Reconnect accepted stale status or transferred opaque data.");
                 }
                 bool rawRejected = false; int rawBytes = JsonSerializer.SerializeToUtf8Bytes(new WorkerReply { Status = source }, WorkerProtocol.Json).Length;
