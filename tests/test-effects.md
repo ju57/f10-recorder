@@ -5,6 +5,20 @@ to every route. Verify that current authority covers this batch or retry
 before recording screen or system audio. Confirm any outstanding
 manual actions, disruptive effects and real microphone opt-in separately.
 
+## Development launcher
+
+Preview [the launcher](../run.ps1) with `./run.ps1 -Plan` and
+[its checks](run.ps1) with `./tests/run.ps1 -Plan -Visible`.
+The default check uses a private clone of HEAD under `artifacts/` for
+missing output and unprepared offline failures. On Windows, `-Visible`
+adds a second clone, locked builds, intentional compilation failure,
+and simultaneous paused Settings windows and workers. Allow 4 GiB plus
+package cache growth. Retain the clones and their profile evidence.
+These checks request no capture. They can take focus, enumerate devices,
+register global shortcuts and interrupt NVIDIA Instant Replay.
+Reserve the desktop and leave controls alone until the checks quit their
+own instances. Check the printed profile paths if a launch times out.
+
 ## Generated audio track replays
 
 The [offline replay procedure](audio-clock.md#generated-audio-track-replays)

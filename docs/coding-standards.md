@@ -165,6 +165,27 @@ or unknown. Follow [test effects](../tests/test-effects.md) before live checks.
 Run [the diagnostics fixtures](../tests/development-check.ps1) offline
 with `./tests/development-check.ps1`.
 
+## Open development Settings
+
+Run [`./run.ps1`](../run.ps1) from PowerShell 7 on a Windows desktop.
+Preview effects with `-Plan`. The default builds Release, stops on a failed
+build and waits for visible **F10 (Development)** Settings and a matching
+paused worker. No installation or recording engine is required. Even paused
+Settings can interrupt NVIDIA Instant Replay. Global shortcuts are shared.
+Closing Settings hides it. Choose **Quit** from the tray before rebuilding.
+
+- `./run.ps1 -Offline` rebuilds after a successful online build of the same target.
+- `./run.ps1 -NoBuild` reuses existing local output, ignoring source edits.
+- `./run.ps1 -FreshProfile` selects a new `fresh-<guid>` directory every time.
+  Combine with `-NoBuild` to compare profiles on one build.
+
+The default development profile is `artifacts/development/profiles/default`.
+Its logs, status, preferences and default `buffer`, `clips` and `screenshots`
+destinations are separate from installed F10. Explicit folder preferences
+persist. Startup registration is disabled in development. Preserve profiles
+and media when managing ignored files. See [launcher checks](../tests/test-effects.md#development-launcher)
+for the isolated verification procedure.
+
 ## Run the C# checks
 
 Use the [pinned SDK](../global.json) on PATH from the repository root.
