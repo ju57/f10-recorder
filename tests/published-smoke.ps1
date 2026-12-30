@@ -1,8 +1,11 @@
 param([string]$Executable, [string]$DataDirectory, [switch]$KeepOpen)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$package = $null
+try {
 if (-not $Executable) {
-    $Executable = Join-Path (& "$root/verify-publication.ps1").PackagePath 'F10Recorder.Desktop.exe'
+    $package = & "$root/verify-publication.ps1" -AcquireLease
+    $Executable = Join-Path $package.PackagePath 'F10Recorder.Desktop.exe'
 }
 $customData = -not [string]::IsNullOrWhiteSpace($DataDirectory)
 if (-not $DataDirectory) { $DataDirectory = Join-Path $root ('artifacts\published-smoke-' + (Get-Date -Format 'yyyyMMdd-HHmmss')); $customData = $true }
@@ -84,3 +87,4 @@ try {
         if (-not $process.WaitForExit(20000)) { Write-Warning 'The isolated published probe is still running.' }
     }
 }
+} finally { if ($package) { $package.Lease.Dispose() } }
