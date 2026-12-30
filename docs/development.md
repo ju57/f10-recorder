@@ -120,8 +120,13 @@ and [development isolation](adr/0008-isolate-development-runs.md).
 Read the final `F10 build` JSON from [build.ps1](../build.ps1). Check
 `Revision` against `git rev-parse HEAD`, then confirm `Modified`, `Configuration`,
 `Target` and `Sdk`. The launcher prints the build ID with the process IDs.
-To inspect existing output without opening a profile or starting a worker,
-run these commands.
+
+**Use `--build-info` only on trusted output from the current development scripts.**
+Older versions can ignore the flag and start F10 with your ordinary profile.
+For legacy or unknown output, build first with `./build.ps1` in a fresh,
+trusted checkout. Continue there only after the build succeeds.
+
+These commands inspect that build without opening a profile or starting a worker.
 
 ```powershell
 $sdk = ./resolve-sdk.ps1
