@@ -61,6 +61,29 @@ video-only worker observations from the live route. Keep separate evidence
 for screenshots, UI, audio, physical presentation, games, duration and
 production storage qualification. No existing route is retired here.
 
+### Desktop warning and recovery
+
+Use `desktop-warning` with the same window build and the matching private
+Desktop from [Build-BoundedDesktop](bounded-execution.ps1). Preview with
+`Get-BoundedSequence` and use the same permission, review and storage
+checks as above. Announce the passive notices and tray icon as well as
+the counter windows. This route keeps the two captures and both saves.
+Only the controller requests saves. Desktop follows the same worker.
+
+Compare the native-visible Avalonia cards and tray text in
+`warning/observed.json` with worker state and the command timestamps in
+`warning-result.json`. Check the two-second warning deadline from the
+minimize command and ten-second recovery from restore. A past-tense
+interruption may remain briefly. Check dismissal without repeated or
+stale advice. Missing samples or late feedback require investigation
+before attributing a product defect. Reuse the worker evidence when
+investigating presentation alone.
+
+Keep [installed fullscreen host checks](../docs/architecture.md#build-and-packaging),
+physical legibility, real-game and attended presentation checks separate.
+The private host cannot opt into the installed UIAccess path. Rehearse
+and coordinate any attended checks before requesting user intervention.
+
 ## Loss and recovery
 
 The worker checks the selected window and its encoded frame count. The first

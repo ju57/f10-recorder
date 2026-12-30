@@ -28,7 +28,7 @@ internal sealed class DesktopSession(string root, ActiveSaveScope scope, Action 
             + Fingerprint("worker-state.json"));
     }
 
-    internal static object Preview()
+    internal static object Preview(bool interruption)
     {
         string? refusal = null;
         try
@@ -47,7 +47,9 @@ internal sealed class DesktopSession(string root, ActiveSaveScope scope, Action 
             Files = Directory.Exists(DirectoryPath)
                 ? Directory.GetFiles(DirectoryPath).Order().ToDictionary(p => Path.GetFileName(p), p => ReplayWorkerLatencyPilot.Hash(p))
                 : null,
-            Steps = "Reject wrong instance, attach and close, observe new segments, reconnect, invoke overlay Save, detach."
+            Steps = interruption
+                ? "Observe native Desktop warnings and tray status from minimize through recovery. No installed fullscreen host."
+                : "Reject wrong instance, attach and close, observe new segments, reconnect, invoke overlay Save, detach."
         };
     }
 
@@ -181,6 +183,29 @@ internal sealed class DesktopSession(string root, ActiveSaveScope scope, Action 
             throw new IOException("Desktop status or release of private UI ownership unconfirmed.");
         }
         File.WriteAllText(PathFor(run, "status.json"), snapshot.GetRawText());
+    }
+
+    internal void BeginWarning(string instance)
+    {
+        Start("warning", instance);
+        Wait("warning", "ready");
+    }
+
+    internal bool ObservedOrExpired(CapturePhase phase, long since) =>
+        File.Exists(PathFor("warning", phase.ToString())) || Stopwatch.GetElapsedTime(since).TotalSeconds > 2;
+
+    internal string? EndWarning(long minimized, long decoy, long restored, int original, int fresh)
+    {
+        Close("warning");
+        using var evidence = JsonDocument.Parse(File.ReadAllText(PathFor("warning", "observed.json")));
+        var trace = evidence.RootElement;
+        if (trace.GetProperty("gap").GetInt64() > Stopwatch.Frequency / 2)
+        {
+            return "Desktop observation gap exceeded 500 ms.";
+        }
+        var changes = trace.GetProperty("changes").Deserialize<WarningSample[]>(WorkerProtocol.Json);
+        return WarningSample.Evaluate(changes ?? [], minimized, decoy, restored,
+            trace.GetProperty("finished").GetInt64(), Stopwatch.Frequency, original, fresh);
     }
 
     internal void Reconnect(WorkerStatus before, Func<WorkerStatus> status)

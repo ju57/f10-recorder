@@ -19,18 +19,18 @@ internal static class BoundedRecording
 
     internal static int Dispatch(string[] args)
     {
-        bool interruption = args.Length > 2 && args[2] == "window-interruption";
-        bool run = args is ["--bounded-recording-run", _, "active-save" or "desktop-save" or "window-interruption",
+        bool interruption = args.Length > 2 && args[2] is "window-interruption" or "desktop-warning";
+        bool run = args is ["--bounded-recording-run", _, "active-save" or "desktop-save" or "window-interruption" or "desktop-warning",
             "--reviewed-turn", var id, "--notice-given"]
             && Path.IsPathFullyQualified(id);
         string path = args.Length > 1 ? args[1] : "";
-        if (!run && args is not ["--bounded-recording-plan", _, "active-save" or "desktop-save" or "window-interruption"]
+        if (!run && args is not ["--bounded-recording-plan", _, "active-save" or "desktop-save" or "window-interruption" or "desktop-warning"]
             || !FunctionalCapture.TryOutput(path, out string root) || Path.Exists(root)
             || Path.GetDirectoryName(root) is not string parent || !Directory.Exists(parent)
             || Path.GetFileName(root).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || path.EndsWith('.') || path.EndsWith(' '))
         {
-            Console.Error.WriteLine("Expected --bounded-recording-plan <fresh directory under artifacts> active-save|desktop-save|window-interruption");
+            Console.Error.WriteLine("Expected --bounded-recording-plan <fresh directory under artifacts> active-save|desktop-save|window-interruption|desktop-warning");
             return 2;
         }
         BoundedVolume volume;
@@ -47,7 +47,7 @@ internal static class BoundedRecording
         string preview = JsonSerializer.Serialize(new
         {
             Scenario = args[2],
-            Desktop = args[2] == "desktop-save" ? DesktopSession.Preview() : null,
+            Desktop = args[2] is "desktop-save" or "desktop-warning" ? DesktopSession.Preview(interruption) : null,
             Mode = "Background",
             Reason = "The owned counter and publication can be observed without activating a window.",
             Profile = Path.Combine(root, "profile"),
@@ -60,11 +60,13 @@ internal static class BoundedRecording
             Acquisitions = interruption ? 2 : 1,
             Saves = interruption ? 2 : 1,
             CaptureSeconds = 30,
-            Effects = args[2] == "desktop-save"
-                ? "Non-activating counter, private Desktop tray and possible save notice. No global shortcuts or focus changes."
-                : interruption
-                    ? "Non-activating counter window, minimize, same-title decoy, restore. No focus, games or audio."
-                    : "A non-activating 1080p counter window may be visible. No focus, games, audio or startup changes.",
+            Effects = args[2] switch
+            {
+                "desktop-warning" => "Non-activating counter, minimize, decoy, restore, private Desktop tray and notices. No focus or audio.",
+                "desktop-save" => "Non-activating counter, private Desktop tray and possible save notice. No global shortcuts or focus changes.",
+                "window-interruption" => "Non-activating counter window, minimize, same-title decoy, restore. No focus, games or audio.",
+                _ => "A non-activating 1080p counter window may be visible. No focus, games, audio or startup changes."
+            },
             ForegroundRequired = false,
             RunArguments = new[] { "--bounded-recording-run", root, args[2], "--reviewed-turn",
                 "<absolute path to coordinator's turn-guid.json>", "--notice-given" },

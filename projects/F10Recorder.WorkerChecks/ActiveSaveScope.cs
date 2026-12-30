@@ -129,7 +129,8 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
     }
 
     public bool Accept(WorkerRequest request, int clientPid) =>
-        Desktop != null ? Desktop.Accept(request, clientPid) :
+        Desktop != null && (!volume.Interruption || clientPid != Environment.ProcessId)
+            ? Desktop.Accept(request, clientPid) :
         clientPid == Environment.ProcessId && !request.AttachUi &&
         (request.Command is "status" or "quit" ||
             request.Command == "save" && Interlocked.Increment(ref _saves) == 1);

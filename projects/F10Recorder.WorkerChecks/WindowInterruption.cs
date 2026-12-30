@@ -38,18 +38,29 @@ internal sealed partial class ActiveSave
     {
         _stage = "healthy";
         WorkerStatus status;
+        bool attached = false;
         do
         {
             Thread.Sleep(80);
             status = Status(-1);
+            if (_desktop != null && !attached && status.Ready && status.CanSave
+                && status.Metrics.CaptureProcessId == scope.ProducerId)
+            {
+                _stage = "warning";
+                _desktop.BeginWarning(status.Instance);
+                attached = true;
+                _stage = "healthy";
+            }
         }
         while (!status.Ready || !status.CanSave || status.Metrics.BufferedSeconds < 4);
-        if (scope.Launches != 1 || status.Metrics.CaptureProcessId != scope.ProducerId || status.Saving)
+        if (_desktop != null && !attached || scope.Launches != 1
+            || status.Metrics.CaptureProcessId != scope.ProducerId || status.Saving)
         {
             throw new IOException("Missing healthy original window producer.");
         }
         _selection = status.TargetSelection;
         Write("healthy", status);
+        int original = status.Metrics.CaptureProcessId;
         _stage = "minimize";
         scope.ExpectMinimize();
         long minimized = Stopwatch.GetTimestamp();
@@ -60,7 +71,8 @@ internal sealed partial class ActiveSave
             status = ObserveWindow(worker);
         }
         while (status.Phase != CapturePhase.TargetMinimized || status.Ready || !status.CanSave
-            || status.Metrics.CaptureProcessId != 0 || !scope.Exited);
+            || status.Metrics.CaptureProcessId != 0 || !scope.Exited
+            || _desktop?.ObservedOrExpired(CapturePhase.TargetMinimized, minimized) == false);
         if (!IsIconic(new IntPtr(scope.Fixture.Handle)))
         {
             throw new IOException("The controlled window did not minimize.");
@@ -68,6 +80,7 @@ internal sealed partial class ActiveSave
         Write("minimized", status);
 
         _stage = "ambiguity";
+        long decoyAt = Stopwatch.GetTimestamp();
         counter.Command("decoy");
         do
         {
@@ -75,7 +88,8 @@ internal sealed partial class ActiveSave
             status = ObserveWindow(worker);
             RequireStopped(status, scope);
         }
-        while (status.Phase != CapturePhase.WaitingForTarget || !status.CanSave);
+        while (status.Phase != CapturePhase.WaitingForTarget || !status.CanSave
+            || _desktop?.ObservedOrExpired(CapturePhase.WaitingForTarget, decoyAt) == false);
         var matches = WindowCaptureTarget.List(status.Config.WindowExecutable, status.Config.WindowClass);
         if (matches.Count != 2 || matches.Any(row => row.ProcessId != counter.ProcessId)
             || matches[0].Title != matches[1].Title || !matches.Any(row => row.Handle == scope.Fixture.Handle)
@@ -87,6 +101,7 @@ internal sealed partial class ActiveSave
         Write("interruption", new
         {
             minimized,
+            decoyAt,
             observedStopped = Stopwatch.GetTimestamp(),
             Stopwatch.Frequency,
             producer = scope.ProducerId,
@@ -116,6 +131,32 @@ internal sealed partial class ActiveSave
             || !WindowCaptureTarget.Present(scope.Fixture) || IsIconic(new IntPtr(scope.Fixture.Handle)))
         {
             throw new IOException("Missing fresh producer on the same window lifetime.");
+        }
+        if (_desktop != null)
+        {
+            _stage = "warning";
+            long resumed = Stopwatch.GetTimestamp();
+            while (Stopwatch.GetElapsedTime(resumed).TotalSeconds < 6)
+            {
+                Thread.Sleep(100);
+                status = ObserveWindow(worker);
+                if (!status.Ready || status.Metrics.CaptureProcessId != scope.ProducerId)
+                {
+                    throw new IOException("Unstable producer during Desktop dismissal observation.");
+                }
+            }
+            _inconclusive = _desktop.EndWarning(minimized, decoyAt, _restoredAt, original, status.Metrics.CaptureProcessId);
+            Write("warning-result", new
+            {
+                minimized,
+                decoyAt,
+                restoredAt = _restoredAt,
+                resumed,
+                Stopwatch.Frequency,
+                original,
+                fresh = status.Metrics.CaptureProcessId,
+                observation = _inconclusive ?? "passed"
+            });
         }
     }
 

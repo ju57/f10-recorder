@@ -4,15 +4,76 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace F10Recorder;
 
 internal static partial class AcceptanceUi
 {
+    sealed record VisibleCard(string Heading, string Detail, long Handle);
+    sealed record Surface(long At, int Producer, string Tray, VisibleCard[] Cards);
+
+    sealed class WarningObserver(string directory)
+    {
+        readonly List<Surface> _changes = [];
+        long _last, _gap;
+
+        internal void Observe(App app, IClassicDesktopStyleApplicationLifetime lifetime, WorkerRecorder client)
+        {
+            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint foreground);
+            Need(foreground != Environment.ProcessId, "Private Desktop took focus.");
+            var tray = Avalonia.Controls.TrayIcon.GetIcons(app)?.Single();
+            Need(tray?.IsVisible == true, "Missing Desktop tray.");
+            var cards = new List<VisibleCard>();
+            foreach (var window in lifetime.Windows.OfType<NoticeWindow>().Where(w => w.IsVisible))
+            {
+                var handle = window.TryGetPlatformHandle()?.Handle ?? 0;
+                Need(handle != 0 && Native.IsWindowVisible(handle) && !window.IsActive, "Unconfirmed passive notice.");
+                var labels = window.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>()
+                    .Where(label => label.IsEffectivelyVisible && label.Bounds.Width > 0 && label.Bounds.Height > 0)
+                    .Select(label => label.Text).ToArray();
+                if (labels.Contains("!") && window.Opacity > 0)
+                {
+                    Need(labels.Contains(window.Heading) && labels.Contains(window.Detail)
+                        && Native.GetWindowRect(handle, out var rect) && rect.Width > 0 && rect.Height > 0
+                        && window.Screens.All.Any(screen => screen.Bounds.Contains(
+                            new PixelPoint(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2))),
+                        "Unconfirmed warning content or off-screen placement.");
+                    cards.Add(new(window.Heading, window.Detail, handle.ToInt64()));
+                }
+            }
+            long now = Stopwatch.GetTimestamp();
+            if (_last != 0)
+            {
+                _gap = Math.Max(_gap, now - _last);
+            }
+            _last = now;
+            var previous = _changes.LastOrDefault();
+            var current = new Surface(now, client.CaptureProcessId, tray!.ToolTipText!, [.. cards]);
+            if (previous != null && previous.Producer == current.Producer && previous.Tray == current.Tray
+                && previous.Cards.SequenceEqual(current.Cards))
+            {
+                return;
+            }
+            Need(_changes.Count < 80, "Excessive notification changes.");
+            _changes.Add(current);
+            if (current.Producer == 0 && cards.Count > 0)
+            {
+                string signal = Path.Combine(directory, client.Phase.ToString());
+                if (!File.Exists(signal))
+                {
+                    File.Create(signal).Dispose();
+                }
+            }
+        }
+
+        internal void Finish() => Write(directory, "observed.json", new { changes = _changes, finished = _last, gap = _gap });
+    }
+
     static int DesktopSave(string[] args)
     {
         if (args is not [_, var path, var run, var pid, var ticks, var instance, var producer]
-            || run is not ("reject" or "attach" or "reconnect"))
+            || run is not ("reject" or "attach" or "reconnect" or "warning"))
         {
             return 2;
         }
@@ -65,6 +126,7 @@ internal static partial class AcceptanceUi
                 Need(Interlocked.Add(ref statusBytes, -bytes) >= 0, "Desktop status budget exhausted.");
             };
             App.RecorderFactory = (directory, dispatch, paused, title) => new WorkerRecorder(directory, dispatch, paused, title);
+            var observer = run == "warning" ? new WarningObserver(evidence) : null;
             bool ready = false, clicked = false, closed = false;
             Exception? failure = null;
             Task? drained = null;
@@ -96,6 +158,10 @@ internal static partial class AcceptanceUi
                 {
                     try
                     {
+                        if (observer != null)
+                        {
+                            return; // The controller verifies the retained save through the worker and decoded footage.
+                        }
                         Need(clicked && success, "Desktop reported unsuccessful publication.");
                         Write(evidence, "saved.json", new
                         {
@@ -113,9 +179,11 @@ internal static partial class AcceptanceUi
                     {
                         Need(clock.Elapsed.TotalSeconds < 23 && !worker.HasExited && client.DataDirectory == data
                             && client.EngineCapabilityContext.StartsWith(instance + ":", StringComparison.Ordinal)
-                            && client.Metrics.WorkerProcessId == worker.Id && client.CaptureProcessId == int.Parse(producer)
-                            && !client.Paused && client.Ready && !app.SettingsWindow.IsVisible && !app.SettingsWindow.OverlayVisible,
+                            && client.Metrics.WorkerProcessId == worker.Id
+                            && (observer != null && ready || client.CaptureProcessId == int.Parse(producer) && client.Ready)
+                            && !client.Paused && !app.SettingsWindow.IsVisible && !app.SettingsWindow.OverlayVisible,
                             "Private Desktop lost capture or opened an unexpected window.");
+                        observer?.Observe(app, lifetime, client);
                         if (!ready && client.CanSave && save.IsEnabled)
                         {
                             Write(evidence, "ready.json", new
@@ -143,6 +211,7 @@ internal static partial class AcceptanceUi
                         if (File.Exists(Path.Combine(evidence, "close")))
                         {
                             timer.Stop();
+                            observer?.Finish();
                             drained = app.CompleteStatusAsync();
                             closed = true;
                             lifetime.Shutdown();
