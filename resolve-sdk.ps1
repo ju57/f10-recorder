@@ -1,4 +1,4 @@
-param([string]$Dotnet = $env:F10_DOTNET, [switch]$Optional, [switch]$Exact, [switch]$Inspect)
+param([string]$Dotnet = $env:F10_DOTNET, [switch]$Optional, [switch]$Exact, [switch]$Inspect, [switch]$Details)
 $ErrorActionPreference = 'Stop'
 $policy = & (Join-Path $PSScriptRoot 'sdk-policy.ps1')
 $minimum = [version]$policy.Version
@@ -80,11 +80,16 @@ function Test-SharedReceipt {
 $candidates = if ($Dotnet) { $Dotnet } else { @($local, $shared) + $systems }
 foreach ($candidate in $candidates) {
     if (-not [IO.Path]::IsPathFullyQualified($candidate) -or -not [IO.File]::Exists($candidate)) { continue }
+    $fromWorktree = $candidate -eq $local
     $candidate = Get-HostIdentity $candidate
     $isShared = $candidate -eq $sharedIdentity
     if ($isShared -and -not (Test-SharedReceipt)) { continue }
     $selected = Get-SdkVersion $candidate
     if ((Test-CompatibleVersion $selected) -and ((-not $Exact -and -not $isShared) -or $selected -eq $policy.Version)) {
+        if ($Details) {
+            $source = if ($Dotnet) { 'override' } elseif ($isShared) { 'shared' } elseif ($fromWorktree) { 'worktree' } else { 'system' }
+            return [pscustomobject]@{ Version = $selected; Source = $source }
+        }
         if (-not $Inspect) { Write-Host ".NET SDK $selected ($candidate)" }
         return $candidate
     }

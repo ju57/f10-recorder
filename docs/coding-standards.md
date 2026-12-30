@@ -72,6 +72,34 @@ The precision controller also binds `tests/sdk-verification.ps1`.
 Regenerate and review a plan if any input changes or a binding is missing.
 Run `./tests/sdk.ps1` for offline fixture checks under ignored `artifacts/`.
 
+## Inspect development readiness
+
+Run `./setup-development.ps1 -Check` from the repository root in PowerShell 7.
+It reads local files without running the SDK, starting F10, preparing a
+profile or downloading dependencies. For automation, use
+`$report = ./setup-development.ps1 -Check -Json | ConvertFrom-Json`.
+`-Json` alone also selects inspection. Exit zero means the report completed.
+Read each entry's `status` and `message` to decide what to do next.
+
+- `ready` means the checked prerequisites are present.
+- `missing` means an input was absent. `invalid` means inspection failed.
+- `blocked` means a known prerequisite prevents the activity.
+- `unknown` means the activity requires further verification.
+
+`sdk` includes the selected source and version when found.
+`dependencies` checks NuGet markers against the ordinary Desktop project
+locks. `build` also looks for Git, project files, assets and a restore
+receipt. Only a build validates compilation and offline reuse.
+`ui` checks for the SDK and local Desktop output on Windows. The output
+can be stale. Rebuild before inspecting edits.
+
+UI work does not require the stock development `engine`. Even when its
+files verify, `calibration` remains unknown because replay storage depends
+on the build and operating conditions. `recording` can only be blocked
+or unknown. Follow [test effects](../tests/test-effects.md) before live checks.
+Run [the diagnostics fixtures](../tests/development-check.ps1) offline
+with `./tests/development-check.ps1`.
+
 ## Run the C# checks
 
 Use the [pinned SDK](../global.json) on PATH from the repository root.

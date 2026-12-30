@@ -1,12 +1,26 @@
 <#
 .SYNOPSIS
-Prepare the repository SDK, or reuse a compatible host.
+Inspect development prerequisites or prepare the repository SDK.
+.PARAMETER Check
+Report Desktop prerequisites by file inspection without setup, restore or launch.
+.PARAMETER Json
+Return one JSON report. Implies Check. Inspect the status of each activity.
 .PARAMETER ArchivePath
 Use a local copy of the Microsoft Windows x64 SDK zip. The repository digest still applies.
+.EXAMPLE
+./setup-development.ps1 -Check -Json | ConvertFrom-Json
 #>
-[CmdletBinding()]
-param([string]$ArchivePath)
+[CmdletBinding(DefaultParameterSetName='Prepare')]
+param(
+    [Parameter(ParameterSetName='Prepare')][string]$ArchivePath,
+    [Parameter(ParameterSetName='Check')][switch]$Check,
+    [Parameter(ParameterSetName='Check')][switch]$Json
+)
 $ErrorActionPreference = 'Stop'
+if ($PSCmdlet.ParameterSetName -eq 'Check') {
+    & (Join-Path $PSScriptRoot 'check-development.ps1') -Json:$Json
+    return
+}
 $existing = & (Join-Path $PSScriptRoot 'resolve-sdk.ps1') -Optional
 if ($existing) { return }
 if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
