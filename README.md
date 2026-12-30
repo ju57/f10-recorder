@@ -26,13 +26,14 @@ For a separate Windows x64 publication run `.\build.ps1 -Publish`. Use [SDK sele
 
 For the Issue #83 Windows qualification build, pass `-QueueEnginePath <path-to-ffmpeg.exe>` to the same build command. It verifies the delayed desktop sampler binary against the pinned SHA-256 and includes it in the build output. Explicit setup or repair uses that binary with the inspection tool and notices from the approved base archive. Omitting the option selects the stock engine.
 
-The [production queue patch](patches/ffmpeg-9.0.2-queue.patch) applies to FFmpeg 9.0.2. Its [Windows layout check](tests/ffmpeg-queue-layout.c) reads the desktop filter’s options before queue initialization, while the queue lock is held, and after teardown without opening a capture device. The [sampler checks](tests/ffmpeg-delay-capture.c) cover long sessions, bounded queues and the clocked and legacy frame-rate paths.
+The [production queue patch](patches/ffmpeg-9.0.2-queue.patch) applies to FFmpeg 9.0.2. Its [Windows layout check](tests/ffmpeg-queue-layout.c) reads the desktop filterâ€™s options before queue initialization, while the queue lock is held, and after teardown without opening a capture device. The [sampler checks](tests/ffmpeg-delay-capture.c) cover long sessions, bounded queues and the clocked and legacy frame-rate paths.
 
 For selected-window minimize testing, use the [window shutdown build](tests/window-capture.md#window-shutdown-build) with `-QueueEnginePath`. It includes the queue patch and lets the encoder finish when a minimized window stops delivering frames. The original queue and stock builds remain separate. Each application build accepts one exact engine digest at runtime.
 
 Run `.\build.ps1` for a Release build in `bin/avalonia`. Add `-NoRestore` to reuse an existing restore for the same target. Publishing creates a fresh self-contained Windows x64 package under `bin/publications`. Run `./verify-publication.ps1` to check the selected package offline before installation. See [publication checks](docs/coding-standards.md#application-publications). End users do not need a separate .NET runtime. The prototype installer requires 64-bit Windows 10/11 and an NVIDIA GPU with NVENC. Codec availability depends on the actual GPU, driver and engine build.
 
 ```powershell
+.\setup-development.ps1 -RecordingEngine
 .\install.ps1 -WhatIf
 .\install.ps1
 ```
@@ -43,7 +44,7 @@ Setup downloads the pinned FFmpeg 9.0.2 package when no verified managed copy ex
 
 ## Basic usage
 
-Double-click the tray icon, choose **Settings…**, or launch the executable again to open the running editor. Configure Capture, Audio, Controls and Storage there. Replay pause/resume is immediate; other edits use **Apply changes**. Valid existing preferences take precedence over defaults.
+Double-click the tray icon, choose **Settingsâ€¦**, or launch the executable again to open the running editor. Configure Capture, Audio, Controls and Storage there. Replay pause/resume is immediate; other edits use **Apply changes**. Valid existing preferences take precedence over defaults.
 
 [New profiles](src/Settings.cs) use F10 to save a replay, Alt+Z for the overlay and Alt+F1 for a screenshot. Existing valid bindings are preserved, including shortcuts from older installations. Check **Controls** for your actual bindings. A registered shortcut conflict is reported. Choose an available shortcut.
 
@@ -147,4 +148,4 @@ An approved amendment identifies the requirement it changes, records its approva
 
 ## Uninstall
 
-Quit from the tray menu, then run `./uninstall.ps1`. This removes the app, its managed FFmpeg package and private ownership state; external FFmpeg installations are preserved. Add `-RemoveSettings` to remove configuration, logs, and temporary cache as well. Saved MP4 clips are preserved.
+Quit from the tray menu and preview removal with `./uninstall.ps1 -WhatIf`. Finish any [interrupted replacement](docs/coding-standards.md#development-installation) first. Running `./uninstall.ps1` removes the app, its managed FFmpeg package, previous installation backups and private ownership state. External FFmpeg installations are preserved. Add `-RemoveSettings` to remove configuration, logs, and temporary cache as well. Saved MP4 clips are preserved.

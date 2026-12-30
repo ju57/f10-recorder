@@ -1,0 +1,123 @@
+# Requires a disposable checkout, a publication and its prepared engine.
+[CmdletBinding()]
+param([switch]$Plan, [switch]$CheckStartup)
+$ErrorActionPreference = 'Stop'
+if ($Plan) {
+    'Retain isolated installation and interrupted replacements under artifacts. Allow 3 GiB.'
+    'No real launch, recording, registry writes or uninstall.'
+    if ($CheckStartup) { 'Compare startup on a disposable Windows account.' }
+    return
+}
+$root = Split-Path $PSScriptRoot
+$install = "$root/install.ps1"
+$uninstall = "$root/uninstall.ps1"
+function Start-Process { throw 'Unexpected launch.' }
+function Remove-ItemProperty { throw 'Unexpected registry removal.' }
+function Set-ItemProperty { throw 'Unexpected registry write.' }
+function Assert-Refused([scriptblock]$Action, [string]$Reason) {
+    try { & $Action }
+    catch {
+        if ($_.Exception.Message -notmatch $Reason) { throw }
+        return
+    }
+    throw "Expected refusal matching $Reason."
+}
+$local = "$root/artifacts/recovery-$([guid]::NewGuid().ToString('N'))"
+[void][IO.Directory]::CreateDirectory($local)
+$original = $env:LOCALAPPDATA
+try {
+    $env:LOCALAPPDATA = $local
+    $profileRoot = "$local/F10Recorder"
+    $application = "$profileRoot/application"
+    $private = "$local/F10Recorder.Security"
+    $policy = Get-Content -Raw -LiteralPath "$root/engine-checksums.json" | ConvertFrom-Json
+    $engine = "$private/ffmpeg-$($policy.Version)"
+    if (!$CheckStartup) {
+        # Emulate only the registry read. Never inspect a personal sign-in entry.
+        function Get-ItemProperty { [pscustomobject]@{ F10Recorder = '"C:\old\F10Recorder.exe"' } }
+    } else {
+        $key = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run'
+        $before = [Microsoft.Win32.Registry]::GetValue($key, 'F10Recorder', $null)
+    }
+    if (!(Get-Command $uninstall).Parameters.ContainsKey('WhatIf')) { throw 'No safe uninstall preview.' }
+    $missing = & $install -Check
+    if ($missing.Application -ne 'Missing' -or $missing.Engine -ne 'Missing' -or
+        (!$CheckStartup -and $missing.Startup -ne 'Inconsistent') -or
+        (Get-ChildItem -LiteralPath $local -Force)) { throw 'Incorrect missing installation diagnosis.' }
+    $package = & "$root/verify-publication.ps1"
+    & $install
+    if (![IO.File]::Exists("$engine/bin/ffmpeg.exe") -or
+        (Get-FileHash -LiteralPath "$engine/bin/ffmpeg.exe").Hash -ne $policy.Variants.($package.Engine) -or
+        (Get-FileHash -LiteralPath "$engine/bin/ffprobe.exe").Hash -ne $policy.Probe) {
+        throw 'Missing or incompatible managed recording engine.'
+    }
+    # Hold the last staged notice open. Metadata remains readable, copying fails.
+    $source = & "$root/development-engine.ps1" -Variant $package.Engine
+    $notice = [IO.File]::Open("$($source.Root)/ffmpeg-$($policy.Version)/README.txt", 'Open', 'Read', 'None')
+    try { Assert-Refused { & $install } 'Staging failed' }
+    finally { $notice.Dispose() }
+    $preserved = & $install -Check
+    if ($preserved.Interrupted -or $preserved.BuildId -ne $package.Build.BuildId -or
+        $preserved.Engine -ne 'Verified') { throw 'Staging failure disturbed the active installation.' }
+    [IO.File]::WriteAllText("$application/F10Recorder.exe", 'damaged')
+    [IO.File]::WriteAllText("$engine/bin/ffmpeg.exe", 'damaged')
+    $damaged = & $install -Check
+    if ($damaged.Application -ne 'Damaged' -or $damaged.Engine -ne 'Damaged') { throw 'Damage not reported.' }
+    Assert-Refused { & $install } 'payload|Reinstall'
+    & $install -Reinstall
+    function Get-FixtureInventory {
+        foreach ($file in Get-ChildItem -LiteralPath $local -Recurse -Force -File) {
+            "$($file.FullName) $($file.LastWriteTimeUtc.Ticks) $((Get-FileHash -LiteralPath $file.FullName).Hash)"
+        }
+    }
+    $inventory = Get-FixtureInventory
+    foreach ($remove in $false,$true) {
+        & $uninstall -RemoveSettings:$remove -WhatIf
+    }
+    if (Compare-Object $inventory (Get-FixtureInventory)) { throw 'Uninstall preview changed the fixture.' }
+    $healthy = & $install -Check
+    if ($healthy.Application -ne 'Verified' -or $healthy.Engine -ne 'Verified' -or
+        $healthy.BuildId -ne $package.Build.BuildId) { throw 'Incorrect installed identity.' }
+    $sentinels = @{ 'settings.json' = '{"ReplayMinutes":7}'; 'worker-state.json' = '{"UserStopped":true}'
+        'unfinished.mkv' = 'recover'; 'saved.mp4' = 'keep' }
+    foreach ($pair in $sentinels.GetEnumerator()) { [IO.File]::WriteAllText("$profileRoot/$($pair.Key)", $pair.Value) }
+    [IO.File]::WriteAllText("$engine/obsolete", 'previous version')
+    # Hold a real directory handle without FILE_SHARE_DELETE across activation and one recovery.
+    if (!('RecoveryFixture' -as [type])) {
+        Add-Type -TypeDefinition @"
+using System.Runtime.InteropServices;
+public static class RecoveryFixture {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(
+        string path, uint access, uint share, int security, uint disposition, uint flags, int template);
+}
+"@
+    }
+    $pin = [RecoveryFixture]::CreateFile($engine, 0x81, 3, 0, 3, 0x02000000, 0)
+    try {
+        if ($pin.IsInvalid) { throw 'Cannot lock fixture engine.' }
+        Assert-Refused { & $install } 'Recover'
+        Assert-Refused { & $install -Recover } 'Recover'
+        Assert-Refused { & $install -Launch } 'Recover'
+    } finally { $pin.Dispose() }
+    if (!(& $install -Check).Interrupted) { throw 'Interrupted switch was not reported.' }
+    Assert-Refused { & $uninstall -WhatIf } 'Recover'
+    $injected = "$private/pending-install/ffmpeg-$($policy.Version)/bin/extra.dll"
+    [IO.File]::WriteAllText($injected, 'unexpected')
+    try { Assert-Refused { & $install -Recover -WhatIf } 'Unexpected pending' }
+    finally { [IO.File]::Move($injected, "$local/injected.txt") }
+    & $install -Recover -WhatIf
+    if (Test-Path -LiteralPath $application) { throw 'Preview activated an application.' }
+    & $install -Recover
+    $recovered = & $install -Check
+    if ($recovered.Interrupted -or $recovered.Engine -ne 'Verified' -or
+        $recovered.BuildId -ne $package.Build.BuildId) { throw 'Recovered pair not verified.' }
+    if (!(Test-Path -LiteralPath "$application/F10Recorder.exe") -or
+        (Test-Path -LiteralPath "$engine/obsolete")) { throw 'Activation failed or mixed old files.' }
+    foreach ($pair in $sentinels.GetEnumerator()) {
+        if ([IO.File]::ReadAllText("$profileRoot/$($pair.Key)") -cne $pair.Value) { throw "Changed $($pair.Key)." }
+    }
+    if ($CheckStartup -and $before -cne [Microsoft.Win32.Registry]::GetValue($key, 'F10Recorder', $null)) {
+        throw 'Startup changed.'
+    }
+} finally { $env:LOCALAPPDATA = $original }
