@@ -58,7 +58,10 @@ are required. Other platforms need an existing compatible host.
 
 Use `./resolve-sdk.ps1 -Inspect` for a file-only lookup before preparing
 a frozen plan. Recheck the selected host against the reviewed inputs
-before execution. Regenerate and review a plan if the host changes.
+before execution. Frozen plans using this resolver must bind `resolve-sdk.ps1`,
+`sdk-policy.ps1`, `global.json` and `sdk-checksums.json` alongside the host.
+The precision controller also binds `tests/sdk-verification.ps1`.
+Regenerate and review a plan if any input changes or a binding is missing.
 Run `./tests/sdk.ps1` for offline fixture checks under ignored `artifacts/`.
 
 ## Run the C# checks

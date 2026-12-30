@@ -2,11 +2,24 @@
 param([switch]$Fixture)
 $ErrorActionPreference = 'Stop'
 if (-not $Fixture) {
-    & (Join-Path $PSHOME 'pwsh') -NoProfile -File $PSCommandPath -Fixture
-    if ($LASTEXITCODE) { throw 'SDK checks failed.' }
+    $probe = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot "../artifacts/sdk-parent-$([guid]::NewGuid())"))
+    $sentinel = Join-Path $probe.FullName 'sentinel.txt'
+    [IO.File]::WriteAllText($sentinel, 'unchanged')
+    $priorRecord, $priorSuccess = $env:FIXTURE_RECORD, $env:FIXTURE_SUCCESS
+    try {
+        $env:FIXTURE_RECORD = $sentinel
+        $env:FIXTURE_SUCCESS = 'yes'
+        & (Join-Path $PSHOME 'pwsh') -NoProfile -File $PSCommandPath -Fixture
+        if ([IO.File]::ReadAllText($sentinel) -ne 'unchanged') { throw 'Fixture overwrote inherited output.' }
+        if ($LASTEXITCODE) { throw 'SDK checks failed.' }
+    } finally {
+        $env:FIXTURE_RECORD, $env:FIXTURE_SUCCESS = $priorRecord, $priorSuccess
+    }
     return
 }
 
+$env:FIXTURE_RECORD = $null
+$env:FIXTURE_SUCCESS = $null
 $repo = Split-Path $PSScriptRoot
 $scenario = Join-Path $repo "artifacts/sdk-$([guid]::NewGuid())"
 $env:F10_SDK_CACHE = Join-Path $scenario 'shared'
@@ -146,6 +159,50 @@ $env:DOTNET_ROOT = 'before-success'
     -ExpectedAssemblySha256 (Get-FileHash -LiteralPath $archive).Hash -Run
 if ($env:DOTNET_ROOT -ne 'before-success') { throw 'Verification success leaked the runtime root.' }
 $env:FIXTURE_SUCCESS = $null
+$precision = Join-Path $scripts 'replay-precision.ps1'
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'replay-precision.ps1') -Destination $precision
+$fixtureProject = [IO.Directory]::CreateDirectory((Join-Path $second 'projects/F10Recorder.WorkerChecks')).FullName
+foreach ($leaf in 'F10Recorder.WorkerChecks.dll','F10Recorder.Core.dll','F10Recorder.Windows.dll',
+    'F10Recorder.WorkerChecks.deps.json','F10Recorder.WorkerChecks.runtimeconfig.json',
+    'ReplayPrecisionChecks.cs','ReplayIntegrationChecks.cs') {
+    Set-Content -LiteralPath (Join-Path $fixtureProject $leaf) -Value 'inert'
+}
+$engine = [IO.Directory]::CreateDirectory((Join-Path $second 'ffmpeg-9.0.2/bin')).FullName
+Set-Content -LiteralPath (Join-Path $engine 'ffmpeg.exe') -Value 'inert'
+$arguments = @{
+    EngineRoot = $second
+    OutputRoot = Join-Path $second 'artifacts/output'
+    PlanFile = Join-Path $second 'artifacts/plan.json'
+    AssemblyPath = Join-Path $fixtureProject 'F10Recorder.WorkerChecks.dll'
+}
+$null = & $precision @arguments -Plan
+$null = & $precision @arguments -Prepare
+$frozen = Get-Content -LiteralPath $arguments.PlanFile -Raw | ConvertFrom-Json -AsHashtable
+foreach ($inputPath in 'tests/sdk-verification.ps1','resolve-sdk.ps1','sdk-policy.ps1','global.json','sdk-checksums.json') {
+    $boundPath = Join-Path $second $inputPath
+    $copy = Join-Path ($arguments.PlanFile + '.inputs') (Split-Path -Leaf $boundPath)
+    if (-not $frozen.files.Contains($boundPath) -or $frozen.files[$boundPath] -ne (Get-FileHash -LiteralPath $copy).Hash) {
+        throw "Unbound or unarchived SDK input $inputPath."
+    }
+}
+$scopePath = Join-Path $scripts 'sdk-verification.ps1'
+Add-Content -LiteralPath $scopePath -Value "throw 'Unverified helper executed.'"
+Expect-Failure { & $precision @arguments -Run } 'Precision identity changed.*sdk-verification'
+$frozen.files.Remove($scopePath)
+$frozen | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $arguments.PlanFile
+Expect-Failure { & $precision @arguments -Run } 'Unbound SDK input'
+if (Test-Path -LiteralPath ($arguments.PlanFile + '.controller.json')) { throw 'Unbound host launched.' }
+$transport = Join-Path $scripts 'replay-transport-index.ps1'
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'replay-transport-index.ps1') -Destination $transport
+$externalPlan = Join-Path $second 'artifacts/external.json'
+@{
+    kind = 'transport-index-file-only-v1'
+    output = Join-Path $second 'artifacts/issue83/generated'
+    files = @{ $transport = (Get-FileHash -LiteralPath $transport).Hash }
+} | ConvertTo-Json | Set-Content -LiteralPath $externalPlan
+$null = & $transport -PlanFile $externalPlan -Plan
+$externalHash = (Get-FileHash -LiteralPath $externalPlan).Hash
+Expect-Failure { & $transport -Run -PlanFile $externalPlan -ExpectedPlanSha256 $externalHash } 'Unbound SDK input'
 $env:F10_DOTNET = $shared
 Add-Content -LiteralPath $shared -Value 'modified'
 Expect-Failure { & $resolve } 'override'

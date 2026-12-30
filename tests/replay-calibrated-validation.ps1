@@ -19,10 +19,14 @@ foreach($path in @($root,$planPath,$source,$mediaPath,$modelPath)){if(-not$path.
 $effects='Three processes/210seconds/32GB retained-family cap30GBstop/60GBfloor. Independent owned MP4 copies per mode;500ms active observation throughout decode without harness phase delay. Existing captured TS/MP4 and frozen model only; A/B retention adapter versus ordinary native snapshot reader, actual calibrated applicability and private durable ledger. TwoCPUdecoders; no acquisition/encoder/UI/playback/settings/startup/catalog activation. Own MP4 hardlink evidence aliases are identity-deduplicated and all metadata handles close before exit. Publication suppressed; failures stay failed.'
 if($Reencode){$effects='Three processes/210seconds/38GBcap36GBstop60GBfloor: onehelper, oneNVENCencoder, oneCPUvalidator. Existing completed TS only, actual calibrated frozenF1/applicability/private ledger/native snapshot reader/corrected evidence hooks; continuous500ms active coverage through encode/full18kframevalidation. Callback/guard/hardlink timing recorded, output identity queries only after terminal closure. No acquisition/UI/playback/settings/startup/catalog activation/publication. Retain all failed evidence.'}
 if($Plan){return @{root=$root;effects=$effects;maximumChildren=3;deadlineSeconds=210}}
-$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
+$sdkInputs = foreach ($leaf in 'resolve-sdk.ps1','sdk-policy.ps1','global.json','sdk-checksums.json') {
+    Join-Path (Split-Path -Parent $PSScriptRoot) $leaf
+}
+if (-not $Run) { $sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect }
 if($Prepare){
     if((Test-Path $root)-or(Test-Path $planPath)){throw 'Fresh root/plan required.'}
     $build=Split-Path $assembly;$files=[ordered]@{}
+    foreach ($inputPath in $sdkInputs) { $files[$inputPath] = (Get-FileHash -LiteralPath $inputPath).Hash }
     $inputs=@($sdk,$assembly,(Join-Path $build 'F10Recorder.Windows.dll'),(Join-Path $build 'F10Recorder.Core.dll'),(Join-Path $build 'F10Recorder.WorkerChecks.deps.json'),(Join-Path $build 'F10Recorder.WorkerChecks.runtimeconfig.json'),(Join-Path $engineDirectory 'ffmpeg-9.0.2/bin/ffmpeg.exe'),$PSCommandPath,$mediaPath,$modelPath,(Join-Path $source 'segments.csv'))+@(Get-ChildItem -LiteralPath $source -Filter 'chunk-*.ts' -File|ForEach-Object FullName)
     foreach($label in @('T01','T02','T03')){foreach($name in @('sample.json','qualification-source.json','capture-exit.json','fixture-exit.json')){$inputs+=Join-Path (Join-Path (Split-Path $modelPath) $label) $name}}
     foreach($inputFile in $inputs){$files[[IO.Path]::GetFullPath($inputFile)]=(Get-FileHash -LiteralPath $inputFile).Hash}
@@ -34,8 +38,12 @@ if($Prepare){
 if(-not$ExpectedPlanSha256-or(Get-FileHash $planPath).Hash-ne$ExpectedPlanSha256){throw 'Reviewed diagnostic identity changed.'}
 $record=Get-Content $planPath -Raw|ConvertFrom-Json
 if($record.root-ne$root-or$record.capturedSource-ne$source-or$record.media-ne$mediaPath-or$record.model-ne$modelPath-or$record.engineRoot-ne$engineDirectory-or (($record.kind-eq'issue14-calibrated-transition-v1')-ne[bool]$Reencode)){throw 'Launch differs from frozen plan.'}
-if ($record.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
 foreach($file in $record.files.PSObject.Properties){if((Get-FileHash -LiteralPath $file.Name).Hash-ne$file.Value){throw 'Bound input changed.'}}
+foreach ($inputPath in $sdkInputs) {
+    if ($record.files.PSObject.Properties.Name -notcontains $inputPath) { throw "Unbound SDK input $inputPath." }
+}
+$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
+if ($record.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
 $receipt="$planPath.controller.json";$stdout="$planPath.stdout.txt";$stderr="$planPath.stderr.txt";if(Test-Path $receipt){throw 'Attempt already charged.'}
 $arguments=@($assembly,'--replay-calibration-calibrated-validation',$planPath,$ExpectedPlanSha256);$quoted=$arguments|ForEach-Object{if($_.Contains('"')){throw 'Quoted paths unsupported.'};'"'+$_+'"'}
 $owned=$null;$timer=[Diagnostics.Stopwatch]::StartNew()

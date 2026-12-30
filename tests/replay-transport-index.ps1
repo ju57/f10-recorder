@@ -13,6 +13,10 @@ if ($admission.files.PSObject.Properties.Name -notcontains $wrapper) { throw 'Un
 foreach ($binding in $admission.files.PSObject.Properties) {
     if ((Get-FileHash -LiteralPath $binding.Name).Hash -ne $binding.Value) { throw "Changed bound input: $($binding.Name)" }
 }
+foreach ($leaf in 'resolve-sdk.ps1','sdk-policy.ps1','global.json','sdk-checksums.json') {
+    $inputPath = Join-Path (Split-Path -Parent $PSScriptRoot) $leaf
+    if ($admission.files.PSObject.Properties.Name -notcontains $inputPath) { throw "Unbound SDK input $inputPath." }
+}
 $dotnet = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
 $assembly = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../projects/F10Recorder.CoreChecks/bin/Release/net10.0/F10Recorder.CoreChecks.dll'))
 foreach ($binary in @($dotnet,$assembly)) {

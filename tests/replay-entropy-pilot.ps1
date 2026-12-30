@@ -10,6 +10,10 @@ $p=Get-Content -LiteralPath $PlanFile -Raw|ConvertFrom-Json
 if($p.files.PSObject.Properties.Name -notcontains [IO.Path]::GetFullPath($AssemblyPath)){throw 'Wrong bound entropy coordinator.'}
 foreach($f in $p.files.PSObject.Properties){if((Get-FileHash -LiteralPath $f.Name).Hash -ne $f.Value){throw "Bound input changed: $($f.Name)"}}
 $receipt="$PlanFile.controller.json";if(Test-Path -LiteralPath $receipt){throw 'Existing entropy cohort; retain it.'}
+foreach ($leaf in 'resolve-sdk.ps1','sdk-policy.ps1','global.json','sdk-checksums.json') {
+    $inputPath = Join-Path (Split-Path -Parent $PSScriptRoot) $leaf
+    if ($p.files.PSObject.Properties.Name -notcontains $inputPath) { throw "Unbound SDK input $inputPath." }
+}
 $sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
 if ($p.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
 $ownedArgs=@([IO.Path]::GetFullPath($AssemblyPath),'--replay-entropy-run',[IO.Path]::GetFullPath($PlanFile),$ExpectedPlanSha256)
