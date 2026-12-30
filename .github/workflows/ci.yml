@@ -206,6 +206,14 @@ jobs:
       - name: Build Avalonia app
         if: matrix.group == 'desktop-calibration'
         run: dotnet build projects/F10Recorder.Desktop/F10Recorder.Desktop.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      - name: Compile bounded Desktop acceptance harness without launching it
+        if: matrix.group == 'desktop-calibration'
+        shell: pwsh
+        run: |
+          dotnet restore projects/F10Recorder.AcceptanceUi --locked-mode -p:BoundedDesktop=true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $product = Join-Path $PWD 'projects/F10Recorder.Desktop/bin/Release/net10.0-windows'
+          dotnet build projects/F10Recorder.AcceptanceUi -c Release --no-restore -p:BoundedDesktop=true -p:ContinuousIntegrationBuild=true -p:QualificationProductDirectory=$product
       - name: Check architecture, replay arguments and C# behaviour
         if: matrix.group == 'desktop-calibration'
         run: dotnet run --project tests/Guards -c Release
@@ -232,6 +240,10 @@ jobs:
           python tests/review-trial-copies.py artifacts/recording-footprint-ci/partial --verify-source artifacts/recording-footprint-ci/fixture
           if ($LASTEXITCODE -ne 1) { throw 'Expected partial retirement requiring review' }
           exit 0
+      - name: Check bounded recording controller offline
+        if: matrix.group == 'worker-storage-audio'
+        shell: pwsh
+        run: ./tests/bounded-execution-checks.ps1
       - name: Verify static confirmation packages with generated metadata
         if: matrix.group == 'desktop-calibration'
         shell: pwsh
