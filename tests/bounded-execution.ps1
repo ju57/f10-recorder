@@ -7,6 +7,7 @@
 # Only after notice and confirmation of this exact turn by both participants:
 # Invoke-BoundedStep $batch active-save $why -Turn $receipt -NoticeGiven -Confirmed
 # Retry with a new preview, output and receipt. Supply -Correction with evidence.
+# After a technical failure, also supply -Diagnosis. Start a fresh scenario only.
 # Stop on unsettled release. Preserve every attempt and result under artifacts/.
 . "$PSScriptRoot/experiment-runtime.ps1"
 
@@ -124,11 +125,12 @@ function Write-BoundedRecord($Path,$Value) {
     } finally { $stream.Dispose() }
 }
 
-function Write-BoundedCheckpoint($Plan,$Result,[string]$Correction,[string]$Turn) {
+function Write-BoundedCheckpoint($Plan,$Result,[string]$Correction,[string]$Turn,[string]$Diagnosis) {
     Write-BoundedRecord "$($Plan.Output).attempt.json" @{
         Output=$Plan.Output; Scenario=$Plan.Scenario; Reason=$Plan.Reason; Owner=$env:CODEX_THREAD_ID
         Bytes=$Plan.Preview.Volumes[0].CommitmentBytes; Revision=$Plan.Preview.Revision
         StartedUtc=[DateTime]::UtcNow; Turn=$Turn; Correction=$Correction; Retry=$Plan.Decision.Action
+        Diagnosis=$Diagnosis
     }
     if ($Result) { Write-BoundedRecord "$($Plan.Output).result.json" $Result }
 }
@@ -139,6 +141,7 @@ function Get-BoundedDecision {
     $seconds = 0.0
     $bytes = 0L
     $action = 'Proceed'
+    $technical = $false
     foreach ($row in $History) {
         if ($row.TotalSeconds -le 0 -or $row.CommitmentBytes -lt 1) {
             $action = 'Stop'
@@ -161,6 +164,14 @@ function Get-BoundedDecision {
         }
         if ($row.Retry -eq 'Diagnose') { $diagnostics++ }
         if ($row.Retry -eq 'RetryWhenIdle') { $human++ } else { $human = 0 }
+        # Older manifests labelled rejected and failed product saves inconclusive.
+        $technical = $row.Category -eq 'Technical' -or ($row.SaveSubmitted -and
+            $row.PSObject.Properties['Stage'] -and $row.Stage -in 'save','retained-save' -and
+            $row.PSObject.Properties['Verdict'] -and $row.Verdict -eq 'failed')
+        if ($technical) {
+            $action = Get-TrialDecision -Interruption Technical
+            continue
+        }
         $action = switch ($row.Category) {
             Passed {
                 if (!$row.Attempted) { throw 'Success without acquisition.' }
@@ -191,6 +202,7 @@ function Get-BoundedDecision {
     }
     [pscustomobject]@{
         Action=$action; Acquisitions=$captures; PreflightFailures=$preflight; Passed=$passed
+        Technical=$technical
         Seconds=$seconds; Bytes=$bytes; HumanRetries=$human; DiagnosticRetries=$diagnostics
     }
 }
@@ -242,7 +254,8 @@ function Get-BoundedPreflight($Volume, $Output, $Report) {
 # One freshly confirmed coordinator turn per invocation. Never loop around a product save.
 function Invoke-BoundedStep {
     param([guid]$Batch, [string[]]$Scenario, [string]$Reason, [string]$Turn,
-        [switch]$NoticeGiven, [switch]$Confirmed, [ValidateLength(1,512)][string]$Correction)
+        [switch]$NoticeGiven, [switch]$Confirmed, [ValidateLength(1,512)][string]$Correction,
+        [ValidateLength(1,512)][string]$Diagnosis)
     $ErrorActionPreference = 'Stop'
     Set-StrictMode -Version Latest
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -250,7 +263,9 @@ function Invoke-BoundedStep {
     $gate = Get-BoundedReadiness $plan.Mode -NoticeGiven:$NoticeGiven
     if ($gate.Action -ne 'Proceed' -or !$Confirmed) { throw 'Verify notice, permissions, holds and exclusive turn.' }
     $retry = $plan.Decision.Action
-    if ($retry -in 'Complete','Exhausted','Stop','Suspend','Investigate') { throw "Batch halted ($retry)." }
+    if ($retry -eq 'Investigate' -and $plan.Decision.Technical) {
+        if ([string]::IsNullOrWhiteSpace($Diagnosis)) { throw 'Record a technical diagnosis before a fresh scenario.' }
+    } elseif ($retry -in 'Complete','Exhausted','Stop','Suspend','Investigate') { throw "Batch halted ($retry)." }
     if ($retry -ne 'Proceed' -and [string]::IsNullOrWhiteSpace($Correction)) {
         throw "Record the correction or additional observation for $retry."
     }
@@ -272,7 +287,7 @@ function Invoke-BoundedStep {
     }
     $worker = Get-BoundedWorker
     if ($clock.Elapsed.TotalSeconds -gt 10) { throw 'Refresh the expired preflight.' }
-    Write-BoundedCheckpoint $plan $null $Correction $Turn
+    Write-BoundedCheckpoint $plan $null $Correction $Turn $Diagnosis
     $volume = $preview.Volumes[0]
     $result = Get-BoundedPreflight $volume $output $env:FFREPORT
     if (!$result) {

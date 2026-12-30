@@ -37,6 +37,9 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
     }
     string _stage = "admission";
 
+    internal static (bool? Attempted, bool? RestorationAttempted, int Acquisitions) LaunchState(ActiveSaveScope? scope)
+        => scope == null ? (false, false, 0) : (scope.Attempted, scope.RestorationAttempted, scope.Launches);
+
     internal static (string Expected, string Category) Observation(string stage, string verdict, bool released,
         StopReason reason = StopReason.None)
     {
@@ -61,6 +64,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             _ => "Complete the declared scenario stage within the reviewed limits"
         };
         string category = reason != StopReason.None || !released || stage == "shutdown" ? "Safety"
+            : verdict == "failed" && stage is "save" or "retained-save" ? "Technical"
             : verdict == "passed" ? "Passed" : "Inconclusive";
         return (expected, category);
     }
@@ -107,6 +111,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 scenario._stopReason = StopReason.Storage;
             }
             var observation = Observation(scenario._stage, verdict, released, scenario._stopReason);
+            var launch = LaunchState(scenario._scope);
             var result = new
             {
                 scenario = operation,
@@ -120,9 +125,9 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
                 turn,
                 verdict,
                 failure,
-                attempted = scenario._scope == null ? false : scenario._scope.Attempted,
-                restorationAttempted = scenario._scope?.RestorationAttempted,
-                acquisitions = scenario._scope?.Launches,
+                attempted = launch.Attempted,
+                restorationAttempted = launch.RestorationAttempted,
+                acquisitions = launch.Acquisitions,
                 availableSegments = scenario._scope?.Witness.AvailableBeforeSave,
                 recordingUpperSeconds = scenario._stop > 0 ? scenario._stop - scenario._start : (double?)null,
                 totalSeconds = elapsed.Elapsed.TotalSeconds,

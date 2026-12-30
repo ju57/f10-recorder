@@ -58,6 +58,10 @@ internal static class BoundedRecordingChecks
 
     internal static void Run(string root)
     {
+        if (ActiveSave.LaunchState(null) != (false, false, 0))
+        {
+            throw new IOException("A preflight refusal cannot imply a pending launch.");
+        }
         string target = Path.GetFullPath(Path.Combine(root, "b3"));
         using var desktopPreview = new StringWriter();
         var outputWriter = Console.Out;
@@ -129,7 +133,10 @@ internal static class BoundedRecordingChecks
         if (ActiveSave.Observation("shutdown", "failed", false).Category != "Safety"
             || ActiveSave.Observation("decode", "inconclusive", true).Category != "Inconclusive"
             || ActiveSave.Observation("decode", "passed", false).Category != "Safety"
-            || ActiveSave.Observation("save", "failed", true).Category != "Inconclusive")
+            || ActiveSave.Observation("save", "inconclusive", true).Category != "Inconclusive"
+            || ActiveSave.Observation("save", "failed", true).Category != "Technical"
+            || ActiveSave.Observation("retained-save", "failed", true).Category != "Technical"
+            || ActiveSave.Observation("save", "failed", false).Category != "Safety")
         {
             throw new IOException("Uncertain shutdown or attribution incorrectly resolved.");
         }

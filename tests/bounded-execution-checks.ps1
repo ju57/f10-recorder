@@ -88,6 +88,46 @@ $preview = Get-BoundedSequence $single active-save $why
 Expect-Refusal { Invoke-BoundedStep $single active-save $why -Turn 'missing' } 'notice'
 Expect-Refusal { Invoke-BoundedStep $single active-save $why -Turn 'missing' -NoticeGiven -Confirmed } 'receipt'
 if (Test-Path "$($preview.Output).attempt.json") { throw 'Consumed a turn without approval.' }
+$failure = New-Observation Inconclusive $true
+$failure.SaveSubmitted = $true
+$failure | Add-Member -NotePropertyMembers @{ Stage='retained-save'; Verdict='failed' }
+if ((Get-BoundedDecision @($failure) 1 1GB).Action -ne 'Investigate') { throw 'Legacy failed save retried' }
+$failure.Category = 'Technical'
+$failure.Stage = 'save'
+Save-Fixture $preview $failure
+$restart = Get-BoundedSequence $single active-save $why
+if ($restart.Decision.Action -ne 'Investigate' -or $restart.Output -eq $preview.Output) { throw 'Lost save failure' }
+$request = @{ Batch=$single; Scenario='active-save'; Reason=$why; NoticeGiven=$true; Confirmed=$true; Turn='missing' }
+Expect-Refusal { Invoke-BoundedStep @request -Correction 'new build' } 'diagnosis'
+Expect-Refusal { Invoke-BoundedStep @request -Diagnosis 'offline worker' } 'correction'
+Expect-Refusal { Invoke-BoundedStep @request -Diagnosis 'offline worker' -Correction 'verified worker fix' } 'receipt'
+if (Test-Path "$($restart.Output).attempt.json") { throw 'Consumed unconfirmed retry.' }
+$corrected = New-Observation Passed $true
+$corrected.Evidence = $restart.Output
+$corrected.CommitmentBytes = $restart.CommitmentBytes
+$corrected.Retry = 'Investigate'
+Write-BoundedCheckpoint $restart $corrected 'verified worker fix' 'offline-fixture' 'offline worker'
+$completed = Get-BoundedSequence $single active-save $why
+$record = Read-BoundedRecord "$($restart.Output).attempt.json"
+if ($record.Diagnosis -ne 'offline worker' -or $record.Correction -ne 'verified worker fix' -or
+    $completed.Decision.Action -ne 'Complete' -or $completed.Decision.Acquisitions -ne 2 -or
+    $completed.Decision.Seconds -ne 24 -or $completed.Decision.Bytes -ne 2*$restart.CommitmentBytes -or
+    $completed.History[0].Category -ne 'Technical') { throw 'Lost diagnosis, evidence or retry charges.' }
+$refused = New-Observation Inconclusive $false
+$refused | Add-Member -NotePropertyMembers @{ RestorationAttempted=$false; Acquisitions=0 }
+$early = Get-BoundedDecision @($refused) 1 1GB
+if ($early.Action -ne 'Diagnose' -or $early.PreflightFailures -ne 1 -or $early.Acquisitions -ne 0 -or
+    (Get-BoundedDecision @($capacity,$capacity,$refused) 1 1GB).Action -ne 'Exhausted' -or
+    (Get-BoundedDecision @($failure,$failure,$failure) 1 1GB).Action -ne 'Exhausted' -or
+    (Get-BoundedDecision @($failure,$failure) 1 1GB @(2)).Action -ne 'Exhausted') {
+    throw 'Correction bypassed preflight or acquisition limits.'
+}
+$expensive = New-Observation Technical $true
+$expensive.CommitmentBytes = 2GB
+if ((Get-BoundedDecision @($capacity,$capacity,$expensive,$expensive) 1 1GB).Action -ne 'Exhausted' -or
+    (Get-BoundedDecision @((New-Observation Technical $true 91)) 1 1GB).Action -ne 'Stop') {
+    throw 'Correction bypassed storage or time limits.'
+}
 $broken = New-Observation Safety $true
 if ((Get-BoundedDecision @($broken) 1 1GB).Acquisitions -ne 1) { throw 'Lost a stopped producer' }
 
