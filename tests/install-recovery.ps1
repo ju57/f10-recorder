@@ -51,6 +51,17 @@ try {
         (!$CheckStartup -and $missing.Startup -ne 'Inconsistent') -or
         (Get-ChildItem -LiteralPath $local -Force)) { throw 'Incorrect missing installation diagnosis.' }
     $package = & "$root/verify-publication.ps1"
+    Assert-Refused {
+        & $install -Verbose 4>&1 | ForEach-Object {
+            if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message.StartsWith('Staging application in ')) {
+                $stageRoot = Split-Path $_.Message.Substring('Staging application in '.Length)
+                [IO.File]::WriteAllText("$stageRoot/ffmpeg-$($policy.Version)/bin/ffmpeg.exe", 'changed')
+            }
+        }
+    } 'Damaged managed engine|Unexpected pending'
+    if ((Test-Path -LiteralPath $application) -or (Test-Path -LiteralPath "$private/pending-install")) {
+        throw 'Changed staging was published.'
+    }
     & $install
     if (![IO.File]::Exists("$engine/bin/ffmpeg.exe") -or
         (Get-FileHash -LiteralPath "$engine/bin/ffmpeg.exe").Hash -ne $policy.Variants.($package.Engine) -or
@@ -115,6 +126,18 @@ public static class RecoveryFixture {
     & $install -Recover -WhatIf
     if (Test-Path -LiteralPath $application) { throw 'Preview activated an application.' }
     $stagedEngine = "$private/pending-install/ffmpeg-$($policy.Version)"
+    $arrival = "$engine/arrival"
+    Assert-Refused {
+        & $install -Recover -Verbose 4>&1 | ForEach-Object {
+            if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message.Contains('Recover ')) {
+                [IO.File]::WriteAllText($arrival, 'unexpected')
+            }
+        }
+    } 'Unexpected active engine'
+    if (!(Test-Path -LiteralPath $arrival) -or (Test-Path -LiteralPath $application)) {
+        throw 'Recovery displaced a changed active engine.'
+    }
+    [IO.File]::Move($arrival, "$local/arrival")
     try {
         Assert-Refused {
             & $install -Recover -Verbose 4>&1 | ForEach-Object {
