@@ -102,6 +102,17 @@ $env:DOTNET_CLI_HOME = 'fixture-original'
 $original = Get-Location
 Expect-Failure { & (Join-Path $first $build) -NoRestore } 'without -NoRestore'
 Expect-Failure { & (Join-Path $first $build) } 'build failed'
+foreach ($target in 'bin/avalonia','.tools/nuget-http') {
+    $dir = [IO.Directory]::CreateDirectory("$first/$target").FullName
+    $marker = if ($target -eq 'bin/avalonia') { "$dir.retain" } else { "$dir.reference" }
+    [IO.File]::WriteAllText($marker, 'protected')
+    $env:FIXTURE_RECORD = "$dir/output"
+    [IO.File]::WriteAllText($env:FIXTURE_RECORD, 'unchanged')
+    Expect-Failure { & (Join-Path $first $build) } 'Protected by'
+    if ([IO.File]::ReadAllText($env:FIXTURE_RECORD) -cne 'unchanged') { throw 'Overwrote protected output.' }
+    [IO.File]::Move($marker, "$marker.released")
+}
+$env:FIXTURE_RECORD = $null
 if ($env:DOTNET_CLI_HOME -ne 'fixture-original' -or (Get-Location).Path -ne $original.Path) {
     throw 'Build modified caller state.'
 }

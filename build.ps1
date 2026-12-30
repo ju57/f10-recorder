@@ -63,6 +63,15 @@ try {
         $changes = git -C $PSScriptRoot --no-optional-locks status --porcelain --untracked-files=normal
         if ($LASTEXITCODE -or $changes) { throw 'Release candidates require a clean checkout.' }
     }
+    $protectedRoots = @(
+        if (!$Publish) { Join-Path $PSScriptRoot 'bin/avalonia' }
+        if (!$Offline -and !$NoRestore) { Join-Path $PSScriptRoot '.tools/nuget-http' }
+    )
+    foreach ($path in $protectedRoots) {
+        foreach ($marker in "$path.reference","$path.retain") {
+            if (Test-Path -LiteralPath $marker) { throw "Protected by $marker." }
+        }
+    }
     $sdk = & (Join-Path $PSScriptRoot 'resolve-sdk.ps1')
     $project = Join-Path $PSScriptRoot 'projects\F10Recorder.Desktop\F10Recorder.Desktop.csproj'
     $buildArgs = @('build', $project, '-c', $Configuration, '-o', (Join-Path $PSScriptRoot 'bin\avalonia'), '-m:1', '--disable-build-servers', '-p:UseSharedCompilation=false')

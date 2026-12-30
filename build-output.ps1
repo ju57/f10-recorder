@@ -1,17 +1,19 @@
 # Called only while build.ps1 owns build.lock. A pre-existing tree must still
 # match its last successful inventory. Never adopt old or failed output.
+function Read-OutputOwner([string]$Line) {
+    if ($Line -cnotmatch '\A([a-f0-9]{32}) ([A-F0-9]{64})\z') { throw 'Invalid owner.' }
+    [pscustomobject]@{ Generation = $Matches[1]; Hash = $Matches[2] }
+}
+
 function Start-OutputInventory([string]$Path) {
     if (!$IsWindows) { return }
     try {
         if (!('HeldPublication' -as [type])) { Add-Type -Path "$PSScriptRoot/HeldPublication.cs" }
-        foreach ($marker in "$Path.reference","$Path.retain") {
-            if (Test-Path -LiteralPath $marker) { throw "Protected by $marker." }
-        }
         if (Test-Path -LiteralPath "$Path.owner") {
             $line = [IO.File]::ReadAllText("$Path.owner")
-            if ($line -cnotmatch '\A([a-f0-9]{32}) ([A-F0-9]{64})\z') { throw 'Invalid owner.' }
-            $previous = "$Path.$($Matches[1])"
-            $hash = $Matches[2]
+            $receipt = Read-OutputOwner $line
+            $previous = "$Path.$($receipt.Generation)"
+            $hash = $receipt.Hash
             if ((Get-FileHash -LiteralPath "$previous.inventory.json").Hash -cne $hash) { throw 'Inventory changed.' }
             if (Test-Path -LiteralPath $Path) {
                 if (Test-Path -LiteralPath "$previous.retirement.log") { throw 'Prior retirement incomplete.' }

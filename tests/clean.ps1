@@ -13,7 +13,7 @@ try {
     foreach ($path in '.tools','bin/avalonia','bin/publications','shared/sdk','shared/packages','artifacts','profiles') {
         [void][IO.Directory]::CreateDirectory("$root/$path")
     }
-    foreach ($file in 'clean.ps1','development-instance.ps1','HeldPublication.cs','publication-selection.ps1','sdk-policy.ps1','sdk-checksums.json','global.json','nuget-cache.ps1') {
+    foreach ($file in 'clean.ps1','build-output.ps1','development-instance.ps1','HeldPublication.cs','publication-selection.ps1','sdk-policy.ps1','sdk-checksums.json','global.json','nuget-cache.ps1') {
         Copy-Item -LiteralPath "$repo/$file" -Destination $root
     }
     [IO.File]::WriteAllText("$root/.tools/build.lock", '')
@@ -105,15 +105,54 @@ try {
     [IO.File]::WriteAllText($dll, '321')
     if ((& $tool -Build).RemovedBytes -or !(Test-Path -LiteralPath $dll)) { throw 'Changed build retired.' }
     [IO.File]::WriteAllText($dll, '123')
+    & $tool -Build -Verbose 4>&1 | ForEach-Object {
+        if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message.Contains('Retire 3 bytes')) {
+            [IO.File]::WriteAllText("$build/late.txt", 'arrived during confirmation')
+        }
+    }
+    if (!(Test-Path -LiteralPath "$build/late.txt") -or !(Test-Path -LiteralPath $dll)) {
+        throw 'Confirmation drift damaged output.'
+    }
+    [IO.File]::Move("$build/late.txt", "$root/late.txt")
     $result = & $tool -Build
     if ($result.RemovedBytes -ne 3 -or (Test-Path -LiteralPath $build) -or (& $tool).Build.Bytes -ne 0) {
         throw 'Build cleanup or post-cleanup accounting failed.'
     }
+    $records = Get-ChildItem -File -LiteralPath "$root/bin","$root/.tools" |
+        Where-Object Name -Match '^(avalonia|nuget-http)\.(?:[a-f0-9]{32}\.)?(owner|retirement\.log|inventory\.json)$'
+    if ((& $tool).AuditBytes -ne ($records | Measure-Object Length -Sum).Sum) { throw 'Missing audit bytes.' }
     $null = New-Item -ItemType Junction -Path $build -Target "$root/profiles"
     $redirect = & $tool -Build
     if ($redirect.RemovedBytes -or !($redirect.Exclusions -match 'Redirected')) { throw 'Junction refusal.' }
     foreach ($path in "$root/profiles/media","$root/artifacts/evidence") {
         if ([IO.File]::ReadAllText($path) -cne 'retain') { throw "Protected data changed at $path" }
+    }
+    # A writer creates a new file after the first removal. Windows refuses
+    # to remove its nonempty directory. Keep journal, inventory and survivors.
+    $feed = [IO.Directory]::CreateDirectory("$cache/$('b'*40)`$feed")
+    [IO.File]::WriteAllText("$($feed.FullName)/index.dat", 'download')
+    $lease = [HeldPublication]::new($cache, $false)
+    $id = [guid]::NewGuid().ToString('N')
+    try { [IO.File]::WriteAllText("$cache.$id.inventory.json", ($lease.Inventory | ConvertTo-Json -Compress)) }
+    finally { $lease.Dispose() }
+    [IO.File]::Move("$cache.owner", "$cache.prior.owner")
+    [IO.File]::WriteAllText("$cache.owner", "$id $((Get-FileHash "$cache.$id.inventory.json").Hash)")
+    $failure = $null
+    try {
+        & $tool -Dependencies -Verbose 4>&1 | ForEach-Object {
+            if ($_ -is [Management.Automation.VerboseRecord]) {
+                if ($_.Message -match '^Removed .*index\.dat$') {
+                    [IO.File]::WriteAllText("$($feed.FullName)/arrived", 'new')
+                }
+            } else { $failure = $_ }
+        }
+        throw 'Expected partial retirement.'
+    } catch { if ($_.Exception.Message -notmatch 'may be partial') { throw } }
+    if (!$failure.Failures.Count -or $null -ne $failure.RemovedBytes -or
+        !(Test-Path -LiteralPath "$($feed.FullName)/arrived") -or
+        !(Select-String -LiteralPath "$cache.$id.retirement.log" -Pattern '^Failed') -or
+        (Test-Path -LiteralPath "$($feed.FullName)/index.dat") -or (& $tool -Dependencies).RemovedBytes) {
+        throw 'Incorrect partial retirement accounting or recovery.'
     }
     'Passed cleanup checks.'
 } finally {

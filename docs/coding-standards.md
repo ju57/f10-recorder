@@ -124,6 +124,8 @@ reports logical bytes before cleanup. Hard links count once across roots.
 Inspect `Exclusions` for duplicate, inaccessible, redirected or protected
 paths. Free space can change by a different amount. Run the report again
 after cleanup to include retained records and any concurrent writes.
+`AuditBytes` counts retained local build and HTTP cache ownership records,
+inventories and retirement logs. Publication records count under `Publish`.
 
 ```powershell
 ./clean.ps1 -Report | ConvertTo-Json -Depth 4
@@ -136,6 +138,9 @@ Omit `-WhatIf` on **one** selected scope to retire verified outputs.
 `-Build` covers this checkout's idle `bin/avalonia`. `-Publish` applies
 the ordinary rotation rules below. `-Dependencies` covers the private
 NuGet HTTP cache in `.tools/nuget-http` created by online builds.
+Build cleanup retains the entire output if it contains an optional
+`engine/ffmpeg-queue.exe` variant. These externally supplied executables
+fall outside the ordinary Desktop cleanup scope.
 The next restore may download data again. SDKs and extracted NuGet packages
 can serve other checkouts and remain protected. Project intermediates,
 profiles, media, evidence and installed applications are outside the sweep.
@@ -150,8 +155,10 @@ publications. Keep direct SDK commands out of this checkout during cleanup.
 Successful builds seal new or previously verified trees. Legacy, changed,
 failed or interrupted outputs may have no usable owner receipt. Preserve
 them for inspection. Keep sibling ownership records, inventories and
-`.retirement.log` files, including after a partial failure. Never replay a
-journal as a deletion list. [tests/clean.ps1](../tests/clean.ps1) exercises
+`.retirement.log` files, including after a partial failure. A failed
+removal stops the command and reports `RemovedBytes` as null (unknown).
+Recheck the files and journal before acting. Never replay a journal as
+a deletion list. [tests/clean.ps1](../tests/clean.ps1) exercises
 the command offline with disposable Windows fixtures under `artifacts/`.
 
 ### Application publications

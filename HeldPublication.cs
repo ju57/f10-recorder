@@ -30,6 +30,7 @@ public sealed class HeldPublication : IDisposable
     readonly string _root;
     readonly bool _retiring;
     public SortedDictionary<string, string> Inventory { get; } = new(StringComparer.Ordinal);
+    public Action<string> Removed { get; set; }
 
     // Count logical bytes once across every reported root, including hard links.
     public static long Measure(string path, HashSet<string> seen, List<string> exclusions)
@@ -43,7 +44,14 @@ public sealed class HeldPublication : IDisposable
                 return 0;
             }
         }
-        if (!root.Exists) return 0;
+        if (File.Exists(path))
+        {
+            return VisitEntry(new FileInfo(path));
+        }
+        if (!root.Exists)
+        {
+            return 0;
+        }
         return VisitEntry(root);
 
         long VisitEntry(FileSystemInfo item)
@@ -53,14 +61,27 @@ public sealed class HeldPublication : IDisposable
             {
                 using var handle = CreateFile(item.FullName, 0x80, FileShare.ReadWrite | FileShare.Delete,
                     IntPtr.Zero, OpenExisting, OpenReparsePoint | BackupSemantics, IntPtr.Zero);
-                if (handle.IsInvalid) throw new IOException("Unavailable " + item.FullName);
+                if (handle.IsInvalid)
+                {
+                    throw new IOException("Unavailable " + item.FullName);
+                }
                 var attributes = (FileAttributes)BitConverter.ToUInt32(Query(handle, FileAttributeTagInfo, 8), 0);
                 if (attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
                     throw new IOException("Redirected " + item.FullName);
+                }
                 if (!seen.Add(Convert.ToHexString(Query(handle, FileIdInfo, 24))))
+                {
                     throw new IOException("Already counted " + item.FullName);
-                if (item is FileInfo) return BitConverter.ToInt64(Query(handle, FileStandardInfo, 24), 8);
-                foreach (var child in ((DirectoryInfo)item).EnumerateFileSystemInfos()) total += VisitEntry(child);
+                }
+                if (item is FileInfo)
+                {
+                    return BitConverter.ToInt64(Query(handle, FileStandardInfo, 24), 8);
+                }
+                foreach (var child in ((DirectoryInfo)item).EnumerateFileSystemInfos())
+                {
+                    total += VisitEntry(child);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
             {
@@ -144,22 +165,58 @@ public sealed class HeldPublication : IDisposable
         }
         else
         {
-            if (BitConverter.ToUInt32(Query(handle, FileStandardInfo, 24), LinkCountOffset) != 1)
-            {
-                throw new IOException($"Linked file: {path}");
-            }
-            var streams = Query(handle, FileStreamInfo, 256);
-            if (BitConverter.ToUInt32(streams, 0) != 0 || BitConverter.ToUInt32(streams, StreamNameLengthOffset) != 14 ||
-                Encoding.Unicode.GetString(streams, StreamNameOffset, 14) != "::$DATA")
-            {
-                throw new IOException($"Unexpected streams: {path}");
-            }
+            CheckFile(handle, path);
             var file = new FileStream(handle, FileAccess.Read);
             string hash = Convert.ToHexString(SHA256.HashData(file));
             Inventory.Add(name, $"{id} {file.Length} {hash}");
             _readers.Add(file);
         }
         _targets.Add((handle, path));
+    }
+
+    static void CheckFile(SafeFileHandle handle, string path)
+    {
+        if (BitConverter.ToUInt32(Query(handle, FileStandardInfo, 24), LinkCountOffset) != 1)
+        {
+            throw new IOException($"Linked file: {path}");
+        }
+        var streams = Query(handle, FileStreamInfo, 256);
+        if (BitConverter.ToUInt32(streams, 0) != 0 || BitConverter.ToUInt32(streams, StreamNameLengthOffset) != 14 ||
+            Encoding.Unicode.GetString(streams, StreamNameOffset, 14) != "::$DATA")
+        {
+            throw new IOException($"Unexpected streams: {path}");
+        }
+    }
+
+    // Pinned entries cannot be renamed. New siblings and streams can still arrive.
+    public void CheckMembership()
+    {
+        int count = 1;
+        foreach (var target in _targets)
+        {
+            var attributes = (FileAttributes)BitConverter.ToUInt32(Query(target.Handle, FileAttributeTagInfo, 8), 0);
+            if (attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                throw new IOException("Redirected " + target.Path);
+            }
+            if (!attributes.HasFlag(FileAttributes.Directory))
+            {
+                CheckFile(target.Handle, target.Path);
+                continue;
+            }
+            foreach (string child in Directory.EnumerateFileSystemEntries(target.Path))
+            {
+                if (!Inventory.ContainsKey(Path.GetRelativePath(_root, child).Replace('\\', '/')))
+                {
+                    throw new IOException("New entry " + child);
+                }
+                count++;
+            }
+        }
+        if (count != Inventory.Count)
+        {
+            throw new IOException("Changed inventory " + _root);
+        }
     }
 
     public void Retire(string journal)
@@ -209,6 +266,7 @@ public sealed class HeldPublication : IDisposable
                     throw new IOException($"Retirement incomplete: {target.Path}");
                 }
                 log.WriteLine("Removed " + target.Path);
+                Removed?.Invoke(target.Path);
             }
         }
         catch (Exception error)

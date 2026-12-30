@@ -29,6 +29,7 @@ if ($PSCmdlet.ParameterSetName -ne 'Report' -and !($Build -or $Publish -or $Depe
     throw 'Select exactly one cleanup scope.'
 }
 if (!('HeldPublication' -as [type])) { Add-Type -Path "$PSScriptRoot/HeldPublication.cs" }
+. "$PSScriptRoot/build-output.ps1"
 $seen = [Collections.Generic.HashSet[string]]::new()
 $excluded = [Collections.Generic.List[string]]::new()
 function Measure-Storage([string]$Path, [string]$Reason) {
@@ -50,6 +51,7 @@ $summary = [ordered]@{
     Exclusions = $excluded
     ReclaimableBytes = 0L
     RemovedBytes = 0L
+    AuditBytes = 0L
     Failures = [Collections.Generic.List[string]]::new()
     Eligible = [Collections.Generic.List[string]]::new()
 }
@@ -89,16 +91,17 @@ function Test-StorageTarget([string]$Path, [string]$Hash, [string]$Generation) {
         if ([Convert]::ToHexString($digest) -cne $Hash -or (Get-FileHash -InputStream $record).Hash -cne $Hash) {
             throw 'Changed package or inventory.'
         }
-        foreach ($folder in Get-ChildItem -LiteralPath $Path -Recurse -Directory -Force) {
-            if (Get-Item -LiteralPath $folder.FullName -Stream *) { throw 'Directory streams.' }
-        }
-        if (Get-Item -LiteralPath $Path -Stream *) { throw 'Directory streams.' }
         $markers = "$Path.reference","$Path.retain","$prefix.retirement.log","$Path.pending"
         if (!$Generation) {
             if (!$held.Inventory.ContainsKey('publication.json')) { throw 'Missing publication manifest.' }
             $markers += "$store/latest.json.$([IO.Path]::GetFileName($Path)).tmp"
         }
         function Assert-Released {
+            $held.CheckMembership()
+            foreach ($folder in Get-ChildItem -LiteralPath $Path -Recurse -Directory -Force) {
+                if (Get-Item -LiteralPath $folder.FullName -Stream *) { throw 'Directory streams.' }
+            }
+            if (Get-Item -LiteralPath $Path -Stream *) { throw 'Directory streams.' }
             foreach ($marker in $markers) {
                 if (Test-Path -LiteralPath $marker) { throw "Retention or incomplete operation at $marker" }
             }
@@ -121,19 +124,35 @@ function Test-StorageTarget([string]$Path, [string]$Hash, [string]$Generation) {
         $summary.Eligible.Add($Path)
         if ($PSCmdlet.ParameterSetName -ne 'Report' -and $PSCmdlet.ShouldProcess($Path, "Retire $bytes bytes")) {
             Assert-Released
+            if ($VerbosePreference -eq 'Continue') {
+                $held.Removed = { param($removedPath) Write-Verbose "Removed $removedPath" }
+            }
             try {
                 if ($Generation) { $held.RetireLocal($PSScriptRoot, $Generation) }
                 else { $held.Retire("$Path.retirement.log") }
             } catch {
+                $summary.RemovedBytes = $null
                 $summary.Failures.Add("Retirement may be partial. Inspect $prefix.retirement.log. $_")
                 throw
             }
-            $summary.RemovedBytes += $bytes
+            if (!$summary.Failures.Count) { $summary.RemovedBytes += $bytes }
         }
     } finally {
         if ($record) { $record.Dispose() }
         $held.Dispose()
     }
+}
+foreach ($dir in 'bin','.tools') {
+    $parent = Join-Path $PSScriptRoot $dir
+    try {
+        Assert-DirectStoragePath $parent
+        if (![IO.Directory]::Exists($parent)) { continue }
+        foreach ($file in Get-ChildItem -LiteralPath $parent -File -Force) {
+            if ($file.Name -cmatch '^(avalonia|nuget-http)\.(?:[a-f0-9]{32}\.)?(owner|retirement\.log|inventory\.json)$') {
+                $summary.AuditBytes += [HeldPublication]::Measure($file.FullName, $seen, $excluded)
+            }
+        }
+    } catch { $excluded.Add("Cannot measure records under $parent. $_") }
 }
 $lock = Join-Path $PSScriptRoot '.tools/build.lock'
 if (Test-Path -LiteralPath $lock) {
@@ -153,8 +172,8 @@ if (Test-Path -LiteralPath $lock) {
                     }
                     $owner = Open-StorageRecord "$path.owner"
                     $line = [IO.StreamReader]::new($owner).ReadToEnd()
-                    if ($line -cnotmatch '\A([a-f0-9]{32}) ([A-F0-9]{64})\z') { throw 'Invalid owner.' }
-                    Test-StorageTarget $path $Matches[2] $Matches[1]
+                    $receipt = Read-OutputOwner $line
+                    Test-StorageTarget $path $receipt.Hash $receipt.Generation
                 } catch { $excluded.Add("Retaining remaining files at $path. $_") }
                 finally { if ($owner) { $owner.Dispose() } }
             }
@@ -167,6 +186,7 @@ if (Test-Path -LiteralPath $lock) {
                 if (!(Test-Path -LiteralPath $path)) { continue }
                 try { Test-StorageTarget $path $entry.Hash }
                 catch { $excluded.Add("Retaining remaining files at $path. $_") }
+                if ($summary.Failures.Count) { break }
             }
         }
     } catch { $excluded.Add("Cannot verify idle build or selection. $_") }
