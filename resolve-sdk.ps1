@@ -30,20 +30,46 @@ function Get-SdkVersion([string]$Path) {
     $start.Environment['DOTNET_CLI_TELEMETRY_OPTOUT'] = '1'
     $start.Environment['DOTNET_NOLOGO'] = '1'
     $start.Environment['DOTNET_GENERATE_ASPNET_CERTIFICATE'] = 'false'
+    $reads = [Collections.Generic.List[Threading.Tasks.Task]]::new()
+    try { $process = [Diagnostics.Process]::Start($start) }
+    catch [ComponentModel.Win32Exception] { return } # Unlaunchable candidate.
     try {
-        $process = [Diagnostics.Process]::Start($start)
-        $output = $process.StandardOutput.ReadToEndAsync()
-        $errors = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(15000)) { $process.Kill(); return }
-        if ($process.ExitCode -eq 0) { return $output.Result.Trim() }
-    } catch [ComponentModel.Win32Exception] { return }
-    finally { if ($process) { $process.Dispose() } }
+        try {
+            $reads.Add($process.StandardOutput.ReadToEndAsync())
+            $reads.Add($process.StandardError.ReadToEndAsync())
+            if (-not $process.WaitForExit(15000)) { throw "SDK probe timed out for $Path." }
+        } finally {
+            try {
+                if (-not $process.HasExited) {
+                    $process.Kill()
+                    if (-not $process.WaitForExit(3000)) { throw "SDK probe shutdown unconfirmed for $Path." }
+                }
+            } finally {
+                if (-not [Threading.Tasks.Task]::WaitAll($reads.ToArray(), 3000)) {
+                    throw "SDK probe streams did not close for $Path."
+                }
+            }
+        }
+        if ($process.ExitCode -eq 0) { return $reads[0].Result.Trim() }
+    } finally { $process.Dispose() }
 }
 
 $hostName = if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' }
 $systems = @(Get-Command $hostName -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object Source)
 $local = Join-Path $PSScriptRoot ".tools/dotnet/$hostName"
+function Get-HostIdentity([string]$Path) {
+    # Resolve links in ancestor directories too, e.g. a worktree junction to the cache.
+    $full = [IO.Path]::GetFullPath($Path)
+    $current = [IO.Path]::GetPathRoot($full)
+    foreach ($part in $full.Substring($current.Length).Split([IO.Path]::DirectorySeparatorChar)) {
+        $current = [IO.Path]::Combine($current, $part)
+        $item = Get-Item -LiteralPath $current -Force
+        if ($item.LinkType -in 'Junction','SymbolicLink') { $current = $item.ResolveLinkTarget($true).FullName }
+    }
+    return $current
+}
 $shared = Join-Path $policy.Directory $hostName
+$sharedIdentity = if ([IO.File]::Exists($shared)) { Get-HostIdentity $shared }
 function Test-SharedReceipt {
     $receiptPath = Join-Path $policy.Directory 'verified.json'
     if (-not $IsWindows -or -not [IO.File]::Exists($receiptPath) -or -not [IO.File]::Exists($shared)) { return $false }
@@ -53,10 +79,12 @@ function Test-SharedReceipt {
 }
 $candidates = if ($Dotnet) { $Dotnet } else { @($local, $shared) + $systems }
 foreach ($candidate in $candidates) {
-    if (-not $candidate) { continue }
-    if ($candidate -eq $shared -and -not (Test-SharedReceipt)) { continue }
+    if (-not [IO.Path]::IsPathFullyQualified($candidate) -or -not [IO.File]::Exists($candidate)) { continue }
+    $candidate = Get-HostIdentity $candidate
+    $isShared = $candidate -eq $sharedIdentity
+    if ($isShared -and -not (Test-SharedReceipt)) { continue }
     $selected = Get-SdkVersion $candidate
-    if ((Test-CompatibleVersion $selected) -and ((-not $Exact -and $candidate -ne $shared) -or $selected -eq $policy.Version)) {
+    if ((Test-CompatibleVersion $selected) -and ((-not $Exact -and -not $isShared) -or $selected -eq $policy.Version)) {
         if (-not $Inspect) { Write-Host ".NET SDK $selected ($candidate)" }
         return $candidate
     }

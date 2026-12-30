@@ -42,6 +42,7 @@ $record = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
 if($record.root -ne $root -or $record.mode -ne $Mode -or $record.engineRoot -ne $engineRootPath){throw 'Launch differs from the frozen plan.'}
 if ($record.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
 foreach($f in $record.files.PSObject.Properties){if((Get-FileHash -LiteralPath $f.Name).Hash -ne $f.Value){throw "Precision identity changed: $($f.Name)"}}
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') {
 $env:DOTNET_CLI_HOME=Join-Path $repo '.tools/home'
 $arguments=@($assembly,'--replay-precision',$planPath,(Get-FileHash -LiteralPath $planPath).Hash)
 $quoted=$arguments|ForEach-Object{if($_.Contains('"')){throw 'Quoted paths are unsupported'}; '"'+$_+'"'}
@@ -66,3 +67,4 @@ finally {
 $reportPath=Join-Path $root 'verification.json'
 $report=Get-Content -LiteralPath $reportPath -Raw|ConvertFrom-Json
 [pscustomobject]@{result=$report.result;mode=$Mode;cases=@($report.results).Count;children=$report.children;elapsedSeconds=$report.elapsedSeconds;report=$reportPath}
+}

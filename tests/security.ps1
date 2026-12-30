@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Dotnet) { $Dotnet = $env:F10_DOTNET }
 $Dotnet = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Dotnet $Dotnet
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') {
 $env:DOTNET_ROOT = Split-Path -Parent $Dotnet
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 $env:DOTNET_CLI_HOME = Join-Path $root '.tools/home'
@@ -10,9 +11,9 @@ if (-not $env:NUGET_PACKAGES) { $env:NUGET_PACKAGES = Join-Path $root '.tools/pa
 $project = Join-Path $root 'projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj'
 $output = Join-Path $root 'bin/security-checks'
 if (-not $NoBuild) {
-    & $Dotnet restore $project --locked-mode
+    Invoke-FromSdkRoot { & $Dotnet restore $project --locked-mode }
     if ($LASTEXITCODE) { throw 'Locked restore failed.' }
-    & $Dotnet build $project -c Release --no-restore -m:1 --disable-build-servers -p:UseSharedCompilation=false -o $output
+    Invoke-FromSdkRoot { & $Dotnet build $project -c Release --no-restore -m:1 --disable-build-servers -p:UseSharedCompilation=false -o $output }
     if ($LASTEXITCODE) { throw 'Security-check build failed.' }
 }
 # No visible UI, desktop/system-audio capture, input injection, startup change or installation.
@@ -24,3 +25,4 @@ $report = Get-Content -LiteralPath (Join-Path $data verification.json) -Raw | Co
 if ($process.ExitCode -ne 0 -or $report.result -ne 'passed') { throw ($report | ConvertTo-Json -Depth 6) }
 Write-Host ($report | ConvertTo-Json -Depth 6)
 Write-Host "Report: $data/verification.json"
+}

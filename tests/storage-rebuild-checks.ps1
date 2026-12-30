@@ -5,6 +5,7 @@ if ($Plan) {
     return
 }
 $sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1')
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') -AtRoot {
 $run = Join-Path (Get-Location) ('artifacts/storage-rebuild-' + [guid]::NewGuid().ToString('N'))
 $root = Join-Path $run 'trial'
 $scratch = Join-Path $run 'scratch'
@@ -158,3 +159,4 @@ try {
     if ($LASTEXITCODE) { throw "Incomplete inventory. Preserve $run for reconciliation." }
 }
 Write-Output "Storage compatibility checks passed in $run"
+}

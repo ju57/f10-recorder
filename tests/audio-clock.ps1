@@ -2,10 +2,11 @@ param([string]$Ffmpeg='C:\Program Files\ffmpeg\bin\ffmpeg.exe')
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $data=Join-Path $root ('artifacts\audio-clock-contract-'+(Get-Date -Format 'yyyyMMdd-HHmmss'))
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') {
 $env:DOTNET_CLI_HOME=Join-Path $root '.tools\home'
 $env:NUGET_PACKAGES=Join-Path $root '.tools\packages'
 $sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1')
-& $sdk run --project (Join-Path $root 'projects\F10Recorder.CoreChecks') -c Release --no-restore -- $data
+Invoke-FromSdkRoot { & $sdk run --project (Join-Path $root 'projects\F10Recorder.CoreChecks') -c Release --no-restore -- $data }
 if($LASTEXITCODE -ne 0){throw 'Core clock checks failed.'}
 $template=Get-Content (Join-Path $data 'clock-filter.txt') -Raw
 $probe=Join-Path (Split-Path -Parent $Ffmpeg) 'ffprobe.exe'
@@ -64,3 +65,4 @@ foreach($delayUs in 300000,400000){
 }
 @{result='passed';trials=$results;meaning='100ms later acquisition advances media PTS100ms; later RTC changes do not rebase frames. This does not emulate a system clock step inside ddagrab itself.'} | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $data 'verification.json')
 Write-Host "Passed clock contract: $data"
+}

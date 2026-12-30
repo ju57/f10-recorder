@@ -2,6 +2,7 @@ param([ValidateRange(10,120)][int]$Seconds = 30, [ValidateSet(24,30,60,120)][int
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1')
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') {
 $env:DOTNET_CLI_HOME = Join-Path $root '.tools\home'
 $env:NUGET_PACKAGES = Join-Path $root '.tools\packages'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
@@ -10,7 +11,7 @@ $env:DOTNET_ROOT = Split-Path -Parent $sdk
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 $output = Join-Path $root 'bin\pacing-checks'
 if (-not $NoBuild) {
-    & $sdk build (Join-Path $root 'projects\F10Recorder.WorkerChecks\F10Recorder.WorkerChecks.csproj') -c Release -o $output -m:1 --disable-build-servers -p:UseSharedCompilation=false --ignore-failed-sources
+    Invoke-FromSdkRoot { & $sdk build (Join-Path $root 'projects\F10Recorder.WorkerChecks\F10Recorder.WorkerChecks.csproj') -c Release -o $output -m:1 --disable-build-servers -p:UseSharedCompilation=false --ignore-failed-sources }
     if ($LASTEXITCODE -ne 0) { throw 'Frame pacing build failed' }
 }
 $audio = if ($NoAudio) { 'off' } else { 'on' }
@@ -27,3 +28,4 @@ $report = Get-Content (Join-Path $data 'pacing.json') -Raw | ConvertFrom-Json
 if ($process.ExitCode -ne 0 -or $report.result -ne 'measured') { throw ($report | ConvertTo-Json -Depth 8) }
 [ordered]@{report=(Join-Path $data 'pacing.json');source=$SourceMode;fps=$FramesPerSecond;audio=$audio;analysis=$report.analysis;finalMetrics=$report.finalMetrics} | ConvertTo-Json -Depth 6
 if ($RequireAcceptance -and $report.analysis.acceptance -notin @('passed','passed-static-health')) { throw "Frame pacing acceptance did not pass: $($report.analysis.acceptance); $data" }
+}

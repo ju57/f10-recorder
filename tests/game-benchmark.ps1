@@ -37,6 +37,7 @@ for($dir=$data;$dir;$dir=[IO.Path]::GetDirectoryName($dir)){
         throw 'Linked experiment paths are unsupported.'
     }
 }
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') {
 $env:DOTNET_ROOT = Split-Path -Parent (& (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect)
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -324,4 +325,5 @@ try {
         try { Stop-ExperimentCapture -Pause { Call-Worker 'pause' $true } -ReadStatus { Call-Worker } } catch { Write-Warning ('Could not pause task-owned capture during finalization: '+$_.Exception.Message) }
     }
     Save-GameInventory $Label (-not $trialError -and (-not $capture -or $captureStopped))
+}
 }

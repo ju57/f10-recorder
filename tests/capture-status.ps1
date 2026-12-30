@@ -12,15 +12,16 @@ if ($Plan) {
     return
 }
 $sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1')
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') {
 $env:DOTNET_CLI_HOME = Join-Path $root '.tools/home'
 $env:NUGET_PACKAGES = Join-Path $root '.tools/packages'
 $env:DOTNET_ROOT = Split-Path -Parent $sdk
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 if (-not $NoBuild) {
     $project = Join-Path $root 'projects/F10Recorder.WorkerChecks/F10Recorder.WorkerChecks.csproj'
-    & $sdk restore $project --locked-mode
+    Invoke-FromSdkRoot { & $sdk restore $project --locked-mode }
     if ($LASTEXITCODE) { throw 'Locked restore failed.' }
-    & $sdk build $project -c Release --no-restore -m:1 --disable-build-servers -p:UseSharedCompilation=false -o $output
+    Invoke-FromSdkRoot { & $sdk build $project -c Release --no-restore -m:1 --disable-build-servers -p:UseSharedCompilation=false -o $output }
     if ($LASTEXITCODE) { throw 'Capture status build failed.' }
 }
 # Controlled status, liveness and owner-queue delivery only. No recorder/native initialization.
@@ -29,3 +30,4 @@ $report = Get-Content -LiteralPath (Join-Path $data 'verification.json') -Raw | 
 if ($process.ExitCode -ne 0 -or $report.result -ne 'passed') { throw ($report | ConvertTo-Json -Depth 8) }
 Write-Host ($report | ConvertTo-Json -Depth 8)
 Write-Host "Report: $data/verification.json"
+}

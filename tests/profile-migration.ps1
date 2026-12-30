@@ -34,6 +34,7 @@ if ($Plan) { return $effects }
 if ($DesktopOnly -and -not $SnapshotsPath) { throw 'Supply real worker snapshots with -SnapshotsPath.' }
 if (-not $Dotnet) { $Dotnet = $env:F10_DOTNET }
 $Dotnet = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Dotnet $Dotnet
+& (Join-Path $PSScriptRoot 'sdk-verification.ps1') {
 $env:DOTNET_ROOT = Split-Path -Parent $Dotnet
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
 $env:DOTNET_CLI_HOME = if ($BudgetApplyOnly) { Join-Path $DataDirectory 'sdk-home' } else { Join-Path $root 'artifacts/profile-migration-sdk-home' }
@@ -43,9 +44,10 @@ $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
 if (-not $NoBuild) {
     $name = if ($DesktopOnly -or $EntryOnly) { 'F10Recorder.MigrationTests' } else { 'F10Recorder.WorkerChecks' }
     $project = Join-Path $root ('projects/' + $name + '/' + $name + '.csproj')
-    & $Dotnet restore $project --locked-mode -p:NuGetAudit=true -p:NuGetAuditMode=all
+    Invoke-FromSdkRoot { & $Dotnet restore $project --locked-mode -p:NuGetAudit=true -p:NuGetAuditMode=all }
     if ($LASTEXITCODE) { throw 'Locked restore failed.' }
-    & $Dotnet build $project -c Release --no-restore -m:1 --disable-build-servers -p:UseSharedCompilation=false -o $BuildDirectory
+    $BuildDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BuildDirectory)
+    Invoke-FromSdkRoot { & $Dotnet build $project -c Release --no-restore -m:1 --disable-build-servers -p:UseSharedCompilation=false -o $BuildDirectory }
     if ($LASTEXITCODE) { throw 'Profile migration build failed.' }
 }
 $process = Start-Process -FilePath $launch.FilePath -ArgumentList $launch.ArgumentList -WindowStyle Hidden -PassThru -Wait
@@ -53,3 +55,4 @@ $receipt = if ($DesktopOnly) { 'desktop-verification.json' } else { 'verificatio
 $report = Get-Content -LiteralPath (Join-Path $DataDirectory $receipt) -Raw | ConvertFrom-Json
 if ($process.ExitCode -ne 0 -or $report.result -ne 'passed') { throw ($report | ConvertTo-Json -Depth 8) }
 $report | ConvertTo-Json -Depth 8
+}
