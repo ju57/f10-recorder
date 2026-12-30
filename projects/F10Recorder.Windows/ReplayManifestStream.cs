@@ -44,6 +44,28 @@ internal sealed class ReplayManifestStream
         {
             return false;
         }
+        // Never block a history reader on a pending transport pipe. The normal
+        // publication gate below rechecks completion and sequence after drain.
+        if (beforePublish != null && line.Length <= 256 && !completed.Task.IsCompleted)
+        {
+            var candidate = entry.Match(line);
+            if (candidate.Success)
+            {
+                try
+                {
+                    beforePublish(long.Parse(candidate.Groups[2].Value, CultureInfo.InvariantCulture));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                    or ArgumentException or OverflowException)
+                {
+                    lock (gate)
+                    {
+                        failure ??= error;
+                    }
+                    return true;
+                }
+            }
+        }
         lock (gate)
         {
             if (failure != null)
@@ -70,7 +92,6 @@ internal sealed class ReplayManifestStream
                 {
                     throw new IOException("Completed replay segment identity/timeline did not progress.");
                 }
-                beforePublish?.Invoke(index);
                 lines.Enqueue(line);
                 while (lines.Count > maximumEntries)
                 {

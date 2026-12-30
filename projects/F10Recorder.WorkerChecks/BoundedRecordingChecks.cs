@@ -11,15 +11,13 @@ internal static class BoundedRecordingChecks
         using var reservation = new ScenarioReservation(root, BoundedVolume.Plan(ReplayStorage.ObserveCapacity(root)));
         using var scope = new ActiveSaveScope(root, new(0, 0, 0, Guid.Empty),
             BoundedVolume.Plan(ReplayStorage.ObserveCapacity(root)));
-        using var worker = new ScenarioWorker(root, scope, new Settings
+        string exe = Environment.ProcessPath ?? throw new IOException("Missing rehearsal executable.");
+        using var worker = new ScenarioWorker(root, scope, scope.Configuration(exe, "fixture"), paused: true);
+        scope.BeforeLaunch();
+        if (!File.Exists(Path.Combine(root, "launch-pending.json")) || scope.Attempted != null)
         {
-            CaptureMode = "window",
-            WindowExecutable = Environment.ProcessPath ?? throw new IOException("Missing rehearsal executable."),
-            WindowClass = "fixture",
-            SystemAudio = false,
-            OutputDirectory = Path.Combine(root, "clips"),
-            ScreenshotDirectory = Path.Combine(root, "pictures")
-        }, paused: true);
+            throw new IOException("Uncertain launch was counted as a preflight failure.");
+        }
         var status = worker.Send(new()).Status;
         if (!status.Paused || status.Metrics.CaptureProcessId != 0 || status.SaveRegistered ||
             worker.Send(new()
@@ -30,7 +28,7 @@ internal static class BoundedRecordingChecks
             throw new IOException("Unexpected private control or capture state.");
         }
         Console.WriteLine("Passed paused worker identity and control checks.");
-        var watch = new FunctionalWatchdog(TimeSpan.FromSeconds(10), () => TimeSpan.Zero,
+        using var watch = new FunctionalWatchdog(TimeSpan.FromSeconds(10), () => TimeSpan.Zero,
             () => throw new IOException("Unexpected offline timeout."));
         scope.Writer.Start(reservation.Competing, watch, worker.Dispose);
         scope.Writer.BeforeWrite(scope.Writer.Volume.StopBytes);
@@ -42,10 +40,6 @@ internal static class BoundedRecordingChecks
         using var storage = new ReplayStorageCoordinator(new ReplayStorageStopLatch(profile), reservations,
             bounded: scope);
         var settings = status.Config;
-        settings.FramesPerSecond = 60;
-        settings.BitrateMbps = 20;
-        settings.VideoCodec = "h264_nvenc";
-        settings.ReplayMinutes = 1;
         storage.RequireAdmission(cache, settings.OutputDirectory, settings);
         using var ordinary = new ReplayStorageCoordinator(new ReplayStorageStopLatch(profile), reservations);
         try
@@ -57,7 +51,7 @@ internal static class BoundedRecordingChecks
         {
         }
         Console.WriteLine("Passed isolation from ordinary worker admission.");
-        watch.Dispose();
+        scope.Writer.Stop();
         reservation.ConfirmStopped();
         return 0;
     }
@@ -65,14 +59,79 @@ internal static class BoundedRecordingChecks
     internal static void Run(string root)
     {
         CheckSegments(root);
+        using var waiting = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        var partial = new ReplayManifestStream(root, ".ts", 32, beforePublish: _ =>
+        {
+            waiting.Set();
+            resume.Wait(3000);
+        });
+        var pending = Task.Run(() => partial.Accept("chunk-000000001.ts,1.0,2.0"));
+        try
+        {
+            if (!waiting.Wait(2000) || !Task.Run(partial.CheckHealthy).Wait(500))
+            {
+                throw new IOException("A blocked pipe prevented replay history observation.");
+            }
+            partial.Complete();
+        }
+        finally
+        {
+            resume.Set();
+            pending.GetAwaiter().GetResult();
+        }
+        try
+        {
+            partial.CheckHealthy();
+            throw new InvalidOperationException("Segment published after stream completion.");
+        }
+        catch (IOException)
+        {
+        }
+        var frames = Enumerable.Range(1, 120).ToArray();
+        var frozen = frames.Select(i => i is >= 75 and < 105 ? 75 : i).ToArray();
+        var jump = frames.Select(i => i == 72 ? 100 : i).ToArray();
+        var paints = frames.ToDictionary(i => i, i => i * System.Diagnostics.Stopwatch.Frequency / 60);
+        if (!CounterDecoder.Matches(frames, frames[..60], paints)
+            || CounterDecoder.Matches(frozen, frames[..60], paints)
+            || CounterDecoder.Matches(jump, frames[..60], paints)
+            || CounterDecoder.Matches(frames, frames[1..60], paints))
+        {
+            throw new IOException("Controlled source discontinuity or missing history escaped validation.");
+        }
+        var turn = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        string receipt = Path.GetFullPath(Path.Combine(root, $"{turn:D}.json"));
+        var approval = new ScenarioTurn(turn, owner, Environment.MachineName, root,
+            typeof(ScenarioTurn).Module.ModuleVersionId, ScenarioTurn.CurrentRevision, DateTimeOffset.UtcNow.AddMinutes(2),
+            true, true, true);
+        File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
+        if (ScenarioTurn.Consume(receipt, root, owner) != approval)
+        {
+            throw new IOException("Reviewed receipt changed.");
+        }
+        try
+        {
+            ScenarioTurn.Consume(receipt, root, owner);
+            throw new InvalidOperationException("Reused turn authorized another capture.");
+        }
+        catch (IOException)
+        {
+        }
         var blockedPipe = new SegmentPipes(Directory.CreateDirectory(Path.Combine(root, "blocked")).FullName, _ => { });
         using (var client = new System.IO.Pipes.NamedPipeClientStream(".", blockedPipe.Name(0),
             System.IO.Pipes.PipeDirection.Out))
         {
-            client.Connect(1000);
-            client.WriteByte(1);
-            client.WaitForPipeDrain();
-            blockedPipe.Dispose();
+            try
+            {
+                client.Connect(1000);
+                client.WriteByte(1);
+                client.WaitForPipeDrain();
+            }
+            finally
+            {
+                blockedPipe.Dispose();
+            }
             if (blockedPipe.Failures.Length == 0)
             {
                 throw new IOException("Connected producer interruption was mistaken for an unused slot.");

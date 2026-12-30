@@ -19,7 +19,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
     bool _decoderRunning;
     string _stage = "admission";
 
-    internal static int Run(string root, Guid turn, BoundedVolume volume, string preview)
+    internal static int Run(string root, string receipt, BoundedVolume volume, string preview)
     {
         if (!MediaDependency.SupportsWindowEpoch || Environment.GetEnvironmentVariable("FFREPORT") != null
             || !Guid.TryParse(Environment.GetEnvironmentVariable("CODEX_THREAD_ID"), out Guid owner))
@@ -28,6 +28,16 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             return 2;
         }
         var elapsed = Stopwatch.StartNew();
+        ScenarioTurn turn;
+        try
+        {
+            turn = ScenarioTurn.Consume(receipt, root, owner);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Console.Error.WriteLine(error.Message);
+            return 2;
+        }
         var scenario = new ActiveSave(root, volume, elapsed);
         TrustedStorage.CreatePrivateDirectory(root);
         using var pin = TrustedStorage.PinDirectories(root);
@@ -49,7 +59,8 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 turn,
                 verdict,
                 failure,
-                attempted = scenario._scope?.Launched == true,
+                attempted = scenario._scope == null ? false : scenario._scope.Attempted,
+                availableSegments = scenario._scope?.Witness.AvailableBeforeSave,
                 recordingUpperSeconds = scenario._stop > 0 ? scenario._stop - scenario._start : (double?)null,
                 totalSeconds = elapsed.Elapsed.TotalSeconds,
                 peakObservedBytes = scenario._peak,
@@ -73,7 +84,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             {
                 try
                 {
-                    bool overlap = scenario.Execute(reservation.Competing);
+                    bool overlap = scenario.Execute(reservation.Competing, turn.ExpiresUtc);
                     if (overlap)
                     {
                         verdict = "passed";
@@ -142,7 +153,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
         input.CopyTo(copy);
     }
 
-    bool Execute(long competing)
+    bool Execute(long competing, DateTimeOffset expires)
     {
         _stage = "engine";
         _freeRequired = checked(volume.MinimumFreeBytes + volume.CommitmentBytes + competing);
@@ -163,6 +174,10 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
             lock (_launch)
             {
                 _writer.RequireOpen();
+                if (expires <= DateTimeOffset.UtcNow.AddSeconds(30))
+                {
+                    throw new IOException("Insufficient time remaining on the reviewed turn.");
+                }
                 _counter = new BackgroundCounter();
                 var choice = _counter.Start(root);
                 if (choice?.ProcessId != Environment.ProcessId)
@@ -173,20 +188,8 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                 _scope = new ActiveSaveScope(root, _row.Selection, volume, _writer);
                 _stage = "worker";
                 _start = elapsed.Elapsed.TotalSeconds;
-                _worker = new ScenarioWorker(root, _scope, new Settings
-                {
-                    CaptureMode = "window",
-                    WindowExecutable = choice.Executable,
-                    WindowClass = choice.ClassName,
-                    OutputDirectory = Path.Combine(root, "clips"),
-                    ScreenshotDirectory = Path.Combine(root, "pictures"),
-                    SystemAudio = false,
-                    VideoCodec = "h264_nvenc",
-                    BitrateMbps = 20,
-                    FramesPerSecond = 60,
-                    ReplayMinutes = 1,
-                    OnlyNewFootage = false
-                }, false);
+                _worker = new ScenarioWorker(root, _scope, _scope.Configuration(choice.Executable, choice.ClassName),
+                    paused: false);
             }
             try
             {
@@ -203,6 +206,7 @@ internal sealed class ActiveSave(string root, BoundedVolume volume, Stopwatch el
                     throw new IOException("Expected one healthy private capture before save.");
                 }
                 _stage = "save";
+                _scope.Witness.BeforeSave();
                 admission = _worker.Send(new()
                 {
                     Command = "save"

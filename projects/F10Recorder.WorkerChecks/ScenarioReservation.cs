@@ -54,12 +54,45 @@ internal sealed class ScenarioReservation : IDisposable
         }
         using var process = Process.Start(start) ?? throw new IOException($"Could not run {stage}.");
         var response = process.StandardOutput.ReadToEndAsync();
-        if (!process.WaitForExit(5000))
+        string json;
+        try
         {
-            process.Kill(true);
-            throw new IOException($"Reconcile shared reservations after {stage} timeout.");
+            if (!process.WaitForExit(5000))
+            {
+                throw new IOException($"Reconcile shared reservations after {stage} timeout.");
+            }
+            json = response.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
         }
-        string json = response.GetAwaiter().GetResult();
+        catch (Exception failure)
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(true);
+                }
+                if (!process.WaitForExit(2000))
+                {
+                    throw new IOException($"Cannot verify {stage} exit.");
+                }
+            }
+            catch (Exception cleanup)
+            {
+                failure.Data["helper exit"] = cleanup.ToString();
+                Console.Error.WriteLine(cleanup);
+            }
+            try
+            {
+                string partial = response.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+                File.WriteAllText(Path.Combine(_root, stage + ".partial.json"), partial);
+            }
+            catch (Exception cleanup)
+            {
+                failure.Data["helper response"] = cleanup.ToString();
+                Console.Error.WriteLine(cleanup);
+            }
+            throw;
+        }
         File.WriteAllText(Path.Combine(_root, stage + ".json"), json);
         if (process.ExitCode != 0)
         {

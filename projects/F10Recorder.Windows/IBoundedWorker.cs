@@ -14,6 +14,7 @@ internal interface IBoundedWorker
     string OpenSegments(Settings settings, WindowTargetSnapshot target, string directory);
     void FinishSegment(long index, int producer);
     void ObserveProducer(int pid);
+    void BeforeLaunch();
     void ChargeMetadata(int bytes);
     ReplayOutputDemand Demand(ReplayOutputSelection selection);
     long OutputLimit

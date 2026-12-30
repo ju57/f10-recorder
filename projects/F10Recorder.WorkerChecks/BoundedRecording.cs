@@ -17,11 +17,10 @@ internal static class BoundedRecording
         }
     };
 
-    internal static int Preview(string[] args)
+    internal static int Dispatch(string[] args)
     {
-        Guid turn = Guid.Empty;
         bool run = args is ["--bounded-recording-run", _, "active-save", "--reviewed-turn", var id, "--notice-given"]
-            && Guid.TryParseExact(id, "D", out turn) && turn != Guid.Empty;
+            && Path.IsPathFullyQualified(id);
         string path = args.Length > 1 ? args[1] : "";
         if (!run && args is not ["--bounded-recording-plan", _, "active-save"]
             || !FunctionalCapture.TryOutput(path, out string root) || Path.Exists(root)
@@ -56,14 +55,15 @@ internal static class BoundedRecording
             Effects = "A non-activating 1080p counter window may be visible. No focus, games, audio or startup changes.",
             ForegroundRequired = false,
             RunArguments = new[] { "--bounded-recording-run", root, "active-save", "--reviewed-turn",
-                "<current exclusive turn GUID>", "--notice-given" },
+                "<absolute path to coordinator's turn-guid.json>", "--notice-given" },
             Prerequisites = "Verify assignment, permission, holds, independent plan review and host turn. Announce first.",
-            Retention = "Keep the manifest, pinned engine, witnessed bytes and replay through review, including failures.",
+            Retention = "Keep the manifest, pinned engine, pre-save segments, witnesses and replay through review.",
             Limits = "One worker, one capture, one warm-up save. No external file export, automatic retry or calibration.",
             ControllerSeconds = 25,
             DecoderSeconds = 15,
             Engine = MediaDependency.ExecutableSha256,
             Build = typeof(BoundedRecording).Assembly.ManifestModule.ModuleVersionId,
+            Revision = ScenarioTurn.CurrentRevision,
             ProductionAdmission = false,
             IssuesCalibration = false,
             Output = root,
@@ -77,7 +77,7 @@ internal static class BoundedRecording
         });
         if (run)
         {
-            return ActiveSave.Run(root, turn, volume, preview);
+            return ActiveSave.Run(root, args[4], volume, preview);
         }
         Console.WriteLine(preview);
         return 0;

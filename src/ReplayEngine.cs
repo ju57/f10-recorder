@@ -517,6 +517,7 @@ namespace F10Recorder
                     }
                     VerifyLaunchSource();
                     // Unknown creation outcomes retain the guard and growth claim.
+                    _bounded?.BeforeLaunch();
                     captureProducerAbsent = false;
                     process = StartProcess(executable, args, directory);
                     job.Add(process);

@@ -49,10 +49,12 @@ internal static class CounterDecoder
         using var decoder = Process.Start(start) ?? throw new IOException("Cannot start independent decoder.");
         using var bytes = new MemoryStream();
         string diagnostics;
+        Task? drain = null;
+        Task<string>? error = null;
         try
         {
-            var error = decoder.StandardError.ReadToEndAsync();
-            var drain = decoder.StandardOutput.BaseStream.CopyToAsync(bytes);
+            error = decoder.StandardError.ReadToEndAsync();
+            drain = decoder.StandardOutput.BaseStream.CopyToAsync(bytes);
             while (!decoder.WaitForExit(100))
             {
                 check();
@@ -61,20 +63,40 @@ internal static class CounterDecoder
                     drain.GetAwaiter().GetResult();
                 }
             }
-            drain.GetAwaiter().GetResult();
+            Task.WhenAll(drain, error).WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
             diagnostics = error.GetAwaiter().GetResult();
-        }
-        finally
-        {
-            if (!decoder.HasExited)
-            {
-                decoder.Kill();
-            }
-            if (!decoder.WaitForExit(2000))
-            {
-                throw new IOException("Independent decoder release unconfirmed.");
-            }
             running(false);
+        }
+        catch (Exception failure)
+        {
+            try
+            {
+                if (!decoder.HasExited)
+                {
+                    decoder.Kill();
+                }
+                if (!decoder.WaitForExit(2000))
+                {
+                    throw new IOException("Independent decoder release unconfirmed.");
+                }
+                running(false);
+            }
+            catch (Exception cleanup)
+            {
+                failure.Data["decoder exit"] = cleanup.ToString();
+                Console.Error.WriteLine(cleanup);
+            }
+            try
+            {
+                Task.WhenAll(drain ?? Task.CompletedTask, error ?? Task.CompletedTask)
+                    .WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            }
+            catch (Exception cleanup)
+            {
+                failure.Data["decoder streams"] = cleanup.ToString();
+                Console.Error.WriteLine(cleanup);
+            }
+            throw;
         }
         if (!prefix && (decoder.ExitCode != 0 || diagnostics.Length != 0 || bytes.Length == 0 || bytes.Length % 32 != 0))
         {
@@ -88,6 +110,34 @@ internal static class CounterDecoder
             .Select(i => Read(bytes.GetBuffer().AsSpan(i * 32, 32)) ?? -1).ToArray();
     }
 
+    internal static bool Matches(int[] frames, int[] history, Dictionary<int, long> paints)
+    {
+        if (history.Length == 0 || !frames.AsSpan().StartsWith(history) || frames.Length - history.Length > 120
+            || frames.Any(n => !paints.ContainsKey(n)))
+        {
+            return false;
+        }
+        int lastChange = 0;
+        for (int i = 1; i < frames.Length; i++)
+        {
+            if (frames[i] < frames[i - 1]
+                || Stopwatch.GetElapsedTime(paints[frames[i - 1]], paints[frames[i]]).TotalSeconds > 0.2)
+            {
+                return false;
+            }
+            if (frames[i] != frames[i - 1])
+            {
+                lastChange = i;
+            }
+            // Initial frame delivery may be delayed while the encoder opens.
+            if (i - lastChange >= (lastChange == 0 ? 30 : 12))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     internal static bool Verify(string root, string video, double seconds, long trigger, long accepted,
         long publicationStarted, AcquisitionWitness witness, Action check, Action<bool> running)
     {
@@ -96,9 +146,17 @@ internal static class CounterDecoder
         var frames = Decode(video, false, check, running);
         check();
         File.WriteAllText(Path.Combine(root, "frames.json"), JsonSerializer.Serialize(frames));
+        var history = new List<int>();
+        for (int i = 0; i < witness.AvailableBeforeSave; i++)
+        {
+            string source = Path.Combine(root, $"available-{i:D2}.ts");
+            check();
+            witness.WriteAvailable(source, i);
+            history.AddRange(Decode(source, false, check, running));
+        }
+        File.WriteAllText(Path.Combine(root, "history.json"), JsonSerializer.Serialize(history));
         if (frames.Length < 2 || Math.Abs(frames.Length - seconds * 60) > 2
-            || frames.Any(number => !paints.ContainsKey(number))
-            || frames.Zip(frames.Skip(1)).Any(pair => pair.First > pair.Second)
+            || !Matches(frames, history.ToArray(), paints)
             || Math.Abs(Stopwatch.GetElapsedTime(paints[frames[^1]], trigger).TotalSeconds) > 0.25
             || Math.Abs(Stopwatch.GetElapsedTime(paints[frames[0]], trigger).TotalSeconds - seconds) > 0.35)
         {

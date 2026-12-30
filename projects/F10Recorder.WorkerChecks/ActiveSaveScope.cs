@@ -21,20 +21,63 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
     }
     SegmentPipes? _segments;
     System.Diagnostics.Process? _producer;
+    internal bool? Attempted { get; private set; } = false;
+
+    void Record(string stage, object value)
+    {
+        using var file = File.Open(Path.Combine(root, stage + ".json"), FileMode.CreateNew, FileAccess.Write);
+        System.Text.Json.JsonSerializer.Serialize(file, value);
+        file.Flush(true);
+    }
+
+    public void BeforeLaunch()
+    {
+        Attempted = null;
+        Record("launch-pending", new
+        {
+            state = "uncertain",
+            rehearsal = fixture.Marker == Guid.Empty,
+            worker = Environment.ProcessId,
+            source = fixture.Handle,
+            utc = DateTimeOffset.UtcNow
+        });
+    }
+
     public void ObserveProducer(int pid)
     {
         _producer = System.Diagnostics.Process.GetProcessById(pid);
         _ = _producer.Handle;
+        Attempted = true;
+        Record("producer", new
+        {
+            pid,
+            started = _producer.StartTime.ToUniversalTime(),
+            utc = DateTimeOffset.UtcNow
+        });
     }
 
     internal int? ProducerId => _producer?.Id;
     internal BoundedWriter Writer { get; } = writer ?? new(volume);
     internal string[] Failures => _segments?.Failures ?? [];
-    internal bool Launched => _producer != null;
     internal bool Exited => _producer?.HasExited == true;
     internal AcquisitionWitness Witness { get; } = new();
     public WindowSelection Fixture => fixture;
     public long OutputLimit => 128L << 20;
+
+    internal Settings Configuration(string executable, string windowClass) => new()
+    {
+        CaptureMode = "window",
+        WindowExecutable = executable,
+        WindowClass = windowClass,
+        OutputDirectory = Path.Combine(root, "clips"),
+        ScreenshotDirectory = Path.Combine(root, "pictures"),
+        SystemAudio = false,
+        VideoCodec = "h264_nvenc",
+        BitrateMbps = 20,
+        FramesPerSecond = 60,
+        ReplayMinutes = 1,
+        OnlyNewFootage = false
+    };
 
     public bool Accept(WorkerRequest request, int clientPid) =>
         clientPid == Environment.ProcessId && !request.AttachUi &&
@@ -91,8 +134,11 @@ internal sealed class ActiveSaveScope(string root, WindowSelection fixture, Boun
         return _segments.Pattern;
     }
 
-    public void FinishSegment(long index, int producer) =>
+    public void FinishSegment(long index, int producer)
+    {
         (_segments ?? throw new IOException("Missing private segment receiver.")).Finish(index, producer);
+        Witness.Complete(index);
+    }
 
     public void Dispose()
     {

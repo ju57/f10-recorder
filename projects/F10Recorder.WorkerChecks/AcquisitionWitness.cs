@@ -7,6 +7,38 @@ internal sealed class AcquisitionWitness
 {
     internal sealed record Prefix(int Segment, long Received, byte[] Payload);
     readonly Dictionary<int, MemoryStream> _buffers = [];
+    int _completed;
+    internal int AvailableBeforeSave
+    {
+        get; private set;
+    }
+
+    internal void Complete(long index)
+    {
+        if (index != Interlocked.Increment(ref _completed) - 1)
+        {
+            throw new IOException("Non-contiguous controlled history.");
+        }
+    }
+
+    internal void BeforeSave()
+    {
+        AvailableBeforeSave = Volatile.Read(ref _completed);
+        if (AvailableBeforeSave < 9)
+        {
+            throw new IOException("Insufficient independent pre-save segment history.");
+        }
+    }
+
+    internal void WriteAvailable(string root, int index)
+    {
+        if (index < 0 || index >= AvailableBeforeSave)
+        {
+            throw new IOException("Missing pre-save segment.");
+        }
+        using var output = File.Open(root, FileMode.CreateNew, FileAccess.Write);
+        _buffers[index].WriteTo(output);
+    }
     readonly List<(int Segment, int Length, long Received)> _observations = [];
 
     internal void Record(int index, ReadOnlySpan<byte> payload, long received)

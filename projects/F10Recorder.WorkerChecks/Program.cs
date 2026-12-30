@@ -94,7 +94,7 @@ internal static class WorkerChecks
             {
                 return BoundedRecordingChecks.Rehearse(root);
             }
-            return BoundedRecording.Preview(args);
+            return BoundedRecording.Dispatch(args);
         }
         if (args.Any(a => a.StartsWith("--notice-", StringComparison.OrdinalIgnoreCase)))
         {
