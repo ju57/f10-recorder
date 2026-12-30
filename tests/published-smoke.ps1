@@ -1,19 +1,52 @@
-param([string]$Executable, [string]$DataDirectory, [switch]$KeepOpen)
+param(
+    [ValidateNotNullOrWhiteSpace()][string]$Executable,
+    [ValidateNotNullOrWhiteSpace()][string]$DataDirectory,
+    [switch]$KeepOpen,
+    [ValidateNotNullOrWhiteSpace()][string]$PackagePath,
+    [switch]$Plan
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$package = $null
+if ($Plan) {
+    'Verify publication and open paused Settings with an unused smoke profile. Test notification and overlay. May claim global shortcuts and interrupt NVIDIA Instant Replay. No recording.'
+    return
+}
+if ($Executable) {
+    if ($PackagePath -or (Split-Path -Leaf $Executable) -ine 'F10Recorder.Desktop.exe') {
+        throw 'Specify a single verified publication directory with -PackagePath.'
+    }
+    $PackagePath = Split-Path -Parent (Get-Item -LiteralPath $Executable).FullName
+}
+$options = @{}
+if ($PackagePath) { $options.PackagePath = $PackagePath }
+$package = & "$root/verify-publication.ps1" -AcquireLease @options
 try {
-if (-not $Executable) {
-    $package = & "$root/verify-publication.ps1" -AcquireLease
-    $Executable = Join-Path $package.PackagePath 'F10Recorder.Desktop.exe'
-}
-$customData = -not [string]::IsNullOrWhiteSpace($DataDirectory)
-if (-not $DataDirectory) { $DataDirectory = Join-Path $root ('artifacts\published-smoke-' + (Get-Date -Format 'yyyyMMdd-HHmmss')); $customData = $true }
+$Executable = Join-Path $package.PackagePath 'F10Recorder.Desktop.exe'
+if (-not $DataDirectory) { $DataDirectory = Join-Path $root ('artifacts/published-smoke-' + [guid]::NewGuid().ToString('N')) }
 $DataDirectory = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($DataDirectory))
-New-Item -ItemType Directory -Force -Path $DataDirectory | Out-Null
-if (-not (Test-Path -LiteralPath (Join-Path $DataDirectory 'settings.json'))) {
-    [ordered]@{ ReplayMinutes = 5; FramesPerSecond = 60; BitrateMbps = 20; SaveKey = 112; SaveModifiers = 7; OverlayKey = 113; OverlayModifiers = 7; ScreenshotKey = 123; ScreenshotModifiers = 7; OutputDirectory = (Join-Path $DataDirectory 'clips'); ScreenshotDirectory = (Join-Path $DataDirectory 'screenshots') } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $DataDirectory 'settings.json') -Encoding UTF8
+if ([IO.Path]::GetDirectoryName($DataDirectory) -ne (Join-Path $root 'artifacts') -or
+    ([IO.DirectoryInfo]::new((Join-Path $root 'artifacts'))).LinkTarget) {
+    throw 'Use a new smoke directory directly under artifacts/ in this checkout.'
 }
+if (Test-Path -LiteralPath $DataDirectory) { throw 'Choose an unused smoke directory. Existing profiles are preserved.' }
+New-Item -ItemType Directory -Path $DataDirectory | Out-Null
+# Current paused test profile. Keep the synthetic bindings independent of product defaults.
+[ordered]@{
+    SchemaVersion = 1
+    ReplayMinutes = 5
+    FramesPerSecond = 60
+    BitrateMbps = 20
+    SaveKey = 112
+    SaveModifiers = 7
+    OverlayKey = 113
+    OverlayModifiers = 7
+    ScreenshotKey = 123
+    ScreenshotModifiers = 7
+    OutputDirectory = Join-Path $DataDirectory 'clips'
+    ScreenshotDirectory = Join-Path $DataDirectory 'screenshots'
+} | ConvertTo-Json | Set-Content -LiteralPath "$DataDirectory/settings.json" -Encoding UTF8
+@{ SchemaVersion = 1; Paused = $true; UserStopped = $false; ActivationRequired = $false } |
+    ConvertTo-Json | Set-Content -LiteralPath "$DataDirectory/worker-state.json" -Encoding UTF8
 if (-not ('F10PublishedProbe' -as [type])) {
     Add-Type @'
 using System;
@@ -21,6 +54,23 @@ using System.Runtime.InteropServices;
 public static class F10PublishedProbe {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
     public static IntPtr FindByTitle(string title) { return FindWindow(null, title); }
+    [DllImport("user32.dll")] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+    public static bool Owned(IntPtr window, int processId) =>
+        GetWindowThreadProcessId(window, out int pid) != 0 && pid == processId;
+    public static Rect VisibleBounds(IntPtr window, int processId) {
+        if (!Owned(window, processId) || !IsWindowVisible(window) || !GetWindowRect(window, out Rect bounds)
+            || bounds.Left >= bounds.Right || bounds.Top >= bounds.Bottom)
+            throw new InvalidOperationException("Expected a visible window belonging to the probe.");
+        return bounds;
+    }
+    public static IntPtr Notice(int processId) {
+        IntPtr window = IntPtr.Zero;
+        while ((window = FindWindowEx(IntPtr.Zero, window, null, "F10 Recorder Notification")) != IntPtr.Zero)
+            if (Owned(window, processId) && IsWindowVisible(window)) return window;
+        throw new InvalidOperationException("Missing visible notification.");
+    }
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect rect);
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
@@ -46,14 +96,14 @@ function Wait-State([scriptblock]$Condition) {
     } while ([DateTime]::UtcNow -lt $deadline)
     throw 'Published application did not reach the requested state.'
 }
-$suffix = '-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($DataDirectory.ToUpperInvariant()))).Substring(0,16)
-$controlTitle = 'F10Recorder.ControlWindow' + $suffix
 try {
     Wait-State { $probeState.Ui -eq 'Avalonia' -and $probeState.Paused -and $probeState.SettingsVisible }
     $controlTitle = $probeState.ControlTitle
     if (-not $probeState.DesktopBuild.BuildId) { throw 'Desktop did not report its build identity.' }
     $selected = & $Executable --build-info | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $selected.BuildId -cnotmatch '^[A-F0-9]{64}$' -or
+        $selected.BuildId -cne $package.Build.BuildId -or $process.Path -ne $Executable -or
+        (Get-Process -Id $probeState.WorkerProcessId).Path -ne $Executable -or
         $probeState.DesktopBuild.BuildId -cne $selected.BuildId -or
         $probeState.WorkerBuild.BuildId -cne $selected.BuildId) {
         throw 'Desktop or worker does not match the selected executable.'
@@ -64,22 +114,27 @@ try {
         }
     }
     $window = [F10PublishedProbe]::FindByTitle($controlTitle)
-    if ($window -eq [IntPtr]::Zero) { throw 'Native control window was not created.' }
+    if (-not [F10PublishedProbe]::Owned($window, $probeState.WorkerProcessId)) { throw 'Native control window was not created.' }
     # Save while paused produces a passive notice without recording any footage.
     if (-not [F10PublishedProbe]::PostMessage($window,0x0312,[IntPtr]1,[IntPtr]::Zero)) { throw 'Could not dispatch the paused-save probe.' }
     Wait-State { $probeState.NotificationVisible -and $probeState.NotificationTitle -eq 'Replay not saved' }
-    $notice = [F10PublishedProbe]::FindByTitle('F10 Recorder Notification')
-    $before = [F10PublishedProbe+Rect]::new(); [void][F10PublishedProbe]::GetWindowRect($notice,[ref]$before)
+    $notice = [F10PublishedProbe]::Notice($process.Id)
+    $before = [F10PublishedProbe]::VisibleBounds($notice, $process.Id)
     # Send through a second copy of the published executable: proves single-instance routing.
     $toggle = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]::new($Executable, '--overlay --data-dir "' + $DataDirectory + '"'))
     $toggle.WaitForExit(); if ($toggle.ExitCode -ne 0) { throw 'Published overlay command failed.' }
     Wait-State { $probeState.OverlayVisible }
-    $beside = [F10PublishedProbe+Rect]::new(); [void][F10PublishedProbe]::GetWindowRect($notice,[ref]$beside)
-    if ($beside.Left -ge $before.Left) { throw 'Active notification did not move beside the overlay.' }
+    # The overlay opens at the left edge. The same card should stay visible on the right.
+    $beside = [F10PublishedProbe]::VisibleBounds($notice, $process.Id)
+    $overlay = [F10PublishedProbe]::VisibleBounds($probeState.OverlayWindow, $process.Id)
+    if ($beside.Right -ne $before.Right -or ($beside.Left -lt $overlay.Right -and
+        $beside.Right -gt $overlay.Left -and $beside.Top -lt $overlay.Bottom -and $beside.Bottom -gt $overlay.Top)) {
+        throw 'Notification moved from the right edge or overlapped the controls.'
+    }
     $toggle = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]::new($Executable, '--overlay --data-dir "' + $DataDirectory + '"')); $toggle.WaitForExit()
     Wait-State { -not $probeState.OverlayVisible -and $probeState.SettingsVisible }
     if ((Get-FileHash -LiteralPath (Join-Path $DataDirectory 'settings.json')).Hash -ne $configBefore) { throw 'Cold launch changed recording preferences.' }
-    'Passed: self-contained cold launch, visible Settings, paused state, single-instance commands, notification repositioning and preserved preferences.'
+    'Passed: self-contained cold launch, visible Settings, paused state, single-instance commands, notification placement and preserved preferences.'
 } finally {
     if (-not $KeepOpen -and -not $process.HasExited) {
         $quitStart = [Diagnostics.ProcessStartInfo]::new($Executable, '--quit --data-dir "' + $DataDirectory + '"'); $quitStart.UseShellExecute = $false; $quitStart.CreateNoWindow = $true; $quitStart.WindowStyle = 'Hidden'

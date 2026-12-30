@@ -3,6 +3,10 @@
 Build and open F10 Settings paused with a worktree-local development profile.
 .PARAMETER NoBuild
 Reuse bin/avalonia explicitly. Source changes are ignored.
+.PARAMETER Published
+Run a verified self-contained Windows x64 publication without building or installing.
+.PARAMETER PackagePath
+Select a trusted package explicitly with -Published. Allows deliberate older builds.
 .PARAMETER Offline
 Build offline using a previous locked restore and audit.
 .PARAMETER FreshProfile
@@ -15,13 +19,34 @@ Show paths and effects without building or launching.
 ./run.ps1 -NoBuild -FreshProfile
 #>
 [CmdletBinding()]
-param([switch]$NoBuild, [switch]$Offline, [switch]$FreshProfile, [switch]$Restart, [switch]$Plan)
+param(
+    [switch]$NoBuild,
+    [switch]$Published,
+    [ValidateNotNullOrWhiteSpace()][string]$PackagePath,
+    [switch]$Offline,
+    [switch]$FreshProfile,
+    [switch]$Restart,
+    [switch]$Plan
+)
 $ErrorActionPreference = 'Stop'
 $exe = Join-Path $PSScriptRoot 'bin/avalonia/F10Recorder.Desktop.exe'
 $name = if ($FreshProfile) { 'fresh-' + [guid]::NewGuid().ToString('N') } else { 'default' }
 $data = Join-Path $PSScriptRoot "artifacts/development/profiles/$name"
+if ($PackagePath -and -not $Published) { throw 'Use -PackagePath with -Published.' }
+if ($Published -and $NoBuild) { throw 'Select either -Published or -NoBuild.' }
+function Get-LaunchPublication {
+    $options = @{}
+    if ($PackagePath) { $options.PackagePath = $PackagePath }
+    try { & "$PSScriptRoot/verify-publication.ps1" -AcquireLease @options }
+    catch { throw "Cannot use publication. Run ./build.ps1 -Publish or select a verified -PackagePath. $_" }
+}
 if ($Plan) {
-    Write-Output "Build: $(-not $NoBuild) Offline: $Offline Restart: $Restart. Launch $exe with $data"
+    if ($Published) {
+        $package = Get-LaunchPublication
+        try { $exe = Join-Path $package.PackagePath 'F10Recorder.Desktop.exe' }
+        finally { $package.Lease.Dispose() }
+    }
+    Write-Output "Build: $(-not ($NoBuild -or $Published)) Offline: $Offline Restart: $Restart. Launch $exe with $data"
     Write-Output 'Visible paused Settings and independent worker. Global shortcuts and NVIDIA Instant Replay may be affected.'
     return
 }
@@ -64,7 +89,14 @@ function Start-DevelopmentSettings([string]$Built) {
     }
     try { $supported = Test-DevelopmentOutput ([IO.Path]::ChangeExtension($exe, 'dll')) }
     catch { throw "Cannot inspect Desktop. Run ./build.ps1 first. $_" }
-    if (-not $supported) { throw 'Unsupported development output. Run ./build.ps1 first.' }
+    if (-not $supported) {
+        if ($Published) { throw 'Unsupported development publication. Run ./build.ps1 -Publish first.' }
+        throw 'Unsupported development output. Run ./build.ps1 first.'
+    }
+    if ($Published) {
+        Open-DevelopmentWindow $Built
+        return
+    }
     $ui = (& "$PSScriptRoot/check-development.ps1" -Json | ConvertFrom-Json).ui
     if ($ui.status -ne 'ready') { throw $ui.message }
     if (-not $Built) {
@@ -84,7 +116,11 @@ function Invoke-DevelopmentLaunch {
         if (-not (Test-DevelopmentOutput ([IO.Path]::ChangeExtension($exe, 'dll')))) {
             throw 'Unsupported development output. Quit manually and rebuild.'
         }
-        Stop-DevelopmentInstance $active $exe $data
+        Stop-DevelopmentInstance $active $exe $data -SelfContained:$Published
+    }
+    if ($Published) {
+        Start-DevelopmentSettings $package.Build.BuildId
+        return
     }
     $built = $null
     if (-not $NoBuild) {
@@ -101,7 +137,7 @@ function Invoke-DevelopmentLaunch {
 }
 
 function Open-DevelopmentWindow([string]$Built) {
-    $start = New-DevelopmentStart $exe
+    $start = New-DevelopmentStart $exe -SelfContained:$Published
     foreach ($argument in '--development','--settings','--paused','--data-dir',$data) { $start.ArgumentList.Add($argument) }
     $launchId = [guid]::NewGuid().ToString('N')
     $start.Environment['F10_DEVELOPMENT_LAUNCH_ID'] = $launchId
@@ -143,7 +179,7 @@ function Open-DevelopmentWindow([string]$Built) {
                 if ($pair.Window.Id -ne $process.Id -or $pair.Recorder.StartTime -lt $process.StartTime) {
                     throw 'Uncertain development instance ownership.'
                 }
-                Stop-DevelopmentInstance $pair $exe $data
+                Stop-DevelopmentInstance $pair $exe $data -SelfContained:$Published
             }
         } catch { Write-Warning "Verify processes for $data. $_" }
         throw
@@ -155,5 +191,15 @@ function Open-DevelopmentWindow([string]$Built) {
 $tools = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '.tools'))
 try { $launch = [IO.File]::Open((Join-Path $tools.FullName 'launch.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
 catch [IO.IOException] { throw 'Another development launch is in progress. Retry when it finishes.' }
-try { Invoke-DevelopmentLaunch }
-finally { $launch.Dispose() }
+$package = $null
+try {
+    if ($Published) {
+        $package = Get-LaunchPublication
+        $exe = Join-Path $package.PackagePath 'F10Recorder.Desktop.exe'
+        Write-Output "Publication $($package.PackagePath) $($package.Build | ConvertTo-Json -Compress)"
+    }
+    Invoke-DevelopmentLaunch
+} finally {
+    if ($package) { $package.Lease.Dispose() }
+    $launch.Dispose()
+}

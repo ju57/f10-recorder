@@ -22,7 +22,7 @@ Run these commands in PowerShell 7 from the repository root. Development uses th
 
 [Run locally](docs/coding-standards.md#open-development-settings) without installing F10 or preparing a recording engine. The development window uses a private profile per worktree. Even paused Settings can interrupt NVIDIA Instant Replay and register global shortcuts. Use **Quit** before rebuilding.
 
-For a separate Windows x64 publication run `.\build.ps1 -Publish`. Use [SDK selection](docs/coding-standards.md#sdk-selection) to share a verified SDK across worktrees or select a specific host. Builds never download the SDK.
+For a separate Windows x64 publication run `.\build.ps1 -Publish`. Inspect it with `.\run.ps1 -Published` without rebuilding or installing. Use [SDK selection](docs/coding-standards.md#sdk-selection) to share a verified SDK across worktrees or select a specific host. Builds never download the SDK.
 
 For the Issue #83 Windows qualification build, pass `-QueueEnginePath <path-to-ffmpeg.exe>` to the same build command. It verifies the delayed desktop sampler binary against the pinned SHA-256 and includes it in the build output. Explicit setup or repair uses that binary with the inspection tool and notices from the approved base archive. Omitting the option selects the stock engine.
 

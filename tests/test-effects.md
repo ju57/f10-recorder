@@ -23,6 +23,25 @@ register global shortcuts and interrupt NVIDIA Instant Replay.
 Reserve the desktop and leave controls alone until the checks quit their
 own instances. Check the printed profile paths if a launch times out.
 
+### Published Settings
+
+In a disposable Windows checkout, run [the publication launcher checks](run-published.ps1)
+before publishing with `./tests/run-published.ps1`. Then run
+`./build.ps1 -Publish` with 3 GiB free plus package cache growth.
+Preview `./tests/run-published.ps1 -Plan -Visible` and
+`./tests/published-smoke.ps1 -Plan`. Apply the same desktop precautions
+as above. Run the following separately with recording off.
+
+- `./tests/run-published.ps1 -Visible` needs an unused default development
+  profile. It checks paused Settings, worker identity, conflict handling,
+  unavailable SDK, installed files and startup, then requests graceful quit.
+- [`./tests/published-smoke.ps1`](published-smoke.ps1) opens ordinary paused
+  Settings in a new directory directly under `artifacts/` with test-only
+  shortcuts. It dispatches a paused Save, toggles the overlay twice and
+  checks notice placement and unchanged preferences. Add `-PackagePath`
+  for a trusted explicit package. Avoid `-KeepOpen` unless taking manual
+  ownership of the probe. Retain the profiles and logs after shutdown.
+
 ## Generated audio track replays
 
 The [offline replay procedure](audio-clock.md#generated-audio-track-replays)

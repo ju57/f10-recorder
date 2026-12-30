@@ -241,6 +241,14 @@ bindings are unavailable. Leave the other application's settings alone.
 - `./run.ps1 -NoBuild` reuses existing local output, ignoring source edits.
   Rebuild if the output predates development mode. An ordinary worker on
   the selected profile must quit before the development window can open.
+- `./run.ps1 -Published` verifies the latest matching publication offline,
+  prints its path and build identity and opens it without a build, SDK or
+  installation. Use `-Plan` to check the selection without launching.
+  Republish stale inputs or pass `-Published -PackagePath <directory>` to
+  inspect a specific trusted [publication](#application-publications).
+  Use `-FreshProfile` to avoid sharing preferences with a different version.
+  Published restart requires the same executable as the running pair.
+  Quit manually before switching packages on the same profile.
 - `./run.ps1 -FreshProfile` selects a new `fresh-<guid>` directory every time.
   Combine with `-NoBuild` to compare profiles on one build.
 - `./run.ps1 -Restart` asks the existing paused development instance on the
