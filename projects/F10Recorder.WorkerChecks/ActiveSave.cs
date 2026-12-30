@@ -95,7 +95,7 @@ internal sealed partial class ActiveSave(string root, BoundedVolume volume, Stop
             {
                 DesktopSession.RequireBuild();
             }
-            turn = ScenarioTurn.Consume(receipt, root, owner, operation);
+            turn = ScenarioTurn.Consume(receipt, root, owner, operation, ScenarioTurn.SharedScope());
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {

@@ -9,6 +9,20 @@ function Get-BoundedScope {
     $root.FullName
 }
 
+function Read-TurnState($Path) {
+    $checkpoint = Read-BoundedRecord $Path
+    $entry = $checkpoint.Active
+    if (!$entry -or $entry.Host -cne [Environment]::MachineName) { throw 'Conflicting checkpoint host.' }
+    # Exclusive issue creation precedes atomic publication. A crash here still costs a preflight.
+    if ($entry.Phase -eq 'Confirmed' -and (Test-Path -LiteralPath "$($entry.Output).issued.json")) {
+        $issued = Read-BoundedRecord "$($entry.Output).issued.json"
+        if ($issued.Turn -cne $entry.Receipt -or $issued.Output -cne $entry.Output) { throw 'Conflicting issue record.' }
+        $entry.Phase = 'Issued'
+        $entry | Add-Member -NotePropertyName ExecutorConfirmedUtc -NotePropertyValue $issued.StartedUtc
+    }
+    $checkpoint
+}
+
 function Invoke-TurnUpdate([scriptblock]$Change) {
     $ErrorActionPreference = 'Stop'
     Set-StrictMode -Version Latest
@@ -20,10 +34,9 @@ function Invoke-TurnUpdate([scriptblock]$Change) {
     try {
         if ($gate.Length -and !(Test-Path -LiteralPath $path)) { throw 'Missing shared checkpoint. Reconcile ownership.' }
         $state = if (Test-Path -LiteralPath $path) {
-            Read-BoundedRecord $path
+            Read-TurnState $path
         } else { [pscustomobject]@{ Active=$null; History=@() } }
         $current = $state.Active
-        if ($current -and $current.Host -cne [Environment]::MachineName) { throw 'Conflicting checkpoint host.' }
         & $Change
         if ($state.Active) {
             $temp = "$path.$([guid]::NewGuid()).tmp"
@@ -39,7 +52,7 @@ function Invoke-TurnUpdate([scriptblock]$Change) {
 
 function New-BoundedTurn {
     param([guid]$Batch,[string[]]$Scenario,[string]$Reason,[guid]$Executor,
-        [ValidateSet('Standalone','Delegated')][string]$Assignment,
+        [ValidateSet('Standalone','Delegated',IgnoreCase=$false)][string]$Assignment,
         [string]$PermissionScope='Previewed sources and limits only',[string]$Correction,[string]$Diagnosis)
     Invoke-TurnUpdate {
         if (!$Assignment -or !$Executor -or $Executor -eq [guid]::Empty -or
@@ -50,18 +63,24 @@ function New-BoundedTurn {
         if ($previous -and $previous.Assignment -eq 'Delegated' -and $Assignment -eq 'Standalone') {
             throw 'Delegation requires explicit reassignment.'
         }
+        $prior = $state.History | Where-Object Batch -eq $Batch | Select-Object -Last 1
+        if ($prior -and (Split-Path $prior.Output) -cne (Join-Path $PWD artifacts)) {
+            throw 'Resume the original batch checkout.'
+        }
         $plan = Get-BoundedSequence $Batch $Scenario $Reason
+        if ($prior -and $plan.History.Count -ne ($prior.Attempt + [int](!$prior.Shutdown.Cancelled))) {
+            throw 'Reconcile batch history before retrying.'
+        }
         if ($plan.Decision.Action -in 'Complete','Exhausted','Stop','Suspend' -or
             ($plan.Decision.Action -eq 'Investigate' -and !$plan.Decision.Technical)) { throw 'Batch halted.' }
         if ($plan.Decision.Technical -and (!$Correction.Trim() -or !$Diagnosis.Trim())) { throw 'Review diagnosis and correction.' }
         $basis = Get-ReviewBasis $plan $PermissionScope $Correction $Diagnosis
-        $prior = $state.History | Where-Object Batch -eq $Batch | Select-Object -Last 1
         $review = if ($prior -and $prior.Owner -eq $Executor -and $prior.Basis -ceq $basis -and
             $prior.Review -and $prior.Review.Outcome -eq 'Approved' -and $prior.Review.Reviewer -ne $actor -and
             (!$plan.Decision.Technical -or $prior.Output -eq $plan.Output)) { $prior.Review }
         $state.Active = [pscustomobject]@{
             Host=[Environment]::MachineName; Turn=[guid]::NewGuid(); Owner=$Executor
-            Steps=$Scenario; Retry=$plan.Decision.Action; WorstBytes=1GB * $plan.Costs[$plan.Decision.Passed]
+            Attempt=$plan.History.Count; Steps=$Scenario; Retry=$plan.Decision.Action; WorstBytes=1GB * $plan.Costs[$plan.Decision.Passed]
             Basis=$basis; Review=$review; PermissionScope=$PermissionScope; Correction=$Correction; Diagnosis=$Diagnosis
             Receipt=$null; ReceiptHash=$null; ConfirmedUtc=$null; Shutdown=$null; Release=$null
             Coordinator=$actor; Assignment=$Assignment; Transfers=@(); Phase='Draft'; Batch=$Batch
@@ -94,7 +113,7 @@ function Get-BoundedTurn {
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
     $file = Join-Path (Get-BoundedScope) "bounded-$([Environment]::MachineName).json"
-    $turn = (Read-BoundedRecord $file).Active
+    $turn = (Read-TurnState $file).Active
     try { $facts = Get-TurnEvidence $turn }
     catch {
         $facts = [pscustomobject]@{ Outcome='Unknown'; Observation=$null; Unresolved=@($_.Exception.Message) }
@@ -130,11 +149,11 @@ function Get-ReviewBasis($Plan,$PermissionScope,$Correction,$Diagnosis) {
 }
 
 function Assert-CurrentTurn($Id,$Phase) {
-    if (!$current -or $current.Turn -ne $Id -or $current.Phase -notin $Phase -or
+    if (!$current -or $current.Turn -ne $Id -or $current.Phase -cnotin $Phase -or
         $current.Host -cne [Environment]::MachineName) { throw 'Stale or conflicting turn.' }
 }
 
-function Set-BoundedReview([guid]$Turn,[ValidateSet('Approved','Rejected')]$Outcome,[string]$Evidence,[guid]$Reviewer) {
+function Set-BoundedReview([guid]$Turn,[ValidateSet('Approved','Rejected',IgnoreCase=$false)]$Outcome,[string]$Evidence,[guid]$Reviewer) {
     Invoke-TurnUpdate {
         Assert-CurrentTurn $Turn Draft
         if (!$Reviewer -or $actor -ne $current.Coordinator -or $Reviewer -in $current.Owner,$current.Coordinator,[guid]::Empty -or
@@ -185,15 +204,16 @@ function Stop-BoundedTurn {
             if (!$Recover) { throw 'Explicit recovery required.' }
             # Charge the entire time allowance when controller timing was lost.
             $row = $facts.Observation
-            $row.TotalSeconds = 90
+            $row.TotalSeconds = [Math]::Max(90.0,[double]$row.TotalSeconds)
             if ($row.Stage -eq 'preflight' -and !(Test-Path -LiteralPath "$($current.Output).attempt.json")) {
                 $receipt = Read-BoundedRecord $current.Receipt
-                Write-BoundedRecord "$($current.Output).attempt.json" @{
-                    Turn=$current.Receipt; Owner=$actor; Output=$current.Output; Scenario=$current.Steps
-                    Reason=$current.Reason; Retry=$current.Retry; Revision=$receipt.Revision
-                    StartedUtc=(Read-BoundedRecord "$($current.Output).issued.json").StartedUtc
-                    Bytes=$current.WorstBytes; Correction=$current.Correction; Diagnosis=$current.Diagnosis
+                $request = [pscustomobject]@{
+                    Output=$current.Output; Scenario=$current.Steps; Reason=$current.Reason
+                    Decision=[pscustomobject]@{ Action=$current.Retry }
                 }
+                $issued = Read-BoundedRecord "$($current.Output).issued.json"
+                Write-BoundedCheckpoint $request $null $current.Correction $current.Receipt $current.Diagnosis `
+                    $current.WorstBytes $receipt.Revision $issued.StartedUtc
             }
             $row | Add-Member -NotePropertyName Retry -NotePropertyValue (Read-BoundedRecord "$($current.Output).attempt.json").Retry
             Write-BoundedRecord "$($current.Output).result.json" $row
@@ -260,6 +280,12 @@ function Get-TurnEvidence($Entry) {
     }
     $manifest = Read-BoundedRecord "$out/manifest.json"
     $claim = Read-BoundedRecord "$($Entry.Receipt).used"
+    foreach ($field in 'Attempted','Acquisitions','SaveSubmitted','RetainedBytes','PeakObservedBytes',
+        'Stage','Controller','RenderClosed','Owner','Scenario') {
+        if ($manifest.$field -cne $result.$field) { $facts.Unresolved += "manifest mismatch for $field" }
+    }
+    if ($result.TotalSeconds -lt $manifest.totalSeconds -or $manifest.retainedBytes -gt $start.Bytes -or
+        $manifest.peakObservedBytes -gt $start.Bytes) { $facts.Unresolved += 'resource accounting' }
     if ($claim.Turn -ne $Entry.Turn -or $manifest.turn.Turn -ne $Entry.Turn -or $manifest.owner -ne $Entry.Owner -or
         $manifest.evidence -cne $out -or $manifest.scenario -cne $Entry.Scenario -or
         $manifest.category -cne $result.Category -or $manifest.commitmentBytes -ne $start.Bytes -or
@@ -276,6 +302,10 @@ function Get-TurnEvidence($Entry) {
         if ($reserve.run -ne $run -or $reserve.owner -ne $Entry.Owner -or $reserve.reserved -isnot [bool]) {
             $facts.Unresolved += 'reservation identity'
         } elseif ($reserve.reserved) {
+            $volumes = @($reserve.volumes.PSObject.Properties)
+            if ($volumes.Count -ne 1 -or $volumes[0].Value.committed -ne $start.Bytes) {
+                $facts.Unresolved += 'reservation commitment'
+            }
             $release = Read-BoundedRecord "$out/release.json"
             $status = Read-BoundedRecord "$out/released-status.json"
             if ($release.run -ne $run -or $release.owner -ne $Entry.Owner -or $release.released -isnot [bool] -or

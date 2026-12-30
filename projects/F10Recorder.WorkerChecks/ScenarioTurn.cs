@@ -1,4 +1,5 @@
 #nullable enable
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 
@@ -37,7 +38,33 @@ internal sealed record ScenarioTurn(Guid Turn, Guid Owner, string Host, string O
     sealed record Launch(string Phase, Guid Turn, string Receipt, string ReceiptHash,
         Guid Owner, Guid Coordinator, string Output, string Scenario, Review? Review);
 
-    internal static ScenarioTurn Consume(string path, string root, Guid owner, string scenario)
+    // Resolve the same authority as artifact_reservations.py, independently of the receipt path.
+    internal static string SharedScope()
+    {
+        var start = new ProcessStartInfo("git")
+        {
+            ArgumentList = { "rev-parse", "--path-format=absolute", "--git-common-dir" },
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            CreateNoWindow = true
+        };
+        using var git = Process.Start(start) ?? throw new IOException("Cannot locate shared checkpoint.");
+        var response = git.StandardOutput.ReadToEndAsync();
+        if (!git.WaitForExit(3000))
+        {
+            git.Kill(true);
+            throw new IOException("Timed out locating shared checkpoint.");
+        }
+        string common = response.GetAwaiter().GetResult().TrimEnd();
+        if (git.ExitCode != 0 || !Path.IsPathFullyQualified(common) || Path.GetFileName(common) != ".git"
+            || Path.GetDirectoryName(common) is not string primary)
+        {
+            throw new IOException("Unknown coordination scope.");
+        }
+        return Path.GetFullPath(Path.Combine(primary, "artifacts"));
+    }
+
+    internal static ScenarioTurn Consume(string path, string root, Guid owner, string scenario, string scope)
     {
         if (!Path.IsPathFullyQualified(path) || Path.GetExtension(path) != ".json"
             || !Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "D", out var turn) || turn == Guid.Empty)
@@ -45,6 +72,10 @@ internal sealed record ScenarioTurn(Guid Turn, Guid Owner, string Host, string O
             throw new IOException("Expected an absolute coordinator receipt named <turn-guid>.json.");
         }
         string directory = Path.GetDirectoryName(path) ?? throw new IOException("Missing turn directory.");
+        if (directory != scope)
+        {
+            throw new IOException("Receipt outside shared coordination.");
+        }
         using var parents = TrustedStorage.PinDirectories(directory);
         using var receipt = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         _ = TrialCopies.SingleLinkIdentity(receipt);

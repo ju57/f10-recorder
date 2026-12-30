@@ -149,11 +149,12 @@ function Write-BoundedRecord($Path,$Value) {
 }
 
 function Write-BoundedCheckpoint($Plan,$Result,[string]$Correction,[string]$Turn,[string]$Diagnosis,
-    [long]$Bytes=$Plan.Preview.Volumes[0].CommitmentBytes, [string]$Revision=$Plan.Preview.Revision) {
+    [long]$Bytes=$Plan.Preview.Volumes[0].CommitmentBytes, [string]$Revision=$Plan.Preview.Revision,
+    [datetime]$StartedUtc=[datetime]::UtcNow) {
     Write-BoundedRecord "$($Plan.Output).attempt.json" @{
         Output=$Plan.Output; Scenario=$Plan.Scenario; Reason=$Plan.Reason; Owner=$env:CODEX_THREAD_ID
         Bytes=$Bytes; Revision=$Revision
-        StartedUtc=[DateTime]::UtcNow; Turn=$Turn; Correction=$Correction; Retry=$Plan.Decision.Action
+        StartedUtc=$StartedUtc; Turn=$Turn; Correction=$Correction; Retry=$Plan.Decision.Action
         Diagnosis=$Diagnosis
     }
     if ($Result) { Write-BoundedRecord "$($Plan.Output).result.json" $Result }
