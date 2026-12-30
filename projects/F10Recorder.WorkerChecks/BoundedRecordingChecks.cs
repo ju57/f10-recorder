@@ -202,6 +202,7 @@ internal static class BoundedRecordingChecks
         RequireRefusal("window-interruption", "Active-save review allowed a second capture.");
         RequireRefusal("active-save", "Accepted a detached receipt.");
         string checkpoint = Path.Combine(root, $"bounded-{Environment.MachineName}.json");
+        File.WriteAllBytes(checkpoint + ".lock", [1]);
         var active = new
         {
             Phase = "Launching",
@@ -238,6 +239,10 @@ internal static class BoundedRecordingChecks
         File.AppendAllText(receipt, " ");
         RequireRefusal("active-save", "Accepted changed receipt.");
         File.WriteAllText(receipt, JsonSerializer.Serialize(approval));
+        using (File.Open(checkpoint + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            RequireRefusal("active-save", "Claimed a receipt while the coordinator was recovering it.");
+        }
         if (ScenarioTurn.Consume(receipt, root, owner, "active-save", fixtureScope) != approval)
         {
             throw new IOException("Reviewed receipt changed.");

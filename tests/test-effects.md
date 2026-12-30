@@ -191,7 +191,8 @@ retention. The coordinator checks `ReleaseReady` and explicitly runs
 `Close-BoundedTurn $turn -Release`. No outcome automatically releases a turn.
 
 After interruption inspect `Get-BoundedTurn`. Add `-Recover` to shutdown
-confirmation for an interrupted preflight or a verified final manifest
+confirmation for an interrupted preflight, an unclaimed launch with no
+output and no running controller, or a verified final manifest
 missing its controller result. Recovery charges the full step allowance.
 Preserve incomplete evidence and reconcile unresolved resources, including
 the turn's own [reservation](artifact-lifecycle.md#shared-disk-reservations).

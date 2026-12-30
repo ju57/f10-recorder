@@ -189,6 +189,26 @@ try {
         Close-BoundedTurn $desktop.Turn -Release
     }
 
+    $launchBatch = [guid]::NewGuid()
+    $lost = New-BoundedTurn $launchBatch active-save $why $executor -Assignment Standalone
+    Set-BoundedReview $lost.Turn Approved 'Interrupted before the runner claimed the receipt' -Reviewer $reviewer
+    $receipt = Confirm-BoundedTurn $lost.Turn -Authorized -NoticeGiven -HoldsChecked -ResourcesChecked
+    $request = Get-BoundedSequence $launchBatch active-save $why
+    Write-BoundedRecord "$($lost.Output).issued.json" @{ Turn=$receipt; Output=$lost.Output; StartedUtc=[datetime]::UtcNow }
+    Write-BoundedCheckpoint $request $null '' $receipt ''
+    $snapshot = Read-BoundedRecord $checkpoint
+    $snapshot.Active.Phase = 'Launching'
+    $snapshot | ConvertTo-Json -Depth 24 | Set-Content -LiteralPath $checkpoint
+    $lease = [IO.File]::Open("$receipt.running",'OpenOrCreate','ReadWrite','None')
+    try {
+        Assert-Blocked { Stop-BoundedTurn $lost.Turn -Recover -ShutdownConfirmed } 'running'
+    } finally { $lease.Dispose() }
+    Stop-BoundedTurn $lost.Turn -Recover -ShutdownConfirmed
+    Close-BoundedTurn $lost.Turn -Release
+    $recovered = Get-BoundedSequence $launchBatch active-save $why
+    if ($recovered.Decision.PreflightFailures -ne 1 -or $recovered.Decision.Seconds -ne 90 -or
+        $recovered.Decision.Acquisitions) { throw 'Incorrect unclaimed launch accounting.' }
+
     $claims = 1..2 | ForEach-Object -Parallel {
         Set-Location $using:PWD
         . ./tests/bounded-execution.ps1

@@ -198,8 +198,10 @@ function Stop-BoundedTurn {
         if ($facts.Unresolved.Count) { throw "Unresolved resources: $($facts.Unresolved)" }
         if ($facts.Interrupted) {
             if ($current.Receipt) {
-                $lease = [IO.File]::Open("$($current.Receipt).running",'OpenOrCreate','ReadWrite','None')
-                $lease.Dispose()
+                try {
+                    $lease = [IO.File]::Open("$($current.Receipt).running",'OpenOrCreate','ReadWrite','None')
+                    $lease.Dispose()
+                } catch [IO.IOException] { throw 'Executor may still be running. Preserve the turn.' }
             }
             if (!$Recover) { throw 'Explicit recovery required.' }
             # Charge the entire time allowance when controller timing was lost.
@@ -246,7 +248,8 @@ function Get-TurnEvidence($Entry) {
     }
     $facts.Interrupted = !(Test-Path -LiteralPath "$out.result.json")
     if ($facts.Interrupted -and !(Test-Path -LiteralPath "$out/manifest.json")) {
-        if ($Entry.Phase -eq 'Issued' -and !(Test-Path -LiteralPath $out) -and
+        # Stop holds the same gate as ScenarioTurn.Consume and also requires an idle executor lease.
+        if ($Entry.Phase -in 'Issued','Launching' -and !(Test-Path -LiteralPath $out) -and
             !(Test-Path -LiteralPath "$($Entry.Receipt).used")) {
             $issued = Read-BoundedRecord "$out.issued.json"
             if ($issued.Turn -cne $Entry.Receipt -or $issued.Output -cne $out) { throw 'Conflicting issued attempt.' }
@@ -255,7 +258,7 @@ function Get-TurnEvidence($Entry) {
             } else { $Entry.WorstBytes }
             $facts.Outcome = 'Configuration'
             $facts.Observation = [pscustomobject]@{
-                Evidence=$out; Stage='preflight'; Actual='Interrupted before launch'; Expected='Finished preflight'
+                Evidence=$out; Stage='preflight'; Actual='Interrupted before receipt consumption'; Expected='Finished preflight'
                 Category='Configuration'; Released=$true; Attempted=$false; SaveSubmitted=$false
                 CommitmentBytes=$bytes; TotalSeconds=90
             }

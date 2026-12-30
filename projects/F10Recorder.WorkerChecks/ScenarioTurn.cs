@@ -92,6 +92,9 @@ internal sealed record ScenarioTurn(Guid Turn, Guid Owner, string Host, string O
         }
         // Hold the checkpoint against replacement until the single-use claim is durable.
         string checkpoint = Path.Combine(directory, $"bounded-{Environment.MachineName}.json");
+        // Exclude recovery from the absence-of-claim check through checkpoint publication.
+        using var gate = File.OpenRead(checkpoint + ".lock");
+        _ = TrialCopies.SingleLinkIdentity(gate);
         using var state = File.OpenRead(checkpoint);
         _ = TrialCopies.SingleLinkIdentity(state);
         receipt.Position = 0;
