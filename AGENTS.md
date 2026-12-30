@@ -15,7 +15,7 @@ For issue operations and concurrent work, follow the
 Follow the [contributing workflow](CONTRIBUTING.md)
 and [review requirements](docs/agents/issue-tracker.md#review-before-merge).
 
-Obtain explicit owner approval before [protected changes](CONTRIBUTING.md#protected-changes).
+Follow the [owner approval requirements for protected changes](CONTRIBUTING.md#protected-changes).
 
 ## Read only what applies
 
