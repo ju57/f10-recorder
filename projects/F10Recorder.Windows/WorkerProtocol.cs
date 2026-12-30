@@ -33,6 +33,12 @@ internal static class WorkerIdentity
     }
 }
 
+internal sealed record DevelopmentExit(string Instance, int UiProcessId, long IssuedTick)
+{
+    internal bool IsCurrent(string instance, int uiId) =>
+        Instance == instance && UiProcessId == uiId && Environment.TickCount64 - IssuedTick is >= 0 and < 5000;
+}
+
 internal sealed class WorkerRequest
 {
     public int Version = WorkerProtocol.Version;
@@ -41,7 +47,7 @@ internal sealed class WorkerRequest
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string DevelopmentLaunchId;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public int ExpectedUiProcessId;
+    public DevelopmentExit Exit;
     public long ReplayTriggerQpc;
     public Guid? ReplayRequestId;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -98,6 +104,8 @@ internal sealed class WorkerRequest
 }
 internal sealed class WorkerEvent
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DevelopmentExit Exit;
     public long Sequence;
     public long CreatedQpc;
     // Server-only queue tag. Never expose the window handle or its lifetime marker.

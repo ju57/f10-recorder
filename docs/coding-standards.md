@@ -212,7 +212,9 @@ Preview effects with `-Plan`. The default builds Release, stops on a failed
 build and waits for visible **F10 (Development)** Settings and a matching
 paused worker. No installation or recording engine is required. Even paused
 Settings can interrupt NVIDIA Instant Replay. Global shortcuts are shared.
-Closing Settings hides it. Choose **Quit** from the tray before rebuilding.
+Closing Settings hides it. Choose **Quit** from the tray before rebuilding
+or use the explicit restart below. A shortcut warning means some global
+bindings are unavailable. Leave the other application's settings alone.
 
 - `./run.ps1 -Offline` rebuilds after a successful online build of the same target.
 - `./run.ps1 -NoBuild` reuses existing local output, ignoring source edits.
@@ -220,6 +222,18 @@ Closing Settings hides it. Choose **Quit** from the tray before rebuilding.
   the selected profile must quit before the development window can open.
 - `./run.ps1 -FreshProfile` selects a new `fresh-<guid>` directory every time.
   Combine with `-NoBuild` to compare profiles on one build.
+- `./run.ps1 -Restart` asks the existing paused development instance on the
+  selected profile to quit, waits for both processes to exit, then rebuilds
+  and verifies the replacement. Use `-Restart -NoBuild` to reuse the binary.
+  A fresh profile has no previous instance. Quit other profiles sharing
+  the output before rebuilding.
+
+An ordinary conflict reports the profile, process IDs and build IDs.
+Wait for recording, finalization, saves and settings changes to finish.
+If the worker is disconnected, the build predates restart support or
+shutdown cannot be confirmed, inspect the profile logs and quit manually.
+The launcher never forces termination. A failed rebuild leaves the previous
+instance stopped.
 
 The default development profile is `artifacts/development/profiles/default`.
 Its logs, status, preferences and default `buffer`, `clips` and `screenshots`

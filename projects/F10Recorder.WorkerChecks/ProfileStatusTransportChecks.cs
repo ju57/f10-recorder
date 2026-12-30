@@ -13,6 +13,16 @@ internal static class ProfileStatusTransportChecks
         Directory.CreateDirectory(root); var checks = new List<object>(); int failed = 0;
         try
         {
+            CheckDevelopmentExit();
+            checks.Add(new { name = "development-exit", result = "passed" });
+        }
+        catch (Exception error)
+        {
+            failed++;
+            checks.Add(new { name = "development-exit", result = "failed", error = error.ToString() });
+        }
+        try
+        {
             CheckStartupIsolation();
             checks.Add(new { name = "development-startup", result = "passed" });
         }
@@ -85,6 +95,28 @@ internal static class ProfileStatusTransportChecks
         Console.WriteLine($"Profile status transport: {checks.Count - failed}/{checks.Count} passed. {root}");
         return failed == 0 ? 0 : 1;
     }
+    static void CheckDevelopmentExit()
+    {
+        var state = new WorkerStatus { Development = true, Instance = "running", Paused = true };
+        using var client = new WorkerRecorder(state, _ => throw new InvalidOperationException("Unexpected transport."));
+        bool quit = false;
+        client.QuitRequested += () => quit = true;
+        client.DevelopmentQuitRequested += _ => quit = true;
+        var current = new DevelopmentExit(state.Instance, Environment.ProcessId, Environment.TickCount64);
+        state.Events = [new WorkerEvent { Kind = "developmentQuit", Sequence = 1,
+            Exit = current with { IssuedTick = current.IssuedTick - 6000 } }];
+        client.Update(state);
+        Require(!quit, "A delayed development request triggered an unconditional quit.");
+        state.Paused = false;
+        state.Events = [new WorkerEvent { Kind = "developmentQuit", Sequence = 2, Exit = current }];
+        client.Update(state);
+        Require(!quit, "A resumed recorder accepted a development quit.");
+        state.Paused = true;
+        state.Events = [new WorkerEvent { Kind = "developmentQuit", Sequence = 3, Exit = current }];
+        client.Update(state);
+        Require(quit, "A current quit failed to reach the paused development UI.");
+    }
+
     static void CheckStartupIsolation()
     {
         int reads = 0;

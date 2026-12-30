@@ -13,8 +13,10 @@ The default check uses a private clone of HEAD under `artifacts/` for
 missing output and unprepared offline failures. On Windows, `-Visible`
 adds a second clone, locked builds, intentional compilation and identity
 failures, a read-only rejection probe for the installed profile, a paused
-ordinary worker on test data, and simultaneous paused development windows
-and workers. Allow 4 GiB plus
+ordinary worker on test data, alias and concurrent launches, graceful
+restarts, stale shutdown requests, copied busy status fixtures and
+simultaneous paused development windows and workers. Busy reports simulate
+saves, manual recording and finalization without capture. Allow 4 GiB plus
 package cache growth. Retain the clones and their profile evidence.
 These checks request no capture. They can take focus, enumerate devices,
 register global shortcuts and interrupt NVIDIA Instant Replay.

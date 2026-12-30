@@ -372,18 +372,26 @@ internal static class RecorderWorker
                         }
                         break;
                     case "developmentQuit":
-                        // Recheck the actual owner on its dispatch thread. Request normal UI Quit so
-                        // unconfirmed submissions and StopAsync can still veto a concurrent exit.
+                    case "quit" when request.Exit != null:
+                        // Validate twice. UI dispatch can stall or race a resume after the request.
                         if (request.Version != WorkerProtocol.DevelopmentVersion ||
                             !Guid.TryParseExact(request.DevelopmentLaunchId, "N", out _) ||
-                            request.OperationId != instance || !UiAlive() || attachedUi.Id != request.ExpectedUiProcessId ||
+                            !UiAlive() || request.Exit?.IsCurrent(instance, attachedUi.Id) != true ||
                             !host.Paused || host.Phase != CapturePhase.Paused ||
-                            host.Saving || host.Applying || host.ScreenshotInProgress)
+                            host.Saving || host.Applying || host.ScreenshotInProgress || token.IsCancellationRequested)
                         {
                             throw new InvalidOperationException("Development ownership changed or recorder is busy.");
                         }
-                        Event("quit");
-                        break;
+                        if (request.Command == "developmentQuit")
+                        {
+                            Enqueue(new WorkerEvent { Kind = "developmentQuit", Exit = request.Exit });
+                            break;
+                        }
+                        if (clientPid != attachedUi.Id)
+                        {
+                            throw new InvalidOperationException("The attached UI must confirm development shutdown.");
+                        }
+                        goto case "quit";
                     case "quit":
                         await host.StopAsync();
                         stopping = true;

@@ -76,6 +76,10 @@ public sealed class App : Application
         Recorder.OpenSettingsRequested += OpenSettings;
         Recorder.OverlayRequested += ToggleOverlay;
         Recorder.QuitRequested += Quit;
+        if (Recorder is WorkerRecorder worker)
+        {
+            worker.DevelopmentQuitRequested += Quit;
+        }
         Recorder.Notification += PresentNotice;
         noticeStack.AttachRecorder(Recorder);
         Recorder.PreparingScreenshot += () =>
@@ -256,7 +260,9 @@ public sealed class App : Application
             PresentNotice(new("Folder could not open", ex.Message, NotificationKind.Warning, 6000));
         }
     }
-    internal async void Quit()
+    internal void Quit() => Quit(null);
+
+    private async void Quit(DevelopmentExit exit)
     {
         if (exiting || quitting || Recorder.Applying)
         {
@@ -265,7 +271,14 @@ public sealed class App : Application
         quitting = true;
         try
         {
-            await Recorder.StopAsync();
+            if (exit != null)
+            {
+                await ((WorkerRecorder)Recorder).StopAsync(exit);
+            }
+            else
+            {
+                await Recorder.StopAsync();
+            }
         }
         catch (Exception ex)
         {

@@ -86,6 +86,16 @@ try {
     $running = Get-Content "$persistent/status.json" -Raw | ConvertFrom-Json
     Assert-LaunchFailure ("(?s)Already running.*" + [regex]::Escape($persistent) + ".*" + $running.DesktopBuild.BuildId) @('-NoBuild')
     Assert-LaunchFailure 'Already running' @('-Offline','-FreshProfile')
+    # A different checkout path can address the same image. Never get as
+    # far as compilation, even when no development status files exist there.
+    $aliasTree = Join-Path $scenario 'alias'
+    $aliasBin = New-Item -ItemType Directory -Path "$aliasTree/bin/avalonia"
+    New-Item -ItemType HardLink -Path "$aliasBin/F10Recorder.Desktop.exe" -Target (Get-Process -Id $running.UiProcessId).Path | Out-Null
+    Copy-Item "$root/build.ps1","$root/development-instance.ps1" $aliasTree
+    & {
+        $run = "$aliasTree/build.ps1"
+        Assert-LaunchFailure 'Cannot replace running' @('-Offline')
+    }
     if (@(Get-Process -Id $running.UiProcessId,$running.WorkerProcessId).Count -ne 2) { throw 'Conflict displaced F10.' }
     Write-Output 'Conflict identified without displacing F10.'
     & $run -Restart -NoBuild
@@ -104,11 +114,15 @@ try {
         $request.ArgumentList.Add($arg)
     }
     $refusal = [Diagnostics.Process]::Start($request)
-    if (-not $refusal.WaitForExit(15000) -or $refusal.ExitCode -ne 1) { throw 'Stale quit request accepted.' }
+    try {
+        if (-not $refusal.WaitForExit(15000) -or $refusal.ExitCode -ne 1) { throw 'Stale quit request accepted.' }
+    } finally { $refusal.Dispose() }
     $request.ArgumentList.Clear()
     foreach ($arg in '--development','--paused','--settings','--data-dir',$alias) { $request.ArgumentList.Add($arg) }
     $duplicate = [Diagnostics.Process]::Start($request)
-    if (-not $duplicate.WaitForExit(15000) -or $duplicate.ExitCode -ne 2) { throw 'Alias bypassed UI ownership.' }
+    try {
+        if (-not $duplicate.WaitForExit(15000) -or $duplicate.ExitCode -ne 2) { throw 'Alias bypassed UI ownership.' }
+    } finally { $duplicate.Dispose() }
     $null = Read-PausedSettings $root $persistent
     if ($config.OutputDirectory -ne (Join-Path $persistent 'clips') -or
         $config.ScreenshotDirectory -ne (Join-Path $persistent 'screenshots') -or $config.ReplayCacheDirectory) {
@@ -172,22 +186,28 @@ $settings = Join-Path $persistent 'settings.json'
 $config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $settings
 $before = (Get-FileHash $settings).Hash
 try {
-    $contenders = foreach ($index in 1,2) {
-        $command = [Diagnostics.ProcessStartInfo]::new('pwsh')
-        $command.UseShellExecute = $false
-        $command.RedirectStandardOutput = $true
-        $command.RedirectStandardError = $true
-        foreach ($arg in '-NoProfile','-File',$run,'-NoBuild') { $command.ArgumentList.Add($arg) }
-        [Diagnostics.Process]::Start($command)
-    }
-    foreach ($contender in $contenders) {
-        if (-not $contender.WaitForExit(45000)) { throw 'Concurrent launch timed out.' }
-        $errorText = $contender.StandardError.ReadToEnd()
-        if ($contender.ExitCode -and $errorText -notmatch 'launch is in progress|Already running') {
-            throw "Unexpected concurrent launch failure. $errorText"
+    $contenders = @()
+    try {
+        foreach ($index in 1,2) {
+            $command = [Diagnostics.ProcessStartInfo]::new('pwsh')
+            $command.UseShellExecute = $false
+            $command.RedirectStandardError = $true
+            foreach ($arg in '-NoProfile','-File',$run,'-NoBuild') { $command.ArgumentList.Add($arg) }
+            $contenders += [Diagnostics.Process]::Start($command)
         }
+        foreach ($contender in $contenders) {
+            if (-not $contender.WaitForExit(45000)) { throw 'Concurrent launch timed out.' }
+            if ($contender.ExitCode) {
+                $errorText = $contender.StandardError.ReadToEnd()
+                if ($errorText -notmatch 'launch is in progress|Already running') {
+                    throw "Unexpected concurrent launch failure. $errorText"
+                }
+            }
+        }
+        if (@($contenders | Where-Object ExitCode -eq 0).Count -ne 1) { throw 'Expected one successful launch.' }
+    } finally {
+        foreach ($contender in $contenders) { $contender.Dispose() }
     }
-    if (@($contenders | Where-Object ExitCode -eq 0).Count -ne 1) { throw 'Expected one successful launch.' }
     $null = Read-PausedSettings $root $persistent
     & $run -Restart -Offline
     $retained = Read-PausedSettings $root $persistent

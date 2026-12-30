@@ -10,7 +10,7 @@ namespace F10Recorder;
 internal static class Program
 {
     [STAThread]
-    static int Main(string[] args)
+    static async Task<int> Main(string[] args)
     {
         if (args is ["--build-info"])
         {
@@ -54,10 +54,9 @@ internal static class Program
                 var request = new WorkerRequest
                 {
                     Command = "developmentQuit",
-                    OperationId = instance,
-                    ExpectedUiProcessId = uiId
+                    Exit = new DevelopmentExit(instance, uiId, Environment.TickCount64)
                 };
-                var reply = WorkerProtocol.CallAsync(data, request).GetAwaiter().GetResult();
+                var reply = await WorkerProtocol.CallAsync(data, request);
                 return reply.Error == null ? 0 : 1;
             }
             catch (Exception ex) when (ex is IOException or OperationCanceledException)

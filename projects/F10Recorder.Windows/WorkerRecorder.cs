@@ -127,6 +127,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
     public RecorderMetrics Metrics => status.Metrics;
     public string EngineCapabilityContext => status.Instance + ":" + status.EngineCapabilityContext;
     public event Action Changed, OpenSettingsRequested, OverlayRequested, QuitRequested, PreparingScreenshot;
+    internal event Action<DevelopmentExit> DevelopmentQuitRequested;
     public event Action<RecorderNotice> Notification;
     public event Action<string, bool> Saved;
     internal void Update(WorkerStatus next, string polledAfterApply = null)
@@ -194,6 +195,13 @@ internal sealed class WorkerRecorder : IWindowsRecorder
                     break;
                 case "quit":
                     QuitRequested?.Invoke();
+                    break;
+                case "developmentQuit":
+                    if (status.Development && status.Paused && !status.Saving && !status.Applying &&
+                        item.Exit?.IsCurrent(status.Instance, Environment.ProcessId) == true)
+                    {
+                        DevelopmentQuitRequested?.Invoke(item.Exit);
+                    }
                     break;
                 case "prepareScreenshot":
                     _ = PrepareScreenshotAsync(item);
@@ -551,12 +559,19 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             throw new InvalidOperationException("Wait for the recorder to confirm the replay requests.");
         }
     }
-    public async Task StopAsync()
+    public Task StopAsync() => StopAsync(null);
+
+    internal async Task StopAsync(DevelopmentExit exit)
     {
         RequireConfirmedSaves();
         stopping = true;
         try
         {
+            if (exit != null)
+            {
+                await Command(new WorkerRequest { Command = "quit", Exit = exit });
+                return;
+            }
             using var worker = System.Diagnostics.Process.GetProcessById(status.WorkerProcessId);
             if (worker.HasExited)
             {
@@ -564,7 +579,7 @@ internal sealed class WorkerRecorder : IWindowsRecorder
             }
             await Command(new WorkerRequest { Command = "quit" });
         }
-        catch (ArgumentException)
+        catch (ArgumentException) when (exit == null)
         {
         }
         catch

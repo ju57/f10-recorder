@@ -121,7 +121,7 @@ function Open-DevelopmentWindow([string]$Built) {
             $process.Refresh()
             if ($process.MainWindowTitle -ne 'F10 (Development)') { continue }
             if (-not $state.Development -or -not $worker.Development -or $Built -cne $state.DesktopBuild.BuildId -or
-                (Get-Process -Id $state.WorkerProcessId).Path -ne $exe -or
+                -not (Test-DesktopImage (Get-DesktopProcess $state.WorkerProcessId).Path $exe) -or
                 $state.DevelopmentLaunchId -cne $launchId -or $worker.DevelopmentLaunchId -cne $launchId -or
                 $state.WorkerBuild.BuildId -cne $worker.Build.BuildId -or $state.CaptureProcessId -or
                 -not $worker.Paused -or -not $state.Paused -or -not $state.DesktopBuild.BuildId -or
