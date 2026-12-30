@@ -10,11 +10,9 @@ if (-not $admission.Root.StartsWith($taskRoot,[StringComparison]::OrdinalIgnoreC
 $wrapper = [IO.Path]::GetFullPath($PSCommandPath)
 if ($admission.Files.PSObject.Properties.Name -notcontains $wrapper) { throw 'Unbound controller.' }
 foreach ($binding in $admission.Files.PSObject.Properties) { if ((Get-FileHash -LiteralPath $binding.Name).Hash -ne $binding.Value) { throw "Changed binding: $($binding.Name)" } }
-foreach ($leaf in 'resolve-sdk.ps1','sdk-policy.ps1','global.json','sdk-checksums.json') {
-    $inputPath = Join-Path (Split-Path -Parent $PSScriptRoot) $leaf
-    if ($admission.files.PSObject.Properties.Name -notcontains $inputPath) { throw "Unbound SDK input $inputPath." }
-}
-$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
+$hosts = @($admission.files.PSObject.Properties.Name | Where-Object { [IO.Path]::GetFileName($_) -eq 'dotnet.exe' })
+if ($hosts.Count -ne 1 -or -not [IO.Path]::IsPathFullyQualified($hosts[0])) { throw 'Unbound SDK or ambiguous frozen host.' }
+$sdk = $hosts[0]
 $assembly = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../projects/F10Recorder.WorkerChecks/bin/Release/net10.0-windows/F10Recorder.WorkerChecks.dll'))
 foreach ($role in @($sdk,$assembly)) { if ($admission.Files.PSObject.Properties.Name -notcontains $role) { throw 'Unbound actual runtime.' } }
 if ([datetime]::UtcNow.AddSeconds(160) -ge ([datetime]$admission.ExpiresUtc).ToUniversalTime()) { throw 'Complete audio admission window expired.' }

@@ -202,7 +202,63 @@ $externalPlan = Join-Path $second 'artifacts/external.json'
 } | ConvertTo-Json | Set-Content -LiteralPath $externalPlan
 $null = & $transport -PlanFile $externalPlan -Plan
 $externalHash = (Get-FileHash -LiteralPath $externalPlan).Hash
-Expect-Failure { & $transport -Run -PlanFile $externalPlan -ExpectedPlanSha256 $externalHash } 'Unbound SDK input'
+Expect-Failure { & $transport -Run -PlanFile $externalPlan -ExpectedPlanSha256 $externalHash } 'Unbound SDK'
+$invalid = Get-Content -LiteralPath $externalPlan -Raw | ConvertFrom-Json -AsHashtable
+$invalid.files[$shared] = '0' * 64
+$invalid | ConvertTo-Json | Set-Content -LiteralPath $externalPlan
+$externalHash = (Get-FileHash -LiteralPath $externalPlan).Hash
+Expect-Failure { & $transport -Run -PlanFile $externalPlan -ExpectedPlanSha256 $externalHash } 'Changed bound input'
+foreach ($hostPath in $shared,(Join-Path $local $binary)) {
+    $invalid.files[$hostPath] = (Get-FileHash -LiteralPath $hostPath).Hash
+}
+$invalid | ConvertTo-Json | Set-Content -LiteralPath $externalPlan
+$externalHash = (Get-FileHash -LiteralPath $externalPlan).Hash
+Expect-Failure { & $transport -Run -PlanFile $externalPlan -ExpectedPlanSha256 $externalHash } 'ambiguous frozen host'
+if (Test-Path -LiteralPath "$externalPlan.controller.json") { throw 'Invalid frozen binding launched a process.' }
+# WorkerChecks plans bind Environment.ProcessPath. Exercise the real controllers
+# with a synthetic dotnet process and inert files, never a worker or capture engine.
+$controllers = @{
+    'replay-aac-copy-pilot' = 'issue83-aac-copy-short-gate-v1'
+    'replay-intra-short' = 'issue83-intra-short-gate-v1'
+    'replay-hybrid-product' = 'issue83-hybrid-product-pilot-v1'
+    'replay-audio-shard-pilot' = 'issue83-audio-shard-feasibility-v2'
+    'replay-latency-baseline' = 'issue83-baseline-v1'
+    'replay-latency-pilots' = 'issue83-finite-pilot-v1'
+    'replay-parallel-pilot' = 'issue83-parallel-full-pilot-v1'
+    'replay-entropy-pilot' = 'offline-entropy-counterfactual-v1'
+    'native-api-pilot' = 'native-full-decode-pilot-v1'
+    'replay-transport-index' = 'transport-index-file-only-v1'
+}
+$env:FIXTURE_SUCCESS = 'yes'
+$env:F10_DOTNET = Join-Path $scenario 'absent/dotnet.exe'
+foreach ($name in $controllers.Keys) {
+    $controller = Join-Path $scripts "$name.ps1"
+    if ($controller -ne $transport) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "$name.ps1") -Destination $controller }
+    $assembly = if ($controller -eq $transport) {
+        Join-Path $second 'projects/F10Recorder.CoreChecks/bin/Release/net10.0/F10Recorder.CoreChecks.dll'
+    } else {
+        Join-Path $fixtureProject 'bin/Release/net10.0-windows/F10Recorder.WorkerChecks.dll'
+    }
+    [IO.Directory]::CreateDirectory((Split-Path $assembly)) | Out-Null
+    Set-Content -LiteralPath $assembly -Value 'inert'
+    $planFile = Join-Path $second "artifacts/$name.json"
+    $bindings = @{}
+    foreach ($item in $controller,$assembly,$shared) { $bindings[$item] = (Get-FileHash -LiteralPath $item).Hash }
+    $output = Join-Path $second "artifacts/issue83/$name"
+    $plan = @{
+        kind = $controllers[$name]; files = $bindings; root = $output; output = $output
+        expiresUtc = [datetime]::UtcNow.AddMinutes(10); deadlineSeconds = 15
+        bounds = @{ outer_seconds = 10; child_memory_bytes = 128MB; report_bytes = 1MB }
+    }
+    $parameters = @{PlanFile = $planFile}
+    if ((Get-Command $controller).Parameters.ContainsKey('AssemblyPath')) { $parameters.AssemblyPath = $assembly }
+    $plan | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $planFile
+    $null = & $controller @parameters -Plan
+    & $controller @parameters -Run -ExpectedPlanSha256 (Get-FileHash -LiteralPath $planFile).Hash
+    $receipt = Get-Content -LiteralPath "$planFile.controller.json" -Raw | ConvertFrom-Json
+    if ($receipt.exit -ne 0 -or -not $receipt.pid) { throw "Frozen host failed for $name." }
+}
+$env:FIXTURE_SUCCESS = $null
 $env:F10_DOTNET = $shared
 Add-Content -LiteralPath $shared -Value 'modified'
 Expect-Failure { & $resolve } 'override'

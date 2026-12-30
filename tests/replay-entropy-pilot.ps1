@@ -10,12 +10,9 @@ $p=Get-Content -LiteralPath $PlanFile -Raw|ConvertFrom-Json
 if($p.files.PSObject.Properties.Name -notcontains [IO.Path]::GetFullPath($AssemblyPath)){throw 'Wrong bound entropy coordinator.'}
 foreach($f in $p.files.PSObject.Properties){if((Get-FileHash -LiteralPath $f.Name).Hash -ne $f.Value){throw "Bound input changed: $($f.Name)"}}
 $receipt="$PlanFile.controller.json";if(Test-Path -LiteralPath $receipt){throw 'Existing entropy cohort; retain it.'}
-foreach ($leaf in 'resolve-sdk.ps1','sdk-policy.ps1','global.json','sdk-checksums.json') {
-    $inputPath = Join-Path (Split-Path -Parent $PSScriptRoot) $leaf
-    if ($p.files.PSObject.Properties.Name -notcontains $inputPath) { throw "Unbound SDK input $inputPath." }
-}
-$sdk = & (Join-Path $PSScriptRoot '../resolve-sdk.ps1') -Inspect
-if ($p.files.PSObject.Properties.Name -notcontains $sdk) { throw "SDK differs from frozen plan." }
+$hosts = @($p.files.PSObject.Properties.Name | Where-Object { [IO.Path]::GetFileName($_) -eq 'dotnet.exe' })
+if ($hosts.Count -ne 1 -or -not [IO.Path]::IsPathFullyQualified($hosts[0])) { throw 'Unbound SDK or ambiguous frozen host.' }
+$sdk = $hosts[0]
 $ownedArgs=@([IO.Path]::GetFullPath($AssemblyPath),'--replay-entropy-run',[IO.Path]::GetFullPath($PlanFile),$ExpectedPlanSha256)
 $quoted=$ownedArgs|ForEach-Object{if($_.Contains('"')){throw 'Quotes unsupported.'};'"'+$_+'"'}
 $clock=[Diagnostics.Stopwatch]::StartNew();$owned=$null;$exit=$null;$failure=$null

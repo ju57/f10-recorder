@@ -6,7 +6,6 @@ decoded; compressed payload/clock checks isolate the header-placement change.
 from __future__ import annotations
 import argparse, contextlib, datetime as dt, importlib.util, json, math, os, sys, time
 from pathlib import Path
-from sdk_host import sdk_host
 import numpy as np
 
 HERE=Path(__file__).resolve();REPO=HERE.parents[1]
@@ -62,6 +61,7 @@ def snr(source_path,candidate_path):
 
 
 def prepare(args):
+    from sdk_host import sdk_host
     root=args.root.resolve()
     if not root.is_relative_to(REPO/'artifacts/issue83') or root.exists():raise ValueError('Fresh owned output root required')
     prior=REPO/'artifacts/issue83/hybrid/reference-03';receipt=prior/'original-request/receipt.json'
