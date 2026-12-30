@@ -83,11 +83,9 @@ Verify the current base, reviewed head and merge eligibility.
 Assess intervening changes to main, refresh when necessary and
 revalidate affected behaviour.
 
-Use both [CI gates](../../CONTRIBUTING.md#review-and-merge) from
-attempt one of the latest automatic ready PR event for the current
-head and labels. Reject cancelled runs, missing jobs and stale or
-partial reruns. Diagnose failures from original logs. Manual runs
-and retries are diagnostic only.
+Verify the latest automatic CI run for the current PR head and labels.
+Investigate failures using original logs. Manual runs and retries are
+diagnostic only.
 
 Verify authorization for the exact reviewed SHA and pin the merge
 to it. Check the main push by merge SHA afterwards.
