@@ -54,6 +54,8 @@ class CiEvents(unittest.TestCase):
         self.assertEqual(gate["needs"], ["route", "markdown", "events", "core-ubuntu", "windows-build", "development"])
         self.assertEqual(gate["steps"][0]["env"]["CONTRACT"], "${{ needs.events.result }}")
         self.assertNotIn("if", gate["steps"][0])
+        self.assertNotIn("continue-on-error", gate)
+        self.assertNotIn("continue-on-error", gate["steps"][0])
         self.assertEqual(gate["strategy"]["fail-fast"], "false")
         self.assertEqual(gate["name"], "${{ github.event_name == 'pull_request' && github.run_attempt == '1' "
                          "&& toJSON(github.event.pull_request.draft) == 'false' && matrix.context "

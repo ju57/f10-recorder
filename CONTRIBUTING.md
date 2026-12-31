@@ -89,9 +89,12 @@ PowerShell, prepare a fresh environment with the same hash-checked PyYAML
 wheels as CI. Setup needs package access. The tests run offline.
 
 ```powershell
-python -I -m venv artifacts/ci-events
-$python = if ($IsWindows) { 'artifacts/ci-events/Scripts/python.exe' } else { './artifacts/ci-events/bin/python' }
+$venv = Join-Path artifacts ("ci-events-" + [guid]::NewGuid())
+python -I -m venv $venv
+if ($LASTEXITCODE) { throw 'Virtual environment setup failed.' }
+$python = Join-Path $venv $(if ($IsWindows) { 'Scripts/python.exe' } else { 'bin/python' })
 & $python -I -m pip --isolated --disable-pip-version-check install --only-binary=:all: --require-hashes --retries 2 --timeout 15 -r .github/scripts/ci-events-requirements.txt
+if ($LASTEXITCODE) { throw 'PyYAML installation failed.' }
 ```
 
 Run both checks after changing CI. The routing tests use Git and Bash
@@ -99,7 +102,9 @@ Run both checks after changing CI. The routing tests use Git and Bash
 
 ```powershell
 & $python -I -B .github/scripts/test_ci_events.py
+if ($LASTEXITCODE) { throw 'CI event contract failed.' }
 & $python -I -B .github/scripts/test_ci_routing.py
+if ($LASTEXITCODE) { throw 'CI routing checks failed.' }
 ```
 
 Verify hosted draft and ready PR results too. A workflow cannot report a
