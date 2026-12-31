@@ -1,4 +1,5 @@
 """Read-only, point-in-time development storage overview across registered F10 checkouts."""
+import argparse
 from collections import Counter
 import json
 import os
@@ -48,7 +49,8 @@ def totals():
 
 
 class Overview:
-    def __init__(self):
+    def __init__(self, *, details=True):
+        self.details = details
         self.volumes = {}
         self.seen = set()
         self.exclusions = []
@@ -83,6 +85,9 @@ class Overview:
         key = str(root), category, device
         if key not in groups:
             groups[key] = dict(totals(), root=str(root), category=category, volume=device)
+        if not self.details:
+            groups[key]["logicalBytes"] += info.st_size
+            return
         identity = device, info.st_ino
         fresh = identity not in self.seen
         size = allocated(path, info) if fresh else None
@@ -298,6 +303,20 @@ class Overview:
         warnings = [dict(scope=scope, path=str(path), logicalBytes=size)
                     for (scope, path), size in self.sizes.items() if size >= REVIEW_LIMITS[scope]]
         pending = self.commitments()
+        if not self.details:
+            sizes = Counter()
+            for row in self.checkouts:
+                for group in row["groups"]:
+                    sizes[group["category"]] += group["logicalBytes"]
+            sizes["sharedCaches"] = sum(group["logicalBytes"] for group in shared.values())
+            reserved = {item["run"] for volume in self.volumes.values() for item in volume["reservations"]}
+            return dict(checkouts=len(self.checkouts), logicalBytes=sizes,
+                        freeBytes={device: volume["freeBytes"] for device, volume in self.volumes.items()},
+                        reservations=None if pending is None else len(reserved),
+                        pending=None if pending is None else len(pending), retirements=len(self.retirements),
+                        blockedCheckouts=sum(bool(row["blockers"]) for row in self.checkouts),
+                        exclusions=len(self.exclusions), evidenceReview=len(warnings),
+                        note="Sampled totals only. Use --details to inspect gaps and holds. No retirement authority.")
         for row in self.checkouts:
             self.estimate(row, pending)
         return dict(pending=pending, retirements=self.retirements, evidenceReview=warnings, checkouts=self.checkouts,
@@ -311,4 +330,6 @@ class Overview:
 
 
 if __name__ == "__main__":
-    print(json.dumps(Overview().report(), indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--details", action="store_true", help="Include paths, blockers and potential allocations")
+    print(json.dumps(Overview(details=parser.parse_args().details).report(), indent=2))

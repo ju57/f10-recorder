@@ -95,12 +95,14 @@ cache, PATH or `F10_DOTNET`.
 The [fixture runner](../tests/install_fixture.py) also manages the SDK,
 diagnostic, engine, cleanup and non-visible launcher checks on Windows.
 A passing check verifies the fixture again under exclusive handles before
-retiring it. Inspect the reported execution and retained diagnostics on
-failure. Use the [recovery procedure](#recording-engine-and-installation)
-only after resolving the cause and verifying all remaining contents.
-The Windows runner keeps command logs and nested cleanup journals with
-the execution records. On Linux the launcher, SDK and diagnostic fixtures
-remain under caller management.
+retiring it. All passing Windows fixtures, including installation and
+publication checks, keep the result with its inventory digest, owner,
+logs and cleanup journals. The evidence receipt omits the duplicate
+payload listing. Failed checks keep the full inventory. Inspect the
+reported execution and retained diagnostics on failure.
+Use the [recovery procedure](#recording-engine-and-installation) only
+after resolving the cause and verifying all remaining contents. On Linux
+the launcher, SDK and diagnostic fixtures remain under caller management.
 
 Use the smallest fixture that faithfully exercises the behavior. Prefer
 synthetic inputs, temporary directories and compatible immutable builds

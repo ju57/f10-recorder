@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from artifact_evidence import verify
+from artifact_evidence import capture, verify
 from artifact_reservations import active, initialize
 
 
@@ -47,6 +47,8 @@ class Installation(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse(any(p.is_dir() for p in self.artifacts.glob("fixture-*")))
             self.assertFalse(active(self.ledger))
+            retained = sum(p.stat().st_size for p in self.artifacts.rglob("*") if p.is_file())
+            self.assertLess(retained, 1_000_000, "Unexpected growth including journals and ledger")
         executions = list((self.artifacts / "evidence/280").iterdir())
         self.assertEqual(len(executions), 2)
         for execution in executions:
@@ -187,7 +189,17 @@ class Installation(unittest.TestCase):
         self.assertEqual((self.root / "artifacts/keep").read_text(), "unrelated")
         self.assertFalse(any((self.root / "artifacts").glob("fixture-*")))
 
-    def test_publication_copy_is_archived_before_retirement(self):
+    def assert_compact_retirement(self, record, relative):
+        self.assertEqual({Path(row["path"]).name for row in record["files"]}, {"owner.json", "result.json"})
+        self.assertEqual({Path(path).name for path in record["records"]}, {"owner.json", "result.json"})
+        result = next(data for path, data in record["records"].items() if Path(path).name == "result.json")
+        self.assertRegex(json.loads(result)["Digest"], r"^[A-F0-9]{64}$")
+        fixture = self.artifacts / ("fixture-" + record["execution"].rsplit("-", 1)[1])
+        journal = fixture.with_suffix(".retirement.log").read_text()
+        self.assertIn(f"Removed {fixture / relative}\n", journal)
+        self.assertIn("Complete. Free ", journal)
+
+    def test_publication_copy_has_compact_evidence_after_retirement(self):
         result = self.invoke("publication", """
         $fixtureResult.Build = 'comparison'
         Set-Content -LiteralPath "$fixtureRoot/app.exe" -Value fixture
@@ -200,8 +212,7 @@ class Installation(unittest.TestCase):
         record = json.loads(Path(verified["path"]).read_bytes())
         self.assertEqual(record["build"], "comparison")
         self.assertEqual(record["outcome"], "passed")
-        self.assertTrue(any(row["path"].endswith("app.exe") for row in record["files"]))
-        self.assertFalse(any(path.endswith("app.exe") for path in record["records"]))
+        self.assert_compact_retirement(record, "app.exe")
 
     def test_simulated_interruption_is_verified_before_retirement(self):
         result = self.invoke("install-recovery", """
@@ -218,7 +229,7 @@ class Installation(unittest.TestCase):
         record = json.loads(Path(verified["path"]).read_bytes())
         self.assertEqual(record["build"], "test-publication")
         self.assertEqual(record["outcome"], "passed")
-        self.assertTrue(any(row["path"].endswith("app.exe") for row in record["files"]))
+        self.assert_compact_retirement(record, "application/app.exe")
 
     def test_public_command_preserves_failed_attempt(self):
         scripts = Path(__file__).parent
@@ -239,7 +250,57 @@ class Installation(unittest.TestCase):
         execution, = (self.artifacts / "evidence/287").iterdir()
         verified = verify(self.artifacts / "evidence", 287, execution.name, check_sources=True)
         self.assertFalse(verified["retirementReady"])
+        self.assertIn(str(fixture), json.loads(Path(verified["path"]).read_bytes())["sources"])
         self.assertFalse(active(self.ledger))
+
+    def test_reassess_compact_pass(self):
+        self.check_retained_pass(legacy=False)
+
+    def test_reassess_previous_full_pass(self):
+        self.check_retained_pass(legacy=True)
+
+    def check_retained_pass(self, legacy):
+        from contextlib import chdir
+        from unittest.mock import patch
+        import install_fixture
+
+        (self.root / "tests").mkdir()
+        (self.root / "tests/install.ps1").write_text(
+            "$fixtureResult.Build = 'review'\nSet-Content \"$fixtureRoot/app.exe\" 'original'")
+
+        def archive(store, issue, execution, outcome, build, sources, records):
+            if legacy:
+                fixture, = self.artifacts.glob("fixture-*")
+                sources = [fixture, *sources]
+            return capture(store, issue, execution, outcome, build, sources, records)
+
+        key = "CODEX_THREAD_ID"
+        if key in os.environ:
+            self.addCleanup(os.environ.__setitem__, key, os.environ[key])
+        else:
+            self.addCleanup(os.environ.pop, key)
+        os.environ[key] = self.environment[key]
+        with chdir(self.root):
+            # Interrupt before opening a deletion journal, after producing real evidence.
+            with patch.object(install_fixture, "retire", return_value=1), patch.object(install_fixture, "capture", archive):
+                self.assertEqual(install_fixture.run("install", {}), 1)
+            execution, = (self.artifacts / "evidence/287").iterdir()
+            fixture, = self.artifacts.glob("fixture-*")
+            digest = verify(self.artifacts / "evidence", 287, execution.name)["sha256"]
+            target = fixture / "app.exe"
+            original = target.read_bytes()
+            target.write_bytes(b"modified")
+            args = execution.name, digest, "Reviewed and released"
+            if legacy:
+                with self.assertRaisesRegex(ValueError, "Source inventory changed"):
+                    install_fixture.resolve(*args)
+            else:
+                self.assertNotEqual(install_fixture.resolve(*args), 0)
+            self.assertEqual(target.read_bytes(), b"modified")
+            target.write_bytes(original)
+            self.assertEqual(install_fixture.resolve(*args), 0)
+            self.assertFalse(fixture.exists())
+            self.assertFalse(active(self.ledger))
 
     def test_owner_reassessment_requires_original_bytes_and_closed_readers(self):
         result = self.invoke("install", """

@@ -203,10 +203,8 @@ function Test-StorageTarget([string]$Path, [string]$Hash, [string]$Generation, [
             throw 'Incomplete Desktop build.'
         }
         $inventory = $held.Inventory | ConvertTo-Json -Compress
-        $digest = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($inventory))
-        if ([Convert]::ToHexString($digest) -cne $Hash -or (Get-FileHash -InputStream $record).Hash -cne $Hash) {
-            throw 'Changed package or inventory.'
-        }
+        if ((Get-FileHash -InputStream $record).Hash -cne $Hash) { throw 'Changed package or inventory.' }
+        Assert-OutputInventory $inventory $Hash -Publication:(!$Generation)
         $markers = "$Path.reference","$Path.retain","$prefix.retirement.log","$Path.pending"
         if (!$Generation) {
             if (!$held.Inventory.ContainsKey('publication.json')) { throw 'Missing publication manifest.' }

@@ -25,10 +25,13 @@ class OverviewTests(unittest.TestCase):
         self.git("worktree", "add", "-qb", "trial", str(self.linked))
         self.sdk = self.repo / "shared sdk"
 
-    def report(self):
+    def report(self, *, details=True):
         script = Path(__file__).with_name("artifact_overview.py").absolute()
         env = dict(os.environ, F10_SDK_CACHE=str(self.sdk), F10_NUGET_CACHE=str(self.repo / "packages"))
-        return json.loads(subprocess.check_output([sys.executable, "-B", script], cwd=self.linked, env=env))
+        command = [sys.executable, "-B", script]
+        if details:
+            command.append("--details")
+        return json.loads(subprocess.check_output(command, cwd=self.linked, env=env))
 
     def put(self, path, data):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -41,6 +44,12 @@ class OverviewTests(unittest.TestCase):
         self.put(release, json.dumps(dict(stage="blocked", reason="owner changed",
                                          assignment=dict(target=str(self.linked), owner="writer"))).encode())
         self.put(worktree, json.dumps(dict(stage="pending", path=str(self.linked), owner="writer")).encode())
+        summary = self.report(details=False)
+        self.assertEqual(summary["retirements"], 2)
+        self.assertEqual(summary["blockedCheckouts"], 1)
+        self.assertIsNone(summary["pending"])
+        self.assertIsNone(summary["reservations"])
+        self.assertGreater(summary["exclusions"], 0)
         primary, linked = self.report()["checkouts"]
         self.assertIn(str(release), linked["blockers"])
         self.assertIn(str(worktree), linked["blockers"])
@@ -99,7 +108,14 @@ class OverviewTests(unittest.TestCase):
 
         before = snapshot()
         report = self.report()
+        summary = self.report(details=False)
         self.assertEqual(before, snapshot())
+        self.assertEqual(summary["checkouts"], 2)
+        self.assertEqual(summary["logicalBytes"]["evidence"], 1_000_000)
+        self.assertEqual(summary["pending"], 1)
+        self.assertEqual(summary["reservations"], 1)
+        self.assertEqual(summary["evidenceReview"], len(report["evidenceReview"]))
+        self.assertNotIn(str(self.repo), json.dumps(summary))
         primary, linked = report["checkouts"]
         self.assertEqual(primary["consumers"][0]["purpose"], "offline checks")
         self.assertEqual(primary["owner"], "unknown")

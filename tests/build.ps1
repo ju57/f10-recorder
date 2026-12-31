@@ -86,7 +86,20 @@ try {
             $owner = [IO.File]::ReadAllText("$other/$prefix.owner").Split(' ')
             # MSBuild may replace a reference assembly with identical bytes
             # and a new file ID. Compare names, sizes and content hashes.
-            $inventory = Get-Content -Raw -LiteralPath "$other/$prefix.$($owner[0]).inventory.json" | ConvertFrom-Json -AsHashtable
+            $record = "$other/$prefix.$($owner[0]).inventory.json"
+            if ((Get-Item $record).Length -ne 77 -or (Get-FileHash $record).Hash -cne $owner[1]) {
+                throw 'Expected compact build receipt.'
+            }
+            $output = $prefix -replace '^\.tools/obj-(.+)$', 'projects/F10Recorder.$1/obj'
+            $held = [HeldPublication]::new("$other/$output", $false)
+            try {
+                $inventory = $held.Inventory
+                $bytes = [Text.Encoding]::UTF8.GetBytes(($inventory | ConvertTo-Json -Compress))
+                if ((Get-Content -Raw $record | ConvertFrom-Json).sha256 -cne
+                    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))) {
+                    throw 'Receipt does not match the live inventory.'
+                }
+            } finally { $held.Dispose() }
             $contents = foreach ($item in $inventory.GetEnumerator()) {
                 "$($item.Key) $($item.Value.Substring(48))"
             }
@@ -98,6 +111,12 @@ try {
         [pscustomobject]@{ Cycle=$cycle; Payload=$report.ReclaimableBytes; Records=$report.AuditBytes; Contents=$digest -join ',' }
     }
     $cycles | ConvertTo-Json | Set-Content "$fixtureRecords/cycles.json"
+    # Each offline build adds four generation receipts and owner records.
+    for ($i = 1; $i -lt $cycles.Count; $i++) {
+        if ($cycles[$i].Records - $cycles[$i - 1].Records -gt 1KB) {
+            throw 'Unexpected growth in build ownership records.'
+        }
+    }
     if (@($cycles.Payload | Sort-Object -Unique).Count -ne 1 -or @($cycles.Contents | Sort-Object -Unique).Count -ne 1) {
         throw "Unexplained growth or content drift. Inspect $fixtureRecords/cycles.json"
     }

@@ -594,7 +594,13 @@ log. Retry verifies the transfer even if the output tree has gone.
 Reconcile partial or damaged records before proceeding.
 For worktree retirement, check local records separately. Match
 `bin/avalonia`, `.tools/nuget-http` and `.tools/obj-{Core,Windows,Desktop}`
-owner pointers to generation IDs, inventory SHA-256 and build IDs.
+owner pointers to generation IDs, receipt SHA-256 and build IDs.
+New Windows build generations store the SHA-256 of the complete held
+inventory in a small JSON receipt. The owner hashes that receipt.
+Reuse and cleanup recompute the full inventory and check both hashes.
+Older build records and publications still use full inventories.
+Do not downgrade tooling mid-assignment. Older tools cannot validate
+compact receipts. Keep full records for formal evidence as required.
 Match each completed retirement log to its generation and archived copy.
 Retain `.tools/build-<id>/manifest.json`, `build-<id>.json` plans and journal receipts,
 `build-consumer-<id>.json.released` and `build-close.pending.<id>.complete`
