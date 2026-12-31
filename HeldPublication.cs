@@ -246,13 +246,20 @@ public sealed class HeldPublication : IDisposable
     {
         string build = Path.Combine(checkout, "bin", "avalonia");
         string cache = Path.Combine(checkout, ".tools", "nuget-http");
+        bool intermediate = _root == Path.Combine(checkout, "projects", "F10Recorder.Desktop", "obj")
+            || _root == Path.Combine(checkout, "projects", "F10Recorder.Core", "obj")
+            || _root == Path.Combine(checkout, "projects", "F10Recorder.Windows", "obj");
         if (!_retiring || !Guid.TryParseExact(generation, "N", out _) ||
-            (_root != build && _root != cache) ||
+            (_root != build && _root != cache && !intermediate) ||
+            (intermediate && !Inventory.ContainsKey("project.assets.json")) ||
             (_root == build && !Inventory.ContainsKey("F10Recorder.Desktop.dll")))
         {
             throw new InvalidOperationException();
         }
-        RetireHeld(_root + "." + generation + ".retirement.log", "released local output " + generation);
+        string prefix = intermediate
+            ? Path.Combine(checkout, ".tools", "obj-" + Directory.GetParent(_root).Name.Substring("F10Recorder.".Length))
+            : _root;
+        RetireHeld(prefix + "." + generation + ".retirement.log", "released local output " + generation);
     }
 
     void RetireHeld(string journal, string reason)

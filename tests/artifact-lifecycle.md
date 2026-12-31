@@ -73,6 +73,32 @@ the space problem before starting another trial.
 If protected evidence prevents a safe run, report the space consumers and
 stop. Never retire files based on age, location or extension alone.
 
+## Development storage overview
+
+Run `python -B tests/artifact_overview.py` from any registered checkout
+for a read-only JSON report. It scans the primary and linked checkouts,
+including local builds, project intermediates, publications, test outputs,
+compact evidence and shared SDK and NuGet caches. Allow time for a full
+directory walk. The report lists active build consumers, reservations by
+volume and unfinished development runs by working directory. Unknown
+checkout ownership requires separate coordination.
+
+`logicalBytes` counts paths. The first group to encounter each volume and
+file ID receives its `distinctBytes` and `distinctAllocatedBytes`. Allocation
+uses Windows file allocation size or Linux allocated blocks. A null value
+means measurement was unavailable. Check `exclusions` for gaps, including
+redirected paths and unknown reservation state. Free space, registrations
+and commitments are sampled separately and can change during the walk.
+
+`potentiallyReclaimableBytes` estimates only single-link allocations for
+Desktop builds and private HTTP caches with ownership and inventory records.
+Known holds, active volume commitments and uncertain reservation state
+exclude candidates. The overview skips content validation, open-handle
+checks and actual retirement. Verify candidates with the
+[checkout report](../docs/development.md#development-storage) and follow
+[scoped cleanup](#scoped-cleanup) before acting. Evidence warnings use
+the [compact evidence](#compact-development-evidence) review thresholds.
+
 ## Inspect both roots
 
 Run `python tests/artifact_inventory.py <evidence-root> <repository-artifacts>`

@@ -53,6 +53,10 @@ try {
             Start-Sleep -Milliseconds 250
         }
     }
+    if ((Get-ChildItem -LiteralPath $tools.FullName -Filter 'build-consumer-*.json' -Force) -or
+        (Test-Path -LiteralPath "$PSScriptRoot/.tools/build-close.pending")) {
+        throw 'A consumer or pending closeout protects this build. Check ./clean.ps1 -Report.'
+    }
     if (-not $Publish) {
         . "$PSScriptRoot/development-instance.ps1"
         Assert-DesktopOutputIdle (Join-Path $PSScriptRoot 'bin/avalonia/F10Recorder.Desktop.exe')
@@ -64,7 +68,15 @@ try {
         $changes = git -C $PSScriptRoot --no-optional-locks status --porcelain --untracked-files=normal
         if ($LASTEXITCODE -or $changes) { throw 'Release candidates require a clean checkout.' }
     }
+    $intermediates = @(
+        if (!$NoticeHostSha256) {
+            foreach ($name in 'Desktop','Core','Windows') {
+                Join-Path $PSScriptRoot "projects/F10Recorder.$name/obj"
+            }
+        }
+    )
     $protectedRoots = @(
+        $intermediates
         if (!$Publish) { Join-Path $PSScriptRoot 'bin/avalonia' }
         if (!$Offline -and !$NoRestore) { Join-Path $PSScriptRoot '.tools/nuget-http' }
     )
@@ -169,9 +181,33 @@ try {
         Write-Verbose "$sdk $buildArgs"
         if ($Publish -and !$ReleaseCandidate) { $sourceDigest = & "$PSScriptRoot/publication-inputs.ps1" }
         . "$PSScriptRoot/build-output.ps1"
-        $localBuild = if (!$Publish) { Start-OutputInventory (Join-Path $PSScriptRoot 'bin/avalonia') }
-        $downloads = if (!$Offline -and !$NoRestore) { Start-OutputInventory $settings.NUGET_HTTP_CACHE_PATH }
-        & $sdk @buildArgs
+        $inventories = foreach ($path in $protectedRoots) { Start-OutputInventory $path }
+        $roots = @(
+            if ($Publish) { $publishPath } else { Join-Path $PSScriptRoot 'bin/avalonia' }
+            if ($NoticeHostSha256) { Join-Path $package "build/$id" }
+            $intermediates
+            $settings.NUGET_HTTP_CACHE_PATH
+            $settings.DOTNET_CLI_HOME
+        )
+        function New-BuildBudget([string]$Path, [string]$Purpose, [long]$Bytes) {
+            $parent = [IO.DirectoryInfo]::new($Path)
+            while (!$parent.Exists) {
+                $parent = $parent.Parent
+                if (!$parent) { throw "Cannot locate storage for $Path." }
+            }
+            @{ parent=$parent.FullName; budget=$Bytes+64MB; reserve=3GB; shutdown=64MB; outputs=@{$Purpose=@{bytes=$Bytes}} }
+        }
+        $budget = @(
+            New-BuildBudget $PSScriptRoot 'Build, intermediates, HTTP cache, reports and staging' 1GB
+            New-BuildBudget ([IO.Path]::GetTempPath()) 'SDK temporary files' 512MB
+            if (!$Offline -and !$NoRestore) {
+                New-BuildBudget $settings.NUGET_PACKAGES 'Shared locked package downloads and extraction' 2GB
+            }
+        )
+        $plan = Join-Path $tools.FullName "build-$([guid]::NewGuid().ToString('N')).json"
+        $budget | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $plan
+        $paths = foreach ($rootPath in $roots) { '--remaining'; $rootPath }
+        & python -B "$PSScriptRoot/tests/development_command.py" --plan $plan @paths -- $sdk @buildArgs
         if ($LASTEXITCODE -ne 0) { throw 'Avalonia build failed.' }
         $outputPath = if ($Publish) { $publishPath } else { Join-Path $PSScriptRoot 'bin\avalonia' }
         $identity = & $sdk (Join-Path $outputPath 'F10Recorder.Desktop.dll') --build-info
@@ -243,8 +279,9 @@ try {
             }
             Write-Output "F10 publication $destination"
         }
-        Complete-OutputInventory $localBuild
-        Complete-OutputInventory $downloads
+        if (!$QueueEnginePath -and !$ReleaseCandidate -and !$NoticeHostSha256) {
+            foreach ($path in $inventories) { Complete-OutputInventory $path $info.BuildId }
+        }
         Write-Output "F10 build $identity"
     } finally {
         foreach ($key in $previous.Keys) {

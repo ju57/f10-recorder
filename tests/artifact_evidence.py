@@ -106,10 +106,12 @@ def capture(store, issue, execution, outcome, build, sources, records=(), *, sea
     return result
 
 
+REVIEW_LIMITS = {"execution": 1_000_000, "issue": 25_000_000, "overall": 1_000_000_000}
+
+
 def review_limits(directory, size):
     """Include pending transfers in logical totals, without reading other runs."""
     totals = {"execution": size, "issue": 0, "overall": 0}
-    limits = {"execution": 1_000_000, "issue": 25_000_000, "overall": 1_000_000_000}
     pending = [directory.parent.parent]
     while pending:
         parent = pending.pop()
@@ -123,7 +125,7 @@ def review_limits(directory, size):
                 totals["overall"] += info.st_size
                 if path.is_relative_to(directory.parent):
                     totals["issue"] += info.st_size
-    return totals, [scope for scope in limits if totals[scope] >= limits[scope]]
+    return totals, [scope for scope, limit in REVIEW_LIMITS.items() if totals[scope] >= limit]
 
 
 def verify(store, issue, execution, *, sha256=None, check_sources=False, sources=None):

@@ -181,6 +181,17 @@ Release and `-Configuration Debug` both write to `bin/avalonia`.
 directory, profiles, evidence or publications. `-Publish` is separate and
 uses the win-x64 locks for a self-contained publication.
 
+Complete the [first-use setup](../README.md#quick-start) in the primary
+checkout. Python checks the [shared disk budget](../tests/artifact-lifecycle.md#ordinary-development-operations)
+before launching MSBuild, including publication builds. Allow 1 GiB for
+checkout writes, 512 MiB for scratch, 2 GiB for an online package restore
+and 64 MiB per allocation for shutdown. Shared cache and temporary volumes
+count even when they differ from the checkout. The command checks free
+space and growth of the private output directories every two seconds and
+on exit. The primary checkout keeps admission and settlement receipts
+in `artifacts/development`. If interrupted, inspect the pending run before
+retrying. A new process cannot reclaim another owner's reservation.
+
 The command serializes builds in this checkout. Keep direct SDK commands
 out of the same checkout during a build. Other checkouts can build in
 parallel. They share downloaded packages under
@@ -364,7 +375,7 @@ reports logical bytes before cleanup. Hard links count once across roots.
 Inspect `Exclusions` for duplicate, inaccessible, redirected or protected
 paths. Free space can change by a different amount. Run the report again
 after cleanup to include retained records and any concurrent writes.
-`AuditBytes` counts retained local build and HTTP cache ownership records,
+`AuditBytes` counts local build, intermediate and HTTP cache ownership records,
 inventories and retirement logs. Publication records count under `Publish`.
 
 ```powershell
@@ -383,8 +394,38 @@ Build cleanup retains the entire output if it contains an optional
 `engine/ffmpeg-queue.exe` variant. These externally supplied executables
 fall outside the ordinary Desktop cleanup scope.
 The next restore may download data again. SDKs and extracted NuGet packages
-can serve other checkouts and remain protected. Project intermediates,
-profiles, media, evidence and installed applications are outside the sweep.
+can serve other checkouts and remain protected. Profiles, media, evidence
+and installed applications are outside the sweep.
+
+For cross-checkout use, register each consumer and purpose in the producer
+before reading its output. Supply the consumer's absolute checkout path.
+Holds block builds and local output removal. After **producer release**
+and cleanup authorization, use `-CloseBuild` with the issue and the primary
+checkout's external `artifacts/evidence` store. It also covers verified
+`obj` trees of Core, Windows and Desktop. The final consumer releases its
+hold when finished, triggering any pending closeout under the build lock.
+
+```powershell
+./clean.ps1 -HoldBuild -Consumer $checkout -Purpose comparison
+./clean.ps1 -CloseBuild -Issue $issue -EvidenceStore $store -WhatIf
+./clean.ps1 -CloseBuild -Issue $issue -EvidenceStore $store
+./clean.ps1 -ReleaseBuild -Consumer $checkout -Purpose comparison
+```
+
+Inspect `Consumers`, `ClosePending`, `Evidence` and `Exclusions`. Retry
+`-CloseBuild` with the same issue and store after resolving blockers.
+Closeout archives the verified inventory before each removal and the
+journal afterwards. Preserve pending, partial or ambiguous records.
+For worktree retirement, check local records separately. Match
+`bin/avalonia`, `.tools/nuget-http` and `.tools/obj-{Core,Windows,Desktop}`
+owner pointers to generation IDs, inventory SHA-256 and build IDs.
+Match each completed retirement log to its generation and archived copy.
+Retain `.tools/build-<id>/manifest.json`, `build-<id>.json` plans,
+`build-consumer-<id>.json.released` and `build-close.pending.<id>.complete`
+under `.tools` until verified transfer. Account for `.tools/restore.json`,
+the CLI first-use sentinel under `.tools/home/.dotnet` and the idle
+`.tools/build.lock` only after all users release the checkout. Names alone
+never establish ownership.
 
 Keep build and cache directories private to the checkout. Before sharing
 an output with another checkout or retaining it for investigation, hold

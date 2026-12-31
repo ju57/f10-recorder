@@ -101,6 +101,54 @@ try {
     $env:F10_NUGET_CACHE = "$root/shared/packages"
     $preview = & $tool -Build -WhatIf
     if ($preview.ReclaimableBytes -ne 3) { throw 'Build preview.' }
+    $consumer = "$root/consumer"
+    git init --quiet $consumer
+    if ($LASTEXITCODE) { throw 'Could not create consumer.' }
+    $reference = @{ Consumer=$consumer; Purpose='verification' }
+    $null = & $tool -HoldBuild @reference
+    if ((& $tool -Build).RemovedBytes -or !((& $tool).Consumers.Purpose -contains 'verification')) {
+        throw 'Reader in a second checkout was not protected.'
+    }
+    $null = & $tool -ReleaseBuild @reference
+    if (!(& $tool -Build -WhatIf).ReclaimableBytes) { throw 'Release did not clear dependency.' }
+    $separate = "$root/producer"
+    git init --quiet $root
+    if ($LASTEXITCODE) { throw 'Could not create fixture evidence checkout.' }
+    [void][IO.Directory]::CreateDirectory("$separate/tests")
+    [void][IO.Directory]::CreateDirectory("$separate/.tools")
+    [IO.File]::WriteAllText("$separate/.tools/build.lock", '')
+    foreach ($script in Get-ChildItem -LiteralPath $root -File) {
+        Copy-Item -LiteralPath $script.FullName -Destination $separate
+    }
+    Copy-Item "$PSScriptRoot/artifact_evidence.py","$PSScriptRoot/artifact_inventory.py" "$separate/tests"
+    $producer = "$separate/clean.ps1"
+    $output = "$separate/projects/F10Recorder.Core/obj"
+    [void][IO.Directory]::CreateDirectory($output)
+    [IO.File]::WriteAllText("$output/project.assets.json", '{}')
+    $held = [HeldPublication]::new($output, $false)
+    $generation = [guid]::NewGuid().ToString('N')
+    $record = "$separate/.tools/obj-Core"
+    try { [IO.File]::WriteAllText("$record.$generation.inventory.json", ($held.Inventory | ConvertTo-Json -Compress)) }
+    finally { $held.Dispose() }
+    $hash = (Get-FileHash "$record.$generation.inventory.json").Hash
+    [IO.File]::WriteAllText("$record.owner", "$generation $hash $('B'*64)")
+    $null = & $producer -HoldBuild @reference
+    $closing = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive"
+    if (!$closing.Consumers -or !(Test-Path $output)) { throw 'Closeout ignored consumer.' }
+    $reader = [IO.File]::OpenRead("$output/project.assets.json")
+    try {
+        $blocked = & $producer -ReleaseBuild @reference
+        if (!$blocked.ClosePending -or $blocked.RemovedBytes) { throw 'Final release ignored an active reader.' }
+    } finally { $reader.Dispose() }
+    [IO.File]::WriteAllText("$output/project.assets.json", '[]')
+    $drift = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive"
+    if (!$drift.ClosePending -or $drift.RemovedBytes) { throw 'Retry ignored changed output.' }
+    [IO.File]::WriteAllText("$output/project.assets.json", '{}')
+    $released = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive"
+    if ((Test-Path $output) -or $released.RemovedBytes -ne 2 -or
+        !(Test-Path "$root/archive/286/*/*.json")) {
+        throw "Missing retirement or evidence. $($released.Exclusions)"
+    }
     $dll = "$build/F10Recorder.Desktop.dll"
     [IO.File]::WriteAllText($dll, '321')
     if ((& $tool -Build).RemovedBytes -or !(Test-Path -LiteralPath $dll)) { throw 'Changed build retired.' }
