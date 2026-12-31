@@ -3,15 +3,21 @@
 param([switch]$Plan, [switch]$Installed)
 $ErrorActionPreference = 'Stop'
 if ($Plan) {
+    'Archive evidence and retire verified fixtures. Keep failed or interrupted attempts for investigation.'
     'Exercise uninstall against synthetic profile files and an intercepted registry.'
     if ($Installed) { 'Install and remove a verified disposable application and engine. Allow 1 GiB.' }
     return
 }
 $root = Split-Path $PSScriptRoot
-$local = "$root/artifacts/uninstall-$([guid]::NewGuid().ToString('N'))"
+if ($MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')) {
+    & "$PSScriptRoot/install-fixture.ps1" -Test uninstall -Parameters $PSBoundParameters
+    return
+}
+$local = $fixtureRoot
 $profileRoot = "$local/F10Recorder"
 $private = "$local/F10Recorder.Security"
 $original = $env:LOCALAPPDATA
+$fixtureResult.Build = 'synthetic-profile'
 $registry = @{ F10Recorder = 'old' }
 $kind = @{ Current = 'String' }
 $key = [pscustomobject]@{}
@@ -85,6 +91,7 @@ try {
         function Start-Process { throw 'Unexpected launch.' }
         function Set-ItemProperty { throw 'Unexpected registry write.' }
         & "$root/install.ps1"
+        $fixtureResult.Build = (& "$root/install.ps1" -Check).BuildId
         $engine = (Get-ChildItem -LiteralPath $private -Directory -Filter 'ffmpeg-*').FullName
         $reader = [IO.File]::OpenRead("$engine/bin/ffmpeg.exe")
         try { Assert-Refused { & "$root/uninstall.ps1" -RemoveSettings } 'in use|locked' }

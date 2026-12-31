@@ -573,6 +573,7 @@ jobs:
           $acl = [Security.AccessControl.DirectorySecurity]::new()
           $acl.SetSecurityDescriptorSddlForm("O:${sid}D:P(A;OICI;FA;;;$sid)")
           [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($path), $acl)
+          python -B tests/artifact_reservations.py init
       # Keep each test in its own shell. A successful rejection test may
       # leave a deliberately failing native command in $LASTEXITCODE.
       - name: Verify storage compatibility across seven isolated builds

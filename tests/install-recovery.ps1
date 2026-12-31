@@ -3,12 +3,18 @@
 param([switch]$Plan, [switch]$CheckStartup)
 $ErrorActionPreference = 'Stop'
 if ($Plan) {
-    'Retain isolated installation and interrupted replacements under artifacts. Allow 3 GiB.'
+    'Archive evidence and retire verified fixtures. Keep failed or interrupted attempts for investigation.'
+    'Reserve 3 GiB for staging, installation and recovery plus shutdown and evidence.'
     'No real launch, recording, registry writes or uninstall.'
     if ($CheckStartup) { 'Compare startup on a disposable Windows account.' }
     return
 }
 $root = Split-Path $PSScriptRoot
+if ($MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')) {
+    & "$PSScriptRoot/install-fixture.ps1" -Test install-recovery -Parameters $PSBoundParameters
+    return
+}
+$local = $fixtureRoot
 $install = "$root/install.ps1"
 $uninstall = "$root/uninstall.ps1"
 function Start-Process { throw 'Unexpected launch.' }
@@ -22,8 +28,6 @@ function Assert-Refused([scriptblock]$Action, [string]$Reason) {
     }
     throw "Expected refusal matching $Reason."
 }
-$local = "$root/artifacts/recovery-$([guid]::NewGuid().ToString('N'))"
-[void][IO.Directory]::CreateDirectory($local)
 $original = $env:LOCALAPPDATA
 try {
     $env:LOCALAPPDATA = $local
@@ -51,6 +55,7 @@ try {
         (!$CheckStartup -and $missing.Startup -ne 'Inconsistent') -or
         (Get-ChildItem -LiteralPath $local -Force)) { throw 'Incorrect missing installation diagnosis.' }
     $package = & "$root/verify-publication.ps1"
+    $fixtureResult.Build = $package.Build.BuildId
     Assert-Refused {
         & $install -Verbose 4>&1 | ForEach-Object {
             if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message.StartsWith('Staging application in ')) {

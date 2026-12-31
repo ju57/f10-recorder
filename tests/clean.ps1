@@ -21,7 +21,7 @@ try {
     [IO.File]::WriteAllText("$store/orphan", '1234')
     [IO.File]::WriteAllText("$root/shared/sdk/host", '12345')
     [IO.File]::WriteAllText("$root/shared/packages/library", '123456')
-    [IO.File]::WriteAllText("$root/artifacts/evidence", 'retain')
+    [IO.File]::WriteAllText("$root/artifacts/keep", 'retain')
     [IO.File]::WriteAllText("$root/profiles/media", 'retain')
     $null = New-Item -ItemType HardLink -Path "$root/shared/packages/link" -Target "$root/shared/sdk/host"
     $report = & $tool -Report
@@ -29,7 +29,7 @@ try {
         $report.SharedPackages.Bytes -ne 6 -or !$report.SharedPackages.Reason -or $report.ReclaimableBytes -ne 0) {
         throw 'Incorrect inventory, explanation or duplicate hardlink.'
     }
-    $history = foreach ($index in 1..5) {
+    $history = foreach ($index in 1..6) {
         $id = [guid]::NewGuid().ToString('N')
         $path = "$store/$id"
         [void][IO.Directory]::CreateDirectory($path)
@@ -41,6 +41,8 @@ try {
     }
     @{ Current=$history[0].Id; Previous=$history[1].Id; History=$history } |
         ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$store/latest.json"
+    $retained = "$store/$($history[5].Id)"
+    [IO.File]::WriteAllText("$retained.reference", 'Other worktree')
     $third = "$store/$($history[2].Id)"
     $partial = "$store/$($history[4].Id)"
     [IO.File]::WriteAllText("$partial.retirement.log", 'Failed. Retirement may be partial.')
@@ -52,6 +54,21 @@ try {
         throw 'Preview changed files or included referenced or selected packages.'
     }
     $tail = "$store/$($history[3].Id)"
+    $target = @{ Publish=$true; PublicationId=$history[2].Id }
+    if ((& $tool @target).RemovedBytes -or !(Test-Path $tail)) {
+        throw 'A referenced comparison or unrelated package was retired.'
+    }
+    [IO.File]::Move("$third.reference", "$root/released-reference.txt")
+    [IO.File]::WriteAllText("$third/publication.json", 'changed')
+    if ((& $tool @target).RemovedBytes -or !(Test-Path $third)) { throw 'Changed package retired.' }
+    [IO.File]::WriteAllText("$third/publication.json", '1234567')
+    $reader = [IO.File]::OpenRead("$third/publication.json")
+    try {
+        if ((& $tool @target).RemovedBytes) { throw 'Locked comparison retired.' }
+    } finally { $reader.Dispose() }
+    if ((& $tool @target).RemovedBytes -ne 7 -or (Test-Path $third) -or !(Test-Path $tail)) {
+        throw 'Final release failed to recheck the selected package.'
+    }
     foreach ($file in "$root/.tools/build.lock","$tail/publication.json") {
         $reader = [IO.File]::OpenRead($file)
         try {
@@ -60,11 +77,38 @@ try {
         } finally { $reader.Dispose() }
     }
     $result = & $tool -Publish
-    if ((Test-Path -LiteralPath $tail) -or !(Test-Path -LiteralPath $third) -or
+    if ((Test-Path -LiteralPath $tail) -or !(Test-Path -LiteralPath $retained) -or
         !(Test-Path -LiteralPath $partial) -or !($result.Exclusions -match 'retirement.log') -or
         $result.RemovedBytes -ne 7 -or !(Test-Path -LiteralPath "$tail.inventory.json") -or
         !(Select-String -LiteralPath "$tail.retirement.log" -Pattern '^Complete') -or
         (& $tool).ReclaimableBytes -ne 0) { throw 'Publication accounting or audit failure.' }
+    # Interrupt a real package retirement after the first file. A retry
+    # must leave the journal and the late arrival available for recovery.
+    $interruptedId = [guid]::NewGuid().ToString('N')
+    $interrupted = "$store/$interruptedId"
+    [void][IO.Directory]::CreateDirectory($interrupted)
+    [IO.File]::WriteAllText("$interrupted/publication.json", 'simulation')
+    $lease = [HeldPublication]::new($interrupted, $false)
+    try { [IO.File]::WriteAllText("$interrupted.inventory.json", ($lease.Inventory | ConvertTo-Json -Compress)) }
+    finally { $lease.Dispose() }
+    $history += @{ Id=$interruptedId; Hash=(Get-FileHash -LiteralPath "$interrupted.inventory.json").Hash }
+    @{ Current=$history[0].Id; Previous=$history[1].Id; History=$history } |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$store/latest.json"
+    try {
+        & $tool -Publish -PublicationId $interruptedId -Verbose 4>&1 | ForEach-Object {
+            if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message -like 'Removed *publication.json') {
+                [IO.File]::WriteAllText("$interrupted/arrival", 'unexpected')
+            }
+        }
+        throw 'Expected interrupted publication retirement.'
+    } catch { if ($_.Exception.Message -notmatch 'may be partial') { throw } }
+    $journal = "$interrupted.retirement.log"
+    $hash = (Get-FileHash $journal).Hash
+    if ((& $tool -Publish -PublicationId $interruptedId).RemovedBytes -or
+        !(Select-String -LiteralPath $journal -Pattern '^Failed') -or (Get-FileHash $journal).Hash -cne $hash -or
+        [IO.File]::ReadAllText("$interrupted/arrival") -cne 'unexpected') {
+        throw 'Interrupted rotation was not preserved.'
+    }
     $build = "$root/bin/avalonia"
     $cache = "$root/.tools/nuget-http"
     [void][IO.Directory]::CreateDirectory($cache)
@@ -101,7 +145,114 @@ try {
     $env:F10_NUGET_CACHE = "$root/shared/packages"
     $preview = & $tool -Build -WhatIf
     if ($preview.ReclaimableBytes -ne 3) { throw 'Build preview.' }
+    $consumer = "$root/consumer"
+    git init --quiet $consumer
+    if ($LASTEXITCODE) { throw 'Could not create consumer.' }
+    $reference = @{ Consumer=$consumer; Purpose='verification' }
+    $null = & $tool -HoldBuild @reference
+    if ((& $tool -Build).RemovedBytes -or !((& $tool).Consumers.Purpose -contains 'verification')) {
+        throw 'Reader in a second checkout was not protected.'
+    }
+    $null = & $tool -ReleaseBuild @reference
+    if (!(& $tool -Build -WhatIf).ReclaimableBytes) { throw 'Release did not clear dependency.' }
+    $separate = "$root/producer"
+    $env:F10_NUGET_CACHE = "$root/shared/producer-packages"
+    [void][IO.Directory]::CreateDirectory($env:F10_NUGET_CACHE)
+    git init --quiet $root
+    if ($LASTEXITCODE) { throw 'Could not create fixture evidence checkout.' }
+    Push-Location $root
+    try {
+        $null = & python -B "$PSScriptRoot/artifact_reservations.py" init
+        if ($LASTEXITCODE) { throw 'Failed to initialize isolated ledger.' }
+    } finally { Pop-Location }
+    function Get-PendingRetirement {
+        $state = & python -SB "$PSScriptRoot/artifact_startup.py" "$root/.git" | ConvertFrom-Json
+        if ($LASTEXITCODE) { throw 'Could not inspect fixture startup.' }
+        $state.pending
+    }
+    [void][IO.Directory]::CreateDirectory("$separate/tests")
+    [void][IO.Directory]::CreateDirectory("$separate/.tools")
+    [IO.File]::WriteAllText("$separate/.tools/build.lock", '')
+    foreach ($script in Get-ChildItem -LiteralPath $root -File) {
+        Copy-Item -LiteralPath $script.FullName -Destination $separate
+    }
+    Copy-Item "$PSScriptRoot/artifact_evidence.py","$PSScriptRoot/artifact_inventory.py" "$separate/tests"
+    foreach ($module in 'artifact_startup','artifact_reservations','artifact_preflight') {
+        Copy-Item "$PSScriptRoot/$module.py" "$separate/tests"
+    }
+    $producer = "$separate/clean.ps1"
+    function New-IntermediateFixture([string]$Name) {
+        $path = "$separate/projects/F10Recorder.$Name/obj"
+        [void][IO.Directory]::CreateDirectory($path)
+        [IO.File]::WriteAllText("$path/project.assets.json", '{}')
+        $held = [HeldPublication]::new($path, $false)
+        $generation = [guid]::NewGuid().ToString('N')
+        $record = "$separate/.tools/obj-$Name"
+        try { [IO.File]::WriteAllText("$record.$generation.inventory.json", ($held.Inventory | ConvertTo-Json -Compress)) }
+        finally { $held.Dispose() }
+        $hash = (Get-FileHash "$record.$generation.inventory.json").Hash
+        [IO.File]::WriteAllText("$record.owner", "$generation $hash $('B'*64)")
+        $path
+    }
+    $output = New-IntermediateFixture Core
+    $null = & $producer -HoldBuild @reference
+    $closing = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence"
+    if (!$closing.Consumers -or !(Test-Path $output)) { throw 'Closeout ignored consumer.' }
+    if ((Get-PendingRetirement).cwd -ne [IO.Path]::GetFullPath($separate)) { throw 'Startup lost pending build.' }
+    $reader = [IO.File]::OpenRead("$output/project.assets.json")
+    try {
+        $blocked = & $producer -ReleaseBuild @reference
+        if (!$blocked.ClosePending -or $blocked.RemovedBytes) { throw 'Final release ignored an active reader.' }
+    } finally { $reader.Dispose() }
+    [IO.File]::WriteAllText("$output/project.assets.json", '[]')
+    $drift = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence"
+    if (!$drift.ClosePending -or $drift.RemovedBytes) { throw 'Retry ignored changed output.' }
+    [IO.File]::WriteAllText("$output/project.assets.json", '{}')
+    $released = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence"
+    if (Get-PendingRetirement) { throw 'Startup reports settled build.' }
+    if ((Test-Path $output) -or $released.RemovedBytes -ne 2 -or
+        !(Test-Path "$root/artifacts/evidence/286/*/*.json")) {
+        throw "Missing retirement or evidence. $($released.Exclusions)"
+    }
+    # Lose the evidence writer after retirement starts. Retry with no output tree.
+    $output = New-IntermediateFixture Core
+    $later = New-IntermediateFixture Windows
+    $capture = "$separate/tests/artifact_evidence.py"
+    try {
+        & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence" -Verbose 4>&1 2>$null |
+            ForEach-Object {
+                if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message -match '^Removed .*project.assets.json$') {
+                    [IO.File]::Move($capture, "$capture.offline")
+                }
+            }
+    } catch { if ($_ -notmatch 'evidence') { throw } }
+    if ((Test-Path $output) -or !(& $producer -Report).ClosePending) { throw 'Lost incomplete transfer.' }
+    if (!(Test-Path "$later/project.assets.json")) { throw 'Continued after failed journal transfer.' }
+    Push-Location $separate
+    try {
+        & python -B "$separate/tests/artifact_reservations.py" build-settled 2>$null
+        if (!$LASTEXITCODE -or !(Get-PendingRetirement)) { throw 'Unfinished closeout bypassed startup.' }
+    } finally { Pop-Location }
+    [IO.File]::Move("$capture.offline", $capture)
+    $retry = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence"
+    if ($retry.ClosePending -or !$retry.Evidence -or
+        !(Select-String -LiteralPath $retry.Evidence[0] -SimpleMatch 'Complete. Free')) {
+        throw 'Retry completed without archiving the retirement journal.'
+    }
+    foreach ($manifest in Get-ChildItem "$separate/.tools/build-*/manifest.json") {
+        if (!(Test-Path "$root/artifacts/evidence/286/$($manifest.Directory.Name)/*.json")) {
+            throw 'Retry left unverified local build metadata.'
+        }
+    }
     $dll = "$build/F10Recorder.Desktop.dll"
+    $env:F10_NUGET_CACHE = "$root/shared/packages"
+    git init --quiet "$root/artifacts/nested"
+    try {
+        $null = & $tool -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/nested/archive" -WhatIf
+        throw 'Nested clone accepted as primary evidence store.'
+    } catch { if ($_ -notmatch 'Expected an issue') { throw } }
+    $primary = & $tool -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence" -WhatIf
+    if (!$primary.ReclaimableBytes) { throw 'Primary evidence location was denied.' }
     [IO.File]::WriteAllText($dll, '321')
     if ((& $tool -Build).RemovedBytes -or !(Test-Path -LiteralPath $dll)) { throw 'Changed build retired.' }
     [IO.File]::WriteAllText($dll, '123')
@@ -124,7 +275,7 @@ try {
     $null = New-Item -ItemType Junction -Path $build -Target "$root/profiles"
     $redirect = & $tool -Build
     if ($redirect.RemovedBytes -or !($redirect.Exclusions -match 'Redirected')) { throw 'Junction refusal.' }
-    foreach ($path in "$root/profiles/media","$root/artifacts/evidence") {
+    foreach ($path in "$root/profiles/media","$root/artifacts/keep") {
         if ([IO.File]::ReadAllText($path) -cne 'retain') { throw "Protected data changed at $path" }
     }
     # A concurrent writer adds an ordinary file or named stream after

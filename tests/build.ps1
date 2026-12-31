@@ -8,6 +8,7 @@ $root, $other = foreach ($name in 'a', 'b') {
     $tree = Join-Path $scenario $name
     git clone --quiet --local --no-hardlinks --single-branch $repo $tree
     if ($LASTEXITCODE) { throw 'Could not create disposable checkout.' }
+    Copy-Item -LiteralPath "$PSScriptRoot/development_command.py" -Destination "$tree/tests"
     foreach ($script in 'build.ps1', 'build-restore-state.ps1', 'nuget-cache.ps1', 'clean.ps1', 'HeldPublication.cs', 'build-output.ps1') {
         Copy-Item -LiteralPath (Join-Path $repo $script) -Destination $tree
     }
@@ -52,6 +53,11 @@ try {
         throw 'Missing Release build identity.'
     }
     $cleanup = "$other/clean.ps1"
+    foreach ($name in 'Desktop','Windows','Core') {
+        if (!(Test-Path -LiteralPath "$other/.tools/obj-$name.owner")) {
+            throw "Expected inventoried intermediates for $name."
+        }
+    }
     $preview = & $cleanup -Build -WhatIf
     if (!$preview.ReclaimableBytes -or $preview.Build.Bytes -ne $preview.ReclaimableBytes) {
         throw "Expected inventoried Desktop output. $($preview.Exclusions)"
@@ -63,6 +69,41 @@ try {
     $cache = & $cleanup -Dependencies -WhatIf
     if (!$cache.ReclaimableBytes -or $cache.ReclaimableBytes -ne (& $cleanup -Dependencies).RemovedBytes) {
         throw "Expected a removable private HTTP cache. $($cache.Exclusions)"
+    }
+    $fingerprint = & "$other/publication-inputs.ps1"
+    $otherDll = "$other/bin/avalonia/F10Recorder.Desktop.dll"
+    $null = & "$other/build.ps1" -Offline
+    $timestamp = (Get-Item $otherDll).LastWriteTimeUtc
+    $cycles = foreach ($cycle in 1..10) {
+        $null = & "$other/build.ps1" -Offline
+        $report = & $cleanup -Report
+        $digest = foreach ($prefix in 'bin/avalonia','.tools/obj-Desktop','.tools/obj-Core','.tools/obj-Windows') {
+            $owner = [IO.File]::ReadAllText("$other/$prefix.owner").Split(' ')
+            # MSBuild may replace a reference assembly with identical bytes
+            # and a new file ID. Compare names, sizes and content hashes.
+            $inventory = Get-Content -Raw -LiteralPath "$other/$prefix.$($owner[0]).inventory.json" | ConvertFrom-Json -AsHashtable
+            $contents = foreach ($item in $inventory.GetEnumerator()) {
+                "$($item.Key) $($item.Value.Substring(48))"
+            }
+            [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($contents -join "`n"))))
+        }
+        if ((Get-Item $otherDll).LastWriteTimeUtc -ne $timestamp -or $fingerprint -cne (& "$other/publication-inputs.ps1")) {
+            throw 'Incremental rebuild or publication input drift.'
+        }
+        [pscustomobject]@{ Cycle=$cycle; Payload=$report.ReclaimableBytes; Records=$report.AuditBytes; Contents=$digest -join ',' }
+    }
+    $cycles | ConvertTo-Json | Set-Content "$scenario/cycles.json"
+    if (@($cycles.Payload | Sort-Object -Unique).Count -ne 1 -or @($cycles.Contents | Sort-Object -Unique).Count -ne 1) {
+        throw "Unexplained growth or content drift. Inspect $scenario/cycles.json"
+    }
+    $consumer = @{ Consumer=$root; Purpose='build-test' }
+    $null = & $cleanup -HoldBuild @consumer
+    $held = & $cleanup -CloseBuild -Issue 286 -EvidenceStore "$other/artifacts/evidence"
+    if (!$held.ClosePending -or !(Test-Path $otherDll)) { throw 'Producer close lost active build.' }
+    $settled = & $cleanup -ReleaseBuild @consumer
+    if ($settled.ClosePending -or $settled.RemovedBytes -ne $cycles[0].Payload -or
+        $settled.Evidence.Count -ne 8 -or (Test-Path $otherDll)) {
+        throw "Did not settle all build products. $($settled.Exclusions)"
     }
     $assets = Get-Content "$desktop/obj/project.assets.json" -Raw | ConvertFrom-Json
     if ($assets.project.restore.packagesPath.TrimEnd('\','/') -ne $env:F10_NUGET_CACHE) { throw 'Wrong shared package path.' }

@@ -181,6 +181,21 @@ Release and `-Configuration Debug` both write to `bin/avalonia`.
 directory, profiles, evidence or publications. `-Publish` is separate and
 uses the win-x64 locks for a self-contained publication.
 
+Complete the [first-use setup](../README.md#quick-start) in the primary
+checkout. Python checks the [shared disk budget](../tests/artifact-lifecycle.md#ordinary-development-operations)
+before launching MSBuild, including publication builds. Allow 1 GiB for
+checkout writes, 512 MiB for scratch, 2 GiB for an online package restore
+and 64 MiB per allocation for shutdown. Shared cache and temporary volumes
+count even when they differ from the checkout. The command checks free
+space and growth every two seconds and on exit. Checkout outputs, the
+F10Recorder-SDK directory under TEMP and package versions named by the
+target locks have separate limits even on one drive. Concurrent restores
+can contribute to measured growth in these shared locations. Admission
+refusal leaves the previous successful build receipts in place.
+The primary checkout keeps admission and settlement receipts
+in `artifacts/development`. If interrupted, inspect the pending run before
+retrying. A new process cannot reclaim another owner's reservation.
+
 The command serializes builds in this checkout. Keep direct SDK commands
 out of the same checkout during a build. Other checkouts can build in
 parallel. They share downloaded packages under
@@ -244,6 +259,10 @@ holding that lease, put a sibling marker at `<PackagePath>.retain` for
 protected evidence or `<PackagePath>.reference` for an external dependency.
 Record the owner and reason there. Keep the marker until all dependencies
 release the package. A marker inside a package invalidates the inventory.
+After releasing the last lease and archiving your own marker, run
+`./clean.ps1 -Publish -PublicationId <id>` from the producer checkout
+to reassess that package alone. The selected pair and all other protections
+still apply. Keep the journal and remaining files if retirement is partial.
 
 Run [verify-publication.ps1](../verify-publication.ps1) to inspect the
 selection without executing the application. Add `-PackagePath <directory>`
@@ -357,6 +376,73 @@ left alone. Only `-Launch` opens F10 normally and can activate recording.
   If final cleanup fails, preserve the reported detached directories.
   A fresh install can proceed without reusing them.
 
+## Assignment maintenance
+
+1. At development assignment startup run the [compact ledger check](../tests/artifact-lifecycle.md#assignment-startup-and-interrupted-development)
+   with the verified Git common directory. Inspect only flagged operations
+   and pending handoff journals. Preserve ambiguous commitments.
+2. Register [build consumers](#development-storage) and [publication leases](#application-publications)
+   before use. Record owner, checkout, purpose and release responsibility.
+   At completion, cancellation or abandonment, confirm shutdown and account
+   for remaining outputs before finishing reservations. Keep successful
+   engineering results independent of maintenance failures. Preserve unique
+   changes, investigations, partial results and holds. Record unresolved
+   items, owner and next action in the handoff even without a PR.
+3. After producer release, close eligible builds under the [storage rules](#development-storage).
+   The last consumer triggers pending build cleanup. It or the coordinator
+   must then reassess checkout retirement, even if the producer has left.
+   Release of a dependency alone never authorizes checkout removal.
+4. For one [authorized linked checkout](../tests/artifact-lifecycle.md#scoped-cleanup),
+   from another checkout refresh origin/main and hold exclusive assignment
+   coordination throughout review and execution. Confirm the original
+   session release, idle state, integration and all consumers. Revoke a
+   stale release immediately. Save [compact evidence](../tests/artifact-lifecycle.md#compact-development-evidence)
+   outside the target. Use a fresh release JSON directly under the primary
+   checkout's ignored `artifacts/`. For example, replace these placeholders
+   with independently verified values.
+
+```json
+{
+  "owner": "original session", "outcome": "completed",
+  "target": "D:/absolute/linked/checkout", "branch": "topic", "tip": "full SHA",
+  "released": true, "idle": true, "consumers": [], "unresolved": [],
+  "issue": 291, "execution": "run-01", "sha256": "external evidence digest"
+}
+```
+
+Use `cancelled` or `abandoned` when appropriate. For squash or rebase,
+include `integration` with the full before and after main SHAs as an array.
+Keep the actual blockers in the record. A release file grants no authority.
+Review its exact bytes and use its lowercase SHA-256 as `$digest`.
+
+```powershell
+python -B tests/artifact_assignment.py --release $release --digest $digest
+```
+
+Success is quiet. Keep the adjacent `.json.jsonl` audit and external
+worktree journal. On a nonzero exit or interruption, inspect both, verify
+Git state, reconcile transfers and issue a fresh reviewed release only
+after resolution. Never replay a pending removal.
+
+If assignment retirement was interrupted, first confirm that the original
+operation has stopped. Review the release, adjacent audit and any worktree
+journal. Only the original assignment owner can settle the startup entry
+with the release digest and the current audit's lowercase SHA-256.
+
+```powershell
+python -B tests/artifact_assignment.py --release $release --digest $digest --reconcile $auditDigest --stopped
+```
+
+This records reconciliation without moving files or removing a checkout.
+Any further removal needs fresh authorization and a new release file.
+
+On low capacity, `tests/development_command.py` accepts this same pair of
+options before `--` for one authorized recovery attempt. Exclude inputs to
+the new command. Admission probes actual capacity again after the attempt.
+For wrappers without these options, close the eligible assignment separately
+and retry admission. Report remaining headroom by volume and preserve
+all other commitments. Correct underestimated plans before retrying.
+
 ## Development storage
 
 On Windows, start with [clean.ps1](../clean.ps1). With no arguments it
@@ -364,7 +450,7 @@ reports logical bytes before cleanup. Hard links count once across roots.
 Inspect `Exclusions` for duplicate, inaccessible, redirected or protected
 paths. Free space can change by a different amount. Run the report again
 after cleanup to include retained records and any concurrent writes.
-`AuditBytes` counts retained local build and HTTP cache ownership records,
+`AuditBytes` counts local build, intermediate and HTTP cache ownership records,
 inventories and retirement logs. Publication records count under `Publish`.
 
 ```powershell
@@ -383,8 +469,58 @@ Build cleanup retains the entire output if it contains an optional
 `engine/ffmpeg-queue.exe` variant. These externally supplied executables
 fall outside the ordinary Desktop cleanup scope.
 The next restore may download data again. SDKs and extracted NuGet packages
-can serve other checkouts and remain protected. Project intermediates,
-profiles, media, evidence and installed applications are outside the sweep.
+can serve other checkouts and remain protected. Profiles, media, evidence
+and installed applications are outside the sweep.
+
+For cross-checkout use, register each consumer and purpose in the producer
+before reading its output. Supply the consumer's absolute checkout path.
+Holds block builds and local output removal. After **producer release**
+and cleanup authorization, use `-CloseBuild` with the issue and the primary
+checkout's external `artifacts/evidence` store. It also covers verified
+`obj` trees of Core, Windows and Desktop. The final consumer releases its
+hold when finished, triggering any pending closeout under the build lock.
+
+```powershell
+./clean.ps1 -HoldBuild -Consumer $checkout -Purpose comparison
+./clean.ps1 -CloseBuild -Issue $issue -EvidenceStore $store -WhatIf
+./clean.ps1 -CloseBuild -Issue $issue -EvidenceStore $store
+./clean.ps1 -ReleaseBuild -Consumer $checkout -Purpose comparison
+```
+
+Inspect `Consumers`, `ClosePending`, `Evidence` and `Exclusions`. Retry
+`-CloseBuild` with the same issue and store after resolving blockers.
+Closeout archives the verified inventory before each removal and the
+journal afterwards. A partial retirement or failed journal transfer stops
+the sweep. Keep `.tools/build-close.pending.journal` with the original
+log. Retry verifies the transfer even if the output tree has gone.
+Reconcile partial or damaged records before proceeding.
+For worktree retirement, check local records separately. Match
+`bin/avalonia`, `.tools/nuget-http` and `.tools/obj-{Core,Windows,Desktop}`
+owner pointers to generation IDs, inventory SHA-256 and build IDs.
+Match each completed retirement log to its generation and archived copy.
+Retain `.tools/build-<id>/manifest.json`, `build-<id>.json` plans and journal receipts,
+`build-consumer-<id>.json.released` and `build-close.pending.<id>.complete`
+under `.tools` until verified transfer. Account for `.tools/restore.json`,
+the CLI first-use sentinel under `.tools/home/.dotnet` and the idle
+`.tools/build.lock` only after all users release the checkout. Names alone
+never establish ownership.
+
+After review, transfer these records with the [assignment release](#assignment-maintenance).
+Use the same issue and primary evidence store as build closeout. After the
+lock closes, seal the remaining roots in a sibling of the release file
+(`release.metadata.json` for `release.json`). Omit `bin` if absent.
+
+```powershell
+python -B tests/artifact_inventory.py --hash-files "$target/.tools" "$target/bin" > $seal
+```
+
+Check the full inventory and add its file's lowercase SHA-256 as `metadata`
+in the release **before** reviewing the final release digest. Keep writers
+excluded. The command checks file identities, completed closeout, generation
+hashes, logs and archived manifests, then moves the intact directories on
+the same volume to `evidence/<issue>/<execution>.metadata`. It rechecks
+identities and hashes there before ordinary checkout removal. Other
+ignored files and unresolved transfers need separate reconciliation.
 
 Keep build and cache directories private to the checkout. Before sharing
 an output with another checkout or retaining it for investigation, hold

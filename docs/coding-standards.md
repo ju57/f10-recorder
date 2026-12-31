@@ -104,11 +104,14 @@ Follow [the reader protocol](development.md#application-publications)
 and [storage safeguards](development.md#development-storage).
 
 Run [tests/publication.ps1](../tests/publication.ps1) in a disposable Windows
-checkout with the selected SDK. It retains altered copies and failed
-publications, exercises interrupted selection and never opens a window.
+checkout with the selected SDK. Preview with `-Plan`. It exercises interrupted
+selection without opening a window. A successful check archives evidence
+before retiring its altered copy and two identified rejection simulations.
+Preserve failed checks, real interrupted publications and ambiguous outputs.
 Run [tests/publication-rotation.ps1](../tests/publication-rotation.ps1)
 for successive edits, shared readers and protected history. It retires
-ordinary packages, so use a disposable checkout. Both checks accept
+ordinary packages, so use a disposable checkout. Pass `-ConsumerCheckout`
+with a trusted linked checkout to exercise a second verifier. Both checks accept
 `-Offline` after a successful ordinary online `-Publish`.
 
 Run [tests/clean.ps1](../tests/clean.ps1) offline with disposable Windows
@@ -131,18 +134,18 @@ In a disposable Windows checkout after publication and engine setup, preview
 [tests/install.ps1](../tests/install.ps1) with `-Plan`, then run it
 without that switch. It redirects LOCALAPPDATA to a fresh directory
 under `artifacts/`, temporarily adds source and payload markers, exercises
-concurrent previews and retains two application copies. It intercepts
+concurrent previews and stages two application copies. It intercepts
 launch requests without starting F10. Allow 2 GiB beyond setup and publication.
 Pass `-OlderPackage <directory>` for an earlier revision. To check
 cross-worktree replacement, publish with a local source change in a
 second trusted checkout of the same revision and pass its root via
-`-DirtyCheckout`. This retains a third installation. Use `-CheckStartup`
+`-DirtyCheckout`. Allow another 1 GiB for the third installation. Use `-CheckStartup`
 only in a disposable Windows account to compare the sign-in entry
 after default installation and at completion.
 
 Preview [recovery checks](../tests/install-recovery.ps1) with
 `./tests/install-recovery.ps1 -Plan`, then run without `-Plan`. Allow
-3 GiB more for retained staging, installation and recovery fixtures.
+3 GiB for staging, installation and recovery fixtures.
 This exercises real file locks, damage, repair and read-only uninstall
 previews. Supply `-CheckStartup` only in a disposable Windows account.
 Both tests redirect LOCALAPPDATA, intercept launches and leave evidence
@@ -151,8 +154,28 @@ under `artifacts/`.
 For [uninstall checks](../tests/uninstall.ps1), preview
 `./tests/uninstall.ps1 -Installed -Plan` before dropping `-Plan`. This
 installs and removes a separate disposable pair, intercepts registry
-access and retains preservation sentinels. Allow another 1 GiB.
+access and checks preservation sentinels. Allow another 1 GiB.
 Omit `-Installed` for the synthetic profile and registry checks alone.
+
+All three commands use Python and the initialized [shared ledger](../tests/artifact-lifecycle.md#shared-disk-reservations).
+They include another 144 MiB for evidence and shutdown. A simulated interruption
+passes only after the final recovery assertions. The commands archive verified
+results in the primary checkout's `artifacts/evidence/287/<execution>` and
+keep plans and journals under `artifacts/development/<execution>`. They retire
+only the matching, exclusively held fixture. In linked checkouts they
+transfer the verified completed journal to the execution directory and
+preserve a new, still-empty fixture parent there. Other contents and
+pre-existing parent directories stay in place. Cross-volume transfers
+require separate reconciliation. Failed and interrupted runs stay
+in place. Follow [interruption recovery](../tests/artifact-lifecycle.md#assignment-startup-and-interrupted-development)
+for unfinished reservations or partial retirement.
+
+After investigation, verify [cleanup authority](../tests/artifact-lifecycle.md#scoped-cleanup),
+closed consumers and the original evidence digest from the journal. Only the
+original session can reassess a reconciled, unchanged fixture in its checkout.
+Run `python -B tests/install_fixture.py resolve <execution> <sha256> "<resolution and release reason>"`.
+The original result remains available. A prior removal attempt with a deletion
+log requires separate reconciliation.
 
 ## Run the C# checks
 
