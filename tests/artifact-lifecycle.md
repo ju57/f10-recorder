@@ -185,6 +185,43 @@ for release if possible. If it cannot return, keep the commitment and
 report the run, owner, volumes and evidence of shutdown for an explicit
 recovery decision. Never impersonate the owner or reset the ledger.
 
+### Ordinary development operations
+
+Use the same [plan](#before-a-trial), ledger and session for ordinary
+development writes. Estimate unknown outputs before admission. Aggregate
+related budgets across all drives, including scratch copies, outputs and
+shutdown. Count unregistered commitments once. Leave registered budgets
+out of the plan. Keep comparable directories quiescent and unchanged, or
+use conservative explicit byte estimates to avoid repeated measurement.
+
+Run the following stages separately from the same directory with an
+unchanged plan. Keep each receipt with the operation evidence.
+
+1. Before writing, run
+   `python -B tests/artifact_reservations.py development $run $plan`.
+   Below 500,000,000 bytes this checks available capacity and outstanding
+   commitments without registering a budget. At or above that total it
+   reserves all affected volumes together and preserves 20 GB on the
+   Windows system volume (on Linux, the root volume) and 10 GB elsewhere.
+   Stricter floors apply. Exit 0 admits either route. Exit 1 reports a
+   shortfall. Exit 2 means uncertain state. Defer on either failure.
+2. While writing, run
+   `python -B tests/artifact_reservations.py check $run $plan`
+   between bounded steps and periodically during longer ones. For a
+   reservation, this checks real free space against shutdown needs,
+   applicable floors and other owners' commitments. The caller must
+   also track bytes written against each budget, allow for writes until
+   the next check and safely stop its own work before exceeding limits.
+   A failed check leaves the reservation active.
+3. After confirming cancellation before launch or shutdown of all
+   writers, account for every output. Run
+   `python -B tests/artifact_reservations.py finish $run $plan --stopped --remaining $build $scratch`
+   with all remaining output directories. Use `--empty` in place of
+   `--remaining ...` only after verifying no files remain. This records
+   the inventory in the response and releases any matching reservation.
+   Verify with `status`. Preserve unresolved commitments for explicit
+   reconciliation. Never use the recording release route to bypass this step.
+
 ## What the runners enforce
 
 The managed launcher uses a fresh sibling scratch directory by default.

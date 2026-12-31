@@ -1,6 +1,7 @@
 """Coordinate development disk budgets across F10 worktrees. Never starts or deletes a trial."""
 import argparse
 from contextlib import closing, contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import subprocess
 import sys
 import uuid
 
-from artifact_inventory import redirected
+from artifact_inventory import inventory, redirected
 from artifact_preflight import capacity, check_capacity, measure, unique_fields
 
 
@@ -67,29 +68,112 @@ def active(path):
 def reserve(path, run, owner, plan, probe=capacity):
     # Finish any directory walks before serializing the capacity probe and admission.
     measurements = measure(plan)
-    with transaction(path, write=True) as db:
+    return admit(path, run, owner, measurements, probe)
+
+
+def commitments(db, exclude=None):
+    return {
+        volume: dict(committed=budget, reserve=floor)
+        for volume, budget, floor in db.execute("""
+            SELECT volume, SUM(budget), MAX(reserve) FROM allocations
+            WHERE released IS NULL AND (? IS NULL OR run IS NOT ?) GROUP BY volume""", (exclude, exclude))
+    }
+
+
+def development(path, run, owner, plan, probe=capacity, system=None, *,
+                check=False, remaining=None, stopped=False):
+    rows = measure(plan)
+    substantial = sum(row["budget"] for row in rows) >= 500_000_000
+    if remaining is not None:
+        if not stopped:
+            raise ValueError("Confirm cancellation or shutdown before reconciliation")
+        leftovers = inventory(remaining)
+        if leftovers["skippedLinks"]:
+            raise ValueError("Cannot reconcile redirected outputs")
+        if not substantial:
+            with transaction(path) as db:
+                if db.execute("SELECT 1 FROM allocations WHERE run = ?", (run,)).fetchone():
+                    raise ValueError("Unexpected reservation for lightweight operation")
+            return dict(run=run, owner=owner, remaining=leftovers, released=False)
+    if not substantial:
+        return admit(path, run, owner, rows, probe, register=False)
+
+    if system is None:
+        system, _ = probe(os.environ.get("SystemRoot") if os.name == "nt" else "/")
+    for row in rows:
+        device, _ = probe(row["parent"])
+        floor = 20_000_000_000 if device == system else 10_000_000_000
+        row["reserve"] = max(row["reserve"], floor)
+        row["volume"] = device
+
+    signature = hashlib.sha256(json.dumps([str(Path.cwd()), plan, rows], sort_keys=True).encode()).hexdigest()
+    if remaining is not None:
+        with transaction(path, write=True) as db:
+            verify_run(db, run, owner, signature, rows)
+            release_owner(db, run, owner)
+        return dict(run=run, owner=owner, remaining=leftovers, released=True)
+    if not check:
+        return admit(path, run, owner, rows, probe, signature=signature)
+
+    # Real free space already reflects our writes. Preserve other owners' full
+    # commitments plus our own shutdown margin on every destination.
+    with transaction(path) as db:
+        verify_run(db, run, owner, signature, rows)
+        for row, item in zip(rows, plan):
+            row.update(budget=item["shutdown"], required=item["shutdown"], margin=0, outputs={})
+        report = capacity_report(rows, probe, commitments(db, run))
+        return dict(report, run=run, owner=owner, reserved=True)
+
+
+def verify_run(db, run, owner, signature, rows):
+    stored = db.execute("""SELECT volume, budget, reserve FROM allocations JOIN development USING (run)
+                           WHERE run=? AND owner=? AND signature=? AND released IS NULL""",
+                        (run, owner, signature)).fetchall()
+    expected = {}
+    for row in rows:
+        budget, floor = expected.get(row["volume"], (0, 0))
+        expected[row["volume"]] = budget + row["budget"], max(floor, row["reserve"])
+    if sorted(stored) != sorted((volume, *value) for volume, value in expected.items()):
+        raise ValueError("No matching active development reservation for this session and plan")
+
+
+def capacity_report(measurements, probe, outstanding):
+    report = check_capacity(measurements, probe, outstanding)
+    for row, observed in zip(measurements, report["destinations"]):
+        if row.get("volume", observed["volume"]) != observed["volume"]:
+            raise ValueError("Destination volume changed during admission")
+    return report
+
+
+def admit(path, run, owner, measurements, probe, *, register=True, signature=None):
+    with transaction(path, write=register) as db:
         if db.execute("SELECT 1 FROM allocations WHERE run = ?", (run,)).fetchone():
             raise ValueError("Run ID already used. Reconcile status before a new attempt")
-        outstanding = {
-            volume: dict(committed=budget, reserve=floor)
-            for volume, budget, floor in db.execute(
-                "SELECT volume, SUM(budget), MAX(reserve) FROM allocations WHERE released IS NULL GROUP BY volume")
-        }
-        report = check_capacity(measurements, probe, outstanding)
-        if report["estimateFits"]:
+        report = capacity_report(measurements, probe, commitments(db))
+        if register and report["estimateFits"]:
+            if signature:
+                db.execute("CREATE TABLE IF NOT EXISTS development (run TEXT PRIMARY KEY, signature TEXT)")
+                db.execute("INSERT INTO development VALUES (?, ?)", (run, signature))
             for device, totals in report["volumes"].items():
                 db.execute("INSERT INTO allocations (run, owner, volume, budget, reserve) VALUES (?, ?, ?, ?, ?)",
                            (run, owner, device, totals["committed"], totals["reserve"]))
-        return dict(report, run=run, owner=owner, reserved=report["estimateFits"])
+        return dict(report, run=run, owner=owner, reserved=register and report["estimateFits"])
 
 
 def release(path, run, owner):
     with transaction(path, write=True) as db:
-        result = db.execute("""UPDATE allocations SET released = CURRENT_TIMESTAMP
-                               WHERE run = ? AND owner = ? AND released IS NULL""", (run, owner))
-        if not result.rowcount:
-            raise ValueError("No matching active reservation for this session and run")
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='development'").fetchone()
+                and db.execute("SELECT 1 FROM development WHERE run=?", (run,)).fetchone()):
+            raise ValueError("Reconcile development outputs with finish before releasing")
+        release_owner(db, run, owner)
     return dict(run=run, owner=owner, released=True)
+
+
+def release_owner(db, run, owner):
+    result = db.execute("""UPDATE allocations SET released = CURRENT_TIMESTAMP
+                           WHERE run = ? AND owner = ? AND released IS NULL""", (run, owner))
+    if not result.rowcount:
+        raise ValueError("No matching active reservation for this session and run")
 
 
 def main():
@@ -97,9 +181,15 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("init", help="First use only, after verifying no outstanding commitments")
     commands.add_parser("status")
-    add = commands.add_parser("reserve")
-    add.add_argument("run")
-    add.add_argument("plan", type=Path)
+    for action in ("reserve", "development", "check", "finish"):
+        add = commands.add_parser(action)
+        add.add_argument("run")
+        add.add_argument("plan", type=Path)
+        if action == "finish":
+            add.add_argument("--stopped", action="store_true", required=True)
+            outputs = add.add_mutually_exclusive_group(required=True)
+            outputs.add_argument("--remaining", nargs="+", type=Path, help="Quiescent output directories")
+            outputs.add_argument("--empty", action="store_true", help="Confirm no files remain")
     done = commands.add_parser("release")
     done.add_argument("run")
     done.add_argument("--stopped", action="store_true", required=True,
@@ -121,15 +211,20 @@ def main():
                              "and resume the original session for release") from error
         if not args.run.strip():
             raise ValueError("Missing run ID")
-        if args.action == "reserve":
-            plan = json.loads(args.plan.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_fields)
-            result = reserve(path, args.run, owner, plan)
-        else:
+        if args.action == "release":
             result = release(path, args.run, owner)
+        else:
+            plan = json.loads(args.plan.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_fields)
+            if args.action == "reserve":
+                result = reserve(path, args.run, owner, plan)
+            elif args.action == "finish":
+                result = development(path, args.run, owner, plan, stopped=args.stopped, remaining=args.remaining or [])
+            else:
+                result = development(path, args.run, owner, plan, check=args.action == "check")
     except (OSError, ValueError, OverflowError, sqlite3.Error, subprocess.CalledProcessError) as error:
         parser.exit(2, f"Cannot confirm reservation state: {error}\n")
     print(json.dumps(result, indent=2))
-    return 0 if result.get("reserved", True) else 1
+    return 0 if result.get("estimateFits", True) else 1
 
 
 if __name__ == "__main__":
