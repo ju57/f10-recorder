@@ -31,7 +31,8 @@ Game compatibility, HDR, device changes and NVIDIA coexistence remain
 
 ## Quick start
 
-From the checkout root, use PowerShell 7 on Windows with Git installed.
+From the checkout root, use PowerShell 7 on Windows with Git and Python 3.11+
+available as `git` and `python`.
 The first build needs internet access for locked packages and auditing.
 
 ```powershell
@@ -41,6 +42,16 @@ The first build needs internet access for locked packages and auditing.
 
 [Select or prepare the pinned SDK](docs/development.md#sdk-selection) if needed.
 Missing UI output is expected before the first build.
+
+On a **fresh clone only**, initialize shared build storage once before
+building or opening Settings. In existing checkouts follow the
+[reservation instructions](tests/artifact-lifecycle.md#shared-disk-reservations).
+Never reinitialize a missing or damaged ledger.
+
+```powershell
+New-Item -ItemType Directory -Path artifacts -Force
+python -B tests/artifact_reservations.py init
+```
 
 **Opening Settings can interrupt NVIDIA Instant Replay and register global
 shortcuts even while replay is paused.** When ready, run `./run.ps1`.
