@@ -9,9 +9,11 @@ manual actions, disruptive effects and real microphone opt-in separately.
 
 Preview [the launcher](../run.ps1) with `./run.ps1 -Plan` and
 [its checks](run.ps1) with `./tests/run.ps1 -Plan -Visible`.
-The default check uses a private clone of HEAD under `artifacts/` for
-missing output and unprepared offline failures. On Windows, `-Visible`
-adds a second clone, locked builds, intentional compilation and identity
+The default check copies launcher and SDK selection files into a minimal
+fixture for missing output and unprepared offline failures. It needs a
+resolvable SDK but no Git copy or compilation. On Windows, `-Visible`
+uses two private [test checkouts](../docs/coding-standards.md#disposable-test-environments),
+locked builds, intentional compilation and identity
 failures, a read-only rejection probe for the installed profile, a paused
 ordinary worker on test data, alias and concurrent launches, graceful
 restarts, stale shutdown requests, copied busy status fixtures and

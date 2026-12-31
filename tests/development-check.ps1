@@ -1,14 +1,20 @@
 # Run in a child shell so synthetic paths cannot leak to the caller.
 param([switch]$Fixture)
 $ErrorActionPreference = 'Stop'
-if (-not $Fixture) {
+if ($IsWindows) {
+    if ($MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')) {
+        & "$PSScriptRoot/install-fixture.ps1" -Test development-check -Parameters @{}
+        return
+    }
+} elseif (-not $Fixture) {
     & (Join-Path $PSHOME 'pwsh') -NoProfile -File $PSCommandPath -Fixture
     if ($LASTEXITCODE) { throw 'Development diagnostics failed.' }
     return
 }
 
 $repo = Split-Path $PSScriptRoot
-$root = [IO.Directory]::CreateDirectory((Join-Path $repo "artifacts/private-check-$([guid]::NewGuid())")).FullName
+$parent = if ($IsWindows) { $fixtureRoot } else { Join-Path $repo 'artifacts' }
+$root = [IO.Directory]::CreateDirectory((Join-Path $parent "private-check-$([guid]::NewGuid())")).FullName
 foreach ($file in 'private-storage.ps1','setup-development.ps1','check-development.ps1','resolve-sdk.ps1','sdk-policy.ps1',
     'sdk-checksums.json','global.json','nuget-cache.ps1','development-engine.ps1','engine-checksums.json') {
     Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $root
@@ -60,6 +66,11 @@ $report = Read-Report
 if ($report.sdk.source -ne 'worktree' -or $report.sdk.version -ne $pin) { throw 'Missing SDK identity.' }
 $env:PATH = $originalPath
 Add-Input '.git'
+if ($IsWindows) {
+    $sentinel = [HeldPublication]::new($root, $false)
+    try { $gitInputs["$([IO.Path]::GetFileName($root))/.git"] = $sentinel.Inventory['.git'] }
+    finally { $sentinel.Dispose() }
+}
 Add-Input 'projects/Directory.Build.props'
 Add-Input 'projects/Directory.Build.targets'
 Add-Input 'projects/ReplayStorageGenerator.cs'

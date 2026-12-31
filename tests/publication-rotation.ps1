@@ -3,14 +3,24 @@
 param([switch]$Offline, [string]$ConsumerCheckout, [switch]$Plan)
 $ErrorActionPreference = 'Stop'
 if ($Plan) {
-    'In a disposable Windows checkout publish six times and release verified comparisons. No UI or capture.'
+    'Publish six times and release verified comparisons. No UI or capture.'
+    'Default uses an owned 4 GiB snapshot. -Offline or -ConsumerCheckout uses your prepared disposable checkout.'
     'Use -ConsumerCheckout for a trusted second worktree that can verify the explicit package.'
+    return
+}
+$isolated = !$Offline -and !$ConsumerCheckout
+if ($isolated -and $MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')) {
+    & "$PSScriptRoot/install-fixture.ps1" -Test publication-rotation -Parameters $PSBoundParameters
     return
 }
 $root = Split-Path $PSScriptRoot
 $common = git -C $root rev-parse --path-format=absolute --git-common-dir
 if ($LASTEXITCODE) { throw 'Cannot locate shared evidence store.' }
 $archive = Join-Path (Split-Path $common) 'artifacts/evidence'
+if ($isolated) {
+    $root = Join-Path $fixtureRoot 'publisher'
+    New-TestCheckout $root
+}
 if ($ConsumerCheckout) {
     $consumerCommon = git -C $ConsumerCheckout rev-parse --path-format=absolute --git-common-dir
     if ($LASTEXITCODE -or $consumerCommon -ne $common) { throw 'Expected a linked consumer.' }
@@ -18,7 +28,8 @@ if ($ConsumerCheckout) {
 $build = "$root/build.ps1"
 $verify = "$root/verify-publication.ps1"
 $store = "$root/bin/publications"
-$evidence = "$root/artifacts/rotation-$([guid]::NewGuid().ToString('N'))"
+$evidence = if ($isolated) { Join-Path $fixtureRecords 'rotation' }
+else { "$root/artifacts/rotation-$([guid]::NewGuid().ToString('N'))" }
 [void][IO.Directory]::CreateDirectory($evidence)
 function Save-Comparison($Package, [string]$Kind) {
     $marker = "$($Package.PackagePath).$Kind"

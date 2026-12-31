@@ -3,7 +3,11 @@
 param()
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
-$root = Join-Path $repo "artifacts/clean-$([guid]::NewGuid())"
+if ($MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')) {
+    & "$PSScriptRoot/install-fixture.ps1" -Test clean -Parameters @{}
+    return
+}
+$root = $fixtureRoot
 $tool = "$root/clean.ps1"
 $store = "$root/bin/publications"
 $priorSdk, $priorPackages = $env:F10_SDK_CACHE, $env:F10_NUGET_CACHE
@@ -23,12 +27,14 @@ try {
     [IO.File]::WriteAllText("$root/shared/packages/library", '123456')
     [IO.File]::WriteAllText("$root/artifacts/keep", 'retain')
     [IO.File]::WriteAllText("$root/profiles/media", 'retain')
-    $null = New-Item -ItemType HardLink -Path "$root/shared/packages/link" -Target "$root/shared/sdk/host"
+    $link = @{Root=$fixtureRoot; Path="$root/shared/packages/link"; Destination="$root/shared/sdk/host"; Kind="HardLink"}
+    $linkId = & "$PSScriptRoot/fixture-link.ps1" @link
     $report = & $tool -Report
     if ($report.Build.Bytes -ne 3 -or $report.Publish.Bytes -ne 4 -or $report.SharedSdk.Bytes -ne 5 -or
         $report.SharedPackages.Bytes -ne 6 -or !$report.SharedPackages.Reason -or $report.ReclaimableBytes -ne 0) {
         throw 'Incorrect inventory, explanation or duplicate hardlink.'
     }
+    & "$PSScriptRoot/fixture-link.ps1" @link -RemoveIdentity $linkId
     $history = foreach ($index in 1..6) {
         $id = [guid]::NewGuid().ToString('N')
         $path = "$store/$id"
@@ -140,14 +146,15 @@ try {
     $env:F10_NUGET_CACHE = "$root/bin"
     if ((& $tool -Build).RemovedBytes) { throw 'Overlapping shared dependency retired.' }
     $env:F10_NUGET_CACHE = "$root/alias"
-    $null = New-Item -ItemType Junction -Path $env:F10_NUGET_CACHE -Target $build
+    $link = @{Root=$fixtureRoot; Path=$env:F10_NUGET_CACHE; Destination=$build; Kind="Junction"}
+    $linkId = & "$PSScriptRoot/fixture-link.ps1" @link
     if ((& $tool -Build -WhatIf).ReclaimableBytes) { throw 'Redirected shared cache alias.' }
+    & "$PSScriptRoot/fixture-link.ps1" @link -RemoveIdentity $linkId
     $env:F10_NUGET_CACHE = "$root/shared/packages"
     $preview = & $tool -Build -WhatIf
     if ($preview.ReclaimableBytes -ne 3) { throw 'Build preview.' }
     $consumer = "$root/consumer"
-    git init --quiet $consumer
-    if ($LASTEXITCODE) { throw 'Could not create consumer.' }
+    New-EmptyTestRepository $consumer
     $reference = @{ Consumer=$consumer; Purpose='verification' }
     $null = & $tool -HoldBuild @reference
     if ((& $tool -Build).RemovedBytes -or !((& $tool).Consumers.Purpose -contains 'verification')) {
@@ -158,8 +165,7 @@ try {
     $separate = "$root/producer"
     $env:F10_NUGET_CACHE = "$root/shared/producer-packages"
     [void][IO.Directory]::CreateDirectory($env:F10_NUGET_CACHE)
-    git init --quiet $root
-    if ($LASTEXITCODE) { throw 'Could not create fixture evidence checkout.' }
+    New-EmptyTestRepository $root
     Push-Location $root
     try {
         $null = & python -B "$PSScriptRoot/artifact_reservations.py" init
@@ -246,7 +252,7 @@ try {
     }
     $dll = "$build/F10Recorder.Desktop.dll"
     $env:F10_NUGET_CACHE = "$root/shared/packages"
-    git init --quiet "$root/artifacts/nested"
+    New-EmptyTestRepository "$root/artifacts/nested"
     try {
         $null = & $tool -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/nested/archive" -WhatIf
         throw 'Nested clone accepted as primary evidence store.'
@@ -272,12 +278,14 @@ try {
     $records = Get-ChildItem -File -LiteralPath "$root/bin","$root/.tools" |
         Where-Object Name -Match '^(avalonia|nuget-http)\.(?:[a-f0-9]{32}\.)?(owner|retirement\.log|inventory\.json)$'
     if ((& $tool).AuditBytes -ne ($records | Measure-Object Length -Sum).Sum) { throw 'Missing audit bytes.' }
-    $null = New-Item -ItemType Junction -Path $build -Target "$root/profiles"
+    $link = @{Root=$fixtureRoot; Path=$build; Destination="$root/profiles"; Kind="Junction"}
+    $linkId = & "$PSScriptRoot/fixture-link.ps1" @link
     $redirect = & $tool -Build
     if ($redirect.RemovedBytes -or !($redirect.Exclusions -match 'Redirected')) { throw 'Junction refusal.' }
     foreach ($path in "$root/profiles/media","$root/artifacts/keep") {
         if ([IO.File]::ReadAllText($path) -cne 'retain') { throw "Protected data changed at $path" }
     }
+    & "$PSScriptRoot/fixture-link.ps1" @link -RemoveIdentity $linkId
     # A concurrent writer adds an ordinary file or named stream after
     # the first removal. Keep each partial result in a separate checkout.
     foreach ($kind in 'file','stream') {
@@ -293,6 +301,7 @@ try {
         $arrival = if ($kind -eq 'file') { "$($feed.FullName)/arrived" } else { "$($feed.FullName):arrived" }
         [IO.File]::WriteAllText("$($feed.FullName)/index.dat", 'download')
         $lease = [HeldPublication]::new($cache, $false)
+        $feedIdentity = $lease.Inventory[$feed.Name]
         $id = [guid]::NewGuid().ToString('N')
         try { [IO.File]::WriteAllText("$cache.$id.inventory.json", ($lease.Inventory | ConvertTo-Json -Compress)) }
         finally { $lease.Dispose() }
@@ -315,6 +324,15 @@ try {
             !(Select-String -LiteralPath "$cache.$id.retirement.log" -Pattern '^Failed') -or
             (Test-Path -LiteralPath "$($feed.FullName)/index.dat") -or (& $trialTool -Dependencies).RemovedBytes) {
             throw 'Incorrect partial retirement accounting or recovery.'
+        }
+        if ($kind -eq 'stream') {
+            # Reopen the exact feed directory before unlinking the synthetic stream.
+            $current = [HeldPublication]::new($cache, $false)
+            try {
+                if ($current.Inventory[$feed.Name] -cne $feedIdentity -or
+                    [IO.File]::ReadAllText($arrival) -cne 'new') { throw 'Changed stream fixture.' }
+                Remove-Item -LiteralPath $feed.FullName -Stream arrived -ErrorAction Stop
+            } finally { $current.Dispose() }
         }
     }
     # Automatic rotation calls Retire directly after comparing the inventory.
