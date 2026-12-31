@@ -246,9 +246,11 @@ Core and shared sources, project inputs, notices and engine pins. This
 detects successive edits on a dirty checkout, including new source files.
 Republish after a source change or use an explicit path for comparison.
 
-Ordinary publication keeps the latest pair per worktree. Only previously
-promoted packages with matching file identities, sizes and hashes can
-rotate. The publisher preserves inventories and retirement logs beside
+Ordinary publication keeps the latest pair while the development
+environment remains active. Only previously promoted packages with
+matching file identities, sizes and hashes can rotate. At terminal
+disposable closeout, apply the
+[retention policy](../tests/artifact-lifecycle.md#retention-policy). The publisher preserves inventories and retirement logs beside
 the packages. It warns and skips active, changed or protected packages
 and retries eligible skips after a later promotion. Keep interrupted
 retirements for inspection. Candidates and signed-host output stay separate.
@@ -378,6 +380,25 @@ left alone. Only `-Launch` opens F10 normally and can activate recording.
 
 ## Assignment maintenance
 
+Every completed assignment must account for its development environments
+and worktree, including cancellation, abandonment and handoff.
+
+| Disposition | Requirement |
+| --- | --- |
+| Retired | Verify retirement and preservation of required records and branches. |
+| Intentionally retained | Record the continuing purpose, responsible owner and next review trigger. |
+| Blocked | Record the blocker, responsible owner and next resolution action. |
+
+Report engineering completion separately from maintenance completion.
+Keep unresolved maintenance visible until verified retirement or an
+accepted retention decision. Follow the
+[retention policy](../tests/artifact-lifecycle.md#retention-policy).
+
+Use fresh dedicated worktrees for unrelated assignments. Keep temporary
+test environments, shared dependencies and durable evidence separate from
+source worktrees where practical. The creator remains responsible for
+disposable outputs until retirement or acknowledged handoff.
+
 1. At development assignment startup run the [compact ledger check](../tests/artifact-lifecycle.md#assignment-startup-and-interrupted-development)
    with the verified Git common directory. Inspect only flagged operations
    and pending handoff journals. Preserve ambiguous commitments. Create
@@ -431,6 +452,11 @@ Success is quiet. Keep the adjacent `.json.jsonl` audit and external
 worktree journal. On a nonzero exit or interruption, inspect both, verify
 Git state, reconcile transfers and issue a fresh reviewed release only
 after resolution. Never replay a pending removal.
+
+If the original owner is unavailable, preserve the commitment and recovery
+records for explicit custody transfer. A designated custodian may resolve
+the obligation only through an authorized recovery procedure supporting
+that transfer.
 
 If assignment retirement was interrupted, first confirm that the original
 operation has stopped. Review the release, adjacent audit and any worktree
@@ -507,6 +533,13 @@ Review the new digest after edits.
 
 ## Development storage
 
+Retain operational ownership records, inventories, releases and journals
+while required by the active command, consumer, recovery or closeout
+procedure. Apply the
+[retention policy](../tests/artifact-lifecycle.md#retention-policy)
+after verified completion. Required records remain protected while a
+roster, pending operation or supported recovery procedure depends on them.
+
 On Windows, start with [clean.ps1](../clean.ps1). With no arguments it
 reports logical bytes before cleanup. Hard links count once across roots.
 Inspect `Exclusions` for duplicate, inaccessible, redirected or protected
@@ -530,9 +563,12 @@ NuGet HTTP cache in `.tools/nuget-http` created by online builds.
 Build cleanup retains the entire output if it contains an optional
 `engine/ffmpeg-queue.exe` variant. These externally supplied executables
 fall outside the ordinary Desktop cleanup scope.
-The next restore may download data again. SDKs and extracted NuGet packages
-can serve other checkouts and remain protected. Profiles, media, evidence
-and installed applications are outside the sweep.
+The next restore may download data again. Protect shared SDKs, NuGet
+packages, unique inputs and active dependencies. Retire verified private
+reproducible copies only with their owning disposable environment under
+[scoped cleanup](../tests/artifact-lifecycle.md#scoped-cleanup).
+Profiles, media, evidence and installed applications remain outside the
+ordinary build sweep.
 
 For cross-checkout use, register each consumer and purpose in the producer
 before reading its output. Supply the consumer's absolute checkout path.

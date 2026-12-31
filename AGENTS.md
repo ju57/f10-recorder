@@ -54,8 +54,10 @@ Follow the [owner approval requirements for protected changes](CONTRIBUTING.md#p
   [recording permission](tests/experiment-contract.md#recording-permission)
   per batch or retry. Microphone use requires explicit opt-in.
 - Before recordings or large outputs, follow [artifact preflight](tests/artifact-lifecycle.md#before-a-trial),
-  shared reservations, monitoring and per-trial manifests. Preserve failed,
-  partial and inconclusive evidence. Verify [cleanup authority](tests/artifact-lifecycle.md#scoped-cleanup)
-  before retiring outputs or worktrees. Keep branches.
+  shared reservations, monitoring and per-trial manifests.
+- Follow the [retention policy](tests/artifact-lifecycle.md#retention-policy).
+  Own the disposable environments you create and account for them at
+  closeout. Verify [cleanup authority](tests/artifact-lifecycle.md#scoped-cleanup)
+  before retirement. Preserve unique work and keep branches.
 - Keep local evidence in ignored `artifacts/`. Exclude credentials, recordings,
   vendor extracts and machine-specific evidence from commits.

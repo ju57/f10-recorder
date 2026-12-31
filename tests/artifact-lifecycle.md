@@ -1,9 +1,88 @@
 # Development artifact lifecycle
 
-Use a fresh ignored run under `artifacts/` and apply the [experiment contract](experiment-contract.md)
-and [recording storage checks](replay-confirmation-package.md#recording-storage-checks).
-This workflow covers development tests. Runtime replay storage follows
+Keep development outputs in owned locations separate from user data.
+Use ignored `artifacts/` for test environments and local evidence.
+Apply the [experiment contract](experiment-contract.md) and
+[recording storage checks](replay-confirmation-package.md#recording-storage-checks)
+where applicable. Runtime replay storage follows
 [storage admission](../docs/storage-admission.md).
+
+## Retention policy
+
+Ordinary development requires functional reproducibility. Preserve
+exact historical inputs and environments when required for qualification,
+release, investigation or another documented purpose.
+
+Classify outputs by their purpose and remaining dependencies.
+
+| Class | Treatment |
+| --- | --- |
+| Disposable | Retire after successful use, verification and release. |
+| Diagnostic | Preserve what an unresolved investigation needs. Reassess after resolution. |
+| Protected | Follow the applicable qualification, release, ownership or explicit retention requirements. |
+
+A test that successfully verifies an expected failure has passed.
+Deliberately broken builds, invalid inputs, interrupted replacements and
+corrupt fixtures do not independently create an unresolved investigation.
+
+On unexpected failure, interruption or an inconclusive result, preserve
+the evidence required for diagnosis and recovery. Keep the environment
+while its contents or dependencies remain necessary or uncertain.
+The responsible owner or designated custodian records resolution and
+the disposition of the remaining material.
+
+### Retention periods
+
+| Record | Keep until |
+| --- | --- |
+| Successful routine build logs | Assignment closeout |
+| Successful installation and publication logs | Assignment closeout |
+| Compact assignment summary | Record in the issue or PR where appropriate |
+| Detailed logs from resolved failures | 30 days after recorded resolution |
+| Unresolved investigation evidence | Explicit resolution |
+| Formal qualification evidence | Applicable qualification requirements |
+| Release provenance and required audit records | Permanent |
+| Cleanup journals | 90 days after verified completion |
+
+Expiration establishes eligibility for cleanup. Active holds, remaining
+dependencies, explicit retention and stronger requirements take precedence.
+Use recorded completion and resolution events. Never infer eligibility
+from file age alone.
+
+Keep the records needed to verify active ownership, interrupted operations
+and outstanding obligations until those obligations are settled.
+Ordinary cleanup verification does not require permanent retention of
+every file identity, size and hash.
+
+### Disposable environments
+
+The creator owns a disposable environment through retirement or an
+acknowledged handoff. Establish its purpose, owner, filesystem boundary
+and expected changes at creation. Keep required durable evidence outside
+the disposable payload.
+
+Prefer the smallest environment that exercises the behavior. Reuse
+compatible immutable inputs. Create complete repositories and nested
+repositories only when the behavior under test requires them.
+
+Successful tests should leave no unnecessary disposable repositories,
+installations, profiles, publications or fixtures. Verify the environment
+is idle and retire it under [scoped cleanup](#scoped-cleanup).
+
+Private reproducible dependency copies expire with their environment.
+Protect shared dependencies, unique inputs and required packages.
+Publication rotation ends when a disposable environment closes and its
+consumers have released it. Preserve release candidates, signed output,
+explicit retention and required provenance.
+
+Keep engineering results and maintenance results separate. Record any
+blocked retirement with its reason, responsible owner and next action.
+
+Existing commands may require stronger verification or longer retention
+while their recovery and ownership mechanisms depend on it. Follow those
+requirements until the affected implementation is updated and verified.
+A policy change alone does not establish historical eligibility, release
+an active hold or authorize bypassing a safeguard.
 
 ## Before a trial
 
@@ -13,6 +92,11 @@ and specify the monitored stop threshold. Check both free space and bytes writte
 against the declared limits before each trial and periodically during builds,
 capture, export and shutdown. Document the disposition of each
 large output in the plan.
+
+The following detailed retention requirements apply to formal experiments,
+recording correctness, performance qualification and other trials requiring
+this evidence. Ordinary development follows the
+[retention policy](#retention-policy).
 
 | Class | Keep until | Examples |
 | --- | --- | --- |
@@ -99,6 +183,28 @@ checks and actual retirement. Verify candidates with the
 [scoped cleanup](#scoped-cleanup) before acting. Evidence warnings use
 the [compact evidence](#compact-development-evidence) review thresholds.
 
+### Storage review thresholds
+
+Review ordinary development storage against these initial targets.
+
+| Category | Review threshold |
+| --- | ---: |
+| Unnecessary inactive worktrees | 0 |
+| Disposable environments after successful closeout | 0 GB |
+| Shared development dependencies | 10 GB |
+| Evidence and diagnostic records | 1 GB |
+| Overall ordinary development storage | 25 GB |
+
+These are investigation thresholds. Validate them against representative
+workflows. They grant no cleanup authority and impose no concurrency or
+active worktree limits. Existing admission and resource safeguards remain
+in effect. Active experiments and qualification retain their own budgets.
+
+Report a concise summary by default. Provide detailed inventories,
+measurement exclusions and dependency information when needed.
+Distinguish logical bytes, distinct allocation and observed free-space
+changes.
+
 ## Inspect both roots
 
 Run `python tests/artifact_inventory.py <evidence-root> <repository-artifacts>`
@@ -110,7 +216,8 @@ outside these roots can change the space recovered. Measure free space on
 each volume before and after maintenance. This report grants no deletion
 authority.
 
-After all writers close, run
+For formal trials, protected evidence and cleanup requiring a complete
+per-file receipt, close all writers and run
 `python tests/artifact_inventory.py --hash-files <trial-root> <scratch-root>`.
 Save its JSON outside the scanned trees alongside the build identity, plan,
 trial result, logs and retention decisions before the next trial. Include
@@ -122,6 +229,12 @@ requires preserving the entire run for reconciliation. Never treat a partial
 inventory as permission to remove anything.
 
 ## Compact development evidence
+
+Use this procedure when a sealed inventory or independently verifiable
+evidence archive is required. Ordinary successful operations may retain
+a compact summary under the [retention policy](#retention-policy).
+Keep existing receipts and ownership records while active recovery,
+verification or retention requirements depend on them.
 
 Use the **primary checkout's** ignored `artifacts/evidence` as the dedicated
 store, outside linked checkouts and all source directories. With writers
@@ -419,20 +532,78 @@ An identical copy is a reuse candidate, never proof that it can be deleted.
 ## Scoped cleanup
 
 Check the [current assignment and grant](../AGENTS.md#choose-the-task)
-before acting. A verified user authorization can cover either case below
-without repeated prompts. Apply it only to the responsible executor or
-assigned maintenance agent. A review, coordination role, inventory or
-merged badge alone grants no permission. Respect later limits and holds.
-Group any uncovered operations for a separate decision.
+before acting. Apply authorization only to the responsible executor or
+designated maintenance agent. A review, coordination role, inventory,
+expired retention period or merged badge alone grants no permission.
+Respect later limits and holds.
 
-Keep the plan, inventory, results and deletion journal outside the targets.
-Record exact targets and reasons before removal. Recheck each target
-immediately before acting. Stop on drift or uncertain ownership. Record
-the outcome, retained dependencies and measured space change afterwards.
-Use narrow managed command review when needed. Never grant a blanket delete
-rule or retry an uncertain removal without reconciling its result.
+Keep the required records outside the target. Identify the exact scope
+and reason, verify ownership and remaining dependencies, and recheck
+immediately before removal. Stop on unexpected changes, uncertain
+boundaries or incomplete recovery. Verify the result and record any
+remaining obligation. Measure storage recovery for maintenance operations.
+
+Use the applicable procedure below. Preserve stronger requirements for
+protected material. Never grant blanket deletion authority, force removal
+or replay an uncertain operation without reconciliation.
+
+### Ordinary disposable environments
+
+1. Establish exclusive ownership, purpose, original root identity and
+   expected contents from the creating operation. Confirm that the root
+   is a disposable environment and contains no registered development
+   worktree, user data or independent valuable work.
+2. Confirm producer completion, closed readers and writers, released
+   consumers, settled investigations and preservation of required
+   evidence. Check nested environments and external dependencies.
+3. Match the current root and contents to the declared scope. Expected
+   test modifications may be retired with the environment. Preserve
+   unexpected changes and independently valuable repository state.
+4. Inspect links without following them. For an owned junction or
+   symbolic link, verify its identity and destination and remove only
+   the eligible link. Preserve external targets. For hard links, verify
+   file identity and dependencies. Remove only eligible names and
+   account separately for physical recovery. Stop on uncertain links,
+   unexpected streams or changed boundaries.
+5. Retire the verified environment as a unit using a supported operation
+   that enforces these boundaries. Verify removal, preserve the required
+   summary and journal, and reconcile outstanding commitments.
+
+Use verification appropriate to the risk. A fresh, exclusively controlled
+environment may use its creation and closure records without permanently
+archiving a per-file inventory. Use stronger verification for historical,
+shared, changed or sensitive material.
+
+### Historical environments
+
+Equivalent historical evidence may establish ownership when modern
+creation records do not exist. Reconstruct the creating operation,
+purpose, original source, expected modifications and custody from
+independent evidence. Verify current contents, repository state,
+dependencies, filesystem identities and retained evidence.
+
+For test repositories, account for unique commits, references, staged
+and unstaged changes, untracked and ignored material, nested repositories
+and hidden changes. Verify expected modifications against the relevant
+historical test behavior.
+
+Missing modern receipts alone do not rule out retirement. Unresolved
+provenance, unique work, remaining dependencies or uncertain boundaries
+do. Record the disposition before acting.
+
+### Expired ordinary records
+
+Verify the applicable retention period, recorded completion or resolution,
+ownership and absence of remaining obligations. Preserve records required
+for interrupted operations, outstanding dispositions, qualification,
+release or explicit retention. Retire only the identified eligible records
+and verify the outcome.
 
 ### Generated artifacts and recordings
+
+Use this procedure for generated recordings, protected outputs and
+individual generated files outside the verified ordinary disposable
+environment procedure.
 
 1. Establish F10 test ownership from the plan, manifest and actual output
    roots. Confirm shutdown, closed readers and writers, and release by all

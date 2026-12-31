@@ -77,9 +77,36 @@ and again with `-r win-x64` using the selected SDK. Review and commit
 both sets of lock changes with the project. Verify both build targets.
 
 Run [tests/build.ps1](../tests/build.ps1) with network access for the
-build command checks. It creates two local checkouts of HEAD under
-`artifacts/`, overlays the current build scripts and checks cleanup in
-the second checkout. No application window or capture session is needed.
+build command checks. Verify locked restore, offline behavior, independent
+development environments, build identity, consumer protection, cleanup
+and expected failures. Preserve meaningful integration coverage.
+No application window or capture session is needed.
+
+### Disposable test environments
+
+Use the smallest fixture that faithfully exercises the behavior. Prefer
+synthetic inputs, temporary directories and compatible immutable builds
+where they preserve coverage. Use real builds, publications, installations
+and isolated repositories when the behavior requires them.
+
+Full repository cloning and nested repository creation require a specific
+test need. Preserve real Git identity, isolation, compilation, recovery
+and concurrency checks where relevant.
+
+The creating test owns its disposable environment through retirement or
+acknowledged handoff. Declare expected modifications, isolate destructive
+cases from shared inputs and apply the
+[retention policy](../tests/artifact-lifecycle.md#retention-policy).
+
+Extend existing checks to verify that repeated equivalent workflows
+leave no unnecessary disposable environments or unbounded retained
+outputs. Include successful closeout, unexpected failures, interruption
+and recovery.
+
+Reuse existing maintenance, reservation and verification mechanisms.
+Prefer removing unnecessary artifact creation and consolidating existing
+responsibilities before adding infrastructure. Keep development
+maintenance separate from recording and replay runtime paths.
 
 ### Desktop identity and launch
 
@@ -98,7 +125,10 @@ with `./tests/development-check.ps1`.
 
 Verify architecture, source and payload identity, engine pins and notices
 before promotion. Keep candidates and signed notification hosts separate.
-Preserve the selected pair, evidence, external references and active users.
+Preserve the selected pair during active development, required evidence,
+external references and active users. Apply the
+[retention policy](../tests/artifact-lifecycle.md#retention-policy)
+at terminal disposable closeout.
 Require proof of ownership and unchanged file identities before retirement.
 Follow [the reader protocol](development.md#application-publications)
 and [storage safeguards](development.md#development-storage).
@@ -265,7 +295,7 @@ unclear ownership. Prefer inexpensive offline checks. Reuse valid evidence
 and repeat checks when changes could affect compatibility. If a check fails
 or cannot run, leave compatibility unverified and block only work that depends on it.
 
-- In scripts, declare inputs and output locations, check native exit codes and return failure on invalid or incomplete results. Keep evidence separate from user media. Restrict cleanup to owned resources and preserve failed results.
+- In scripts, declare inputs and output locations, check native exit codes and return failure on invalid or incomplete results. Keep evidence separate from user media. Restrict cleanup to owned resources and follow the [retention policy](../tests/artifact-lifecycle.md#retention-policy).
 - Pair a behavior change with a check that distinguishes the previous behavior from the new one. Include the relevant boundary or failure case. For audio layout changes, verify the exported track count, order, timing and independently decoded content. Distinguish known silence from missing or corrupt audio.
 - Exercise the application path early for product changes. Keep release qualification separate unless assigned.
 - Follow the [build routes](#run-the-c-checks) and applicable [CI commands](../.github/workflows/ci.yml). Keep dependency changes and corresponding lock files together. Follow [recording permission](../tests/experiment-contract.md#recording-permission) and [artifact limits](../tests/artifact-lifecycle.md#before-a-trial).
