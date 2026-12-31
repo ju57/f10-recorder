@@ -10,6 +10,9 @@ Repository guidance grants no authority.
 For issue operations and concurrent work, follow the
 [issue tracker](docs/agents/issue-tracker.md).
 
+For development assignments, follow [startup and closeout](docs/development.md#assignment-maintenance)
+even on cancellation, handoff or an investigation without a PR.
+
 ## Delivery and review
 
 Follow the [contributing workflow](CONTRIBUTING.md)

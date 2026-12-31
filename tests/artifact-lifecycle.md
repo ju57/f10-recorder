@@ -73,6 +73,32 @@ the space problem before starting another trial.
 If protected evidence prevents a safe run, report the space consumers and
 stop. Never retire files based on age, location or extension alone.
 
+## Development storage overview
+
+Run `python -B tests/artifact_overview.py` from any registered checkout
+for a read-only JSON report. It scans the primary and linked checkouts,
+including local builds, project intermediates, publications, test outputs,
+compact evidence and shared SDK and NuGet caches. Allow time for a full
+directory walk. The report lists active build consumers, reservations by
+volume and unfinished development runs by working directory. Unknown
+checkout ownership requires separate coordination.
+
+`logicalBytes` counts paths. The first group to encounter each volume and
+file ID receives its `distinctBytes` and `distinctAllocatedBytes`. Allocation
+uses Windows file allocation size or Linux allocated blocks. A null value
+means measurement was unavailable. Check `exclusions` for gaps, including
+redirected paths and unknown reservation state. Free space, registrations
+and commitments are sampled separately and can change during the walk.
+
+`potentiallyReclaimableBytes` estimates only single-link allocations for
+Desktop builds and private HTTP caches with ownership and inventory records.
+Known holds, active volume commitments and uncertain reservation state
+exclude candidates. The overview skips content validation, open-handle
+checks and actual retirement. Verify candidates with the
+[checkout report](../docs/development.md#development-storage) and follow
+[scoped cleanup](#scoped-cleanup) before acting. Evidence warnings use
+the [compact evidence](#compact-development-evidence) review thresholds.
+
 ## Inspect both roots
 
 Run `python tests/artifact_inventory.py <evidence-root> <repository-artifacts>`
@@ -94,6 +120,46 @@ files. Count hard links once in storage totals. Keep the full set of path
 records for recovery. A missing receipt, failed hash pass or moving file
 requires preserving the entire run for reconciliation. Never treat a partial
 inventory as permission to remove anything.
+
+## Compact development evidence
+
+Use the **primary checkout's** ignored `artifacts/evidence` as the dedicated
+store, outside linked checkouts and all source directories. With writers
+closed, select the exact test roots and the required compact audit records.
+For example, set `$store` to that absolute store path, `$run` to the closed
+fixture and `$build` to its build identity. Use a fresh execution ID per try.
+
+```powershell
+python -B tests/artifact_evidence.py capture --store $store --issue 284 --execution test-01 --build $build --outcome passed --source $run --record "$run/manifest.json" --record "$run/result.log"
+```
+
+Repeat `--source` for additional roots. Capture stores each path, volume,
+file ID, link count, size and SHA-256. Supply `--sealed <inventory.json>` to
+reuse a matching hashed inventory. Capture rechecks the inventory before
+publishing. Only explicit `--record` files within those roots include content.
+Use UTF-8 logs or text up to 1 MB each and JSON or JSONL up to 8 MB each.
+Keep recordings, dumps, binaries and installs at their protected paths.
+Include retention decisions and references in the manifest. Preserve the
+closed deletion journal as a separate execution linked to the original digest.
+
+Keep the returned `sha256` in the maintenance plan as `$digest`. Recheck the
+exact source list immediately before any separately authorized retirement.
+
+```powershell
+python -B tests/artifact_evidence.py verify --store $store --issue 284 --execution test-01 --sha256 $digest --source $run
+```
+
+Omit `--source` for archive-only review after removal. Read the verified JSON
+at the returned `path`. Only a checked source with outcome `passed` can return
+`retirementReady`. This checks evidence integrity alone. Apply all
+[scoped cleanup](#scoped-cleanup) checks independently. Preserve `failed`,
+`partial` and `inconclusive` originals until settled. On interruption, mismatch
+or error retain the originals and incomplete transfer and retry under a fresh
+ID. Never overwrite an earlier execution.
+
+Review `warnings` at 1 MB per execution, 25 MB per issue and 1 GB overall
+(decimal logical bytes, including incomplete transfers in store totals).
+Review excess and compact safely. Warnings never authorize deletion.
 
 ## Shared disk reservations
 
@@ -144,6 +210,86 @@ its run. A timeout never frees capacity. Resume the original session
 for release if possible. If it cannot return, keep the commitment and
 report the run, owner, volumes and evidence of shutdown for an explicit
 recovery decision. Never impersonate the owner or reset the ledger.
+
+### Ordinary development operations
+
+Use the same [plan](#before-a-trial), ledger and session for ordinary
+development writes. Estimate unknown outputs before admission. Aggregate
+related budgets across all drives, including scratch copies, outputs and
+shutdown. Count unregistered commitments once. Leave registered budgets
+out of the plan. Keep comparable directories quiescent and unchanged, or
+use conservative explicit byte estimates to avoid repeated measurement.
+
+Run the following stages separately from the same directory with an
+unchanged plan. Keep each receipt with the operation evidence.
+
+1. Before writing, run
+   `python -B tests/artifact_reservations.py development $run $plan`.
+   Below 500,000,000 bytes this checks available capacity and outstanding
+   commitments without registering a budget. At or above that total it
+   reserves all affected volumes together and preserves 20 GB on the
+   Windows system volume (on Linux, the root volume) and 10 GB elsewhere.
+   Stricter floors apply. Exit 0 admits either route. Exit 1 reports a
+   shortfall. Exit 2 means uncertain state. Defer on either failure.
+2. While writing, run
+   `python -B tests/artifact_reservations.py check $run $plan`
+   between bounded steps and periodically during longer ones. For a
+   reservation, this checks real free space against shutdown needs,
+   applicable floors and other owners' commitments. The caller must
+   also track bytes written against each budget, allow for writes until
+   the next check and safely stop its own work before exceeding limits.
+   A failed check leaves the reservation active.
+3. After confirming cancellation before launch or shutdown of all
+   writers, account for every output. Run
+   `python -B tests/artifact_reservations.py finish $run $plan --stopped --remaining $build $scratch`
+   with all remaining output directories. Use `--empty` in place of
+   `--remaining ...` only after verifying no files remain. This records
+   the inventory in the response and releases any matching reservation.
+   Verify with `status`. Preserve unresolved commitments for explicit
+   reconciliation. Never use the recording release route to bypass this step.
+
+### Assignment startup and interrupted development
+
+Reuse the absolute Git common directory already verified for this assignment.
+Run `python -SB tests/artifact_startup.py $common` once. Without that path,
+`python -B tests/artifact_reservations.py startup` also runs Git discovery.
+Both read only the shared ledger. An empty `pending` list needs no follow-up.
+A missing or invalid ledger is an error. Follow the
+[initialization safeguards](#shared-disk-reservations) before admission.
+
+Build closeout and assignment retirement register their journal before
+retirement. Entries with empty `volumes` refer to these operations. Check
+the named checkout and journal before retrying. Keep interrupted entries
+for explicit reconciliation. The storage overview also lists blocked
+assignment releases and incomplete worktree journals by target checkout.
+
+Substantial admission registers the run and its context atomically.
+Startup lists each unfinished run with its owner, volume commitments,
+working directory, plan location and any retirement journal. Older records
+may lack context. Inspect only flagged operations. Verify session ownership
+and the original plan against receipts. Leave live operations alone. On
+ambiguous state, timeout or owner loss, keep the full commitment and report
+the pending entry, last known writer state and evidence for explicit recovery.
+Only the original owner may finish, even after a timeout.
+
+If a substantial operation includes retirement, register its separate,
+durable journal at admission with `development $run $plan --journal $journal`.
+Start the journal with the run identity before retirement. Preserve it even
+on cancellation. Once all writers are confirmed stopped, from the original
+directory run:
+
+```powershell
+python -B tests/artifact_reservations.py review $run $plan --stopped --remaining $build $scratch
+```
+
+Compare journal entries to the sealed inventory, actual survivors and prior
+receipts. Use `--empty` only after verifying no outputs remain. Preserve the
+review and unresolved evidence. For registered journals, supply the confirmed
+`reviewDigest` via `--reviewed-journal $digest` on the same `finish` command
+described above. A changed journal or survivor invalidates the digest. Missing
+or ambiguous evidence requires investigation. Neither command removes files.
+Reassess [cleanup authority](#scoped-cleanup) independently before any retry.
+Repeat startup to verify completion. The ledger retains the release timestamp.
 
 ## What the runners enforce
 

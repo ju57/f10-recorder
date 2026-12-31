@@ -101,7 +101,40 @@ $env:FIXTURE_VERSION = $pin
 $env:DOTNET_CLI_HOME = 'fixture-original'
 $original = Get-Location
 Expect-Failure { & (Join-Path $first $build) -NoRestore } 'without -NoRestore'
+foreach ($file in 'development_command.py','artifact_inventory.py','artifact_reservations.py','artifact_preflight.py','artifact_startup.py') {
+    $folder = [IO.Directory]::CreateDirectory("$first/tests")
+    Copy-Item -LiteralPath "$PSScriptRoot/$file" -Destination $folder.FullName
+}
+git init --quiet $scenario
+if ($LASTEXITCODE) { throw 'Fixture Git initialization failed.' }
+[void][IO.Directory]::CreateDirectory("$scenario/artifacts")
+Push-Location $scenario
+try {
+    & python -B "$PSScriptRoot/artifact_reservations.py" init
+    if ($LASTEXITCODE) { throw 'Fixture ledger initialization failed.' }
+} finally { Pop-Location }
+foreach ($name in 'Desktop','Core','Windows') {
+    $target = [IO.Directory]::CreateDirectory("$first/projects/F10Recorder.$name")
+    Copy-Item "$repo/projects/F10Recorder.$name/packages.lock.json" $target.FullName
+}
+if ($IsWindows) {
+    . "$first/build-output.ps1"
+    Add-Type -Path "$first/HeldPublication.cs"
+    $priorOutput = [IO.Directory]::CreateDirectory("$first/bin/avalonia").FullName
+    [IO.File]::WriteAllText("$priorOutput/F10Recorder.Desktop.dll", 'known good')
+    Complete-OutputInventory $priorOutput ('A'*64)
+    $activeOwner = [IO.File]::ReadAllText("$priorOutput.owner")
+    $priorCache = $env:F10_NUGET_CACHE
+    $env:F10_NUGET_CACHE = "$scenario/blocked"
+    [IO.File]::WriteAllText($env:F10_NUGET_CACHE, 'not a directory')
+    try { Expect-Failure { & (Join-Path $first $build) } 'build failed' }
+    finally { $env:F10_NUGET_CACHE = $priorCache }
+    if (!(Test-Path "$priorOutput.owner") -or [IO.File]::ReadAllText("$priorOutput.owner") -cne $activeOwner) {
+        throw 'Pre-launch refusal discarded successful build ownership.'
+    }
+}
 Expect-Failure { & (Join-Path $first $build) } 'build failed'
+if (!(Test-Path "$first/.tools/build-*.json")) { throw 'Expected a development storage plan.' }
 foreach ($target in 'bin/avalonia','.tools/nuget-http') {
     $dir = [IO.Directory]::CreateDirectory("$first/$target").FullName
     $marker = if ($target -eq 'bin/avalonia') { "$dir.retain" } else { "$dir.reference" }

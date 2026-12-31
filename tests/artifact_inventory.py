@@ -56,6 +56,7 @@ def inventory(roots, *, hash_files=False, duplicates=False):
     hash_files = hash_files or duplicates
     seen = set()
     evidence = []
+    directories = []
     groups = Counter()
     volumes = {}
     skipped = []
@@ -66,6 +67,11 @@ def inventory(roots, *, hash_files=False, duplicates=False):
         pending = [root]
         while pending:
             directory = pending.pop()
+            if hash_files:
+                info = directory.lstat()
+                if redirected(info) or not stat.S_ISDIR(info.st_mode) or not info.st_ino:
+                    raise ValueError(f"Unverified directory: {directory}")
+                directories.append(dict(path=str(directory), volume=str(info.st_dev), fileId=str(info.st_ino)))
             with os.scandir(directory) as entries:
                 for entry in entries:
                     path = Path(entry.path)
@@ -103,6 +109,7 @@ def inventory(roots, *, hash_files=False, duplicates=False):
         if skipped:
             raise ValueError(f"Linked evidence cannot be sealed: {skipped[0]}")
         result["files"] = sorted(evidence, key=lambda row: row["path"])
+        result["directories"] = sorted(directories, key=lambda row: row["path"])
         if duplicates:
             result["duplicateCandidates"] = duplicate_candidates(result["files"])
     return result

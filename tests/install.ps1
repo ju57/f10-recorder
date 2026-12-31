@@ -8,12 +8,18 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($Plan) {
-    'Verify and install into a fresh artifacts directory. No launch, startup writes or recording.'
-    if ($DirtyCheckout) { 'Also install a distinct dirty publication in a separate fixture.' }
+    'Archive evidence and retire verified fixtures. Keep failed or interrupted attempts for investigation.'
+    'Reserve 2 GiB for disposable installation copies plus shutdown and evidence. No real launch or recording.'
+    if ($DirtyCheckout) { 'Allow 1 GiB more for a separate dirty publication.' }
     if ($CheckStartup) { 'Compare sign-in registration in the disposable Windows account.' }
     return
 }
 $root = Split-Path $PSScriptRoot
+if ($MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')) {
+    & "$PSScriptRoot/install-fixture.ps1" -Test install -Parameters $PSBoundParameters
+    return
+}
+$local = $fixtureRoot
 $install = "$root/install.ps1"
 if (!(Get-Command $install).Parameters.ContainsKey('WhatIf')) { throw 'No safe installation preview.' }
 function Read-Startup {
@@ -37,8 +43,7 @@ function Start-Process([string]$FilePath) {
 function Set-ItemProperty { throw 'Unexpected property write during installation.' }
 if ($CheckStartup) { $before = Read-Startup }
 $package = & "$root/verify-publication.ps1"
-$local = "$root/artifacts/install-$([guid]::NewGuid().ToString('N'))"
-[void][IO.Directory]::CreateDirectory($local)
+$fixtureResult.Build = $package.Build.BuildId
 $original = $env:LOCALAPPDATA
 try {
     $env:LOCALAPPDATA = $local
