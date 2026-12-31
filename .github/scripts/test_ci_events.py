@@ -36,11 +36,24 @@ class CiEvents(unittest.TestCase):
                 patterns = events["push"][kind]
                 self.assertEqual(any(fnmatchcase(ref, p) for p in patterns), expected)
 
+    def test_event_contract_is_unconditional(self):
+        job = CI["jobs"]["events"]
+        self.assertEqual(job["name"], "CI event contract")
+        for key in ("needs", "if", "strategy", "continue-on-error"):
+            self.assertNotIn(key, job)
+        for step in job["steps"]:
+            self.assertNotIn("if", step)
+            self.assertNotIn("continue-on-error", step)
+        self.assertEqual(job["steps"][-1]["run"],
+                         '"$RUNNER_TEMP/ci-events/bin/python" -I -B .github/scripts/test_ci_events.py')
+
     def test_required_routes(self):
         jobs = CI["jobs"]
         gate = jobs["required"]
         self.assertEqual(gate["if"], "always()")
-        self.assertEqual(gate["needs"], ["route", "markdown", "core-ubuntu", "windows-build", "development"])
+        self.assertEqual(gate["needs"], ["route", "markdown", "events", "core-ubuntu", "windows-build", "development"])
+        self.assertEqual(gate["steps"][0]["env"]["CONTRACT"], "${{ needs.events.result }}")
+        self.assertNotIn("if", gate["steps"][0])
         self.assertEqual(gate["strategy"]["fail-fast"], "false")
         self.assertEqual(gate["name"], "${{ github.event_name == 'pull_request' && github.run_attempt == '1' "
                          "&& toJSON(github.event.pull_request.draft) == 'false' && matrix.context "
@@ -61,7 +74,7 @@ class CiEvents(unittest.TestCase):
         self.assertEqual(gate["steps"][0]["env"]["DEVELOPMENT"], "${{ needs.development.result }}")
         self.assertEqual(jobs["development"]["runs-on"], "windows-latest")
         self.assertEqual(jobs["development"]["strategy"]["fail-fast"], "false")
-        for job in ("markdown", "required"):
+        for job in ("markdown", "required", "events"):
             self.assertEqual(jobs[job]["runs-on"], "ubuntu-latest")
             self.assertNotIn("dotnet", str(jobs[job]))
         # tests/lint_csharp.py compares against a fixed historical tree.

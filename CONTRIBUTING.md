@@ -61,13 +61,14 @@ Target `main`. Describe the change, checks run, results and remaining gaps.
 Exclude recordings, machine paths, credentials, vendor binaries and raw
 reverse-engineering extracts.
 
-Drafts run Markdown, artifact and review checks. Mark ready to start GitHub
+Every CI run checks the [CI event contract](#ci-event-contract) on Ubuntu.
+Drafts also run Markdown, artifact and review checks. Mark ready to start GitHub
 Codex review and fresh CI. New commits and label changes replace automatic
 runs. Add `full-ci` to run both suites even on drafts.
 
 Ready PRs and main pushes changing only regular Markdown under `docs/`,
 `README.md` or `GLOSSARY.md` may skip the portable and Windows suites.
-Markdown and local links must pass. Both gates verify routing and expected
+The event contract, Markdown and local links must pass. Both gates verify routing and expected
 results. Mixed changes, CI changes, tags and manual dispatches run both suites.
 
 ## Review and merge
@@ -79,6 +80,28 @@ blocked even for administrators.
 
 For CI changes, keep actions pinned to commits, CI read-only and the
 [status-writing review workflow](.github/workflows/codex-review.yml) on trusted
-code from `main`. Test event changes with `python -B .github/scripts/test_ci_events.py`
-and verify hosted results. Keep tag testing offline. Manual dispatch tests
-require separate authorization.
+code from `main`.
+
+### CI event contract
+
+Use standard CPython 3.14 with pip and venv. From the repository root in
+PowerShell, prepare a fresh environment with the same hash-checked PyYAML
+wheels as CI. Setup needs package access. The tests run offline.
+
+```powershell
+python -I -m venv artifacts/ci-events
+$python = if ($IsWindows) { 'artifacts/ci-events/Scripts/python.exe' } else { './artifacts/ci-events/bin/python' }
+& $python -I -m pip --isolated --disable-pip-version-check install --only-binary=:all: --require-hashes --retries 2 --timeout 15 -r .github/scripts/ci-events-requirements.txt
+```
+
+Run both checks after changing CI. The routing tests use Git and Bash
+(Git for Windows in its default location on Windows).
+
+```powershell
+& $python -I -B .github/scripts/test_ci_events.py
+& $python -I -B .github/scripts/test_ci_routing.py
+```
+
+Verify hosted draft and ready PR results too. A workflow cannot report a
+trigger that prevents it from starting. Keep tag testing offline. Manual
+dispatch tests require separate authorization.

@@ -49,6 +49,25 @@ jobs:
           fi
         shell: bash
 
+  events:
+    name: CI event contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Prepare isolated YAML parser
+        run: |
+          python -I -m venv "$RUNNER_TEMP/ci-events"
+          "$RUNNER_TEMP/ci-events/bin/python" -I -m pip --isolated --disable-pip-version-check install \
+            --only-binary=:all: --require-hashes --retries 2 --timeout 15 -r .github/scripts/ci-events-requirements.txt
+      - name: Run CI event contract
+        run: '"$RUNNER_TEMP/ci-events/bin/python" -I -B .github/scripts/test_ci_events.py'
+
   markdown:
     name: Markdown and local links
     runs-on: ubuntu-latest
@@ -93,7 +112,7 @@ jobs:
           python3 -I -B -m unittest discover -s .github/scripts -p 'test_codex_review.py' -v
 
   required:
-    needs: [route, markdown, core-ubuntu, windows-build, development]
+    needs: [route, markdown, events, core-ubuntu, windows-build, development]
     if: always()
     strategy:
       fail-fast: false
@@ -111,18 +130,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require Markdown and the expected suite outcome
+      - name: Require the CI event contract, Markdown and the expected suite outcome
         env:
           ROUTE: ${{ needs.route.result }}
           DOCS_ONLY: ${{ needs.route.outputs.docs_only }}
           FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           MARKDOWN: ${{ needs.markdown.result }}
+          CONTRACT: ${{ needs.events.result }}
           LIGHTWEIGHT: ${{ github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           SUITE: ${{ matrix.suite }}
           DEVELOPMENT: ${{ needs.development.result }}
           RESULT: ${{ needs[matrix.suite].result }}
         shell: bash
         run: |
+          [[ "$CONTRACT" == success ]]
           [[ "$ROUTE" == success && "$MARKDOWN" == success ]]
           [[ "$DOCS_ONLY" == true || "$DOCS_ONLY" == false ]]
           if [[ "$SUITE" == windows-build ]]; then
