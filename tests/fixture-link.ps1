@@ -8,6 +8,8 @@ param(
     [ValidatePattern('^[0-9A-F]{96}$')][string]$RemoveIdentity
 )
 $ErrorActionPreference = 'Stop'
+if ([IO.Path]::GetDirectoryName($Root) -ne (Join-Path (Split-Path $PSScriptRoot) 'artifacts') -or
+    [IO.Path]::GetFileName($Root) -cnotmatch '^fixture-[0-9a-f]{32}$') { throw 'Expected a private test generation.' }
 foreach ($name in $Path,$Destination) {
     $full = [IO.Path]::GetFullPath($name)
     if (!$full.StartsWith("$Root\", [StringComparison]::OrdinalIgnoreCase)) { throw "Outside fixture: $name" }

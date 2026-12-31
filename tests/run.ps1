@@ -117,9 +117,10 @@ try {
     # far as compilation, even when no development status files exist there.
     $aliasTree = Join-Path $scenario 'alias'
     $aliasBin = New-Item -ItemType Directory -Path "$aliasTree/bin/avalonia"
+    Copy-Item "$root/build.ps1","$root/development-instance.ps1" $aliasTree
+    Save-TestInputs $aliasTree
     $link = @{Root=$fixtureRoot; Path="$aliasBin/F10Recorder.Desktop.exe"; Destination=(Read-TestProcess $running.UiProcessId).Path; Kind="HardLink"}
     $linkId = & "$PSScriptRoot/fixture-link.ps1" @link
-    Copy-Item "$root/build.ps1","$root/development-instance.ps1" $aliasTree
     & {
         $run = "$aliasTree/build.ps1"
         Assert-LaunchFailure 'Cannot replace running' @('-Offline')
@@ -168,7 +169,6 @@ try {
     }
 } finally { Stop-TestSettings $root $persistent }
 & "$PSScriptRoot/fixture-link.ps1" @link -RemoveIdentity $linkId
-Save-TestInputs $aliasTree
 
 # A copied report is never authority to quit the instance it describes.
 # Exercise busy reports without accepting work or recording on this desktop.
