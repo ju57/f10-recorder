@@ -18,7 +18,8 @@ class Installation(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        # Windows runners can supply an 8.3 alias for TEMP. Use one canonical checkout identity.
+        self.root = Path(directory.name).resolve(strict=True)
         self.artifacts = self.root / "artifacts"
         self.artifacts.mkdir()
         self.environment = dict(os.environ, CODEX_THREAD_ID=str(uuid.uuid4()))
