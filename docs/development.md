@@ -380,7 +380,11 @@ left alone. Only `-Launch` opens F10 normally and can activate recording.
 
 1. At development assignment startup run the [compact ledger check](../tests/artifact-lifecycle.md#assignment-startup-and-interrupted-development)
    with the verified Git common directory. Inspect only flagged operations
-   and pending handoff journals. Preserve ambiguous commitments.
+   and pending handoff journals. Preserve ambiguous commitments. Create
+   new linked checkouts in a dedicated sibling directory outside every
+   checkout. Follow [placement checks](../tests/artifact-lifecycle.md#merged-worktrees).
+   For multiple writers, record the [roster](#multi-writer-closeout) as
+   writers join, including integration, CI and follow-up work.
 2. Register [build consumers](#development-storage) and [publication leases](#application-publications)
    before use. Record owner, checkout, purpose and release responsibility.
    At completion, cancellation or abandonment, confirm shutdown and account
@@ -442,6 +446,52 @@ the new command. Admission probes actual capacity again after the attempt.
 For wrappers without these options, close the eligible assignment separately
 and retry admission. Report remaining headroom by volume and preserve
 all other commitments. Correct underestimated plans before retrying.
+
+### Multi-writer closeout
+
+The coordinator must account for every assignment before reporting
+closeout. Compare the roster with claims, handoffs and Git registrations.
+Keep each expected entry through final verification, including missing
+releases. Never derive membership from available releases or a branch
+prefix. Pin final tips independently of the releases.
+
+Use the [single-checkout safeguards](#assignment-maintenance) for each
+entry. Include `reviewedHead` in each release with the full, independently
+verified PR head SHA. For direct integration use the verified integration
+commit. For squash or rebase include `integration` as above. Use unique
+external evidence per release with the exact task tip as its `build`.
+Keep the roster directly under primary `artifacts/` and review its bytes
+and each release digest. A partial example follows.
+
+```json
+{
+  "expected": [
+    {"owner": "original session", "target": "D:/worktrees/task", "branch": "topic", "tip": "full SHA"},
+    {"owner": "coordinator", "target": "D:/worktrees/integration", "branch": "integration", "tip": "full SHA"}
+  ],
+  "releases": [
+    {"target": "D:/worktrees/task", "release": "D:/primary/artifacts/task.json", "digest": "release SHA-256"}
+  ]
+}
+```
+
+From a separate checkout with exclusive coordination, assess first.
+Use the roster's lowercase SHA-256. Execute only authorized targets.
+Omit `--target` on execution only if every eligible item is authorized.
+
+```powershell
+python -B tests/artifact_roster.py --roster $roster --digest $digest
+python -B tests/artifact_roster.py --roster $roster --digest $digest --execute --target $absolutePath
+```
+
+Save the JSON report externally. Missing and blocked entries return
+nonzero even when another checkout retires. Report the reason, owner
+and next action separately from engineering results. Only `complete: true`
+means every item has retired. On interruption follow the
+[reconciliation steps](#assignment-maintenance) before a fresh release.
+Keep completed entries and their original releases. A rerun verifies
+their journals, evidence, integration, retained branches and absent
+checkouts without replaying removal. Review the new digest after edits.
 
 ## Development storage
 

@@ -457,15 +457,25 @@ rule or retry an uncertain removal without reconciling its result.
 
 1. From another checkout, identify the exact registered linked worktree,
    full branch ref and current tip. Exclude the primary checkout, current
-   working tree, locked, detached, redirected or nested worktrees and any
-   active session, process or reservation. Confirm the owner has released
-   it. Keep required evidence and checkpoints outside it.
+   working tree, locked, detached or redirected worktrees and any active
+   session, process or reservation. Confirm the owner has released it.
+   Keep required evidence and checkpoints outside it. Use a separate
+   sibling location for new checkouts. Exclude nested checkouts in
+   either direction. The only exception within the primary checkout is
+   an independently registered leaf below its ignored `artifacts/` area,
+   outside `evidence/`, with no primary tracked paths there, intervening
+   repository or contained registration.
 2. Refresh the verified origin. Confirm that the **current tip** was merged
    into `main`. Check the merged PR's repository, branch, exact original
    head, base and merge commit on current `main`. This also covers squash
    and rebase merges. For a direct Git merge verify the integration record
    and ancestry of the tip on current `main`. An old merge of the same
    branch name, a closed PR or a newer local commit does not qualify.
+   For [multi-writer closeout](../docs/development.md#multi-writer-closeout),
+   verify each exact released tip is an ancestor of the pinned reviewed
+   head or is that head. Compare the entire reviewed change from its
+   unique merge base with the exact linear landing range for squash
+   or rebase. Reject partial matches or ambiguous history.
 3. Recheck the registration, head, branch and contents. Inspect ignored
    paths explicitly because Git may remove ignored files in a clean tree.
 

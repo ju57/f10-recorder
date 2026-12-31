@@ -65,14 +65,15 @@ class Installation(unittest.TestCase):
 
         primary = self.root
         body = "$fixtureResult.Build = 'fresh'"
+        (primary / ".gitignore").write_bytes(b"artifacts/\n")
         (primary / "tests").mkdir()
         (primary / "tests/publication.ps1").write_text(body)
-        subprocess.run(["git", "add", "tests"], cwd=primary, check=True)
+        subprocess.run(["git", "add", "tests", ".gitignore"], cwd=primary, check=True)
         subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
                         "commit", "--allow-empty", "-qm", "base"], cwd=self.root, check=True)
         subprocess.run(["git", "branch", "-M", "main"], cwd=primary, check=True)
-        subprocess.run(["git", "worktree", "add", "-qb", "trial", "linked"], cwd=primary, check=True)
-        self.root /= "linked"
+        subprocess.run(["git", "worktree", "add", "-qb", "trial", "artifacts/linked"], cwd=primary, check=True)
+        self.root /= "artifacts/linked"
         result = self.invoke("publication", body)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.root / "artifacts").exists())

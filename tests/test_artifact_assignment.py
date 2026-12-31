@@ -33,7 +33,7 @@ class Assignment(unittest.TestCase):
         self.git("commit", "-qm", "base")
         self.tip = self.git("rev-parse", "HEAD")
         self.git("update-ref", "refs/remotes/origin/main", self.tip)
-        self.target = self.repo / "linked"
+        self.target = self.repo / "artifacts/linked"
         self.git("worktree", "add", "-qb", "trial", str(self.target))
         self.base = self.repo / "artifacts"
         source = self.base / "run"
@@ -54,10 +54,81 @@ class Assignment(unittest.TestCase):
                                "--release", self.release, "--digest", digest, *extra],
                               cwd=self.repo, text=True, capture_output=True)
 
+    def roster(self, *args):
+        path = self.base / "roster.json"
+        path.write_text(json.dumps(dict(expected=self.expected, releases=self.releases)))
+        result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("artifact_roster.py"),
+                                 "--roster", path, "--digest", hashlib.sha256(path.read_bytes()).hexdigest(),
+                                 *args], cwd=self.repo, text=True, capture_output=True)
+        self.assertTrue(result.stdout, result.stderr)
+        return result.returncode, json.loads(result.stdout)["items"]
+
+    def add_release(self, path, request):
+        path.write_text(json.dumps(request))
+        self.releases.append(dict(release=str(path), digest=hashlib.sha256(path.read_bytes()).hexdigest(),
+                                  target=request["target"]))
+
+    def test_reviewed_roster_cannot_duplicate_a_branch(self):
+        self.request.update(reviewedHead=self.tip)
+        identity = {key: self.request[key] for key in ("owner", "tip", "branch", "target")}
+        self.expected = [identity, dict(identity, target=str(self.base / "other"))]
+        self.releases = []
+        self.add_release(self.release, self.request)
+        code, items = self.roster("--execute")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(items[0]["status"], "blocked")
+        self.assertIn("branch", items[0]["reason"])
+        self.assertTrue(self.target.exists())
+
+    def test_multi_writer_squash(self):
+        second = self.repo / "artifacts/integration"
+        self.git("worktree", "add", "-qb", "integration", str(second))
+        (second / "feature").write_text("feature")
+        self.git("-C", str(second), "add", "feature")
+        self.git("-C", str(second), "commit", "-qm", "integrate")
+        head = self.git("rev-parse", "integration")
+        self.git("merge", "--squash", "integration")
+        self.git("commit", "-qm", "land")
+        landed = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", landed)
+        self.request.update(reviewedHead=head, integration=[self.tip, landed])
+        source = self.base / "run"
+        receipt = capture(self.base / "evidence", 291, "second", "passed", head, [source], [source / "result.txt"])
+        other = dict(self.request, target=str(second), branch="integration", tip=head, execution="second",
+                     sha256=receipt["sha256"], owner="coordinator")
+        self.expected = [{key: req[key] for key in ("owner", "tip", "branch", "target")}
+                         for req in (self.request, other)]
+        self.releases = []
+        self.add_release(self.release, self.request)
+        code, items = self.roster()
+        self.assertNotEqual(code, 0)
+        self.assertEqual([row["status"] for row in items], ["eligible", "missing"], items)
+        self.assertEqual(items[1]["owner"], "coordinator")
+        self.assertTrue(items[1]["followUp"])
+        self.assertTrue(items[1]["reason"])
+        self.assertFalse(Path(str(self.release) + ".jsonl").exists())
+        self.add_release(self.base / "second.json", other)
+        code, items = self.roster("--execute", "--target", self.target)
+        self.assertEqual(code, 0, items)
+        self.assertEqual([row["status"] for row in items], ["retired", "eligible"])
+        self.assertFalse(self.target.exists())
+        self.assertTrue(second.exists())
+        self.git("worktree", "lock", str(second))
+        code, items = self.roster("--execute")
+        self.assertNotEqual(code, 0)
+        self.assertEqual([row["status"] for row in items], ["retired", "blocked"])
+        self.assertIn("Locked", items[1]["reason"])
+        self.git("worktree", "unlock", str(second))
+        code, items = self.roster("--execute")
+        self.assertEqual(code, 0, items)
+        self.assertEqual([row["status"] for row in items], ["retired", "retired"])
+        self.assertEqual(self.git("rev-parse", "integration"), head)
+        self.assertTrue(Path(receipt["path"]).is_file())
+
     def test_interrupted_assignment_is_visible_at_startup(self):
         from artifact_startup import startup
 
-        self.request["owner"] = str(uuid.uuid4())
+        self.request.update(owner=str(uuid.uuid4()), reviewedHead=self.tip)
         self.release.write_text(json.dumps(self.request))
         digest = hashlib.sha256(self.release.read_bytes()).hexdigest()
         script = """
@@ -78,6 +149,13 @@ close(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
         entry, = startup(db)["pending"]
         self.assertEqual(entry["cwd"], str(self.target))
         self.assertEqual(entry["journal"], str(self.release) + ".jsonl")
+        self.expected = [{key: self.request[key] for key in ("owner", "tip", "branch", "target")}]
+        self.releases = []
+        self.add_release(self.release, self.request)
+        code, items = self.roster("--execute")
+        self.assertNotEqual(code, 0)
+        self.assertIn("interrupted", items[0]["reason"])
+        self.assertTrue(self.target.exists())
         journal = Path(entry["journal"])
         reviewed = hashlib.sha256(journal.read_bytes()).hexdigest()
 
@@ -103,7 +181,9 @@ close(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
         self.assertIn("reconciled", journal.read_text())
         self.assertNotEqual(self.invoke().returncode, 0)
         self.release = self.base / "fresh.json"
-        self.assertEqual(self.invoke().returncode, 0)
+        self.releases = []
+        self.add_release(self.release, self.request)
+        self.assertEqual(self.roster("--execute")[0], 0)
         self.assertFalse(self.target.exists())
 
     def test_completed_investigation_without_pr(self):
@@ -163,6 +243,20 @@ close(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
         sealed.write_text(json.dumps(inventory([tools], hash_files=True)))
         self.request.update(metadata=hashlib.sha256(sealed.read_bytes()).hexdigest())
         return tools
+
+    def test_roster_assesses_sealed_metadata_without_moving_it(self):
+        tools = self.seal_metadata()
+        self.request.update(reviewedHead=self.tip)
+        self.expected = [{key: self.request[key] for key in ("owner", "tip", "branch", "target")}]
+        self.releases = []
+        self.add_release(self.release, self.request)
+        code, items = self.roster()
+        self.assertEqual(code, 0, items)
+        self.assertTrue(tools.is_dir())
+        self.assertFalse((self.base / "evidence/291/trial.metadata").exists())
+        (self.target / ".gitignore").write_text("dirty")
+        self.assertNotEqual(self.roster("--execute")[0], 0)
+        self.assertTrue(tools.is_dir())
 
     def test_move_reviewed_build_metadata_before_normal_removal(self):
         self.seal_metadata()

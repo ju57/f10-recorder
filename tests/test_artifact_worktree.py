@@ -25,7 +25,7 @@ class WorktreeTests(unittest.TestCase):
         self.git("add", ".gitignore")
         self.git("commit", "-qm", "base")
         self.tip = self.git("rev-parse", "HEAD")
-        self.target = self.repo / "linked"
+        self.target = self.repo / "artifacts/linked"
         self.store = self.repo / "artifacts" / "evidence"
         self.state = dict(owner="writer", released=True, idle=True, consumers=[], unresolved=[])
 
@@ -39,6 +39,31 @@ class WorktreeTests(unittest.TestCase):
         self.options = dict(repository=self.repo, target=self.target, branch=branch, tip=self.tip,
                             owner="writer", read_state=self.state.copy, store=self.store, issue=289,
                             execution=branch, sha256=self.receipt["sha256"], main="refs/heads/main")
+
+    def test_sibling_checkout(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.target = Path(temporary.name).resolve() / "linked"
+        self.checkout("trial")
+        retire(**self.options)
+        self.assertFalse(self.target.exists())
+
+    def test_nested_linked_child_and_parent_both_protected(self):
+        self.checkout("trial")
+        nested = self.target / "artifacts/child"
+        self.git("worktree", "add", "-qb", "child", str(nested))
+        with self.assertRaisesRegex(ValueError, "Nested"):
+            retire(**self.options)
+        with self.assertRaisesRegex(ValueError, "Nested"):
+            retire(**dict(self.options, target=nested, branch="child"))
+        self.assertTrue(nested.exists())
+
+    def test_unsafe_placement(self):
+        self.target = self.repo / "linked"
+        self.checkout("trial")
+        with self.assertRaisesRegex(ValueError, "placement"):
+            retire(**self.options)
+        self.assertTrue(self.target.exists())
 
     def test_blockers(self):
         self.checkout("trial")
@@ -72,6 +97,29 @@ class WorktreeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hidden"):
             retire(**(self.options | {"read_state": read_state}))
         self.assertEqual((self.target / ".gitignore").read_text(), "keep")
+
+    def test_contributor_in_reviewed_squash(self):
+        self.checkout("trial")
+        (self.target / "file").write_text("contribution")
+        self.git("-C", str(self.target), "add", "file")
+        self.git("-C", str(self.target), "commit", "-qm", "task")
+        task = self.git("rev-parse", "trial")
+        self.options["tip"] = task
+        self.git("switch", "-qc", "integration", "trial")
+        (self.repo / "file").write_text("reviewed")
+        self.git("commit", "-qam", "review")
+        head = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "main")
+        self.git("merge", "--squash", "integration")
+        self.git("commit", "-qm", "landed")
+        landed = self.git("rev-parse", "HEAD")
+        self.options["integration"] = (self.tip, landed)
+        for wrong in (task, head[:8], landed):
+            with self.assertRaises(ValueError):
+                retire(**self.options, reviewed_head=wrong)
+        retire(**self.options, reviewed_head=head)
+        self.assertEqual(self.git("rev-parse", "trial"), task)
+        self.assertFalse(self.target.exists())
 
     def test_squash(self):
         self.checkout("trial")

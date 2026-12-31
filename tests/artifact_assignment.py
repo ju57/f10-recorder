@@ -26,7 +26,7 @@ BUILD_RECORD = re.compile(
     rf"|build-close\.pending\.{GENERATION}\.complete)")
 
 
-def transfer_metadata(target, release, state, refresh, record):
+def transfer_metadata(target, release, state, refresh, record, *, assess=False):
     """Relocate reviewed compact build records intact after build lock release."""
     store = release.parent / "evidence"
     archive = destination(store, state["issue"], state["execution"]).with_suffix(".metadata")
@@ -87,6 +87,10 @@ def transfer_metadata(target, release, state, refresh, record):
     if not complete or not (target / ".tools/build.lock").is_file():
         raise ValueError("Expected completed build closeout and idle lock")
 
+    if assess:
+        if os.path.lexists(archive):
+            raise ValueError("Reconcile existing metadata archive")
+        return roots
     archive.mkdir()
     record("transfer", archive=str(archive), files=expected)
     if refresh() != state or files(target) != expected:
@@ -135,23 +139,32 @@ def reconcile(release, digest, database, reviewed):
         os.fsync(stream.fileno())
 
 
-def close(release, digest, database, protected=()):
+def reviewed_json(path, digest):
+    data = checked_path(path).read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("Assignment changed. Review release again")
+    state = json.loads(data, object_pairs_hook=unique_fields)
+    if not isinstance(state, dict):
+        raise ValueError("Expected reviewed JSON object")
+    return state
+
+
+def close(release, digest, database, protected=(), *, assess=False, guard=None):
     release = checked_path(release)
     if release.parent != database.parent or release.suffix != ".json":
         raise ValueError("Expected reviewed release JSON directly under primary artifacts")
 
     def read_state():
-        data = checked_path(release).read_bytes()
-        if hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError("Assignment changed. Review release again")
-        return json.loads(data, object_pairs_hook=unique_fields)
+        if guard:
+            guard()
+        return reviewed_json(release, digest)
 
     assignment = read_state()
 
     def refresh():
         state = read_state()
         for row in startup(database)["pending"]:
-            if not row["volumes"] and row["journal"] == str(audit):
+            if not assess and not row["volumes"] and row["journal"] == str(audit):
                 continue
             paths = [row[key] for key in ("cwd", "plan", "journal") if row[key]]
             if not row["cwd"] or any(checked_path(p).is_relative_to(target) for p in paths):
@@ -162,6 +175,27 @@ def close(release, digest, database, protected=()):
     if not Path(assignment["target"]).is_absolute():
         raise ValueError("Provide the absolute released checkout path")
     target = checked_path(assignment["target"])
+
+    def settle(record):
+        if any(checked_path(p).is_relative_to(target) for p in (__file__, *protected)):
+            raise ValueError("Active command depends on released checkout")
+        if assignment["outcome"] not in ("completed", "cancelled", "abandoned"):
+            raise ValueError("Confirm the terminal assignment outcome")
+
+        def transfer():
+            return transfer_metadata(target, release, assignment, refresh, record, assess=assess)
+
+        retire(database.parent.parent, target, assignment["branch"], assignment["tip"],
+               assignment["owner"], refresh, database.parent / "evidence", assignment["issue"],
+               assignment["execution"], assignment["sha256"], integration=assignment.get("integration"),
+               reviewed_head=assignment.get("reviewedHead"), assess=assess,
+               transfer=transfer if "metadata" in assignment else None)
+
+    if assess:
+        if os.path.lexists(audit):
+            raise ValueError(f"Reconcile existing assignment journal: {audit}")
+        return settle(None)
+
     with audit.open("x", encoding="utf-8") as stream:
         def record(stage, **details):
             row = dict(stage=stage, timestamp=time.time(), digest=digest, assignment=assignment, **details)
@@ -176,18 +210,7 @@ def close(release, digest, database, protected=()):
         track_retirement(database, audit, target, assignment["owner"])
         record("pending")
         try:
-            if any(checked_path(p).is_relative_to(target) for p in (__file__, *protected)):
-                raise ValueError("Active command depends on released checkout")
-            if assignment["outcome"] not in ("completed", "cancelled", "abandoned"):
-                raise ValueError("Confirm the terminal assignment outcome")
-
-            def transfer():
-                transfer_metadata(target, release, assignment, refresh, record)
-
-            retire(database.parent.parent, target, assignment["branch"], assignment["tip"],
-                   assignment["owner"], refresh, database.parent / "evidence", assignment["issue"],
-                   assignment["execution"], assignment["sha256"], integration=assignment.get("integration"),
-                   transfer=transfer if "metadata" in assignment else None)
+            settle(record)
         except (OSError, ValueError, TypeError, KeyError, sqlite3.Error) as error:
             finish("blocked", reason=str(error),
                    followUp="Retain results. Reconcile ownership, dependencies and journals before a fresh release.")
