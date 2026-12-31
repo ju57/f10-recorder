@@ -72,37 +72,35 @@ def inventory(roots, *, hash_files=False, duplicates=False):
                 if redirected(info) or not stat.S_ISDIR(info.st_mode) or not info.st_ino:
                     raise ValueError(f"Unverified directory: {directory}")
                 directories.append(dict(path=str(directory), volume=str(info.st_dev), fileId=str(info.st_ino)))
-            with os.scandir(directory) as entries:
-                for entry in entries:
-                    path = Path(entry.path)
-                    info = entry.stat(follow_symlinks=False)
-                    if redirected(info):
-                        skipped.append(str(path))
-                    elif stat.S_ISDIR(info.st_mode):
-                        pending.append(path)
-                    elif stat.S_ISREG(info.st_mode):
-                        # Windows DirEntry.stat can omit the NTFS identity.
-                        if os.name == "nt":
-                            info = path.lstat()
-                        if not info.st_ino or redirected(info) or not stat.S_ISREG(info.st_mode):
-                            raise ValueError(f"Unverified identity: {path}")
-                        volume = volumes.setdefault(str(info.st_dev), Counter())
-                        volume["paths"] += 1
-                        identity = (info.st_dev, info.st_ino)
-                        if hash_files:
-                            evidence.append(dict(path=str(path), volume=str(info.st_dev), fileId=str(info.st_ino),
-                                                 links=info.st_nlink, bytes=info.st_size, sha256=stable_hash(path, info)))
-                        if identity in seen:
-                            volume["repeatedPaths"] += 1
-                            continue
-                        seen.add(identity)
-                        volume["uniqueBytes"] += info.st_size
-                        if info.st_nlink > 1:
-                            volume["sharedBytes"] += info.st_size
-                        group = root / path.relative_to(root).parts[0] if directory != root else root
-                        groups[str(group)] += info.st_size
-                    elif hash_files:
-                        raise ValueError(f"Unsupported evidence entry: {path}")
+            # Release the directory search handle before inspecting files.
+            # On Windows it can prevent a writer from renaming a parent stage.
+            for name in os.listdir(directory):
+                path = directory / name
+                info = path.lstat()
+                if redirected(info):
+                    skipped.append(str(path))
+                elif stat.S_ISDIR(info.st_mode):
+                    pending.append(path)
+                elif stat.S_ISREG(info.st_mode):
+                    if not info.st_ino:
+                        raise ValueError(f"Unverified identity: {path}")
+                    volume = volumes.setdefault(str(info.st_dev), Counter())
+                    volume["paths"] += 1
+                    identity = (info.st_dev, info.st_ino)
+                    if hash_files:
+                        evidence.append(dict(path=str(path), volume=str(info.st_dev), fileId=str(info.st_ino),
+                                             links=info.st_nlink, bytes=info.st_size, sha256=stable_hash(path, info)))
+                    if identity in seen:
+                        volume["repeatedPaths"] += 1
+                        continue
+                    seen.add(identity)
+                    volume["uniqueBytes"] += info.st_size
+                    if info.st_nlink > 1:
+                        volume["sharedBytes"] += info.st_size
+                    group = root / path.relative_to(root).parts[0] if directory != root else root
+                    groups[str(group)] += info.st_size
+                elif hash_files:
+                    raise ValueError(f"Unsupported evidence entry: {path}")
     result = {"volumes": volumes, "groupsByFirstObservation": dict(groups.most_common()),
               "skippedLinks": skipped, "uniqueBytes": sum(groups.values())}
     if hash_files:

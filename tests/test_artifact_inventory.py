@@ -20,6 +20,30 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(result["uniqueBytes"], 21)
             self.assertEqual(group["bytes"], 7)
 
+    @unittest.skipUnless(os.name == "nt", "Windows directory move semantics")
+    def test_monitor_does_not_hold_enumeration_during_file_checks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            stage = Path(temporary, "stage")
+            application = stage / "application"
+            application.mkdir(parents=True)
+            (application / "file").write_bytes(b"fixture")
+            pending = stage.with_name("pending")
+            original = Path.lstat
+            moved = False
+
+            def check(path):
+                nonlocal moved
+                if path.parent == application:
+                    stage.rename(pending)
+                    pending.rename(stage)
+                    moved = True
+                return original(path)
+
+            with patch.object(Path, "lstat", check):
+                result = inventory([temporary])
+            self.assertTrue(moved)
+            self.assertEqual(result["uniqueBytes"], 7)
+
     def test_shared_fixture_is_counted_once_across_runs(self):
         artifacts = Path(__file__).resolve().parents[1] / "artifacts"
         artifacts.mkdir(exist_ok=True)
