@@ -380,7 +380,15 @@ left alone. Only `-Launch` opens F10 normally and can activate recording.
 
 1. At development assignment startup run the [compact ledger check](../tests/artifact-lifecycle.md#assignment-startup-and-interrupted-development)
    with the verified Git common directory. Inspect only flagged operations
-   and pending handoff journals. Preserve ambiguous commitments.
+   and pending handoff journals. Preserve ambiguous commitments. Create
+   new linked checkouts in a dedicated sibling directory outside every
+   checkout. Run `python -B tests/artifact_roster.py --preflight $absolutePath`
+   immediately before `git worktree add` under exclusive coordination.
+   Stop on a nonzero exit. Use the same unused absolute path directly
+   under the existing sibling directory. The [legacy placement exception](../tests/artifact-lifecycle.md#merged-worktrees)
+   applies only when retiring existing checkouts.
+   For multiple writers, record the [roster](#multi-writer-closeout) as
+   writers join, including integration, CI and follow-up work.
 2. Register [build consumers](#development-storage) and [publication leases](#application-publications)
    before use. Record owner, checkout, purpose and release responsibility.
    At completion, cancellation or abandonment, confirm shutdown and account
@@ -442,6 +450,60 @@ the new command. Admission probes actual capacity again after the attempt.
 For wrappers without these options, close the eligible assignment separately
 and retry admission. Report remaining headroom by volume and preserve
 all other commitments. Correct underestimated plans before retrying.
+
+### Multi-writer closeout
+
+The coordinator must account for every assignment before reporting
+closeout. Compare the roster with claims, handoffs and Git registrations.
+Keep each expected entry through final verification, including missing
+releases. Never derive membership from available releases or a branch
+prefix. Pin final tips, reviewed heads and landing ranges independently
+of the releases using the verified PR and main history. Use
+`"integration": null` for direct ancestry in each expected entry.
+
+Use the [single-checkout safeguards](#assignment-maintenance) for each
+entry. Include `reviewedHead` in each release with the full, independently
+verified PR head SHA. For direct integration use the verified integration
+commit. For squash or rebase include `integration` as above. Use unique
+external evidence per release with the exact task tip as its `build`.
+Keep the roster directly under primary `artifacts/` and review its bytes
+and each release digest. A partial example follows.
+
+```json
+{
+  "expected": [
+    {"owner": "original session", "target": "D:/worktrees/task", "branch": "topic",
+     "tip": "task SHA", "reviewedHead": "PR SHA", "integration": ["before SHA", "landed SHA"]},
+    {"owner": "coordinator", "target": "D:/worktrees/integration", "branch": "integration",
+     "tip": "PR SHA", "reviewedHead": "PR SHA", "integration": ["before SHA", "landed SHA"]}
+  ],
+  "releases": [
+    {"target": "D:/worktrees/task", "release": "D:/primary/artifacts/task.json", "digest": "release SHA-256"}
+  ]
+}
+```
+
+From a separate checkout with exclusive coordination, assess first.
+Use the roster's lowercase SHA-256. Execute only authorized targets.
+Omit `--target` on execution only if every eligible item is authorized.
+
+```powershell
+python -B tests/artifact_roster.py --roster $roster --digest $digest
+python -B tests/artifact_roster.py --roster $roster --digest $digest --execute --target $absolutePath
+```
+
+Save the JSON report externally. Missing and blocked entries return
+nonzero even when another checkout retires. Report the reason, owner
+and next action separately from engineering results. Only `complete: true`
+means every item has retired. On interruption follow the
+[reconciliation steps](#assignment-maintenance) before a fresh release.
+Keep completed entries and their original releases. A rerun verifies
+their journals, evidence, sealed metadata archives, integration, retained
+branches and absent checkouts without replaying removal. If the worktree
+journal already records verified removal but the assignment was interrupted,
+reconcile with the original owner as above and rerun assessment with the
+original release. Preserve incomplete proofs for investigation.
+Review the new digest after edits.
 
 ## Development storage
 
