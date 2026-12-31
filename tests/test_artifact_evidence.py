@@ -164,6 +164,13 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertFalse(any((self.store / "284" / "stale").glob("*.json")))
         self.assertEqual(file.read_bytes(), b"changed")
 
+    def test_new_empty_subdirectory_blocks_removal(self):
+        self.source.mkdir(parents=True)
+        capture(self.store, 284, "extra", "passed", "test", [self.source])
+        (self.source / "unknown").mkdir()
+        with self.assertRaises(ValueError):
+            verify(self.store, 284, "extra", sources=[self.source])
+
     def test_empty_root_replacement_is_drift(self):
         self.source.mkdir(parents=True)
         capture(self.store, 284, "empty", "passed", "test", [self.source])

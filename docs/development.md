@@ -187,8 +187,12 @@ before launching MSBuild, including publication builds. Allow 1 GiB for
 checkout writes, 512 MiB for scratch, 2 GiB for an online package restore
 and 64 MiB per allocation for shutdown. Shared cache and temporary volumes
 count even when they differ from the checkout. The command checks free
-space and growth of the private output directories every two seconds and
-on exit. The primary checkout keeps admission and settlement receipts
+space and growth every two seconds and on exit. Checkout outputs, the
+F10Recorder-SDK directory under TEMP and package versions named by the
+target locks have separate limits even on one drive. Concurrent restores
+can contribute to measured growth in these shared locations. Admission
+refusal leaves the previous successful build receipts in place.
+The primary checkout keeps admission and settlement receipts
 in `artifacts/development`. If interrupted, inspect the pending run before
 retrying. A new process cannot reclaim another owner's reservation.
 
@@ -474,12 +478,15 @@ hold when finished, triggering any pending closeout under the build lock.
 Inspect `Consumers`, `ClosePending`, `Evidence` and `Exclusions`. Retry
 `-CloseBuild` with the same issue and store after resolving blockers.
 Closeout archives the verified inventory before each removal and the
-journal afterwards. Preserve pending, partial or ambiguous records.
+journal afterwards. A partial retirement or failed journal transfer stops
+the sweep. Keep `.tools/build-close.pending.journal` with the original
+log. Retry verifies the transfer even if the output tree has gone.
+Reconcile partial or damaged records before proceeding.
 For worktree retirement, check local records separately. Match
 `bin/avalonia`, `.tools/nuget-http` and `.tools/obj-{Core,Windows,Desktop}`
 owner pointers to generation IDs, inventory SHA-256 and build IDs.
 Match each completed retirement log to its generation and archived copy.
-Retain `.tools/build-<id>/manifest.json`, `build-<id>.json` plans,
+Retain `.tools/build-<id>/manifest.json`, `build-<id>.json` plans and journal receipts,
 `build-consumer-<id>.json.released` and `build-close.pending.<id>.complete`
 under `.tools` until verified transfer. Account for `.tools/restore.json`,
 the CLI first-use sentinel under `.tools/home/.dotnet` and the idle

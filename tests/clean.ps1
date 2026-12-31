@@ -156,8 +156,20 @@ try {
     $null = & $tool -ReleaseBuild @reference
     if (!(& $tool -Build -WhatIf).ReclaimableBytes) { throw 'Release did not clear dependency.' }
     $separate = "$root/producer"
+    $env:F10_NUGET_CACHE = "$root/shared/producer-packages"
+    [void][IO.Directory]::CreateDirectory($env:F10_NUGET_CACHE)
     git init --quiet $root
     if ($LASTEXITCODE) { throw 'Could not create fixture evidence checkout.' }
+    Push-Location $root
+    try {
+        $null = & python -B "$PSScriptRoot/artifact_reservations.py" init
+        if ($LASTEXITCODE) { throw 'Failed to initialize isolated ledger.' }
+    } finally { Pop-Location }
+    function Get-PendingRetirement {
+        $state = & python -SB "$PSScriptRoot/artifact_startup.py" "$root/.git" | ConvertFrom-Json
+        if ($LASTEXITCODE) { throw 'Could not inspect fixture startup.' }
+        $state.pending
+    }
     [void][IO.Directory]::CreateDirectory("$separate/tests")
     [void][IO.Directory]::CreateDirectory("$separate/.tools")
     [IO.File]::WriteAllText("$separate/.tools/build.lock", '')
@@ -165,6 +177,9 @@ try {
         Copy-Item -LiteralPath $script.FullName -Destination $separate
     }
     Copy-Item "$PSScriptRoot/artifact_evidence.py","$PSScriptRoot/artifact_inventory.py" "$separate/tests"
+    foreach ($module in 'artifact_startup','artifact_reservations','artifact_preflight') {
+        Copy-Item "$PSScriptRoot/$module.py" "$separate/tests"
+    }
     $producer = "$separate/clean.ps1"
     $output = "$separate/projects/F10Recorder.Core/obj"
     [void][IO.Directory]::CreateDirectory($output)
@@ -179,6 +194,7 @@ try {
     $null = & $producer -HoldBuild @reference
     $closing = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive"
     if (!$closing.Consumers -or !(Test-Path $output)) { throw 'Closeout ignored consumer.' }
+    if ((Get-PendingRetirement).cwd -ne [IO.Path]::GetFullPath($separate)) { throw 'Startup lost pending build.' }
     $reader = [IO.File]::OpenRead("$output/project.assets.json")
     try {
         $blocked = & $producer -ReleaseBuild @reference
@@ -189,11 +205,60 @@ try {
     if (!$drift.ClosePending -or $drift.RemovedBytes) { throw 'Retry ignored changed output.' }
     [IO.File]::WriteAllText("$output/project.assets.json", '{}')
     $released = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive"
+    if (Get-PendingRetirement) { throw 'Startup reports settled build.' }
     if ((Test-Path $output) -or $released.RemovedBytes -ne 2 -or
         !(Test-Path "$root/archive/286/*/*.json")) {
         throw "Missing retirement or evidence. $($released.Exclusions)"
     }
+    # Lose the evidence writer after retirement starts. Retry with no output tree.
+    [void][IO.Directory]::CreateDirectory($output)
+    [IO.File]::WriteAllText("$output/project.assets.json", '{}')
+    $next = [guid]::NewGuid().ToString('N')
+    $held = [HeldPublication]::new($output, $false)
+    try { [IO.File]::WriteAllText("$record.$next.inventory.json", ($held.Inventory | ConvertTo-Json -Compress)) }
+    finally { $held.Dispose() }
+    $hash = (Get-FileHash "$record.$next.inventory.json").Hash
+    [IO.File]::WriteAllText("$record.owner", "$next $hash $('B'*64)")
+    $capture = "$separate/tests/artifact_evidence.py"
+    $later = "$separate/projects/F10Recorder.Windows/obj"
+    [void][IO.Directory]::CreateDirectory($later)
+    [IO.File]::WriteAllText("$later/project.assets.json", '{}')
+    $held = [HeldPublication]::new($later, $false)
+    $record = "$separate/.tools/obj-Windows"
+    try { [IO.File]::WriteAllText("$record.$next.inventory.json", ($held.Inventory | ConvertTo-Json -Compress)) }
+    finally { $held.Dispose() }
+    $hash = (Get-FileHash "$record.$next.inventory.json").Hash
+    [IO.File]::WriteAllText("$record.owner", "$next $hash $('B'*64)")
+    try {
+        & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive" -Verbose 4>&1 2>$null |
+            ForEach-Object {
+                if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message -match '^Removed .*project.assets.json$') {
+                    [IO.File]::Move($capture, "$capture.offline")
+                }
+            }
+    } catch { if ($_ -notmatch 'evidence') { throw } }
+    if ((Test-Path $output) -or !(& $producer -Report).ClosePending) { throw 'Lost incomplete transfer.' }
+    if (!(Test-Path "$later/project.assets.json")) { throw 'Continued after failed journal transfer.' }
+    Push-Location $separate
+    try {
+        & python -B "$separate/tests/artifact_reservations.py" build-settled 2>$null
+        if (!$LASTEXITCODE -or !(Get-PendingRetirement)) { throw 'Unfinished closeout bypassed startup.' }
+    } finally { Pop-Location }
+    [IO.File]::Move("$capture.offline", $capture)
+    $retry = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive"
+    if ($retry.ClosePending -or !$retry.Evidence -or
+        !(Select-String -LiteralPath $retry.Evidence[0] -SimpleMatch 'Complete. Free')) {
+        throw 'Retry completed without archiving the retirement journal.'
+    }
+    foreach ($manifest in Get-ChildItem "$separate/.tools/build-*/manifest.json") {
+        if (!(Test-Path "$root/archive/286/$($manifest.Directory.Name)/*.json")) {
+            throw 'Retry left unverified local build metadata.'
+        }
+    }
     $dll = "$build/F10Recorder.Desktop.dll"
+    $env:F10_NUGET_CACHE = "$root/shared/packages"
+    $primary = & $tool -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence-store" -WhatIf
+    if (!$primary.ReclaimableBytes) { throw 'Primary evidence location was denied.' }
     [IO.File]::WriteAllText($dll, '321')
     if ((& $tool -Build).RemovedBytes -or !(Test-Path -LiteralPath $dll)) { throw 'Changed build retired.' }
     [IO.File]::WriteAllText($dll, '123')

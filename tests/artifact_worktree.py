@@ -1,6 +1,7 @@
 """Retire released linked checkouts from a separate checkout under assignment coordination."""
 import json
 import os
+import shutil
 import stat
 import time
 from pathlib import Path
@@ -158,6 +159,7 @@ def retire(repository, target, branch, tip, owner, read_state, store, issue, exe
     with journal.open("x", encoding="utf-8") as stream:
         def record(stage):
             row = dict(stage=stage, timestamp=time.time(), owner=owner, path=str(path),
+                       freeBytes=shutil.disk_usage(path.parent).free,
                        branch=ref, tip=tip, main=main, integration=integration, sha256=sha256)
             stream.write(json.dumps(row) + "\n")
             stream.flush()

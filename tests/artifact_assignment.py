@@ -12,6 +12,7 @@ import time
 from artifact_evidence import checked_path, destination, verify
 from artifact_inventory import inventory
 from artifact_preflight import unique_fields
+from artifact_reservations import track_retirement
 from artifact_startup import ledger, startup
 from artifact_worktree import retire
 
@@ -32,13 +33,19 @@ def transfer_metadata(target, release, state, refresh, record):
     sealed = checked_path(release.with_suffix(".metadata.json")).read_bytes()
     if hashlib.sha256(sealed).hexdigest() != state["metadata"]:
         raise ValueError("Review metadata seal again")
-    expected = json.loads(sealed, object_pairs_hook=unique_fields)["files"]
+    seal = json.loads(sealed, object_pairs_hook=unique_fields)
+    expected = seal["files"]
     roots = [target / ".tools"]
     if os.path.lexists(target / "bin"):
         roots.append(target / "bin")
 
     def files(base):
-        return inventory([base / root.name for root in roots], hash_files=True)["files"]
+        current = inventory([base / root.name for root in roots], hash_files=True)
+        directories = [dict(row, path=str(base / Path(row["path"]).relative_to(target)))
+                       for row in seal["directories"]]
+        if current["directories"] != directories:
+            raise ValueError("Build metadata changed: directory membership")
+        return current["files"]
 
     if files(target) != expected:
         raise ValueError("Build metadata changed")
@@ -110,12 +117,17 @@ def close(release, digest, database, protected=()):
     def refresh():
         state = read_state()
         for row in startup(database)["pending"]:
+            if not row["volumes"] and row["journal"] == str(audit):
+                continue
             paths = [row[key] for key in ("cwd", "plan", "journal") if row[key]]
             if not row["cwd"] or any(checked_path(p).is_relative_to(target) for p in paths):
                 raise ValueError(f"Reconcile unfinished operation {row['run']} owned by {row['owner']}")
         return state
 
     audit = checked_path(str(release) + ".jsonl")
+    if not Path(assignment["target"]).is_absolute():
+        raise ValueError("Provide the absolute released checkout path")
+    target = checked_path(assignment["target"])
     with audit.open("x", encoding="utf-8") as stream:
         def record(stage, **details):
             row = dict(stage=stage, timestamp=time.time(), digest=digest, assignment=assignment, **details)
@@ -123,11 +135,13 @@ def close(release, digest, database, protected=()):
             stream.flush()
             os.fsync(stream.fileno())
 
+        def finish(stage, **details):
+            record(stage, **details)
+            track_retirement(database, audit, target, assignment["owner"], settled=True)
+
+        track_retirement(database, audit, target, assignment["owner"])
         record("pending")
         try:
-            if not Path(assignment["target"]).is_absolute():
-                raise ValueError("Provide the absolute released checkout path")
-            target = checked_path(assignment["target"])
             if any(checked_path(p).is_relative_to(target) for p in (__file__, *protected)):
                 raise ValueError("Active command depends on released checkout")
             if assignment["outcome"] not in ("completed", "cancelled", "abandoned"):
@@ -141,10 +155,10 @@ def close(release, digest, database, protected=()):
                    assignment["execution"], assignment["sha256"], integration=assignment.get("integration"),
                    transfer=transfer if "metadata" in assignment else None)
         except (OSError, ValueError, TypeError, KeyError, sqlite3.Error) as error:
-            record("blocked", reason=str(error),
+            finish("blocked", reason=str(error),
                    followUp="Retain results. Reconcile ownership, dependencies and journals before a fresh release.")
             raise
-        record("retired")
+        finish("retired")
 
 
 if __name__ == "__main__":

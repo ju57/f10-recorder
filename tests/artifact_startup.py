@@ -58,8 +58,12 @@ def startup(path):
         tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if "allocations" not in tables or ("operation_context" in tables and "development" not in tables):
             raise ValueError("Incomplete reservation ledger. Reconcile existing commitments before recovery")
+        if "retirements" in tables:
+            for run, owner, cwd, journal in db.execute("SELECT run, owner, cwd, journal FROM retirements"):
+                pending[run] = dict(run=run, owner=owner, cwd=cwd, journal=journal, plan=None,
+                                    volumes={}, followUp="Inspect interrupted retirement before retrying.")
         if "development" not in tables:
-            return dict(pending=[])
+            return dict(pending=list(pending.values()))
         # Older ledgers still need owner reconciliation even if context is missing.
         context = ("SELECT * FROM operation_context" if "operation_context" in tables else
                    "SELECT NULL AS run, NULL AS cwd, NULL AS plan, NULL AS journal WHERE 0")

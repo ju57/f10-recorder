@@ -257,6 +257,12 @@ Both read only the shared ledger. An empty `pending` list needs no follow-up.
 A missing or invalid ledger is an error. Follow the
 [initialization safeguards](#shared-disk-reservations) before admission.
 
+Build closeout and assignment retirement register their journal before
+retirement. Entries with empty `volumes` refer to these operations. Check
+the named checkout and journal before retrying. Keep interrupted entries
+for explicit reconciliation. The storage overview also lists blocked
+assignment releases and incomplete worktree journals by target checkout.
+
 Substantial admission registers the run and its context atomically.
 Startup lists each unfinished run with its owner, volume commitments,
 working directory, plan location and any retirement journal. Older records

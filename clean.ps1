@@ -77,6 +77,7 @@ $summary = [ordered]@{
     ClosePending = $false
 }
 $pending = Join-Path $PSScriptRoot '.tools/build-close.pending'
+$transfer = "$pending.journal"
 $intermediates = foreach ($name in 'Desktop','Core','Windows') {
     $scope = "Intermediate$name"
     $summary[$scope] = Measure-Storage "$PSScriptRoot/projects/F10Recorder.$name/obj" 'Successful inventoried project intermediates.'
@@ -128,17 +129,28 @@ function Update-BuildConsumers {
     }
     $summary.Consumers = @(Read-BuildConsumers)
 }
-function Save-BuildEvidence([string]$Path, [string]$Text, [string]$Outcome, [string]$BuildId) {
-    $execution = "build-$([guid]::NewGuid().ToString('N'))"
+function Save-BuildEvidence([string]$Path, [string]$Text, [string]$Outcome, [string]$BuildId,
+                            [string]$Execution = "build-$([guid]::NewGuid().ToString('N'))") {
+    if ($Execution -cnotmatch '\Abuild-[a-f0-9]{32}\z') { throw 'Invalid build evidence identity.' }
     $source = Join-Path $PSScriptRoot ".tools/$execution"
     Assert-DirectStoragePath $source
     [void][IO.Directory]::CreateDirectory($source)
     $manifest = Join-Path $source 'manifest.json'
-    $content = @{ Output=$Path; Record=$Text } | ConvertTo-Json -Compress
-    $stream = [IO.File]::Open($manifest, 'CreateNew', 'Write', 'None')
-    try { $stream.Write([Text.Encoding]::UTF8.GetBytes($content)); $stream.Flush($true) }
-    finally { $stream.Dispose() }
-    $result = & python -B "$PSScriptRoot/tests/artifact_evidence.py" capture --store $EvidenceStore --issue $Issue --execution $execution --source $source --record $manifest --build $BuildId --outcome $Outcome
+    Assert-DirectStoragePath $manifest
+    $content = [ordered]@{ Output=$Path; Record=$Text } | ConvertTo-Json -Compress
+    if ([IO.File]::Exists($manifest)) {
+        if ([IO.File]::ReadAllText($manifest) -cne $content) { throw 'Pending journal content changed.' }
+    } else {
+        $stream = [IO.File]::Open($manifest, 'CreateNew', 'Write', 'None')
+        try { $stream.Write([Text.Encoding]::UTF8.GetBytes($content)); $stream.Flush($true) }
+        finally { $stream.Dispose() }
+    }
+    $reference = @('--store',$EvidenceStore,'--issue',$Issue,'--execution',$execution,'--source',$source)
+    if (Test-Path -LiteralPath "$EvidenceStore/$Issue/$execution") {
+        $result = & python -B "$PSScriptRoot/tests/artifact_evidence.py" verify @reference
+    } else {
+        $result = & python -B "$PSScriptRoot/tests/artifact_evidence.py" capture @reference --record $manifest --build $BuildId --outcome $Outcome
+    }
     if ($LASTEXITCODE) { throw "Unverified evidence at $source." }
     $archive = $result | ConvertFrom-Json
     if (!$archive.verified -or ($Outcome -eq 'passed' -and !$archive.retirementReady)) {
@@ -146,6 +158,31 @@ function Save-BuildEvidence([string]$Path, [string]$Text, [string]$Outcome, [str
     }
     if ($archive.warnings) { Write-Warning "Review archived evidence limits at $($archive.path)." }
     $summary.Evidence.Add($archive.path)
+}
+function Update-RetirementStatus([string]$Action) {
+    Push-Location $PSScriptRoot
+    try {
+        & python -B "$PSScriptRoot/tests/artifact_reservations.py" $Action
+        if ($LASTEXITCODE) { throw "Cannot update retirement status for $pending." }
+    } finally { Pop-Location }
+}
+function Publish-RetirementJournal {
+    Assert-DirectStoragePath $transfer
+    $job = Get-Content -Raw -LiteralPath $transfer | ConvertFrom-Json
+    if ($job.Output -notin $scopes.ForEach({ $summary[$_].Path }) -or
+        $job.Generation -cnotmatch '^[a-f0-9]{32}$' -or $job.BuildId -cnotmatch '^[A-F0-9]{64}$') {
+        throw 'Invalid pending retirement evidence.'
+    }
+    $log = "$(Get-OutputRecordPath $job.Output).$($job.Generation).retirement.log"
+    $stream = Open-StorageRecord $log
+    try {
+        $text = [IO.StreamReader]::new($stream).ReadToEnd()
+        $complete = $text -cmatch '(?m)^Complete\. Free \d+\s*\z' -and !(Test-Path -LiteralPath $job.Output)
+        $outcome = if ($complete) { 'passed' } else { 'partial' }
+        Save-BuildEvidence $job.Output $text $outcome $job.BuildId $job.Execution
+        if (!$complete) { throw "Reconcile partial retirement at $log." }
+        [IO.File]::Move($transfer, "$PSScriptRoot/.tools/build-$([guid]::NewGuid().ToString('N')).json")
+    } finally { $stream.Dispose() }
 }
 function Test-StorageTarget([string]$Path, [string]$Hash, [string]$Generation, [string]$BuildId) {
     $target = [IO.Path]::GetFullPath($Path) + '\'
@@ -213,6 +250,11 @@ function Test-StorageTarget([string]$Path, [string]$Hash, [string]$Generation, [
                 if (!$BuildId) { throw 'Missing verified build identity.' }
                 Save-BuildEvidence $Path $inventory 'passed' $BuildId
                 Assert-Released
+                $job = @{ Output=$Path; Generation=$Generation; BuildId=$BuildId
+                          Execution="build-$([guid]::NewGuid().ToString('N'))" } | ConvertTo-Json -Compress
+                $writer = [IO.File]::Open($transfer, 'CreateNew', 'Write', 'None')
+                try { $writer.Write([Text.Encoding]::UTF8.GetBytes($job)); $writer.Flush($true) }
+                finally { $writer.Dispose() }
             }
             try {
                 if ($Generation) { $held.RetireLocal($PSScriptRoot, $Generation) }
@@ -220,11 +262,14 @@ function Test-StorageTarget([string]$Path, [string]$Hash, [string]$Generation, [
             } catch {
                 $summary.RemovedBytes = $null
                 $summary.Failures.Add("Retirement may be partial. Inspect $prefix.retirement.log. $_")
+                if ($closing) { Publish-RetirementJournal }
                 throw
-            } finally {
-                if ($closing) {
-                    $outcome = if ($summary.Failures.Count) { 'partial' } else { 'passed' }
-                    Save-BuildEvidence $Path ([IO.File]::ReadAllText("$prefix.retirement.log")) $outcome $BuildId
+            }
+            if ($closing) {
+                try { Publish-RetirementJournal }
+                catch {
+                    $summary.Failures.Add("Pending retirement evidence. $_")
+                    throw
                 }
             }
             if (!$summary.Failures.Count) { $summary.RemovedBytes += $bytes }
@@ -265,13 +310,20 @@ if (Test-Path -LiteralPath $lock) {
                 }
                 $Issue = $prior.Issue
                 $EvidenceStore = $prior.Store
+                $closeId = $prior.CloseId
+                if ($closeId -cnotmatch '^[0-9a-f]{32}$') { throw 'Reconcile unregistered closeout.' }
             }
+            $destination = [IO.Path]::GetFullPath($EvidenceStore)
+            Assert-DirectStoragePath $destination
+            $primaryEvidence = $destination.StartsWith("$PSScriptRoot\artifacts\", 'OrdinalIgnoreCase') -and
+                [IO.Directory]::Exists("$PSScriptRoot/.git")
             if (!$Issue -or ![IO.Path]::IsPathFullyQualified($EvidenceStore) -or
-                [IO.Path]::GetFullPath($EvidenceStore).StartsWith("$PSScriptRoot\", 'OrdinalIgnoreCase')) {
+                (!$primaryEvidence -and $destination.StartsWith("$PSScriptRoot\", 'OrdinalIgnoreCase'))) {
                 throw 'Expected an issue and external absolute evidence store.'
             }
             if (!$summary.ClosePending -and $PSCmdlet.ShouldProcess($PSScriptRoot, 'Register build closeout')) {
-                $request = @{ Issue=$Issue; Store=$EvidenceStore } | ConvertTo-Json -Compress
+                $closeId = Update-RetirementStatus build-close
+                $request = @{ Issue=$Issue; Store=$EvidenceStore; CloseId=$closeId } | ConvertTo-Json -Compress
                 $writer = [IO.File]::Open($pending, 'CreateNew', 'Write', 'None')
                 try { $writer.Write([Text.Encoding]::UTF8.GetBytes($request)); $writer.Flush($true) }
                 finally { $writer.Dispose() }
@@ -282,7 +334,11 @@ if (Test-Path -LiteralPath $lock) {
             throw 'Pending closeout requires evidence capture. Retry -CloseBuild.'
         }
         $scopes = @('Build','Dependencies') + $intermediates
+        if ($closing -and (Test-Path -LiteralPath $transfer) -and !$WhatIfPreference) {
+            Publish-RetirementJournal
+        }
         foreach ($scope in $scopes) {
+            if ($summary.Failures.Count) { break }
             if (!$closing -and $PSCmdlet.ParameterSetName -notin 'Report',$scope) { continue }
             $path = $summary[$scope].Path
             if (Test-Path -LiteralPath $path) {
@@ -301,9 +357,11 @@ if (Test-Path -LiteralPath $lock) {
             }
         }
         if ($closing -and $summary.ClosePending -and !$summary.Consumers -and !$excluded.Count -and
+            !(Test-Path -LiteralPath $transfer) -and
             !$summary.Failures.Count -and !$WhatIfPreference -and
             !($scopes | Where-Object { Test-Path -LiteralPath $summary[$_].Path })) {
-            [IO.File]::Move($pending, "$pending.$([guid]::NewGuid().ToString('N')).complete")
+            [IO.File]::Move($pending, "$pending.$closeId.complete")
+            Update-RetirementStatus build-settled
             $summary.ClosePending = $false
         }
         if ($PSCmdlet.ParameterSetName -in 'Report','Publish' -and (Test-Path -LiteralPath "$store/latest.json")) {

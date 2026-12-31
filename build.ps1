@@ -208,6 +208,30 @@ try {
         $plan = Join-Path $tools.FullName "build-$([guid]::NewGuid().ToString('N')).json"
         $budget | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $plan
         $paths = foreach ($rootPath in $roots) { '--remaining'; $rootPath }
+        foreach ($candidate in $inventories) {
+            if ($candidate.Owner) { $paths += '--build-owner', $candidate.Location, $candidate.Owner }
+        }
+        # Keep NuGet's inter-process locks shared across F10 builds without
+        # traversing unrelated TEMP or the entire shared package cache.
+        $paths += '--scratch', (Join-Path ([IO.Path]::GetTempPath()) 'F10Recorder-SDK')
+        if (!$Offline -and !$NoRestore) {
+            $lockName = if ($Publish) { 'packages.win-x64.lock.json' } else { 'packages.lock.json' }
+            $versions = foreach ($name in 'Desktop','Core','Windows') {
+                $lockPath = Join-Path $PSScriptRoot "projects/F10Recorder.$name/$lockName"
+                $locked = Get-Content -Raw -LiteralPath $lockPath | ConvertFrom-Json -AsHashtable
+                foreach ($target in $locked.dependencies.Values) {
+                    foreach ($entry in $target.GetEnumerator()) {
+                        if ($entry.Value.type -eq 'Project') { continue }
+                        if ($entry.Key -notmatch '^[a-z0-9_][a-z0-9_.-]*$' -or
+                            $entry.Value.resolved -notmatch '^[0-9][a-z0-9.+-]*$') { throw 'Invalid package lock.' }
+                        "$($entry.Key)/$($entry.Value.resolved)".ToLowerInvariant()
+                    }
+                }
+            }
+            foreach ($version in $versions | Sort-Object -Unique) {
+                $paths += '--package', (Join-Path $settings.NUGET_PACKAGES $version)
+            }
+        }
         & python -B "$PSScriptRoot/tests/development_command.py" --plan $plan @paths -- $sdk @buildArgs
         if ($LASTEXITCODE -ne 0) { throw 'Avalonia build failed.' }
         $outputPath = if ($Publish) { $publishPath } else { Join-Path $PSScriptRoot 'bin\avalonia' }
@@ -281,7 +305,7 @@ try {
             Write-Output "F10 publication $destination"
         }
         if (!$QueueEnginePath -and !$ReleaseCandidate -and !$NoticeHostSha256) {
-            foreach ($path in $inventories) { Complete-OutputInventory $path $info.BuildId }
+            foreach ($candidate in $inventories) { Complete-OutputInventory $candidate.Path $info.BuildId }
         }
         Write-Output "F10 build $identity"
     } finally {

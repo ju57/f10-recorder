@@ -10,8 +10,8 @@ import uuid
 
 from artifact_evidence import capture, checked_path, verify
 from artifact_inventory import inventory
-from artifact_reservations import development
-from development_command import command_ledger, monitor
+from artifact_reservations import command_ledger, development
+from development_command import command_owner, monitor
 
 
 MIB = 1024 ** 2
@@ -71,8 +71,9 @@ def resolve(execution, digest, reason):
 def run(test, options):
     generation = uuid.uuid4().hex
     run_id = test + "-" + generation
-    owner = str(uuid.UUID(os.environ["CODEX_THREAD_ID"])) if os.getenv("CODEX_THREAD_ID") else str(uuid.uuid4())
+    owner = command_owner()
     artifacts = checked_path("artifacts")
+    artifacts.mkdir(exist_ok=True)
     fixture = artifacts / ("fixture-" + generation)
     ledger = command_ledger()
     store = ledger.parent / "evidence"

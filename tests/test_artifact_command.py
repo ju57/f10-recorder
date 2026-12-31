@@ -44,6 +44,27 @@ class Command(unittest.TestCase):
         self.assertTrue(admitted["estimateFits"])
         self.assertEqual(finished["remaining"]["uniqueBytes"], 2)
 
+    def test_separate_destination_limits_even_on_one_volume(self):
+        for root in ("checkout", "scratch", "package"):
+            (self.root / root).mkdir()
+        plan = [dict(parent=root, budget=size+10, shutdown=10, reserve=1,
+                     outputs={root: dict(bytes=size)})
+                for root, size in (("checkout", 1), ("scratch", 8), ("package", 8))]
+        (self.root / "plan.json").write_text(json.dumps(plan))
+        result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("development_command.py"),
+                                 "--plan", "plan.json", "--remaining", "checkout",
+                                 "--scratch", "scratch/tmp", "--package", "package/locked",
+                                 "--", sys.executable, "-c",
+                                 "from pathlib import Path; import os; Path('checkout/app').write_bytes(b'12'); "
+                                 "Path(os.environ['TEMP'], 'tmp').write_bytes(b't'); "
+                                 "Path('package/locked').mkdir(); Path('package/locked/lib').write_bytes(b'lib')"],
+                                cwd=self.root, capture_output=True, text=True)
+        self.assertIn("budget exceeded", result.stderr)
+        receipt, = (self.root / "artifacts/development").glob("*.jsonl")
+        finished = json.loads(receipt.read_text().splitlines()[-1])
+        self.assertEqual(finished["remaining"]["uniqueBytes"], 6)
+        self.assertEqual(finished["outputBytes"], [2, 1, 3])
+
     def test_refuses_result_exceeding_output_budget(self):
         result = self.invoke(51, size=1)
         self.assertIn("budget exceeded", result.stderr)

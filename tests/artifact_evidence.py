@@ -55,7 +55,9 @@ def identities(sources):
 
 
 def check_inventory(receipt, sources):
-    if (sources != receipt["sources"] or inventory(sources, hash_files=True)["files"] != receipt["files"]
+    current = inventory(sources, hash_files=True)
+    if (sources != receipt["sources"] or current["files"] != receipt["files"]
+            or current["directories"] != receipt.get("directories")
             or identities(sources) != receipt["sourceIds"]):
         raise ValueError("Source inventory changed")
 
@@ -88,7 +90,7 @@ def capture(store, issue, execution, outcome, build, sources, records=(), *, sea
             raise ValueError(f"Record changed: {path}")
         texts[str(path)] = data.decode("utf-8")
     receipt = dict(issue=issue, execution=execution, outcome=outcome, build=build,
-                   sources=sources, sourceIds=source_ids, files=files, records=texts)
+                   sources=sources, sourceIds=source_ids, files=files, directories=sealed["directories"], records=texts)
     encoded = json.dumps(receipt, separators=(",", ":")).encode()
     digest = hashlib.sha256(encoded).hexdigest()
     directory.mkdir(parents=True)

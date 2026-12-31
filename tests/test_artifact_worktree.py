@@ -1,3 +1,4 @@
+import json
 import subprocess
 import tempfile
 import unittest
@@ -110,6 +111,9 @@ class WorktreeTests(unittest.TestCase):
         log = self.store / "289" / "trial.worktree.jsonl"
         self.assertIn(self.options["tip"], log.read_text())
         self.assertIn("verified", log.read_text())
+        pending, verified = map(json.loads, log.read_text().splitlines())
+        for row in (pending, verified):
+            self.assertGreater(row["freeBytes"], 0)
 
     def test_incomplete_operation(self):
         self.checkout("trial")

@@ -52,8 +52,10 @@ class Overview:
         self.volumes = {}
         self.seen = set()
         self.exclusions = []
+        self.retirements = []
         self.checkouts = [dict(path=str(Path(row["worktree"])), branch=row.get("branch"), owner="unknown",
-                               pending=[], consumers=[], blockers=[k for k in ("locked", "prunable") if k in row],
+                               pending=[], consumers=[], retirements=[],
+                               blockers=[k for k in ("locked", "prunable") if k in row],
                                groups=[])
                           for row in registrations(Path.cwd())]
         self.primary = Path(self.checkouts[0]["path"])
@@ -100,6 +102,38 @@ class Overview:
             self.variants.add(root)
         self.seen.add(identity)
 
+    def retirement(self, path, info):
+        if info.st_nlink != 1:
+            raise ValueError("Shared retirement journal")
+        # A transfer can include a large inventory. Read only the identity
+        # and terminal status. Truncation never counts as completed.
+        with path.open("rb") as stream:
+            first = json.loads(stream.readline(65536))
+            stream.seek(max(0, info.st_size - 65536))
+            try:
+                last = json.loads(stream.read(65536).splitlines()[-1])
+            except (IndexError, ValueError):
+                last = {}
+        if not isinstance(first, dict) or not isinstance(last, dict):
+            raise ValueError("Invalid retirement record")
+        assignment = path.name.endswith(".json.jsonl")
+        source = first.get("assignment") if assignment else first
+        if not isinstance(source, dict):
+            raise ValueError("Missing assignment identity")
+        target = source.get("target" if assignment else "path")
+        if not isinstance(target, str) or not Path(target).is_absolute():
+            raise ValueError("Missing retirement target")
+        stage = last.get("stage", "interrupted")
+        if stage == ("retired" if assignment else "verified"):
+            return
+        entry = dict(journal=str(path), cwd=target, owner=source.get("owner"),
+                     stage=stage, reason=last.get("reason"), followUp=last.get("followUp"))
+        self.retirements.append(entry)
+        for row in self.checkouts:
+            if Path(target) == Path(row["path"]):
+                row["retirements"].append(entry)
+                row["blockers"].append(str(path))
+
     def scan(self, groups, path, category=None, root=None, *, optional=False, cache=False):
         if path in self.roots or (path in self.caches and not cache):
             return
@@ -127,6 +161,9 @@ class Overview:
                         self.scan(groups, child, category, root or child)
             elif category and stat.S_ISREG(info.st_mode) and info.st_ino:
                 self.count(groups, root or path, category, path, info)
+                if ((path.parent == self.primary / "artifacts" and path.name.endswith(".json.jsonl"))
+                        or (path.parent.parent == self.evidence and path.name.endswith(".worktree.jsonl"))):
+                    self.retirement(path, info)
             elif category:
                 raise ValueError("unsupported entry or unknown identity")
         except (OSError, ValueError, RecursionError) as error:
@@ -263,7 +300,7 @@ class Overview:
         pending = self.commitments()
         for row in self.checkouts:
             self.estimate(row, pending)
-        return dict(pending=pending, evidenceReview=warnings, checkouts=self.checkouts,
+        return dict(pending=pending, retirements=self.retirements, evidenceReview=warnings, checkouts=self.checkouts,
                     shared=dict(groups=list(shared.values()), retention="Shared SDK and package caches"),
                     volumes=self.volumes, exclusions=self.exclusions,
                     limitations="Values sampled separately. Distinct bytes charge hard links to the first group. "

@@ -60,6 +60,17 @@ class Installation(unittest.TestCase):
         return subprocess.run([sys.executable, "-B", Path(__file__).with_name("install_fixture.py"),
                                scenario, "{}"], cwd=self.root, env=self.environment, capture_output=True, text=True)
 
+    def test_fresh_linked_checkout_uses_shared_ledger_without_local_artifacts(self):
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                        "commit", "--allow-empty", "-qm", "base"], cwd=self.root, check=True)
+        subprocess.run(["git", "worktree", "add", "-q", "--detach", "linked"], cwd=self.root, check=True)
+        self.root /= "linked"
+        result = self.invoke("uninstall", "$fixtureResult.Build = 'fresh'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(p.is_dir() for p in (self.root / "artifacts").glob("fixture-*")))
+        self.assertTrue((self.artifacts / "evidence/287").exists())
+        self.assertFalse(active(self.ledger))
+
     def test_publication_copy_is_archived_before_retirement(self):
         result = self.invoke("publication", """
         $fixtureResult.Build = 'comparison'

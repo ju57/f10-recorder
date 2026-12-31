@@ -35,6 +35,20 @@ class OverviewTests(unittest.TestCase):
         path.write_bytes(data)
         return path
 
+    def test_assignment_and_worktree_journals_follow_the_target_checkout(self):
+        release = self.repo / "artifacts/release.json.jsonl"
+        worktree = self.repo / "artifacts/evidence/289/trial.worktree.jsonl"
+        self.put(release, json.dumps(dict(stage="blocked", reason="owner changed",
+                                         assignment=dict(target=str(self.linked), owner="writer"))).encode())
+        self.put(worktree, json.dumps(dict(stage="pending", path=str(self.linked), owner="writer")).encode())
+        primary, linked = self.report()["checkouts"]
+        self.assertIn(str(release), linked["blockers"])
+        self.assertIn(str(worktree), linked["blockers"])
+        self.assertNotIn(str(release), primary["blockers"])
+        self.assertEqual({row["stage"] for row in linked["retirements"]}, {"blocked", "pending"})
+        self.put(worktree, json.dumps(dict(stage="verified", path=str(self.linked), owner="writer")).encode())
+        self.assertNotIn(str(worktree), self.report()["checkouts"][1]["blockers"])
+
     def test_nested_checkouts_and_shared_files(self):
         build = self.put(self.repo / "bin/avalonia/app", b"x" * 8192)
         self.sdk.mkdir()

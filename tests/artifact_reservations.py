@@ -16,6 +16,20 @@ from artifact_startup import APPLICATION_ID, ledger, startup, transaction
 from artifact_preflight import capacity, check_capacity, measure, unique_fields
 
 
+def command_ledger():
+    # Disposable clones under artifacts use the enclosing project's budget.
+    for parent in Path.cwd().parents:
+        if (parent / ".git").exists():
+            break
+        if parent.name == "artifacts" and (parent.parent / ".git").exists() and (
+                parent.parent / "tests/artifact_reservations.py").is_file():
+            common = subprocess.check_output(
+                ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                cwd=parent.parent, text=True)
+            return ledger(Path(common.strip()))
+    return ledger()
+
+
 def initialize(path):
     path.touch(exist_ok=False)
     with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db, db:
@@ -31,6 +45,27 @@ def active(path):
         db.row_factory = sqlite3.Row
         return [dict(row) for row in db.execute(
             "SELECT run, owner, volume, budget, reserve FROM allocations WHERE released IS NULL ORDER BY run, volume")]
+
+
+def track_retirement(path, journal, cwd, owner, *, settled=False, build=False):
+    with transaction(path, write=True) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS retirements (
+                      run TEXT PRIMARY KEY, owner TEXT, cwd TEXT, journal TEXT UNIQUE)""")
+        if settled:
+            if build:
+                row = db.execute("SELECT run FROM retirements WHERE journal=? AND cwd=?",
+                                 (str(journal), str(cwd))).fetchone()
+                if (not row or os.path.lexists(journal) or os.path.lexists(str(journal) + ".journal")
+                        or not Path(f"{journal}.{row[0].removeprefix('retire-')}.complete").is_file()):
+                    raise ValueError("Missing matching completed closeout or journal still pending")
+            if not db.execute("DELETE FROM retirements WHERE journal=? AND cwd=?",
+                              (str(journal), str(cwd))).rowcount:
+                raise ValueError("No matching retirement to settle")
+        else:
+            token = uuid.uuid4().hex
+            db.execute("INSERT INTO retirements VALUES (?, ?, ?, ?)",
+                       ("retire-" + token, owner, str(cwd), str(journal)))
+            return token
 
 
 def reserve(path, run, owner, plan, probe=capacity):
@@ -198,6 +233,8 @@ def main():
     commands.add_parser("init", help="First use only, after verifying no outstanding commitments")
     commands.add_parser("status")
     commands.add_parser("startup")
+    commands.add_parser("build-close")
+    commands.add_parser("build-settled")
     for action in ("reserve", "development", "check", "review", "finish"):
         add = commands.add_parser(action)
         add.add_argument("run")
@@ -217,6 +254,13 @@ def main():
                       help="Confirm all writers have stopped or the run never started")
     args = parser.parse_args()
     try:
+        if args.action in ("build-close", "build-settled"):
+            pending = Path.cwd() / ".tools/build-close.pending"
+            token = track_retirement(command_ledger(), pending, Path.cwd(), os.getenv("CODEX_THREAD_ID") or "local",
+                                     build=True, settled=args.action == "build-settled")
+            if token:
+                print(token)
+            return 0
         path = ledger()
         if args.action == "startup":
             print(json.dumps(startup(path)))

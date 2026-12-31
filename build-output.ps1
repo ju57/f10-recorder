@@ -17,6 +17,7 @@ function Start-OutputInventory([string]$Path) {
     try {
         if (!('HeldPublication' -as [type])) { Add-Type -Path "$PSScriptRoot/HeldPublication.cs" }
         $location = Get-OutputRecordPath $Path
+        $line = $null
         if (Test-Path -LiteralPath "$location.owner") {
             $line = [IO.File]::ReadAllText("$location.owner")
             $receipt = Read-OutputOwner $line
@@ -35,10 +36,9 @@ function Start-OutputInventory([string]$Path) {
             } elseif (!(Select-String -LiteralPath "$previous.retirement.log" -Pattern '^Complete' -Quiet)) {
                 throw 'No completed retirement.'
             }
-            # A failed build can never leave a successful pointer in force.
-            [IO.File]::Move("$location.owner", "$previous.owner")
+            # The admitted writer archives this exact generation before launch.
         } elseif (Test-Path -LiteralPath $Path) { throw 'No prior ownership receipt.' }
-        $Path
+        [pscustomobject]@{ Path=$Path; Location=$location; Owner=$line }
     } catch { Write-Warning "Cleanup unavailable for $Path. $_" }
 }
 

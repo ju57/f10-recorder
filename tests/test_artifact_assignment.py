@@ -52,6 +52,30 @@ class Assignment(unittest.TestCase):
                                "--release", self.release, "--digest", digest, *extra],
                               cwd=self.repo, text=True, capture_output=True)
 
+    def test_interrupted_assignment_is_visible_at_startup(self):
+        from artifact_startup import startup
+
+        self.release.write_text(json.dumps(self.request))
+        digest = hashlib.sha256(self.release.read_bytes()).hexdigest()
+        script = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from artifact_assignment import close
+def interrupt(event, args):
+    if event == 'subprocess.Popen':
+        raise KeyboardInterrupt
+sys.addaudithook(interrupt)
+close(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
+"""
+        db = self.base / "f10-reservations.sqlite3"
+        result = subprocess.run([sys.executable, "-B", "-c", script, Path(__file__).parent.resolve(),
+                                 self.release, digest, db], cwd=self.repo, capture_output=True, text=True)
+        self.assertIn("KeyboardInterrupt", result.stderr)
+        entry, = startup(db)["pending"]
+        self.assertEqual(entry["cwd"], str(self.target))
+        self.assertEqual(entry["journal"], str(self.release) + ".jsonl")
+
     def test_completed_investigation_without_pr(self):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -141,6 +165,13 @@ class Assignment(unittest.TestCase):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.target.exists())
+
+    def test_unreviewed_empty_directory_blocks_metadata_transfer(self):
+        tools = self.seal_metadata()
+        (tools / "unknown").mkdir()
+        self.assertIn("metadata changed", self.invoke().stderr)
+        self.assertTrue((tools / "unknown").is_dir())
+        self.assertFalse((self.base / "evidence/291/trial.metadata").exists())
 
     def test_metadata_drift_leaves_originals_untouched(self):
         tools = self.seal_metadata()
