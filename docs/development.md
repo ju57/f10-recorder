@@ -372,6 +372,61 @@ left alone. Only `-Launch` opens F10 normally and can activate recording.
   If final cleanup fails, preserve the reported detached directories.
   A fresh install can proceed without reusing them.
 
+## Assignment maintenance
+
+1. At development assignment startup run the [compact ledger check](../tests/artifact-lifecycle.md#assignment-startup-and-interrupted-development)
+   with the verified Git common directory. Inspect only flagged operations
+   and pending handoff journals. Preserve ambiguous commitments.
+2. Register [build consumers](#development-storage) and [publication leases](#application-publications)
+   before use. Record owner, checkout, purpose and release responsibility.
+   At completion, cancellation or abandonment, confirm shutdown and account
+   for remaining outputs before finishing reservations. Keep successful
+   engineering results independent of maintenance failures. Preserve unique
+   changes, investigations, partial results and holds. Record unresolved
+   items, owner and next action in the handoff even without a PR.
+3. After producer release, close eligible builds under the [storage rules](#development-storage).
+   The last consumer triggers pending build cleanup. It or the coordinator
+   must then reassess checkout retirement, even if the producer has left.
+   Release of a dependency alone never authorizes checkout removal.
+4. For one [authorized linked checkout](../tests/artifact-lifecycle.md#scoped-cleanup),
+   from another checkout refresh origin/main and hold exclusive assignment
+   coordination throughout review and execution. Confirm the original
+   session release, idle state, integration and all consumers. Revoke a
+   stale release immediately. Save [compact evidence](../tests/artifact-lifecycle.md#compact-development-evidence)
+   outside the target. Use a fresh release JSON directly under the primary
+   checkout's ignored `artifacts/`. For example, replace these placeholders
+   with independently verified values.
+
+```json
+{
+  "owner": "original session", "outcome": "completed",
+  "target": "D:/absolute/linked/checkout", "branch": "topic", "tip": "full SHA",
+  "released": true, "idle": true, "consumers": [], "unresolved": [],
+  "issue": 291, "execution": "run-01", "sha256": "external evidence digest"
+}
+```
+
+Use `cancelled` or `abandoned` when appropriate. For squash or rebase,
+include `integration` with the full before and after main SHAs as an array.
+Keep the actual blockers in the record. A release file grants no authority.
+Review its exact bytes and use its lowercase SHA-256 as `$digest`.
+
+```powershell
+python -B tests/artifact_assignment.py --release $release --digest $digest
+```
+
+Success is quiet. Keep the adjacent `.json.jsonl` audit and external
+worktree journal. On a nonzero exit or interruption, inspect both, verify
+Git state, reconcile transfers and issue a fresh reviewed release only
+after resolution. Never replay a pending removal.
+
+On low capacity, `tests/development_command.py` accepts this same pair of
+options before `--` for one authorized recovery attempt. Exclude inputs to
+the new command. Admission probes actual capacity again after the attempt.
+For wrappers without these options, close the eligible assignment separately
+and retry admission. Report remaining headroom by volume and preserve
+all other commitments. Correct underestimated plans before retrying.
+
 ## Development storage
 
 On Windows, start with [clean.ps1](../clean.ps1). With no arguments it
@@ -430,6 +485,23 @@ under `.tools` until verified transfer. Account for `.tools/restore.json`,
 the CLI first-use sentinel under `.tools/home/.dotnet` and the idle
 `.tools/build.lock` only after all users release the checkout. Names alone
 never establish ownership.
+
+After review, transfer these records with the [assignment release](#assignment-maintenance).
+Use the same issue and primary evidence store as build closeout. After the
+lock closes, seal the remaining roots in a sibling of the release file
+(`release.metadata.json` for `release.json`). Omit `bin` if absent.
+
+```powershell
+python -B tests/artifact_inventory.py --hash-files "$target/.tools" "$target/bin" > $seal
+```
+
+Check the full inventory and add its file's lowercase SHA-256 as `metadata`
+in the release **before** reviewing the final release digest. Keep writers
+excluded. The command checks file identities, completed closeout, generation
+hashes, logs and archived manifests, then moves the intact directories on
+the same volume to `evidence/<issue>/<execution>.metadata`. It rechecks
+identities and hashes there before ordinary checkout removal. Other
+ignored files and unresolved transfers need separate reconciliation.
 
 Keep build and cache directories private to the checkout. Before sharing
 an output with another checkout or retaining it for investigation, hold

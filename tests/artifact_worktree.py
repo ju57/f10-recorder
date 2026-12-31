@@ -93,7 +93,7 @@ def check_contents(path):
 
 
 def retire(repository, target, branch, tip, owner, read_state, store, issue, execution, sha256,
-           *, main="refs/remotes/origin/main", integration=None):
+           *, main="refs/remotes/origin/main", integration=None, transfer=None):
     """Call from a separate checkout with assignment exclusion held throughout.
 
     Bind read_state to this exact branch, path and tip. Refresh owner (session),
@@ -112,7 +112,7 @@ def retire(repository, target, branch, tip, owner, read_state, store, issue, exe
             raise ValueError("Require retained evidence outside checkout")
         return verify(store, issue, execution, sha256=sha256)
 
-    def inspect():
+    def inspect(*, prepare=False):
         state = read_state()
         if not isinstance(owner, str) or not owner.strip() or not isinstance(state, dict):
             raise ValueError("Missing owner or assignment state")
@@ -144,10 +144,15 @@ def retire(repository, target, branch, tip, owner, read_state, store, issue, exe
                    "sequencer", "rebase-apply", "rebase-merge"}
         if any(p.name in pending or p.name.endswith(".lock") for p in admin.iterdir()):
             raise ValueError("Check pending Git operation or lock")
+        if prepare and transfer:
+            if git(path, "ls-files", "--", ".tools", "bin") or git(
+                    path, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"):
+                raise ValueError("Resolve tracked or untracked changes before metadata transfer")
+            transfer()
         check_contents(path)
         return path.stat().st_ino
 
-    original = inspect()
+    original = inspect(prepare=True)
     journal = checked_path(Path(store) / str(issue) / f"{execution}.worktree.jsonl")
     # Exclusive creation preserves interrupted attempts for explicit reconciliation.
     with journal.open("x", encoding="utf-8") as stream:

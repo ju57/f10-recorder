@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import uuid
@@ -74,8 +75,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--remaining", type=Path, action="append", required=True)
+    parser.add_argument("--release", type=Path, help="One authorized assignment release on shortage")
+    parser.add_argument("--digest", help="Reviewed release SHA-256")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if bool(args.release) != bool(args.digest):
+        parser.error("Provide --release and --digest together")
     if len(args.command) < 2 or args.command[0] != "--":
         parser.error("Expected -- executable arguments")
     owner = str(uuid.UUID(os.environ["CODEX_THREAD_ID"])) if os.getenv("CODEX_THREAD_ID") else str(uuid.uuid4())
@@ -88,6 +93,21 @@ def main():
         raise ValueError("Redirected development receipts")
     before = usage(args.remaining)
     receipt = development(path, run, owner, plan, plan_path=args.plan)
+    if (args.release and not receipt["estimateFits"]
+            and all(row["margin"] >= 0 for row in receipt["destinations"])):
+        from artifact_assignment import close
+
+        protected = [args.plan, *args.remaining, *(item["parent"] for item in plan)]
+        protected.extend(output["directory"] for item in plan for output in item["outputs"].values()
+                         if "directory" in output)
+        try:
+            close(args.release, args.digest, path, protected)
+        except (OSError, ValueError, TypeError, KeyError, sqlite3.Error) as error:
+            print(f"Review blocked assignment closeout: {error}", file=sys.stderr)
+        before = usage(args.remaining)
+        receipt = development(path, run, owner, plan, plan_path=args.plan)
+        if not receipt["estimateFits"]:
+            parser.exit(1, f"Insufficient development space after reassessment: {json.dumps(receipt)}\n")
     if not receipt["estimateFits"]:
         parser.exit(1, f"Insufficient development space: {json.dumps(receipt)}\n")
     with (folder / f"{run}.jsonl").open("x", encoding="utf-8", buffering=1) as log:
