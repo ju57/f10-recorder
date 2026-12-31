@@ -9,7 +9,7 @@ import sys
 import uuid
 
 from artifact_evidence import capture, checked_path, verify
-from artifact_inventory import inventory
+from artifact_inventory import inventory, stable_hash
 from artifact_reservations import command_ledger, development
 from development_command import command_owner, monitor
 
@@ -29,7 +29,7 @@ def destination(parent, name, size):
                 shutdown=64 * MIB, outputs={name: dict(bytes=size)})
 
 
-def retire(generation, expected, log):
+def retire(generation, expected, log, created_root):
     fixture = Path.cwd() / "artifacts" / ("fixture-" + generation)
     retirement = fixture.with_suffix(".retirement.log")
     if retirement.exists() or not re.fullmatch("[A-F0-9]{64}", expected):
@@ -37,10 +37,39 @@ def retire(generation, expected, log):
     code = subprocess.call(["pwsh", "-NoProfile", "-File", RUNNER,
                             "-Generation", generation, "-Expected", expected])
     if retirement.exists():
-        print(json.dumps(dict(retirement=checked_path(retirement).read_text(encoding="utf-8"))), file=log)
+        text = checked_path(retirement).read_text(encoding="utf-8")
+        print(json.dumps(dict(retirement=text)), file=log)
+        os.fsync(log.fileno())
     if code == 0 and (fixture.exists() or not retirement.exists()):
         raise ValueError("Missing retirement confirmation")
+    if code == 0 and (Path.cwd() / ".git").is_file():
+        root = checked_path(fixture.parent)
+        audit = checked_path(Path(log.name).parent)
+        info = retirement.lstat()
+        if (info.st_nlink != 1 or not text.startswith(f"Retiring {fixture} verified test fixture {generation}. ")
+                or not re.search(r"(?m)^Complete\. Free [0-9]+\s*\Z", text)):
+            raise ValueError("Unverified fixture journal")
+        digest = stable_hash(retirement, info)
+        archived = audit / retirement.name
+        print(json.dumps(dict(source=str(retirement), archive=str(archived), sha256=digest)), file=log)
+        os.fsync(log.fileno())
+        retirement.rename(archived)  # Windows refuses replacement or a cross-volume move.
+        if (not os.path.samestat(info, archived.lstat()) or stable_hash(archived, archived.lstat()) != digest
+                or archived.read_text(encoding="utf-8") != text):
+            raise ValueError("Fixture journal changed during transfer")
+        # Preserve the directory itself, including any named streams. Never
+        # transfer a pre-existing, replaced, or shared artifacts directory.
+        if created_root == root_identity(root) and not any(root.iterdir()):
+            saved = audit / "fixture-root"
+            root.rename(saved)
+            if created_root != root_identity(saved) or any(saved.iterdir()):
+                raise ValueError("Fixture directory changed during transfer")
     return code
+
+
+def root_identity(path):
+    info = checked_path(path).lstat()
+    return [info.st_dev, info.st_ino]
 
 
 def resolve(execution, digest, reason):
@@ -57,13 +86,14 @@ def resolve(execution, digest, reason):
     issue = 288 if execution.startswith("publication-") else ISSUE
     original = verify(primary / "evidence", issue, execution, sha256=digest, sources=sources)
     receipt = json.loads(Path(original["path"]).read_bytes())
-    owner = json.loads(receipt["records"][str(records / "owner.json")])["owner"]
+    ownership = json.loads(receipt["records"][str(records / "owner.json")])
+    owner = ownership["owner"]
     if owner != os.environ.get("CODEX_THREAD_ID") or not (audit / "finish.json").is_file():
         raise ValueError("Only the original owner may release a reconciled fixture")
     data = json.loads(receipt["records"][str(records / "result.json")])
     with (audit / ("resolution-" + uuid.uuid4().hex + ".jsonl")).open("x", encoding="utf-8", buffering=1) as log:
         print(json.dumps(dict(execution=execution, sha256=digest, owner=owner, reason=reason)), file=log)
-        code = retire(generation, data["Digest"], log)
+        code = retire(generation, data["Digest"], log, ownership.get("createdRoot"))
         print(json.dumps(dict(exitCode=code, retained=fixture.exists())), file=log)
         return code
 
@@ -73,7 +103,6 @@ def run(test, options):
     run_id = test + "-" + generation
     owner = command_owner()
     artifacts = checked_path("artifacts")
-    artifacts.mkdir(exist_ok=True)
     fixture = artifacts / ("fixture-" + generation)
     ledger = command_ledger()
     store = ledger.parent / "evidence"
@@ -84,7 +113,7 @@ def run(test, options):
                 "publication": 2}
     issue = 288 if test == "publication" else ISSUE
     limit = capacity[test] * 1024 * MIB if test != "uninstall" or options.get("Installed") else 4 * MIB
-    plan = [destination(artifacts, "test copies, staging and replacements", limit),
+    plan = [destination(artifacts.parent, "test copies, staging and replacements", limit),
             destination(audit, "fixture receipts and evidence", 16 * MIB)]
     write(audit / "plan.json", plan)
     journal = audit / "journal.jsonl"
@@ -111,7 +140,13 @@ def run(test, options):
     result = records / "result.json"
     with journal.open("x", encoding="utf-8", buffering=1) as log:
         print(json.dumps(dict(admitted, fixture=str(fixture))), file=log)
-        write(records / "owner.json", dict(owner=owner, test=test))
+        try:
+            artifacts.mkdir()
+            created_root = root_identity(artifacts)
+        except FileExistsError:
+            created_root = None
+        checked_path(artifacts)
+        write(records / "owner.json", dict(owner=owner, test=test, createdRoot=created_root))
         fixture.mkdir()
         identity = fixture.stat()
         code = monitor([*command, "-Test", test, "-Options", json.dumps(options), "-Result", result], check)
@@ -126,7 +161,7 @@ def run(test, options):
         if evidence["warnings"]:
             print(f"Review evidence thresholds: {evidence}", file=sys.stderr)
         if passed:
-            code = retire(generation, data["Digest"], log)
+            code = retire(generation, data["Digest"], log, created_root)
         elif not code:
             code = 1
         print(json.dumps(dict(exitCode=code, retained=fixture.exists())), file=log)

@@ -13,7 +13,7 @@ from artifact_evidence import checked_path, destination, verify
 from artifact_inventory import inventory
 from artifact_preflight import unique_fields
 from artifact_reservations import track_retirement
-from artifact_startup import ledger, startup
+from artifact_startup import ledger, startup, transaction
 from artifact_worktree import retire
 
 
@@ -101,6 +101,40 @@ def transfer_metadata(target, release, state, refresh, record):
     record("transferred", archive=str(archive))
 
 
+def reconcile(release, digest, database, reviewed):
+    """Close the reviewed startup entry only. Never replay a transfer or removal."""
+    release = checked_path(release)
+    if release.parent != database.parent or release.suffix != ".json":
+        raise ValueError("Expected reviewed release JSON under primary artifacts")
+    audit = checked_path(str(release) + ".jsonl")
+    owner = os.environ.get("CODEX_THREAD_ID")
+    with transaction(database, write=True) as db, audit.open("r+b") as stream:
+        data = release.read_bytes()
+        state = json.loads(data, object_pairs_hook=unique_fields)
+        if not owner or owner != state["owner"] or hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("Expected the original assignment owner and reviewed release")
+        target = checked_path(state["target"])
+        current = stream.read()
+        info = os.fstat(stream.fileno())
+        if (info.st_nlink != 1 or not os.path.samestat(info, audit.lstat())
+                or hashlib.sha256(current).hexdigest() != reviewed):
+            raise ValueError("Review the current assignment journal")
+        if current:
+            first = json.loads(current.splitlines()[0], object_pairs_hook=unique_fields)
+            if first["stage"] != "pending" or first["digest"] != digest or first["assignment"] != state:
+                raise ValueError("Release differs from the original pending assignment")
+        if not db.execute("DELETE FROM retirements WHERE journal=? AND cwd=? AND owner=?",
+                          (str(audit), str(target), owner)).rowcount:
+            raise ValueError("No matching interrupted assignment")
+        row = dict(stage="reconciled", timestamp=time.time(), assignment=state, digest=digest,
+                   reviewed=reviewed, followUp="Require a new authorized release before any removal.")
+        if current and not current.endswith(b"\n"):
+            stream.write(b"\n")
+        stream.write(json.dumps(row).encode() + b"\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
 def close(release, digest, database, protected=()):
     release = checked_path(release)
     if release.parent != database.parent or release.suffix != ".json":
@@ -165,8 +199,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", required=True, type=Path)
     parser.add_argument("--digest", required=True)
+    parser.add_argument("--reconcile", help="Reviewed assignment journal SHA-256")
+    parser.add_argument("--stopped", action="store_true", help="Confirm previous retirements have stopped")
     args = parser.parse_args()
+    if (args.reconcile is not None) != args.stopped:
+        parser.error("Provide --reconcile and --stopped together")
     try:
-        close(args.release, args.digest, ledger())
+        if args.stopped:
+            reconcile(args.release, args.digest, ledger(), args.reconcile)
+        else:
+            close(args.release, args.digest, ledger())
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error) as error:
         sys.exit(f"Review assignment closeout: {error}")

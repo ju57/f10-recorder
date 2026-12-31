@@ -424,6 +424,18 @@ worktree journal. On a nonzero exit or interruption, inspect both, verify
 Git state, reconcile transfers and issue a fresh reviewed release only
 after resolution. Never replay a pending removal.
 
+If assignment retirement was interrupted, first confirm that the original
+operation has stopped. Review the release, adjacent audit and any worktree
+journal. Only the original assignment owner can settle the startup entry
+with the release digest and the current audit's lowercase SHA-256.
+
+```powershell
+python -B tests/artifact_assignment.py --release $release --digest $digest --reconcile $auditDigest --stopped
+```
+
+This records reconciliation without moving files or removing a checkout.
+Any further removal needs fresh authorization and a new release file.
+
 On low capacity, `tests/development_command.py` accepts this same pair of
 options before `--` for one authorized recovery attempt. Exclude inputs to
 the new command. Admission probes actual capacity again after the attempt.

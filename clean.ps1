@@ -315,11 +315,17 @@ if (Test-Path -LiteralPath $lock) {
             }
             $destination = [IO.Path]::GetFullPath($EvidenceStore)
             Assert-DirectStoragePath $destination
-            $primaryEvidence = $destination.StartsWith("$PSScriptRoot\artifacts\", 'OrdinalIgnoreCase') -and
-                [IO.Directory]::Exists("$PSScriptRoot/.git")
+            $common = git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir
+            if ($LASTEXITCODE -or !$common -or (Split-Path $common -Leaf) -ne '.git') {
+                throw 'Expected a verified Git common directory.'
+            }
+            Assert-DirectStoragePath $common
+            $primary = [IO.Directory]::GetParent($common).FullName
+            $expected = Join-Path $primary 'artifacts/evidence'
             if (!$Issue -or ![IO.Path]::IsPathFullyQualified($EvidenceStore) -or
-                (!$primaryEvidence -and $destination.StartsWith("$PSScriptRoot\", 'OrdinalIgnoreCase'))) {
-                throw 'Expected an issue and external absolute evidence store.'
+                [IO.Path]::TrimEndingDirectorySeparator($destination) -ne $expected -or
+                (Test-Path -LiteralPath "$primary/artifacts/.git") -or (Test-Path -LiteralPath "$expected/.git")) {
+                throw 'Expected an issue and the primary checkout artifacts/evidence store.'
             }
             if (!$summary.ClosePending -and $PSCmdlet.ShouldProcess($PSScriptRoot, 'Register build closeout')) {
                 $closeId = Update-RetirementStatus build-close

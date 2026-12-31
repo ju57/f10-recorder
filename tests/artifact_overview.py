@@ -124,7 +124,7 @@ class Overview:
         if not isinstance(target, str) or not Path(target).is_absolute():
             raise ValueError("Missing retirement target")
         stage = last.get("stage", "interrupted")
-        if stage == ("retired" if assignment else "verified"):
+        if stage in (("retired", "reconciled") if assignment else ("verified",)):
             return
         entry = dict(journal=str(path), cwd=target, owner=source.get("owner"),
                      stage=stage, reason=last.get("reason"), followUp=last.get("followUp"))

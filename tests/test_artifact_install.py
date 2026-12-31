@@ -61,15 +61,47 @@ class Installation(unittest.TestCase):
                                scenario, "{}"], cwd=self.root, env=self.environment, capture_output=True, text=True)
 
     def test_fresh_linked_checkout_uses_shared_ledger_without_local_artifacts(self):
+        from artifact_worktree import retire
+
+        primary = self.root
+        body = "$fixtureResult.Build = 'fresh'"
+        (primary / "tests").mkdir()
+        (primary / "tests/publication.ps1").write_text(body)
+        subprocess.run(["git", "add", "tests"], cwd=primary, check=True)
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                        "commit", "--allow-empty", "-qm", "base"], cwd=self.root, check=True)
+        subprocess.run(["git", "branch", "-M", "main"], cwd=primary, check=True)
+        subprocess.run(["git", "worktree", "add", "-qb", "trial", "linked"], cwd=primary, check=True)
+        self.root /= "linked"
+        result = self.invoke("publication", body)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / "artifacts").exists())
+        execution, = (self.artifacts / "evidence/288").iterdir()
+        journal, = (self.artifacts / "development" / execution.name).rglob("*.retirement.log")
+        self.assertIn("Complete. Free", journal.read_text())
+        self.assertFalse(active(self.ledger))
+        store = self.artifacts / "evidence"
+        receipt = verify(store, 288, execution.name)
+        tip = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=primary, text=True).strip()
+        owner = self.environment["CODEX_THREAD_ID"]
+        state = dict(owner=owner, released=True, idle=True, consumers=[], unresolved=[])
+        retire(primary, self.root, "trial", tip, owner, state.copy, store, 288, execution.name,
+               receipt["sha256"], main="refs/heads/main")
+        self.assertFalse(self.root.exists())
+        self.assertTrue(journal.exists())
+
+    def test_linked_fixture_leaves_unrelated_arrival_in_place(self):
         subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
                         "commit", "--allow-empty", "-qm", "base"], cwd=self.root, check=True)
         subprocess.run(["git", "worktree", "add", "-q", "--detach", "linked"], cwd=self.root, check=True)
         self.root /= "linked"
-        result = self.invoke("uninstall", "$fixtureResult.Build = 'fresh'")
+        result = self.invoke("uninstall", """
+        $fixtureResult.Build = 'fresh'
+        [IO.File]::WriteAllText("$PWD/artifacts/keep", 'unrelated')
+        """)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(any(p.is_dir() for p in (self.root / "artifacts").glob("fixture-*")))
-        self.assertTrue((self.artifacts / "evidence/287").exists())
-        self.assertFalse(active(self.ledger))
+        self.assertEqual((self.root / "artifacts/keep").read_text(), "unrelated")
+        self.assertFalse(any((self.root / "artifacts").glob("fixture-*")))
 
     def test_publication_copy_is_archived_before_retirement(self):
         result = self.invoke("publication", """

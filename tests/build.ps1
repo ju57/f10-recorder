@@ -98,7 +98,7 @@ try {
     }
     $consumer = @{ Consumer=$root; Purpose='build-test' }
     $null = & $cleanup -HoldBuild @consumer
-    $held = & $cleanup -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence"
+    $held = & $cleanup -CloseBuild -Issue 286 -EvidenceStore "$other/artifacts/evidence"
     if (!$held.ClosePending -or !(Test-Path $otherDll)) { throw 'Producer close lost active build.' }
     $settled = & $cleanup -ReleaseBuild @consumer
     if ($settled.ClosePending -or $settled.RemovedBytes -ne $cycles[0].Payload -or

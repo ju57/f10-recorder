@@ -21,7 +21,7 @@ try {
     [IO.File]::WriteAllText("$store/orphan", '1234')
     [IO.File]::WriteAllText("$root/shared/sdk/host", '12345')
     [IO.File]::WriteAllText("$root/shared/packages/library", '123456')
-    [IO.File]::WriteAllText("$root/artifacts/evidence", 'retain')
+    [IO.File]::WriteAllText("$root/artifacts/keep", 'retain')
     [IO.File]::WriteAllText("$root/profiles/media", 'retain')
     $null = New-Item -ItemType HardLink -Path "$root/shared/packages/link" -Target "$root/shared/sdk/host"
     $report = & $tool -Report
@@ -181,18 +181,22 @@ try {
         Copy-Item "$PSScriptRoot/$module.py" "$separate/tests"
     }
     $producer = "$separate/clean.ps1"
-    $output = "$separate/projects/F10Recorder.Core/obj"
-    [void][IO.Directory]::CreateDirectory($output)
-    [IO.File]::WriteAllText("$output/project.assets.json", '{}')
-    $held = [HeldPublication]::new($output, $false)
-    $generation = [guid]::NewGuid().ToString('N')
-    $record = "$separate/.tools/obj-Core"
-    try { [IO.File]::WriteAllText("$record.$generation.inventory.json", ($held.Inventory | ConvertTo-Json -Compress)) }
-    finally { $held.Dispose() }
-    $hash = (Get-FileHash "$record.$generation.inventory.json").Hash
-    [IO.File]::WriteAllText("$record.owner", "$generation $hash $('B'*64)")
+    function New-IntermediateFixture([string]$Name) {
+        $path = "$separate/projects/F10Recorder.$Name/obj"
+        [void][IO.Directory]::CreateDirectory($path)
+        [IO.File]::WriteAllText("$path/project.assets.json", '{}')
+        $held = [HeldPublication]::new($path, $false)
+        $generation = [guid]::NewGuid().ToString('N')
+        $record = "$separate/.tools/obj-$Name"
+        try { [IO.File]::WriteAllText("$record.$generation.inventory.json", ($held.Inventory | ConvertTo-Json -Compress)) }
+        finally { $held.Dispose() }
+        $hash = (Get-FileHash "$record.$generation.inventory.json").Hash
+        [IO.File]::WriteAllText("$record.owner", "$generation $hash $('B'*64)")
+        $path
+    }
+    $output = New-IntermediateFixture Core
     $null = & $producer -HoldBuild @reference
-    $closing = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive"
+    $closing = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence"
     if (!$closing.Consumers -or !(Test-Path $output)) { throw 'Closeout ignored consumer.' }
     if ((Get-PendingRetirement).cwd -ne [IO.Path]::GetFullPath($separate)) { throw 'Startup lost pending build.' }
     $reader = [IO.File]::OpenRead("$output/project.assets.json")
@@ -201,36 +205,21 @@ try {
         if (!$blocked.ClosePending -or $blocked.RemovedBytes) { throw 'Final release ignored an active reader.' }
     } finally { $reader.Dispose() }
     [IO.File]::WriteAllText("$output/project.assets.json", '[]')
-    $drift = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive"
+    $drift = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence"
     if (!$drift.ClosePending -or $drift.RemovedBytes) { throw 'Retry ignored changed output.' }
     [IO.File]::WriteAllText("$output/project.assets.json", '{}')
-    $released = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive"
+    $released = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence"
     if (Get-PendingRetirement) { throw 'Startup reports settled build.' }
     if ((Test-Path $output) -or $released.RemovedBytes -ne 2 -or
-        !(Test-Path "$root/archive/286/*/*.json")) {
+        !(Test-Path "$root/artifacts/evidence/286/*/*.json")) {
         throw "Missing retirement or evidence. $($released.Exclusions)"
     }
     # Lose the evidence writer after retirement starts. Retry with no output tree.
-    [void][IO.Directory]::CreateDirectory($output)
-    [IO.File]::WriteAllText("$output/project.assets.json", '{}')
-    $next = [guid]::NewGuid().ToString('N')
-    $held = [HeldPublication]::new($output, $false)
-    try { [IO.File]::WriteAllText("$record.$next.inventory.json", ($held.Inventory | ConvertTo-Json -Compress)) }
-    finally { $held.Dispose() }
-    $hash = (Get-FileHash "$record.$next.inventory.json").Hash
-    [IO.File]::WriteAllText("$record.owner", "$next $hash $('B'*64)")
+    $output = New-IntermediateFixture Core
+    $later = New-IntermediateFixture Windows
     $capture = "$separate/tests/artifact_evidence.py"
-    $later = "$separate/projects/F10Recorder.Windows/obj"
-    [void][IO.Directory]::CreateDirectory($later)
-    [IO.File]::WriteAllText("$later/project.assets.json", '{}')
-    $held = [HeldPublication]::new($later, $false)
-    $record = "$separate/.tools/obj-Windows"
-    try { [IO.File]::WriteAllText("$record.$next.inventory.json", ($held.Inventory | ConvertTo-Json -Compress)) }
-    finally { $held.Dispose() }
-    $hash = (Get-FileHash "$record.$next.inventory.json").Hash
-    [IO.File]::WriteAllText("$record.owner", "$next $hash $('B'*64)")
     try {
-        & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive" -Verbose 4>&1 2>$null |
+        & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence" -Verbose 4>&1 2>$null |
             ForEach-Object {
                 if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message -match '^Removed .*project.assets.json$') {
                     [IO.File]::Move($capture, "$capture.offline")
@@ -245,19 +234,24 @@ try {
         if (!$LASTEXITCODE -or !(Get-PendingRetirement)) { throw 'Unfinished closeout bypassed startup.' }
     } finally { Pop-Location }
     [IO.File]::Move("$capture.offline", $capture)
-    $retry = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/archive"
+    $retry = & $producer -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence"
     if ($retry.ClosePending -or !$retry.Evidence -or
         !(Select-String -LiteralPath $retry.Evidence[0] -SimpleMatch 'Complete. Free')) {
         throw 'Retry completed without archiving the retirement journal.'
     }
     foreach ($manifest in Get-ChildItem "$separate/.tools/build-*/manifest.json") {
-        if (!(Test-Path "$root/archive/286/$($manifest.Directory.Name)/*.json")) {
+        if (!(Test-Path "$root/artifacts/evidence/286/$($manifest.Directory.Name)/*.json")) {
             throw 'Retry left unverified local build metadata.'
         }
     }
     $dll = "$build/F10Recorder.Desktop.dll"
     $env:F10_NUGET_CACHE = "$root/shared/packages"
-    $primary = & $tool -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence-store" -WhatIf
+    git init --quiet "$root/artifacts/nested"
+    try {
+        $null = & $tool -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/nested/archive" -WhatIf
+        throw 'Nested clone accepted as primary evidence store.'
+    } catch { if ($_ -notmatch 'Expected an issue') { throw } }
+    $primary = & $tool -CloseBuild -Issue 286 -EvidenceStore "$root/artifacts/evidence" -WhatIf
     if (!$primary.ReclaimableBytes) { throw 'Primary evidence location was denied.' }
     [IO.File]::WriteAllText($dll, '321')
     if ((& $tool -Build).RemovedBytes -or !(Test-Path -LiteralPath $dll)) { throw 'Changed build retired.' }
@@ -281,7 +275,7 @@ try {
     $null = New-Item -ItemType Junction -Path $build -Target "$root/profiles"
     $redirect = & $tool -Build
     if ($redirect.RemovedBytes -or !($redirect.Exclusions -match 'Redirected')) { throw 'Junction refusal.' }
-    foreach ($path in "$root/profiles/media","$root/artifacts/evidence") {
+    foreach ($path in "$root/profiles/media","$root/artifacts/keep") {
         if ([IO.File]::ReadAllText($path) -cne 'retain') { throw "Protected data changed at $path" }
     }
     # A concurrent writer adds an ordinary file or named stream after

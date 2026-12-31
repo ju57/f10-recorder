@@ -162,7 +162,11 @@ They include another 144 MiB for evidence and shutdown. A simulated interruption
 passes only after the final recovery assertions. The commands archive verified
 results in the primary checkout's `artifacts/evidence/287/<execution>` and
 keep plans and journals under `artifacts/development/<execution>`. They retire
-only the matching, exclusively held fixture. Failed and interrupted runs stay
+only the matching, exclusively held fixture. In linked checkouts they
+transfer the verified completed journal to the execution directory and
+preserve a new, still-empty fixture parent there. Other contents and
+pre-existing parent directories stay in place. Cross-volume transfers
+require separate reconciliation. Failed and interrupted runs stay
 in place. Follow [interruption recovery](../tests/artifact-lifecycle.md#assignment-startup-and-interrupted-development)
 for unfinished reservations or partial retirement.
 

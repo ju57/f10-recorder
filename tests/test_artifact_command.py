@@ -70,6 +70,29 @@ class Command(unittest.TestCase):
         self.assertIn("budget exceeded", result.stderr)
         self.assertFalse(active(self.ledger))
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows ownership pointers")
+    def test_second_owner_locked_rolls_back_first_before_launch(self):
+        names = [self.root / ".tools/obj-Core", self.root / ".tools/obj-Windows"]
+        names[0].parent.mkdir()
+        owner = "a" * 32 + " " + "B" * 64
+        args = []
+        for path in names:
+            path.with_suffix(".owner").write_text(owner)
+            args.extend(["--build-owner", str(path.resolve()), owner])
+        plan = [dict(parent=".", budget=100, reserve=1, shutdown=50, outputs=dict(build=dict(bytes=10)))]
+        (self.root / "plan.json").write_text(json.dumps(plan))
+        with names[1].with_suffix(".owner").open("rb"):
+            result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("development_command.py"),
+                                     "--plan", "plan.json", "--remaining", "out", *args, "--", sys.executable,
+                                     "-c", "from pathlib import Path; Path('out').mkdir()"],
+                                    cwd=self.root, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "out").exists())
+        for path in names:
+            self.assertEqual(path.with_suffix(".owner").read_text(), owner)
+        receipt, = (self.root / "artifacts/development").glob("*.jsonl")
+        self.assertTrue(json.loads(receipt.read_text().splitlines()[-1])["cancelled"])
+
     def test_missing_writer_reconciles_confirmed_cancellation(self):
         result = self.invoke(100, executable=str(self.root / "missing-writer"))
         self.assertNotEqual(result.returncode, 0)

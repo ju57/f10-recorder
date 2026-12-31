@@ -42,7 +42,7 @@ def usage(paths):
     return observed["uniqueBytes"]
 
 
-def archive_owners(owners):
+def owner_moves(owners):
     # build.lock is held by the parent until settlement. Windows rename
     # refuses replacement, preserving prior generation records on collision.
     moves = []
@@ -56,9 +56,10 @@ def archive_owners(owners):
         outputs([source])
         if source.read_bytes() != expected.encode("ascii"):
             raise ValueError("Build ownership changed during admission")
-        moves.append((source, Path(location + "." + expected[:32] + ".owner")))
-    for source, target in moves:
-        source.rename(target)
+        target = Path(location + "." + expected[:32] + ".owner")
+        if os.path.lexists(target) or (source, target) in moves:
+            raise ValueError(f"Build archive collision: {target}")
+        moves.append((source, target))
     return moves
 
 
@@ -164,11 +165,17 @@ def main():
                 raise ValueError(f"Development output budget exceeded: {run}")
 
         cancelled = False
-        moves = archive_owners(args.build_owner)
+        archived = []
         try:
+            try:
+                for source, target in owner_moves(args.build_owner):
+                    source.rename(target)
+                    archived.append((source, target))
+            except (ValueError, OSError) as error:
+                raise LaunchCancelled(str(error)) from error
             code = monitor(args.command[1:], check)
         except LaunchCancelled as error:
-            for source, target in moves:
+            for source, target in reversed(archived):
                 target.rename(source)
             print(error, file=sys.stderr)
             cancelled = True

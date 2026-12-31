@@ -2,6 +2,8 @@
 import hashlib
 from contextlib import chdir
 import json
+import os
+import uuid
 from pathlib import Path
 import subprocess
 import sys
@@ -55,6 +57,7 @@ class Assignment(unittest.TestCase):
     def test_interrupted_assignment_is_visible_at_startup(self):
         from artifact_startup import startup
 
+        self.request["owner"] = str(uuid.uuid4())
         self.release.write_text(json.dumps(self.request))
         digest = hashlib.sha256(self.release.read_bytes()).hexdigest()
         script = """
@@ -75,6 +78,33 @@ close(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
         entry, = startup(db)["pending"]
         self.assertEqual(entry["cwd"], str(self.target))
         self.assertEqual(entry["journal"], str(self.release) + ".jsonl")
+        journal = Path(entry["journal"])
+        reviewed = hashlib.sha256(journal.read_bytes()).hexdigest()
+
+        def reconcile(owner, proof, release_digest=digest):
+            return subprocess.run([sys.executable, "-B", Path(__file__).with_name("artifact_assignment.py"),
+                                   "--release", self.release, "--digest", release_digest, "--reconcile", proof,
+                                   "--stopped"],
+                                  cwd=self.repo, capture_output=True, text=True,
+                                  env=dict(os.environ, CODEX_THREAD_ID=owner))
+
+        self.assertNotEqual(reconcile(str(uuid.uuid4()), reviewed).returncode, 0)
+        self.assertNotEqual(reconcile(self.request["owner"], "0"*64).returncode, 0)
+        original = self.release.read_bytes()
+        self.release.write_text(json.dumps(dict(self.request, branch="changed")))
+        changed = hashlib.sha256(self.release.read_bytes()).hexdigest()
+        self.assertNotEqual(reconcile(self.request["owner"], reviewed, changed).returncode, 0)
+        self.release.write_bytes(original)
+        self.assertEqual(startup(db)["pending"], [entry])
+        recovery = reconcile(self.request["owner"], reviewed)
+        self.assertEqual(recovery.returncode, 0, recovery.stderr)
+        self.assertEqual(startup(db)["pending"], [])
+        self.assertTrue(self.target.exists())
+        self.assertIn("reconciled", journal.read_text())
+        self.assertNotEqual(self.invoke().returncode, 0)
+        self.release = self.base / "fresh.json"
+        self.assertEqual(self.invoke().returncode, 0)
+        self.assertFalse(self.target.exists())
 
     def test_completed_investigation_without_pr(self):
         result = self.invoke()
