@@ -84,6 +84,10 @@ code from `main`.
 
 ### CI event contract
 
+**Run the local checks below only when changing CI workflows or event routing.**
+GitHub Actions runs the event contract on every CI run. Ordinary application
+development requires no additional Python setup for these checks.
+
 Use standard CPython 3.14 with pip and venv. From the repository root in
 PowerShell, prepare a fresh environment with the same hash-checked PyYAML
 wheels as CI. Setup needs package access. The tests run offline.
@@ -97,7 +101,7 @@ $python = Join-Path $venv $(if ($IsWindows) { 'Scripts/python.exe' } else { 'bin
 if ($LASTEXITCODE) { throw 'PyYAML installation failed.' }
 ```
 
-Run both checks after changing CI. The routing tests use Git and Bash
+Run both checks in the same PowerShell session. The routing tests use Git and Bash
 (Git for Windows in its default location on Windows).
 
 ```powershell
