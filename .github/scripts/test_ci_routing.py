@@ -1,5 +1,6 @@
 """Exercise the actual required CI gate without GitHub access."""
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -60,27 +61,55 @@ class DocumentationPaths(unittest.TestCase):
                     check(base, tip, "false")
 
 
+def run_gate(env, cwd=None):
+    bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else "bash"
+    return subprocess.call([bash, "-eo", "pipefail", "-c", GATE], env=env, cwd=cwd)
+
+
 class RequiredGate(unittest.TestCase):
+    def test_contract_cannot_silently_stop_running(self):
+        # This portable check must still run if the event test itself is removed.
+        jobs = re.split(r"(?m)^  (?=[\w-]+:$)", WORKFLOW)
+        job = next(block for block in jobs if block.startswith("events:\n"))
+        self.assertNotRegex(job, r"(?m)^ +(?:- )?(?:if|needs|strategy|continue-on-error):")
+        self.assertIn("      - name: Run CI event contract\n"
+                      "        run: '\"$RUNNER_TEMP/ci-events/bin/python\" -I -B .github/scripts/test_ci_events.py'\n",
+                      job + "\n")
+        gate = next(block for block in jobs if block.startswith("required:\n"))
+        self.assertRegex(gate, r"(?m)^    needs: \[route, markdown, events, core-ubuntu, windows-build, development\]$")
+        self.assertIn('          CONTRACT: ${{ needs.events.result }}\n', gate)
+        self.assertNotRegex(gate, r"(?m)^ +(?:- )?continue-on-error:")
+
+    def test_both_gates_require_event_contract_on_every_route(self):
+        with tempfile.TemporaryDirectory() as root:
+            for suite in ("core-ubuntu", "windows-build"):
+                for docs, draft, force in [("false", "false", "false"), ("true", "false", "false"),
+                                           ("false", "true", "false"), ("false", "false", "true")]:
+                    result = "skipped" if "true" in (docs, draft) else "success"
+                    for contract in ("success", "failure", "cancelled", "skipped", ""):
+                        env = dict(os.environ, ROUTE="success", MARKDOWN="success", CONTRACT=contract,
+                                   SUITE=suite, RESULT=result, DEVELOPMENT=result, LIGHTWEIGHT=draft,
+                                   DOCS_ONLY=docs, FORCE_FULL=force)
+                        code = run_gate(env, root)
+                        self.assertEqual(code == 0, contract == "success", (suite, docs, draft, force, contract))
+
     def test_windows_requires_development_suite(self):
-        bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else "bash"
         for docs, draft, suite in [("false", "false", "success"), ("true", "false", "skipped"),
                                    ("false", "true", "skipped")]:
             for result in ("success", "failure", "cancelled", "skipped", ""):
-                env = dict(os.environ, ROUTE="success", MARKDOWN="success", RESULT=suite,
+                env = dict(os.environ, CONTRACT="success", ROUTE="success", MARKDOWN="success", RESULT=suite,
                            LIGHTWEIGHT=draft, DOCS_ONLY=docs, FORCE_FULL="false",
                            SUITE="windows-build", DEVELOPMENT=result)
-                code = subprocess.call([bash, "-eo", "pipefail", "-c", GATE], env=env)
+                code = run_gate(env)
                 self.assertEqual(code == 0, result == suite, (docs, draft, result))
 
     def test_missing_suite_cannot_bypass_development(self):
-        bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else "bash"
-        env = dict(os.environ, ROUTE="success", MARKDOWN="success", RESULT="success",
+        env = dict(os.environ, CONTRACT="success", ROUTE="success", MARKDOWN="success", RESULT="success",
                    LIGHTWEIGHT="false", DOCS_ONLY="false", FORCE_FULL="false",
                    SUITE="", DEVELOPMENT="failure")
-        self.assertNotEqual(subprocess.call([bash, "-eo", "pipefail", "-c", GATE], env=env), 0)
+        self.assertNotEqual(run_gate(env), 0)
 
     def test_docs_require_markdown_and_skipped_suites(self):
-        bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else "bash"
         for route, markdown, result, force, expected in [
             ("success", "success", "skipped", "false", True),
             ("success", "success", "skipped", "true", False),
@@ -89,22 +118,21 @@ class RequiredGate(unittest.TestCase):
             ("success", "success", "failure", "false", False),
             ("success", "success", "cancelled", "false", False),
         ]:
-            env = dict(os.environ, SUITE="core-ubuntu", ROUTE=route, MARKDOWN=markdown, RESULT=result,
+            env = dict(os.environ, CONTRACT="success", SUITE="core-ubuntu", ROUTE=route, MARKDOWN=markdown, RESULT=result,
                        LIGHTWEIGHT="false", DOCS_ONLY="true", FORCE_FULL=force)
-            code = subprocess.call([bash, "-eo", "pipefail", "-c", GATE], env=env)
+            code = run_gate(env)
             self.assertEqual(code == 0, expected)
 
     def test_required_outcomes(self):
-        bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else "bash"
         states = ("success", "failure", "cancelled", "skipped")
         with tempfile.TemporaryDirectory() as root:
             for markdown in states:
                 for result in states:
                     for lightweight in ("true", "false"):
-                        env = dict(os.environ, SUITE="core-ubuntu", MARKDOWN=markdown, RESULT=result,
+                        env = dict(os.environ, CONTRACT="success", SUITE="core-ubuntu", MARKDOWN=markdown, RESULT=result,
                                    LIGHTWEIGHT=lightweight,
                                    ROUTE="success", DOCS_ONLY="false", FORCE_FULL="false")
-                        code = subprocess.call([bash, "-eo", "pipefail", "-c", GATE], env=env, cwd=root)
+                        code = run_gate(env, root)
                         expected = "skipped" if lightweight == "true" else "success"
                         self.assertEqual(code == 0, markdown == "success" and result == expected,
                                          (markdown, result, lightweight))
