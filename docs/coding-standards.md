@@ -235,6 +235,13 @@ Use the [session ownership decision](adr/0005-replay-save-and-session-ownership.
 
 ## Make verification reproducible
 
+The executor who completes or changes an interaction owns its verification.
+For each affected interaction, test the real consumer with the real producer's
+output at the first revision where both can run together. The coordinator resolves
+unclear ownership. Prefer inexpensive offline checks. Reuse valid evidence
+and repeat checks when changes could affect compatibility. If a check fails
+or cannot run, leave compatibility unverified and block only work that depends on it.
+
 - In scripts, declare inputs and output locations, check native exit codes and return failure on invalid or incomplete results. Keep evidence separate from user media. Restrict cleanup to owned resources and preserve failed results.
 - Pair a behavior change with a check that distinguishes the previous behavior from the new one. Include the relevant boundary or failure case. For audio layout changes, verify the exported track count, order, timing and independently decoded content. Distinguish known silence from missing or corrupt audio.
 - Exercise the application path early for product changes. Keep release qualification separate unless assigned.
