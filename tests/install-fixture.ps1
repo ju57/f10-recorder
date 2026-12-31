@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^[a-f0-9]{32}$')][string]$Generation,
-    [ValidateSet('install','install-recovery','uninstall')][string]$Test,
+    [ValidateSet('install','install-recovery','uninstall','publication')][string]$Test,
     [string]$Options,
     [string]$Result,
     [hashtable]$Parameters,
@@ -17,11 +17,11 @@ if ($null -ne $Parameters) {
     Push-Location (Split-Path $PSScriptRoot)
     try {
         & python -B "$PSScriptRoot/install_fixture.py" $Test ($values | ConvertTo-Json -Compress)
-        if ($LASTEXITCODE) { throw 'Installation check or fixture retirement incomplete. Inspect the development receipts.' }
+        if ($LASTEXITCODE) { throw 'Development check or fixture retirement incomplete. Inspect the development receipts.' }
     } finally { Pop-Location }
     return
 }
-if (!$Generation) { throw 'Missing installation generation.' }
+if (!$Generation) { throw 'Missing fixture generation.' }
 $fixtureRoot = Join-Path $PWD "artifacts/fixture-$Generation"
 Add-Type -Path "$PSScriptRoot/../HeldPublication.cs"
 function Get-FixtureDigest($Held) {

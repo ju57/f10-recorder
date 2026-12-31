@@ -255,6 +255,10 @@ holding that lease, put a sibling marker at `<PackagePath>.retain` for
 protected evidence or `<PackagePath>.reference` for an external dependency.
 Record the owner and reason there. Keep the marker until all dependencies
 release the package. A marker inside a package invalidates the inventory.
+After releasing the last lease and archiving your own marker, run
+`./clean.ps1 -Publish -PublicationId <id>` from the producer checkout
+to reassess that package alone. The selected pair and all other protections
+still apply. Keep the journal and remaining files if retirement is partial.
 
 Run [verify-publication.ps1](../verify-publication.ps1) to inspect the
 selection without executing the application. Add `-PackagePath <directory>`

@@ -104,11 +104,14 @@ Follow [the reader protocol](development.md#application-publications)
 and [storage safeguards](development.md#development-storage).
 
 Run [tests/publication.ps1](../tests/publication.ps1) in a disposable Windows
-checkout with the selected SDK. It retains altered copies and failed
-publications, exercises interrupted selection and never opens a window.
+checkout with the selected SDK. Preview with `-Plan`. It exercises interrupted
+selection without opening a window. A successful check archives evidence
+before retiring its altered copy and two identified rejection simulations.
+Preserve failed checks, real interrupted publications and ambiguous outputs.
 Run [tests/publication-rotation.ps1](../tests/publication-rotation.ps1)
 for successive edits, shared readers and protected history. It retires
-ordinary packages, so use a disposable checkout. Both checks accept
+ordinary packages, so use a disposable checkout. Pass `-ConsumerCheckout`
+with a trusted linked checkout to exercise a second verifier. Both checks accept
 `-Offline` after a successful ordinary online `-Publish`.
 
 Run [tests/clean.ps1](../tests/clean.ps1) offline with disposable Windows

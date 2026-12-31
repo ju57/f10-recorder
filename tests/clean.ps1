@@ -29,7 +29,7 @@ try {
         $report.SharedPackages.Bytes -ne 6 -or !$report.SharedPackages.Reason -or $report.ReclaimableBytes -ne 0) {
         throw 'Incorrect inventory, explanation or duplicate hardlink.'
     }
-    $history = foreach ($index in 1..5) {
+    $history = foreach ($index in 1..6) {
         $id = [guid]::NewGuid().ToString('N')
         $path = "$store/$id"
         [void][IO.Directory]::CreateDirectory($path)
@@ -41,6 +41,8 @@ try {
     }
     @{ Current=$history[0].Id; Previous=$history[1].Id; History=$history } |
         ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$store/latest.json"
+    $retained = "$store/$($history[5].Id)"
+    [IO.File]::WriteAllText("$retained.reference", 'Other worktree')
     $third = "$store/$($history[2].Id)"
     $partial = "$store/$($history[4].Id)"
     [IO.File]::WriteAllText("$partial.retirement.log", 'Failed. Retirement may be partial.')
@@ -52,6 +54,21 @@ try {
         throw 'Preview changed files or included referenced or selected packages.'
     }
     $tail = "$store/$($history[3].Id)"
+    $target = @{ Publish=$true; PublicationId=$history[2].Id }
+    if ((& $tool @target).RemovedBytes -or !(Test-Path $tail)) {
+        throw 'A referenced comparison or unrelated package was retired.'
+    }
+    [IO.File]::Move("$third.reference", "$root/released-reference.txt")
+    [IO.File]::WriteAllText("$third/publication.json", 'changed')
+    if ((& $tool @target).RemovedBytes -or !(Test-Path $third)) { throw 'Changed package retired.' }
+    [IO.File]::WriteAllText("$third/publication.json", '1234567')
+    $reader = [IO.File]::OpenRead("$third/publication.json")
+    try {
+        if ((& $tool @target).RemovedBytes) { throw 'Locked comparison retired.' }
+    } finally { $reader.Dispose() }
+    if ((& $tool @target).RemovedBytes -ne 7 -or (Test-Path $third) -or !(Test-Path $tail)) {
+        throw 'Final release failed to recheck the selected package.'
+    }
     foreach ($file in "$root/.tools/build.lock","$tail/publication.json") {
         $reader = [IO.File]::OpenRead($file)
         try {
@@ -60,11 +77,38 @@ try {
         } finally { $reader.Dispose() }
     }
     $result = & $tool -Publish
-    if ((Test-Path -LiteralPath $tail) -or !(Test-Path -LiteralPath $third) -or
+    if ((Test-Path -LiteralPath $tail) -or !(Test-Path -LiteralPath $retained) -or
         !(Test-Path -LiteralPath $partial) -or !($result.Exclusions -match 'retirement.log') -or
         $result.RemovedBytes -ne 7 -or !(Test-Path -LiteralPath "$tail.inventory.json") -or
         !(Select-String -LiteralPath "$tail.retirement.log" -Pattern '^Complete') -or
         (& $tool).ReclaimableBytes -ne 0) { throw 'Publication accounting or audit failure.' }
+    # Interrupt a real package retirement after the first file. A retry
+    # must leave the journal and the late arrival available for recovery.
+    $interruptedId = [guid]::NewGuid().ToString('N')
+    $interrupted = "$store/$interruptedId"
+    [void][IO.Directory]::CreateDirectory($interrupted)
+    [IO.File]::WriteAllText("$interrupted/publication.json", 'simulation')
+    $lease = [HeldPublication]::new($interrupted, $false)
+    try { [IO.File]::WriteAllText("$interrupted.inventory.json", ($lease.Inventory | ConvertTo-Json -Compress)) }
+    finally { $lease.Dispose() }
+    $history += @{ Id=$interruptedId; Hash=(Get-FileHash -LiteralPath "$interrupted.inventory.json").Hash }
+    @{ Current=$history[0].Id; Previous=$history[1].Id; History=$history } |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$store/latest.json"
+    try {
+        & $tool -Publish -PublicationId $interruptedId -Verbose 4>&1 | ForEach-Object {
+            if ($_ -is [Management.Automation.VerboseRecord] -and $_.Message -like 'Removed *publication.json') {
+                [IO.File]::WriteAllText("$interrupted/arrival", 'unexpected')
+            }
+        }
+        throw 'Expected interrupted publication retirement.'
+    } catch { if ($_.Exception.Message -notmatch 'may be partial') { throw } }
+    $journal = "$interrupted.retirement.log"
+    $hash = (Get-FileHash $journal).Hash
+    if ((& $tool -Publish -PublicationId $interruptedId).RemovedBytes -or
+        !(Select-String -LiteralPath $journal -Pattern '^Failed') -or (Get-FileHash $journal).Hash -cne $hash -or
+        [IO.File]::ReadAllText("$interrupted/arrival") -cne 'unexpected') {
+        throw 'Interrupted rotation was not preserved.'
+    }
     $build = "$root/bin/avalonia"
     $cache = "$root/.tools/nuget-http"
     [void][IO.Directory]::CreateDirectory($cache)

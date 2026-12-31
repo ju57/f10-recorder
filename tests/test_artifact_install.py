@@ -59,6 +59,22 @@ class Installation(unittest.TestCase):
         return subprocess.run([sys.executable, "-B", Path(__file__).with_name("install_fixture.py"),
                                scenario, "{}"], cwd=self.root, env=self.environment, capture_output=True, text=True)
 
+    def test_publication_copy_is_archived_before_retirement(self):
+        result = self.invoke("publication", """
+        $fixtureResult.Build = 'comparison'
+        Set-Content -LiteralPath "$fixtureRoot/app.exe" -Value fixture
+        """)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(p.is_dir() for p in self.artifacts.glob("fixture-*")))
+        self.assertFalse(active(self.ledger))
+        execution, = (self.artifacts / "evidence/288").iterdir()
+        verified = verify(self.artifacts / "evidence", 288, execution.name)
+        record = json.loads(Path(verified["path"]).read_bytes())
+        self.assertEqual(record["build"], "comparison")
+        self.assertEqual(record["outcome"], "passed")
+        self.assertTrue(any(row["path"].endswith("app.exe") for row in record["files"]))
+        self.assertFalse(any(path.endswith("app.exe") for path in record["records"]))
+
     def test_simulated_interruption_is_verified_before_retirement(self):
         result = self.invoke("install-recovery", """
         $fixtureResult.Build = 'test-publication'

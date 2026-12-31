@@ -1,8 +1,17 @@
 # Run in a disposable Windows checkout. Preserve failed attempts and test evidence.
 [CmdletBinding()]
-param([switch]$Offline)
+param([switch]$Offline, [switch]$Plan)
 $ErrorActionPreference = 'Stop'
+if ($Plan) {
+    'In a disposable Windows checkout reserve 2 GiB for disposable publication copies plus normal build admission.'
+    'Keep failed checks. Retire verified simulations after evidence capture. No UI or capture.'
+    return
+}
 $root = Split-Path $PSScriptRoot
+if ($MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')) {
+    & "$PSScriptRoot/install-fixture.ps1" -Test publication -Parameters $PSBoundParameters
+    return
+}
 $build = "$root/build.ps1"
 $verify = "$root/verify-publication.ps1"
 $store = "$root/bin/publications"
@@ -31,8 +40,11 @@ function Assert-Rejection([scriptblock]$Action, [string]$Reason) {
     throw "Accepted an invalid package. Expected $Reason."
 }
 
-$copy = "$evidence/fixture"
-Copy-Item -LiteralPath $package.PackagePath -Destination $copy -Recurse
+$fixtureResult.Build = $package.Build.BuildId
+$copy = "$fixtureRoot/copy"
+$reader = & $verify -PackagePath $package.PackagePath -AcquireLease
+try { Copy-Item -LiteralPath $reader.PackagePath -Destination $copy -Recurse }
+finally { $reader.Lease.Dispose() }
 $held = "$evidence/saved"
 [IO.File]::Move("$copy/LICENSE", $held)
 Assert-Rejection { & $verify -PackagePath $copy } 'payload'
@@ -157,10 +169,27 @@ Assert-Rejection { & $verify -PackagePath $copy } 'release candidate'
 [IO.File]::WriteAllText($manifestPath, $json)
 if ([IO.File]::ReadAllText($latest) -cne $before) { throw 'Failed publication replaced the selection.' }
 
-$stage = "$store/staging/$([guid]::NewGuid().ToString('N'))"
+[void][IO.Directory]::CreateDirectory("$fixtureRoot/staging")
+$stage = "$fixtureRoot/staging/$([guid]::NewGuid().ToString('N'))"
 [IO.Directory]::Move($copy, $stage)
 Assert-Rejection { & $verify -PackagePath $stage } 'staging'
 if ((& $verify).PackagePath -ne $package.PackagePath) { throw 'Interrupted publication selected.' }
+
+# Bind each simulated failure to this invocation, never a scan of staging.
+$expected = @{}
+function Invoke-RejectedBuild([string]$Reason, [string]$Log) {
+    try { $null = & $build -Publish -Offline | Tee-Object "$evidence/$Log.log" }
+    catch {
+        $id = $_.Exception.Data['F10PublicationId']
+        if ($_.Exception.Message -notmatch $Reason -or $id -cnotmatch '^[a-f0-9]{32}$') { throw }
+        $source = if ($Log -eq 'rejected') { "$store/staging/$id" } else { "$store/$id" }
+        $held = [HeldPublication]::new($source, $false)
+        try { $expected[$id] = Get-FixtureDigest $held }
+        finally { $held.Dispose() }
+        return $id
+    }
+    throw "Expected publication rejection: $Reason"
+}
 
 # Force a verification failure after a successful copy.
 $import = $env:CustomAfterMicrosoftCommonTargets
@@ -171,7 +200,7 @@ try {
             <WriteLinesToFile File="$(PublishDir)LICENSE" Lines="unexpected" Overwrite="true" />
         </Target>
     </Project>'
-    Assert-Rejection { & $build -Publish -Offline | Tee-Object "$evidence/rejected.log" } 'notice'
+    $rejectedId = Invoke-RejectedBuild 'notice' 'rejected'
 } finally {
     $env:CustomAfterMicrosoftCommonTargets = $import
 }
@@ -182,7 +211,7 @@ if ([IO.File]::ReadAllText($latest) -cne $before -or (& $verify).PackagePath -ne
 $pending = @(Get-ChildItem -LiteralPath $store -Filter 'latest.json.*.tmp' | ForEach-Object Name)
 $lock = [IO.File]::Open($latest, 'Open', 'Read', 'Read')
 try {
-    Assert-Rejection { & $build -Publish -Offline | Tee-Object "$evidence/promotion.log" } 'latest.json'
+    $promotionId = Invoke-RejectedBuild 'latest.json' 'promotion'
 } finally { $lock.Dispose() }
 if ([IO.File]::ReadAllText($latest) -cne $before -or (& $verify).PackagePath -ne $package.PackagePath) {
     throw 'Failed promotion replaced the previous success.'
@@ -191,4 +220,27 @@ $failed = @(Get-ChildItem -LiteralPath $store -Filter 'latest.json.*.tmp' | Wher
 if ($failed.Count -ne 1) { throw 'Failed promotion is not distinguishable.' }
 $failedId = (Get-Content -Raw -LiteralPath $failed[0].FullName | ConvertFrom-Json).Current
 Assert-Rejection { & $verify -PackagePath "$store/$failedId" } 'Incomplete promotion'
+if ($failedId -cne $promotionId -or $failed[0].Name -cne "latest.json.$promotionId.tmp") {
+    throw 'Unexpected pending selection. Preserve both attempts.'
+}
+$lock = [IO.File]::Open("$root/.tools/build.lock", 'Open', 'ReadWrite', 'None')
+try {
+    if ([IO.File]::ReadAllText($latest) -cne $before) { throw 'Concurrent publication.' }
+    foreach ($path in "$store/staging/$rejectedId","$store/$promotionId") {
+        if (Test-Path -LiteralPath "$path.retain","$path.reference","$path.retirement.log","$path.pending" |
+            Where-Object { $_ }) { throw "Protected simulation: $path" }
+        $id = [IO.Path]::GetFileName($path)
+        $destination = Join-Path $fixtureRoot $id
+        foreach ($candidate in $path,$destination) {
+            if ($candidate -eq $destination) { [IO.Directory]::Move($path, $destination) }
+            $held = [HeldPublication]::new($candidate, $true)
+            try {
+                if ((Get-FixtureDigest $held) -cne $expected[$id]) { throw "Changed simulation: $candidate" }
+            } finally { $held.Dispose() }
+        }
+    }
+    $fixtureResult.RejectedNotice = $rejectedId
+    $fixtureResult.RejectedPromotion = $promotionId
+    [IO.File]::Move($failed[0].FullName, "$evidence/pending.json")
+} finally { $lock.Dispose() }
 'Passed publication checks.'

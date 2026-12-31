@@ -7,6 +7,8 @@ Show logical file bytes and eligible paths without changes. This is the default.
 Retire the idle Desktop build in this checkout only.
 .PARAMETER Publish
 Retire eligible older ordinary packages beyond the selected pair.
+.PARAMETER PublicationId
+With -Publish, reassess only this ordinary publication after its final reader releases it.
 .PARAMETER Dependencies
 Retire the private NuGet HTTP download cache. Shared SDKs and packages are retained.
 .PARAMETER CloseBuild
@@ -26,6 +28,7 @@ Release one consumer purpose. Reassess pending closeout on the last release.
 param(
     [Parameter(ParameterSetName='Report')][switch]$Report,
     [Parameter(ParameterSetName='Publish',Mandatory)][switch]$Publish,
+    [Parameter(ParameterSetName='Publish')][ValidatePattern('\A[a-f0-9]{32}\z')][string]$PublicationId,
     [Parameter(ParameterSetName='Build',Mandatory)][switch]$Build,
     [Parameter(ParameterSetName='Dependencies',Mandatory)][switch]$Dependencies,
     [Parameter(ParameterSetName='Close',Mandatory)][switch]$CloseBuild,
@@ -307,6 +310,7 @@ if (Test-Path -LiteralPath $lock) {
             $selectionPin = Open-StorageRecord "$store/latest.json"
             $selection = & "$PSScriptRoot/publication-selection.ps1"
             foreach ($entry in $selection.History | Select-Object -Skip 2) {
+                if ($PublicationId -and $entry.Id -cne $PublicationId) { continue }
                 $path = "$store/$($entry.Id)"
                 if (!(Test-Path -LiteralPath $path)) { continue }
                 try { Test-StorageTarget $path $entry.Hash }

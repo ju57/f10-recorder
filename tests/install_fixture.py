@@ -1,4 +1,4 @@
-"""Run a private Windows installation check under shared admission."""
+"""Run a private Windows installation or publication check under shared admission."""
 import argparse
 import json
 import os
@@ -45,20 +45,21 @@ def retire(generation, expected, log):
 
 def resolve(execution, digest, reason):
     """Reassess only the originating owner's explicitly released, intact evidence."""
-    match = re.fullmatch(r"(?:install|install-recovery|uninstall)-([0-9a-f]{32})", execution)
+    match = re.fullmatch(r"(?:install|install-recovery|uninstall|publication)-([0-9a-f]{32})", execution)
     if not match or not reason.strip():
-        raise ValueError("Expected an installation execution and explicit resolution")
+        raise ValueError("Expected a fixture execution and explicit resolution")
     generation = match[1]
     primary = command_ledger().parent
     audit = checked_path(primary / "development" / execution)
     records = audit / "records"
     fixture = checked_path(Path.cwd() / "artifacts" / ("fixture-" + generation))
     sources = [fixture, records]
-    original = verify(primary / "evidence", ISSUE, execution, sha256=digest, sources=sources)
+    issue = 288 if execution.startswith("publication-") else ISSUE
+    original = verify(primary / "evidence", issue, execution, sha256=digest, sources=sources)
     receipt = json.loads(Path(original["path"]).read_bytes())
     owner = json.loads(receipt["records"][str(records / "owner.json")])["owner"]
     if owner != os.environ.get("CODEX_THREAD_ID") or not (audit / "finish.json").is_file():
-        raise ValueError("Only the original owner may release a reconciled installation")
+        raise ValueError("Only the original owner may release a reconciled fixture")
     data = json.loads(receipt["records"][str(records / "result.json")])
     with (audit / ("resolution-" + uuid.uuid4().hex + ".jsonl")).open("x", encoding="utf-8", buffering=1) as log:
         print(json.dumps(dict(execution=execution, sha256=digest, owner=owner, reason=reason)), file=log)
@@ -78,9 +79,11 @@ def run(test, options):
     audit = checked_path(ledger.parent / "development" / run_id)
     records = audit / "records"
     records.mkdir(parents=True)
-    capacity = {"install": 3 if options.get("DirtyCheckout") else 2, "install-recovery": 3, "uninstall": 1}
+    capacity = {"install": 3 if options.get("DirtyCheckout") else 2, "install-recovery": 3, "uninstall": 1,
+                "publication": 2}
+    issue = 288 if test == "publication" else ISSUE
     limit = capacity[test] * 1024 * MIB if test != "uninstall" or options.get("Installed") else 4 * MIB
-    plan = [destination(artifacts, "installation, staging and replacements", limit),
+    plan = [destination(artifacts, "test copies, staging and replacements", limit),
             destination(audit, "fixture receipts and evidence", 16 * MIB)]
     write(audit / "plan.json", plan)
     journal = audit / "journal.jsonl"
@@ -98,11 +101,11 @@ def run(test, options):
         except FileNotFoundError:
             return  # Atomic moves during staging. Reconcile again at shutdown.
         if used["skippedLinks"] or used["uniqueBytes"] > limit:
-            raise ValueError(f"Installation exceeded budget or redirected: {fixture}")
+            raise ValueError(f"Fixture exceeded budget or redirected: {fixture}")
 
     admitted = reservation(plan_path=audit / "plan.json", journal=journal if substantial else None)
     if not admitted["estimateFits"]:
-        raise ValueError(f"Insufficient installation space: {admitted}")
+        raise ValueError(f"Insufficient fixture space: {admitted}")
     command = ["pwsh", "-NoProfile", "-File", RUNNER, "-Generation", generation]
     result = records / "result.json"
     with journal.open("x", encoding="utf-8", buffering=1) as log:
@@ -114,9 +117,9 @@ def run(test, options):
         check()
         data = json.loads(checked_path(result).read_bytes())
         if not os.path.samestat(identity, fixture.lstat()):
-            raise ValueError("Installation fixture root changed")
+            raise ValueError("Test fixture root changed")
         passed = code == 0 and data["Passed"] is True
-        evidence = capture(store, ISSUE, run_id, "passed" if passed else "failed",
+        evidence = capture(store, issue, run_id, "passed" if passed else "failed",
                            data["Build"], [fixture, records], [result, records / "owner.json"])
         print(json.dumps(evidence), file=log)
         if evidence["warnings"]:
@@ -130,23 +133,23 @@ def run(test, options):
     remaining = [audit, Path(evidence["path"]).parent]
     if fixture.exists():
         remaining.append(fixture)
-    verify(store, ISSUE, run_id, sha256=evidence["sha256"], check_sources=fixture.exists())
+    verify(store, issue, run_id, sha256=evidence["sha256"], check_sources=fixture.exists())
     if not fixture.exists() and code:
-        raise ValueError("Reconcile missing installation before releasing capacity")
+        raise ValueError("Reconcile missing fixture before releasing capacity")
     if substantial:
         review = reservation(stopped=True, remaining=remaining, review=True)
         entries = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
         if (entries[0]["run"] != run_id or entries[1] != evidence or
                 entries[-1] != dict(exitCode=code, retained=fixture.exists()) or
                 review["remaining"]["files"] != inventory(remaining, hash_files=True)["files"]):
-            raise ValueError("Changed outputs during installation reconciliation")
+            raise ValueError("Changed outputs during fixture reconciliation")
         digest = review["reviewDigest"]
     else:
         digest = None
     finished = reservation(stopped=True, remaining=remaining, reviewed_journal=digest)
     write(audit / "finish.json", dict(released=finished["released"], bytes=finished["remaining"]["uniqueBytes"]))
     if code:
-        print(f"Preserved installation evidence: {audit}", file=sys.stderr)
+        print(f"Preserved fixture evidence: {audit}", file=sys.stderr)
     return code
 
 
@@ -158,7 +161,7 @@ if __name__ == "__main__":
         parser.add_argument("resolution")
         args = parser.parse_args(sys.argv[2:])
         sys.exit(resolve(args.execution, args.sha256, args.resolution))
-    parser.add_argument("test", choices=["install", "install-recovery", "uninstall"])
+    parser.add_argument("test", choices=["install", "install-recovery", "uninstall", "publication"])
     parser.add_argument("options", type=json.loads)
     args = parser.parse_args()
     sys.exit(run(args.test, args.options))

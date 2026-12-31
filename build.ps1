@@ -36,6 +36,7 @@ param(
 )
 $Configuration = if ($Configuration -eq 'Debug') { 'Debug' } else { 'Release' }
 $ErrorActionPreference = 'Stop'
+$id = $publishPath = $null
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $lease = $null
 try {
@@ -294,6 +295,11 @@ try {
         }
         Pop-Location
     }
+} catch {
+    if ($Publish -and $publishPath -and $id -and !$ReleaseCandidate -and !$NoticeHostSha256) {
+        $_.Exception.Data['F10PublicationId'] = $id
+    }
+    throw
 } finally {
     if ($lease) { $lease.Dispose() }
     Write-Host ('Build elapsed {0:n1}s' -f $timer.Elapsed.TotalSeconds)
