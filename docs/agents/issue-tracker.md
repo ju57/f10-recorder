@@ -69,6 +69,26 @@ uncertain results. Preserve unresolved findings and active holds.
 
 Use Matt Pocock's `code-review` skill for implementation,
 infrastructure and [protected changes](../../CONTRIBUTING.md#protected-changes).
+
+**Review assignments**
+
+Supplement the skill's required inputs with neutral navigation pointers
+already available from the task or review preparation. Do not investigate
+solely to assemble pointers.
+
+Use paths, section headings, issue references, symbols or search terms.
+Omit interpretations, conclusions, expected findings and assertions about
+applicability.
+
+**Independent review**
+
+Begin with the changed-file summary, targeted searches and relevant
+excerpts. Expand to complete files, documents and related evidence as
+needed. Inspect the full change before concluding.
+
+Treat pointers as non-exhaustive. Independently determine applicable
+requirements, dependencies and affected behaviour.
+
 Reuse applicable reviews performed by the implementation workflow.
 Recheck subsequent changes according to their impact.
 
