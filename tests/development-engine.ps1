@@ -1,6 +1,10 @@
 # Windows-only. Inert bytes in an isolated checkout with its own trust pins.
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Development engine checks require Windows.' }
+if ($MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')) {
+    & "$PSScriptRoot/install-fixture.ps1" -Test development-engine -Parameters @{}
+    return
+}
 function Get-StartupState($Value = [Microsoft.Win32.Registry]::GetValue(
     'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','F10Recorder',$null)) {
     "startup:$(ConvertTo-Json -InputObject $Value -Compress)"
@@ -72,7 +76,7 @@ if ((Compare-Object $missing @(Get-StartupState $null)) -or
 }
 $before = @(Get-ConsumerState)
 $repo = Split-Path $PSScriptRoot
-$tree = [IO.Directory]::CreateDirectory((Join-Path $repo "artifacts/engine fixture-$([guid]::NewGuid())")).FullName
+$tree = [IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'engine fixture')).FullName
 foreach ($name in 'private-storage.ps1','setup-development.ps1','development-engine.ps1') {
     $source = Join-Path $repo $name
     Copy-Item -LiteralPath $source -Destination $tree
@@ -153,8 +157,10 @@ $untrusted = Join-Path $tree 'profile'
 $null = [IO.Directory]::CreateDirectory($untrusted)
 $engineHome = Join-Path $tree 'artifacts/development/engines'
 [IO.Directory]::Move($engineHome, "$tree/saved")
-$null = New-Item -ItemType Junction -Path $engineHome -Target $untrusted
+$link = @{Root=$fixtureRoot; Path=$engineHome; Destination=$untrusted; Kind="Junction"}
+$linkId = & "$PSScriptRoot/fixture-link.ps1" @link
 Expect-Rejection { & $setup -RecordingEngine -ArchivePath $zip } 'reparse'
 if (Get-ChildItem -LiteralPath $untrusted -Force) { throw 'Profile was modified.' }
 if (Compare-Object $before @(Get-ConsumerState) -CaseSensitive) { throw 'Consumer state changed during the fixture.' }
+& "$PSScriptRoot/fixture-link.ps1" @link -RemoveIdentity $linkId
 'Development engine checks passed.'

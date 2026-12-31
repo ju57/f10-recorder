@@ -1,5 +1,6 @@
-"""Run a private Windows installation or publication check under shared admission."""
+"""Run a private Windows development check under shared admission."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,7 +9,7 @@ import subprocess
 import sys
 import uuid
 
-from artifact_evidence import capture, checked_path, verify
+from artifact_evidence import capture, check_inventory, checked_path, verify
 from artifact_inventory import inventory, stable_hash
 from artifact_reservations import command_ledger, development
 from development_command import command_owner, monitor
@@ -16,7 +17,15 @@ from development_command import command_owner, monitor
 
 MIB = 1024 ** 2
 ISSUE = 287
+# Maximum private payload in MiB. Real builds also admit each SDK invocation.
+SCENARIOS = {"run": 64, "build": 4096, "sdk": 256, "development-check": 64,
+             "development-engine": 64, "clean": 64, "publication-rotation": 4096}
+TESTS = ("install", "install-recovery", "uninstall", "publication", *SCENARIOS)
 RUNNER = Path(__file__).with_name("install-fixture.ps1")
+
+
+def issue_for(test):
+    return 280 if test in SCENARIOS else 288 if test == "publication" else ISSUE
 
 
 def write(path, data):
@@ -38,7 +47,7 @@ def retire(generation, expected, log, created_root):
                             "-Generation", generation, "-Expected", expected])
     if retirement.exists():
         text = checked_path(retirement).read_text(encoding="utf-8")
-        print(json.dumps(dict(retirement=text)), file=log)
+        print(json.dumps(dict(retirement=str(retirement), sha256=stable_hash(retirement, retirement.lstat()))), file=log)
         os.fsync(log.fileno())
     if code == 0 and (fixture.exists() or not retirement.exists()):
         raise ValueError("Missing retirement confirmation")
@@ -74,21 +83,26 @@ def root_identity(path):
 
 def resolve(execution, digest, reason):
     """Reassess only the originating owner's explicitly released, intact evidence."""
-    match = re.fullmatch(r"(?:install|install-recovery|uninstall|publication)-([0-9a-f]{32})", execution)
-    if not match or not reason.strip():
+    test, _, generation = execution.rpartition("-")
+    if (test not in TESTS or not re.fullmatch("[0-9a-f]{32}", generation) or not reason.strip()):
         raise ValueError("Expected a fixture execution and explicit resolution")
-    generation = match[1]
     primary = command_ledger().parent
     audit = checked_path(primary / "development" / execution)
     records = audit / "records"
     fixture = checked_path(Path.cwd() / "artifacts" / ("fixture-" + generation))
-    sources = [fixture, records]
-    issue = 288 if execution.startswith("publication-") else ISSUE
-    original = verify(primary / "evidence", issue, execution, sha256=digest, sources=sources)
-    receipt = json.loads(Path(original["path"]).read_bytes())
+    issue = issue_for(test)
+    original = verify(primary / "evidence", issue, execution, sha256=digest)
+    content = Path(original["path"]).read_bytes()
+    if hashlib.sha256(content).hexdigest() != digest:
+        raise ValueError("Changed evidence")
+    receipt = json.loads(content)
+    # The sealed result binds the tree to the same handle digest on retry.
+    compact = test in SCENARIOS and receipt["outcome"] == "passed"
+    check_inventory(receipt, [str(records)] if compact else [str(fixture), str(records)])
     ownership = json.loads(receipt["records"][str(records / "owner.json")])
     owner = ownership["owner"]
-    if owner != os.environ.get("CODEX_THREAD_ID") or not (audit / "finish.json").is_file():
+    if (owner != os.environ.get("CODEX_THREAD_ID") or ownership["test"] != test
+            or not checked_path(audit / "finish.json").is_file()):
         raise ValueError("Only the original owner may release a reconciled fixture")
     data = json.loads(receipt["records"][str(records / "result.json")])
     with (audit / ("resolution-" + uuid.uuid4().hex + ".jsonl")).open("x", encoding="utf-8", buffering=1) as log:
@@ -110,9 +124,11 @@ def run(test, options):
     records = audit / "records"
     records.mkdir(parents=True)
     capacity = {"install": 3 if options.get("DirtyCheckout") else 2, "install-recovery": 3, "uninstall": 1,
-                "publication": 2}
-    issue = 288 if test == "publication" else ISSUE
-    limit = capacity[test] * 1024 * MIB if test != "uninstall" or options.get("Installed") else 4 * MIB
+                "publication": 2 if options.get("Offline") else 4}
+    issue = issue_for(test)
+    limit = capacity.get(test, 0) * 1024 * MIB if test != "uninstall" or options.get("Installed") else 4 * MIB
+    if test in SCENARIOS:
+        limit = (4096 if test == "run" and options.get("Visible") else SCENARIOS[test]) * MIB
     plan = [destination(artifacts.parent, "test copies, staging and replacements", limit),
             destination(audit, "fixture receipts and evidence", 16 * MIB)]
     write(audit / "plan.json", plan)
@@ -130,7 +146,12 @@ def run(test, options):
             used = inventory([fixture])
         except FileNotFoundError:
             return  # Atomic moves during staging. Reconcile again at shutdown.
-        if used["skippedLinks"] or used["uniqueBytes"] > limit:
+        if used["uniqueBytes"] > limit or any(
+                Path(link).relative_to(fixture).as_posix() not in {
+                    "clean": {"alias", "bin/avalonia"},
+                    "sdk": {"third checkout/.tools/dotnet"},
+                    "development-engine": {"engine fixture/artifacts/development/engines"},
+                }.get(test, ()) for link in used["skippedLinks"]):
             raise ValueError(f"Fixture exceeded budget or redirected: {fixture}")
 
     admitted = reservation(plan_path=audit / "plan.json", journal=journal if substantial else None)
@@ -155,8 +176,11 @@ def run(test, options):
         if not os.path.samestat(identity, fixture.lstat()):
             raise ValueError("Test fixture root changed")
         passed = code == 0 and data["Passed"] is True
+        # These fresh scenarios already bind the whole tree to a held digest.
+        # Keep their result and owner, without archiving a second file list.
+        sources = [records] if passed and test in SCENARIOS else [fixture, records]
         evidence = capture(store, issue, run_id, "passed" if passed else "failed",
-                           data["Build"], [fixture, records], [result, records / "owner.json"])
+                           data["Build"], sources, [result, records / "owner.json"])
         print(json.dumps(evidence), file=log)
         if evidence["warnings"]:
             print(f"Review evidence thresholds: {evidence}", file=sys.stderr)
@@ -197,7 +221,7 @@ if __name__ == "__main__":
         parser.add_argument("resolution")
         args = parser.parse_args(sys.argv[2:])
         sys.exit(resolve(args.execution, args.sha256, args.resolution))
-    parser.add_argument("test", choices=["install", "install-recovery", "uninstall", "publication"])
+    parser.add_argument("test", choices=TESTS)
     parser.add_argument("options", type=json.loads)
     args = parser.parse_args()
     sys.exit(run(args.test, args.options))

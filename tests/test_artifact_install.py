@@ -27,6 +27,89 @@ class Installation(unittest.TestCase):
         initialize(self.ledger)
         subprocess.run(["git", "init", "--quiet"], cwd=self.root, check=True)
 
+    def commit_source(self):
+        (self.root / "source.txt").write_text("committed")
+        subprocess.run(["git", "add", "source.txt"], cwd=self.root, check=True)
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                        "commit", "-qm", "base"], cwd=self.root, check=True)
+
+    def test_repeated_disposable_checkouts_leave_only_compact_evidence(self):
+        self.commit_source()
+        for _ in range(2):
+            result = self.invoke("run", """
+                $tree = Join-Path $fixtureRoot 'a'
+                New-TestCheckout $tree
+                if ((Get-Content "$tree/source.txt") -cne 'committed') { throw 'Wrong checkout' }
+                if (!(Test-Path "$tree/.git/objects/info/alternates")) { throw 'Copied Git history' }
+                Set-Content "$tree/broken.cs" '#error intentional'
+                $checkouts[$tree].Changes['broken.cs'] = (Get-FileHash "$tree/broken.cs").Hash
+            """)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(any(p.is_dir() for p in self.artifacts.glob("fixture-*")))
+            self.assertFalse(active(self.ledger))
+        executions = list((self.artifacts / "evidence/280").iterdir())
+        self.assertEqual(len(executions), 2)
+        for execution in executions:
+            receipt = verify(self.artifacts / "evidence", 280, execution.name)
+            record = json.loads(Path(receipt["path"]).read_bytes())
+            self.assertEqual({Path(row["path"]).name for row in record["files"]}, {"owner.json", "result.json"})
+
+    def test_nested_cleanup_journal_outlives_success(self):
+        result = self.invoke("clean", """
+            Set-Content "$fixtureRoot/example.retirement.log" 'complete'
+        """)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        journal, = self.artifacts.glob("development/clean-*/records/journals/example.retirement.log")
+        self.assertEqual(journal.read_text().strip(), "complete")
+        self.assertFalse(any(p.is_dir() for p in self.artifacts.glob("fixture-*")))
+
+    def test_unexpected_source_blocks_successful_fixture_retirement(self):
+        self.commit_source()
+        result = self.invoke("run", """
+            $tree = Join-Path $fixtureRoot 'a'
+            New-TestCheckout $tree
+            Set-Content "$tree/source.txt" 'unique change'
+        """)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unexpected source change", result.stderr)
+        target, = self.artifacts.glob("fixture-*/a/source.txt")
+        self.assertEqual(target.read_text().strip(), "unique change")
+        self.assertFalse(active(self.ledger))
+
+    def test_unknown_ignored_file_or_sibling_blocks_retirement(self):
+        self.commit_source()
+        for name in ("a/artifacts/unique.txt", "a/bin/avalonia.pending", "sibling"):
+            result = self.invoke("run", """
+                New-TestCheckout (Join-Path $fixtureRoot 'a')
+                $path = Join-Path $fixtureRoot 'NAME'
+                [void][IO.Directory]::CreateDirectory((Split-Path $path))
+                Set-Content $path 'unknown'
+            """.replace("NAME", name))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Unexpected", result.stderr)
+            self.assertTrue(any(self.artifacts.glob("fixture-*/" + name)))
+
+    def test_synthetic_git_state_and_uncreated_launcher_sibling_are_protected(self):
+        for scenario, body in (
+            ("sdk", "New-EmptyTestRepository $fixtureRoot; Set-Content $fixtureRoot/.git/index unique"),
+            ("run", "mkdir $fixtureRoot/a; Save-TestInputs $fixtureRoot/a; Set-Content $fixtureRoot/b unique"),
+        ):
+            result = self.invoke(scenario, body)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Unexpected", result.stderr)
+
+    def test_unexpected_git_state_blocks_retirement(self):
+        self.commit_source()
+        result = self.invoke("run", """
+            $tree = Join-Path $fixtureRoot 'a'
+            New-TestCheckout $tree
+            git -C $tree branch unique
+            if ($LASTEXITCODE) { throw 'Cannot prepare extra ref.' }
+        """)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unexpected source change", result.stderr)
+        self.assertTrue(any(self.artifacts.glob("fixture-*/a/.git/refs/heads/unique")))
+
     def test_only_exact_generated_fixture_is_removable(self):
         generation = "a" * 32
         script = """

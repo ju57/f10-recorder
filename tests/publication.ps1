@@ -3,7 +3,7 @@
 param([switch]$Offline, [switch]$Plan)
 $ErrorActionPreference = 'Stop'
 if ($Plan) {
-    'In a disposable Windows checkout reserve 2 GiB for disposable publication copies plus normal build admission.'
+    'Reserve 4 GiB for an isolated publisher or 2 GiB with -Offline in your prepared checkout, plus build admission.'
     'Keep failed checks. Retire verified simulations after evidence capture. No UI or capture.'
     return
 }
@@ -12,10 +12,14 @@ if ($MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')
     & "$PSScriptRoot/install-fixture.ps1" -Test publication -Parameters $PSBoundParameters
     return
 }
+if (!$Offline) {
+    $root = Join-Path $fixtureRoot 'publisher'
+    New-TestCheckout $root
+}
 $build = "$root/build.ps1"
 $verify = "$root/verify-publication.ps1"
 $store = "$root/bin/publications"
-$evidence = "$root/artifacts/publication-$([guid]::NewGuid().ToString('N'))"
+$evidence = Join-Path $fixtureRecords "checks"
 [void][IO.Directory]::CreateDirectory($evidence)
 $marker = "$root/dirty-$([guid]::NewGuid().ToString('N')).txt"
 [IO.File]::WriteAllText($marker, 'local edit')

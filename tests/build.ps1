@@ -1,16 +1,21 @@
-# Two private copies of HEAD plus the build scripts under test. Exercise cleanup in the second.
+# Private working files and indexes, one mutation-only package cache.
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
+if ($MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')) {
+    & "$PSScriptRoot/install-fixture.ps1" -Test build -Parameters @{}
+    return
+}
 $repo = Split-Path $PSScriptRoot
-$scenario = Join-Path $repo ('artifacts/b-' + [guid]::NewGuid().ToString('N').Substring(0,12))
+$scenario = $fixtureRoot
 $root, $other = foreach ($name in 'a', 'b') {
     $tree = Join-Path $scenario $name
-    git clone --quiet --local --no-hardlinks --single-branch $repo $tree
-    if ($LASTEXITCODE) { throw 'Could not create disposable checkout.' }
-    Copy-Item -LiteralPath "$PSScriptRoot/development_command.py" -Destination "$tree/tests"
-    foreach ($script in 'build.ps1', 'build-restore-state.ps1', 'nuget-cache.ps1', 'clean.ps1', 'HeldPublication.cs', 'build-output.ps1') {
-        Copy-Item -LiteralPath (Join-Path $repo $script) -Destination $tree
+    New-TestCheckout $tree
+    # Exercise current development scripts, including edits before commit.
+    foreach ($file in 'build.ps1','build-restore-state.ps1','nuget-cache.ps1','clean.ps1',
+             'HeldPublication.cs','build-output.ps1','tests/development_command.py') {
+        Copy-Item -LiteralPath "$repo/$file" -Destination "$tree/$file"
+        $checkouts[$tree].Changes[$file] = (Get-FileHash -LiteralPath "$tree/$file").Hash
     }
     $tree
 }
@@ -92,9 +97,9 @@ try {
         }
         [pscustomobject]@{ Cycle=$cycle; Payload=$report.ReclaimableBytes; Records=$report.AuditBytes; Contents=$digest -join ',' }
     }
-    $cycles | ConvertTo-Json | Set-Content "$scenario/cycles.json"
+    $cycles | ConvertTo-Json | Set-Content "$fixtureRecords/cycles.json"
     if (@($cycles.Payload | Sort-Object -Unique).Count -ne 1 -or @($cycles.Contents | Sort-Object -Unique).Count -ne 1) {
-        throw "Unexplained growth or content drift. Inspect $scenario/cycles.json"
+        throw "Unexplained growth or content drift. Inspect $fixtureRecords/cycles.json"
     }
     $consumer = @{ Consumer=$root; Purpose='build-test' }
     $null = & $cleanup -HoldBuild @consumer
@@ -148,8 +153,9 @@ try {
     try { Assert-BuildFailure 'Missing cached package' @('-Offline') }
     finally { Rename-Item -LiteralPath (Join-Path $targets.DirectoryName 'held.targets') -NewName 'Avalonia.targets' }
     Set-Content "$desktop/Broken.cs" '#error deliberate build failure'
+    $checkouts[$root].Changes['projects/F10Recorder.Desktop/Broken.cs'] = (Get-FileHash "$desktop/Broken.cs").Hash
     $failed = $false
-    $compilerLog = Join-Path $scenario 'compiler.log'
+    $compilerLog = Join-Path $fixtureRecords 'compiler.log'
     try { & $build -Offline | Out-File $compilerLog }
     catch {
         $failed = $_.Exception.Message -match 'build failed' -and

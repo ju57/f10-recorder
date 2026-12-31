@@ -84,6 +84,24 @@ No application window or capture session is needed.
 
 ### Disposable test environments
 
+On Windows initialize the [shared ledger](../tests/artifact-lifecycle.md#shared-disk-reservations)
+once before the development checks. Build and visible launcher checks use
+two working copies of HEAD with independent indexes and shared Git objects.
+The build check overlays the scripts under test and uses one private package
+cache because it deliberately damages package files. Allow 4 GiB per
+scenario plus build admission. Supply a compatible SDK through the shared
+cache, PATH or `F10_DOTNET`.
+
+The [fixture runner](../tests/install_fixture.py) also manages the SDK,
+diagnostic, engine, cleanup and non-visible launcher checks on Windows.
+A passing check verifies the fixture again under exclusive handles before
+retiring it. Inspect the reported execution and retained diagnostics on
+failure. Use the [recovery procedure](#recording-engine-and-installation)
+only after resolving the cause and verifying all remaining contents.
+The Windows runner keeps command logs and nested cleanup journals with
+the execution records. On Linux the launcher, SDK and diagnostic fixtures
+remain under caller management.
+
 Use the smallest fixture that faithfully exercises the behavior. Prefer
 synthetic inputs, temporary directories and compatible immutable builds
 where they preserve coverage. Use real builds, publications, installations
@@ -133,16 +151,17 @@ Require proof of ownership and unchanged file identities before retirement.
 Follow [the reader protocol](development.md#application-publications)
 and [storage safeguards](development.md#development-storage).
 
-Run [tests/publication.ps1](../tests/publication.ps1) in a disposable Windows
-checkout with the selected SDK. Preview with `-Plan`. It exercises interrupted
-selection without opening a window. A successful check archives evidence
-before retiring its altered copy and two identified rejection simulations.
-Preserve failed checks, real interrupted publications and ambiguous outputs.
-Run [tests/publication-rotation.ps1](../tests/publication-rotation.ps1)
-for successive edits, shared readers and protected history. It retires
-ordinary packages, so use a disposable checkout. Pass `-ConsumerCheckout`
-with a trusted linked checkout to exercise a second verifier. Both checks accept
-`-Offline` after a successful ordinary online `-Publish`.
+Preview [publication](../tests/publication.ps1) and
+[rotation](../tests/publication-rotation.ps1) checks with `-Plan`.
+By default each uses an isolated Windows checkout of HEAD and retires
+the publisher, including its final comparison packages, after success.
+Allow 4 GiB plus build admission. Preserve failed checks, real interrupted
+publications and ambiguous outputs.
+
+Use a prepared disposable checkout for `-Offline` after a successful
+online `-Publish`, or for rotation with a trusted linked
+`-ConsumerCheckout`. These modes exercise existing checkout state and
+leave it under caller ownership. Rotation may retire ordinary packages.
 
 Run [tests/clean.ps1](../tests/clean.ps1) offline with disposable Windows
 fixtures under `artifacts/`.

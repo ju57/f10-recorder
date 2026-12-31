@@ -2,14 +2,27 @@
 param([switch]$Plan, [switch]$Visible)
 $ErrorActionPreference = 'Stop'
 if ($Plan) {
-    Write-Output 'Private checkout under artifacts. -Visible builds, launches concurrently and restarts paused Settings and workers. May claim global shortcuts and interrupt NVIDIA Instant Replay. No recording. Retain all fixtures.'
+    Write-Output 'Minimal offline fixture. -Visible uses two isolated Git snapshots, builds, launches concurrently and restarts paused Settings and workers. May claim global shortcuts and interrupt NVIDIA Instant Replay. No recording. Retire successful Windows fixtures. Preserve failures.'
     return
 }
+if ($Visible -and !$IsWindows) { throw 'Visible launcher checks require Windows.' }
 $repo = Split-Path $PSScriptRoot
-$scenario = Join-Path $repo ('artifacts/r-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+if ($IsWindows -and $MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')) {
+    & "$PSScriptRoot/install-fixture.ps1" -Test run -Parameters $PSBoundParameters
+    return
+}
+$scenario = if ($IsWindows) { $fixtureRoot } else { Join-Path $repo "artifacts/r-$([guid]::NewGuid())" }
 $root = Join-Path $scenario 'a'
-git clone --quiet --local --no-hardlinks --single-branch $repo $root
-if ($LASTEXITCODE) { throw 'Could not create disposable checkout.' }
+if ($Visible) {
+    New-TestCheckout $root
+} else {
+    $null = New-Item -ItemType Directory -Path $root
+    foreach ($script in 'run.ps1','development-instance.ps1','build.ps1','nuget-cache.ps1',
+             'resolve-sdk.ps1','sdk-policy.ps1','global.json','sdk-checksums.json') {
+        Copy-Item -LiteralPath "$repo/$script" -Destination $root
+    }
+    if ($IsWindows) { Save-TestInputs $root }
+}
 $run = Join-Path $root 'run.ps1'
 
 
@@ -30,6 +43,7 @@ Copy-Item $run "$stale/run.ps1"
 Copy-Item "$root/development-instance.ps1" $stale
 Copy-Item ([object].Assembly.Location) "$bin/F10Recorder.Desktop.dll"
 'Not executable' | Set-Content "$bin/F10Recorder.Desktop.exe"
+if ($IsWindows) { Save-TestInputs $stale }
 & {
     $run = "$stale/run.ps1"
     Assert-LaunchFailure 'unsupported development output' @('-NoBuild')
@@ -103,7 +117,8 @@ try {
     # far as compilation, even when no development status files exist there.
     $aliasTree = Join-Path $scenario 'alias'
     $aliasBin = New-Item -ItemType Directory -Path "$aliasTree/bin/avalonia"
-    New-Item -ItemType HardLink -Path "$aliasBin/F10Recorder.Desktop.exe" -Target (Read-TestProcess $running.UiProcessId).Path | Out-Null
+    $link = @{Root=$fixtureRoot; Path="$aliasBin/F10Recorder.Desktop.exe"; Destination=(Read-TestProcess $running.UiProcessId).Path; Kind="HardLink"}
+    $linkId = & "$PSScriptRoot/fixture-link.ps1" @link
     Copy-Item "$root/build.ps1","$root/development-instance.ps1" $aliasTree
     & {
         $run = "$aliasTree/build.ps1"
@@ -112,6 +127,7 @@ try {
     if (-not (Read-TestProcess $running.UiProcessId) -or -not (Read-TestProcess $running.WorkerProcessId)) {
         throw 'Conflict displaced F10.'
     }
+
     Write-Output 'Conflict identified without displacing F10.'
     & $run -Restart -NoBuild
     $null = Read-PausedSettings $root $persistent
@@ -151,6 +167,8 @@ try {
         throw 'Expected profile-local destinations.'
     }
 } finally { Stop-TestSettings $root $persistent }
+& "$PSScriptRoot/fixture-link.ps1" @link -RemoveIdentity $linkId
+Save-TestInputs $aliasTree
 
 # A copied report is never authority to quit the instance it describes.
 # Exercise busy reports without accepting work or recording on this desktop.
@@ -256,8 +274,7 @@ try {
     }
 
     $other = Join-Path $scenario 'b'
-    git clone --quiet --local --no-hardlinks --single-branch $repo $other
-    if ($LASTEXITCODE) { throw 'Could not create second checkout.' }
+    New-TestCheckout $other
     $second = Join-Path $other 'artifacts/development/profiles/default'
     try {
         & "$other/run.ps1"
@@ -271,11 +288,13 @@ if ((Get-FileHash $settings).Hash -ne $before) { throw 'Launch altered preferenc
 
 $last = (Get-FileHash "$persistent/status.json").Hash
 '#error Intentional launch test' | Set-Content "$root/projects/F10Recorder.Desktop/Fail.cs"
+$checkouts[$root].Changes['projects/F10Recorder.Desktop/Fail.cs'] = (Get-FileHash "$root/projects/F10Recorder.Desktop/Fail.cs").Hash
 Assert-LaunchFailure 'Intentional launch test' @()
 if ((Get-FileHash "$persistent/status.json").Hash -ne $last) { throw 'Failed build launched stale output.' }
 # Report a mismatched identity after a successful build in the disposable second checkout.
 # The resulting failed launch may quit only its newly started, paused pair.
 'Write-Output ''F10 build {"BuildId":"unexpected"}''' | Add-Content "$other/build.ps1"
+$checkouts[$other].Changes['build.ps1'] = (Get-FileHash "$other/build.ps1").Hash
 try {
     & {
         $run = "$other/run.ps1"

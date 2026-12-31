@@ -1,15 +1,25 @@
 # Run in a child shell so fixture environment variables never reach the caller.
-param([switch]$Fixture)
+param([switch]$Fixture, [ValidatePattern('^[0-9a-f]{32}$')][string]$GenerationId)
 $ErrorActionPreference = 'Stop'
+if ($IsWindows -and $Fixture -and !$GenerationId) {
+    throw 'Invoke sdk.ps1 without internal fixture arguments.'
+}
+if ($IsWindows -and !$Fixture -and $MyInvocation.ScriptName -ne (Join-Path $PSScriptRoot 'install-fixture.ps1')) {
+    & "$PSScriptRoot/install-fixture.ps1" -Test sdk -Parameters @{}
+    return
+}
 if (-not $Fixture) {
-    $probe = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot "../artifacts/sdk-parent-$([guid]::NewGuid())"))
+    $parent = if ($IsWindows) { $fixtureRoot } else { Join-Path $PSScriptRoot '../artifacts' }
+    if ($IsWindows) { New-EmptyTestRepository $parent }
+    $probe = [IO.Directory]::CreateDirectory((Join-Path $parent "sdk-parent-$([guid]::NewGuid())"))
     $sentinel = Join-Path $probe.FullName 'sentinel.txt'
     [IO.File]::WriteAllText($sentinel, 'unchanged')
     $priorRecord, $priorSuccess = $env:FIXTURE_RECORD, $env:FIXTURE_SUCCESS
     try {
         $env:FIXTURE_RECORD = $sentinel
         $env:FIXTURE_SUCCESS = 'yes'
-        & (Join-Path $PSHOME 'pwsh') -NoProfile -File $PSCommandPath -Fixture
+        $options = if ($IsWindows) { @{GenerationId=$Generation} } else { @{} }
+        & (Join-Path $PSHOME 'pwsh') -NoProfile -File $PSCommandPath -Fixture @options
         if ([IO.File]::ReadAllText($sentinel) -ne 'unchanged') { throw 'Fixture overwrote inherited output.' }
         if ($LASTEXITCODE) { throw 'SDK checks failed.' }
     } finally {
@@ -21,7 +31,7 @@ if (-not $Fixture) {
 $env:FIXTURE_RECORD = $null
 $env:FIXTURE_SUCCESS = $null
 $repo = Split-Path $PSScriptRoot
-$scenario = Join-Path $repo "artifacts/sdk-$([guid]::NewGuid())"
+$scenario = if ($IsWindows) { Join-Path $repo "artifacts/fixture-$GenerationId" } else { Join-Path $repo "artifacts/sdk-$([guid]::NewGuid())" }
 $env:F10_SDK_CACHE = Join-Path $scenario 'shared'
 $env:F10_DOTNET = $null
 $build = 'build.ps1'
@@ -105,8 +115,10 @@ foreach ($file in 'development_command.py','artifact_inventory.py','artifact_res
     $folder = [IO.Directory]::CreateDirectory("$first/tests")
     Copy-Item -LiteralPath "$PSScriptRoot/$file" -Destination $folder.FullName
 }
-git init --quiet $scenario
-if ($LASTEXITCODE) { throw 'Fixture Git initialization failed.' }
+if (!$IsWindows) {
+    git init --quiet $scenario
+    if ($LASTEXITCODE) { throw 'Fixture Git initialization failed.' }
+}
 [void][IO.Directory]::CreateDirectory("$scenario/artifacts")
 Push-Location $scenario
 try {
@@ -311,9 +323,11 @@ $env:F10_DOTNET = $shared.Replace('\','/')
 Expect-Failure { & $resolve } 'override'
 $aliasRoot = Join-Path $third '.tools/dotnet'
 [IO.Directory]::CreateDirectory((Split-Path $aliasRoot)) | Out-Null
-New-Item -ItemType Junction -Path $aliasRoot -Target (Split-Path $shared) | Out-Null
+$link = @{Root=$scenario; Path=$aliasRoot; Destination=(Split-Path $shared)}
+$linkId = & "$PSScriptRoot/fixture-link.ps1" @link
 $env:F10_DOTNET = Join-Path $aliasRoot $binary
 Expect-Failure { & $resolve } 'override'
+& "$PSScriptRoot/fixture-link.ps1" @link -RemoveIdentity $linkId
 $env:F10_DOTNET = $null
 $env:PATH = $scenario
 Expect-Failure { & $setup -ArchivePath $archive } 'Unverified SDK'
