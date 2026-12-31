@@ -232,6 +232,16 @@ public sealed class HeldPublication : IDisposable
         RetireHeld(journal, "beyond latest pair");
     }
 
+    public void RetireFixture(string checkout, string generation)
+    {
+        if (!_retiring || !Guid.TryParseExact(generation, "N", out _) ||
+            _root != Path.Combine(checkout, "artifacts", "fixture-" + generation))
+        {
+            throw new InvalidOperationException();
+        }
+        RetireHeld(_root + ".retirement.log", "verified test fixture " + generation);
+    }
+
     public void RetireLocal(string checkout, string generation)
     {
         string build = Path.Combine(checkout, "bin", "avalonia");

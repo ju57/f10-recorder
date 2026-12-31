@@ -1,0 +1,128 @@
+"""Exercise the same Windows admission, evidence and retirement as the installation commands."""
+import json
+import os
+import shutil
+import uuid
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from artifact_evidence import verify
+from artifact_reservations import active, initialize
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows fixture handles")
+class Installation(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.artifacts = self.root / "artifacts"
+        self.artifacts.mkdir()
+        self.environment = dict(os.environ, CODEX_THREAD_ID=str(uuid.uuid4()))
+        self.ledger = self.artifacts / "f10-reservations.sqlite3"
+        initialize(self.ledger)
+        subprocess.run(["git", "init", "--quiet"], cwd=self.root, check=True)
+
+    def test_only_exact_generated_fixture_is_removable(self):
+        generation = "a" * 32
+        script = """
+        $ErrorActionPreference = 'Stop'
+        Add-Type -Path './HeldPublication.cs'
+        $held = [HeldPublication]::new($env:TARGET, $true)
+        try { $held.RetireFixture($env:CHECKOUT, 'GENERATION') }
+        finally { $held.Dispose() }
+        """.replace("GENERATION", generation)
+        for name in ("application", "fixture-" + generation):
+            target = self.artifacts / name
+            target.mkdir()
+            (target / "test").write_text("ok")
+            result = subprocess.run(["pwsh", "-NoProfile", "-Command", script],
+                                    cwd=Path(__file__).resolve().parents[1],
+                                    env=dict(os.environ, TARGET=str(target), CHECKOUT=str(self.root)),
+                                    capture_output=True, text=True)
+            if name == "application":
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(target.exists())
+            else:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(target.exists())
+                self.assertIn("Complete.", target.with_suffix(".retirement.log").read_text())
+
+    def invoke(self, scenario, body):
+        tests = self.root / "tests"
+        tests.mkdir(exist_ok=True)
+        script = tests / f"{scenario}.ps1"
+        script.write_text(body)
+        return subprocess.run([sys.executable, "-B", Path(__file__).with_name("install_fixture.py"),
+                               scenario, "{}"], cwd=self.root, env=self.environment, capture_output=True, text=True)
+
+    def test_simulated_interruption_is_verified_before_retirement(self):
+        result = self.invoke("install-recovery", """
+        $fixtureResult.Build = 'test-publication'
+        $pending = New-Item -ItemType Directory -Path "$fixtureRoot/pending-install"
+        Set-Content -LiteralPath "$pending/app.exe" -Value fixture
+        [IO.Directory]::Move($pending.FullName, "$fixtureRoot/application")
+        """)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(p.is_dir() for p in self.artifacts.glob("fixture-*")))
+        self.assertFalse(active(self.ledger))
+        execution, = (self.artifacts / "evidence/287").iterdir()
+        verified = verify(self.artifacts / "evidence", 287, execution.name)
+        record = json.loads(Path(verified["path"]).read_bytes())
+        self.assertEqual(record["build"], "test-publication")
+        self.assertEqual(record["outcome"], "passed")
+        self.assertTrue(any(row["path"].endswith("app.exe") for row in record["files"]))
+
+    def test_public_command_preserves_failed_attempt(self):
+        scripts = Path(__file__).parent
+        tests = self.root / "tests"
+        tests.mkdir()
+        for name in ("install.ps1", "install_fixture.py", "install-fixture.ps1"):
+            shutil.copy(scripts / name, tests)
+        shutil.copy(scripts.parent / "HeldPublication.cs", self.root)
+        (self.root / "install.ps1").write_text("[CmdletBinding(SupportsShouldProcess)]param()")
+        (self.root / "verify-publication.ps1").write_text("throw 'Missing test publication'")
+        environment = dict(os.environ, PYTHONPATH=os.pathsep.join([str(scripts.resolve()), os.getenv("PYTHONPATH", "")]))
+        result = subprocess.run(["pwsh", "-NoProfile", "-File", tests / "install.ps1"], cwd=self.root,
+                                env=environment, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing test publication", result.stderr)
+        fixture, = self.artifacts.glob("fixture-*")
+        self.assertTrue(fixture.is_dir())
+        execution, = (self.artifacts / "evidence/287").iterdir()
+        verified = verify(self.artifacts / "evidence", 287, execution.name, check_sources=True)
+        self.assertFalse(verified["retirementReady"])
+        self.assertFalse(active(self.ledger))
+
+    def test_owner_reassessment_requires_original_bytes_and_closed_readers(self):
+        result = self.invoke("install", """
+        $fixtureResult.Build = 'test-publication'
+        Set-Content -LiteralPath "$fixtureRoot/app.exe" -Value fixture
+        throw 'verification failed'
+        """)
+        self.assertNotEqual(result.returncode, 0)
+        execution, = (self.artifacts / "evidence/287").iterdir()
+        fixture, = self.artifacts.glob("fixture-*")
+        target = fixture / "app.exe"
+        digest = verify(self.artifacts / "evidence", 287, execution.name)["sha256"]
+
+        def resolve():
+            return subprocess.run([sys.executable, "-B", Path(__file__).with_name("install_fixture.py"),
+                                   "resolve", execution.name, digest, "Investigation closed; no dependencies"],
+                                  cwd=self.root, env=self.environment, capture_output=True, text=True)
+        other = fixture / "arrival"
+        other.write_text("unowned")
+        self.assertNotEqual(resolve().returncode, 0)
+        self.assertTrue(target.exists())
+        other.unlink()
+        with target.open("rb"):
+            self.assertNotEqual(resolve().returncode, 0)
+        self.assertTrue(target.exists())
+        resumed = resolve()
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertFalse(fixture.exists())
+        self.assertFalse(active(self.ledger))
+        self.assertEqual(verify(self.artifacts / "evidence", 287, execution.name)["sha256"], digest)
