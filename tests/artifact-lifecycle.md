@@ -95,6 +95,46 @@ records for recovery. A missing receipt, failed hash pass or moving file
 requires preserving the entire run for reconciliation. Never treat a partial
 inventory as permission to remove anything.
 
+## Compact development evidence
+
+Use the **primary checkout's** ignored `artifacts/evidence` as the dedicated
+store, outside linked checkouts and all source directories. With writers
+closed, select the exact test roots and the required compact audit records.
+For example, set `$store` to that absolute store path, `$run` to the closed
+fixture and `$build` to its build identity. Use a fresh execution ID per try.
+
+```powershell
+python -B tests/artifact_evidence.py capture --store $store --issue 284 --execution test-01 --build $build --outcome passed --source $run --record "$run/manifest.json" --record "$run/result.log"
+```
+
+Repeat `--source` for additional roots. Capture stores each path, volume,
+file ID, link count, size and SHA-256. Supply `--sealed <inventory.json>` to
+reuse a matching hashed inventory. Capture rechecks the inventory before
+publishing. Only explicit `--record` files within those roots include content.
+Use UTF-8 logs or text up to 1 MB each and JSON or JSONL up to 8 MB each.
+Keep recordings, dumps, binaries and installs at their protected paths.
+Include retention decisions and references in the manifest. Preserve the
+closed deletion journal as a separate execution linked to the original digest.
+
+Keep the returned `sha256` in the maintenance plan as `$digest`. Recheck the
+exact source list immediately before any separately authorized retirement.
+
+```powershell
+python -B tests/artifact_evidence.py verify --store $store --issue 284 --execution test-01 --sha256 $digest --source $run
+```
+
+Omit `--source` for archive-only review after removal. Read the verified JSON
+at the returned `path`. Only a checked source with outcome `passed` can return
+`retirementReady`. This checks evidence integrity alone. Apply all
+[scoped cleanup](#scoped-cleanup) checks independently. Preserve `failed`,
+`partial` and `inconclusive` originals until settled. On interruption, mismatch
+or error retain the originals and incomplete transfer and retry under a fresh
+ID. Never overwrite an earlier execution.
+
+Review `warnings` at 1 MB per execution, 25 MB per issue and 1 GB overall
+(decimal logical bytes, including incomplete transfers in store totals).
+Review excess and compact safely. Warnings never authorize deletion.
+
 ## Shared disk reservations
 
 For agent recordings and large outputs across worktrees of one checkout,
