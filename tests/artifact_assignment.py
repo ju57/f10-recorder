@@ -26,14 +26,21 @@ BUILD_RECORD = re.compile(
     rf"|build-close\.pending\.{GENERATION}\.complete)")
 
 
+def verify_archive(target, archive, seal):
+    current = inventory([archive], hash_files=True)
+    for key in ("directories", "files"):
+        expected = [dict(row, path=str(archive / Path(row["path"]).relative_to(target)))
+                    for row in seal[key]]
+        actual = [row for row in current[key] if row["path"] != str(archive)]
+        if actual != expected:
+            raise ValueError("Reconcile incomplete build metadata transfer")
+
+
 def transfer_metadata(target, release, state, refresh, record, *, assess=False):
     """Relocate reviewed compact build records intact after build lock release."""
     store = release.parent / "evidence"
     archive = destination(store, state["issue"], state["execution"]).with_suffix(".metadata")
-    sealed = checked_path(release.with_suffix(".metadata.json")).read_bytes()
-    if hashlib.sha256(sealed).hexdigest() != state["metadata"]:
-        raise ValueError("Review metadata seal again")
-    seal = json.loads(sealed, object_pairs_hook=unique_fields)
+    seal = reviewed_json(release.with_suffix(".metadata.json"), state["metadata"])
     expected = seal["files"]
     roots = [target / ".tools"]
     if os.path.lexists(target / "bin"):
@@ -95,13 +102,9 @@ def transfer_metadata(target, release, state, refresh, record, *, assess=False):
     record("transfer", archive=str(archive), files=expected)
     if refresh() != state or files(target) != expected:
         raise ValueError("Assignment or metadata changed before transfer")
-    relocated = []
     for root in roots:
         checked_path(root).rename(checked_path(archive / root.name))
-    for row in expected:
-        relocated.append(dict(row, path=str(archive / Path(row["path"]).relative_to(target))))
-    if files(archive) != relocated:
-        raise ValueError("Reconcile incomplete build metadata transfer")
+    verify_archive(target, archive, seal)
     record("transferred", archive=str(archive))
 
 

@@ -382,7 +382,11 @@ left alone. Only `-Launch` opens F10 normally and can activate recording.
    with the verified Git common directory. Inspect only flagged operations
    and pending handoff journals. Preserve ambiguous commitments. Create
    new linked checkouts in a dedicated sibling directory outside every
-   checkout. Follow [placement checks](../tests/artifact-lifecycle.md#merged-worktrees).
+   checkout. Run `python -B tests/artifact_roster.py --preflight $absolutePath`
+   immediately before `git worktree add` under exclusive coordination.
+   Stop on a nonzero exit. Use the same unused absolute path directly
+   under the existing sibling directory. The [legacy placement exception](../tests/artifact-lifecycle.md#merged-worktrees)
+   applies only when retiring existing checkouts.
    For multiple writers, record the [roster](#multi-writer-closeout) as
    writers join, including integration, CI and follow-up work.
 2. Register [build consumers](#development-storage) and [publication leases](#application-publications)
@@ -453,7 +457,9 @@ The coordinator must account for every assignment before reporting
 closeout. Compare the roster with claims, handoffs and Git registrations.
 Keep each expected entry through final verification, including missing
 releases. Never derive membership from available releases or a branch
-prefix. Pin final tips independently of the releases.
+prefix. Pin final tips, reviewed heads and landing ranges independently
+of the releases using the verified PR and main history. Use
+`"integration": null` for direct ancestry in each expected entry.
 
 Use the [single-checkout safeguards](#assignment-maintenance) for each
 entry. Include `reviewedHead` in each release with the full, independently
@@ -466,8 +472,10 @@ and each release digest. A partial example follows.
 ```json
 {
   "expected": [
-    {"owner": "original session", "target": "D:/worktrees/task", "branch": "topic", "tip": "full SHA"},
-    {"owner": "coordinator", "target": "D:/worktrees/integration", "branch": "integration", "tip": "full SHA"}
+    {"owner": "original session", "target": "D:/worktrees/task", "branch": "topic",
+     "tip": "task SHA", "reviewedHead": "PR SHA", "integration": ["before SHA", "landed SHA"]},
+    {"owner": "coordinator", "target": "D:/worktrees/integration", "branch": "integration",
+     "tip": "PR SHA", "reviewedHead": "PR SHA", "integration": ["before SHA", "landed SHA"]}
   ],
   "releases": [
     {"target": "D:/worktrees/task", "release": "D:/primary/artifacts/task.json", "digest": "release SHA-256"}
@@ -490,8 +498,12 @@ and next action separately from engineering results. Only `complete: true`
 means every item has retired. On interruption follow the
 [reconciliation steps](#assignment-maintenance) before a fresh release.
 Keep completed entries and their original releases. A rerun verifies
-their journals, evidence, integration, retained branches and absent
-checkouts without replaying removal. Review the new digest after edits.
+their journals, evidence, sealed metadata archives, integration, retained
+branches and absent checkouts without replaying removal. If the worktree
+journal already records verified removal but the assignment was interrupted,
+reconcile with the original owner as above and rerun assessment with the
+original release. Preserve incomplete proofs for investigation.
+Review the new digest after edits.
 
 ## Development storage
 
