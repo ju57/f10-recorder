@@ -101,7 +101,12 @@ $env:FIXTURE_VERSION = $pin
 $env:DOTNET_CLI_HOME = 'fixture-original'
 $original = Get-Location
 Expect-Failure { & (Join-Path $first $build) -NoRestore } 'without -NoRestore'
+foreach ($file in 'development_command.py','artifact_inventory.py','artifact_reservations.py','artifact_preflight.py','artifact_startup.py') {
+    $folder = [IO.Directory]::CreateDirectory("$first/tests")
+    Copy-Item -LiteralPath "$PSScriptRoot/$file" -Destination $folder.FullName
+}
 Expect-Failure { & (Join-Path $first $build) } 'build failed'
+if (!(Test-Path "$first/.tools/build-*.json")) { throw 'Expected a development storage plan.' }
 foreach ($target in 'bin/avalonia','.tools/nuget-http') {
     $dir = [IO.Directory]::CreateDirectory("$first/$target").FullName
     $marker = if ($target -eq 'bin/avalonia') { "$dir.retain" } else { "$dir.reference" }
