@@ -222,6 +222,43 @@ unchanged plan. Keep each receipt with the operation evidence.
    Verify with `status`. Preserve unresolved commitments for explicit
    reconciliation. Never use the recording release route to bypass this step.
 
+### Assignment startup and interrupted development
+
+Reuse the absolute Git common directory already verified for this assignment.
+Run `python -SB tests/artifact_startup.py $common` once. Without that path,
+`python -B tests/artifact_reservations.py startup` also runs Git discovery.
+Both read only the shared ledger. An empty `pending` list needs no follow-up.
+A missing or invalid ledger is an error. Follow the
+[initialization safeguards](#shared-disk-reservations) before admission.
+
+Substantial admission registers the run and its context atomically.
+Startup lists each unfinished run with its owner, volume commitments,
+working directory, plan location and any retirement journal. Older records
+may lack context. Inspect only flagged operations. Verify session ownership
+and the original plan against receipts. Leave live operations alone. On
+ambiguous state, timeout or owner loss, keep the full commitment and report
+the pending entry, last known writer state and evidence for explicit recovery.
+Only the original owner may finish, even after a timeout.
+
+If a substantial operation includes retirement, register its separate,
+durable journal at admission with `development $run $plan --journal $journal`.
+Start the journal with the run identity before retirement. Preserve it even
+on cancellation. Once all writers are confirmed stopped, from the original
+directory run:
+
+```powershell
+python -B tests/artifact_reservations.py review $run $plan --stopped --remaining $build $scratch
+```
+
+Compare journal entries to the sealed inventory, actual survivors and prior
+receipts. Use `--empty` only after verifying no outputs remain. Preserve the
+review and unresolved evidence. For registered journals, supply the confirmed
+`reviewDigest` via `--reviewed-journal $digest` on the same `finish` command
+described above. A changed journal or survivor invalidates the digest. Missing
+or ambiguous evidence requires investigation. Neither command removes files.
+Reassess [cleanup authority](#scoped-cleanup) independently before any retry.
+Repeat startup to verify completion. The ledger retains the release timestamp.
+
 ## What the runners enforce
 
 The managed launcher uses a fresh sibling scratch directory by default.

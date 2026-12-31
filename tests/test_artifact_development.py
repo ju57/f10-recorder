@@ -139,6 +139,14 @@ class Development(unittest.TestCase):
         git("commit", "-qm", "fixture", "--allow-empty")
         git("worktree", "add", "-q", "--detach", str(linked))
         run("init")
+
+        def assignment_check():
+            check = subprocess.run([sys.executable, "-SB", script.with_name("artifact_startup.py"), primary / ".git"],
+                                   cwd=linked, env=env, capture_output=True, text=True)
+            self.assertEqual(check.returncode, 0, check.stderr)
+            return json.loads(check.stdout)["pending"]
+
+        self.assertEqual(assignment_check(), [])
         (linked / "build").mkdir()
         (linked / "scratch").mkdir()
         request = linked / "plan.json"
@@ -151,6 +159,18 @@ class Development(unittest.TestCase):
             return
         self.assertTrue(run("development", "demo", request)["reserved"])
         self.assertEqual(run("status", root=primary)["active"][0]["run"], "demo")
+        pending, = assignment_check()
+        self.assertEqual((pending["run"], pending["owner"], pending["plan"]),
+                         ("demo", env["CODEX_THREAD_ID"], str(request)))
+        self.assertEqual(run("startup", root=primary)["pending"], [pending])
+        # Losing the original session cannot turn an old commitment into free capacity.
+        original = env.pop("CODEX_THREAD_ID")
+        run("finish", "demo", request, "--stopped", "--empty", expected=2)
+        env["CODEX_THREAD_ID"] = str(uuid.uuid4())
+        os.utime(primary / "artifacts" / "f10-reservations.sqlite3", (1_000_000_000, 1_000_000_000))
+        run("finish", "demo", request, "--stopped", "--empty", expected=2)
+        self.assertEqual(assignment_check(), [pending])
+        env["CODEX_THREAD_ID"] = original
         (linked / "build" / "result").write_bytes(b"fixture")
         self.assertTrue(run("check", "demo", request)["estimateFits"])
         run("finish", "demo", request, "--remaining", "build", expected=2)
@@ -158,3 +178,4 @@ class Development(unittest.TestCase):
         receipt = run("finish", "demo", request, "--stopped", "--remaining", "build", "scratch")
         self.assertEqual(receipt["remaining"]["uniqueBytes"], 7)
         self.assertEqual(run("status", root=primary)["active"], [])
+        self.assertEqual(assignment_check(), [])

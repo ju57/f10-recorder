@@ -1,6 +1,6 @@
 """Coordinate development disk budgets across F10 worktrees. Never starts or deletes a trial."""
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -11,31 +11,9 @@ import subprocess
 import sys
 import uuid
 
-from artifact_inventory import inventory, redirected
+from artifact_inventory import inventory, redirected, stable_hash
+from artifact_startup import APPLICATION_ID, ledger, startup, transaction
 from artifact_preflight import capacity, check_capacity, measure, unique_fields
-
-
-APPLICATION_ID = 0x46313041  # F10A
-
-
-def ledger():
-    common = Path(subprocess.check_output(
-        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], text=True).strip())
-    if common.name != ".git" or not common.is_dir():
-        raise ValueError("Expected the shared Git directory of a non-bare checkout")
-    root = common.parent / "artifacts"
-    if not root.is_dir() or any(redirected(p.lstat()) for p in (root, *root.parents)):
-        raise ValueError("Expected an existing, direct artifacts directory in the primary checkout")
-    path = root / "f10-reservations.sqlite3"
-    for suffix in ("", "-journal", "-wal", "-shm"):
-        candidate = path.with_name(path.name + suffix)
-        try:
-            info = candidate.lstat()
-        except FileNotFoundError:
-            continue
-        if redirected(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError("Unsafe reservation ledger path")
-    return path
 
 
 def initialize(path):
@@ -46,16 +24,6 @@ def initialize(path):
         db.execute("""CREATE TABLE allocations (
             run TEXT, owner TEXT, volume TEXT, budget INTEGER, reserve INTEGER,
             released TEXT, PRIMARY KEY (run, volume))""")
-
-
-@contextmanager
-def transaction(path, *, write=False):
-    mode = "rw" if write else "ro"
-    with closing(sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True)) as db, db:
-        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        if db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID:
-            raise ValueError("Invalid reservation ledger. Reconcile existing commitments before recovery")
-        yield db
 
 
 def active(path):
@@ -81,16 +49,19 @@ def commitments(db, exclude=None):
 
 
 def development(path, run, owner, plan, probe=capacity, system=None, *,
-                check=False, remaining=None, stopped=False):
+                check=False, remaining=None, stopped=False, plan_path=None,
+                journal=None, review=False, reviewed_journal=None):
     rows = measure(plan)
     substantial = sum(row["budget"] for row in rows) >= 500_000_000
+    if (review or reviewed_journal is not None) and (remaining is None or not substantial):
+        raise ValueError("Review requires a substantial operation and explicit remaining outputs")
+    if journal is not None and (remaining is not None or check or not substantial):
+        raise ValueError("Register a retirement journal at substantial admission")
     if remaining is not None:
         if not stopped:
             raise ValueError("Confirm cancellation or shutdown before reconciliation")
-        leftovers = inventory(remaining)
-        if leftovers["skippedLinks"]:
-            raise ValueError("Cannot reconcile redirected outputs")
         if not substantial:
+            leftovers = remaining_inventory(remaining)
             with transaction(path) as db:
                 if db.execute("SELECT 1 FROM allocations WHERE run = ?", (run,)).fetchone():
                     raise ValueError("Unexpected reservation for lightweight operation")
@@ -108,12 +79,26 @@ def development(path, run, owner, plan, probe=capacity, system=None, *,
 
     signature = hashlib.sha256(json.dumps([str(Path.cwd()), plan, rows], sort_keys=True).encode()).hexdigest()
     if remaining is not None:
+        with transaction(path) as db:
+            verify_run(db, run, owner, signature, rows)
+            registered = registered_journal(db, run)
+        receipt = dict(run=run, owner=owner, released=False,
+                       remaining=remaining_inventory(remaining, hash_files=bool(registered)))
+        if registered:
+            receipt["journal"] = journal_identity(Path(registered))
+            receipt["reviewDigest"] = hashlib.sha256(json.dumps(receipt, sort_keys=True).encode()).hexdigest()
+        if review:
+            return receipt
+        if reviewed_journal != receipt.get("reviewDigest"):
+            raise ValueError("Review the current journal and remaining outputs before finish")
         with transaction(path, write=True) as db:
             verify_run(db, run, owner, signature, rows)
+            if registered != registered_journal(db, run):
+                raise ValueError("Retirement journal registration changed")
             release_owner(db, run, owner)
-        return dict(run=run, owner=owner, remaining=leftovers, released=True)
+        return dict(receipt, released=True)
     if not check:
-        return admit(path, run, owner, rows, probe, signature=signature)
+        return admit(path, run, owner, rows, probe, signature=signature, plan_path=plan_path, journal=journal)
 
     # Real free space already reflects our writes. Preserve other owners' full
     # commitments plus our own shutdown margin on every destination.
@@ -123,6 +108,30 @@ def development(path, run, owner, plan, probe=capacity, system=None, *,
             row.update(budget=item["shutdown"], required=item["shutdown"], margin=0, outputs={})
         report = capacity_report(rows, probe, commitments(db, run))
         return dict(report, run=run, owner=owner, reserved=True)
+
+
+def remaining_inventory(remaining, *, hash_files=False):
+    leftovers = inventory(remaining, hash_files=hash_files)
+    if leftovers["skippedLinks"]:
+        raise ValueError("Cannot reconcile redirected outputs")
+    return leftovers
+
+
+def registered_journal(db, run):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operation_context'").fetchone():
+        row = db.execute("SELECT journal FROM operation_context WHERE run=?", (run,)).fetchone()
+        if row:
+            return row[0]
+    return None
+
+
+def journal_identity(path):
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not info.st_size
+            or ".." in path.parts or any(redirected(p.lstat()) for p in (path, *path.parents))):
+        raise ValueError("Expected a direct, nonempty retirement journal")
+    return dict(path=str(path), volume=str(info.st_dev), fileId=str(info.st_ino),
+                bytes=info.st_size, sha256=stable_hash(path, info))
 
 
 def verify_run(db, run, owner, signature, rows):
@@ -145,7 +154,7 @@ def capacity_report(measurements, probe, outstanding):
     return report
 
 
-def admit(path, run, owner, measurements, probe, *, register=True, signature=None):
+def admit(path, run, owner, measurements, probe, *, register=True, signature=None, plan_path=None, journal=None):
     with transaction(path, write=register) as db:
         if db.execute("SELECT 1 FROM allocations WHERE run = ?", (run,)).fetchone():
             raise ValueError("Run ID already used. Reconcile status before a new attempt")
@@ -154,6 +163,13 @@ def admit(path, run, owner, measurements, probe, *, register=True, signature=Non
             if signature:
                 db.execute("CREATE TABLE IF NOT EXISTS development (run TEXT PRIMARY KEY, signature TEXT)")
                 db.execute("INSERT INTO development VALUES (?, ?)", (run, signature))
+                db.execute("""CREATE INDEX IF NOT EXISTS pending_allocations
+                              ON allocations(run, volume) WHERE released IS NULL""")
+                db.execute("""CREATE TABLE IF NOT EXISTS operation_context (
+                              run TEXT PRIMARY KEY, cwd TEXT, plan TEXT, journal TEXT)""")
+                db.execute("INSERT INTO operation_context VALUES (?, ?, ?, ?)",
+                           (run, str(Path.cwd()), str(Path(plan_path).absolute()) if plan_path else None,
+                            str(Path(journal).absolute()) if journal is not None else None))
             for device, totals in report["volumes"].items():
                 db.execute("INSERT INTO allocations (run, owner, volume, budget, reserve) VALUES (?, ?, ?, ?, ?)",
                            (run, owner, device, totals["committed"], totals["reserve"]))
@@ -181,11 +197,16 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("init", help="First use only, after verifying no outstanding commitments")
     commands.add_parser("status")
-    for action in ("reserve", "development", "check", "finish"):
+    commands.add_parser("startup")
+    for action in ("reserve", "development", "check", "review", "finish"):
         add = commands.add_parser(action)
         add.add_argument("run")
         add.add_argument("plan", type=Path)
+        if action == "development":
+            add.add_argument("--journal", type=Path)
         if action == "finish":
+            add.add_argument("--reviewed-journal", help="Confirmed reviewDigest of journal and surviving files")
+        if action in ("review", "finish"):
             add.add_argument("--stopped", action="store_true", required=True)
             outputs = add.add_mutually_exclusive_group(required=True)
             outputs.add_argument("--remaining", nargs="+", type=Path, help="Quiescent output directories")
@@ -197,6 +218,9 @@ def main():
     args = parser.parse_args()
     try:
         path = ledger()
+        if args.action == "startup":
+            print(json.dumps(startup(path)))
+            return 0
         if args.action == "status":
             print(json.dumps(dict(active=active(path)), indent=2))
             return 0
@@ -217,10 +241,12 @@ def main():
             plan = json.loads(args.plan.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_fields)
             if args.action == "reserve":
                 result = reserve(path, args.run, owner, plan)
-            elif args.action == "finish":
-                result = development(path, args.run, owner, plan, stopped=args.stopped, remaining=args.remaining or [])
+            elif args.action in ("review", "finish"):
+                result = development(path, args.run, owner, plan, stopped=args.stopped, remaining=args.remaining or [],
+                                     review=args.action == "review", reviewed_journal=getattr(args, "reviewed_journal", None))
             else:
-                result = development(path, args.run, owner, plan, check=args.action == "check")
+                result = development(path, args.run, owner, plan, check=args.action == "check",
+                                     plan_path=args.plan, journal=getattr(args, "journal", None))
     except (OSError, ValueError, OverflowError, sqlite3.Error, subprocess.CalledProcessError) as error:
         parser.exit(2, f"Cannot confirm reservation state: {error}\n")
     print(json.dumps(result, indent=2))
