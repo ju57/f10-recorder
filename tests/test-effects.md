@@ -17,7 +17,9 @@ ordinary worker on test data, alias and concurrent launches, graceful
 restarts, stale shutdown requests, copied busy status fixtures and
 simultaneous paused development windows and workers. Busy reports simulate
 saves, manual recording and finalization without capture. Allow 4 GiB plus
-package cache growth. Retain the clones and their profile evidence.
+package cache growth. Account for the disposable checkout and profile
+contents under the [retention policy](artifact-lifecycle.md#retention-policy).
+Preserve unresolved launch diagnostics and active profile dependencies.
 These checks request no capture. They can take focus, enumerate devices,
 register global shortcuts and interrupt NVIDIA Instant Replay.
 Reserve the desktop and leave controls alone until the checks quit their
