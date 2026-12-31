@@ -12,6 +12,24 @@ function Get-OutputRecordPath([string]$Path) {
     return $Path
 }
 
+function Get-InventoryHash([string]$Text) {
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Text)))
+}
+
+function Get-BuildReceipt([string]$Digest) {
+    '{"sha256":"' + $Digest + '"}'
+}
+
+function Assert-OutputInventory([string]$Inventory, [string]$Hash, [switch]$Publication) {
+    $digest = Get-InventoryHash $Inventory
+    # Publications and older builds store the full inventory. New build owners
+    # bind the exact receipt bytes, which in turn bind the same full inventory.
+    if ($digest -ceq $Hash) { return }
+    if ($Publication -or (Get-InventoryHash (Get-BuildReceipt $digest)) -cne $Hash) {
+        throw 'Unrecognized contents.'
+    }
+}
+
 function Start-OutputInventory([string]$Path) {
     if (!$IsWindows) { return }
     try {
@@ -28,10 +46,7 @@ function Start-OutputInventory([string]$Path) {
                 if (Test-Path -LiteralPath "$previous.retirement.log") { throw 'Prior retirement incomplete.' }
                 $held = [HeldPublication]::new($Path, $false)
                 try {
-                    $bytes = [Text.Encoding]::UTF8.GetBytes(($held.Inventory | ConvertTo-Json -Compress))
-                    if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $hash) {
-                        throw 'Unrecognized contents.'
-                    }
+                    Assert-OutputInventory ($held.Inventory | ConvertTo-Json -Compress) $hash
                 } finally { $held.Dispose() }
             } elseif (!(Select-String -LiteralPath "$previous.retirement.log" -Pattern '^Complete' -Quiet)) {
                 throw 'No completed retirement.'
@@ -48,8 +63,9 @@ function Complete-OutputInventory([string]$Path, [string]$BuildId) {
         $held = [HeldPublication]::new($Path, $false)
         try {
             $id = [guid]::NewGuid().ToString('N')
-            $bytes = [Text.Encoding]::UTF8.GetBytes(($held.Inventory | ConvertTo-Json -Compress))
-            $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+            $receipt = Get-BuildReceipt (Get-InventoryHash ($held.Inventory | ConvertTo-Json -Compress))
+            $bytes = [Text.Encoding]::UTF8.GetBytes($receipt)
+            $hash = Get-InventoryHash $receipt
             $location = Get-OutputRecordPath $Path
             $stream = [IO.File]::Open("$location.$id.inventory.json", 'CreateNew', 'Write', 'None')
             try { $stream.Write($bytes); $stream.Flush($true) } finally { $stream.Dispose() }

@@ -160,10 +160,15 @@ stop. Never retire files based on age, location or extension alone.
 ## Development storage overview
 
 Run `python -B tests/artifact_overview.py` from any registered checkout
-for a read-only JSON report. It scans the primary and linked checkouts,
+for a read-only JSON summary. Check the counts of exclusions, blocked
+checkouts, unfinished operations and review warnings. Null reservation
+or pending counts mean unknown. Add `--details` for the full report with
+paths, consumers, allocation estimates and reasons for exclusions.
+
+Both modes scan the primary and linked checkouts,
 including local builds, project intermediates, publications, test outputs,
 compact evidence and shared SDK and NuGet caches. Allow time for a full
-directory walk. The report lists active build consumers, reservations by
+directory walk. The detailed report lists active build consumers, reservations by
 volume and unfinished development runs by working directory. Unknown
 checkout ownership requires separate coordination.
 

@@ -16,16 +16,13 @@ from development_command import command_owner, monitor
 
 
 MIB = 1024 ** 2
-ISSUE = 287
-# Maximum private payload in MiB. Real builds also admit each SDK invocation.
-SCENARIOS = {"run": 64, "build": 4096, "sdk": 256, "development-check": 64,
-             "development-engine": 64, "clean": 64, "publication-rotation": 4096}
-TESTS = ("install", "install-recovery", "uninstall", "publication", *SCENARIOS)
+# Evidence issue and private payload ceiling in MiB. SDK invocations also reserve separately.
+TESTS = {
+    "run": (280, 64), "build": (280, 4096), "sdk": (280, 256), "development-check": (280, 64),
+    "development-engine": (280, 64), "clean": (280, 64), "publication-rotation": (280, 4096),
+    "install": (287, 2048), "install-recovery": (287, 3072), "uninstall": (287, 4), "publication": (288, 4096),
+}
 RUNNER = Path(__file__).with_name("install-fixture.ps1")
-
-
-def issue_for(test):
-    return 280 if test in SCENARIOS else 288 if test == "publication" else ISSUE
 
 
 def write(path, data):
@@ -90,14 +87,14 @@ def resolve(execution, digest, reason):
     audit = checked_path(primary / "development" / execution)
     records = audit / "records"
     fixture = checked_path(Path.cwd() / "artifacts" / ("fixture-" + generation))
-    issue = issue_for(test)
+    issue, _ = TESTS[test]
     original = verify(primary / "evidence", issue, execution, sha256=digest)
     content = Path(original["path"]).read_bytes()
     if hashlib.sha256(content).hexdigest() != digest:
         raise ValueError("Changed evidence")
     receipt = json.loads(content)
-    # The sealed result binds the tree to the same handle digest on retry.
-    compact = test in SCENARIOS and receipt["outcome"] == "passed"
+    # Older passing receipts may still bind both roots. Always verify those in full.
+    compact = receipt["outcome"] == "passed" and receipt["sources"] == [str(records)]
     check_inventory(receipt, [str(records)] if compact else [str(fixture), str(records)])
     ownership = json.loads(receipt["records"][str(records / "owner.json")])
     owner = ownership["owner"]
@@ -123,12 +120,16 @@ def run(test, options):
     audit = checked_path(ledger.parent / "development" / run_id)
     records = audit / "records"
     records.mkdir(parents=True)
-    capacity = {"install": 3 if options.get("DirtyCheckout") else 2, "install-recovery": 3, "uninstall": 1,
-                "publication": 2 if options.get("Offline") else 4}
-    issue = issue_for(test)
-    limit = capacity.get(test, 0) * 1024 * MIB if test != "uninstall" or options.get("Installed") else 4 * MIB
-    if test in SCENARIOS:
-        limit = (4096 if test == "run" and options.get("Visible") else SCENARIOS[test]) * MIB
+    issue, mib = TESTS[test]
+    if test == "run" and options.get("Visible"):
+        mib = 4096
+    elif test == "install" and options.get("DirtyCheckout"):
+        mib = 3072
+    elif test == "uninstall" and options.get("Installed"):
+        mib = 1024
+    elif test == "publication" and options.get("Offline"):
+        mib = 2048
+    limit = mib * MIB
     plan = [destination(artifacts.parent, "test copies, staging and replacements", limit),
             destination(audit, "fixture receipts and evidence", 16 * MIB)]
     write(audit / "plan.json", plan)
@@ -176,9 +177,8 @@ def run(test, options):
         if not os.path.samestat(identity, fixture.lstat()):
             raise ValueError("Test fixture root changed")
         passed = code == 0 and data["Passed"] is True
-        # These fresh scenarios already bind the whole tree to a held digest.
-        # Keep their result and owner, without archiving a second file list.
-        sources = [records] if passed and test in SCENARIOS else [fixture, records]
+        # The result binds every passing fixture to its exclusive retirement check.
+        sources = [records] if passed else [fixture, records]
         evidence = capture(store, issue, run_id, "passed" if passed else "failed",
                            data["Build"], sources, [result, records / "owner.json"])
         print(json.dumps(evidence), file=log)
