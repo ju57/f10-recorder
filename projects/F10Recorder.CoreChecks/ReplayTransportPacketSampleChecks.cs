@@ -6,7 +6,13 @@ internal static class ReplayTransportPacketSampleChecks
 {
     sealed class ShortReads(byte[] bytes) : MemoryStream(bytes)
     { public override int Read(byte[] buffer, int offset, int count) => base.Read(buffer, offset, Math.Min(count, 7)); }
-    static void Require(bool value, string why) { if (!value) throw new Exception(why); }
+    static void Require(bool value, string why)
+    {
+        if (!value)
+        {
+            throw new Exception(why);
+        }
+    }
     static void Reject(Action action, string why)
     { try { action(); } catch (IOException) { return; } throw new Exception(why); }
     internal static void Run()
@@ -45,6 +51,7 @@ internal static class ReplayTransportPacketSampleChecks
         Reject(() => ReplayTransportPacketSamples.Read(new ShortReads(pair), pairedIndex, null, (_, _) => { }),
             "Single-track consumer silently discarded the microphone.");
         foreach (bool crc in new[] { false, true })
+        {
         foreach (int blocks in new[] { 1, 2 })
         {
             byte[] body = Enumerable.Repeat((byte)0xa7, 70000).Concat(new byte[] { 0x80, 0, 0, 0 }).ToArray();
@@ -77,6 +84,7 @@ internal static class ReplayTransportPacketSampleChecks
             Reject(() => ReplayTransportPacketSamples.Read(new MemoryStream(damaged), index, null, null), "Extractor accepted changed original bytes outside emitted samples.");
             Reject(() => ReplayTransportPacketSamples.Read(new MemoryStream(source[..^188]), index, null, null), "Extractor accepted a truncated protected source.");
         }
+        }
         Reject(() => ReplayTransportPacketSamples.Avcc(new byte[] { 0, 0, 1 }), "Empty AnnexB delimiter was accepted.");
         Reject(() => ReplayTransportPacketSamples.Avcc(new byte[] { 0, 0, 0, 1 }), "Empty four-byte AnnexB delimiter was accepted.");
         Reject(() => ReplayTransportPacketSamples.Avcc(new byte[] { 3, 0, 0, 1, 0x65, 0x80 }), "Leading arbitrary AVC bytes were discarded.");
@@ -87,12 +95,30 @@ internal static class ReplayTransportPacketSampleChecks
             void Consume()
             {
                 ReplayTransportPacketSamples.Read(new MemoryStream(repeatedSource), repeatedIndex,
-                    static (_, payload) => { if (payload.Length == 0) throw new Exception("Empty borrowed picture."); },
-                    static (_, payload) => { if (payload.Length == 0) throw new Exception("Empty borrowed AAC."); }, workspace: workspace);
+                    static (_, payload) =>
+                    {
+                        if (payload.Length == 0)
+                        {
+                            throw new Exception("Empty borrowed picture.");
+                        }
+                    },
+                    static (_, payload) =>
+                    {
+                        if (payload.Length == 0)
+                        {
+                            throw new Exception("Empty borrowed AAC.");
+                        }
+                    }, workspace: workspace);
             }
-            for (int n = 0; n < 20; n++) Consume();
+            for (int n = 0; n < 20; n++)
+            {
+                Consume();
+            }
             long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int n = 0; n < 200; n++) Consume();
+            for (int n = 0; n < 200; n++)
+            {
+                Consume();
+            }
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             Require(allocated < 4_000_000 && workspace.CapacityBytes < 1_000_000,
                 "Reusable extraction allocated per-chunk/per-picture bodies: " + allocated + " bytes.");

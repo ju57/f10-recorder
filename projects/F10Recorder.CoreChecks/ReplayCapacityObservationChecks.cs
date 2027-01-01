@@ -4,17 +4,29 @@ internal static class ReplayCapacityObservationChecks
 {
     internal static void Run()
     {
-        static void Require(bool value, string text) { if (!value) throw new Exception(text); }
+        static void Require(bool value, string text)
+        {
+            if (!value)
+            {
+                throw new Exception(text);
+            }
+        }
         long clock = 100; int calls = 0;
         using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
         var query = new ReplayCapacityObservation<ReplayStorageAssessment>(() =>
         {
             Interlocked.Increment(ref calls); entered.Set();
-            if (!release.Wait(2000)) throw new IOException("Controlled capacity query release timed out.");
+            if (!release.Wait(2000))
+            {
+                throw new IOException("Controlled capacity query release timed out.");
+            }
             return null;
         }, () => Interlocked.Read(ref clock));
         Require(query.Start() && entered.Wait(1000), "A capacity query must start.");
-        for (int i = 0; i < 1000; i++) Require(!query.Start(), "A blocked query must not accumulate replacements.");
+        for (int i = 0; i < 1000; i++)
+        {
+            Require(!query.Start(), "A blocked query must not accumulate replacements.");
+        }
         Require(!query.TryComplete(out _) && calls == 1 && query.Running, "Pending work cannot fabricate successful evidence.");
         Interlocked.Exchange(ref clock, 709); release.Set();
         Require(SpinWait.SpinUntil(() => !query.Running, 1000), "Controlled query must join.");

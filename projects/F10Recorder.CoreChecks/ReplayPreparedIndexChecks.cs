@@ -10,7 +10,13 @@ internal static class ReplayPreparedIndexChecks
         public override ValueTask<int> ReadAsync(Memory<byte> buffer,CancellationToken cancellation=default)
         {Reads++;return base.ReadAsync(buffer,cancellation);}
     }
-    static void Require(bool value,string message){if(!value)throw new IOException(message);}
+    static void Require(bool value,string message)
+    {
+        if(!value)
+        {
+            throw new IOException(message);
+        }
+    }
     static Exception Fail(Action work){try{work();}catch(Exception error){return error;}throw new Exception("Expected failure.");}
     internal static void Run()
     {
@@ -59,7 +65,10 @@ internal static class ReplayPreparedIndexChecks
             try
             {
                 var copied=originals.Select(ReplayPreparedIndexAcquisition.Copy).ToArray();
-                if(mixed)copied[2]=null;
+                if(mixed)
+                {
+                    copied[2]=null;
+                }
                 var acquisition=new ReplayPreparedIndexAcquisition();var lifetime=new ReplayWorkerLifetime();var timing=new ReplayTransportBatchTiming();
                 int thread=Environment.CurrentManagedThreadId,checks=0;
                 var result=acquisition.Read(streams.Select(s=>new ReplayTransportSource(s,s.Length)).ToArray(),copied,60,true,
@@ -70,7 +79,13 @@ internal static class ReplayPreparedIndexChecks
                 Require(result.Select(i=>i.Sha256).SequenceEqual(originals.Select(i=>i.Sha256)),"Prepared/miss ordering or metadata changed.");
                 Require(checks>=2 && (mixed || checks==2),"All-hit operation used per-input guard rendezvous.");
             }
-            finally{foreach(var stream in streams)stream.Dispose();}
+            finally
+            {
+                foreach(var stream in streams)
+                {
+                    stream.Dispose();
+                }
+            }
         }
         var isolated=ReplayPreparedIndexAcquisition.Copy(originals[0]);
         Require(MemoryMarshal.TryGetArray(isolated.Sps,out ArraySegment<byte> config),"Request configuration has no owned test backing.");
@@ -86,7 +101,13 @@ internal static class ReplayPreparedIndexChecks
             Require(Fail(()=>new ReplayPreparedIndexAcquisition().Read(all.Select(s=>new ReplayTransportSource(s,s.Length)).ToArray(),originals,
                 60,true,()=>throw new OperationCanceledException(),new(),new())) is OperationCanceledException,"Owner cancellation was ignored for hits.");
         }
-        finally{foreach(var stream in all)stream.Dispose();}
+        finally
+        {
+            foreach(var stream in all)
+            {
+                stream.Dispose();
+            }
+        }
         byte[] unsupported=ReplayTransportChecks.Fixture(videoGap:true), corrupt=bytes[1].ToArray();corrupt[0]=0;
         using(var first=new MemoryStream(unsupported))using(var second=new MemoryStream(corrupt))
         {

@@ -2,7 +2,13 @@ using F10Recorder;
 
 internal static class ReplayBoundaryProjectionChecks
 {
-    static void Need(bool ok, string message) { if (!ok) throw new Exception(message); }
+    static void Need(bool ok, string message)
+    {
+        if (!ok)
+        {
+            throw new Exception(message);
+        }
+    }
     static void Reject<T>(Action action, string message) where T : Exception
     { try { action(); } catch (T) { return; } throw new Exception(message); }
 
@@ -10,18 +16,24 @@ internal static class ReplayBoundaryProjectionChecks
     {
         int cases = 0;
         foreach (int fps in new[] { 24, 60, 120 })
+        {
             foreach (int seconds in new[] { 1, 300, 1800 })
             {
                 var inputs = Enumerable.Range(0, seconds + 3).Select(n => ReplayHybridPlanChecks.Input((long)n * fps, fps, fps)).ToArray();
                 foreach (double start in new[] { 1d, 1.25, (fps + 2d) / fps, Math.BitDecrement((fps + 2d) / fps), Math.BitIncrement((fps + 2d) / fps) })
+                {
                     Check(inputs, new(start, start + seconds, seconds), fps, true, ref cases);
+                }
             }
+        }
 
         // Exercise zero/one/two partial starts using nonuniform actual GOPs.
         var uneven = new[] { ReplayHybridPlanChecks.Input(0, 90, 60), ReplayHybridPlanChecks.Input(90, 90, 60),
             ReplayHybridPlanChecks.Input(180, 30, 60), ReplayHybridPlanChecks.Input(210, 90, 60) };
         foreach (var interval in new[] { new ReplayInterval(0, 5, 5), new(.25, 4, 3.75), new(1.25, 3.75, 2.5) })
+        {
             Check(uneven, interval, 60, false, ref cases);
+        }
         Check(uneven, new(0, 2, 300), 60, false, ref cases); // Honest warm-up.
 
         long nearWrap = 95442 * 60L;
@@ -41,7 +53,9 @@ internal static class ReplayBoundaryProjectionChecks
             "An unchanged head authorized a different final requested interval.");
         foreach (var changed in new[] { request with { Start = Math.BitIncrement(request.Start) }, request with { End = Math.BitIncrement(request.End) },
             request with { End = 5.0101 }, request with { RequestedSeconds = 300 } })
+        {
             Need(!local.Matches(ReplayHybridPlan.Create(regular, changed, 60, true), regular[2], changed, 60), "Same-frame changed frozen request matched.");
+        }
         Need(!local.Matches(complete, regular[2], request, 120), "Changed requested FPS matched.");
         Need(!local.Matches(complete with { ClockShift = complete.ClockShift + 1 }, regular[2], request, 60), "Changed common-clock translation matched.");
         Need(!local.Matches(complete, regular[2] with { Index = regular[2].Index with { Sha256 = "different-source" } }, request, 60), "Changed coded source hash matched.");
@@ -82,9 +96,15 @@ internal static class ReplayBoundaryProjectionChecks
             var expected = Enumerable.Range(0, source.Index.Pictures.Count)
                 .Where(p => (sourceFirst + p) / (double)fps >= interval.Start && (sourceFirst + p) / (double)fps < interval.End).ToArray();
             var projection = ReplayBoundaryProjection.Create(n, source, inputs[0].Index, interval, fps);
-            if (expected.Length == 0 || expected[0] == 0) Need(projection == null, "Unnecessary boundary projection.");
-            else Need(projection != null && projection.First == expected[0] && projection.Count == expected.Length
+            if (expected.Length == 0 || expected[0] == 0)
+            {
+                Need(projection == null, "Unnecessary boundary projection.");
+            }
+            else
+            {
+                Need(projection != null && projection.First == expected[0] && projection.Count == expected.Length
                 && projection.FirstFrame == sourceFirst + expected[0] && projection.Matches(plan, source, interval, fps), "Local projection differs from actual physical times/full plan.");
+            }
         }
         cases++;
     }

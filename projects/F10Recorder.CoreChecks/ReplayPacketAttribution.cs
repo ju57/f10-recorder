@@ -7,7 +7,13 @@ using F10Recorder;
 // capture, encoder or publication is involved; admission hashes warm inputs.
 internal static class ReplayPacketAttribution
 {
-    static void Require(bool value, string why) { if (!value) throw new IOException(why); }
+    static void Require(bool value, string why)
+    {
+        if (!value)
+        {
+            throw new IOException(why);
+        }
+    }
     internal static void Run(string path, string expected)
     {
         byte[] raw;
@@ -23,7 +29,9 @@ internal static class ReplayPacketAttribution
         var bindings = plan.GetProperty("bindings").EnumerateObject().ToArray();
         Require(bindings.Length <= 768 && plan.GetProperty("trials").GetArrayLength() == 5, "Attribution role/trial bound.");
         foreach (string required in new[] { Environment.ProcessPath, typeof(ReplayPacketAttribution).Assembly.Location, typeof(ReplayMp4Reader).Assembly.Location })
+        {
             Require(bindings.Any(b => Path.GetFullPath(b.Name).Equals(Path.GetFullPath(required), StringComparison.OrdinalIgnoreCase)), "Actual runtime/helper unbound.");
+        }
         var clock = Stopwatch.StartNew(); double lastSample = -1, lastObservation = -1, maxGap = 0; long peakRam = 0; int peakHandles = 0;
         var streams = new Dictionary<string, FileStream>(StringComparer.OrdinalIgnoreCase); var rows = new List<object>();
         var uncertainSourceOwners = new List<FileStream>();
@@ -42,10 +50,16 @@ internal static class ReplayPacketAttribution
         void Guard()
         {
             double now = clock.Elapsed.TotalSeconds;
-            if (lastSample >= 0) maxGap = Math.Max(maxGap, (now - lastSample) * 1000);
+            if (lastSample >= 0)
+            {
+                maxGap = Math.Max(maxGap, (now - lastSample) * 1000);
+            }
             lastSample = now;
             if (now >= 45 || maxGap > 500) { Checkpoint(); throw new IOException("Attribution deadline/guard bound."); }
-            if (now - lastObservation < .05) return;
+            if (now - lastObservation < .05)
+            {
+                return;
+            }
             lastObservation = now;
             using var process = Process.GetCurrentProcess(); observedRam = process.WorkingSet64; observedHandles = process.HandleCount;
             peakRam = Math.Max(peakRam, observedRam); peakHandles = Math.Max(peakHandles, observedHandles); Checkpoint();
@@ -155,7 +169,10 @@ internal static class ReplayPacketAttribution
                         if (closing != null || !extraHandlesClosed)
                         {
                             extraCloseError = closing?.ToString() ?? "Source handle closure unconfirmed.";
-                            if (primary == null) throw new IOException("Attribution source closure/guard failed.", closing);
+                            if (primary == null)
+                            {
+                                throw new IOException("Attribution source closure/guard failed.", closing);
+                            }
                         }
                     }
                     double indexMilliseconds = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
@@ -222,7 +239,9 @@ internal static class ReplayPacketAttribution
                 catch (Exception error) { closing ??= error; return null; }
             }).ToArray();
             foreach (var stream in owners)
+            {
                 try { stream.Dispose(); } catch (Exception error) { closing ??= error; }
+            }
             finalOwnersClosed = closing == null && handles.All(h => h == null || h.IsClosed);
             finalDisposalMilliseconds = Stopwatch.GetElapsedTime(disposalAt).TotalMilliseconds;
             if (closing != null || !finalOwnersClosed)
@@ -232,13 +251,19 @@ internal static class ReplayPacketAttribution
                 inProgressLabel, inProgressBatch, inProgressExtraHandles, inProgressReplacements, extraCloseError, finalOwnersClosed, finalDisposalMilliseconds,
                 children = 0, capture = false, publication = false, limitation = "Warm read-only diagnostic, no semantic decoding or complete export performance." });
             Require(report.Length <= 1048576, "Attribution report cap."); File.WriteAllBytes(Path.Combine(root, "outcome.json"), report);
-            if (!hadFailure && (closing != null || !finalOwnersClosed)) throw new IOException("Final source lease cleanup failed; report retained.", closing);
+            if (!hadFailure && (closing != null || !finalOwnersClosed))
+            {
+                throw new IOException("Final source lease cleanup failed; report retained.", closing);
+            }
         }
     }
     static string Digest(IEnumerable<string> values)
     {
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (string value in values) digest.AppendData(Convert.FromHexString(value));
+        foreach (string value in values)
+        {
+            digest.AppendData(Convert.FromHexString(value));
+        }
         return Convert.ToHexString(digest.GetHashAndReset());
     }
 }

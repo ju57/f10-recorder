@@ -2,7 +2,13 @@ using F10Recorder;
 
 internal static class ReplayPlanningGuardChecks
 {
-    static void Need(bool value, string why) { if (!value) throw new Exception(why); }
+    static void Need(bool value, string why)
+    {
+        if (!value)
+        {
+            throw new Exception(why);
+        }
+    }
     static void Reject(Action action)
     { try { action(); } catch (IOException) { return; } throw new Exception("Failed planning guard resumed."); }
     internal static void Run()
@@ -10,7 +16,10 @@ internal static class ReplayPlanningGuardChecks
         long now = 0; int calls = 0;
         var guard = new ReplayPlanningGuard(() => calls++, () => now, 1000);
         guard.CheckNow();
-        for (now = 1; now < 100; now++) guard.Check();
+        for (now = 1; now < 100; now++)
+        {
+            guard.Check();
+        }
         Need(calls == 1, "Skipped planning calls renewed or bypassed the initial check.");
         guard.Check(); Need(calls == 2, "Due planning check was skipped.");
         guard.CheckNow(); Need(calls == 3, "Forced phase boundary was coalesced.");
@@ -47,7 +56,13 @@ internal static class ReplayPlanningGuardChecks
         Need(busyTiming.Observations == 0 && busyTiming.Deferred == 3, "Busy retries manufactured successful storage evidence.");
 
         bool persistentAlias = false; now = 0;
-        var alias = new ReplayPlanningGuard(() => { if (persistentAlias) throw new IOException("alias"); }, () => now, 1000);
+        var alias = new ReplayPlanningGuard(() =>
+        {
+            if (persistentAlias)
+            {
+                throw new IOException("alias");
+            }
+        }, () => now, 1000);
         alias.CheckNow(); persistentAlias = true; now = 1; alias.Check();
         Reject(alias.CheckNow); // Phase exit cannot enter a writer with the fault.
 
