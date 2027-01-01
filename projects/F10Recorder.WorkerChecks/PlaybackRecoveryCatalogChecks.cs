@@ -42,8 +42,8 @@ internal static partial class ReplayCalibrationRun
         var receipt = catalog.Read(key).Model;
         cases.Check("named-only", receipt?.Playback?.FileHash == digest && !string.IsNullOrEmpty(receipt.Revision)
             && receipt.Revision == model.Revision
-            && !File.Exists(Path.Combine(source, VideoCell.FileName)));
-        cases.Check("reject-other-keys", catalog.Read(VideoCell).Model == null
+            && !File.Exists(Path.Combine(source, s_videoCell.FileName)));
+        cases.Check("reject-other-keys", catalog.Read(s_videoCell).Model == null
             && catalog.Read(key with { Minutes = 5 }).Model == null
             && catalog.Read(key with { Endpoint = "device-a" }).Model == null);
         cases.Reject("wrong-host", (catalog with { Host = new string('A', 64) }).Validate);
@@ -55,11 +55,11 @@ internal static partial class ReplayCalibrationRun
             Request = request with { AudioHash = new string('0', 64) } }).Prepare(source));
         cases.Reject("blank-selection", () => (catalog with { Key = key with { Endpoint = "" } }).Prepare(source));
 
-        var video = Path.Combine(source, VideoCell.FileName);
+        var video = Path.Combine(source, s_videoCell.FileName);
         var paired = catalog with { DirectoryPath = Folder("missing-video"),
             Request = request with { Video = video, VideoHash = "absent" } };
         cases.Reject("switch-requires-video", () => paired.Prepare(source));
-        Generate(VideoCell);
+        Generate(s_videoCell);
         foreach (var command in new[] { "--playback-switch-check", "--playback-switch-prelaunch", "--playback-switch-recovery-preflight" })
         {
             string[] full = [command, .. single[1..4], video, HashFile(video), root];
@@ -69,10 +69,10 @@ internal static partial class ReplayCalibrationRun
         }
         paired = paired with { DirectoryPath = Folder("pair"), Request = paired.Request with { VideoHash = HashFile(video) } };
         paired.Prepare(source);
-        cases.Check("both-switch-directions", paired.Read(key).Model != null && paired.Read(VideoCell).Model != null);
-        cases.Check("recovery-off-independent-of-paired-catalog", catalog.Read(VideoCell).Model == null);
-        File.Copy(video, Path.Combine(catalog.DirectoryPath, VideoCell.FileName));
-        cases.Check("off-denied-even-if-injected", catalog.Read(VideoCell).Model == null);
+        cases.Check("both-switch-directions", paired.Read(key).Model != null && paired.Read(s_videoCell).Model != null);
+        cases.Check("recovery-off-independent-of-paired-catalog", catalog.Read(s_videoCell).Model == null);
+        File.Copy(video, Path.Combine(catalog.DirectoryPath, s_videoCell.FileName));
+        cases.Check("off-denied-even-if-injected", catalog.Read(s_videoCell).Model == null);
         cases.Reject("reject-extra-receipt", catalog.Validate);
 
         string copy = Path.Combine(catalog.DirectoryPath, key.FileName);

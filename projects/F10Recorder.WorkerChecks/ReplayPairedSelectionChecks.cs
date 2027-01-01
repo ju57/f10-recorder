@@ -28,13 +28,19 @@ internal static class ReplayPairedSelectionChecks
 
     internal static int RunNative(string root)
     {
-        if (Directory.Exists(root) || File.Exists(root)) throw new IOException("Preserve previous paired-selection fixture.");
+        if (Directory.Exists(root) || File.Exists(root))
+        {
+            throw new IOException("Preserve previous paired-selection fixture.");
+        }
         Directory.CreateDirectory(root);
         string directory = Path.Combine(root, "buffer", "session-fixture"), clips = Path.Combine(root, "clips");
         Directory.CreateDirectory(directory); Directory.CreateDirectory(clips);
         var segments = Enumerable.Range(0, 3).Select(n => new Segment
             { Path = Path.Combine(directory, $"chunk-{n + 1:D9}.ts"), Start = n, End = n + 1 }).ToList();
-        foreach (var segment in segments) File.WriteAllBytes(segment.Path, Enumerable.Repeat((byte)0x5a, 1024).ToArray());
+        foreach (var segment in segments)
+        {
+            File.WriteAllBytes(segment.Path, Enumerable.Repeat((byte)0x5a, 1024).ToArray());
+        }
         void Manifest(IEnumerable<Segment> selected) => File.WriteAllText(Path.Combine(directory, "segments.csv"),
             string.Join('\n', selected.Select(s => $"{Path.GetFileName(s.Path)},{s.Start},{s.End}")) + "\n");
         Manifest(segments);
@@ -48,7 +54,10 @@ internal static class ReplayPairedSelectionChecks
         {
             var id = cache.RegisterSession(wrapped);
             var submission = cache.TrySave(id, 0, clips);
-            if (!submission.Accepted) throw new IOException(submission.Rejection);
+            if (!submission.Accepted)
+            {
+                throw new IOException(submission.Rejection);
+            }
             return submission.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
         }
         try
@@ -59,7 +68,9 @@ internal static class ReplayPairedSelectionChecks
             }, preserveEvidence: true);
             var initial = Save(primary);
             if (held == null || first == null || initial.Succeeded || initial.Error != "controlled-primary-protected-before-codec")
+            {
                 throw new IOException("Primary request did not reach actual protected-input ownership.");
+            }
             Manifest(segments.Skip(1)); // Same failure pattern: inventory advances; protected objects remain.
             bool matched = false, wrongIntervalRejected = false, wrongIdentityRejected = false;
             using var paired = new ReplayCalibrationRun.ShortSource(source, 2, 2.75, exactFallback: true, protect: request => {
@@ -76,13 +87,18 @@ internal static class ReplayPairedSelectionChecks
             }, preserveEvidence: true, protectedSegments: held.ReadSegments);
             var result = Save(paired);
             if (!matched || !wrongIntervalRejected || !wrongIdentityRejected || result.Succeeded || result.Error != "controlled-pair-verified-before-codec")
+            {
                 throw new IOException("Actual cache paired selection/strict negative did not complete: " + result.Error);
+            }
             bool changedViewRejected = false;
             using var unprotected = new ReplayCalibrationRun.ShortSource(source, 2, 2.75, exactFallback: true,
                 protect: request => held.Verify(request, "controlled-pair", null), preserveEvidence: true);
             var rejected = Save(unprotected);
             changedViewRejected = !rejected.Succeeded && rejected.Error == "Paired requests do not select the same ordered protected source objects and interval.";
-            if (!changedViewRejected) throw new IOException("Unprotected changed view was not rejected.");
+            if (!changedViewRejected)
+            {
+                throw new IOException("Unprotected changed view was not rejected.");
+            }
             report = new {
                 result = "passed-native-cache-paired-selection-protection", matched, wrongIntervalRejected, wrongIdentityRejected, changedViewRejected,
                 observations, attemptedSaves = 3, actualMediaExports = 0, childProcesses = 0, playableMedia = false,
@@ -119,12 +135,18 @@ internal static class ReplayPairedSelectionChecks
             bool same = observed == expected && observedInputs.Count == protectedInputs.Count
                 && observedInputs.Zip(protectedInputs).All(p => p.First.Path == p.Second.Path && p.First.Start == p.Second.Start && p.First.End == p.Second.End);
             Console.WriteLine(JsonSerializer.Serialize(new { c.Seconds, expected, observed, same, liveReads = source.Reads, protectedReads }));
-            if (!same) failed++;
+            if (!same)
+            {
+                failed++;
+            }
             using var unprotected = new ReplayCalibrationRun.ShortSource(source, c.Seconds, c.End);
             var liveInterval = ReplayInterval.AtRequest(unprotected.ReadSegments(), c.End, c.Seconds);
             bool honestLimitedHistory = liveInterval != expected && liveInterval.LimitedHistory;
             Console.WriteLine(JsonSerializer.Serialize(new { c.Seconds, liveInterval, honestLimitedHistory }));
-            if (!honestLimitedHistory) failed++;
+            if (!honestLimitedHistory)
+            {
+                failed++;
+            }
         }
         if (failed != 0) { Console.Error.WriteLine($"Paired selection changed after live-source pruning in {failed} cases."); return 1; }
         Console.WriteLine("Passed qualification paired-selection preservation checks.");

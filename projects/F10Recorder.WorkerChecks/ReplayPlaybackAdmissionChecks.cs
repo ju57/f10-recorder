@@ -16,7 +16,10 @@ internal static partial class ReplayCalibrationRun
                 "Allow 10 MB in scratch. No recorder, media tools, endpoint access, capture, activation or settings changes.");
             return 0;
         }
-        if (args is not ["--playback-admission-check", var source, var receipt, var index, var scratch]) return 2;
+        if (args is not ["--playback-admission-check", var source, var receipt, var index, var scratch])
+        {
+            return 2;
+        }
         return CheckPlaybackAdmission(Path.GetFullPath(source), receipt, index, Path.GetFullPath(scratch));
     }
 
@@ -138,22 +141,22 @@ internal static partial class ReplayCalibrationRun
 
         string original = Path.Combine(source, "private-readback");
         using var owner = TrustedStorage.Acquire(original);
-        string file = Path.Combine(original, VideoCell.FileName);
+        string file = Path.Combine(original, s_videoCell.FileName);
         using var lease = File.OpenRead(file);
         TrustedStorage.ValidateFile(file);
         var bytes = AdmissionInput(file, receiptHash, ReplayCalibrationCatalog.MaximumBytes);
         var receipt = ReplayCalibrationCatalog.ReadEvidence<ReplayPlaybackReceipt>(bytes);
         var measured = receipt.Measurement.Model;
-        var prior = ReplayCalibrationCatalog.LoadPlaybackFrom(original, VideoCell);
+        var prior = ReplayCalibrationCatalog.LoadPlaybackFrom(original, s_videoCell);
         Require(prior.Model != null, prior.Reason);
         var host = ReplayCalibrationCatalog.HostIdentity;
-        var recipe = CaptureSession.ReferenceRecipe(VideoCell, Native.PrimaryOutputIndex());
+        var recipe = CaptureSession.ReferenceRecipe(s_videoCell, Native.PrimaryOutputIndex());
         string scope = recipe.Scope(ReplayReferenceModel.ExporterIdentity, 1);
         Check("current-display-host-exporter", Native.DisplayBounds(IntPtr.Zero) is { Width: 1920, Height: 1080 }
             && receipt.Measurement.HostIdentity == host && prior.Model.Scope == scope && measured.Scope == scope);
         var (open, closed, press, final) = AdmissionSelection(source, indexHash, receipt.Measurement.Sources[^1]);
         string session = Path.GetDirectoryName(closed.Inputs[0].Path);
-        var account = ReplayCalibrationCatalog.LoadPlayback(VideoCell);
+        var account = ReplayCalibrationCatalog.LoadPlayback(s_videoCell);
         FreshPlaybackFolder(scratch);
         string profile = Path.Combine(scratch, "profile"), output = Path.Combine(scratch, "output"),
             authority = Path.Combine(scratch, "authority"), catalog = Path.Combine(scratch, "catalog");
@@ -166,7 +169,7 @@ internal static partial class ReplayCalibrationRun
         string cache = ReplayCacheLocations.Current(settings, profile);
         Directory.CreateDirectory(cache);
         var key = ReplayPlaybackKey.From(settings);
-        Check("disabled-ignores-remembered-id", key == VideoCell && settings.PlaybackEndpointId == "remembered-device");
+        Check("disabled-ignores-remembered-id", key == s_videoCell && settings.PlaybackEndpointId == "remembered-device");
         // Check the unmodified account route first. Keep even its ledger and
         // any durable hold inside scratch. Never install a receipt to make it pass.
         string accountAuthority = Path.Combine(scratch, "baseline-authority");
@@ -200,7 +203,9 @@ internal static partial class ReplayCalibrationRun
         cases.AddRange(["admission", "resume", "video-only-apply-preflight"]);
         Reject("no-active-context", () => guard.RequirePlaybackChange(null, settings));
         foreach (int minutes in new[] { 5, 30 })
+        {
             Reject("no-" + minutes + "-minute-reuse", () => guard.RequireResume(cache, output, key with { Minutes = minutes }));
+        }
         settings.SystemAudio = true;
         Reject("no-named-audio-reuse", () => guard.RequireAdmission(cache, output, settings));
         settings.SystemAudio = false;

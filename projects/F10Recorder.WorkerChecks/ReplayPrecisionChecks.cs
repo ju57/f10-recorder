@@ -10,7 +10,7 @@ namespace F10Recorder;
 internal static class ReplayPrecisionChecks
 {
     static string Hash(string path) { using var stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)); }
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value) { throw new IOException(message); } }
     static string Number(double value) => value.ToString("0.#########", CultureInfo.InvariantCulture);
 
     sealed class Source(string directory, string codec, int fps, int seconds,
@@ -20,17 +20,17 @@ internal static class ReplayPrecisionChecks
             codec, codec == "av1_nvenc" ? ".mkv" : ".ts", excludeInitial, audio);
         public bool Stopped => true;
         public string Diagnostics => "Generated absolute picture IDs and synthetic tone; no live capture";
-        bool producerAbsent = true;
-        public bool OutputProducerStopped => producerAbsent;
+        bool _producerAbsent = true;
+        public bool OutputProducerStopped => _producerAbsent;
         public double SaveCutoffAt(long trigger) => trigger / 1_000_000.0;
         public void FreezeAt(long timestamp) { }
         public void StopCapture() { }
         public void CheckCaptureHealth(double end) { }
         ReplayExportProcessReceipt Invoke(IReadOnlyList<string> arguments)
         {
-            producerAbsent = false;
+            _producerAbsent = false;
             var receipt = run(arguments);
-            producerAbsent = receipt.ProducerAbsent;
+            _producerAbsent = receipt.ProducerAbsent;
             return receipt;
         }
         public void Export(IReadOnlyList<string> arguments, string snapshot) => _ = Invoke(arguments);
@@ -45,7 +45,10 @@ internal static class ReplayPrecisionChecks
         using var document = JsonDocument.Parse(File.ReadAllText(planFile)); var plan = document.RootElement;
         string mode = plan.GetProperty("mode").GetString();
         Require(mode is "short" or "windows" or "rates" or "clock" or "integration" or "corrupt" or "drift" && plan.GetProperty("kind").GetString() == "issue14-generated-precision-v1", "Unknown precision plan.");
-        foreach (var f in plan.GetProperty("files").EnumerateObject()) Require(Hash(f.Name) == f.Value.GetString(), "Precision input changed: " + f.Name);
+        foreach (var f in plan.GetProperty("files").EnumerateObject())
+        {
+            Require(Hash(f.Name) == f.Value.GetString(), "Precision input changed: " + f.Name);
+        }
         Require(plan.GetProperty("files").TryGetProperty(Path.GetFullPath(typeof(ReplayPrecisionChecks).Assembly.Location), out _)
             && plan.GetProperty("files").TryGetProperty(Path.GetFullPath(typeof(CaptureSession).Assembly.Location), out _)
             && plan.GetProperty("files").TryGetProperty(Path.GetFullPath(typeof(Settings).Assembly.Location), out _), "All consumer assemblies must be bound.");
@@ -70,7 +73,10 @@ internal static class ReplayPrecisionChecks
                 "Precision evidence budget exceeded.");
             Require(ReplayStorage.ObserveCapacity(root).AvailableBytes >= 20_000_000_000L, "Precision caller-free floor reached.");
         }
-        if (mode is "integration" or "corrupt") return ReplayIntegrationChecks.Run(root, Guard, mode == "corrupt");
+        if (mode is "integration" or "corrupt")
+        {
+            return ReplayIntegrationChecks.Run(root, Guard, mode == "corrupt");
+        }
         ReplayExportProcessReceipt Run(IReadOnlyList<string> arguments) => RunCore(arguments, true);
         ReplayExportProcessReceipt RunCore(IReadOnlyList<string> arguments, bool expectedSuccess)
         {
@@ -101,7 +107,9 @@ internal static class ReplayPrecisionChecks
                 return 0;
             }
             foreach (string codec in mode is "short" or "rates" ? new[] { "h264_nvenc", "hevc_nvenc", "av1_nvenc" } : new[] { "h264_nvenc" })
+            {
             foreach (int fps in mode == "rates" ? new[] { 30, 60, 120 } : mode == "clock" ? new[] { 60 } : new[] { 24 })
+            {
             foreach (bool withAudio in mode == "clock" ? new[] { true, false } : new[] { true })
             {
                 int duration = mode != "windows" ? 9 : 1804;
@@ -114,15 +122,24 @@ internal static class ReplayPrecisionChecks
                 string picture = "nullsrc=s=320x192:r=" + fps + ",geq=lum='if(lt(Y,16),16+219*" + bit
                     + ",if(lt(Y,32),235-219*" + bit + ",96))':cb=128:cr=128";
                 var generate = new List<string> { "-hide_banner", "-loglevel", "warning", "-y", "-f", "lavfi", "-i", picture };
-                if (withAudio) generate.AddRange(["-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000"]);
+                if (withAudio)
+                {
+                    generate.AddRange(["-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000"]);
+                }
                 generate.AddRange(["-t", duration.ToString(), "-map", "0:v:0",
                     "-c:v", codec, "-preset", "p3", "-tune", "ll", "-b:v", "500k", "-g", fps.ToString(), "-bf", "0", "-flags", "+cgop",
                     "-force_key_frames", mode == "clock" ? "expr:gte(t,2+n_forced*1)" : "expr:gte(t,n_forced*1)" ]);
-                if (withAudio) generate.AddRange(["-map", "1:a:0", "-c:a", "aac", "-b:a", "64k", "-ar", "48000", "-ac", "2"]);
+                if (withAudio)
+                {
+                    generate.AddRange(["-map", "1:a:0", "-c:a", "aac", "-b:a", "64k", "-ar", "48000", "-ac", "2"]);
+                }
                 if (mode == "clock")
                 {
                     generate.AddRange(["-vf", "setpts=PTS+2/TB"]);
-                    if (withAudio) generate.AddRange(["-af", "asetpts=PTS+2/TB"]);
+                    if (withAudio)
+                    {
+                        generate.AddRange(["-af", "asetpts=PTS+2/TB"]);
+                    }
                 }
                 generate.AddRange([
                     "-f", "segment", "-segment_time", "1", "-segment_format", codec == "av1_nvenc" ? "matroska" : "mpegts",
@@ -166,7 +183,10 @@ internal static class ReplayPrecisionChecks
                         {
                             byte a = raw[n * 40 + b], complement = raw[n * 40 + 20 + b];
                             Require((a < 70 || a > 180) && (complement < 70 || complement > 180) && (a > 128) != (complement > 128), "Ambiguous/corrupt picture ID.");
-                            if (a > 128) value |= 1 << b;
+                            if (a > 128)
+                            {
+                                value |= 1 << b;
+                            }
                         }
                         ids.Add(value);
                     }
@@ -183,13 +203,18 @@ internal static class ReplayPrecisionChecks
                         && Math.Abs(startErrorFrames) <= 1.000001 && Math.Abs(endErrorFrames) <= 1.000001
                         && Math.Abs(durationErrorFrames) <= 1.000001, "Output source IDs exceed one-frame boundary/duration rounding or contain gaps/duplicates: "
                         + $"exact ceiling {first}..{last - 1}; actual {ids[0]}..{ids[^1]} ({ids.Count}).");
-                    foreach (var pair in originalHashes) Require(Hash(pair.Key) == pair.Value, "An overlapping save changed its source.");
+                    foreach (var pair in originalHashes)
+                    {
+                        Require(Hash(pair.Key) == pair.Value, "An overlapping save changed its source.");
+                    }
                     results.Add(new { codec, fps, withAudio, sourceEpoch, name, end, seconds, accepted = true, published = saved.File, saved.Interval, saved.Validation,
                         saveMilliseconds = saved.Milliseconds, offlineContentMilliseconds = offline.Elapsed.TotalMilliseconds,
                         firstId = ids[0], lastId = ids[^1], frames = ids.Count, exactCeilingInterval = exactCeiling,
                         startErrorFrames, endErrorFrames, durationErrorFrames, allIdsEqualSource = true, inputsPreserved = true });
                     File.WriteAllText(Path.Combine(root, "results.json"), JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true }));
                 }
+            }
+            }
             }
             if (mode == "short")
             {
