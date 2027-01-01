@@ -3,7 +3,11 @@ namespace F10Recorder;
 
 internal static class EvidenceOwnerChecks
 {
-    static void Need(bool value, string why) { if (!value) throw new IOException(why); }
+    static void Need(bool value, string why) { if (!value)
+    {
+        throw new IOException(why);
+    }
+    }
     static void Reject(Action action, string why)
     {
         bool rejected = false;
@@ -83,10 +87,22 @@ internal static class EvidenceOwnerChecks
         foreach (string fault in new[] { "picture-bytes", "audio-bytes", "drift", "truncation" })
         {
             byte[] damaged = original.ToArray();
-            if (fault == "picture-bytes") damaged[checked((int)video.Samples[10].Offset + video.Samples[10].Bytes - 1)] ^= 1;
-            if (fault == "audio-bytes") damaged[checked((int)audio.Samples[12].Offset + 1)] ^= 1;
-            if (fault == "truncation") damaged = damaged[..^1];
-            if (fault == "drift") damaged = (byte[])typeof(global::ReplayMp4Checks).GetMethod("Fixture", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { "drift" });
+            if (fault == "picture-bytes")
+            {
+                damaged[checked((int)video.Samples[10].Offset + video.Samples[10].Bytes - 1)] ^= 1;
+            }
+            if (fault == "audio-bytes")
+            {
+                damaged[checked((int)audio.Samples[12].Offset + 1)] ^= 1;
+            }
+            if (fault == "truncation")
+            {
+                damaged = damaged[..^1];
+            }
+            if (fault == "drift")
+            {
+                damaged = (byte[])typeof(global::ReplayMp4Checks).GetMethod("Fixture", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { "drift" });
+            }
             string folder = Make("bad-" + fault);
             using var destination = Root(finalPath);
             using var owner = new ReplaySaveEvidenceOwner(Root(folder), 131072, _ => true, () => 0, 1000);
@@ -114,7 +130,10 @@ internal static class EvidenceOwnerChecks
             using var owner = new ReplaySaveEvidenceOwner(Root(folder), 131072, snapshot =>
             {
                 observed++;
-                if (snapshot.Members.Any(m => m.Observation.Links != 1)) throw new IOException("Conservative alias check rejected the new retained hardlink.");
+                if (snapshot.Members.Any(m => m.Observation.Links != 1))
+                {
+                    throw new IOException("Conservative alias check rejected the new retained hardlink.");
+                }
                 return true;
             }, () => now, 1000);
             Reject(() => owner.WriteManaged("linked.bin", 65536, ReplaySaveEvidenceOwner.Role.Scratch, (stream, check) =>

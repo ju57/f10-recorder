@@ -59,7 +59,9 @@ internal static partial class ReplayCalibrationCatalogChecks
         var exact = named.Measurement.LegacyOutputs.Select(Adapt).ToArray();
         var batch = new Collector.PlaybackBatch(key, named.DisplayOutput, context, ControlledHostFacts);
         for (int i = 0; i < 3; i++)
+        {
             batch.AddPair(packet[i], exact[i]);
+        }
         return new Collector.PlaybackEvidence(key, named.DisplayOutput, context, ControlledHostFacts,
             batch.Frozen, packet, exact, 100, Hash("observer"), Hash("admission"));
     }
@@ -73,7 +75,9 @@ internal static partial class ReplayCalibrationCatalogChecks
         var data = SeparateFixtureEvidence(mixed);
         var batch = new Collector.PlaybackBatch(key, display, data.Context, ControlledHostFacts);
         for (int i = 0; i < data.Packet.Length; i++)
+        {
             batch.AddPair(data.Packet[i], data.Exact[i]);
+        }
         return batch.CompleteSeparate(data.MaximumGap, data.ObservationHash, data.AdmissionHash, ReplayReferenceModel.Hash(data));
     }
 
@@ -96,7 +100,9 @@ internal static partial class ReplayCalibrationCatalogChecks
             Directory.GetFiles(output).Length == 1);
         CheckSeparateAdmission(root, input, digest, key, named, report, check, reject);
         if (key.Minutes != 5)
+        {
             return;
+        }
         reject("separate-no-overwrite", () => Collector.WriteSeparateReview(input, digest, output, ControlledHost));
         reject("separate-no-v1", () => Collector.AssemblePlayback(bytes, digest, ControlledHost));
         reject("separate-host", () => Collector.ReviewSeparateEvidence(bytes, digest, Hash("wrong-host")));

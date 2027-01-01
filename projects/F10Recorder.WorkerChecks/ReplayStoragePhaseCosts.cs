@@ -9,8 +9,12 @@ namespace F10Recorder;
 internal static class ReplayStoragePhaseCosts
 {
     const string StopBeforePublication = "Controlled phase measurement ends before validation/publication.";
-    static readonly JsonSerializerOptions Json = new() { IncludeFields = true, WriteIndented = true };
-    static void Need(bool value, string message) { if (!value) throw new IOException(message); }
+    static readonly JsonSerializerOptions s_json = new() { IncludeFields = true, WriteIndented = true };
+    static void Need(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     static string Hash(string path) { using var input = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(input)); }
     sealed class Source(string directory, ReplayVolumeCapacity volume) : IReplaySessionSource
     {
@@ -48,7 +52,10 @@ internal static class ReplayStoragePhaseCosts
             && p.GetProperty("seconds").GetInt32() == 60 && p.GetProperty("callbacks").GetInt32() == 16
             && p.GetProperty("order").EnumerateArray().Select(x => x.GetBoolean()).SequenceEqual(order)
             && DateTime.UtcNow.AddSeconds(80) < p.GetProperty("expiresUtc").GetDateTime(), "Finite ABBA component admission required.");
-        foreach (var f in p.GetProperty("files").EnumerateObject()) Need(Hash(f.Name) == f.Value.GetString(), "Phase binding changed: " + f.Name);
+        foreach (var f in p.GetProperty("files").EnumerateObject())
+        {
+            Need(Hash(f.Name) == f.Value.GetString(), "Phase binding changed: " + f.Name);
+        }
         Need(p.GetProperty("files").TryGetProperty(typeof(ReplayStoragePhaseCosts).Assembly.Location, out _)
             && p.GetProperty("files").TryGetProperty(typeof(ReplayCache).Assembly.Location, out _), "Actual helper/product must be bound.");
         string root = Path.GetFullPath(p.GetProperty("root").GetString()), sourceRoot = Path.GetFullPath(p.GetProperty("sourceRoot").GetString());
@@ -64,7 +71,10 @@ internal static class ReplayStoragePhaseCosts
         void Bound(bool force = false)
         {
             Need(clock.Elapsed.TotalSeconds < 60, "Phase comparison whole deadline.");
-            if (!force && metricAt != 0 && Stopwatch.GetElapsedTime(metricAt).TotalMilliseconds < 500) return;
+            if (!force && metricAt != 0 && Stopwatch.GetElapsedTime(metricAt).TotalMilliseconds < 500)
+            {
+                return;
+            }
             metricAt = Stopwatch.GetTimestamp(); parent.Refresh(); metricQueries++;
             peakRam = Math.Max(peakRam, parent.WorkingSet64); peakHandles = Math.Max(peakHandles, parent.HandleCount);
             Need(peakRam <= 268_435_456 && peakHandles <= 4096, "Phase comparison memory/handle bound.");
@@ -119,13 +129,16 @@ internal static class ReplayStoragePhaseCosts
                 var save = cache.TrySave(id, Stopwatch.GetTimestamp(), output); Need(save.Accepted, save.Rejection);
                 if (!save.Completion.Wait(TimeSpan.FromSeconds(55)))
                 {
-                    try { File.WriteAllText(Path.Combine(root, "incomplete.json"), JsonSerializer.Serialize(new { reason = "accepted-work-unconfirmed", ordinal, attempted, completed }, Json)); }
+                    try { File.WriteAllText(Path.Combine(root, "incomplete.json"), JsonSerializer.Serialize(new { reason = "accepted-work-unconfirmed", ordinal, attempted, completed }, s_json)); }
                     catch (Exception error) { try { Console.Error.WriteLine("Incomplete diagnostic failed: " + error); } catch { } }
                     finally
                     {
                         // Reporting failure must never unwind live owners.
                         // The hash-bound outer cutoff terminates this helper.
-                        while (true) Thread.Sleep(100);
+                        while (true)
+                        {
+                            Thread.Sleep(100);
+                        }
                     }
                 }
                 var result = save.Completion.GetAwaiter().GetResult();
@@ -133,7 +146,7 @@ internal static class ReplayStoragePhaseCosts
                     handlesAtExport, handlesAfterCompletion = cache.NativeSnapshotHandleCountForChecks, timing = result.Timing, traces, diagnostics,
                     succeeded = result.Succeeded, error = result.Error };
                 trials.Add(row);
-                byte[] rowBytes = JsonSerializer.SerializeToUtf8Bytes(row, Json);
+                byte[] rowBytes = JsonSerializer.SerializeToUtf8Bytes(row, s_json);
                 Need(rowBytes.Length <= 2_097_152, "Phase trial report byte cap.");
                 File.WriteAllBytes(Path.Combine(cell, "phase-trace.json"), rowBytes);
                 Need(!result.Succeeded && result.Error?.Contains(StopBeforePublication, StringComparison.Ordinal) == true
@@ -144,7 +157,10 @@ internal static class ReplayStoragePhaseCosts
                 {
                     Need(trace.CompletedQpc >= trace.StartedQpc && trace.Phases.All(s => s.StartedQpc >= trace.StartedQpc
                         && s.CompletedQpc >= s.StartedQpc && s.CompletedQpc <= trace.CompletedQpc), "Invalid correlated trace clock.");
-                    if (trace.ParentOrdinal != 0) Need(traces.Any(t => t.Ordinal == trace.ParentOrdinal), "Trace parent missing.");
+                    if (trace.ParentOrdinal != 0)
+                    {
+                        Need(traces.Any(t => t.Ordinal == trace.ParentOrdinal), "Trace parent missing.");
+                    }
                 }
                 frozen.Check(); Bound();
             }
@@ -155,7 +171,7 @@ internal static class ReplayStoragePhaseCosts
             trials, seconds = clock.Elapsed.TotalSeconds, peakRam, peakHandles, metricQueries, observerMilliseconds, error = failure?.ToString(),
             interpretation = (compareMetadata ? "Finite exact-completed-input metadata-handle ABBA explicitOFF/ON/ON/OFF,ALLprivatefixtureledgersON. Lazyopens/scopeclosesinsideacceptedrequest;productiondefaultselectsonlyexistingnative-eligibleproviders. "
                 : "Finite native Cache component ABBA with/without private numeric fixture ledger. ")
-                + "16pacedcallbacks each,4KiBnonmediaoutput,defaultnativeprovider,sealed-snapshotreader,no maintenance or intrusive observer walk. Nested phases overlap; callbacks include instrumentation; preparation traces counted but not retained. Intentional refusal before validation/publication. No recording, decoder, real model, ordinarySaved/cold-cache or777ms-reproduction claim." }, Json);
+                + "16pacedcallbacks each,4KiBnonmediaoutput,defaultnativeprovider,sealed-snapshotreader,no maintenance or intrusive observer walk. Nested phases overlap; callbacks include instrumentation; preparation traces counted but not retained. Intentional refusal before validation/publication. No recording, decoder, real model, ordinarySaved/cold-cache or777ms-reproduction claim." }, s_json);
         Need(report.Length <= 4_194_304, "Phase combined report cap.");
         File.WriteAllBytes(Path.Combine(root, "result.json"), report);
         try { Bound(force: true); }
@@ -164,8 +180,12 @@ internal static class ReplayStoragePhaseCosts
             failure ??= error;
             File.WriteAllText(Path.Combine(root, "final-check-failure.json"), JsonSerializer.Serialize(new {
                 result = "failed-after-report-no-acceptance", error = failure.ToString(), seconds = clock.Elapsed.TotalSeconds,
-                interpretation = "Original result alone is insufficient; final budget and outer exit must both pass." }, Json));
+                interpretation = "Original result alone is insufficient; final budget and outer exit must both pass." }, s_json));
         }
-        if (failure != null) Console.Error.WriteLine(failure); return failure == null ? 0 : 1;
+        if (failure != null)
+        {
+            Console.Error.WriteLine(failure);
+        }
+        return failure == null ? 0 : 1;
     }
 }

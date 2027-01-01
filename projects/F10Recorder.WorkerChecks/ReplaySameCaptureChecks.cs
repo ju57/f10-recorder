@@ -36,11 +36,23 @@ internal static partial class ReplayCalibrationRun
         foreach(string fault in new[]{"unknown-field","wrong-owner","missing-expiry","duplicate-member"})
         {
             var a=Filled(61);
-            if(fault=="unknown-field")a["unreviewed"]=true;
-            if(fault=="wrong-owner")a["controllerKind"]="issue83-two-confirmation-owner-v1";
-            if(fault=="missing-expiry")a.Remove("expiresUtc");
+            if(fault=="unknown-field")
+            {
+                a["unreviewed"]=true;
+            }
+            if(fault=="wrong-owner")
+            {
+                a["controllerKind"]="issue83-two-confirmation-owner-v1";
+            }
+            if(fault=="missing-expiry")
+            {
+                a.Remove("expiresUtc");
+            }
             byte[] raw=JsonSerializer.SerializeToUtf8Bytes(a);
-            if(fault=="duplicate-member")raw=System.Text.Encoding.UTF8.GetBytes("{\"operation\":\"retained-H03-1m\","+System.Text.Encoding.UTF8.GetString(raw)[1..]);
+            if(fault=="duplicate-member")
+            {
+                raw=System.Text.Encoding.UTF8.GetBytes("{\"operation\":\"retained-H03-1m\","+System.Text.Encoding.UTF8.GetString(raw)[1..]);
+            }
             bool rejected=false;try{_=ReadRetainedFinal(raw,a["prospectivePlanPath"].GetValue<string>());}catch(Exception e)when(e is IOException or JsonException or KeyNotFoundException or InvalidOperationException){rejected=true;}
             Require(rejected,"Unreviewed actual retained envelope accepted: "+fault);cases.Add(new{name="rejected-"+fault});
         }
@@ -75,7 +87,10 @@ internal static partial class ReplayCalibrationRun
                 ReplayCalibrationCatalog.OriginalModelHash(bytes),c.GetProperty("historicalOmissionReviewHash").GetString());
         }).ToArray();
         Require(originals.Length==2,"Two unchanged original parents required.");
-        foreach(var parent in originals)_=ReplayCalibrationCatalog.ReadMeasurement(parent);
+        foreach(var parent in originals)
+        {
+            _=ReplayCalibrationCatalog.ReadMeasurement(parent);
+        }
         var host=c.GetProperty("host").Deserialize<ReplayHostFacts>();Require(host.Valid(),"Expected canonical host operands are invalid.");
         var context=new ReplayQualificationContext(CaptureTemplate("0").Select(a=>a.Replace("<clock>","<common-clock-filter>")).ToArray(),1920,1080,
             c.GetProperty("endpoint").GetString(),48000,2,"f32le");
@@ -106,17 +121,24 @@ internal static partial class ReplayCalibrationRun
         foreach(var bad in new[]{m with {C00ConfirmationHash=H("wrong parent")},m with {End=301.2},m with {SourceClockHash=null},m with {SourceReferenceHash=null},
             m with {Inputs=inputs.Take(300).ToArray()},m with {Inputs=inputs.Select((i,n)=>n==1?i with{Extent=i.Extent with{Identity="substituted"}}:i).ToArray()},
             m with {Inputs=inputs.Select((i,n)=>n==299?i with{Sha256=null}:i).ToArray()},m with {Inputs=inputs.Reverse().ToArray()}})
+        {
             Check("rejected-manifest-"+cases.Count,Rejected(()=>ReplayCalibrationCatalog.ValidateSameManifest(Seal(bad),c00)));
+        }
         Check("missing-C00-rejected",Rejected(()=>ReplayCalibrationCatalog.ValidateSameManifest(m,null)));
         var checks=new[]{q,c00.Exact}.Select(x=>new ReplaySameCaptureOutputCheck(x.SampleHash,H("new decoder "+x.SampleHash),H("source evidence"),18000,18000,140,.001,.009,.025)).ToArray();
         var acceptance=new ReplaySameCaptureAcceptance(c00.ConfirmationHash,m.ManifestHash,CalibrationSourceReference.Policy,H("oracle report"),checks,"controlled reviewer",DateTime.UtcNow);
         ReplayCalibrationCatalog.ValidateSameAcceptance(acceptance,c00,m);Check("generated-nonempirical-acceptance-shape",true);
         foreach(var bad in new[]{checks[0] with{ComparedPictures=17999},checks[0] with{AudioMarkers=19},checks[0] with{MaximumBoundaryErrorSeconds=.017},
             checks[0] with{MaximumAvErrorSeconds=.026},checks[0] with{ReferenceUncertaintySeconds=double.NaN}})
+        {
             Check("rejected-oracle-summary-"+cases.Count,Rejected(()=>ReplayCalibrationCatalog.ValidateSameAcceptance(acceptance with{Outputs=[bad,checks[1]]},c00,m)));
+        }
         // Actual marker classifier, over generated PCM only: no codec, device or media file.
         const int frames=24000,offset=2400,id=127;var pcm=new float[frames*2];
-        for(int n=0;n<frames-offset;n++) pcm[2*(n+offset)]=pcm[2*(n+offset)+1]=CalibrationSourceReference.Signal((long)id*CalibrationSourceReference.Block+n*6);
+        for(int n=0;n<frames-offset;n++)
+        {
+            pcm[2*(n+offset)]=pcm[2*(n+offset)+1]=CalibrationSourceReference.Signal((long)id*CalibrationSourceReference.Block+n*6);
+        }
         var marker=LocateSameMarker(pcm,offset+40);Check("generated-PCM-absolute-ID-and-five-ms-offset",marker.Id==id&&marker.Sample==offset&&marker.Correlation>.999);
         Check("generated-silence-rejected",Rejected(()=>LocateSameMarker(new float[frames*2],offset)));
         Check("unbounded-marker-context-rejected",Rejected(()=>LocateSameMarker(pcm,0)));
@@ -141,7 +163,9 @@ internal static partial class ReplayCalibrationRun
             Check("legacy-U-bitwise-original-"+half,SameReferenceUncertainty(false,ub,uc,half,ui,uf)==expected);
         }
         foreach(double frequency in new[]{1000000d,10000000d,1000000000d})
+        {
             Check("native-U-retains-one-full-QPC-tick-"+frequency,Math.Abs(SameReferenceUncertainty(true,ub,uc,0,ui,frequency)-SameReferenceUncertainty(false,ub,uc,0,ui,frequency)-1d/frequency)<1e-16);
+        }
         double currentU=NativeU(.0125);
         var boundedBirth=new PresentationBirth(103,10080000,10000000);
         var (minimumResidual,maximumResidual)=boundedBirth.ResidualBounds(1+.05-currentU+.001,0,uf);
@@ -159,7 +183,9 @@ internal static partial class ReplayCalibrationRun
         Check("native-U-applied-at-threshold-edge",SameAvBound(.05-currentU+.000001,.05-currentU+.000001,0,0,currentU)>.05);
         foreach(var bad in new[]{new[]{double.NaN,uc,.001,ui,uf},new[]{ub,double.PositiveInfinity,.001,ui,uf},new[]{ub,uc,double.NaN,ui,uf},
             new[]{ub,uc,.001,-1d,uf},new[]{-1d,uc,.001,ui,uf},new[]{ub,uc,.001,ui,0d},new[]{ub,uc,.001,ui,-1d},new[]{double.MaxValue,double.MaxValue,.001,ui,uf}})
+        {
             Check("invalid-actual-U-input-rejected-"+cases.Count,Rejected(()=>SameReferenceUncertainty(true,bad[0],bad[1],bad[2],bad[3],bad[4])));
+        }
         var v5spec=new PresentationMethod(PresentationMethod.Identity,0,@"\\.\DISPLAY1",0,0,1920,1080,PresentationMethod.MarkerProtectionScope,PresentationMethod.MonotonicMarkerScope);
         PresentationMethod.Validate(v5spec);Check("actual-v5-method-validates",v5spec.Method=="independent-desktop-presentation-interval-v5");
         Check("v2-method-cannot-silently-use-v5-estimator",Rejected(()=>PresentationMethod.Validate(v5spec with{Method="independent-desktop-presentation-interval-v2"})));
@@ -171,7 +197,9 @@ internal static partial class ReplayCalibrationRun
             =>CalibrationPresentationIntegration.AfterValidatedForeground(request,phaseRelease,phaseBinding,123,456,state,
                 _=>{audioStarts++;audio?.Invoke();},()=>{nativeStarts++;return 42;});
         foreach(var wrong in new[]{phaseRequest with{Nonce="old"},phaseRequest with{MethodHash=new string('B',64)},phaseRequest with{Pid=124}})
+        {
             Check("phase-wrong-identity-never-starts-factories-"+cases.Count,Rejected(()=>StartPhase(wrong,()=> (true,true)))&&audioStarts==0&&nativeStarts==0);
+        }
         Check("phase-no-foreground-never-starts-factories",Rejected(()=>StartPhase(phaseRequest,()=> (true,false)))&&audioStarts==0&&nativeStarts==0);
         Check("phase-invisible-never-starts-factories",Rejected(()=>StartPhase(phaseRequest,()=> (false,true)))&&audioStarts==0&&nativeStarts==0);
         bool audioReady=false;
@@ -185,7 +213,11 @@ internal static partial class ReplayCalibrationRun
         {
             CalibrationReferencePhase.CloseBeforePairedExport(drained,
                 ()=>{fixtureSteps.Add("fixture exit");return exit;},
-                ()=>{fixtureSteps.Add("reference closure");if(!referenceClosed)throw new IOException("Generated incomplete source reference.");});
+                ()=>{fixtureSteps.Add("reference closure");if(!referenceClosed)
+                {
+                    throw new IOException("Generated incomplete source reference.");
+                }
+                });
             fixtureSteps.Add("paired export");
         }
         Check("paired-export-cannot-close-fixture-before-capture-and-audio-drain",
@@ -224,19 +256,37 @@ internal static partial class ReplayCalibrationRun
         foreach(var boundary in new[]{(phase:"missing",request:100L,arm:110L,ready:120L,epoch:130d),(phase:CalibrationReferencePhase.Identity,request:0L,arm:110L,ready:120L,epoch:130d),
             (phase:CalibrationReferencePhase.Identity,request:100L,arm:99L,ready:120L,epoch:130d),(phase:CalibrationReferencePhase.Identity,request:100L,arm:110L,ready:109L,epoch:130d),
             (phase:CalibrationReferencePhase.Identity,request:100L,arm:110L,ready:120L,epoch:119d),(phase:CalibrationReferencePhase.Identity,request:100L,arm:110L,ready:120L,epoch:double.NaN)})
+        {
             Check("invalid-phase-arm-boundary-rejected-"+cases.Count,Rejected(()=>CalibrationReferencePhase.ValidateArm(boundary.phase,boundary.request,boundary.arm,boundary.ready,boundary.epoch,new long[]{111},new double[]{111})));
+        }
         Check("pre-arm-qualified-paint-cannot-be-filtered",Rejected(()=>CalibrationReferencePhase.ValidateArm(CalibrationReferencePhase.Identity,100,110,120,130,new long[]{109,111},new double[]{111})));
         Check("pre-arm-qualified-clock-cannot-be-filtered",Rejected(()=>CalibrationReferencePhase.ValidateArm(CalibrationReferencePhase.Identity,100,110,120,130,new long[]{111},new double[]{109,111})));
         Check("unknown-qualified-clock-rejects",Rejected(()=>CalibrationReferencePhase.ValidateArm(CalibrationReferencePhase.Identity,100,110,120,130,new long[]{111},new double[]{double.NaN})));
         Check("empty-qualified-phase-rejects",Rejected(()=>CalibrationReferencePhase.ValidateArm(CalibrationReferencePhase.Identity,100,110,120,130,Array.Empty<long>(),Array.Empty<double>())));
         int relativeCases=0;bool relativeExtrema=true;
-        for(int v0=-4;v0<=4;v0++)for(int v1=v0;v1<=4;v1++)
-        for(int a0=-4;a0<=4;a0++)for(int a1=a0;a1<=4;a1++)foreach(double u in new[]{0d,.25})
+        for(int v0=-4;v0<=4;v0++)
+        {
+            for(int v1=v0;v1<=4;v1++)
+            {
+        for(int a0=-4;a0<=4;a0++)
+            {
+                for(int a1=a0;a1<=4;a1++)
+                {
+                    foreach(double u in new[]{0d,.25})
         {
             double observed=0;
-            for(int v=v0;v<=v1;v++)for(int a=a0;a<=a1;a++)
+            for(int v=v0;v<=v1;v++)
+                        {
+                            for(int a=a0;a<=a1;a++)
+                            {
                 observed=Math.Max(observed,Math.Max(Math.Abs(v-a-u),Math.Abs(v-a+u)));
+                            }
+                        }
             relativeExtrema&=SameAvBound(v0,v1,a0,a1,u)==observed;relativeCases++;
+        }
+                }
+            }
+            }
         }
         Check("4050-independent-signed-range-Cartesian-controls",relativeExtrema&&relativeCases==4050);
         Check("integer-PTS-ignores-printed-time-rounding",SameFirstTimestamp("[Parsed_showinfo_1 @ 0x0] n:0 pts: 800 pts_time:0.016667",@"\[Parsed_showinfo_",48000)==1d/60);
@@ -269,11 +319,17 @@ internal static partial class ReplayCalibrationRun
         Require(checks!=null&&actualChecks!=null&&checks.SequenceEqual(actualChecks)
             && checks.All(x=>x.SourceEvidenceHash==report.RootElement.GetProperty("EvidenceHash").GetString()),
             "Acceptance summaries differ from the concrete independent oracle report.");
-        if(c.Role=="C00-current-5m-pair")ReplayCalibrationCatalog.ValidateSameManifest(m,c);
+        if(c.Role=="C00-current-5m-pair")
+        {
+            ReplayCalibrationCatalog.ValidateSameManifest(m,c);
+        }
         Require(d.GetProperty("confirmationHash").GetString()==c.ConfirmationHash&&d.GetProperty("manifestHash").GetString()==m.ManifestHash
             &&d.GetProperty("oraclePolicy").GetString()==CalibrationSourceReference.Policy
             &&d.GetProperty("oracleEvidenceHash").GetString()==HashFile(Path.Combine(oracle,"report.json")),"Actual independent oracle/confirmation/manifest binding required.");
-        for(int n=0;n<2;n++) Require(checks[n].DecodeEvidenceHash==HashFile(Path.Combine(oracle,"output-"+n,"process.json")),"Oracle decoder evidence changed.");
+        for(int n=0;n<2;n++)
+        {
+            Require(checks[n].DecodeEvidenceHash==HashFile(Path.Combine(oracle,"output-"+n,"process.json")),"Oracle decoder evidence changed.");
+        }
         var a=new ReplaySameCaptureAcceptance(c.ConfirmationHash,m.ManifestHash,CalibrationSourceReference.Policy,
             d.GetProperty("oracleEvidenceHash").GetString(),checks,reviewer,DateTime.UtcNow);
         ReplayCalibrationCatalog.ValidateSameAcceptance(a,c,m);Write(output,a);

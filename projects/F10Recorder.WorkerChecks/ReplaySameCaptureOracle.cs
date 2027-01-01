@@ -70,11 +70,17 @@ internal static partial class ReplayCalibrationRun
     {
         Require(raw.Length > 0 && raw.Length % 48 == 0 && raw.Length <= 48 * 19000, "Finite complete source-ID samples required.");
         var ids = new int[raw.Length / 48];
-        for (int n = 0; n < ids.Length; n++) for (int bit = 0; bit < 24; bit++)
+        for (int n = 0; n < ids.Length; n++)
+        {
+            for (int bit = 0; bit < 24; bit++)
         {
             byte a = raw[n*48+bit], b = raw[n*48+24+bit];
             Require(a is <= 70 or >= 180 && b is <= 70 or >= 180 && (a >= 180) != (b >= 180), "Ambiguous source ID/complement.");
-            if (a >= 180) ids[n] |= 1 << bit;
+            if (a >= 180)
+                {
+                    ids[n] |= 1 << bit;
+                }
+        }
         }
         return ids;
     }
@@ -99,8 +105,14 @@ internal static partial class ReplayCalibrationRun
         }
         finally
         {
-            if (absent) inputLease?.Dispose();
-            if (phaseStarted) sampler.EndOffline();
+            if (absent)
+            {
+                inputLease?.Dispose();
+            }
+            if (phaseStarted)
+            {
+                sampler.EndOffline();
+            }
         }
     }
     static SameOracleRaw ReadSameOracleDecode(string root, string log, string arguments)
@@ -163,7 +175,10 @@ internal static partial class ReplayCalibrationRun
             double a0 = Tone(a,900), a1 = Tone(a,1500), b0 = Tone(b,900), b1 = Tone(b,1500);
             bool one = a1 > 4*a0, zero = a0 > 4*a1;
             Require(one != zero && (one ? b0 > 4*b1 : b1 > 4*b0), "Ambiguous/non-Manchester audio ID.");
-            if (one) id |= 1 << bit;
+            if (one)
+            {
+                id |= 1 << bit;
+            }
         }
         Require(id <= 511, "Source audio ID outside prospective finite lifetime."); return (at,id,best);
     }
@@ -264,11 +279,14 @@ internal static partial class ReplayCalibrationRun
             "Reference position timestamp is outside its actual measured QPC call bracket.");
         double nativeTimestampUncertainty=0;
         double uncertainty = bridge + clockBracket + 1d/60+SameReferenceSamplingSeconds;
-        for(int n=1;n<rows.Length;n++) Require(rows[n][1]>=rows[n-1][1]&&rows[n][2]==rows[0][2]&&rows[n][3]>rows[n-1][3]
+        for(int n=1;n<rows.Length;n++)
+        {
+            Require(rows[n][1]>=rows[n-1][1]&&rows[n][2]==rows[0][2]&&rows[n][3]>rows[n-1][3]
             && rows[n][0]>=rows[n-1][0] && rows[n][1]/rows[n][2]<=rows[n][0]/48000+.002
             && (rows[n][3]-rows[n-1][3])/1e7<=.025
             && Math.Abs((rows[n][1]-rows[n-1][1])/rows[n][2]-(rows[n][3]-rows[n-1][3])/1e7)<=.002,
             "Discontinuous/stale render clock/stream position.");
+        }
         var paints = File.ReadLines(Path.Combine(sourceCell,"source-paints.csv")).Skip(1).Select(s=>s.Split(',').Select(v=>long.Parse(v,CultureInfo.InvariantCulture)).ToArray()).ToArray();
         var presentationBinding=PresentationPlanBinding.For(plan);
         if(presentationBinding!=null&&createSource)
@@ -293,17 +311,29 @@ internal static partial class ReplayCalibrationRun
         if(presentationBinding!=null)
         {
             var requested=CalibrationPresentationReference.ReadJson<PresentationStart>(Path.Combine(sourceCell,CalibrationPresentationReference.RequestName));
-            if(requested.QualifySavedPictures)visualEnd=window.End;
+            if(requested.QualifySavedPictures)
+            {
+                visualEnd=window.End;
+            }
             presentation=CalibrationPresentationReference.ReadClosed(sourceCell,epoch,frequency,presentationBinding.Hash,presentationBinding.Spec,source.Ids[window.End-1]);
-            if(requested.QualifySavedPictures)finalDisplayWitness=presentation.SuccessorId(source.Ids[window.End-1]);
+            if(requested.QualifySavedPictures)
+            {
+                finalDisplayWitness=presentation.SuccessorId(source.Ids[window.End-1]);
+            }
             var ready=CalibrationPresentationReference.ReadJson<PresentationReady>(Path.Combine(sourceCell,CalibrationPresentationReference.ReadyName));
             CalibrationReferencePhase.ValidatePaintBrackets(paints,frequency,finalDisplayWitness);
             CalibrationReferencePhase.ValidateArm(policy.GetProperty("qualificationPhase").GetString(),requested.RequestedQpc,policy.GetProperty("qualificationArmQpc").GetInt64(),ready.ReadyQpc,epoch,
                 paints.Select(p=>p[1]),allRows.Select(r=>r[4]));
         }
-        else CalibrationReferencePhase.ValidatePaintBrackets(paints,frequency,null);
+        else
+        {
+            CalibrationReferencePhase.ValidatePaintBrackets(paints,frequency,null);
+        }
         var paintMap=paints.ToDictionary(r=>(int)r[0]);
-        if(presentation!=null)nativeTimestampUncertainty=1d/frequency;
+        if(presentation!=null)
+        {
+            nativeTimestampUncertainty=1d/frequency;
+        }
         var gdiProxyFailedFrames=new List<int>();
         double sourceVisualError=0,visualHalf=0,interpolationHalf=0;
         double visualMinimum=double.PositiveInfinity,visualMaximum=double.NegativeInfinity;
@@ -314,11 +344,22 @@ internal static partial class ReplayCalibrationRun
                 "Every source frame needs its unique current/next compositor interval.");
             double actual=source.FirstVideo+n/60d;
             bool gdiValid=actual>=(shown[1]-epoch)/frequency-1d/60-bridge&&actual<=(next[2]-epoch)/frequency+1d/60+bridge;
-            if(!gdiValid)gdiProxyFailedFrames.Add(n);
-            if(presentation==null)Require(gdiValid,"Stale/early source picture outside independent compositor bounds.");
-            else presentation.CheckFrame(source.Ids[n],epoch+actual*frequency,bridge);
+            if(!gdiValid)
+            {
+                gdiProxyFailedFrames.Add(n);
+            }
+            if(presentation==null)
+            {
+                Require(gdiValid,"Stale/early source picture outside independent compositor bounds.");
+            }
+            else
+            {
+                presentation.CheckFrame(source.Ids[n],epoch+actual*frequency,bridge);
+            }
         }
-        for(int n=1;n<visualEnd;n++) if(source.Ids[n]!=source.Ids[n-1])
+        for(int n=1;n<visualEnd;n++)
+        {
+            if(source.Ids[n]!=source.Ids[n-1])
         {
             Require(paintMap.TryGetValue(source.Ids[n],out var paint),"Unknown source visual ID.");
             double actual=source.FirstVideo+n/60d, low=(paint[1]-epoch)/frequency, high=(paint[2]-epoch)/frequency;
@@ -328,6 +369,7 @@ internal static partial class ReplayCalibrationRun
             var (minimum,maximum)=presentation==null?(gdiResidual,gdiResidual):presentation.Birth(source.Ids[n]).ResidualBounds(actual,epoch,frequency);
             sourceVisualError=Math.Max(sourceVisualError,Math.Max(Math.Abs(minimum),Math.Abs(maximum)));
             visualMinimum=Math.Min(visualMinimum,minimum);visualMaximum=Math.Max(visualMaximum,maximum);
+        }
         }
         Write(Path.Combine(oracle,"source-presentation-diagnostic.json"),new{primaryMethod=presentationMethod,
             visualEndExclusive=visualEnd,lastRequiredMarker=source.Ids[visualEnd-1],lastQualifiedDisplayRow=presentation?.LastQualifiedRow,gdiProxyFailedFrames,
@@ -349,7 +391,10 @@ internal static partial class ReplayCalibrationRun
             {
                 double position=id*2d;
                 int index=Array.FindIndex(rows,r=>r[1]/r[2]>=position);
-                if(position<=rows[0][1]/rows[0][2] || position>rows[^1][1]/rows[^1][2])continue;
+                if(position<=rows[0][1]/rows[0][2] || position>rows[^1][1]/rows[^1][2])
+                {
+                    continue;
+                }
                 Require(index>0,"Interior absolute marker has no reference interpolation support.");
                 var before=rows[index-1];var after=rows[index];
                 double left=before[1]/before[2],right=after[1]/after[2];
@@ -359,7 +404,10 @@ internal static partial class ReplayCalibrationRun
                 interpolationHalf=Math.Max(interpolationHalf,Math.Abs(fromLeft-fromRight)/2e7);
                 uncertainty=SameReferenceUncertainty(presentation!=null,bridge,clockBracket,visualHalf,interpolationHalf,frequency);
                 double expected=(qpc100ns/1e7-epoch/frequency);
-                if(expected<q.OutputStart+2 || expected+1.9>q.OutputEnd)continue;
+                if(expected<q.OutputStart+2 || expected+1.9>q.OutputEnd)
+                {
+                    continue;
+                }
                 eligible.Add(id);
                 sampler?.Check();
                 var sourceMarker=LocateSameMarker(sourcePcm,(int)Math.Round((expected-source.FirstAudio)*8000));
@@ -386,6 +434,10 @@ internal static partial class ReplayCalibrationRun
         Write(Path.Combine(oracle,"report.json"),new{policy=CalibrationSourceReference.Policy,relativeAvMethod=SameRelativeAvMethod,presentationMethod,source.Root,source.EvidenceHash,leadingZeroPositionRows=leadingZero,outputs=checks,seconds=watch.Elapsed.TotalSeconds,
             meaning="Measured source render-clock and compositor relation, then all-output source identity and absolute unique audio IDs. No fitted output offset, physical DAC/scanout, soak, game or ordinary Saved acceptance."});
         return new(source.Root,source.EvidenceHash,checks.ToArray(),watch.Elapsed.TotalSeconds,HashFile(Path.Combine(oracle,"report.json")));
-        } finally { if(sourcePhase)sampler?.EndOffline(); }
+        } finally { if(sourcePhase)
+        {
+            sampler?.EndOffline();
+        }
+        }
     }
 }

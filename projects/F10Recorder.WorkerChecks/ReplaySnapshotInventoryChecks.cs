@@ -53,7 +53,11 @@ internal static class ReplaySnapshotInventoryChecks
         using var owner = PilotStorageObservation.Create(root);
         var passed = new List<string>();
         passed.AddRange(ReplayActiveOutputObservationChecks.Run(Path.Combine(root, "active-output")));
-        void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+        void Require(bool value, string reason) { if (!value)
+        {
+            throw new IOException(reason);
+        }
+        }
         Dictionary<string,ReplayFileExtent> Scan(string path, ReplaySnapshotInventory reader)
         { reader.BeginScan();try{return ReplayStorage.Inventory([path],reader,32,8);}finally{reader.EndScan();} }
         string live=Path.Combine(root,"live");Directory.CreateDirectory(live);
@@ -94,7 +98,10 @@ internal static class ReplaySnapshotInventoryChecks
             File.WriteAllBytes(target,new byte[4096]);File.WriteAllBytes(replacement,new byte[4096]);
             using var reader=new ReplaySnapshotInventory();
             using var selected=mode=="completed-input"?reader.LeaseCompletedInputs([target]):null;
-            if(mode=="sealed-snapshot")reader.Seal(probe);
+            if(mode=="sealed-snapshot")
+            {
+                reader.Seal(probe);
+            }
             Scan(probe,reader);int handles=reader.HandleCount;bool allowed=false;string error=null;int? hresult=null;
             SafeHandle held=null;
             if(handles!=0)
@@ -167,7 +174,9 @@ internal static class ReplaySnapshotInventoryChecks
             passed.Add("completed-original-unlink-preserves-snapshot-and-releases-observer");
         }
         foreach(bool optin in new[]{false,true})
+        {
         foreach(bool fail in new[]{false,true})
+        {
         foreach(bool? reuse in optin?new bool?[]{false,true,null}:new bool?[]{false,null})
         {
             string cell=Path.Combine(root,$"cache-{optin}-{fail}-{reuse}"),buffer=Path.Combine(cell,"buffer"),session=Path.Combine(buffer,"session"),clips=Path.Combine(cell,"clips");
@@ -181,7 +190,10 @@ internal static class ReplaySnapshotInventoryChecks
             source.Work=(request,check)=>
             {
                 Require((cache.NativeSnapshotHandleCountForChecks>0)==optin,"Explicit reader selection did not match opened snapshot handles.");
-                if(!optin)Require(files.InventoryCalls>0,"Custom default provider's inventory override was bypassed.");
+                if(!optin)
+                {
+                    Require(files.InventoryCalls>0,"Custom default provider's inventory override was bypassed.");
+                }
                 string selected=request.Inputs[0].Path;
                 using(var growth=new FileStream(selected,FileMode.Append,FileAccess.Write,FileShare.ReadWrite|FileShare.Delete)){growth.Write(new byte[4096]);growth.Flush(true);}
                 long actual=ReplayStorage.Bytes(ReplayStorage.Inventory([buffer],new ReplayFiles()));
@@ -198,7 +210,10 @@ internal static class ReplaySnapshotInventoryChecks
                     originalObservers=originalEntry==null?[]:[(SafeHandle)originalEntry.GetType().GetProperty("Handle").GetValue(originalEntry)];
                     Require(originalObservers.Length==((reuse??optin)?1:0),"Original-input reader eligibility changed.");
                 }
-                check();if(fail)throw new IOException("controlled-native-inventory-export-failure");
+                check();if(fail)
+                {
+                    throw new IOException("controlled-native-inventory-export-failure");
+                }
             };
             var sessionId=cache.RegisterSession(source);cache.Maintain(sessionId);
             Require((cache.NativeSnapshotHandleCountForChecks??0)==0,"Pre-save capture maintenance retained input handles.");
@@ -212,6 +227,8 @@ internal static class ReplaySnapshotInventoryChecks
             Directory.Delete(session,true);
             passed.Add($"custom-native-{(optin?"explicit-reader":"default-overrides")}-{(fail?"failure":"success")}-original-reuse-{reuse?.ToString()??"default"}-fresh-extents-and-closed-handles");
         }
+        }
+        }
         foreach(bool fail in new[]{false,true})
         {
             string cell=Path.Combine(root,"native-default-normal-cleanup-"+fail),buffer=Path.Combine(cell,"buffer"),session=Path.Combine(buffer,"session"),clips=Path.Combine(cell,"clips");
@@ -220,7 +237,11 @@ internal static class ReplaySnapshotInventoryChecks
             File.WriteAllText(Path.Combine(session,"segments.csv"),"chunk-000000000.ts,0,1\n");
             var source=new Source(session,ReplayStorage.ObserveCapacity(cell)){Retain=false};
             SafeHandle[] originals=[],all=[];bool? originalsClosedAtSaved=null;
-            using var cache=new ReplayCache(diagnostic:message=>{if(message.StartsWith("Saved ",StringComparison.Ordinal))originalsClosedAtSaved=originals.All(h=>h.IsClosed);},cacheDirectory:buffer);
+            using var cache=new ReplayCache(diagnostic:message=>{if(message.StartsWith("Saved ",StringComparison.Ordinal))
+            {
+                originalsClosedAtSaved=originals.All(h=>h.IsClosed);
+            }
+            },cacheDirectory:buffer);
             var id=cache.RegisterSession(source);cache.Maintain(id);
             Require(cache.NativeSnapshotHandleCountForChecks==0,"Native default moved observer opening into capture maintenance.");
             source.Work=(request,check)=>{
@@ -229,14 +250,20 @@ internal static class ReplaySnapshotInventoryChecks
                 var originalEntry=entries[original];Require(originalEntry!=null,"Actual native default did not select completed-input reuse.");
                 originals=[(SafeHandle)originalEntry.GetType().GetProperty("Handle").GetValue(originalEntry)];
                 all=entries.Values.Cast<object>().Select(e=>(SafeHandle)e.GetType().GetProperty("Handle").GetValue(e)).ToArray();
-                check();if(fail)throw new IOException("controlled-native-default-failure");
+                check();if(fail)
+                {
+                    throw new IOException("controlled-native-default-failure");
+                }
             };
             var submission=cache.TrySave(id,0,clips);Require(submission.Accepted,submission.Rejection);
             var result=submission.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             Require(result.Succeeded!=fail&&(!fail||result.Error.Contains("controlled-native-default-failure")),"Native default outcome changed: "+result.Error);
             Require(originals.Length==1&&all.All(h=>h.IsClosed)&&cache.NativeSnapshotHandleCountForChecks==0,
                 "Ordinary cleanup retained completed-original or snapshot handles after save completion.");
-            if(!fail)Require(originalsClosedAtSaved==true,"Actual native default published before original metadata observers closed.");
+            if(!fail)
+            {
+                Require(originalsClosedAtSaved==true,"Actual native default published before original metadata observers closed.");
+            }
             passed.Add("actual-native-default-no-capture-migration-normal-cleanup-"+(fail?"failure":"success"));
         }
         File.WriteAllText(Path.Combine(root,"verification.json"),JsonSerializer.Serialize(new{result="passed",passed,effects="Tiny private native metadata fixtures only; no engine, child, capture, audio, model or user-state change."},new JsonSerializerOptions{WriteIndented=true}));

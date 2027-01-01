@@ -3,7 +3,11 @@ namespace F10Recorder;
 
 internal static class TypedGateChecks
 {
-    static void Need(bool value, string why) { if (!value) throw new IOException(why); }
+    static void Need(bool value, string why) { if (!value)
+    {
+        throw new IOException(why);
+    }
+    }
     static void Reject(Action action, string why)
     {
         bool failed = false;
@@ -49,7 +53,10 @@ internal static class TypedGateChecks
             void Check()
             {
                 bound(); checks++;
-                if (request.IntegrityGateTiming.LeaseMilliseconds == null) return;
+                if (request.IntegrityGateTiming.LeaseMilliseconds == null)
+                {
+                    return;
+                }
                 Reject(() => File.Move(request.Partial, Path.Combine(folder, "stolen.mp4")), "Checked leaf was renameable during the actual packet parser.");
                 Reject(() => new FileStream(request.Partial, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete).Dispose(), "Actual packet parser admitted a writer.");
             }
@@ -68,10 +75,22 @@ internal static class TypedGateChecks
         {
             string folder = Make(fault); using var directory = Root(folder); var request = Request(folder);
             byte[] bytes = template.ToArray();
-            if (fault == "picture") bytes[checked((int)video.Samples[10].Offset + video.Samples[10].Bytes - 1)] ^= 1;
-            if (fault == "audio") bytes[checked((int)audio.Samples[12].Offset + 1)] ^= 1;
-            if (fault == "truncated") bytes = bytes[..^1];
-            if (fault == "drift") bytes = (byte[])typeof(global::ReplayMp4Checks).GetMethod("Fixture", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { "drift" });
+            if (fault == "picture")
+            {
+                bytes[checked((int)video.Samples[10].Offset + video.Samples[10].Bytes - 1)] ^= 1;
+            }
+            if (fault == "audio")
+            {
+                bytes[checked((int)audio.Samples[12].Offset + 1)] ^= 1;
+            }
+            if (fault == "truncated")
+            {
+                bytes = bytes[..^1];
+            }
+            if (fault == "drift")
+            {
+                bytes = (byte[])typeof(global::ReplayMp4Checks).GetMethod("Fixture", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { "drift" });
+            }
             var actual = Write(directory, "main.mp4", bytes); Receipt(request, actual); Attach(request, directory, actual);
             Reject(() => ReplayOutputIntegrity.Read(request, bound, retainForPublication: true), "Actual gate accepted " + fault);
             Need(request.ValidatedOutput == null && !File.Exists(Path.Combine(folder, "final.mp4")), "Failed gate retained publication authority.");
@@ -116,13 +135,26 @@ internal static class TypedGateChecks
             var request = Request(folder, fault == "exact" ? ReplayExactExport.Recipe : ReplaySaveExport.PacketRecipe);
             var actual = Write(directory, "main.mp4", template); Receipt(request, actual);
             int calls = 0;
-            if (fault == "exact") Reject(() => Attach(request, directory, actual), "Exact fallback acquired a packet-only native capability.");
+            if (fault == "exact")
+            {
+                Reject(() => Attach(request, directory, actual), "Exact fallback acquired a packet-only native capability.");
+            }
             else
             {
-                request.AttachNativePublication(() => { calls++; if (fault == "throw") throw new IOException("Injected factory failure."); return null; });
-                if (fault == "recipe-change") request.SelectRecipe(ReplayExactExport.Recipe);
+                request.AttachNativePublication(() => { calls++; if (fault == "throw")
+                {
+                    throw new IOException("Injected factory failure.");
+                }
+                return null; });
+                if (fault == "recipe-change")
+                {
+                    request.SelectRecipe(ReplayExactExport.Recipe);
+                }
                 Reject(() => request.OpenPublication(new()), "Invalid native factory was accepted.");
-                if (fault == "recipe-change") request.SelectRecipe(ReplaySaveExport.PacketRecipe);
+                if (fault == "recipe-change")
+                {
+                    request.SelectRecipe(ReplaySaveExport.PacketRecipe);
+                }
                 Reject(() => request.OpenPublication(new()), "Failed factory was retried.");
                 Need(calls == (fault == "recipe-change" ? 0 : 1), "Factory repeated after failure or recipe change.");
             }

@@ -10,28 +10,28 @@ internal static class ReplayStagingCapacityHandoffChecks
 {
     sealed class Source(string directory) : IReplaySessionSource
     {
-        readonly Native.ProcessJob job = new(recoverable: true);
+        readonly Native.ProcessJob _job = new(recoverable: true);
         internal readonly ManualResetEventSlim QueryEntered = new(), QueryRelease = new();
         internal int PreparationOwner, Validations, Stops, QueriesCompleted;
         internal ReplayFileExtent CheckedOutput;
         internal Action BeforeOutputMutation;
-        ReplaySavePreparation preparation;
-        bool childStopped, stopped;
-        int blockNext;
-        public ReplayProducerProof ProducerProof => ReplayProducerProof.Current(job.Name, true);
+        ReplaySavePreparation _preparation;
+        bool _childStopped, _stopped;
+        int _blockNext;
+        public ReplayProducerProof ProducerProof => ReplayProducerProof.Current(_job.Name, true);
         public ReplaySessionInfo ReplayInfo => new(directory, Path.Combine(directory, "segments.csv"), 1, 20, 60, "h264_nvenc", ".ts", false, false);
         public bool SupportsOwnedExport => true;
         public bool SupportsStagedPreparation => true;
         public bool PreserveEvidence => true;
-        public bool Stopped => stopped;
-        public bool OutputProducerStopped => preparation?.Joined ?? true;
+        public bool Stopped => _stopped;
+        public bool OutputProducerStopped => _preparation?.Joined ?? true;
         public string OutputDemandIdentity => "controlled-staging-capacity-handoff";
         public string Diagnostics => "Tiny native lifecycle control, no media or capture.";
         public List<Segment> ReadSegments() => [new() { Path = Path.Combine(directory, "chunk0.ts"), Start = 0, End = 1 },
             new() { Path = Path.Combine(directory, "chunk1.ts"), Start = 1, End = 2 }];
         public double SaveCutoffAt(long _) => 1.75;
         public void FreezeAt(long _) { }
-        public void StopCapture() { stopped = true; Interlocked.Increment(ref Stops); }
+        public void StopCapture() { _stopped = true; Interlocked.Increment(ref Stops); }
         public void CheckCaptureHealth(double _) { }
         public ReplayOutputDemand EstimateOutput(ReplayOutputSelection selection)
         {
@@ -41,10 +41,13 @@ internal static class ReplayStagingCapacityHandoffChecks
         }
         public ReplayOutputDemand RecheckOutputDemand(ReplayOutputSelection selection)
         {
-            if (Interlocked.CompareExchange(ref blockNext, 0, 1) == 1)
+            if (Interlocked.CompareExchange(ref _blockNext, 0, 1) == 1)
             {
                 QueryEntered.Set();
-                if (!QueryRelease.Wait(1500)) throw new IOException("Controlled late capacity query release deadline.");
+                if (!QueryRelease.Wait(1500))
+                {
+                    throw new IOException("Controlled late capacity query release deadline.");
+                }
                 Interlocked.Increment(ref QueriesCompleted);
             }
             return EstimateOutput(selection);
@@ -52,21 +55,21 @@ internal static class ReplayStagingCapacityHandoffChecks
         public ReplaySavePreparation BeginPreparation(ReplayRootedFiles files, ReplayInterval interval, Segment candidate, string partial,
             Action accepted, Action<ReplayProducerProof> changed, Action check, Action<ReplaySavePreparation> take)
         {
-            PreparationOwner = Environment.CurrentManagedThreadId; childStopped = false;
+            PreparationOwner = Environment.CurrentManagedThreadId; _childStopped = false;
             files.DirectoryOwner(Path.GetDirectoryName(partial)).Native.BeforeNativeMutationForChecks = BeforeOutputMutation;
-            preparation = new(files, ReplayInfo, interval, candidate, partial, check); take(preparation);
-            preparation.Start((_, retained) => new ReplayStagedProcess((guard, ready, _) => {
+            _preparation = new(files, ReplayInfo, interval, candidate, partial, check); take(_preparation);
+            _preparation.Start((_, retained) => new ReplayStagedProcess((guard, ready, _) => {
                 changed(ProducerProof);
-                using var sink = new MemoryStream(); ready(sink, () => Volatile.Write(ref childStopped, true));
-                while (!Volatile.Read(ref childStopped)) { guard(); Thread.Sleep(1); }
+                using var sink = new MemoryStream(); ready(sink, () => Volatile.Write(ref _childStopped, true));
+                while (!Volatile.Read(ref _childStopped)) { guard(); Thread.Sleep(1); }
                 return new() { ProducerAbsent = true, ActualExitObserved = true, ExitCode = 0, CaptureComplete = true, ResourcesFinal = true };
             }, accepted, check, 3000, retained));
-            return preparation;
+            return _preparation;
         }
         public void Export(IReadOnlyList<string> arguments, string snapshot) => throw new IOException("Request-aware control required.");
         public void Export(ReplayExportRequest request, string snapshot, Action<ReplayProducerProof> changed, Action check)
         {
-            preparation.Cancel(); request.NativeFiles.AdoptPreparedBoundary();
+            _preparation.Cancel(); request.NativeFiles.AdoptPreparedBoundary();
             request.SelectRecipe(ReplayExactExport.Recipe); request.NativeFiles.BeginExternal(request.Partial);
             using (var writer = new FileStream(request.Partial, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
             { writer.Write(new byte[2048]); writer.Flush(true); }
@@ -76,10 +79,13 @@ internal static class ReplayStagingCapacityHandoffChecks
         {
             var lease = new ReplayPublicationLease(request.Partial); CheckedOutput = lease.CheckedIdentity;
             request.FreezeValidatedOutput(lease);
-            if (Interlocked.Increment(ref Validations) == 1) Volatile.Write(ref blockNext, 1);
+            if (Interlocked.Increment(ref Validations) == 1)
+            {
+                Volatile.Write(ref _blockNext, 1);
+            }
             return new("FullDecode", 60, 0, 60, ExportRecipe: ReplayExactExport.Recipe);
         }
-        public void Dispose() { QueryRelease.Set(); job.Dispose(); QueryEntered.Dispose(); QueryRelease.Dispose(); }
+        public void Dispose() { QueryRelease.Set(); _job.Dispose(); QueryEntered.Dispose(); QueryRelease.Dispose(); }
     }
     internal static object Run(string root)
     {
@@ -114,9 +120,15 @@ internal static class ReplayStagingCapacityHandoffChecks
         var unrelated = Enumerable.Range(0, 4097).Select(n => Path.Combine(output, $"existing-{n}.clip")).ToArray();
         try
         {
-            foreach (string path in unrelated) File.WriteAllBytes(path, []);
+            foreach (string path in unrelated)
+            {
+                File.WriteAllBytes(path, []);
+            }
             first = cache.TrySave(id, Stopwatch.GetTimestamp(), output);
-            if (!first.Accepted || !source.QueryEntered.Wait(2000)) throw new IOException("Actual late read-only capacity policy did not block.");
+            if (!first.Accepted || !source.QueryEntered.Wait(2000))
+            {
+                throw new IOException("Actual late read-only capacity policy did not block.");
+            }
             var stop = Stopwatch.StartNew(); cache.StopAcquisitionAsync(id).WaitAsync(TimeSpan.FromMilliseconds(500)).GetAwaiter().GetResult();
             double stopMilliseconds = stop.Elapsed.TotalMilliseconds;
             Thread.Sleep(100); source.QueryRelease.Set();
@@ -158,16 +170,27 @@ internal static class ReplayStagingCapacityHandoffChecks
                 || delayCalls != 0 || firstPublicationThread != firstOwner || source.QueriesCompleted != 1
                 || remainingClaims != 0 || !authoritySessionClosed || !source.OutputProducerStopped
                 || rows.Any(s => s.Contains("closure uncertain", StringComparison.Ordinal) || s.Contains("registry remains retained", StringComparison.Ordinal)))
+            {
                 throw new IOException("Staged late-capacity cleanup/re-admission regression: " + JsonSerializer.Serialize(result));
+            }
             return result;
         }
         finally
         {
             source.QueryRelease.Set();
-            if (first?.Completion != null) try { first.Completion.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult(); } catch (Exception) { }
+            if (first?.Completion != null)
+            {
+                try { first.Completion.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult(); } catch (Exception) { }
+            }
             queue.CompleteAdding();
-            if (!completion.Join(2000)) throw new IOException("Controlled capacity completion thread did not join.");
-            foreach (string path in unrelated) File.Delete(path);
+            if (!completion.Join(2000))
+            {
+                throw new IOException("Controlled capacity completion thread did not join.");
+            }
+            foreach (string path in unrelated)
+            {
+                File.Delete(path);
+            }
         }
     }
 }

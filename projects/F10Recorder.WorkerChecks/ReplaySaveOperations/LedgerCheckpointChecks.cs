@@ -8,7 +8,11 @@ internal static class LedgerCheckpointChecks
   internal override ReplayVolumeCapacity ObserveCapacity(string path){CapacityCalls++;var value=base.ObserveCapacity(path);return Free.HasValue?value with{AvailableBytes=Free.Value}:value;}
   internal override ReplayFileExtent Observe(string path){Observations++;return base.Observe(path);}
  }
- static void Need(bool ok,string why){if(!ok)throw new IOException(why);}
+ static void Need(bool ok,string why){if(!ok)
+ {
+     throw new IOException(why);
+ }
+ }
  static JsonObject Json(string path)=>JsonNode.Parse(File.ReadAllText(path)).AsObject();
  static string Id(string path)=>ReplayStorage.Observe(path).Identity;
 
@@ -21,7 +25,11 @@ internal static class LedgerCheckpointChecks
    store.Update(owner,[claim],files);Need(Json(ledger)["Version"].GetValue<int>()==3,"Missing ledger must durably publish Version3");
    {
     string initial=Id(ledger);int queries=files.CapacityCalls,observed=files.Observations;int changed=0;var clock=Stopwatch.StartNew();
-    for(int i=0;i<5;i++){bound();string beforeId=Id(ledger);store.Update(owner,[claim],files);if(Id(ledger)!=beforeId)changed++;}
+    for(int i=0;i<5;i++){bound();string beforeId=Id(ledger);store.Update(owner,[claim],files);if(Id(ledger)!=beforeId)
+    {
+        changed++;
+    }
+    }
     Need(files.CapacityCalls>=queries+5&&files.Observations>=observed+10,"Stable payload skipped fresh capacity/native checks");Need(changed==5,"Every accepted update must durably publish a fresh epoch");
     passed("ledger-production-rewrites-unchanged-payload",new{calls=5,changed,milliseconds=clock.Elapsed.TotalMilliseconds,capacityQueries=files.CapacityCalls-queries,nativeObservations=files.Observations-observed});
    }

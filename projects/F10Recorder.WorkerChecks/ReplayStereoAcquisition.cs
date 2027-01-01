@@ -32,11 +32,17 @@ internal static partial class ReplayCalibrationRun
             return 0;
         }
         if (args is ["--playback-stereo-check", var path, var digest, var scratch])
+        {
             return StereoBatch(Path.GetFullPath(path), digest, Path.GetFullPath(scratch));
+        }
         if (args is ["--playback-stereo-run", var live, var sha, StereoConsent])
+        {
             return StereoBatch(Path.GetFullPath(live), sha, null);
+        }
         if (args is ["--playback-stereo-fixture", var cell, var challenge, var binding])
+        {
             return StereoFixture(Path.GetFullPath(cell), challenge, binding);
+        }
         return 2;
     }
 
@@ -106,7 +112,10 @@ internal static partial class ReplayCalibrationRun
         string root = Path.GetDirectoryName(cell), label = Path.GetFileName(cell);
         if (Environment.GetEnvironmentVariable(T01Challenge) != challenge || !Guid.TryParseExact(challenge, "N", out _)
             || !cell.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || !Order.Contains(label) || Path.GetFileName(root) != "named-acquisition") return 2;
+            || !Order.Contains(label) || Path.GetFileName(root) != "named-acquisition")
+        {
+            return 2;
+        }
         using var owner = TrustedStorage.Acquire(root);
         var plan = ReadStereo(Path.Combine(Path.GetDirectoryName(root), "stereo.json"), sha);
         using var input = File.OpenRead(Path.Combine(root, "admitted-plan.json"));

@@ -7,8 +7,12 @@ namespace F10Recorder;
 
 internal static class ReplayValidationHandoffProbe
 {
-    static void Need(bool value, string text) { if (!value) throw new IOException(text); }
-    static readonly JsonSerializerOptions Json = new() { IncludeFields = true, WriteIndented = true };
+    static void Need(bool value, string text) { if (!value)
+    {
+        throw new IOException(text);
+    }
+    }
+    static readonly JsonSerializerOptions s_json = new() { IncludeFields = true, WriteIndented = true };
     static byte[] Read(string path, int cap)
     {
         using var file = File.OpenRead(path); Need(file.Length is > 0 && file.Length <= cap, "Bounded probe metadata required.");
@@ -24,10 +28,14 @@ internal static class ReplayValidationHandoffProbe
             && p.GetProperty("contentionMilliseconds").GetInt32() == 400
             && DateTime.UtcNow.AddSeconds(60) < p.GetProperty("expiresUtc").GetDateTime(), "Fresh finite handoff scope required.");
         foreach (var item in p.GetProperty("files").EnumerateObject())
+        {
             Need(Convert.ToHexString(SHA256.HashData(Read(item.Name, 16777216))) == item.Value.GetString(), "Changed handoff binding: " + item.Name);
+        }
         foreach (string file in new[] { Environment.ProcessPath, typeof(ReplayValidationHandoffProbe).Assembly.Location,
             typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location })
+        {
             Need(p.GetProperty("files").TryGetProperty(file, out _), "Actual handoff binary unbound.");
+        }
         string root = Path.GetFullPath(p.GetProperty("root").GetString());
         string inputsRoot = Path.GetFullPath(p.GetProperty("inputsRoot").GetString());
         string prefix = Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar;
@@ -41,7 +49,9 @@ internal static class ReplayValidationHandoffProbe
             string path = Path.GetFullPath(input.GetProperty("path").GetString());
             Need(path.StartsWith(inputsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "Only declared retained task outputs.");
             for (string ancestor = path; ancestor != null; ancestor = Path.GetDirectoryName(ancestor))
+            {
                 Need((File.GetAttributes(ancestor) & FileAttributes.ReparsePoint) == 0, "No reparse ancestry.");
+            }
         }
         Directory.CreateDirectory(root);
         using var process = Process.GetCurrentProcess(); var clock = Stopwatch.StartNew();
@@ -57,6 +67,7 @@ internal static class ReplayValidationHandoffProbe
         try
         {
             foreach (var input in inputs)
+            {
                 foreach (string mode in new[] { "natural-inline", "natural-cooperative", "injected-inline", "injected-cooperative" })
                 {
                     Bound(); string path = Path.GetFullPath(input.GetProperty("path").GetString()); object observerGate = new();
@@ -89,8 +100,14 @@ internal static class ReplayValidationHandoffProbe
                         Action work = () => CalibrationOutputObservation.Run(path, observerGate,
                             (_, extent, _) => { Need(extent == output.CheckedIdentity, "Observer identity/extent changed."); merged = true; },
                             output.CheckedIdentity, timing => nativeTiming = timing);
-                        if (cooperative) CalibrationValidationWork.Run(work, Guard, timing => workTiming = timing);
-                        else work();
+                        if (cooperative)
+                        {
+                            CalibrationValidationWork.Run(work, Guard, timing => workTiming = timing);
+                        }
+                        else
+                        {
+                            work();
+                        }
                         Mark("observer-complete"); Guard(); decoder.VerifyUnchanged(); Mark("next-stage-ready-no-decoder-launched");
                     }
                     catch (Exception error) { caseError = error; }
@@ -98,16 +115,23 @@ internal static class ReplayValidationHandoffProbe
                     bool expectedRejection = mode == "injected-inline";
                     rows.Add(new { path, mode, injected, open, nativeTiming, workTiming, stages, checks, merged,
                         identity = output.CheckedIdentity, error = caseError?.ToString(), expectedRejection });
-                    if (expectedRejection) Need(caseError is IOException && caseError.Message.Contains("exceeded 500 ms") && merged,
+                    if (expectedRejection)
+                    {
+                        Need(caseError is IOException && caseError.Message.Contains("exceeded 500 ms") && merged,
                         "Injected old-path control must reproduce the exact prelaunch freshness failure.");
-                    else Need(caseError == null && merged && (!cooperative || workTiming is { Joined: true, Error: null }),
+                    }
+                    else
+                    {
+                        Need(caseError == null && merged && (!cooperative || workTiming is { Joined: true, Error: null }),
                         "Natural/cooperative handoff failed; preserve all cases.");
+                    }
                 }
+            }
         }
         catch (Exception error) { failure = error; Console.Error.WriteLine(error.Message); }
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new { result = failure == null ? "handoff-mechanism-controls-passed" : "failed", error = failure?.ToString(),
             rows, seconds = clock.Elapsed.TotalSeconds, peakRam, peakHandles, capture = false, mediaChildren = 0, payloadBytesRead = 0,
-            scope = "Actual unchanged product lease/pin/gate plus shared qualification output observer; natural retained files and explicitly injected150ms priorwork/400ms observergate contention. No codec/capture/catalog/model/Cache admission/publication/Saved. Controlled mechanism reproduction does not establish original filesystem cause or real-worker performance." }, Json);
+            scope = "Actual unchanged product lease/pin/gate plus shared qualification output observer; natural retained files and explicitly injected150ms priorwork/400ms observergate contention. No codec/capture/catalog/model/Cache admission/publication/Saved. Controlled mechanism reproduction does not establish original filesystem cause or real-worker performance." }, s_json);
         Need(bytes.Length <= 262144, "Handoff report256KiB bound."); Bound();
         File.WriteAllBytes(Path.Combine(root, "result.json"), bytes); Bound();
         return failure == null ? 0 : 1;

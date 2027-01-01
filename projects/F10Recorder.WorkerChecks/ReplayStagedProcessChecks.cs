@@ -5,7 +5,11 @@ namespace F10Recorder;
 
 internal static class ReplayStagedProcessChecks
 {
-    static void Need(bool ok, string text) { if (!ok) throw new IOException(text); }
+    static void Need(bool ok, string text) { if (!ok)
+    {
+        throw new IOException(text);
+    }
+    }
     static void Reject(Action action, string text)
     { try { action(); } catch (IOException) { return; } throw new IOException(text); }
     sealed class Source(byte[] bytes) : MemoryStream(bytes, false)
@@ -35,7 +39,10 @@ internal static class ReplayStagedProcessChecks
                 catch (OperationCanceledException) when (ReportCancellation.HasValue)
                 { throw new OperationCanceledException(ReportCancellation.Value); }
             }
-            if (Block) await ReleaseWrite.Task.ConfigureAwait(false); // Explicitly ignores cancellation until exact fake-child abort.
+            if (Block)
+            {
+                await ReleaseWrite.Task.ConfigureAwait(false); // Explicitly ignores cancellation until exact fake-child abort.
+            }
             await base.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
         }
         protected override void Dispose(bool disposing) { Closed.TrySetResult(); base.Dispose(disposing); }
@@ -72,7 +79,9 @@ internal static class ReplayStagedProcessChecks
         var projected = ReplayBoundaryProjection.Create(0, wholeInputs[0], wholeInputs[0].Index, projectedInterval, 60);
         ReplaySavePreparation.RequireFinalBoundary(projected, wholePlan, wholeInputs[0], projectedInterval, 60);
         foreach (var changed in new[] { wholeInputs[0].Index with { Sha256 = "changed" }, wholeInputs[0].Index with { Bytes = 11281 }, wholeInputs[0].Index with { Pps = new byte[] { 3 } } })
+        {
             Reject(() => ReplaySavePreparation.RequireFinalBoundary(projected, wholePlan, wholeInputs[0] with { Index = changed }, projectedInterval, 60), "Final reindex changed source while retaining plan parts.");
+        }
         var extent = new ReplayFileExtent("volume", "id", 4096, 188, 4096);
         var listed = new ReplayStorage.DirectoryEntry("boundary", FileAttributes.Normal, extent);
         var observed = new ReplayGuardDirectory.Observation(extent, 1, (uint)FileAttributes.Normal);
@@ -134,7 +143,11 @@ internal static class ReplayStagedProcessChecks
         using (var operation = new ReplayStagedProcess(Transport(sink), () => { }, () => { }, 3000, new object()))
         {
             int checks = 0;
-            Reject(() => operation.Feed(source, bytes.Length, hash, () => { if (++checks == 2) throw new IOException("Candidate changed while waiting for launch."); }), "Changed second check released media.");
+            Reject(() => operation.Feed(source, bytes.Length, hash, () => { if (++checks == 2)
+            {
+                throw new IOException("Candidate changed while waiting for launch.");
+            }
+            }), "Changed second check released media.");
             Need(checks == 2 && operation.Timing.FedBytes == 0 && source.Position == 0, "Second-check failure read/fed data.");
             Reject(() => operation.Feed(source, bytes.Length, hash, () => { }), "Second-check failure repaired by healthy retry.");
             operation.AbortAndJoin(); Need(operation.Stopped, "Second-check rejection left a producer.");
@@ -160,6 +173,7 @@ internal static class ReplayStagedProcessChecks
         // An unsupported layout cancels a speculative feed. Fallback still
         // pumps the preparation while validating all protected sources.
         foreach (var reported in new CancellationToken?[] { null, CancellationToken.None, new CancellationToken(true) })
+        {
         using (var source = new Source(bytes))
         using (var sink = new Sink { WaitForCancellation = true, ReportCancellation = reported })
         using (var operation = new ReplayStagedProcess(Transport(sink), () => { }, () => { }, 3000, new object()))
@@ -177,6 +191,7 @@ internal static class ReplayStagedProcessChecks
             Need(operation.Stopped && operation.Timing.FeedJoined && operation.Timing.Aborted && !source.Closed,
                 "Fallback resumed without joining the abandoned feed.");
             Reject(() => operation.Join(), "Fallback cancellation certified an incomplete boundary.");
+        }
         }
         using (var source = new Source(bytes))
         using (var sink = new Sink { Block = true })

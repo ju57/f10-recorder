@@ -2,7 +2,11 @@ using System.Security.Cryptography;
 namespace F10Recorder;
 internal static class PipelineNativeChecks
 {
-    static void Need(bool b,string why){if(!b)throw new IOException(why);}
+    static void Need(bool b,string why){if(!b)
+    {
+        throw new IOException(why);
+    }
+    }
     static void Reject(Action run,string why){try{run();}catch(Exception e)when(e is IOException or UnauthorizedAccessException){return;}throw new IOException(why);}
     internal static void Run(string root,Action<string,object> passed,Action bound)
     {
@@ -17,7 +21,11 @@ internal static class PipelineNativeChecks
         {
             guardOwner=Environment.CurrentManagedThreadId;
             read.Run(new[]{new ReplayPacketReadSample(0,0,new(0,payload.Length,0,1024,false,null,null,null),false,null,null)},row=>checkedHash=row.Sample.CodedSha256,
-                ()=>{Need(Environment.CurrentManagedThreadId==guardOwner,"Native checked read guard escaped owner");if(!entered.IsSet){entered.Set();if(!proceed.Wait(TimeSpan.FromSeconds(2)))throw new IOException("Native checked-read handoff timed out");}},false);
+                ()=>{Need(Environment.CurrentManagedThreadId==guardOwner,"Native checked read guard escaped owner");if(!entered.IsSet){entered.Set();if(!proceed.Wait(TimeSpan.FromSeconds(2)))
+                {
+                    throw new IOException("Native checked-read handoff timed out");
+                }
+                }},false);
         },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
         try
         {
@@ -25,7 +33,11 @@ internal static class PipelineNativeChecks
             lifetime.ObserveRequest(request);Need(!lifetime.Stopped,"Global lifetime ignored unjoined checked readers");
             Reject(lease.Dispose,"Unjoined async lease closed early");Need(lease.Stream.CanRead,"Rejected disposal closed data handle");
         }
-        finally{proceed.Set();if(!owner.Wait(TimeSpan.FromSeconds(3)))throw new IOException("Native checked reader join unconfirmed");owner.GetAwaiter().GetResult();}
+        finally{proceed.Set();if(!owner.Wait(TimeSpan.FromSeconds(3)))
+        {
+            throw new IOException("Native checked reader join unconfirmed");
+        }
+        owner.GetAwaiter().GetResult();}
         Need(read.Joined&&read.Used&&checkedHash==Convert.ToHexString(SHA256.HashData(payload)),"Actual immutable offset read changed bytes or did not join");
         Need(!lifetime.Stopped,"Later healthy join repaired uncertain lifetime");Reject(()=>lifetime.Begin().Dispose(),"Uncertain lifetime admitted another request");passed("pipeline-checked-read-global-lifetime-and-lease-closure",read.Report());
         string final=Path.Combine(root,"final.bin");lease.Publish(final);var actual=ReplayStorage.Observe(final);Need(actual.Identity==extent.Identity&&actual.Volume==extent.Volume&&actual.Length==extent.Length,"Checked async publication changed native object");passed("pipeline-async-checked-object-publication",new{actual.Identity,actual.Length});

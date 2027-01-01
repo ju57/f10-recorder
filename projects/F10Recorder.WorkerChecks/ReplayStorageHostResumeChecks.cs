@@ -9,7 +9,10 @@ internal static class ReplayStorageHostResumeChecks
 {
     internal static int Run(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Fresh host Resume evidence root required.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Fresh host Resume evidence root required.");
+        }
         Directory.CreateDirectory(root);
         var checks = new List<string>(); Exception failure = null; int startupWrites = 0;
         string authority = ProfileOwnership.RootDirectory;
@@ -1037,5 +1040,9 @@ internal static class ReplayStorageHostResumeChecks
         Require(failures.Count == 0, string.Join(" / ", failures));
     }
 
-    static void Require(bool condition, string reason) { if (!condition) throw new IOException(reason); }
+    static void Require(bool condition, string reason) { if (!condition)
+    {
+        throw new IOException(reason);
+    }
+    }
 }
