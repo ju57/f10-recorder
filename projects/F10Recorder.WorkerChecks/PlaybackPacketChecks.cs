@@ -9,7 +9,10 @@ internal static class PlaybackPacketChecks
 {
     internal static async Task<int> Run(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Fresh playback packet root required.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Fresh playback packet root required.");
+        }
         Directory.CreateDirectory(root);
         const string left = "opaque-A", right = "opaque-a";
         Require(!LoopbackAudio.SelectedRender(left, left, 1, 1), "Accepted microphone.");
@@ -43,11 +46,17 @@ internal static class PlaybackPacketChecks
             int accepted = 0;
             foreach (int second in new[] { 0, 2 })
             {
-                if (second == 2) buffer.Advance(2 * rate);
+                if (second == 2)
+                {
+                    buffer.Advance(2 * rate);
+                }
                 // Reverse order and restart device positions after one second of absence.
                 foreach (string actual in second == 0 ? new[] { left, right } : new[] { right, left })
                 {
-                    if (!LoopbackAudio.SelectedRender(projected.Config.PlaybackEndpointId, actual, 1, 0)) continue;
+                    if (!LoopbackAudio.SelectedRender(projected.Config.PlaybackEndpointId, actual, 1, 0))
+                    {
+                        continue;
+                    }
                     accepted++;
                     var packets = new LoopbackAudio.PlaybackPackets(buffer, clock, rate);
                     for (int i = 0; i < 100; i++)
@@ -97,5 +106,11 @@ internal static class PlaybackPacketChecks
         return pcm;
     }
 
-    static void Require(bool ok, string why) { if (!ok) throw new IOException(why); }
+    static void Require(bool ok, string why)
+    {
+        if (!ok)
+        {
+            throw new IOException(why);
+        }
+    }
 }

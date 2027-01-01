@@ -26,7 +26,9 @@ internal static class PlaybackRecoveryMonitor
             || source.AcquisitionClock == null || string.IsNullOrEmpty(activeRevision)
             || source.OutputCalibration?.Revision != activeRevision
             || source.OutputCalibration.Scope != source.ReferenceScope)
+        {
             throw new InvalidDataException("Unverified capture source");
+        }
         return new(id, source.AcquisitionClock.QpcEpoch, activeRevision);
     }
 
@@ -52,7 +54,9 @@ internal static class PlaybackRecoveryMonitor
         var w = sample.Evidence;
         if (w.Timestamp < from || w.Timestamp > to || w.Endpoint != endpoint
             || w.Visible is not (Panel.Clear or Panel.Unavailable) || w.Present && !w.Compatible)
+        {
             throw new InvalidDataException("Missing, stale or incompatible observation");
+        }
         return new(sample.Source.Session, sample.Source.Epoch, sample.Source.Revision,
             w.Present, w.Visible == Panel.Unavailable, w.MediaHealthy);
     }
@@ -61,36 +65,44 @@ internal static class PlaybackRecoveryMonitor
     // before inviting the operator to disconnect, and before ending the run.
     sealed class Cue
     {
-        readonly Thread thread;
-        readonly long started = Stopwatch.GetTimestamp();
-        Exception error;
+        readonly Thread _thread;
+        readonly long _started = Stopwatch.GetTimestamp();
+        Exception _error;
         internal long Entered { get; private set; }
         internal long Ended { get; private set; }
         internal Cue(Action<CancellationToken> play, CancellationToken token)
         {
-            thread = new Thread(() =>
+            _thread = new Thread(() =>
             {
                 try { token.ThrowIfCancellationRequested(); Entered = Stopwatch.GetTimestamp(); play(token); }
-                catch (Exception ex) { error = ex; }
+                catch (Exception ex) { _error = ex; }
                 finally { Ended = Stopwatch.GetTimestamp(); }
             }) { IsBackground = true, Name = "Playback recovery cue" };
-            thread.SetApartmentState(ApartmentState.STA);
-            thread.Start();
+            _thread.SetApartmentState(ApartmentState.STA);
+            _thread.Start();
         }
         internal bool Complete
         {
             get
             {
-                bool joined = thread.Join(0);
-                if (joined && error != null) throw new IOException("Cue failed", error);
-                if (Stopwatch.GetElapsedTime(started, joined ? Ended : Stopwatch.GetTimestamp()).TotalMilliseconds > 1800)
+                bool joined = _thread.Join(0);
+                if (joined && _error != null)
+                {
+                    throw new IOException("Cue failed", _error);
+                }
+                if (Stopwatch.GetElapsedTime(_started, joined ? Ended : Stopwatch.GetTimestamp()).TotalMilliseconds > 1800)
+                {
                     throw new TimeoutException("Cue deadline");
+                }
                 return joined;
             }
         }
         internal void Join()
         {
-            if (!thread.Join(2000)) throw new TimeoutException("Cue shutdown unconfirmed");
+            if (!_thread.Join(2000))
+            {
+                throw new TimeoutException("Cue shutdown unconfirmed");
+            }
         }
     }
 
@@ -111,7 +123,9 @@ internal static class PlaybackRecoveryMonitor
             long now = Stopwatch.GetTimestamp();
             if (Stopwatch.GetElapsedTime(begin, now).TotalMilliseconds > 400
                 || Stopwatch.GetElapsedTime(ready, now).TotalMilliseconds > 40000)
+            {
                 throw new TimeoutException("Expired observation");
+            }
         }
         try
         {
@@ -119,7 +133,10 @@ internal static class PlaybackRecoveryMonitor
             {
                 token.ThrowIfCancellationRequested();
                 begin = Stopwatch.GetTimestamp();
-                if (ready <= 0 || ready > begin) throw new InvalidDataException("Invalid readiness clock");
+                if (ready <= 0 || ready > begin)
+                {
+                    throw new InvalidDataException("Invalid readiness clock");
+                }
                 int start = checked((int)Stopwatch.GetElapsedTime(ready, begin).TotalMilliseconds);
                 using var poll = CancellationTokenSource.CreateLinkedTokenSource(token);
                 poll.CancelAfter(400);
@@ -146,7 +163,9 @@ internal static class PlaybackRecoveryMonitor
                 if (phase != before)
                 {
                     if (phase == Phase.Disconnect && completed != 1)
+                    {
                         throw new InvalidDataException("Baseline cue incomplete");
+                    }
                     record(new { kind = "transition", at, phase = phase.ToString() });
                     // Retire each instruction as soon as the action is confirmed.
                     // Wait for the new picture before scheduling the return cue.
@@ -167,7 +186,10 @@ internal static class PlaybackRecoveryMonitor
                 if (controller.CanFinish)
                 {
                     CheckFresh();
-                    if (completed != 2 || cue != null) throw new InvalidDataException("Recovery cue incomplete");
+                    if (completed != 2 || cue != null)
+                    {
+                        throw new InvalidDataException("Recovery cue incomplete");
+                    }
                     controller.Finish();
                     record(new { kind = "observations-complete", at, completed });
                     return;

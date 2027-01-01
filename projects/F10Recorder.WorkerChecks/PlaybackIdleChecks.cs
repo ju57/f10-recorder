@@ -51,8 +51,10 @@ internal static partial class ReplayCalibrationRun
                         _ => 5
                     };
                     if (clock < start + delay * ms)
+                    {
                         return new(0, previous.Expected.Value, previous.Refresh.Value, previous.Refresh.Value,
                             previous.Displayed.Value, Raw(clock));
+                    }
                     uint refresh = 100 + expected;
                     long shown = start + (fault && mode == "late" ? 21 : fault && mode == "duration" ? 45 : 4) * ms;
                     return new(0, fault && mode == "foreign" ? expected + 1 : expected, refresh,
@@ -84,11 +86,15 @@ internal static partial class ReplayCalibrationRun
                     && frames.All(f => f.Observed100ns == f.Loop100ns + 4 * ms),
                     "The idle comparison moved a flash or inserted an extra presentation.");
                 if (mode == "delayed")
+                {
                     Require(frames.Single(f => f.Loop100ns == black + target * ms).Matched == Raw(black + (target + 99) * ms),
                         "The delayed observation was not exercised.");
+                }
             }
             else if (mode == "stop")
+            {
                 Require(frames.All(f => f.Loop100ns < black + target * ms), "Stop did not interrupt the gap.");
+            }
             else if (mode is "missing" or "expired")
             {
                 var hit = frames.Single(f => f.Loop100ns == black + target * ms);

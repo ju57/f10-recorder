@@ -31,16 +31,19 @@ internal static partial class ReplayCalibrationRun
     {
         internal PlaybackSchedule Schedule { get; } = new(now) { ProbeBeforeGroups = probes };
         const long ms = TimeSpan.TicksPerMillisecond;
-        long? black;
+        long? _black;
         // Targets relative to the confirmed startup refresh, independent of
         // the actual scheduler. A probe redraws black without ending the hold.
-        readonly (int Due, byte Id, string Kind)[] targets = Targets(probes).ToArray();
+        readonly (int Due, byte Id, string Kind)[] _targets = Targets(probes).ToArray();
         static IEnumerable<(int, byte, string)> Targets(bool modified)
         {
             int[] flashes = [5500, 6000, 6500, 7000, 33500];
             for (int i = 0; i < flashes.Length; ++i)
             {
-                if (modified && i is 0 or 4) yield return (flashes[i] - 500, 0, "probe");
+                if (modified && i is 0 or 4)
+                {
+                    yield return (flashes[i] - 500, 0, "probe");
+                }
                 yield return (flashes[i], (byte)(17 + i), "flash");
                 yield return (flashes[i] + 100, 0, "clear");
             }
@@ -49,25 +52,25 @@ internal static partial class ReplayCalibrationRun
         internal void Measure(CoverTransition startup, SubmitMarker submit, Action pump, Action<long> pause)
         {
             Require(startup.Displayed > 0 && startup.Expected == 5 && startup.Refresh > 0, "Missing initial black refresh.");
-            black = startup.Displayed;
+            _black = startup.Displayed;
             // Cue 17 is at +1 s on the take clock. Use the actual refresh
             // so a slow initial query cannot move the test.
-            long origin = SignalTime(black.Value) + 4500 * ms;
+            long origin = SignalTime(_black.Value) + 4500 * ms;
             Schedule.Origin100ns = origin;
             var markers = new PlaybackMarkers(origin, now, submit, Schedule);
             DriveCoverMarkers(markers, 5, now, pump, pause);
 
             var rows = Schedule.Transitions;
-            Require(rows.Count == targets.Length, "Incomplete idle schedule.");
+            Require(rows.Count == _targets.Length, "Incomplete idle schedule.");
             PlaybackPresentation previous = startup;
             for (int i = 0; i < rows.Count; ++i)
             {
                 var row = rows[i];
-                var target = targets[i];
+                var target = _targets[i];
                 Require(row.Id == target.Id && row.Expected == previous.Expected + 1 &&
                     row.Refresh > previous.Refresh && row.Displayed > previous.Displayed &&
                     row.Submit <= row.Displayed && row.Displayed <= row.Matched &&
-                    row.Loop100ns >= SignalTime(black.Value) + target.Due * ms,
+                    row.Loop100ns >= SignalTime(_black.Value) + target.Due * ms,
                     "Unexpected idle presentation, refresh or timestamp.");
                 if (target.Kind == "clear")
                 {
@@ -82,24 +85,27 @@ internal static partial class ReplayCalibrationRun
         {
             double? Elapsed(long? start, long? end) => start.HasValue && end.HasValue
                 ? Stopwatch.GetElapsedTime(start.Value, end.Value).TotalMilliseconds : null;
-            long? previous = black, lastClear = black;
+            long? previous = _black, lastClear = _black;
             var frames = new List<object>();
             foreach (var row in Schedule.Transitions)
             {
-                var (due, id, kind) = targets.ElementAtOrDefault(frames.Count);
+                var (due, id, kind) = _targets.ElementAtOrDefault(frames.Count);
                 frames.Add(new {
                     kind, targetMs = due, targetId = id, row.Id, row.Expected, row.Submit, row.PresentReturn,
                     row.PresentResult, row.FirstQuery, row.Displayed, row.Refresh, row.Matched,
-                    offsetMs = Elapsed(black, row.Displayed) - due,
+                    offsetMs = Elapsed(_black, row.Displayed) - due,
                     idleBeforeSubmitMs = Elapsed(previous, row.Submit),
                     confirmationMs = Elapsed(row.Submit, row.Matched),
                     blackMs = kind == "flash" ? Elapsed(lastClear, row.Displayed) : null,
                     visibleMs = kind == "clear" ? Elapsed(previous, row.Displayed) : null
                 });
                 previous = row.Displayed;
-                if (kind == "clear") lastClear = row.Displayed;
+                if (kind == "clear")
+                {
+                    lastClear = row.Displayed;
+                }
             }
-            return new { arm = probes ? "probes" : "original", black, Schedule.Origin100ns, frames };
+            return new { arm = probes ? "probes" : "original", black = _black, Schedule.Origin100ns, frames };
         }
 
         internal void SaveReports(string root, List<object> trace, string failure, bool simulated)

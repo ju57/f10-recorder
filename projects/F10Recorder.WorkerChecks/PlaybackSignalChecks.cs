@@ -17,7 +17,10 @@ internal static partial class ReplayCalibrationRun
                 "Allow 80 MB. No endpoint access, playback, worker session, capture or media tools.");
             return 0;
         }
-        if (args is not ["--playback-signals-check", var source, var sha, var competitor, var folder]) return 2;
+        if (args is not ["--playback-signals-check", var source, var sha, var competitor, var folder])
+        {
+            return 2;
+        }
         var (plan, a, b) = ReadSignalPair(source, sha, competitor);
         string root = Path.GetFullPath(folder);
         FreshPlaybackFolder(root);
@@ -47,40 +50,60 @@ internal static partial class ReplayCalibrationRun
     {
         Require(a.Id != b.Id && a.IdHash != b.IdHash, "Duplicate endpoints.");
         foreach (var device in new[] { a, b })
+        {
             Require(device is { Eligible: true, Rate: 48000, Channels: 2, Format: "f32le" }
                 && !string.IsNullOrWhiteSpace(device.Id) && device.IdHash == ReplayReferenceModel.Hash(device.Id),
                 "Invalid endpoint binding.");
+        }
     }
 
     sealed class SimulatedPort(string id, float[] samples, long start, List<string> trace, string role,
         string fault) : IPlaybackSignalPort
     {
-        int frame, tick;
+        int _frame, _tick;
         public void Observe()
         {
             trace.Add(role + "-observe");
-            if (fault == "observe") throw new IOException("Observer unavailable.");
+            if (fault == "observe")
+            {
+                throw new IOException("Observer unavailable.");
+            }
         }
         public void Play() => trace.Add(role + "-play");
         public void Dispose() => trace.Add(role + "-dispose");
         public void Pump(IPlaybackPacketSink witness)
         {
             int size = role == "B" ? 479 : 512;
-            int due = ++tick * 480;
-            while (frame < PlaybackSignal.Frames)
+            int due = ++_tick * 480;
+            while (_frame < PlaybackSignal.Frames)
             {
-                int count = Math.Min(size, PlaybackSignal.Frames - frame);
-                if (frame + count > due) break;
-                bool inject = frame == size * 200;
-                long stamp = start + frame * 10000000L / 48000;
+                int count = Math.Min(size, PlaybackSignal.Frames - _frame);
+                if (_frame + count > due)
+                {
+                    break;
+                }
+                bool inject = _frame == size * 200;
+                long stamp = start + _frame * 10000000L / 48000;
                 uint flags = fault == "silent" ? 2u : 0;
-                if (inject && fault == "timestamp") flags |= 4;
-                if (inject && fault == "discontinuity") flags |= 1;
-                if (inject && fault == "clock") stamp += 100000;
-                ulong position = (ulong)frame + 12345;
-                if (inject && fault == "position") position++;
-                witness.Packet(id, position, stamp, flags, samples.AsSpan(frame * 2, count * 2));
-                frame += count;
+                if (inject && fault == "timestamp")
+                {
+                    flags |= 4;
+                }
+                if (inject && fault == "discontinuity")
+                {
+                    flags |= 1;
+                }
+                if (inject && fault == "clock")
+                {
+                    stamp += 100000;
+                }
+                ulong position = (ulong)_frame + 12345;
+                if (inject && fault == "position")
+                {
+                    position++;
+                }
+                witness.Packet(id, position, stamp, flags, samples.AsSpan(_frame * 2, count * 2));
+                _frame += count;
             }
         }
     }
@@ -97,8 +120,14 @@ internal static partial class ReplayCalibrationRun
             {
                 long t = i * 10000000L / 60;
                 byte marker = PlaybackSignal.Marker(t);
-                if (marker != 0 && marker != prior) presented.Add(new(marker, origin + t));
-                for (int bit = 4; bit >= 0; bit--) output.WriteByte((byte)(((marker >> bit) & 1) * 255));
+                if (marker != 0 && marker != prior)
+                {
+                    presented.Add(new(marker, origin + t));
+                }
+                for (int bit = 4; bit >= 0; bit--)
+                {
+                    output.WriteByte((byte)(((marker >> bit) & 1) * 255));
+                }
                 prior = marker;
             }
         }
@@ -109,7 +138,9 @@ internal static partial class ReplayCalibrationRun
             var pcm = new float[PlaybackSignal.Frames * 2];
             int chunk = other ? 1423 : 947; // Straddle cue, note and group boundaries.
             for (int i = 0; i < PlaybackSignal.Frames; i += chunk)
+            {
                 PlaybackSignal.Fill(other, i, pcm.AsSpan(i * 2, Math.Min(chunk, PlaybackSignal.Frames - i) * 2));
+            }
             using var file = new FileStream(Path.Combine(root, name), FileMode.CreateNew, FileAccess.Write);
             using var zipped = new GZipStream(file, CompressionLevel.Fastest);
             zipped.Write(MemoryMarshal.AsBytes(pcm.AsSpan()));
@@ -140,14 +171,19 @@ internal static partial class ReplayCalibrationRun
             using var observer = new PlaybackSignalWitness(id, isB, origin);
             using var port = new SimulatedPort(fault == "identity" ? a.Id : id, pcm, origin + delayMs * 10000L,
                 [], isB ? "B" : "A", fault);
-            for (int tick = 0; tick < 6000; ++tick) port.Pump(observer);
+            for (int tick = 0; tick < 6000; ++tick)
+            {
+                port.Pump(observer);
+            }
             return observer.Verify(timeline, cutoff);
         }
         var spreadMs = PlaybackSignalWitness.VerifyOverlap(observedA, observedB);
         foreach (var (rows, delay) in new[] { (observedA, delayA), (observedB, delayB) })
+        {
             Require(rows.Length == 24 && rows.Count(r => r.Active) == 12 && rows.Where(r => r.Active).All(r =>
                 Math.Abs(r.Onset100ns.Value - timeline[r.Marker - 17].Qpc100ns - delay * 10000) <= 50000),
                 "Incorrect measured witness timing.");
+        }
         var rejected = new Dictionary<string, string>();
         void Reject(string name, string expected, Action check)
         {
@@ -175,7 +211,9 @@ internal static partial class ReplayCalibrationRun
         Reject("separated", "Insufficient simultaneous signal overlap.",
             () => PlaybackSignalWitness.VerifyOverlap(observedA, separated));
         foreach (string fault in new[] { "timestamp", "discontinuity" })
+        {
             Reject(fault, "Invalid witness packet.", () => Observe(true, other, 0, fault));
+        }
         // The 479-frame packet boundaries alternate fractional clock ticks.
         // At packet 201 the unmodified timestamp is a third of a tick above prediction.
         Reject("clock", "Witness discontinuity on competitor packet 201. Frame delta=0, clock delta (100 ns)=100000.333, frames=479, flags=0x0.",
@@ -199,7 +237,9 @@ internal static partial class ReplayCalibrationRun
         {
             other.CopyTo(modified, 0);
             for (int i = startMs * 96 + 1; i < (startMs + 200) * 96; i += 2)
+            {
                 modified[i] = gain == 0 ? 0 : modified[i] + (float)(gain * selected[i]);
+            }
         }
         Inject(2000, .1);
         Reject("right-mix", "Mixed witness code.", () => Observe(true, modified, 0));

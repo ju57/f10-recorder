@@ -98,7 +98,10 @@ internal static partial class ReplayCalibrationRun
         var closed = new ClosedReplayCheck(guard, () => Interlocked.Increment(ref attempts) == 1 ? source : null,
             (_, id, closing) => {
                 registered.TrySetResult(id.Value);
-                while (!closing() && !token.IsCancellationRequested) Thread.Sleep(10);
+                while (!closing() && !token.IsCancellationRequested)
+                {
+                    Thread.Sleep(10);
+                }
             });
         void Poll()
         {

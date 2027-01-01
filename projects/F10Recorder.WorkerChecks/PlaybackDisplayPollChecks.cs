@@ -34,35 +34,37 @@ internal static partial class ReplayCalibrationRun
 
         long At(long ticks) => Stopwatch.Frequency + ticks * Stopwatch.Frequency / TimeSpan.TicksPerSecond;
         foreach (byte id in new byte[] { 21, 0 })
-        foreach (long available in new[] { 96 * ms, 100 * ms, long.MaxValue })
         {
-            long elapsed = 0;
-            var row = new PlaybackPresentation { Submit = At(0), Expected = 10 };
-            row.Polls.Now = () => At(elapsed);
-            DisplaySample Read(int _) => elapsed >= available
-                ? new(0, 10, 43, 43, At(10 * ms), At(elapsed))
-                : new(0, 9, 42, 42, At(0) - 1, At(elapsed));
-            int Flush() { elapsed += 4 * ms + ms / 2; return 0; }
-            void Pause()
+            foreach (long available in new[] { 96 * ms, 100 * ms, long.MaxValue })
             {
-                long delay = PlaybackWait.DisplayPollDelay(elapsed);
-                Require(delay > 0 && delay <= ms && delay <= 100 * ms - elapsed,
-                    "Display poll requested a spin or an excessive delay.");
-                elapsed += delay;
+                long elapsed = 0;
+                var row = new PlaybackPresentation { Submit = At(0), Expected = 10 };
+                row.Polls.Now = () => At(elapsed);
+                DisplaySample Read(int _) => elapsed >= available
+                    ? new(0, 10, 43, 43, At(10 * ms), At(elapsed))
+                    : new(0, 9, 42, 42, At(0) - 1, At(elapsed));
+                int Flush() { elapsed += 4 * ms + ms / 2; return 0; }
+                void Pause()
+                {
+                    long delay = PlaybackWait.DisplayPollDelay(elapsed);
+                    Require(delay > 0 && delay <= ms && delay <= 100 * ms - elapsed,
+                        "Display poll requested a spin or an excessive delay.");
+                    elapsed += delay;
+                }
+                try
+                {
+                    long displayed = AwaitDisplay(id, 10, At(0), Read, Flush, null, Pause, row);
+                    Require(available == 96 * ms && elapsed == available && row.Matched == At(available) &&
+                        displayed == At(10 * ms), "Late statistics changed the displayed timestamp.");
+                }
+                catch (IOException e) when (available >= 100 * ms && e.Message.StartsWith($"Marker {id} expected present 10,"))
+                {
+                    Require(elapsed == 100 * ms && row.Matched == null && row.Displayed == null,
+                        "Unconfirmed or expired statistics supplied a display time.");
+                }
+                Require(row.Polls.Flushes == 2 && row.Polls.LastQuery?.End == At(elapsed),
+                    "Display polling changed the flush count or lost the final query.");
             }
-            try
-            {
-                long displayed = AwaitDisplay(id, 10, At(0), Read, Flush, null, Pause, row);
-                Require(available == 96 * ms && elapsed == available && row.Matched == At(available) &&
-                    displayed == At(10 * ms), "Late statistics changed the displayed timestamp.");
-            }
-            catch (IOException e) when (available >= 100 * ms && e.Message.StartsWith($"Marker {id} expected present 10,"))
-            {
-                Require(elapsed == 100 * ms && row.Matched == null && row.Displayed == null,
-                    "Unconfirmed or expired statistics supplied a display time.");
-            }
-            Require(row.Polls.Flushes == 2 && row.Polls.LastQuery?.End == At(elapsed),
-                "Display polling changed the flush count or lost the final query.");
         }
     }
 
@@ -158,7 +160,10 @@ internal static partial class ReplayCalibrationRun
             int reads = 0;
             DisplaySample Read(int _)
             {
-                if (++reads == 40) return new(0, 2, 43, 43, At(10), clock = At(99));
+                if (++reads == 40)
+                {
+                    return new(0, 2, 43, 43, At(10), clock = At(99));
+                }
                 return new(0, 1, 42, 42, start - 1, clock = At(reads));
             }
             long displayed = AwaitDisplay(0, 2, start, Read, () => 0, null, () => { }, row);
