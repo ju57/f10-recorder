@@ -17,7 +17,7 @@ internal sealed class ReplayConstructionClosure
         get; private set;
     }
     internal bool SourcesClosed { get; private set; } = true;
-    bool sourceCloseFailed;
+    bool _sourceCloseFailed;
     internal void BeginPacketMux() => PacketStarted = true;
     internal void BeginAssembly() => AssemblyStarted = true;
     internal void CompleteAssembly() => AssemblyClosed = true;
@@ -25,8 +25,8 @@ internal sealed class ReplayConstructionClosure
     internal void BeginSourceClose() => SourcesClosed = false;
     internal void CompleteSourceClose(bool closed)
     {
-        sourceCloseFailed |= !closed;
-        SourcesClosed = closed && !sourceCloseFailed;
+        _sourceCloseFailed |= !closed;
+        SourcesClosed = closed && !_sourceCloseFailed;
     }
 }
 
@@ -34,30 +34,30 @@ internal sealed class ReplayConstructionClosure
 // A stopped head encoder does not certify the remaining parent-owned work.
 internal sealed class ReplayExportLifetime
 {
-    int active, childAbsent = 1, managedUncertain;
-    internal bool ChildrenAbsent => Volatile.Read(ref childAbsent) == 1;
-    internal bool Stopped => Volatile.Read(ref active) == 0 && Volatile.Read(ref childAbsent) == 1
-        && Volatile.Read(ref managedUncertain) == 0;
+    int _active, _childAbsent = 1, _managedUncertain;
+    internal bool ChildrenAbsent => Volatile.Read(ref _childAbsent) == 1;
+    internal bool Stopped => Volatile.Read(ref _active) == 0 && Volatile.Read(ref _childAbsent) == 1
+        && Volatile.Read(ref _managedUncertain) == 0;
     internal IDisposable Begin()
     {
-        if (Interlocked.CompareExchange(ref active, 1, 0) != 0)
+        if (Interlocked.CompareExchange(ref _active, 1, 0) != 0)
         {
             throw new IOException("Replay export already owns this source.");
         }
-        if (Volatile.Read(ref childAbsent) == 0 || Volatile.Read(ref managedUncertain) != 0)
+        if (Volatile.Read(ref _childAbsent) == 0 || Volatile.Read(ref _managedUncertain) != 0)
         {
-            Volatile.Write(ref active, 0);
+            Volatile.Write(ref _active, 0);
             throw new IOException("Previous replay producer closure is unconfirmed; retained ownership cannot be reset.");
         }
         return new Scope(this);
     }
-    internal void ChildStopped(bool absent) => Volatile.Write(ref childAbsent, absent ? 1 : 0);
+    internal void ChildStopped(bool absent) => Volatile.Write(ref _childAbsent, absent ? 1 : 0);
     internal void ObserveManaged(bool started, bool closed, bool readersJoined)
     {
         // No subsequent request/receipt can clear an uncertain writer or reader.
         if (started && !closed || !readersJoined)
         {
-            Volatile.Write(ref managedUncertain, 1);
+            Volatile.Write(ref _managedUncertain, 1);
         }
     }
     internal void ObserveRequest(ReplayExportRequest request)
@@ -73,13 +73,13 @@ internal sealed class ReplayExportLifetime
     }
     sealed class Scope(ReplayExportLifetime owner) : IDisposable
     {
-        ReplayExportLifetime current = owner;
+        ReplayExportLifetime _current = owner;
         public void Dispose()
         {
-            var owned = Interlocked.Exchange(ref current, null);
+            var owned = Interlocked.Exchange(ref _current, null);
             if (owned != null)
             {
-                Volatile.Write(ref owned.active, 0);
+                Volatile.Write(ref owned._active, 0);
             }
         }
     }

@@ -21,9 +21,9 @@ internal static class ReplayOutputWorkspace
     internal sealed class Reader(string partial) : IDisposable
     {
         sealed record Entry(SafeFileHandle Handle, ReplayFileExtent Identity);
-        readonly Dictionary<string, Entry> handles = new(StringComparer.OrdinalIgnoreCase);
-        SafeFileHandle anchor;
-        string identity;
+        readonly Dictionary<string, Entry> _handles = new(StringComparer.OrdinalIgnoreCase);
+        SafeFileHandle _anchor;
+        string _identity;
         internal Dictionary<string, ReplayFileExtent> Observe()
         {
             string directory = partial + ".work";
@@ -36,17 +36,17 @@ internal static class ReplayOutputWorkspace
             {
                 throw new IOException("Replay workspace contains an unsupported directory or reparse point.");
             }
-            if (anchor == null)
+            if (_anchor == null)
             {
-                anchor = Native.AnchorDirectory(directory);
-                identity = Native.DirectoryIdentity(anchor);
+                _anchor = Native.AnchorDirectory(directory);
+                _identity = Native.DirectoryIdentity(_anchor);
             }
-            if (Native.DirectoryIdentity(directory) != identity)
+            if (Native.DirectoryIdentity(directory) != _identity)
             {
                 throw new IOException("Replay workspace directory identity changed.");
             }
             string[] paths = Directory.GetFiles(directory);
-            if (paths.Length > 3 || handles.Keys.Any(path => !paths.Contains(path, StringComparer.OrdinalIgnoreCase)))
+            if (paths.Length > 3 || _handles.Keys.Any(path => !paths.Contains(path, StringComparer.OrdinalIgnoreCase)))
             {
                 throw new IOException("Replay workspace members changed outside construction.");
             }
@@ -62,7 +62,7 @@ internal static class ReplayOutputWorkspace
                 {
                     throw new IOException("Replay workspace output has unsupported allocation attributes.");
                 }
-                if (!handles.TryGetValue(path, out var entry))
+                if (!_handles.TryGetValue(path, out var entry))
                 {
                     var initial = ReplayStorage.Observe(path);
                     var handle = ReplayStorage.OpenPinnedInventory(path);
@@ -70,7 +70,7 @@ internal static class ReplayOutputWorkspace
                     {
                         var verified = ReplayStorage.ObserveInventory(handle, initial);
                         entry = new(handle, verified);
-                        handles.Add(path, entry);
+                        _handles.Add(path, entry);
                     }
                     catch
                     {
@@ -80,7 +80,7 @@ internal static class ReplayOutputWorkspace
                 }
                 result.Add(path, ReplayStorage.RefreshInventoryAllocation(entry.Handle, entry.Identity));
             }
-            if (Native.DirectoryIdentity(directory) != identity)
+            if (Native.DirectoryIdentity(directory) != _identity)
             {
                 throw new IOException("Replay workspace directory identity changed during observation.");
             }
@@ -88,13 +88,13 @@ internal static class ReplayOutputWorkspace
         }
         public void Dispose()
         {
-            foreach (var entry in handles.Values)
+            foreach (var entry in _handles.Values)
             {
                 entry.Handle.Dispose();
             }
-            handles.Clear();
-            anchor?.Dispose();
-            anchor = null;
+            _handles.Clear();
+            _anchor?.Dispose();
+            _anchor = null;
         }
     }
     internal static string AssemblyPath(string partial) => Path.Combine(partial + ".work", "input.ts");

@@ -13,15 +13,15 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
         BeforeHandle, AfterHandle, BeforeParents, AfterParents
     }
     internal Action<ClosePhase> ClosingForChecks;
-    internal SafeFileHandle OwnedHandleForChecks => owned;
-    readonly string path = Path.GetFullPath(partial);
-    SafeFileHandle owned;
-    ReplayFileExtent identity;
-    IDisposable parents;
-    ReplayPublicationLease validated;
-    bool completed, disposed;
-    internal bool OwnsHandle => owned is { IsClosed: false };
-    internal bool HasOwnedResources => owned != null || parents != null;
+    internal SafeFileHandle OwnedHandleForChecks => _owned;
+    readonly string _path = Path.GetFullPath(partial);
+    SafeFileHandle _owned;
+    ReplayFileExtent _identity;
+    IDisposable _parents;
+    ReplayPublicationLease _validated;
+    bool _completed, _disposed;
+    internal bool OwnsHandle => _owned is { IsClosed: false };
+    internal bool HasOwnedResources => _owned != null || _parents != null;
 
     static void Match(ReplayStorage.DirectoryEntry listed, ReplayFileExtent expected)
     {
@@ -35,7 +35,7 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
 
     internal override ReplayFileExtent Observe(string candidate)
     {
-        if (!Path.GetFullPath(candidate).Equals(path, StringComparison.OrdinalIgnoreCase))
+        if (!Path.GetFullPath(candidate).Equals(_path, StringComparison.OrdinalIgnoreCase))
         {
             return files.Observe(candidate);
         }
@@ -56,43 +56,43 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
 
     ReplayFileExtent ObserveOwned()
     {
-        if (disposed)
+        if (_disposed)
         {
             throw new ObjectDisposedException(nameof(ReplayActiveOutputObservation));
         }
         // Pin directory ancestry before observing/opening the leaf. The file
         // remains delete-sharing; disappearance/replacement is a failed proof.
-        if (!completed)
+        if (!_completed)
         {
-            parents ??= TrustedStorage.PinDirectories(Path.GetDirectoryName(path));
+            _parents ??= TrustedStorage.PinDirectories(Path.GetDirectoryName(_path));
         }
-        var before = ReplayStorage.DirectoryLeaf(path);
+        var before = ReplayStorage.DirectoryLeaf(_path);
         if ((before.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
         {
             throw new ReplayOutputIdentityException("Replay output is not an ordinary file.");
         }
         ReplayFileExtent current;
-        if (completed)
+        if (_completed)
         {
-            if (validated == null)
+            if (_validated == null)
             {
                 throw new ReplayOutputIdentityException("Closed output observer has no validated owner.");
             }
-            Match(before, validated.CheckedIdentity);
-            current = ReplayStorage.ObserveInventory(validated.Stream.SafeFileHandle, validated.CheckedIdentity);
-            if (current.Length != validated.CheckedIdentity.Length)
+            Match(before, _validated.CheckedIdentity);
+            current = ReplayStorage.ObserveInventory(_validated.Stream.SafeFileHandle, _validated.CheckedIdentity);
+            if (current.Length != _validated.CheckedIdentity.Length)
             {
                 throw new ReplayOutputIdentityException("Validated output length changed after metadata observer closure.");
             }
         }
-        else if (owned == null)
+        else if (_owned == null)
         {
-            var handle = ReplayStorage.OpenInventory(path);
+            var handle = ReplayStorage.OpenInventory(_path);
             try
             {
                 current = ReplayStorage.ObserveInventory(handle, before.Extent);
-                identity = current;
-                owned = handle;
+                _identity = current;
+                _owned = handle;
             }
             catch
             {
@@ -102,10 +102,10 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
         }
         else
         {
-            Match(before, identity);
-            current = ReplayStorage.RefreshInventoryAllocation(owned, identity);
+            Match(before, _identity);
+            current = ReplayStorage.RefreshInventoryAllocation(_owned, _identity);
         }
-        Match(ReplayStorage.DirectoryLeaf(path), current);
+        Match(ReplayStorage.DirectoryLeaf(_path), current);
         return current;
     }
 
@@ -116,11 +116,11 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
     // owner for post-close accounting. The borrowed owner is never disposed here.
     internal void Complete(ReplayPublicationLease output)
     {
-        if (completed || disposed || output == null)
+        if (_completed || _disposed || output == null)
         {
             throw new ReplayOutputIdentityException("Output observation completion requires one validated owner.");
         }
-        var current = Observe(path);
+        var current = Observe(_path);
         if (current.Volume != output.CheckedIdentity.Volume || current.Identity != output.CheckedIdentity.Identity
             || current.AllocationUnit != output.CheckedIdentity.AllocationUnit ||
                 current.Length != output.CheckedIdentity.Length)
@@ -147,8 +147,8 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
                 error);
         }
         CloseOwned();
-        validated = output;
-        completed = true;
+        _validated = output;
+        _completed = true;
     }
 
     void CloseOwned()
@@ -158,16 +158,16 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
         try
         {
             ClosingForChecks?.Invoke(ClosePhase.BeforeHandle);
-            owned?.Dispose();
-            if (owned != null && !owned.IsClosed)
+            _owned?.Dispose();
+            if (_owned != null && !_owned.IsClosed)
             {
                 throw new IOException("Replay output metadata observer closure is unconfirmed.");
             }
             ClosingForChecks?.Invoke(ClosePhase.AfterHandle);
-            owned = null;
+            _owned = null;
             ClosingForChecks?.Invoke(ClosePhase.BeforeParents);
-            parents?.Dispose();
-            parents = null;
+            _parents?.Dispose();
+            _parents = null;
             ClosingForChecks?.Invoke(ClosePhase.AfterParents);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or
@@ -179,12 +179,12 @@ internal sealed class ReplayActiveOutputObservation(ReplayFiles files, string pa
 
     public void Dispose()
     {
-        if (disposed)
+        if (_disposed)
         {
             return;
         }
         CloseOwned();
-        validated = null;
-        disposed = true;
+        _validated = null;
+        _disposed = true;
     }
 }
