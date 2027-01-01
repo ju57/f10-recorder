@@ -39,11 +39,17 @@ internal static partial class ReplayCalibrationRun
             return 0;
         }
         if (args is ["--playback-dual-live-check", var path, var digest, var scratch])
+        {
             return DualController(Path.GetFullPath(path), digest, Path.GetFullPath(scratch), null, null, null);
+        }
         if (args is ["--playback-dual-live-run", var live, var sha, var proof, var reviewed, DualConsent])
+        {
             return DualController(Path.GetFullPath(live), sha, null, Path.GetFullPath(proof), reviewed, args[^1]);
+        }
         if (args is ["--playback-dual-live-fixture", var cell, var challenge, var binding])
+        {
             return DualFixtureChild(Path.GetFullPath(cell), challenge, binding);
+        }
         return 2;
     }
 
@@ -75,7 +81,9 @@ internal static partial class ReplayCalibrationRun
     static void CheckDualContract(DualLivePlan plan, PlaybackPlan p, NamedEndpoint endpoint, bool simulated, string? consent)
     {
         foreach (string label in Order)
+        {
             SignalFor(plan, label);
+        }
         var expected = simulated ? plan.Schedule with
         {
             Root = p.Root,
@@ -150,7 +158,9 @@ internal static partial class ReplayCalibrationRun
         if (!Guid.TryParseExact(challenge, "N", out _) || Environment.GetEnvironmentVariable(T01Challenge) != challenge
             || !cell.StartsWith(PilotStorageObservation.Artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             || !Order.Contains(label) || Path.GetFileName(root) != "attended-acquisition")
+        {
             return 2;
+        }
         using var owner = TrustedStorage.Acquire(root);
         string folder = Path.GetDirectoryName(root) ?? throw new IOException("Missing root folder.");
         var plan = ReadDualLive(Path.Combine(folder, "attended.json"), sha);

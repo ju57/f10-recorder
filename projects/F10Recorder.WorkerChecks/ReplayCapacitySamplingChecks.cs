@@ -17,7 +17,10 @@ internal static class ReplayCapacitySamplingChecks
         internal override ReplayFileExtent Observe(string path)
         {
             MetadataCalls++;
-            if (RejectMetadata) throw new IOException("Metadata unavailable during capacity-only sampling.");
+            if (RejectMetadata)
+            {
+                throw new IOException("Metadata unavailable during capacity-only sampling.");
+            }
             return base.Observe(path) with { Volume = Volume(path), AllocationUnit = 1, AllocatedBytes = 2000 };
         }
         internal override ReplayVolumeCapacity ObserveCapacity(string path)
@@ -25,7 +28,10 @@ internal static class ReplayCapacitySamplingChecks
     }
     internal static int Run(string root)
     {
-        if (Directory.Exists(root) || File.Exists(root)) throw new IOException("Capacity checks need a fresh private root.");
+        if (Directory.Exists(root) || File.Exists(root))
+        {
+            throw new IOException("Capacity checks need a fresh private root.");
+        }
         Directory.CreateDirectory(root);
         var results = new List<object>(); int failures = 0;
         void Check(string name, Action<string> action)
@@ -34,7 +40,11 @@ internal static class ReplayCapacitySamplingChecks
             try { action(directory); results.Add(new { name, passed = true }); }
             catch (Exception error) { failures++; results.Add(new { name, passed = false, error = error.ToString() }); }
         }
-        static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+        static void Require(bool value, string reason) { if (!value)
+        {
+            throw new IOException(reason);
+        }
+        }
         Check("no-file-metadata-or-allocation-credit", directory =>
         {
             var files = new Files(); string security = Path.Combine(directory, "security");

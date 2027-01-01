@@ -9,8 +9,12 @@ namespace F10Recorder;
 // accepted save, codec, capture, or publication is involved.
 internal static class ReplayDirectoryScanBenchmark
 {
-    static readonly JsonSerializerOptions Json = new() { IncludeFields = true, WriteIndented = true };
-    static void Need(bool value, string text) { if (!value) throw new IOException(text); }
+    static readonly JsonSerializerOptions s_json = new() { IncludeFields = true, WriteIndented = true };
+    static void Need(bool value, string text) { if (!value)
+    {
+        throw new IOException(text);
+    }
+    }
     static string Hash(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(f)); }
     internal static int Run(string planFile, string expectedSha)
     {
@@ -19,10 +23,15 @@ internal static class ReplayDirectoryScanBenchmark
         Need(p.GetProperty("kind").GetString() == "issue83-directory-scan-component-v1"
             && p.GetProperty("trials").GetInt32() == 20 && p.GetProperty("callbacks").GetInt32() == 100
             && DateTime.UtcNow.AddSeconds(45) < p.GetProperty("expiresUtc").GetDateTime(), "Fresh finite metadata comparison scope required.");
-        foreach (var f in p.GetProperty("files").EnumerateObject()) Need(Hash(f.Name) == f.Value.GetString(), "Changed benchmark binding.");
+        foreach (var f in p.GetProperty("files").EnumerateObject())
+        {
+            Need(Hash(f.Name) == f.Value.GetString(), "Changed benchmark binding.");
+        }
         foreach (string file in new[] { Environment.ProcessPath, typeof(ReplayDirectoryScanBenchmark).Assembly.Location,
             typeof(CaptureSession).Assembly.Location, typeof(Settings).Assembly.Location })
+        {
             Need(p.GetProperty("files").TryGetProperty(file, out _), "Actual component binary unbound.");
+        }
         string root = Path.GetFullPath(p.GetProperty("root").GetString());
         Need(root.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             && !Directory.Exists(root) && !File.Exists(root), "Fresh isolated benchmark root required.");
@@ -54,11 +63,17 @@ internal static class ReplayDirectoryScanBenchmark
                     && scratch.Count == 1 && scratch[boundary] == expectedBoundary
                     && !names.Values.Any(e => e.Identity == extent.Identity || e.Identity == expectedBoundary.Identity), "Fresh metadata/identity expectations failed.");
             }
-            for (int n = 0; n < 5; n++) Callback(); // Explicit warm-up, included in whole resources but not timed rows.
+            for (int n = 0; n < 5; n++)
+            {
+                Callback(); // Explicit warm-up, included in whole resources but not timed rows.
+            }
             for (int trial = 0; trial < 20; trial++)
             {
                 Bound(); long allocated = GC.GetAllocatedBytesForCurrentThread(); long at = Stopwatch.GetTimestamp();
-                for (int n = 0; n < 100; n++) Callback();
+                for (int n = 0; n < 100; n++)
+                {
+                    Callback();
+                }
                 rows.Add(new { trial, callbacks = 100, milliseconds = Stopwatch.GetElapsedTime(at).TotalMilliseconds,
                     allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocated });
             }
@@ -75,7 +90,7 @@ internal static class ReplayDirectoryScanBenchmark
         catch (Exception error) { failure = error; Console.Error.WriteLine(error); }
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new { result = failure == null ? "metadata-component-collected" : "failed", error = failure?.ToString(),
             rows, fixtureNames, seconds = clock.Elapsed.TotalSeconds, peakRam, peakHandles,
-            scope = "20warm100-callback metadata bursts after5declaredwarmupcalls; fresh namespace census/outputleaf+extent/workspace queries eachcallback; private latealias add/remove visibility. NONMEDIA4KiBfixtures, no capture/media read/codec/catalog/Cache model/admission/publication/Saved. Allocation/wall component results do not establish replay acceptance latency." }, Json);
+            scope = "20warm100-callback metadata bursts after5declaredwarmupcalls; fresh namespace census/outputleaf+extent/workspace queries eachcallback; private latealias add/remove visibility. NONMEDIA4KiBfixtures, no capture/media read/codec/catalog/Cache model/admission/publication/Saved. Allocation/wall component results do not establish replay acceptance latency." }, s_json);
         Need(bytes.Length <= 262144, "Component report256KiB bound."); Bound();
         File.WriteAllBytes(Path.Combine(root, "result.json"), bytes); Bound();
         return failure == null ? 0 : 1;

@@ -9,14 +9,30 @@ internal static class ReplayDirectoryBufferChecks
         internal readonly byte[] Data = new byte[ReplayDirectoryBuffer.Size + 4096];
         internal int Rents, Returns; internal bool Clear;
         public override byte[] Rent(int minimumLength)
-        { if (minimumLength != ReplayDirectoryBuffer.Size) throw new IOException("Unexpected query size."); Rents++; Array.Fill(Data, (byte)0x5a); return Data; }
+        { if (minimumLength != ReplayDirectoryBuffer.Size)
+        {
+            throw new IOException("Unexpected query size.");
+        }
+        Rents++; Array.Fill(Data, (byte)0x5a); return Data; }
         public override void Return(byte[] array, bool clearArray = false)
-        { if (!ReferenceEquals(array, Data)) throw new IOException("Foreign buffer returned."); Returns++; Clear = clearArray; if (clearArray) Array.Clear(array); }
+        { if (!ReferenceEquals(array, Data))
+        {
+            throw new IOException("Foreign buffer returned.");
+        }
+        Returns++; Clear = clearArray; if (clearArray)
+        {
+            Array.Clear(array);
+        }
+        }
     }
     internal static int Run()
     {
         int checks = 0;
-        void Require(bool condition) { if (!condition) throw new IOException("Directory buffer control failed at " + checks); checks++; }
+        void Require(bool condition) { if (!condition)
+        {
+            throw new IOException("Directory buffer control failed at " + checks);
+        }
+        checks++; }
         var pool = new Pool(); var lease = new ReplayDirectoryBuffer(pool);
         Require(pool.Rents == 1 && lease.Bytes.Length > ReplayDirectoryBuffer.Size);
         lease.Prepare(); Require(lease.Bytes.AsSpan(0, ReplayDirectoryBuffer.Size).IndexOfAnyExcept((byte)0) < 0);

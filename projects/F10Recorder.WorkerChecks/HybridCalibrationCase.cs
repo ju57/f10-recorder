@@ -17,7 +17,7 @@ internal static partial class ReplayCalibrationRun
             Require(input == null, "A microphone case cannot reopen.");
             input = Physical && !simulated
                 ? new DualInput(root, plan.InputHash, LoopbackAudio.MicrophoneDevices, false)
-                : new DualInput(root, ControlledDualHash, () => [ControlledDualMic], simulated, signal);
+                : new DualInput(root, ControlledDualHash, () => [s_controlledDualMic], simulated, signal);
             return input;
         }
 

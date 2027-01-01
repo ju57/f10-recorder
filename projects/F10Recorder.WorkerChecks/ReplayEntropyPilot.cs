@@ -10,10 +10,14 @@ namespace F10Recorder;
 // Finite OFFLINE counterfactual. No capture recipe or product is changed.
 internal static class ReplayEntropyPilot
 {
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-    static void Require(bool ok, string why) { if (!ok) throw new IOException(why); }
+    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
+    static void Require(bool ok, string why) { if (!ok)
+    {
+        throw new IOException(why);
+    }
+    }
     static string Hash(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(f)); }
-    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, Json));
+    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, s_json));
     internal static int PrepareSlices(string planFile, string root, string previous, string runtime, string decoderCoordinator)
     {
         Require(!File.Exists(planFile) && !Directory.Exists(root), "Fresh multi-slice experiment required.");
@@ -21,7 +25,10 @@ internal static class ReplayEntropyPilot
         Require(done.RootElement.GetProperty("result").GetString() == "entropy-counterfactual-complete" && done.RootElement.GetProperty("processes").GetInt32() == 9, "Completed entropy predecessor required.");
         var plan = JsonNode.Parse(File.ReadAllText(Path.Combine(previous, "admitted-plan.json"))).AsObject();
         var runtimeFiles = Directory.GetFiles(Path.Combine(runtime, "host")).Concat(Directory.GetFiles(Path.Combine(runtime, "lib"), "*.dll")).ToDictionary(Path.GetFullPath, Hash);
-        foreach (string file in runtimeFiles.Keys) TrustedStorage.ValidateFile(file);
+        foreach (string file in runtimeFiles.Keys)
+        {
+            TrustedStorage.ValidateFile(file);
+        }
         var files = new Dictionary<string, string>(runtimeFiles);
         string build = Path.GetDirectoryName(typeof(ReplayEntropyPilot).Assembly.Location), decoderBuild = Path.GetDirectoryName(decoderCoordinator);
         string retirement = Path.GetFullPath("artifacts/issue83/plans/retire-duplicate-exports-01.receipt.json");
@@ -37,7 +44,10 @@ internal static class ReplayEntropyPilot
             Path.GetFullPath("tests/replay-entropy-pilot.ps1"), Path.Combine(previous, "admitted-plan.json"), Path.Combine(previous, "result.json"),
             retirement, Path.GetFullPath("artifacts/issue83/plans/retire-duplicate-exports-01.json"),
             Path.GetFullPath("artifacts/issue83/checks/replay-ownership-dispatch-failure-01.process.json"), Path.GetFullPath("artifacts/issue83/checks/replay-ownership.process.json"),
-            Path.GetFullPath("artifacts/issue83/checks/replay-output-validation.process.json"), plan["movie"].GetValue<string>(), plan["engine"].GetValue<string>() }) files[Path.GetFullPath(path)] = Hash(path);
+            Path.GetFullPath("artifacts/issue83/checks/replay-output-validation.process.json"), plan["movie"].GetValue<string>(), plan["engine"].GetValue<string>() })
+        {
+            files[Path.GetFullPath(path)] = Hash(path);
+        }
         long dependencies = Directory.GetFiles(Path.GetFullPath("artifacts/issue83/native-api"), "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
         long retained = plan["retainedLogicalBytes"].GetValue<long>() + Directory.GetFiles(previous, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length)
             + Directory.GetFiles(Path.GetFullPath("artifacts/issue83/checks"), "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length)
@@ -73,7 +83,10 @@ internal static class ReplayEntropyPilot
             decoderCoordinator, Path.Combine(decoderBuild, "F10Recorder.WorkerChecks.deps.json"), Path.Combine(decoderBuild, "F10Recorder.WorkerChecks.runtimeconfig.json"),
             Path.Combine(decoderBuild, "F10Recorder.Windows.dll"), Path.Combine(decoderBuild, "F10Recorder.Core.dll"),
             Path.GetFullPath("projects/F10Recorder.WorkerChecks/ReplayEntropyPilot.cs"), Path.GetFullPath("tests/replay-entropy-pilot.ps1"),
-            Path.Combine(previous, "admitted-plan.json"), Path.Combine(previous, "result.json"), Path.Combine(previous, "native-32.json"), movie, engine }) files[Path.GetFullPath(path)] = Hash(path);
+            Path.Combine(previous, "admitted-plan.json"), Path.Combine(previous, "result.json"), Path.Combine(previous, "native-32.json"), movie, engine })
+        {
+            files[Path.GetFullPath(path)] = Hash(path);
+        }
         long dependencies = Directory.GetFiles(Path.GetFullPath("artifacts/issue83/native-api"), "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
         long retained = p.GetProperty("retainedLogicalBytes").GetInt64() + Directory.GetFiles(previous, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length)
             + dependencies - p.GetProperty("dependencyBytes").GetInt64();
@@ -98,7 +111,10 @@ internal static class ReplayEntropyPilot
         bool sliced = p.GetProperty("kind").GetString() == "offline-slice-counterfactual-v1";
         int maximumProcesses = sliced ? 11 : 9, activeDeadline = sliced ? 525 : 465;
         Require((sliced || p.GetProperty("kind").GetString() == "offline-entropy-counterfactual-v1") && p.GetProperty("maximumRunProcesses").GetInt32() == maximumProcesses, "Entropy boundary changed.");
-        foreach (var f in p.GetProperty("files").EnumerateObject()) Require(Hash(f.Name) == f.Value.GetString(), "Bound entropy input changed:" + f.Name);
+        foreach (var f in p.GetProperty("files").EnumerateObject())
+        {
+            Require(Hash(f.Name) == f.Value.GetString(), "Bound entropy input changed:" + f.Name);
+        }
         string root = p.GetProperty("root").GetString(), movie = p.GetProperty("movie").GetString();
         Require(!Directory.Exists(root) && DateTime.UtcNow - p.GetProperty("createdUtc").GetDateTime() < TimeSpan.FromHours(4), "Fresh/current entropy experiment required.");
         Directory.CreateDirectory(root); File.Copy(planFile, Path.Combine(root, "admitted-plan.json"));
@@ -115,8 +131,10 @@ internal static class ReplayEntropyPilot
             long bytes = Directory.GetFiles(root, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
             Require(bytes <= 2_000_000_000 && bytes + p.GetProperty("retainedLogicalBytes").GetInt64() < 15_000_000_000, "Entropy storage stop.");
             if (active != null && !active.HasExited)
+            {
                 try { active.Refresh(); Require(active.PeakWorkingSet64 <= 3_000_000_000, "Entropy child RAM cap."); }
                 catch (InvalidOperationException) when (active.HasExited) { }
+            }
         }
         ReplayExportProcessReceipt Media(string label, string[] arguments, int seconds, int remainingSeconds)
         {
@@ -137,17 +155,27 @@ internal static class ReplayEntropyPilot
             var bound = p.GetProperty("runtimeFiles").EnumerateObject().ToDictionary(x => x.Name, x => x.Value.GetString());
             bound[output] = Hash(output); bound[Path.GetFullPath(planFile)] = expected;
             string decoderBuild = Path.GetDirectoryName(decoder);
-            foreach (string path in new[] { Environment.ProcessPath, decoder, Path.Combine(decoderBuild, "F10Recorder.WorkerChecks.deps.json"), Path.Combine(decoderBuild, "F10Recorder.WorkerChecks.runtimeconfig.json"), Path.Combine(decoderBuild, "F10Recorder.Windows.dll"), Path.Combine(decoderBuild, "F10Recorder.Core.dll") }) bound[Path.GetFullPath(path)] = Hash(path);
+            foreach (string path in new[] { Environment.ProcessPath, decoder, Path.Combine(decoderBuild, "F10Recorder.WorkerChecks.deps.json"), Path.Combine(decoderBuild, "F10Recorder.WorkerChecks.runtimeconfig.json"), Path.Combine(decoderBuild, "F10Recorder.Windows.dll"), Path.Combine(decoderBuild, "F10Recorder.Core.dll") })
+            {
+                bound[Path.GetFullPath(path)] = Hash(path);
+            }
             Write(decoderPlan, new { kind = "native-full-decode-pilot-v1", sourceOnly = true, root = decoderRoot, movie = output, files = bound,
                 runtimeFiles = p.GetProperty("runtimeFiles"), libraryRoot = Path.Combine(p.GetProperty("runtime").GetString(), "lib"), host = Path.Combine(p.GetProperty("runtime").GetString(), "host"),
                 modes = new[] { contexts }, decoderThreads, modeDeadlines = new[] { 45 }, deadlineSeconds = 150, maximumChildren = 2,
                 retainedLogicalBytes = p.GetProperty("retainedLogicalBytes").GetInt64() + Directory.GetFiles(root, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length), createdUtc = DateTime.UtcNow });
             Require((processes += 2) <= maximumProcesses, "Entropy nested process ceiling before launch.");
             var elapsed = Stopwatch.StartNew(); using var child = new Process { StartInfo = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(decoder) } };
-            foreach (string arg in new[] { decoder, "--native-api-run", decoderPlan, Hash(decoderPlan) }) child.StartInfo.ArgumentList.Add(arg);
+            foreach (string arg in new[] { decoder, "--native-api-run", decoderPlan, Hash(decoderPlan) })
+            {
+                child.StartInfo.ArgumentList.Add(arg);
+            }
             bool launched = false; int? pid = null; Task<string> stdout = null, stderr = null; int bytes = 0; string failure = null;
             using var cancel = new CancellationTokenSource();
-            Task<string> Drain(Stream stream) => Task.Run(async () => { using var content = new MemoryStream(); byte[] buffer = new byte[4096]; while (true) { int count = await stream.ReadAsync(buffer, cancel.Token); if (count == 0) break; Require(Interlocked.Add(ref bytes, count) <= 131072, "Entropy live diagnostic cap."); content.Write(buffer, 0, count); } return System.Text.Encoding.UTF8.GetString(content.ToArray()); });
+            Task<string> Drain(Stream stream) => Task.Run(async () => { using var content = new MemoryStream(); byte[] buffer = new byte[4096]; while (true) { int count = await stream.ReadAsync(buffer, cancel.Token); if (count == 0)
+            {
+                break;
+            }
+            Require(Interlocked.Add(ref bytes, count) <= 131072, "Entropy live diagnostic cap."); content.Write(buffer, 0, count); } return System.Text.Encoding.UTF8.GetString(content.ToArray()); });
             try
             {
                 Require(child.Start(), "Entropy decoder launch failed."); launched = true; pid = child.Id; job.Add(child); active = child;
@@ -188,7 +216,10 @@ internal static class ReplayEntropyPilot
                     .. (sliced ? new[] { "-slices", coder == "slice1" ? "1" : "8" } : Array.Empty<string>()),
                     "-c:a", "copy", "-avoid_negative_ts", "disabled", "-movflags", "+faststart", output], 90, sliced ? coder == "slice1" ? 435 : 300 : coder == "cabac" ? 390 : 255);
                 results.Add(new { coder, encodeSeconds = receipt.ElapsedMilliseconds / 1000.0, bytes = new FileInfo(output).Length });
-                if (!sliced || coder == "slice1") Decode(coder, output, sliced ? 345 : coder == "cabac" ? 300 : 165);
+                if (!sliced || coder == "slice1")
+                {
+                    Decode(coder, output, sliced ? 345 : coder == "cabac" ? 300 : 165);
+                }
                 else { Decode("slice8-4x8", output, 210, 4, 8, 8); Decode("slice8-8x4", output, 165, 8, 4, 8); }
             }
             foreach (string coder in variants)
@@ -200,7 +231,10 @@ internal static class ReplayEntropyPilot
                 Require(counts.Count > 0 && counts[^1].Groups[1].Value == "18000" && receipt.StandardOutput.Contains("progress=end") && score.Success, "Full paired SSIM result missing.");
                 results.Add(new { coder, ssimAll = double.Parse(score.Groups[1].Value, CultureInfo.InvariantCulture), seconds = receipt.ElapsedMilliseconds / 1000.0 });
             }
-            foreach (var file in p.GetProperty("files").EnumerateObject()) Require(Hash(file.Name) == file.Value.GetString(), "Entropy protected input changed.");
+            foreach (var file in p.GetProperty("files").EnumerateObject())
+            {
+                Require(Hash(file.Name) == file.Value.GetString(), "Entropy protected input changed.");
+            }
             Write(Path.Combine(root, "result.json"), new { result = sliced ? "slice-counterfactual-complete" : "entropy-counterfactual-complete", processes, results, seconds = total.Elapsed.TotalSeconds, adoption = false, capture = false, publication = false }); return 0;
         }
         catch (Exception e) { Write(Path.Combine(root, "failure.json"), new { error = e.ToString(), processes, results, seconds = total.Elapsed.TotalSeconds }); Console.Error.WriteLine(e); return 1; }

@@ -9,16 +9,16 @@ internal static partial class ReplayCalibrationRun
     sealed class CalibratedClosedSource(string session, string media, string engine, ReplayReferenceModel model,
         bool reencode = false, NativeEvidence evidence = null) : IReplaySessionSource
     {
-        readonly Native.ProcessJob job = new(recoverable: true);
-        readonly List<object> guards = new(), estimates = new();
-        bool stopped = true, sealedLaunch;
+        readonly Native.ProcessJob _job = new(recoverable: true);
+        readonly List<object> _guards = new(), _estimates = new();
+        bool _stopped = true, _sealedLaunch;
         internal ReplayExportProcessReceipt Receipt;
         internal ReplayExportProcessReceipt EncoderReceipt;
         internal ReplayOutputSelection LastSelection;
         internal ReplayValidation Validation;
         internal bool ValidatorAttempted;
         internal string Preserved;
-        internal object Telemetry => new { guards, estimates };
+        internal object Telemetry => new { guards = _guards, estimates = _estimates };
         internal object SaveTelemetry(string root)
         {
             string[] Persist(string kind, List<object> values)
@@ -31,14 +31,14 @@ internal static partial class ReplayCalibrationRun
                 }
                 Require(offset == values.Count, "Guard telemetry rows were lost."); return names.ToArray();
             }
-            return new { guardCount = guards.Count, estimateCount = estimates.Count,
-                guardFiles = Persist("guards", guards), estimateFiles = Persist("estimates", estimates) };
+            return new { guardCount = _guards.Count, estimateCount = _estimates.Count,
+                guardFiles = Persist("guards", _guards), estimateFiles = Persist("estimates", _estimates) };
         }
         public ReplaySessionInfo ReplayInfo => new(session, Path.Combine(session, "segments.csv"), 300, 20, 60, "h264_nvenc", ".ts", true, true);
         public bool PreserveEvidence => true;
         public bool Stopped => true;
-        public bool OutputProducerStopped => stopped;
-        public ReplayProducerProof ProducerProof => ReplayProducerProof.Current(job.Name, sealedLaunch);
+        public bool OutputProducerStopped => _stopped;
+        public ReplayProducerProof ProducerProof => ReplayProducerProof.Current(_job.Name, _sealedLaunch);
         public string OutputDemandIdentity => ReplayReferenceModel.ExporterIdentity;
         public string Diagnostics => "Existing MP4 / frozen calibrated model / real durable ledger diagnostic; no acquisition or encoder.";
         public double SaveCutoffAt(long _) => ReplaySelection.Read(ReplayInfo.Manifest, session)[^1].End;
@@ -55,13 +55,13 @@ internal static partial class ReplayCalibrationRun
                 Require(demand.Kind == ReplayOutputEvidenceKind.CalibratedEstimate, "Actual frozen model became unmeasured: " + demand.Reason);
                 return demand;
             }
-            finally { Require(estimates.Count < 1024, "Estimate telemetry cap."); estimates.Add(new { ms = watch.Elapsed.TotalMilliseconds }); }
+            finally { Require(_estimates.Count < 1024, "Estimate telemetry cap."); _estimates.Add(new { ms = watch.Elapsed.TotalMilliseconds }); }
         }
         void Check(Action check)
         {
             long at = Stopwatch.GetTimestamp(); var watch = Stopwatch.StartNew(); string error = null;
             try { check(); } catch (Exception failure) { error = failure.Message; throw; }
-            finally { Require(guards.Count < 1024, "Guard telemetry cap."); guards.Add(new { atQpc = at, endedQpc = Stopwatch.GetTimestamp(), ms = watch.Elapsed.TotalMilliseconds, error }); }
+            finally { Require(_guards.Count < 1024, "Guard telemetry cap."); _guards.Add(new { atQpc = at, endedQpc = Stopwatch.GetTimestamp(), ms = watch.Elapsed.TotalMilliseconds, error }); }
         }
         public void Export(IReadOnlyList<string> arguments, string snapshot) => throw new IOException("Guarded export required.");
         public void Export(IReadOnlyList<string> arguments, string snapshot, Action<ReplayProducerProof> changed, Action check)
@@ -69,14 +69,14 @@ internal static partial class ReplayCalibrationRun
             if (reencode)
             {
                 evidence.RequireNativeSnapshot(arguments, LastSelection);
-                EncoderReceipt = ReplayExportProcess.Run(engine, arguments, session, job,
-                    started: _ => { sealedLaunch = true; changed(ProducerProof); },
-                    producerStopped: absent => { if (!absent) { sealedLaunch = false; changed(ProducerProof); } stopped = absent; },
+                EncoderReceipt = ReplayExportProcess.Run(engine, arguments, session, _job,
+                    started: _ => { _sealedLaunch = true; changed(ProducerProof); },
+                    producerStopped: absent => { if (!absent) { _sealedLaunch = false; changed(ProducerProof); } _stopped = absent; },
                     timeoutMilliseconds: 120000, checkStorage: () => Check(check));
                 Require(EncoderReceipt.Success, "Retained calibrated encoder failed: " + EncoderReceipt.Error);
                 return;
             }
-            string partial = arguments[^1]; stopped = false; sealedLaunch = false; changed(ProducerProof);
+            string partial = arguments[^1]; _stopped = false; _sealedLaunch = false; changed(ProducerProof);
             try
             {
                 {
@@ -88,7 +88,7 @@ internal static partial class ReplayCalibrationRun
             }
             finally
             {
-                stopped = true; sealedLaunch = true;
+                _stopped = true; _sealedLaunch = true;
                 changed(ProducerProof);
                 Preserve(partial);
             }
@@ -96,25 +96,28 @@ internal static partial class ReplayCalibrationRun
         }
         void Preserve(string partial)
         {
-            if (!File.Exists(partial) || Preserved != null) return;
+            if (!File.Exists(partial) || Preserved != null)
+            {
+                return;
+            }
             Preserved = Path.Combine(Path.GetDirectoryName(partial), "diagnostic-preserved.mp4");
             Require(Native.CreateHardLink(Preserved, partial, IntPtr.Zero), "Diagnostic partial preservation failed.");
         }
         public ReplayValidation ValidateOutput(string path, ReplayInterval interval, Action<ReplayProducerProof> changed, Action check)
         {
-            Require(stopped, "The bounded copy writer is not closed.");
+            Require(_stopped, "The bounded copy writer is not closed.");
             // Keep the real product guard and native observations active. This
             // comparison must not spend their freshness window on harness-only
             // FreshObservation phase transitions before decoder startup.
             ValidatorAttempted = true;
-            Receipt = ReplayExportProcess.Run(engine, ReplayExactExport.DecodeArguments(path, true, 60), session, job,
-                started: _ => { sealedLaunch = true; changed(ProducerProof); },
-                producerStopped: absent => { if (!absent) { sealedLaunch = false; changed(ProducerProof); } stopped = absent; },
+            Receipt = ReplayExportProcess.Run(engine, ReplayExactExport.DecodeArguments(path, true, 60), session, _job,
+                started: _ => { _sealedLaunch = true; changed(ProducerProof); },
+                producerStopped: absent => { if (!absent) { _sealedLaunch = false; changed(ProducerProof); } _stopped = absent; },
                 timeoutMilliseconds: 45000, checkStorage: () => Check(check));
             Validation = ReplayExactExport.ReadValidation(Receipt, interval, 60);
             throw new IOException(ClosedValidationSource.Terminal);
         }
-        public void Dispose() => job.Dispose();
+        public void Dispose() => _job.Dispose();
     }
 
     internal static int CalibratedValidationChecks(string path, string hash)
@@ -124,7 +127,10 @@ internal static partial class ReplayCalibrationRun
         bool reencode = p.GetProperty("kind").GetString() == "issue14-calibrated-transition-v1";
         Require((reencode || p.GetProperty("kind").GetString() == "issue14-calibrated-validation-v1") && p.GetProperty("maximumChildren").GetInt32() == 3
             && p.GetProperty("deadlineSeconds").GetInt32() == 210, "Calibrated diagnostic boundary changed.");
-        foreach (var binding in p.GetProperty("files").EnumerateObject()) Require(HashFile(binding.Name) == binding.Value.GetString(), "Calibrated diagnostic binding changed: " + binding.Name);
+        foreach (var binding in p.GetProperty("files").EnumerateObject())
+        {
+            Require(HashFile(binding.Name) == binding.Value.GetString(), "Calibrated diagnostic binding changed: " + binding.Name);
+        }
         Require(p.GetProperty("files").TryGetProperty(Environment.ProcessPath, out _) && p.GetProperty("files").TryGetProperty(typeof(ReplayCalibrationRun).Assembly.Location, out _), "Actual diagnostic host/consumer unbound.");
         string unknown = "--issue14-unknown-route-" + Guid.NewGuid().ToString("N");
         Require(WorkerChecks.Main([unknown, p.GetProperty("root").GetString(), "1"]) == 2 && !Directory.Exists(unknown),
@@ -151,7 +157,10 @@ internal static partial class ReplayCalibrationRun
                 FreezeRetainedAllocations: true, RetainActiveOutputHandles: true);
             using var sampler = new Sampler(plan, active: false);
             string cell = Path.Combine(current, "T01"), session = Path.Combine(cell, "buffer", "session-closed"); Directory.CreateDirectory(session);
-            foreach (var segment in segments) Require(Native.CreateHardLink(Path.Combine(session, Path.GetFileName(segment.Path)), segment.Path, IntPtr.Zero), "Diagnostic TS link failed.");
+            foreach (var segment in segments)
+            {
+                Require(Native.CreateHardLink(Path.Combine(session, Path.GetFileName(segment.Path)), segment.Path, IntPtr.Zero), "Diagnostic TS link failed.");
+            }
             File.Copy(Path.Combine(original, "segments.csv"), Path.Combine(session, "segments.csv"));
             var evidence = reencode ? new NativeEvidence(cell, session) : null;
             evidence?.CaptureClosed();
@@ -173,7 +182,11 @@ internal static partial class ReplayCalibrationRun
             catch (Exception error) { failure = error.ToString(); }
             finally
             {
-                try { cache.CloseAsync().GetAwaiter().GetResult(); if (sampler.ActiveCoverage) sampler.EndActive(); }
+                try { cache.CloseAsync().GetAwaiter().GetResult(); if (sampler.ActiveCoverage)
+                {
+                    sampler.EndActive();
+                }
+                }
                 catch (Exception error) { failure = (failure ?? "") + "\nCleanup: " + error; }
                 try { evidence?.WriteTimings(); }
                 catch (Exception error) { failure = (failure ?? "") + "\nEvidence timing cleanup: " + error; }
@@ -206,7 +219,10 @@ internal static partial class ReplayCalibrationRun
                 || source.EncoderReceipt is { ProducerAbsent: true, ProcessId: null, Failure: "launch-failed" }, "Encoder closure is unconfirmed.");
             // Independent copies avoid mutating a frozen prior output's link
             // metadata while observing the second provider.
-            if (native) nativePassed = failure == null;
+            if (native)
+            {
+                nativePassed = failure == null;
+            }
             results.Add(modeResult);
         }
         Write(Path.Combine(root, "verification.json"), new { result = nativePassed ? "passed-native-path" : "failed", results,

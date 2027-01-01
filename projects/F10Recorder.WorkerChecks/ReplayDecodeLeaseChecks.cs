@@ -26,7 +26,11 @@ internal static class ReplayDecodeLeaseChecks
     {
         public void Dispose() => closed.Set();
     }
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
 
     internal static int Child(string eventName)
     {
@@ -73,7 +77,9 @@ internal static class ReplayDecodeLeaseChecks
             input = new ReplayDecodeLease(path);
             var start = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
             if (Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            {
                 start.ArgumentList.Add(typeof(ReplayDecodeLeaseChecks).Assembly.Location);
+            }
             start.ArgumentList.Add("--replay-decode-lease-child"); start.ArgumentList.Add(eventName);
             child = Process.Start(start) ?? throw new IOException("Benign lifetime child did not start.");
             pid = child.Id; started = child.StartTime.ToUniversalTime();
@@ -132,7 +138,10 @@ internal static class ReplayDecodeLeaseChecks
                 try
                 {
                     if (!ownedStop.WaitForExit(1000)) { ownedStop.Kill(); exited = ownedStop.WaitForExit(5000); }
-                    else exited = true;
+                    else
+                    {
+                        exited = true;
+                    }
                     Require(exited, "Benign owned child absence is unconfirmed.");
                 }
                 catch (Exception error) { failure ??= error; }

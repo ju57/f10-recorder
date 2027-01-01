@@ -16,51 +16,61 @@ internal static partial class ReplayCalibrationRun
     // edge interval. A disappearance never cancels another object's increase.
     sealed class FiveMinuteGrowthJournal
     {
-        readonly List<(double Start, double End)> scans = [];
-        readonly List<(int Scan, int Identity, long Bytes)> changes = [];
-        readonly Dictionary<string, int> ids = new(StringComparer.OrdinalIgnoreCase);
+        readonly List<(double Start, double End)> _scans = [];
+        readonly List<(int Scan, int Identity, long Bytes)> _changes = [];
+        readonly Dictionary<string, int> _ids = new(StringComparer.OrdinalIgnoreCase);
         sealed record Prefix(int CompletedScans, long Total);
         sealed record Stop(double RequestedMs, Prefix Prefix);
-        Prefix published = new(0,0);
-        Stop stop;
-        internal void Publish(long total) => Volatile.Write(ref published, new(scans.Count,total));
+        Prefix _published = new(0,0);
+        Stop _stop;
+        internal void Publish(long total) => Volatile.Write(ref _published, new(_scans.Count,total));
         internal long MarkStop(double now)
         {
-            var mark = new Stop(now, Volatile.Read(ref published));
-            return (Interlocked.CompareExchange(ref stop, mark, null) ?? mark).Prefix.Total;
+            var mark = new Stop(now, Volatile.Read(ref _published));
+            return (Interlocked.CompareExchange(ref _stop, mark, null) ?? mark).Prefix.Total;
         }
-        internal bool HasChanges => changes.Count > 0;
+        internal bool HasChanges => _changes.Count > 0;
         internal double Observe(double start, double end, Dictionary<string,long> previous, Dictionary<string,long> current)
         {
-            Require(scans.Count < 18_002 && end >= start && (scans.Count == 0 || start >= scans[^1].End),
+            Require(_scans.Count < 18_002 && end >= start && (_scans.Count == 0 || start >= _scans[^1].End),
                 "Growth journal scan order or capacity exceeded.");
-            double earliest = scans.Count == 0 ? start : scans[^1].Start;
+            double earliest = _scans.Count == 0 ? start : _scans[^1].Start;
             foreach (var (id, bytes) in current)
-                if (!previous.TryGetValue(id, out var before) || before != bytes) Change(id, bytes);
+            {
+                if (!previous.TryGetValue(id, out var before) || before != bytes)
+                {
+                    Change(id, bytes);
+                }
+            }
             foreach (var id in previous.Keys)
-                if (!current.ContainsKey(id)) Change(id, -1);
-            scans.Add((start,end));
+            {
+                if (!current.ContainsKey(id))
+                {
+                    Change(id, -1);
+                }
+            }
+            _scans.Add((start,end));
             return earliest;
             void Change(string id, long bytes)
             {
-                Require(changes.Count < 32_768 && id.Length <= 192, "Growth journal change bound exceeded.");
-                if (!ids.TryGetValue(id, out int index))
+                Require(_changes.Count < 32_768 && id.Length <= 192, "Growth journal change bound exceeded.");
+                if (!_ids.TryGetValue(id, out int index))
                 {
-                    Require(ids.Count < 2048, "Growth journal identity bound exceeded.");
-                    ids.Add(id,index = ids.Count);
+                    Require(_ids.Count < 2048, "Growth journal identity bound exceeded.");
+                    _ids.Add(id,index = _ids.Count);
                 }
-                changes.Add((scans.Count,index,bytes));
+                _changes.Add((_scans.Count,index,bytes));
             }
         }
         internal void WriteTo(string cell, long stopPrefix, bool partial = false)
         {
-            Require(partial || scans.Count > 0 && changes.Count > 0 && stopPrefix >= 0 && stop?.Prefix.Total == stopPrefix
-                && scans[^1].Start >= stop.RequestedMs, "Growth observations or terminal scan after stop missing.");
+            Require(partial || _scans.Count > 0 && _changes.Count > 0 && stopPrefix >= 0 && _stop?.Prefix.Total == stopPrefix
+                && _scans[^1].Start >= _stop.RequestedMs, "Growth observations or terminal scan after stop missing.");
             // Compact arrays bound the complete retained journal to 4 MiB.
-            var journal = new { partial, stopPrefix, stopAtMs = stop?.RequestedMs, stopAfterScans = stop?.Prefix.CompletedScans,
-                identities = ids.OrderBy(i => i.Value).Select(i => i.Key),
-                scans = scans.Select(s => new[] { s.Start,s.End }),
-                changes = changes.Select(c => new long[] { c.Scan,c.Identity,c.Bytes }) };
+            var journal = new { partial, stopPrefix, stopAtMs = _stop?.RequestedMs, stopAfterScans = _stop?.Prefix.CompletedScans,
+                identities = _ids.OrderBy(i => i.Value).Select(i => i.Key),
+                scans = _scans.Select(s => new[] { s.Start,s.End }),
+                changes = _changes.Select(c => new long[] { c.Scan,c.Identity,c.Bytes }) };
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(journal);
             Require(bytes.Length <= 4_194_304, "Growth journal exceeds its evidence budget.");
             string name = partial ? "native-allocation-growth-incomplete.json" : "native-allocation-growth.json";
@@ -91,7 +101,9 @@ internal static partial class ReplayCalibrationRun
             plan with { BudgetBytes = plan.BudgetBytes + 1 }, plan with { MaximumChildren = 17 },
             plan with { Order = ["H03","H03"] }, plan with { FreshCandidateAdmission = SameCaptureContextAdmission },
             plan with { EvidenceRoles = new(plan.EvidenceRoles) { ["coverage-freeze"] = "old" } } })
+        {
             Require(!ContextEnvelopeValid(invalid), "Changed C00 scope was admitted.");
+        }
         var noDisplay = new Dictionary<string,string>(plan.EvidenceRoles);
         noDisplay.Remove(PresentationMethod.Role);
         Require(!ContextEnvelopeValid(plan with { EvidenceRoles=noDisplay }), "Missing display reference was admitted.");

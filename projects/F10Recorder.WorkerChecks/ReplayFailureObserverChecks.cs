@@ -9,8 +9,8 @@ internal static class ReplayFailureObserverChecks
 {
     sealed class FailFlush(Stream inner, ManualResetEventSlim failed) : Stream
     {
-        int armed;
-        internal void Arm() => Volatile.Write(ref armed, 1);
+        int _armed;
+        internal void Arm() => Volatile.Write(ref _armed, 1);
         public override bool CanRead => false;
         public override bool CanSeek => inner.CanSeek;
         public override bool CanWrite => true;
@@ -18,16 +18,24 @@ internal static class ReplayFailureObserverChecks
         public override long Position { get => inner.Position; set => inner.Position = value; }
         public override void Flush()
         {
-            if (Volatile.Read(ref armed) != 0) { failed.Set(); throw new IOException("controlled-trace-flush-failure"); }
+            if (Volatile.Read(ref _armed) != 0) { failed.Set(); throw new IOException("controlled-trace-flush-failure"); }
             inner.Flush();
         }
         public override int Read(byte[] b, int o, int c) => throw new NotSupportedException();
         public override long Seek(long o, SeekOrigin s) => inner.Seek(o, s);
         public override void SetLength(long n) => inner.SetLength(n);
         public override void Write(byte[] b, int o, int c) => inner.Write(b, o, c);
-        protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing)
+        {
+            inner.Dispose();
+        }
+        base.Dispose(disposing); }
     }
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     static object Case(string root, string name)
     {
         string directory = Path.Combine(root, name), fixture = Path.Combine(directory, "fixture");
@@ -65,14 +73,24 @@ internal static class ReplayFailureObserverChecks
             sampler = new(plan, active: false, probe: probe,
                 traceOpen: name == "writer-failure" ? () => traceStream = new FailFlush(new FileStream(Path.Combine(fixture, "storage.csv"), FileMode.CreateNew, FileAccess.Write, FileShare.Read), writerFailed) : null);
             sampler.BeginActive(); Volatile.Write(ref armed, 1);
-            if (name != "writer-failure") Require(entered.Wait(1500), "Actual metadata observer did not enter the controlled block.");
+            if (name != "writer-failure")
+            {
+                Require(entered.Wait(1500), "Actual metadata observer did not enter the controlled block.");
+            }
             else
             {
                 Require(traceStream != null, "Real trace stream was not initialized."); traceStream.Arm();
                 Require(writerFailed.Wait(1500), "Armed real trace flush failure was not observed.");
             }
-            sampler.RequestCaptureStop("T01", () => { if (name != "producer-alive") stopProducer.Set(); });
-            if (name != "producer-alive") Require(producer.Join(1000) && producerError == null, "Dummy producer absence not confirmed.");
+            sampler.RequestCaptureStop("T01", () => { if (name != "producer-alive")
+            {
+                stopProducer.Set();
+            }
+            });
+            if (name != "producer-alive")
+            {
+                Require(producer.Join(1000) && producerError == null, "Dummy producer absence not confirmed.");
+            }
             if (name == "draining")
             {
                 releaser = new Thread(() => { Thread.Sleep(150); release.Set(); }) { IsBackground = true, Name = "bounded-observer-release" };
@@ -95,7 +113,10 @@ internal static class ReplayFailureObserverChecks
         {
             stopProducer.Set(); release.Set();
             Require(producer.Join(2000), "Dummy producer cleanup unconfirmed.");
-            if (releaser != null) Require(releaser.Join(1000), "Observer releaser cleanup unconfirmed.");
+            if (releaser != null)
+            {
+                Require(releaser.Join(1000), "Observer releaser cleanup unconfirmed.");
+            }
             try { sampler?.Dispose(); }
             catch (IOException e) { fixtureCleanupError = e.Message; }
         }
@@ -104,15 +125,30 @@ internal static class ReplayFailureObserverChecks
             && traceAtDecision.GetProperty("failure").ValueKind == JsonValueKind.Null
             && traceAtDecision.GetProperty("enqueued").GetInt64() == traceAtDecision.GetProperty("written").GetInt64()
             : error != null && !releasedClaim && heldAtDecision;
-        if (name == "writer-failure") passed &= writerReceiptAtDecision
+        if (name == "writer-failure")
+        {
+            passed &= writerReceiptAtDecision
             && traceAtDecision.GetProperty("final").GetBoolean() && traceAtDecision.GetProperty("writerAbsent").GetBoolean()
             && traceAtDecision.GetProperty("failure").GetString() == "controlled-trace-flush-failure"
             && traceAtDecision.GetProperty("enqueued").GetInt64() > traceAtDecision.GetProperty("written").GetInt64()
             && error?.Contains("controlled-trace-flush-failure", StringComparison.Ordinal) == true;
-        else if (name != "draining") passed &= !writerReceiptAtDecision;
-        if (name == "writer-failure") passed &= fixtureCleanupError?.Contains("controlled-trace-flush-failure", StringComparison.Ordinal) == true;
-        else if (name == "observer-blocked") passed &= fixtureCleanupError?.Contains("Storage observer did not stop.", StringComparison.Ordinal) == true;
-        else passed &= fixtureCleanupError == null;
+        }
+        else if (name != "draining")
+        {
+            passed &= !writerReceiptAtDecision;
+        }
+        if (name == "writer-failure")
+        {
+            passed &= fixtureCleanupError?.Contains("controlled-trace-flush-failure", StringComparison.Ordinal) == true;
+        }
+        else if (name == "observer-blocked")
+        {
+            passed &= fixtureCleanupError?.Contains("Storage observer did not stop.", StringComparison.Ordinal) == true;
+        }
+        else
+        {
+            passed &= fixtureCleanupError == null;
+        }
         return new { name, passed, error, releasedClaim, heldAtDecision, observerAbsentAtDecision, writerReceiptAtDecision,
             traceAtDecision, fixtureCleanupError, producerAbsentAfterCleanup = !producer.IsAlive, observerAbsentAfterFixtureCleanup = sampler?.ObserverAbsent,
             claimStillHeldAfterFixtureCleanup = ClaimHeld(), seconds = clock.Elapsed.TotalSeconds,
@@ -124,7 +160,9 @@ internal static class ReplayFailureObserverChecks
         Require(!Directory.Exists(root) && !File.Exists(root), "Preserve prior observer fixture."); Directory.CreateDirectory(root);
         var rows = new List<JsonElement>();
         foreach (string name in new[] { "draining", "producer-alive", "observer-blocked", "writer-failure" })
+        {
             rows.Add(JsonSerializer.SerializeToElement(Case(root, name)));
+        }
         bool passed = rows.All(r => r.GetProperty("passed").GetBoolean());
         File.WriteAllText(Path.Combine(root, "result.json"), JsonSerializer.Serialize(new { passed, rows, childProcesses = 0, captureStarted = false }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine(JsonSerializer.Serialize(new { passed, cases = rows.Count }));

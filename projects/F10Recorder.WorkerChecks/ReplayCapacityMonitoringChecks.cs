@@ -6,11 +6,11 @@ namespace F10Recorder;
 internal static class ReplayCapacityMonitoringChecks
 {
     const string Volume = @"\\?\Volume{00000000-0000-0000-0000-000000000001}\";
-    static readonly string Scope = new('A', 64);
+    static readonly string s_scope = new('A', 64);
     static ReplayCalibrationAvailability Qualification()
     {
-        var headroom = new ReplayCaptureHeadroom(Scope, Volume, 4096, 65536, 32768, ReplayCapacityPolicy.CoverageMilliseconds);
-        return new(new("controlled-two-second-evidence", Scope, Volume, 4096, 0, 0, [], headroom), null);
+        var headroom = new ReplayCaptureHeadroom(s_scope, Volume, 4096, 65536, 32768, ReplayCapacityPolicy.CoverageMilliseconds);
+        return new(new("controlled-two-second-evidence", s_scope, Volume, 4096, 0, 0, [], headroom), null);
     }
     sealed class Files : ReplayFiles
     {
@@ -20,7 +20,11 @@ internal static class ReplayCapacityMonitoringChecks
         internal override ReplayVolumeCapacity ObserveCapacity(string path)
         { Interlocked.Increment(ref Calls); BeforeCapacity?.Invoke(); return new(Volume, 4096, Interlocked.Read(ref Free)); }
     }
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason) { if (!value)
+    {
+        throw new IOException(reason);
+    }
+    }
     static void Wait(Func<bool> condition, int milliseconds, string reason)
     { Require(SpinWait.SpinUntil(condition, milliseconds), reason); }
     enum ShutdownCase { Healthy, MissingProof, LateFault, PriorStop, ActiveFault }
@@ -35,7 +39,7 @@ internal static class ReplayCapacityMonitoringChecks
         var latch = new ReplayStorageStopLatch(directory, security);
         using var coordinator = new ReplayStorageCoordinator(latch, store, files, Qualification, (_, _) => true);
         int stops = 0, releases = 0;
-        coordinator.BeginCapture(Scope, directory, directory, () => Interlocked.Increment(ref stops));
+        coordinator.BeginCapture(s_scope, directory, directory, () => Interlocked.Increment(ref stops));
         store.BeforeReleaseForChecks = () => Interlocked.Increment(ref releases);
         string owner = latch.Read().HoldId;
         var probe = new Files();
@@ -150,7 +154,7 @@ internal static class ReplayCapacityMonitoringChecks
         coordinator.AfterHoldSampleForChecks = () =>
         {
             coordinator.AfterHoldSampleForChecks = null;
-            coordinator.BeginCapture(Scope, directory, directory, () => stops++, explicitResume: resume);
+            coordinator.BeginCapture(s_scope, directory, directory, () => stops++, explicitResume: resume);
         };
         var metrics = new RecorderMetrics();
         coordinator.WriteMetrics(metrics);
@@ -179,7 +183,7 @@ internal static class ReplayCapacityMonitoringChecks
         using var coordinator = new ReplayStorageCoordinator(latch, new(security), new Files(),
             Qualification, (_, _) => true);
         int stops = 0;
-        coordinator.BeginCapture(Scope, directory, directory, () => stops++);
+        coordinator.BeginCapture(s_scope, directory, directory, () => stops++);
         coordinator.StopForStorageFailure(Failure);
         coordinator.CompleteCapture(true);
         var previous = latch.Read();
@@ -191,7 +195,7 @@ internal static class ReplayCapacityMonitoringChecks
         coordinator.AfterHoldSampleForChecks = () =>
         {
             coordinator.AfterHoldSampleForChecks = null;
-            coordinator.BeginCapture(Scope, directory, directory, () => stops++, explicitResume: true);
+            coordinator.BeginCapture(s_scope, directory, directory, () => stops++, explicitResume: true);
         };
         var metrics = new RecorderMetrics();
         coordinator.WriteMetrics(metrics);
@@ -231,7 +235,7 @@ internal static class ReplayCapacityMonitoringChecks
             var files = new Files(); string security = Path.Combine(directory, "security");
             var latch = new ReplayStorageStopLatch(directory, security);
             using var coordinator = new ReplayStorageCoordinator(latch, new(security), files, Qualification, (_, _) => true);
-            bool stopped = false; coordinator.BeginCapture(Scope, directory, directory, () => stopped = true);
+            bool stopped = false; coordinator.BeginCapture(s_scope, directory, directory, () => stopped = true);
             using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
             files.BeforeCapacity = () => { entered.Set(); Require(release.Wait(3000), "Delayed capacity query was not released."); };
             int before = files.Calls;
@@ -249,15 +253,23 @@ internal static class ReplayCapacityMonitoringChecks
             Require(!latch.Read().Held, "Confirmed healthy closure must release its guard.");
         });
         foreach (bool blockLatch in new[] { false, true })
+        {
         Check(blockLatch ? "blocked-latch-stop-and-closure" : "blocked-capacity-stop-and-closure", directory =>
         {
             var files = new Files(); string security = Path.Combine(directory, "security");
             var store = new ReplayVolumeReservations(security); var latch = new ReplayStorageStopLatch(directory, security);
             using var coordinator = new ReplayStorageCoordinator(latch, store, files, Qualification, (_, _) => true);
             using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim(); using var exited = new ManualResetEventSlim();
-            bool stopped = false; coordinator.BeginCapture(Scope, directory, directory, () => stopped = true);
+            bool stopped = false; coordinator.BeginCapture(s_scope, directory, directory, () => stopped = true);
             Action block = () => { entered.Set(); try { Require(release.Wait(5000), "Blocked observation was not released."); } finally { exited.Set(); } };
-            if (blockLatch) latch.BeforeReadForChecks = block; else files.BeforeCapacity = block;
+            if (blockLatch)
+            {
+                latch.BeforeReadForChecks = block;
+            }
+            else
+            {
+                files.BeforeCapacity = block;
+            }
             coordinator.StartSupervision(); Require(entered.Wait(1000), "Controlled observer did not enter.");
             try
             {
@@ -267,7 +279,7 @@ internal static class ReplayCapacityMonitoringChecks
                 string ledger = File.ReadAllText(Path.Combine(security, "replay-volume-reservations.json"));
                 Require(ledger.Contains("capture-growth-", StringComparison.Ordinal), "Producer absence alone must not release an active observer's claim.");
                 bool rejected = false;
-                try { coordinator.BeginCapture(Scope, directory, directory, () => { }, explicitResume: true); } catch (IOException) { rejected = true; }
+                try { coordinator.BeginCapture(s_scope, directory, directory, () => { }, explicitResume: true); } catch (IOException) { rejected = true; }
                 Require(rejected, "An unjoined observer cannot be replaced by a new capture.");
             }
             finally { latch.BeforeReadForChecks = null; files.BeforeCapacity = null; release.Set(); Require(exited.Wait(1000), "Controlled observer did not leave."); }
@@ -277,6 +289,7 @@ internal static class ReplayCapacityMonitoringChecks
             Require(store.ObserveUnreserved(directory, files).Bytes == files.Free && latch.Read().Held,
                 "Only joined observer plus producer absence releases growth; stop remains explicit-Resume held.");
         });
+        }
         Check("low-space-before-and-after-acceptance", directory =>
         {
             var files = new Files { Free = 2_000_000_000 }; string security = Path.Combine(directory, "security");
@@ -286,7 +299,7 @@ internal static class ReplayCapacityMonitoringChecks
             try { coordinator.RequireAdmission(directory, directory); } catch (IOException) { rejected = true; }
             Require(rejected, "Low space must reject before acquisition.");
             files.Free = 9_000_000_000; bool stopped = false;
-            coordinator.BeginCapture(Scope, directory, directory, () => stopped = true);
+            coordinator.BeginCapture(s_scope, directory, directory, () => stopped = true);
             files.Free = 2_000_000_000;
             Wait(coordinator.Poll, 1000, "Lost capacity observation did not complete.");
             Require(stopped && coordinator.Hold.Held, "Sudden loss after acceptance must request stop and retain its hold.");
@@ -301,7 +314,7 @@ internal static class ReplayCapacityMonitoringChecks
             var proof = ReplayProducerProof.Current(job.Name, false);
             using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
             bool stopped = false;
-            coordinator.BeginCapture(Scope, directory, directory, () => stopped = true, producerProof: proof);
+            coordinator.BeginCapture(s_scope, directory, directory, () => stopped = true, producerProof: proof);
             store.BeforeSetProducerForChecks = () => { entered.Set(); Require(release.Wait(5000), "Controlled capture seal was not released."); };
             var seal = Task.Run(() => coordinator.SealProducer(proof with { Sealed = true }));
             try
@@ -326,7 +339,7 @@ internal static class ReplayCapacityMonitoringChecks
             var files = new Files(); string security = Path.Combine(directory, "security");
             var latch = new ReplayStorageStopLatch(directory, security);
             using var coordinator = new ReplayStorageCoordinator(latch, new(security), files, Qualification, (_, _) => true);
-            coordinator.BeginCapture(Scope, directory, directory, () => { });
+            coordinator.BeginCapture(s_scope, directory, directory, () => { });
             using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim(); int closers = 0;
             coordinator.BeforeClosureForChecks = () =>
             {
@@ -340,11 +353,11 @@ internal static class ReplayCapacityMonitoringChecks
                 Require(second.Wait(500) && coordinator.CapturePending && closers == 1,
                     "A competing closer must not inherit the first owner's absence/release operation.");
                 bool rejected = false;
-                try { coordinator.BeginCapture(Scope, directory, directory, () => { }); } catch (IOException) { rejected = true; }
+                try { coordinator.BeginCapture(s_scope, directory, directory, () => { }); } catch (IOException) { rejected = true; }
                 Require(rejected, "A pending closer must prevent a replacement generation.");
             }
             finally { release.Set(); Require(first.Wait(1000), "First generation closer did not finish."); coordinator.BeforeClosureForChecks = null; }
-            coordinator.BeginCapture(Scope, directory, directory, () => { });
+            coordinator.BeginCapture(s_scope, directory, directory, () => { });
             Require(coordinator.CapturePending && !coordinator.Hold.Held, "A new generation must retain its own guard after old closers finish.");
             coordinator.CompleteCapture(true);
         });

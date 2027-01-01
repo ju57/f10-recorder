@@ -47,9 +47,13 @@ internal static partial class ReplayCalibrationRun
             return 0;
         }
         if (args is ["--playback-dual-minute-check", var fileName, var sha, var scratch])
+        {
             return DualMinute(Path.GetFullPath(fileName), sha, Path.GetFullPath(scratch));
+        }
         if (args is ["--playback-dual-minute-media", var path, var digest, var source, var sourceHash, var output])
+        {
             return DualMinute(Path.GetFullPath(path), digest, Path.GetFullPath(output), Path.GetFullPath(source), sourceHash);
+        }
         return 2;
     }
 
@@ -111,7 +115,9 @@ internal static partial class ReplayCalibrationRun
             Root = Path.GetDirectoryName(plan.InventoryFile)
         }, scratch);
         if (source != null)
+        {
             return RehearseMinute(p, digest, source, sourceHash, scratch, plan.Signals.Single(s => s.Case == "T01"));
+        }
         FreshPlaybackFolder(scratch);
         var simulated = p with
         {
@@ -164,7 +170,9 @@ internal static partial class ReplayCalibrationRun
         CheckGeneratedSignals(plan, digest, scratch, Refuse);
         int code = RunPlaybackBatch(simulated, plan, digest, null, clock, fixture, plan.Endpoint);
         if (code != 0)
+        {
             return code;
+        }
         var output = Path.Combine(simulated.Root, "private-readback");
         var loaded = ReplayCalibrationCatalog.LoadPlaybackFrom(output, p.Key, host.Identity);
         Require(loaded.Model?.Playback?.Key == p.Key && loaded.Model.Scope == plan.Endpoint.Scope
