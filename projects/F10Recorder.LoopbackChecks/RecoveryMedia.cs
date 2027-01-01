@@ -152,7 +152,7 @@ public sealed partial class LoopbackAudio
             };
         }
         audio.Start(stream, new MediaClock(Origin, Frequency, 0, 0), control, layout);
-        Require(audio.worker.Join(15000) && audio.ProducerAbsent, "Recovery producer did not exit.");
+        Require(audio._worker.Join(15000) && audio.ProducerAbsent, "Recovery producer did not exit.");
         if (audio.Failure != null)
         {
             throw new IOException(name + " failed.", audio.Failure);

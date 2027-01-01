@@ -34,7 +34,7 @@ namespace F10Recorder
         {
             get;
         }
-        readonly WindowSelection proof;
+        readonly WindowSelection _proof;
 
         internal WindowPickerItem(WindowCaptureChoice choice)
         {
@@ -45,18 +45,18 @@ namespace F10Recorder
             }
             try
             {
-                proof = WindowCaptureTarget.Select(choice);
+                _proof = WindowCaptureTarget.Select(choice);
             }
             catch (IOException)
             {
             } // Inaccessible windows stay visible but cannot be applied.
         }
 
-        internal WindowSelection Selection => proof != null && WindowCaptureTarget.Present(proof)
-            ? proof :
+        internal WindowSelection Selection => _proof != null && WindowCaptureTarget.Present(_proof)
+            ? _proof :
                 throw new IOException("Application unavailable. Refresh windows or choose a window F10 can access.");
-        public override string ToString() => Choice + (proof == null ? " · unavailable" : "");
-        public void Dispose() => WindowCaptureTarget.Release(proof);
+        public override string ToString() => Choice + (_proof == null ? " · unavailable" : "");
+        public void Dispose() => WindowCaptureTarget.Release(_proof);
     }
 
     // Window properties disappear on destruction, even if the same process
@@ -64,12 +64,12 @@ namespace F10Recorder
     // As with screenshots, the window owner is inside the same-account trust boundary.
     internal sealed class WindowCaptureTarget : IDisposable
     {
-        readonly Settings settings;
-        readonly object gate = new();
-        readonly WindowSelection bound;
-        bool lost, disposed, available;
-        long generation = 1;
-        internal string MarkerProperty => bound?.Property;
+        readonly Settings _settings;
+        readonly object _gate = new();
+        readonly WindowSelection _bound;
+        bool _lost, _disposed, _available;
+        long _generation = 1;
+        internal string MarkerProperty => _bound?.Property;
         IntPtr _notificationMonitor;
 
         // Only the worker's bound lifetime may move notifications. Keep the last display
@@ -78,10 +78,10 @@ namespace F10Recorder
         {
             get
             {
-                if (bound != null && Present(bound))
+                if (_bound != null && Present(_bound))
                 {
-                    var current = Native.WindowMonitor(new IntPtr(bound.Handle));
-                    if (current != IntPtr.Zero && Present(bound))
+                    var current = Native.WindowMonitor(new IntPtr(_bound.Handle));
+                    if (current != IntPtr.Zero && Present(_bound))
                     {
                         _notificationMonitor = current;
                     }
@@ -95,7 +95,7 @@ namespace F10Recorder
 
         internal WindowCaptureTarget(Settings config, WindowSelection selection = null)
         {
-            settings = config;
+            _settings = config;
             if (selection == null)
             {
                 return;
@@ -109,11 +109,11 @@ namespace F10Recorder
             }
             // The UI can exit immediately after Apply. Establish an independent
             // marker before checking the picker proof one last time.
-            bound = Select(current);
-            _notificationMonitor = Native.WindowMonitor(new IntPtr(bound.Handle));
+            _bound = Select(current);
+            _notificationMonitor = Native.WindowMonitor(new IntPtr(_bound.Handle));
             if (!Present(selection))
             {
-                Release(bound);
+                Release(_bound);
                 throw Changed();
             }
         }
@@ -240,47 +240,47 @@ namespace F10Recorder
         }
         internal WindowTargetSnapshot Read()
         {
-            lock (gate)
+            lock (_gate)
             {
-                if (disposed || lost || (bound != null && !Present(bound)))
+                if (_disposed || _lost || (_bound != null && !Present(_bound)))
                 {
-                    lost = true;
+                    _lost = true;
                     return Missing(CapturePhase.TargetClosed,
                         "Application unavailable. Select another window to resume.");
                 }
-                if (bound == null)
+                if (_bound == null)
                 {
                     return Missing(CapturePhase.WaitingForTarget,
                         "Select a window in Capture settings. The desktop will not be recorded.");
                 }
-                var candidates = List(settings.WindowExecutable, settings.WindowClass);
+                var candidates = List(_settings.WindowExecutable, _settings.WindowClass);
                 if (candidates.Count > 1)
                 {
                     return Missing(CapturePhase.WaitingForTarget,
                         "Multiple matching windows are open. Close the extra windows to resume.");
                 }
-                if (candidates.Count != 1 || !SameWindow(bound, candidates[0]))
+                if (candidates.Count != 1 || !SameWindow(_bound, candidates[0]))
                 {
                     return Missing(CapturePhase.TargetClosed,
                         "Application unavailable. Restore the original window or select another.");
                 }
-                if (IsIconic(new IntPtr(bound.Handle)))
+                if (IsIconic(new IntPtr(_bound.Handle)))
                 {
                     return Missing(CapturePhase.TargetMinimized,
                         "Application unavailable. Restore the selected window to resume.");
                 }
-                if (!Present(bound))
+                if (!Present(_bound))
                 {
                     return Missing(CapturePhase.TargetClosed, "Application unavailable. Select another window.");
                 }
-                available = true;
+                _available = true;
                 return new WindowTargetSnapshot
                 {
-                    Handle = bound.Handle,
-                    ProcessId = bound.ProcessId,
-                    ProcessStartedUtcTicks = bound.ProcessStartedUtcTicks,
-                    Generation = generation,
-                    ApplicationName = Path.GetFileNameWithoutExtension(settings.WindowExecutable),
+                    Handle = _bound.Handle,
+                    ProcessId = _bound.ProcessId,
+                    ProcessStartedUtcTicks = _bound.ProcessStartedUtcTicks,
+                    Generation = _generation,
+                    ApplicationName = Path.GetFileNameWithoutExtension(_settings.WindowExecutable),
                     Phase = CapturePhase.Starting,
                     Reason = "Preparing capture of the selected window."
                 };
@@ -291,24 +291,24 @@ namespace F10Recorder
 
         WindowTargetSnapshot Missing(CapturePhase phase, string reason)
         {
-            if (available)
+            if (_available)
             {
-                generation++;
+                _generation++;
             }
-            available = false;
-            return new WindowTargetSnapshot { Phase = phase, Reason = reason, Generation = generation };
+            _available = false;
+            return new WindowTargetSnapshot { Phase = phase, Reason = reason, Generation = _generation };
         }
 
         public void Dispose()
         {
-            lock (gate)
+            lock (_gate)
             {
-                if (disposed)
+                if (_disposed)
                 {
                     return;
                 }
-                disposed = true;
-                Release(bound);
+                _disposed = true;
+                Release(_bound);
             }
         }
 

@@ -471,7 +471,7 @@ internal static class ReplayWorkerLatencyPilot
                 Thread.Sleep(100);
             }
             Require(startupEndCpu != null, "Ten-second startup CPU boundary missing.");
-            ReplaySaveClock mediaClock = scheduled ? (ReplaySaveClock)typeof(CaptureSession).GetField("saveClock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(capture) : null;
+            ReplaySaveClock mediaClock = scheduled ? (ReplaySaveClock)typeof(CaptureSession).GetField("_saveClock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(capture) : null;
             Require(!scheduled || mediaClock != null && mediaClock.Frequency == Stopwatch.Frequency, "Actual common acquisition epoch required.");
             long priorSaved = 0;
             foreach (string label in new[] { "first-use", "repeat-use" })

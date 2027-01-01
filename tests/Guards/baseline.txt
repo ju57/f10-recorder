@@ -9,7 +9,7 @@ EmptyBroadCatch projects/F10Recorder.Windows/ReplayStagedProcess.cs F10Recorder.
 EmptyBroadCatch projects/F10Recorder.Windows/ReplayStorageCoordinator.cs F10Recorder.ReplayStorageCoordinator.CompleteCapture(bool) 3E93E3F60C351A14
 EmptyBroadCatch projects/F10Recorder.Windows/WorkerProtocol.cs F10Recorder.WorkerProtocol.EnsureWorker(string, bool, string, bool) 726CB2136A3B55C5
 EmptyBroadCatch src/ApplicationFolders.cs F10Recorder.ApplicationFolders.WindowApplication(nint, int) 69E905EAF69816CD
-EmptyBroadCatch src/ReplayEngine.cs F10Recorder.CaptureSession.Dispose() 7C4F54F6F3655F69
-EmptyBroadCatch src/Settings.cs F10Recorder.Log.Write(string) 2836F4A45C0B99A9
+EmptyBroadCatch src/ReplayEngine.cs F10Recorder.CaptureSession.Dispose() C0C13BB8DC98AA10
+EmptyBroadCatch src/Settings.cs F10Recorder.Log.Write(string) 1C41466EB260547D
 EmptyBroadCatch src/Settings.cs F10Recorder.Settings.FieldIssue(string) 0204EE269B6D6D93
-EmptyBroadCatch src/Settings.cs F10Recorder.Settings.FieldIssue(string) EB4FBA01CA0D5892
+EmptyBroadCatch src/Settings.cs F10Recorder.Settings.FieldIssue(string) 5B968572B1054118

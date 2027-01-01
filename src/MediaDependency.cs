@@ -57,11 +57,11 @@ namespace F10Recorder
                 return Path.Combine(RootDirectory, "ffmpeg-" + PackageVersion, "bin", "ffmpeg.exe");
             }
         }
-        static readonly object Gate = new object();
+        static readonly object s_gate = new object();
 
         internal static string ResolveExecutable()
         {
-            lock (Gate)
+            lock (s_gate)
             {
                 try
                 {
@@ -85,10 +85,10 @@ namespace F10Recorder
             => ExecutableLease.Open(path);
         internal sealed class ExecutableLease : IDisposable
         {
-            readonly object gate = new object();
-            IDisposable root, parents;
-            FileStream file;
-            bool disposed;
+            readonly object _gate = new object();
+            IDisposable _root, _parents;
+            FileStream _file;
+            bool _disposed;
             internal string PathName
             {
                 get; private set;
@@ -110,13 +110,13 @@ namespace F10Recorder
                 var lease = new ExecutableLease();
                 try
                 {
-                    lease.root = TrustedStorage.Acquire(RootDirectory);
-                    lease.parents = TrustedStorage.PinDirectories(Path.GetDirectoryName(full));
-                    lease.file = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    lease._root = TrustedStorage.Acquire(RootDirectory);
+                    lease._parents = TrustedStorage.PinDirectories(Path.GetDirectoryName(full));
+                    lease._file = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
                     TrustedStorage.ValidateFile(full);
                     using (var sha = SHA256.Create())
                     {
-                        if (!BitConverter.ToString(sha.ComputeHash(lease.file)).Replace("-", "").Equals(expectedHash,
+                        if (!BitConverter.ToString(sha.ComputeHash(lease._file)).Replace("-", "").Equals(expectedHash,
                             StringComparison.OrdinalIgnoreCase))
                         {
                             throw new IOException("The recording engine failed verification. Choose Repair recording engine.");
@@ -133,9 +133,9 @@ namespace F10Recorder
             }
             internal Process Start(ProcessStartInfo info)
             {
-                lock (gate)
+                lock (_gate)
                 {
-                    if (disposed)
+                    if (_disposed)
                     {
                         throw new ObjectDisposedException(nameof(ExecutableLease));
                     }
@@ -148,24 +148,24 @@ namespace F10Recorder
             }
             public void Dispose()
             {
-                lock (gate)
+                lock (_gate)
                 {
-                    if (disposed)
+                    if (_disposed)
                     {
                         return;
                     }
-                    disposed = true;
-                    if (file != null)
+                    _disposed = true;
+                    if (_file != null)
                     {
-                        file.Dispose();
+                        _file.Dispose();
                     }
-                    if (parents != null)
+                    if (_parents != null)
                     {
-                        parents.Dispose();
+                        _parents.Dispose();
                     }
-                    if (root != null)
+                    if (_root != null)
                     {
-                        root.Dispose();
+                        _root.Dispose();
                     }
                 }
             }
@@ -303,7 +303,7 @@ namespace F10Recorder
         }
         internal static MediaInstallation Ensure(bool allowDownload, Action<Uri, string> acquire)
         {
-            lock (Gate)
+            lock (s_gate)
             {
                 TrustedStorage.CreatePrivateDirectory(RootDirectory);
                 using (TrustedStorage.Acquire(RootDirectory))
