@@ -1,7 +1,11 @@
 using namespace Microsoft.CodeAnalysis.CSharp.Syntax
 using namespace System.Management.Automation.Language
 
-param([Parameter(ValueFromRemainingArguments)][string[]]$Paths)
+[CmdletBinding(PositionalBinding=$false)]
+param(
+    [Parameter(ValueFromRemainingArguments)][string[]]$Paths,
+    [string]$MigrationBase
+)
 $ErrorActionPreference = 'Stop'
 
 function Find-NativeFailure([string]$File) {
@@ -85,9 +89,9 @@ function Get-SourceLine($Node) {
     $Node.GetLocation().GetLineSpan().StartLinePosition.Line + 1
 }
 
-function Find-ConventionViolation([string]$File) {
+function Find-ConventionViolation([string]$File, [string]$Source) {
     # Use the Roslyn syntax tree shipped with PowerShell. No project evaluation or restore.
-    $root = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($File)).GetRoot()
+    $root = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($Source).GetRoot()
     foreach ($node in $root.DescendantNodes()) {
         if ($node -is [FieldDeclarationSyntax]) {
             # Contract names can be fixed outside the current file.
@@ -114,20 +118,71 @@ function Find-ConventionViolation([string]$File) {
     }
 }
 
+function Get-GitPaths {
+    $names = git @args
+    if ($LASTEXITCODE) { throw "Cannot enumerate sources with git $args" }
+    ($names -join "`n") -split "`0" | Where-Object { $_ }
+}
+
+function Get-MigrationBase {
+    # A push checkout can already have origin/main at the revision under test.
+    if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -or
+        ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main')) {
+        $eventData = Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json -AsHashtable
+        if ($env:GITHUB_EVENT_NAME -eq 'pull_request') { return $eventData.pull_request.base.sha }
+        return $eventData.before
+    }
+    $revision = git merge-base HEAD refs/remotes/origin/main
+    if ($LASTEXITCODE) { throw 'Fetch origin/main and full history before linting.' }
+    return $revision
+}
+
+$bases = @()
 if (!$Paths) {
-    $Paths = git -c core.quotePath=false ls-files --cached --others --exclude-standard -- ':(icase)*.ps1' ':(icase)*.psm1'
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    # Keep covering every product source path added after adoption, including untracked files.
-    $base = '0285d82d82722a61254a0f68a3f687d2d1deb966'
-    $Paths += git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only $base -- ':(icase)projects/*.cs' ':(icase)src/*.cs'
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    $Paths += git -c core.quotePath=false ls-files --others --exclude-standard -- ':(icase)projects/*.cs' ':(icase)src/*.cs'
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    $bases = @((Get-MigrationBase))
+    if (!$bases.Count) { throw 'Missing C# migration base.' }
+    if ($MigrationBase) { $bases += $MigrationBase }
+    $Paths = @(Get-GitPaths ls-files -z --cached --others --exclude-standard -- ':(icase)*.ps1' ':(icase)*.psm1')
+    $required = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $modified = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($base in $bases) {
+        if ($base -notmatch '^[0-9a-f]{40}$') { throw 'Missing C# migration base.' }
+        git merge-base --is-ancestor $base HEAD
+        if ($LASTEXITCODE) { throw 'C# migration base is missing or unrelated. Fetch full history.' }
+        $edited = @(Get-GitPaths diff -z --no-renames --diff-filter=MT --name-only $base -- ':(icase)*.cs')
+        $modified.UnionWith([string[]]$edited)
+    }
+
+    # Always check additions, including moves and paths added since adoption.
+    $adoption = '0285d82d82722a61254a0f68a3f687d2d1deb966'
+    foreach ($revision in $bases + $adoption) {
+        $added = @(Get-GitPaths diff -z --no-renames --diff-filter=A --name-only $revision -- ':(icase)*.cs')
+        $required.UnionWith([string[]]$added)
+    }
+    $untracked = @(Get-GitPaths ls-files -z --others --exclude-standard -- ':(icase)*.cs')
+    $required.UnionWith([string[]]$untracked)
+    $modified.ExceptWith($required)
+    $Paths += @($required) + @($modified)
 }
 $issues = foreach ($path in $Paths) {
     $file = Get-Item -LiteralPath $path
     switch ($file.Extension) {
-        '.cs' { Find-ConventionViolation $file.FullName }
+        '.cs' {
+            $current = Find-ConventionViolation $file.FullName ([IO.File]::ReadAllText($file.FullName))
+            if (!$current -or !$bases.Count -or $required.Contains($path)) {
+                $current
+                continue
+            }
+            # Existing debt is exempt only if every trusted tree still had debt here.
+            foreach ($base in $bases) {
+                $previous = git show "${base}:$path"
+                if ($LASTEXITCODE) { throw "Cannot read $path at $base" }
+                if (!(Find-ConventionViolation $path ($previous -join "`n"))) {
+                    $current
+                    break
+                }
+            }
+        }
         '.ps1' { Find-NativeFailure $file.FullName }
         '.psm1' { Find-NativeFailure $file.FullName }
         default { throw "Unsupported source path $path" }
