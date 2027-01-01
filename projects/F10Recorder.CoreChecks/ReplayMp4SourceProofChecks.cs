@@ -5,7 +5,13 @@ using F10Recorder;
 
 internal static class ReplayMp4SourceProofChecks
 {
-    static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
     internal static void Run(string path, string sha)
     {
         byte[] raw = File.ReadAllBytes(path);
@@ -24,7 +30,10 @@ internal static class ReplayMp4SourceProofChecks
         void Guard()
         {
             Require(clock.Elapsed.TotalSeconds < 60, "Source-proof deadline.");
-            if (Stopwatch.GetElapsedTime(last).TotalMilliseconds < 50) return;
+            if (Stopwatch.GetElapsedTime(last).TotalMilliseconds < 50)
+            {
+                return;
+            }
             last = Stopwatch.GetTimestamp(); using var process = Process.GetCurrentProcess(); maximumRam = Math.Max(maximumRam, process.WorkingSet64);
             Require(maximumRam < 268435456 && new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace >= 60000000000L, "Source-proof resource/free-space bound.");
         }
@@ -60,8 +69,14 @@ internal static class ReplayMp4SourceProofChecks
             foreach (var part in hybrid.Parts.Where(p => p.Count > 0))
             {
                 var pictures = part.First == 0 ? indexed[part.Input].Index.Pictures.Take(part.Count) : encoded.Pictures;
-                if (part.First != 0) Require(++partials == 1 && encoded.Pictures.Count == part.Count, "Expected exactly one retained partial-head encoder result.");
-                foreach (var picture in pictures) expected.Add(new(picture.Idr, picture.CodedSha256, picture.PacketSha256));
+                if (part.First != 0)
+                {
+                    Require(++partials == 1 && encoded.Pictures.Count == part.Count, "Expected exactly one retained partial-head encoder result.");
+                }
+                foreach (var picture in pictures)
+                {
+                    expected.Add(new(picture.Idr, picture.CodedSha256, picture.PacketSha256));
+                }
             }
             Require(partials == 1 && expected.Count == 18000, "Exact selected physical picture proof count differs.");
             var proof = new ReplayMp4Expectation(60, hybrid.FirstFrame / 60d - interval.Start, indexed[0].Index.Sps.Span, indexed[0].Index.Pps.Span, expected);
@@ -74,7 +89,10 @@ internal static class ReplayMp4SourceProofChecks
         catch (Exception ex) { failure = ex.ToString(); throw; }
         finally
         {
-            foreach (var stream in streams.Values) stream.Dispose();
+            foreach (var stream in streams.Values)
+            {
+                stream.Dispose();
+            }
             string report = JsonSerializer.Serialize(new { status = failure == null ? "passed-video-source-proof-only" : "failed", error = failure,
                 process_id = Environment.ProcessId, executable = Environment.ProcessPath, sourceCount, matchedPictures, indexSeconds, outputSeconds, comparisonSeconds,
                 audioPacketsInspected = output?.Tracks.SingleOrDefault(t => t.Kind == "soun")?.Samples.Count, sourceAudioProofMatched = false,

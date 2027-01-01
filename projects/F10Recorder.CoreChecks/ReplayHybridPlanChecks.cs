@@ -2,7 +2,13 @@ using F10Recorder;
 
 internal static class ReplayHybridPlanChecks
 {
-    static void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
+    static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new Exception(message);
+        }
+    }
     static void Reject<T>(Action action, string message) where T : Exception
     { try { action(); } catch (T) { return; } throw new Exception(message); }
 
@@ -10,6 +16,7 @@ internal static class ReplayHybridPlanChecks
     {
         // Metadata fixtures test selection/epoch math only, never decoding.
         foreach (int fps in new[] { 24, 60, 120 })
+        {
             foreach (int seconds in new[] { 1, 300, 1800 })
             {
                 var inputs = Enumerable.Range(0, seconds + 3).Select(n => Input(n * (long)fps, fps, fps)).ToArray();
@@ -23,6 +30,7 @@ internal static class ReplayHybridPlanChecks
                 Require(plan.ClockShift == ReplayHybridPlan.OutputEpoch - (long)Math.Round(interval.Start * 90000),
                     "All selected source streams require one common-clock translation.");
             }
+        }
         const int rate = 60;
         ActiveWarmUp();
         // A silent display interruption left fourteen complete seconds and
@@ -152,7 +160,9 @@ internal static class ReplayHybridPlanChecks
         var pictures = Enumerable.Range(0, count).Select(n => new ReplayTransportPicture(n * 188, Mod(start + n * step), n == 0, 1)).ToArray();
         var audio = new List<ReplayTransportAudio>();
         for (long pts = (long)Math.Ceiling(start / 1920d) * 1920; pts < end; pts += 1920)
+        {
             audio.Add(new(0, Mod(pts), 1024));
+        }
         return new(start / 90000d, end / 90000d, new(188, "metadata-fixture", pictures, audio, [], new byte[] { 1 }, new byte[] { 2 }));
     }
 }

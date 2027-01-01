@@ -18,7 +18,9 @@ internal static class ReplayTransportChecks
         Require(!Directory.Exists(root) || !Directory.EnumerateFileSystemEntries(root).Any(), "Preserve previous file-only attempt.");
         Directory.CreateDirectory(root);
         foreach (var binding in plan.GetProperty("files").EnumerateObject())
+        {
             Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(binding.Name))).Equals(binding.Value.GetString(), StringComparison.OrdinalIgnoreCase), "Bound file changed: " + binding.Name);
+        }
         var sources = plan.GetProperty("sources").EnumerateArray().ToArray();
         Require(sources.Length is > 0 and <= 10, "File-only source count is invalid.");
         var clock = Stopwatch.StartNew(); var cpu = Process.GetCurrentProcess().TotalProcessorTime;
@@ -58,7 +60,13 @@ internal static class ReplayTransportChecks
         }
     }
 
-    static void Require(bool value, string why) { if (!value) throw new Exception(why); }
+    static void Require(bool value, string why)
+    {
+        if (!value)
+        {
+            throw new Exception(why);
+        }
+    }
     static void Reject<T>(Action action, string why) where T : Exception
     {
         try { action(); } catch (T) { return; }
@@ -102,7 +110,13 @@ internal static class ReplayTransportChecks
             "Committing a long deferred zero run must reach the storage/deadline guard and preserve its coded bytes.");
         int stoppedChecks = 0;
         Reject<OperationCanceledException>(() => ReplayTransportReader.Read(new MemoryStream(zeroFixture), zeroFixture.Length, 60, true,
-            () => { if (++stoppedChecks == 2) throw new OperationCanceledException(); }),
+            () =>
+            {
+                if (++stoppedChecks == 2)
+                {
+                    throw new OperationCanceledException();
+                }
+            }),
             "Deferred picture hashing swallowed a guard failure.");
         Require(result.Audio.Count == 2 && result.Audio.All(x => x.Samples == 1024)
             && result.Audio[0].Pts == 251580 && result.Audio[1].Pts == 253500, "ADTS frames spanning TS packets must retain exact AAC coverage.");
@@ -160,7 +174,9 @@ internal static class ReplayTransportChecks
         Reject<NotSupportedException>(() => Read(Fixture(videoGap: true)), "Irregular video clock was silently normalized.");
         Reject<NotSupportedException>(() => Read(Fixture(changeSps: true)), "Changed H264 configuration was silently spliced.");
         foreach (string layout in new[] { "two-pictures", "two-auds", "multislice", "field", "extension", "missing-aud", "continued-slice" })
+        {
             Reject<NotSupportedException>(() => Read(Fixture(layout: layout)), "Unsupported AVC layout was treated as one physical picture: " + layout);
+        }
         Reject<IOException>(() => Read(Fixture(layout: "wrong-pps")), "Unavailable picture parameter set was accepted.");
         Reject<IOException>(() => Read(Fixture(layout: "idr-frame-number")), "Invalid IDR frame number was accepted.");
         Reject<IOException>(() => Read(Fixture(layout: "reserved-bipred")), "Reserved PPS biprediction value was accepted.");
@@ -175,7 +191,10 @@ internal static class ReplayTransportChecks
         Require(shiftedIndex.Pictures.Select(p => p.Pts).SequenceEqual(result.Pictures.Select(p => p.Pts + 180000))
             && shiftedIndex.Audio.Select(a => a.Pts).SequenceEqual(result.Audio.Select(a => a.Pts + 180000)), "Assembly must shift audio and video by the same acquisition clock.");
         var allowedChanges = result.Timing.SelectMany(t => Enumerable.Range((int)t.Offset, 5)).ToHashSet();
-        for (int n = 3; n < good.Length; n += 188) allowedChanges.Add(n);
+        for (int n = 3; n < good.Length; n += 188)
+        {
+            allowedChanges.Add(n);
+        }
         Require(good.Length == shifted.Length && Enumerable.Range(0, good.Length).All(n => allowedChanges.Contains(n) || good[n] == shifted[n]),
             "Assembly changed coded payload or program/configuration bytes.");
         using var wrapped = new MemoryStream();
@@ -203,8 +222,10 @@ internal static class ReplayTransportChecks
         new ReplayTransportWriter(fullPrefix).AppendVideoPrefix(new ShortReads(good), result, 0, result.Pictures.Count);
         Require(fullVideo.ToArray().SequenceEqual(fullPrefix.ToArray()), "A complete video prefix changed coded transport bytes.");
         foreach (int count in new[] { 0, result.Pictures.Count + 1 })
+        {
             Reject<IOException>(() => new ReplayTransportWriter(new MemoryStream()).AppendVideoPrefix(new MemoryStream(good), result, 0, count),
                 "An invalid prefix picture count was accepted.");
+        }
         var dependent = result with { Pictures = result.Pictures.Select((p, n) => n == 0 ? p with { Idr = false } : p).ToArray() };
         Reject<IOException>(() => new ReplayTransportWriter(new MemoryStream()).AppendVideoPrefix(new MemoryStream(good), dependent, 0, 1),
             "A dependent video prefix was accepted.");
@@ -233,7 +254,10 @@ internal static class ReplayTransportChecks
         foreach (byte value in section[..^4])
         {
             crc ^= (uint)value << 24;
-            for (int bit = 0; bit < 8; bit++) crc = (crc << 1) ^ ((crc & 0x80000000) != 0 ? 0x04c11db7u : 0);
+            for (int bit = 0; bit < 8; bit++)
+            {
+                crc = (crc << 1) ^ ((crc & 0x80000000) != 0 ? 0x04c11db7u : 0);
+            }
         }
         section[^4] = (byte)(crc >> 24); section[^3] = (byte)(crc >> 16); section[^2] = (byte)(crc >> 8); section[^1] = (byte)crc;
         section.CopyTo(output, start); return output;
@@ -242,12 +266,18 @@ internal static class ReplayTransportChecks
     // Structural coded-byte fixture, not decodable-picture qualification.
     internal static byte[] VideoSequence(int frames,long firstPts,bool differentConfiguration=false)
     {
-        if(frames is <1 or >120 || firstPts<63000)throw new ArgumentOutOfRangeException(nameof(frames));
+        if(frames is <1 or >120 || firstPts<63000)
+        {
+            throw new ArgumentOutOfRangeException(nameof(frames));
+        }
         byte[] seed=Fixture();
         var packets=Enumerable.Range(0,seed.Length/188).Select(n=>seed.AsSpan(n*188,188).ToArray()).ToArray();
         int Pid(byte[] p)=>((p[1]&31)<<8)|p[2];
         var video=packets.Where(p=>Pid(p)==256).ToArray();
-        if(video.Length!=2)throw new IOException("Video fixture template changed.");
+        if(video.Length!=2)
+        {
+            throw new IOException("Video fixture template changed.");
+        }
         using var output=new MemoryStream();
         foreach(var original in packets.Where(p=>Pid(p) is 0 or 4096))
         {
@@ -257,7 +287,13 @@ internal static class ReplayTransportChecks
                 byte[] section=[2,0xb0,0x12,0,1,0xc1,0,0,0xe1,0,0xf0,0,27,0xe1,0,0xf0,0];
                 uint crc=uint.MaxValue;
                 foreach(byte value in section)
-                {crc^=(uint)value<<24;for(int bit=0;bit<8;bit++)crc=(crc<<1)^((crc&0x80000000)!=0?0x04c11db7u:0);}
+                {
+                    crc^=(uint)value<<24;
+                    for(int bit=0;bit<8;bit++)
+                    {
+                        crc=(crc<<1)^((crc&0x80000000)!=0?0x04c11db7u:0);
+                    }
+                }
                 byte[] payload=new byte[]{0}.Concat(section).Concat(new[]{(byte)(crc>>24),(byte)(crc>>16),(byte)(crc>>8),(byte)crc}).ToArray();
                 packet=Enumerable.Repeat((byte)255,188).ToArray();
                 packet[0]=0x47;packet[1]=0x50;packet[2]=0;packet[3]=0x30;packet[4]=(byte)(183-payload.Length);packet[5]=0;
@@ -278,12 +314,20 @@ internal static class ReplayTransportChecks
                 packet[9]=(byte)(pcr>>1);packet[10]=(byte)(((pcr&1)<<7)|0x7e);packet[11]=0;
             }
             if(n==0 && differentConfiguration)
+            {
                 for(int at=start;at+6<packet.Length;at++)
+                {
                     if(packet[at]==0 && packet[at+1]==0 && packet[at+2]==1 && packet[at+3]==0x67){packet[at+6]=32;break;}
+                }
+            }
             if(n!=0)
+            {
                 for(int at=start;at+4<packet.Length;at++)
+                {
                     if(packet[at]==0 && packet[at+1]==0 && packet[at+2]==1 && packet[at+3]==0x41)
                     {packet[at+4]=(byte)(0xe0|((n&15)<<1)|1);break;}
+                }
+            }
             output.Write(packet);
         }
         return output.ToArray();
@@ -358,7 +402,10 @@ internal static class ReplayTransportChecks
             foreach (byte value in bytes)
             {
                 crc ^= (uint)value << 24;
-                for (int bit = 0; bit < 8; bit++) crc = (crc << 1) ^ ((crc & 0x80000000) != 0 ? 0x04c11db7u : 0);
+                for (int bit = 0; bit < 8; bit++)
+                {
+                    crc = (crc << 1) ^ ((crc & 0x80000000) != 0 ? 0x04c11db7u : 0);
+                }
             }
             return new byte[] { 0 }.Concat(bytes).Concat(new[] { (byte)(crc >> 24), (byte)(crc >> 16), (byte)(crc >> 8), (byte)crc }).ToArray();
         }
@@ -393,7 +440,10 @@ internal static class ReplayTransportChecks
         {
             var bytes = new List<byte>();
             void Nal(int type, byte[] rbsp) { bytes.AddRange(new byte[] { 0, 0, 1, (byte)type }); bytes.AddRange(rbsp); }
-            if (layout != "missing-aud") Nal(9, [0xf0]);
+            if (layout != "missing-aud")
+            {
+                Nal(9, [0xf0]);
+            }
             if (sps)
             {
                 Nal(0x67, new byte[] { 0x42, 0, (byte)(changed ? 32 : 31) }.Concat(Bits(Ue(0) + Ue(0) + Ue(2) + Ue(1) + "0" + Ue(19) + Ue(11)
@@ -403,9 +453,14 @@ internal static class ReplayTransportChecks
             byte[] slice = Bits(Ue(layout == "continued-slice" ? 1 : 0) + Ue(idr ? 2 : 0) + Ue(layout == "wrong-pps" ? 1 : 0)
                 + (layout == "idr-frame-number" || !idr ? "0001" : "0000") + (idr ? Ue(0) : "") + "1");
             Nal(layout == "extension" ? 0x74 : idr ? 0x65 : 0x41, slice.Concat(codedPayload ?? []).ToArray());
-            if (layout == "two-auds") Nal(9, [0xf0]);
+            if (layout == "two-auds")
+            {
+                Nal(9, [0xf0]);
+            }
             if (layout is "two-pictures" or "two-auds" or "multislice")
+            {
                 Nal(idr ? 0x65 : 0x41, layout == "multislice" ? Bits(Ue(10) + Ue(idr ? 2 : 0) + Ue(0) + "0000" + Ue(0) + "1") : slice);
+            }
             return bytes.ToArray();
         }
         byte[] audio = new byte[audioCrc ? 202 : 200]; int declaredAudioLength = audioFrameLength + (audioCrc ? 2 : 0);

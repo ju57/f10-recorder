@@ -9,38 +9,64 @@ internal static class ReplayMp4PacketWriterChecks
     sealed class LargeOffsetStream : Stream
     {
         internal const long Prefix = 5_000_000_000L;
-        readonly MemoryStream body;
-        readonly byte[] header = new byte[16];
-        long position;
+        readonly MemoryStream _body;
+        readonly byte[] _header = new byte[16];
+        long _position;
         internal LargeOffsetStream(byte[] bytes)
         {
-            body=new(bytes,false);
-            BinaryPrimitives.WriteUInt32BigEndian(header, 1);
-            "free"u8.CopyTo(header.AsSpan(4));
-            BinaryPrimitives.WriteUInt64BigEndian(header.AsSpan(8), Prefix);
+            _body=new(bytes,false);
+            BinaryPrimitives.WriteUInt32BigEndian(_header, 1);
+            "free"u8.CopyTo(_header.AsSpan(4));
+            BinaryPrimitives.WriteUInt64BigEndian(_header.AsSpan(8), Prefix);
         }
         public override bool CanRead => true;
         public override bool CanSeek => true;
         public override bool CanWrite => false;
-        public override long Length => Prefix + body.Length;
-        public override long Position { get => position; set { if(value<0)throw new IOException("Negative offset.");position=value; } }
+        public override long Length => Prefix + _body.Length;
+        public override long Position
+        {
+            get => _position;
+            set
+            {
+                if(value<0)
+                {
+                    throw new IOException("Negative offset.");
+                }
+                _position=value;
+            }
+        }
         public override int Read(byte[] bytes,int offset,int count) => Read(bytes.AsSpan(offset,count));
         public override int Read(Span<byte> bytes)
         {
-            if(position<Prefix)
+            if(_position<Prefix)
             {
-                if(position>=header.Length)throw new IOException("Parser read skipped free payload.");
-                int count=Math.Min(bytes.Length,header.Length-(int)position);
-                header.AsSpan((int)position,count).CopyTo(bytes);position+=count;return count;
+                if(_position>=_header.Length)
+                {
+                    throw new IOException("Parser read skipped free payload.");
+                }
+                int count=Math.Min(bytes.Length,_header.Length-(int)_position);
+                _header.AsSpan((int)_position,count).CopyTo(bytes);
+                _position+=count;
+                return count;
             }
-            body.Position=position-Prefix;int read=body.Read(bytes);position+=read;return read;
+            _body.Position=_position-Prefix;
+            int read=_body.Read(bytes);
+            _position+=read;
+            return read;
         }
         public override void Write(byte[] bytes,int offset,int count) => Write(bytes.AsSpan(offset,count));
         public override void Write(ReadOnlySpan<byte> bytes) => throw new NotSupportedException();
-        public override long Seek(long offset,SeekOrigin origin) => Position=checked(offset+(origin==SeekOrigin.Begin?0:origin==SeekOrigin.Current?position:Length));
+        public override long Seek(long offset,SeekOrigin origin) => Position=checked(offset+(origin==SeekOrigin.Begin?0:origin==SeekOrigin.Current?_position:Length));
         public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Flush() => body.Flush();
-        protected override void Dispose(bool disposing) { if(disposing)body.Dispose();base.Dispose(disposing); }
+        public override void Flush() => _body.Flush();
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing)
+            {
+                _body.Dispose();
+            }
+            base.Dispose(disposing);
+        }
     }
     sealed class FaultStream : MemoryStream
     {
@@ -48,14 +74,39 @@ internal static class ReplayMp4PacketWriterChecks
         public override long Position
         {
             get => Fault == "position" ? throw new IOException("Injected position failure.") : base.Position;
-            set { if (Fault == "seek") throw new IOException("Injected seek failure."); base.Position = value; }
+            set
+            {
+                if (Fault == "seek")
+                {
+                    throw new IOException("Injected seek failure.");
+                }
+                base.Position = value;
+            }
         }
         public override void Write(ReadOnlySpan<byte> bytes)
-        { if (Fault == "write") throw new IOException("Injected write failure."); base.Write(bytes); }
+        {
+            if (Fault == "write")
+            {
+                throw new IOException("Injected write failure.");
+            }
+            base.Write(bytes);
+        }
         public override void Flush()
-        { if (Fault == "flush") throw new IOException("Injected flush failure."); base.Flush(); }
+        {
+            if (Fault == "flush")
+            {
+                throw new IOException("Injected flush failure.");
+            }
+            base.Flush();
+        }
     }
-    static void Require(bool value, string why) { if (!value) throw new Exception(why); }
+    static void Require(bool value, string why)
+    {
+        if (!value)
+        {
+            throw new Exception(why);
+        }
+    }
     static void Reject(Action action, string why)
     { try { action(); } catch (IOException) { return; } throw new Exception(why); }
     static void CheckSeparate(byte[] original, ReplayMp4Index source,
@@ -74,9 +125,18 @@ internal static class ReplayMp4PacketWriterChecks
         using var output = new MemoryStream();
         var writer = new ReplayMp4PacketWriter(output, 60, 0, video.Sps, video.Pps, 60, 1024, 48000, expected,
             layout: AudioTrackLayout.Separate);
-        foreach (var sample in video.Samples) writer.Video(original.AsSpan((int)sample.Offset, sample.Bytes), sample.Idr);
-        foreach (var sample in audio.Samples) writer.Audio(original.AsSpan((int)sample.Offset, sample.Bytes));
-        for (int n = 0; n < mic.Length; n++) writer.Microphone(new byte[] { 17, (byte)n });
+        foreach (var sample in video.Samples)
+        {
+            writer.Video(original.AsSpan((int)sample.Offset, sample.Bytes), sample.Idr);
+        }
+        foreach (var sample in audio.Samples)
+        {
+            writer.Audio(original.AsSpan((int)sample.Offset, sample.Bytes));
+        }
+        for (int n = 0; n < mic.Length; n++)
+        {
+            writer.Microphone(new byte[] { 17, (byte)n });
+        }
         writer.Complete();
         ReplayMp4Index Read() => ReplayMp4Reader.Read(output, output.Length, interval, 60, true, layout: AudioTrackLayout.Separate);
         var index = Read();
@@ -116,14 +176,23 @@ internal static class ReplayMp4PacketWriterChecks
                 mux.Video(original.AsSpan((int)sample.Offset,sample.Bytes),sample.Idr);
             }
             var firstAudio=audio.Samples[0];
-            for(int n=0;n<packets;n++)mux.Audio(original.AsSpan((int)firstAudio.Offset,firstAudio.Bytes));
+            for(int n=0;n<packets;n++)
+            {
+                mux.Audio(original.AsSpan((int)firstAudio.Offset,firstAudio.Bytes));
+            }
             if (separate)
-                for(int n=0;n<packets;n++)mux.Microphone(original.AsSpan((int)firstAudio.Offset,firstAudio.Bytes));
+            {
+                for(int n=0;n<packets;n++)
+                {
+                    mux.Microphone(original.AsSpan((int)firstAudio.Offset,firstAudio.Bytes));
+                }
+            }
             mux.Complete();
             byte[] bytes=output.ToArray();int tables=0;
             // Independently relocate every generated co64 entry behind a legal
             // virtual5GB free box. Native qualification tests a real large mdat.
             for(int at=0;at<bytes.Length-16;at++)
+            {
                 if(bytes.AsSpan(at+4,4).SequenceEqual("co64"u8))
                 {
                     int count=checked((int)BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(at+12)));
@@ -136,6 +205,7 @@ internal static class ReplayMp4PacketWriterChecks
                     }
                     tables++;at+=16+8*count-1;
                 }
+            }
             Require(tables==(separate ? 3 : 2),"Missing generated co64 tables.");
             using var relocated=new LargeOffsetStream(bytes);
             var observed=ReplayMp4Reader.Read(relocated,relocated.Length,new(0,1800,1800),60,true,layout:layout);
@@ -147,16 +217,26 @@ internal static class ReplayMp4PacketWriterChecks
             Console.WriteLine($"Passed {layout} generated thirty-minute tables with 108000 pictures, 84376 packets per audio track and virtual 5 GB offsets. No media decoding.");
         }
         foreach (bool enabledAudio in new[] { false, true })
+        {
         foreach (double phase in new[] { 0d, .0096208333333333 })
         {
             using var output = new MemoryStream();
             var mux = new ReplayMp4PacketWriter(output, 60, phase, video.Sps, video.Pps, 60,
                 enabledAudio ? 1024 : 0, enabledAudio ? 48000 : 0, enabledAudio ? expectedAudio : null);
             foreach (var track in source.Tracks.Where(t => enabledAudio || t.Kind == "vide"))
+                {
                 foreach (var sample in track.Samples)
                 {
                     var bytes = original.AsSpan((int)sample.Offset, sample.Bytes);
-                    if (track.Kind == "vide") mux.Video(bytes, sample.Idr); else mux.Audio(bytes);
+                        if (track.Kind == "vide")
+                        {
+                            mux.Video(bytes, sample.Idr);
+                        }
+                        else
+                        {
+                            mux.Audio(bytes);
+                        }
+                }
                 }
             mux.Complete(); long length = output.Length;
             Require(mux.State == ReplayMp4WriterState.Completed, "Completed packet mux did not attest finalized/flushed metadata.");
@@ -167,6 +247,7 @@ internal static class ReplayMp4PacketWriterChecks
             Reject(mux.Complete, "Repeated finalization was accepted.");
             Reject(() => mux.Video(original.AsSpan((int)video.Samples[0].Offset, video.Samples[0].Bytes), true), "Finalized packet mux accepted another picture.");
             Require(output.Length == length, "Rejected mutation changed a finalized file.");
+        }
         }
         using (var output = new MemoryStream())
         {
@@ -179,7 +260,13 @@ internal static class ReplayMp4PacketWriterChecks
         {
             using var output = new FaultStream(); bool failGuard = false;
             var mux = new ReplayMp4PacketWriter(output, 60, 0, video.Sps, video.Pps, 60, 0, 0, null,
-                () => { if (failGuard) throw new IOException("Injected guard failure."); });
+                () =>
+                {
+                    if (failGuard)
+                    {
+                        throw new IOException("Injected guard failure.");
+                    }
+                });
             if (fault is "position" or "write")
             {
                 output.Fault = fault;
@@ -187,7 +274,10 @@ internal static class ReplayMp4PacketWriterChecks
             }
             else
             {
-                foreach (var sample in video.Samples) mux.Video(original.AsSpan((int)sample.Offset, sample.Bytes), sample.Idr);
+                foreach (var sample in video.Samples)
+                {
+                    mux.Video(original.AsSpan((int)sample.Offset, sample.Bytes), sample.Idr);
+                }
                 output.Fault = fault; failGuard = fault == "guard";
                 Reject(mux.Complete, "Finalization fault was ignored: " + fault);
             }
