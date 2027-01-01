@@ -11,20 +11,23 @@ internal static partial class ReplayCalibrationRun
     // all packets after the retained prefix are generated, never device data.
     sealed class StartupPort(string id, bool other, ProbeSink.Row[] prefix, int stopAfter = 6000) : IPlaybackSignalPort
     {
-        readonly float[] pcm = new float[960];
-        int index;
+        readonly float[] _pcm = new float[960];
+        int _index;
         public void Observe() { }
         public void Play() { }
-        public void Dispose() => Array.Clear(pcm);
+        public void Dispose() => Array.Clear(_pcm);
         public void Pump(IPlaybackPacketSink sink)
         {
-            if (index >= stopAfter) return;
+            if (_index >= stopAfter)
+            {
+                return;
+            }
             var last = prefix[^1];
-            int extra = index - prefix.Length + 1;
-            var row = extra <= 0 ? prefix[index] :
+            int extra = _index - prefix.Length + 1;
+            var row = extra <= 0 ? prefix[_index] :
                 new ProbeSink.Row(480, checked(last.Position + (ulong)extra * 480), checked(last.Qpc100ns + extra * 100000L), 0);
-            PlaybackSignal.Fill(other, index++ * 480, pcm);
-            sink.Packet(id, row.Position, row.Qpc100ns, row.Flags, pcm);
+            PlaybackSignal.Fill(other, _index++ * 480, _pcm);
+            sink.Packet(id, row.Position, row.Qpc100ns, row.Flags, _pcm);
         }
     }
 
@@ -44,7 +47,14 @@ internal static partial class ReplayCalibrationRun
             cutoffs = markers = 0;
             var result = RunSignalTake("A", "B", (id, other) =>
                 new StartupPort(id, other, other ? b : a, other ? stopB : 6000),
-                () => now, (marker, _) => { if (marker != 0) markers++; return () => now; },
+                () => now, (marker, _) =>
+                {
+                    if (marker != 0)
+                    {
+                        markers++;
+                    }
+                    return () => now;
+                },
                 _ => now += 100000, () => { }, CancellationToken.None, () => cutoffs++);
             Require(result.Origin == start && now == start + 600000000 && cutoffs == 1 && markers == 12 &&
                 result.A.Length == 24 && result.B.Length == 24, "Startup altered the cue schedule.");
@@ -93,7 +103,9 @@ internal static partial class ReplayCalibrationRun
             using var sink = new PlaybackWitnessStartup("A", false, origin);
             float[] zeros = new float[960];
             for (int i = 0; i < 10; i++)
+            {
                 sink.Packet("A", (ulong)i * 480, origin + i * 100000L, 0, zeros);
+            }
             sink.Packet("A", 4800, origin + 1000000, 0, zeros.AsSpan(0, frames * 2));
             Require(sink.Ready != null, "Missing stable packet sequence.");
             sink.Check(admission);

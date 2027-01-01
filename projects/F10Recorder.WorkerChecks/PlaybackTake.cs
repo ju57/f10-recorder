@@ -25,14 +25,20 @@ internal static partial class ReplayCalibrationRun
             // Cues start on 250 ms boundaries and return to black 100 ms
             // later. Place health checks midway through the remaining gap.
             nextCheck = origin + 1750000;
-            if (schedule != null) schedule.Origin100ns = origin;
+            if (schedule != null)
+            {
+                schedule.Origin100ns = origin;
+            }
             return (first = new(a, false, origin), second = new(b, true, origin));
         }
         bool Step()
         {
             token.ThrowIfCancellationRequested();
             long now = now100ns();
-            if (schedule != null) schedule.LastLoop100ns = now;
+            if (schedule != null)
+            {
+                schedule.LastLoop100ns = now;
+            }
             Require(now >= origin && now >= last && (last == 0 || now - last < 1500000), "Signal controller stalled.");
             last = now;
             if (markers.Cues.Count == 0)
@@ -43,7 +49,10 @@ internal static partial class ReplayCalibrationRun
             if (now - origin >= 600000000)
             {
                 Require(markers.Complete, "Incomplete visual evidence at Save cutoff.");
-                if (schedule != null) schedule.Cutoff100ns = now;
+                if (schedule != null)
+                {
+                    schedule.Cutoff100ns = now;
+                }
                 Require(now - origin <= 600500000, "Missed the Save boundary.");
                 atCutoff?.Invoke();
                 return false;

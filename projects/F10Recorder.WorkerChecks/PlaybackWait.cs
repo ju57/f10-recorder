@@ -11,14 +11,14 @@ internal sealed class PlaybackWait : IDisposable
 {
     internal const int DisplayDeadlineMs = 100;
     const uint HighResolution = 2, SynchronizeAndModify = 0x00100002;
-    readonly SafeWaitHandle timer = CreateWaitableTimerExW(IntPtr.Zero, IntPtr.Zero, HighResolution, SynchronizeAndModify);
+    readonly SafeWaitHandle _timer = CreateWaitableTimerExW(IntPtr.Zero, IntPtr.Zero, HighResolution, SynchronizeAndModify);
 
     internal PlaybackWait()
     {
-        if (timer.IsInvalid)
+        if (_timer.IsInvalid)
         {
             var error = new Win32Exception();
-            timer.Dispose();
+            _timer.Dispose();
             throw error;
         }
     }
@@ -41,16 +41,27 @@ internal sealed class PlaybackWait : IDisposable
     {
         long? delay = TimerDelay(remaining100ns);
         if (delay == null) { Thread.Sleep(2); return; }
-        if (delay == 0) return;
+        if (delay == 0)
+        {
+            return;
+        }
         long relative = -delay.Value;
-        if (!SetWaitableTimerEx(timer, ref relative, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0))
+        if (!SetWaitableTimerEx(_timer, ref relative, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0))
+        {
             throw new Win32Exception();
-        uint result = WaitForSingleObject(timer, 100);
-        if (result == uint.MaxValue) throw new Win32Exception();
-        if (result != 0) throw new IOException("Playback timer did not signal within 100 ms.");
+        }
+        uint result = WaitForSingleObject(_timer, 100);
+        if (result == uint.MaxValue)
+        {
+            throw new Win32Exception();
+        }
+        if (result != 0)
+        {
+            throw new IOException("Playback timer did not signal within 100 ms.");
+        }
     }
 
-    public void Dispose() => timer.Dispose();
+    public void Dispose() => _timer.Dispose();
 
     [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
     static extern SafeWaitHandle CreateWaitableTimerExW(IntPtr attributes, IntPtr name, uint flags, uint access);

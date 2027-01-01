@@ -11,7 +11,10 @@ internal static partial class PlaybackRecoveryChecks
     static int CheckMonitor(string folder)
     {
         string root = Path.GetFullPath(folder);
-        if (Directory.Exists(root) || File.Exists(root)) throw new IOException("Fresh monitor directory required.");
+        if (Directory.Exists(root) || File.Exists(root))
+        {
+            throw new IOException("Fresh monitor directory required.");
+        }
         Directory.CreateDirectory(root);
         using var output = new StreamWriter(new FileStream(Path.Combine(root, "polls.jsonl"),
             FileMode.CreateNew, FileAccess.Write)) { AutoFlush = true };
@@ -21,11 +24,11 @@ internal static partial class PlaybackRecoveryChecks
         var cases = CheckFailures();
         Record(new { stimulusFailures = CheckStimulusFailures() });
 
-        var source = new Monitor.Capture(Fixture.Session, Fixture.Epoch, Fixture.StorageRevision);
-        var witness = new Monitor.Witness(10, Fixture.Endpoint, true, true, Panel.Clear, true);
+        var source = new Monitor.Capture(s_fixture.Session, s_fixture.Epoch, s_fixture.StorageRevision);
+        var witness = new Monitor.Witness(10, s_fixture.Endpoint, true, true, Panel.Clear, true);
         void Reject(string name, Monitor.Witness invalid)
         {
-            try { Monitor.Validate(Fixture.Endpoint, new(Snapshot(new(0, true, false)), source, invalid), 10, 20); }
+            try { Monitor.Validate(s_fixture.Endpoint, new(Snapshot(new(0, true, false)), source, invalid), 10, 20); }
             catch (InvalidDataException) { cases.Add(name); return; }
             throw new InvalidOperationException("Accepted " + name);
         }
@@ -39,39 +42,53 @@ internal static partial class PlaybackRecoveryChecks
         // neither the read nor the completion-to-completion gap exceeds 400 ms.
         foreach (int end in new[] { 400, 401 })
         {
-            var c = new PlaybackRecoveryController(Fixture);
-            var observation = new PlaybackRecoveryController.Observation(Fixture.Session, Fixture.Epoch,
-                Fixture.StorageRevision, true, false, true);
+            var c = new PlaybackRecoveryController(s_fixture);
+            var observation = new PlaybackRecoveryController.Observation(s_fixture.Session, s_fixture.Epoch,
+                s_fixture.StorageRevision, true, false, true);
             c.Observe(0, 250, Snapshot(new(250, true, false)), observation);
             try
             {
                 c.Observe(350, end, Snapshot(new(end, true, false)), observation);
-                if (end != 400) throw new InvalidOperationException("Accepted long poll");
+                if (end != 400)
+                {
+                    throw new InvalidOperationException("Accepted long poll");
+                }
             }
             catch (InvalidDataException ex) when (end == 401 && ex.Message == "Poll deadline")
             { cases.Add("poll span"); }
         }
 
         foreach (bool picture in new[] { false, true })
-        foreach (int end in new[] { 1500, 1501 })
         {
-            var c = new PlaybackRecoveryController(Fixture);
-            var observation = new PlaybackRecoveryController.Observation(Fixture.Session, Fixture.Epoch,
-                Fixture.StorageRevision, true, false, true);
-            for (int tick = 0; tick <= 1200; tick += 300)
+            foreach (int end in new[] { 1500, 1501 })
             {
-                var sample = Snapshot(new(tick, true, false));
-                if (picture) sample.Metrics.EncodedFrames = 60;
-                else sample.Metrics.CaptureProgressSeconds = 1;
-                c.Observe(tick, tick + 20, sample, observation);
+                var c = new PlaybackRecoveryController(s_fixture);
+                var observation = new PlaybackRecoveryController.Observation(s_fixture.Session, s_fixture.Epoch,
+                    s_fixture.StorageRevision, true, false, true);
+                for (int tick = 0; tick <= 1200; tick += 300)
+                {
+                    var sample = Snapshot(new(tick, true, false));
+                    if (picture)
+                    {
+                        sample.Metrics.EncodedFrames = 60;
+                    }
+                    else
+                    {
+                        sample.Metrics.CaptureProgressSeconds = 1;
+                    }
+                    c.Observe(tick, tick + 20, sample, observation);
+                }
+                try
+                {
+                    c.Observe(1490, end, Snapshot(new(end, true, false)), observation);
+                    if (end != 1500)
+                    {
+                        throw new InvalidOperationException("Accepted late counter return");
+                    }
+                }
+                catch (InvalidDataException ex) when (end == 1501 && ex.Message == "Video stalled")
+                { cases.Add(picture ? "late picture return" : "late clock return"); }
             }
-            try
-            {
-                c.Observe(1490, end, Snapshot(new(end, true, false)), observation);
-                if (end != 1500) throw new InvalidOperationException("Accepted late counter return");
-            }
-            catch (InvalidDataException ex) when (end == 1501 && ex.Message == "Video stalled")
-            { cases.Add(picture ? "late picture return" : "late clock return"); }
         }
 
         // Real elapsed time and threads, including the two blocking durations
@@ -89,10 +106,19 @@ internal static partial class PlaybackRecoveryChecks
             {
                 Record(entry);
                 if (scenario is not ("stop before prompt" or "stale prompt")
-                    || JsonSerializer.SerializeToElement(entry).GetProperty("kind").GetString() != "transition") return;
+                    || JsonSerializer.SerializeToElement(entry).GetProperty("kind").GetString() != "transition")
+                {
+                    return;
+                }
                 transition = true;
-                if (scenario == "stop before prompt") stop.Cancel();
-                else Thread.Sleep(410);
+                if (scenario == "stop before prompt")
+                {
+                    stop.Cancel();
+                }
+                else
+                {
+                    Thread.Sleep(410);
+                }
             }
             bool lastAway = false;
             long ready = Stopwatch.GetTimestamp();
@@ -105,7 +131,10 @@ internal static partial class PlaybackRecoveryChecks
                 if (cue != 0)
                 {
                     during[cue - 1]++;
-                    if (scenario == "stop") stop.Cancel();
+                    if (scenario == "stop")
+                    {
+                        stop.Cancel();
+                    }
                 }
                 bool away = prompts.Count is 1 or 2;
                 // The device inventory leads the worker by one sample.
@@ -114,7 +143,7 @@ internal static partial class PlaybackRecoveryChecks
                 polls++;
                 var view = scenario == "missing observation" ? Panel.Unknown : missing ? Panel.Unavailable : Panel.Clear;
                 var status = Snapshot(new(at, !away, missing));
-                var w = new Monitor.Witness(Stopwatch.GetTimestamp(), Fixture.Endpoint, !away, true,
+                var w = new Monitor.Witness(Stopwatch.GetTimestamp(), s_fixture.Endpoint, !away, true,
                     view, !away && !missing);
                 maxSpan = Math.Max(maxSpan, Now() - previous);
                 previous = at;
@@ -123,15 +152,25 @@ internal static partial class PlaybackRecoveryChecks
             void Play(Phase phase, CancellationToken token)
             {
                 if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
+                {
                     throw new InvalidOperationException("Cue requires STA");
+                }
                 int which = phase == Phase.Baseline ? 1 : 2;
                 Volatile.Write(ref active, which);
                 try
                 {
-                    if (scenario == "cue fault") throw new IOException("Injected cue fault");
-                    if (NamedCalibrationTone.Chirp().Length != 96000) throw new InvalidOperationException("Cue size");
+                    if (scenario == "cue fault")
+                    {
+                        throw new IOException("Injected cue fault");
+                    }
+                    if (NamedCalibrationTone.Chirp().Length != 96000)
+                    {
+                        throw new InvalidOperationException("Cue size");
+                    }
                     if (token.WaitHandle.WaitOne(which == 1 ? 1182 : 1174))
+                    {
                         token.ThrowIfCancellationRequested();
+                    }
                 }
                 finally
                 {
@@ -142,10 +181,12 @@ internal static partial class PlaybackRecoveryChecks
 
             try
             {
-                Monitor.Run(Fixture, ready, Read, Play, (p, _) => prompts.Add(p), Trace, stop.Token);
+                Monitor.Run(s_fixture, ready, Read, Play, (p, _) => prompts.Add(p), Trace, stop.Token);
                 if (scenario != "success" || !prompts.SequenceEqual(new[] { Phase.Disconnect, Phase.Hold, Phase.Reconnect, Phase.Restored })
                     || during.Min() < 2 || closed != 2 || active != 0)
+                {
                     throw new InvalidOperationException("Missing concurrent observations or cue closure");
+                }
                 Record(new { polls, during, closed, maxSpan, elapsed = Now() });
                 Console.WriteLine($"Observed {polls} polls including {during[0]} and {during[1]} during cues.");
             }
@@ -158,7 +199,9 @@ internal static partial class PlaybackRecoveryChecks
             catch (InvalidDataException ex) when (scenario == "missing observation"
                 && ex.Message == "Missing, stale or incompatible observation") { cases.Add(scenario); }
             if (active != 0 || scenario != "success" && (prompts.Count != 0 || closed != (scenario == "missing observation" ? 0 : 1)))
+            {
                 throw new InvalidOperationException("Cue cleanup or unexpected operator prompt");
+            }
         }
         Record(new { simulated = true, passed = true, cases });
         Console.WriteLine($"Passed {cases.Count} rejection checks. Synthetic observations only.");
