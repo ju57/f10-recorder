@@ -269,10 +269,12 @@ internal static partial class ReplayCalibrationRun
                         });
                     }
                 }
-                finally { if (index == 0)
+                finally
                 {
-                    release.Set();
-                }
+                    if (index == 0)
+                    {
+                        release.Set();
+                    }
                 }
                 var done = WaitForLayoutSave(call, status, ack, token);
                 Require(source.Pipeline != null && File.Exists(done.Message) && !files.Contains(done.Message)
