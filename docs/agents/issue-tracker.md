@@ -34,6 +34,13 @@ reconcile uncertain outcomes before retrying.
 - Fetch a ticket by reading the issue, comments and relationships.
 - Resolve a ticket by following [delivery and closeout](#delivery-and-closeout).
 
+For `implement-spec`:
+
+- Apply [delivery and closeout](#delivery-and-closeout) to draft PR
+  references from the first integration merge.
+- Follow [assignment maintenance](../development.md#assignment-maintenance)
+  for all participating worktrees, including integration.
+
 ## Backlog maintenance
 
 Limit maintenance to the assigned scope. Perform comprehensive
