@@ -18,7 +18,10 @@ internal static class CalibrationFixturePublication
     internal static void Publish(string root, object value, Action<string> duringWrite = null)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(value);
-        if (bytes.Length == 0 || bytes.Length > MaximumBytes) throw new IOException("Fixture readiness exceeds its bounded document size.");
+        if (bytes.Length == 0 || bytes.Length > MaximumBytes)
+        {
+            throw new IOException("Fixture readiness exceeds its bounded document size.");
+        }
         string pending = Path.Combine(root, PendingName), ready = Path.Combine(root, ReadyName);
         using (var output = new FileStream(pending, FileMode.CreateNew, FileAccess.Write,
             FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.WriteThrough))
@@ -32,7 +35,10 @@ internal static class CalibrationFixturePublication
     internal static JsonDocument Read(string root)
     {
         using var input = new FileStream(Path.Combine(root, ReadyName), FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (input.Length <= 0 || input.Length > MaximumBytes) throw new IOException("Fixture readiness document is empty or oversized.");
+        if (input.Length <= 0 || input.Length > MaximumBytes)
+        {
+            throw new IOException("Fixture readiness document is empty or oversized.");
+        }
         return JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 8 });
     }
 }

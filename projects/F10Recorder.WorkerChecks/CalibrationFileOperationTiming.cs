@@ -12,19 +12,21 @@ internal sealed record CalibrationFileOperationTiming(string Path, string Operat
 internal sealed class CalibrationFileOperationSummary
 {
     internal sealed record Entry(long Count, long Failures, CalibrationFileOperationTiming Slowest);
-    readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     internal void Record(CalibrationFileOperationTiming row)
     {
         if (row.Operation is not ("open" or "observe" or "close" or "refresh"))
+        {
             throw new ArgumentException("Unknown metadata operation.");
+        }
         string kind = row.Path.EndsWith(".ts", StringComparison.OrdinalIgnoreCase) ? "ts" : "mp4";
         string key = kind + ":" + row.Operation;
         row = row with { Path = ReplayOutputDemand.Bounded(row.Path, 512) };
-        entries.TryGetValue(key, out var previous);
-        entries[key] = new((previous?.Count ?? 0) + 1, (previous?.Failures ?? 0) + (row.Succeeded ? 0 : 1),
+        _entries.TryGetValue(key, out var previous);
+        _entries[key] = new((previous?.Count ?? 0) + 1, (previous?.Failures ?? 0) + (row.Succeeded ? 0 : 1),
             previous == null || row.Milliseconds >= previous.Slowest.Milliseconds ? row : previous.Slowest);
     }
-    internal Dictionary<string, Entry> Snapshot() => new(entries, StringComparer.Ordinal);
+    internal Dictionary<string, Entry> Snapshot() => new(_entries, StringComparer.Ordinal);
 }
 
 internal static class CalibrationOperationClock

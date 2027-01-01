@@ -7,7 +7,10 @@ internal static class ReplayCalibrationModelChecks
 {
     static void Require(bool condition, string message)
     {
-        if (!condition) throw new InvalidOperationException(message);
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
     }
 
     static ReplayReferenceModel Model(long residual = 0, long extra = 0) =>
@@ -89,9 +92,11 @@ internal static class ReplayCalibrationModelChecks
             (Name: "open-selection", Selection: selection with { Closed = false }, Scope: "reference-scope"),
             (Name: "insufficient-history", Selection: selection with { End = 2 }, Scope: "reference-scope")
         })
+        {
             Check(item.Name + "-unmeasured-before-storage", () =>
                 Require(Model().Estimate(item.Selection, item.Scope, null).Kind == ReplayOutputEvidenceKind.Unmeasured,
                     "Out-of-envelope selection must remain unmeasured without observing the destination."));
+        }
 
         string report = Path.Combine(root, "calibration-model-checks.json");
         using (var output = new FileStream(report, FileMode.CreateNew, FileAccess.Write, FileShare.Read))

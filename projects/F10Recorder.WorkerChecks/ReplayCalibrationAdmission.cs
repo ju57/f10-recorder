@@ -13,15 +13,18 @@ internal enum CalibrationAdmissionMode { Capture, ValidateOnly, CheckLaunch }
 internal static partial class ReplayCalibrationRun
 {
     internal const string FinalAdmissionKind = "final-calibration-admission-v1";
-    static readonly string[] CommonAdmissionRoles = ["source-manifest", "host-facts", "preservation-before", "run-instructions", "retained-attempt", "resources", "rehearsal"];
-    static readonly string[] OutsideAdmissionRoles = ["outside-storage-baseline", "outside-inventory", "outside-inventory-plan", "outside-forward-envelope", "outside-outstanding-writes", "fresh-candidate-qualification"];
+    static readonly string[] s_commonAdmissionRoles = ["source-manifest", "host-facts", "preservation-before", "run-instructions", "retained-attempt", "resources", "rehearsal"];
+    static readonly string[] s_outsideAdmissionRoles = ["outside-storage-baseline", "outside-inventory", "outside-inventory-plan", "outside-forward-envelope", "outside-outstanding-writes", "fresh-candidate-qualification"];
     static Dictionary<string, string> PreparedEvidenceRoles(string admission, Dictionary<string, string> files)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string role in CommonAdmissionRoles.Concat(OutsideAdmissionRoles).Concat([WindowRecoveryRole,"composite-training-bindings","prior-failed-attempt","duration-failure-disposition","coverage-freeze",FiveMinuteContractRole,PresentationMethod.Role]))
+        foreach (string role in s_commonAdmissionRoles.Concat(s_outsideAdmissionRoles).Concat([WindowRecoveryRole,"composite-training-bindings","prior-failed-attempt","duration-failure-disposition","coverage-freeze",FiveMinuteContractRole,PresentationMethod.Role]))
         {
             string path = Path.Combine(admission, role == "run-instructions" ? "RUN.md" : role + ".json");
-            if (files.ContainsKey(path)) result.Add(role, path);
+            if (files.ContainsKey(path))
+            {
+                result.Add(role, path);
+            }
         }
         return result;
     }
@@ -51,7 +54,12 @@ internal static partial class ReplayCalibrationRun
             { Require(names.Add(property.Name), "Duplicate JSON member: " + property.Name); RequireUniqueJsonMembers(property.Value); }
         }
         else if (value.ValueKind == JsonValueKind.Array)
-            foreach (var item in value.EnumerateArray()) RequireUniqueJsonMembers(item);
+        {
+            foreach (var item in value.EnumerateArray())
+            {
+                RequireUniqueJsonMembers(item);
+            }
+        }
     }
     static int MinimumFixedPurposeSeconds(CalibrationPlan plan)
         => ContextQualification(plan) ? 1200 : DurationRetainedHistory(plan) && plan.ReplayMinutes == 1 ? 2400 : 3600;
@@ -94,18 +102,29 @@ internal static partial class ReplayCalibrationRun
             && root.GetProperty("watchStatusFile").GetString() == Path.Combine(directory, "NEXT-HANDOFF.json")
             && !root.TryGetProperty("fault", out _) && !root.TryGetProperty("lifecycleMode", out _), "Final controller contract or owned paths changed.");
         foreach (string role in new[] { "entryPath", "runtimeManifest", "controllerRuntime" })
+        {
             Require(plan.Files.ContainsKey(root.GetProperty(role).GetString()), "Final controller/runtime role is unbound: " + role);
+        }
         DateTime created = root.GetProperty("createdUtc").GetDateTime(), expires = root.GetProperty("expiresUtc").GetDateTime();
         Require(created.Kind == DateTimeKind.Utc && expires.Kind == DateTimeKind.Utc && created <= DateTime.UtcNow
             && DateTime.UtcNow.AddSeconds(plan.DeadlineSeconds) < expires, "Final admission expired or full execution window does not fit.");
         DateTime purpose = root.GetProperty("originalPurposeDeadlineUtc").GetDateTime();
         Require(FixedPurposeWindowValid(plan, purpose, expires, DateTime.UtcNow),
             $"Fixed purpose window must retain{MinimumFixedPurposeSeconds(plan) / 60}minutes and fit the admitted deadline without reset.");
-        if(OwnedHistoryRepair(plan))ValidateOwnedHistoryPriorAttempt(plan,root.GetProperty("originalPurposeDeadlineUtc").GetString());
+        if(OwnedHistoryRepair(plan))
+        {
+            ValidateOwnedHistoryPriorAttempt(plan,root.GetProperty("originalPurposeDeadlineUtc").GetString());
+        }
         Require(!Directory.Exists(plan.Root) && !File.Exists(plan.Root) && Path.GetFullPath(plan.Root).StartsWith(
             Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "Final admission requires a fresh task artifact root.");
-        if (FiveMinuteStorage(plan)) _ = ReadFiveMinuteContract(plan);
-        else if (ContextQualification(plan)) _ = ReadContextFreeze(plan);
+        if (FiveMinuteStorage(plan))
+        {
+            _ = ReadFiveMinuteContract(plan);
+        }
+        else if (ContextQualification(plan))
+        {
+            _ = ReadContextFreeze(plan);
+        }
         var roles = root.GetProperty("plan").GetProperty("EvidenceRoles");
         Require(roles.ValueKind == JsonValueKind.Object, "Explicit evidence roles must be an object.");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -117,9 +136,21 @@ internal static partial class ReplayCalibrationRun
             Require(!string.IsNullOrWhiteSpace(rolePath) && Path.IsPathFullyQualified(rolePath)
                 && paths.Add(Path.GetFullPath(rolePath)) && plan.Files.ContainsKey(rolePath), "Duplicate, aliased or unbound explicit evidence roles.");
         }
-        foreach (string role in CommonAdmissionRoles) _ = EvidenceRole(plan, role);
-        if (plan.CompositeQualification) foreach (string role in OutsideAdmissionRoles) _ = EvidenceRole(plan, role);
-        if (!plan.CompositeQualification) RequireExactExporterAdmission(plan);
+        foreach (string role in s_commonAdmissionRoles)
+        {
+            _ = EvidenceRole(plan, role);
+        }
+        if (plan.CompositeQualification)
+        {
+            foreach (string role in s_outsideAdmissionRoles)
+            {
+                _ = EvidenceRole(plan, role);
+            }
+        }
+        if (!plan.CompositeQualification)
+        {
+            RequireExactExporterAdmission(plan);
+        }
         ValidateResources(plan);
         if (WindowQualification(plan))
         {
@@ -127,35 +158,60 @@ internal static partial class ReplayCalibrationRun
             Require(root.GetProperty("entryPath").GetString() == WindowControllerFiles().First()
                 && WindowControllerFiles().All(plan.Files.ContainsKey), "Unbound window owner or controller dependency.");
             foreach (var folder in new[] { directory, Path.GetDirectoryName(plan.Root), Path.GetDirectoryName(plan.RecordingFootprint.Scratch) })
+            {
                 PrivateWindowDirectory(folder).Dispose();
+            }
         }
         else if (root.TryGetProperty("effects", out var effects))
+        {
             Require(!effects.TryGetProperty("selectedFixtureWindow", out var selected) || !selected.GetBoolean(),
                 "A selected-window plan cannot launch a monitor capture.");
-        if (Exact14(plan)) plan = VerifyIssue14Execution(plan, root);
-        foreach (var file in plan.Files) Require(HashFile(file.Key) == file.Value, "Runtime identity changed: " + file.Key);
+        }
+        if (Exact14(plan))
+        {
+            plan = VerifyIssue14Execution(plan, root);
+        }
+        foreach (var file in plan.Files)
+        {
+            Require(HashFile(file.Key) == file.Value, "Runtime identity changed: " + file.Key);
+        }
         string runtimeManifest = root.GetProperty("runtimeManifest").GetString();
         Require(new FileInfo(runtimeManifest).Length is > 0 and <= 262144, "Runtime closure manifest exceeds bound.");
         using (var runtime = JsonDocument.Parse(File.ReadAllBytes(runtimeManifest)))
         {
             RequireUniqueJsonMembers(runtime.RootElement);
             Require(runtime.RootElement.EnumerateObject().Count() == 475, "Exact475-member runtime closure required.");
-            foreach (var file in runtime.RootElement.EnumerateObject()) Require(HashFile(file.Name) == file.Value.GetString(), "Runtime closure changed: " + file.Name);
+            foreach (var file in runtime.RootElement.EnumerateObject())
+            {
+                Require(HashFile(file.Name) == file.Value.GetString(), "Runtime closure changed: " + file.Name);
+            }
         }
         string assembly = Path.GetFullPath(typeof(ReplayCalibrationRun).Assembly.Location), host = Path.GetFullPath(Environment.ProcessPath);
         Require(plan.Files.ContainsKey(assembly) && plan.Files.ContainsKey(host), "Own assembly/host is not bound.");
         foreach (string required in new[] { "F10Recorder.Windows.dll", "F10Recorder.Core.dll", "F10Recorder.WorkerChecks.deps.json", "F10Recorder.WorkerChecks.runtimeconfig.json" })
+        {
             Require(plan.Files.ContainsKey(Path.Combine(Path.GetDirectoryName(assembly), required)), "Required runtime dependency is unbound.");
+        }
         MediaDependency.RootDirectory = plan.EngineRoot;
         engine = MediaDependency.ResolveExecutable(); // Static executable verification only; never starts an engine.
         Require(plan.Files.GetValueOrDefault(Path.GetFullPath(engine)) == MediaDependency.ExecutableSha256.ToUpperInvariant(), "Managed engine identity missing.");
         foreach (string image in new[] { "dotnet.exe", "F10Recorder.WorkerChecks.dll", "ffmpeg.exe" })
+        {
             Require(plan.Files.Keys.Count(file => Path.GetFileName(file) == image) == 1, "Final executable role is ambiguous: " + image);
+        }
         Require(plan.Files.Keys.Contains(Path.Combine(Environment.SystemDirectory, "conhost.exe"), StringComparer.OrdinalIgnoreCase), "Console image is unbound.");
-        if (plan.CompositeQualification) ValidateCompositeOutsideBaseline(plan);
+        if (plan.CompositeQualification)
+        {
+            ValidateCompositeOutsideBaseline(plan);
+        }
         if (WindowRecovery(plan))
+        {
             _ = ReadWindowRecovery(plan, WindowBinding(root.GetProperty("environment").GetProperty("EndpointId").GetString()), null);
-        if (CapacityTrainingContinuation(plan)) _ = ReadCompleteCapacityTraining(plan);
+        }
+        if (CapacityTrainingContinuation(plan))
+        {
+            _ = ReadCompleteCapacityTraining(plan);
+        }
         var environment = root.GetProperty("environment");
         Require(environment.GetProperty("os").GetString() == Environment.OSVersion.VersionString
             && environment.GetProperty("machine").GetString() == Environment.MachineName

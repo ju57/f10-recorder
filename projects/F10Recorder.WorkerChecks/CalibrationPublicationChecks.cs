@@ -15,7 +15,10 @@ internal static class CalibrationPublicationChecks
             {
                 ReplayCalibrationRun.WithPublicationGate(gate, () => {
                     preparing.Set();
-                    if (!finishPreparation.Wait(3000)) throw new IOException("Preparation control deadline.");
+                    if (!finishPreparation.Wait(3000))
+                    {
+                        throw new IOException("Preparation control deadline.");
+                    }
                 }, () => { publicationHeldGate = Monitor.IsEntered(gate); published = true; });
             }
             catch (Exception error) { failure = error; }
@@ -25,7 +28,10 @@ internal static class CalibrationPublicationChecks
         try
         {
             publisher.Start();
-            if (!preparing.Wait(2000)) throw new IOException("Publication control did not reach preparation.");
+            if (!preparing.Wait(2000))
+            {
+                throw new IOException("Publication control did not reach preparation.");
+            }
             observer = new Thread(() => { lock (gate) observed.Set(); });
             observer.Start();
             observationDuringPreparation = observed.Wait(1000);
@@ -36,20 +42,31 @@ internal static class CalibrationPublicationChecks
             bool publisherJoined = publisher.Join(3000);
             bool observerJoined = observer?.Join(3000) != false;
             if (!publisherJoined || !observerJoined)
+            {
                 throw new IOException("Publication control threads did not join.");
+            }
         }
-        if (failure != null) throw failure;
+        if (failure != null)
+        {
+            throw failure;
+        }
         if (!observationDuringPreparation)
         {
             Console.Error.WriteLine("FAIL: slow publication preparation blocks the storage observation gate.");
             return 1;
         }
-        if (!published || !publicationHeldGate) throw new IOException("Atomic publication must retain the observation gate.");
+        if (!published || !publicationHeldGate)
+        {
+            throw new IOException("Atomic publication must retain the observation gate.");
+        }
 
         bool renamedAfterFailure = false;
         try { ReplayCalibrationRun.WithPublicationGate(gate, () => throw new IOException("expected"), () => renamedAfterFailure = true); }
         catch (IOException error) when (error.Message == "expected") { }
-        if (renamedAfterFailure) throw new IOException("Failed preparation must reject publication.");
+        if (renamedAfterFailure)
+        {
+            throw new IOException("Failed preparation must reject publication.");
+        }
         var expected = new ReplayFileExtent("volume", "checked", 4096, 123, 4096);
         ReplayCalibrationRun.VerifyPublicationObservation(expected, expected);
         foreach (var changed in new[] { expected with { Volume = "foreign" }, expected with { Identity = "foreign" },
@@ -58,7 +75,10 @@ internal static class CalibrationPublicationChecks
             bool rejected = false;
             try { ReplayCalibrationRun.VerifyPublicationObservation(changed, expected); }
             catch (IOException) { rejected = true; }
-            if (!rejected) throw new IOException("Foreign native output observation must reject bookkeeping.");
+            if (!rejected)
+            {
+                throw new IOException("Foreign native output observation must reject bookkeeping.");
+            }
         }
         Console.WriteLine("Passed: observer progresses during slow preparation; atomic publication holds the gate; preparation failure rejects publication; threads joined.");
         Console.WriteLine("Passed: native publication bookkeeping rejects foreign volume, identity, EOF and allocation unit.");

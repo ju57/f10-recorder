@@ -54,7 +54,11 @@ internal static partial class ReplayCalibrationRun
             Require(row.GetProperty("utc").GetDateTime() <= childStarted, "Creator role was not admitted before creation.");
             return row.GetProperty("ordinal").GetInt32();
         }
-        finally { foreach (var row in rows) row.Dispose(); }
+        finally { foreach (var row in rows)
+        {
+            row.Dispose();
+        }
+        }
     }
     // Qualification-only retrospective evidence, emitted after Cache completion.
     // Never participates in product timing or supplies PID-based cleanup power.

@@ -12,7 +12,10 @@ internal sealed class CalibrationObserverProbe
     internal readonly List<(double Milliseconds, long AllocatedBytes)> Scans = new();
     internal void Record(double milliseconds, long allocatedBytes)
     {
-        if (Scans.Count >= 64) throw new IOException("Observer fixture exceeded64 scans.");
+        if (Scans.Count >= 64)
+        {
+            throw new IOException("Observer fixture exceeded64 scans.");
+        }
         Scans.Add((milliseconds, allocatedBytes));
     }
 }
