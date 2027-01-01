@@ -12,30 +12,30 @@ internal interface IReplaySaveObservationScope : IDisposable
 // One gate serves BOTH eligible snapshots and the full conservative path.
 internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObservationScope
 {
-    readonly Action<Action> serialize;
-    readonly Func<bool> eligible;
-    readonly Func<T> observeLocal;
-    readonly Action conservativeLocal;
-    readonly Func<T, bool> observeGlobal;
-    readonly Func<bool> conservativeGlobal;
-    readonly ReplayStorageObservationGate freshness;
-    readonly List<T> uncertainScopes = [];
-    T current;
-    bool active;
-    volatile bool poisoned;
-    bool hasCompletedEvidence;
+    readonly Action<Action> _serialize;
+    readonly Func<bool> _eligible;
+    readonly Func<T> _observeLocal;
+    readonly Action _conservativeLocal;
+    readonly Func<T, bool> _observeGlobal;
+    readonly Func<bool> _conservativeGlobal;
+    readonly ReplayStorageObservationGate _freshness;
+    readonly List<T> _uncertainScopes = [];
+    T _current;
+    bool _active;
+    volatile bool _poisoned;
+    bool _hasCompletedEvidence;
 
     internal ReplaySaveObservation(Action<Action> serialize, Func<bool> eligible, Func<T> observeLocal,
         Action conservativeLocal, Func<T, bool> observeGlobal, Func<bool> conservativeGlobal,
         ReplayStorageCheckTiming timing = null, Func<long> timestamp = null, long frequency = 0,
         long? admittedAt = null, Func<long> completedEvidenceAt = null)
     {
-        this.serialize = serialize ?? throw new ArgumentNullException(nameof(serialize));
-        this.eligible = eligible ?? throw new ArgumentNullException(nameof(eligible));
-        this.observeLocal = observeLocal ?? throw new ArgumentNullException(nameof(observeLocal));
-        this.conservativeLocal = conservativeLocal ?? throw new ArgumentNullException(nameof(conservativeLocal));
-        this.observeGlobal = observeGlobal ?? throw new ArgumentNullException(nameof(observeGlobal));
-        this.conservativeGlobal = conservativeGlobal ?? throw new ArgumentNullException(nameof(conservativeGlobal));
+        this._serialize = serialize ?? throw new ArgumentNullException(nameof(serialize));
+        this._eligible = eligible ?? throw new ArgumentNullException(nameof(eligible));
+        this._observeLocal = observeLocal ?? throw new ArgumentNullException(nameof(observeLocal));
+        this._conservativeLocal = conservativeLocal ?? throw new ArgumentNullException(nameof(conservativeLocal));
+        this._observeGlobal = observeGlobal ?? throw new ArgumentNullException(nameof(observeGlobal));
+        this._conservativeGlobal = conservativeGlobal ?? throw new ArgumentNullException(nameof(conservativeGlobal));
         // An actual host may supply the completion tick of its genuine prior
         // admission observation, in this exact clock/frequency. Construction
         // time is never relabelled as a native observation. Without an admitted
@@ -51,8 +51,8 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
             }
             return clock();
         }
-        hasCompletedEvidence = admittedAt.HasValue;
-        freshness = new(CompleteGlobal, 100, ReplayCapacityPolicy.CoverageMilliseconds, timing, ReadClock, frequency,
+        _hasCompletedEvidence = admittedAt.HasValue;
+        _freshness = new(CompleteGlobal, 100, ReplayCapacityPolicy.CoverageMilliseconds, timing, ReadClock, frequency,
             completedEvidenceAt: completedEvidenceAt);
     }
     bool CompleteGlobal()
@@ -60,19 +60,19 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
         try
         {
             bool complete;
-            if (current == null)
+            if (_current == null)
             {
-                complete = conservativeGlobal();
+                complete = _conservativeGlobal();
             }
-            else if (current.RequiresConservative)
+            else if (_current.RequiresConservative)
             {
-                conservativeLocal();
+                _conservativeLocal();
                 RequireNotPoisoned();
-                complete = conservativeGlobal();
+                complete = _conservativeGlobal();
             }
             else
             {
-                complete = observeGlobal(current);
+                complete = _observeGlobal(_current);
             }
             RequireNotPoisoned();
             return complete;
@@ -85,8 +85,8 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
     }
     void DisposeScope()
     {
-        var scope = current;
-        current = null;
+        var scope = _current;
+        _current = null;
         try
         {
             scope?.Dispose();
@@ -95,22 +95,22 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
         {
             if (scope != null)
             {
-                uncertainScopes.Add(scope);
+                _uncertainScopes.Add(scope);
             }
-            poisoned = true;
+            _poisoned = true;
             throw;
         }
     }
     void Require()
     {
-        if (poisoned || active)
+        if (_poisoned || _active)
         {
             throw new IOException("Accepted-save observation is uncertain or reentrant.");
         }
     }
     void RequireNotPoisoned()
     {
-        if (poisoned)
+        if (_poisoned)
         {
             throw new IOException("An inner observation failure cannot be swallowed or repaired.");
         }
@@ -119,11 +119,11 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
     // evidence epoch without running callbacks or renewing its timestamp.
     internal void RequireFreshness() => Serialized(() =>
     {
-        if (!hasCompletedEvidence)
+        if (!_hasCompletedEvidence)
         {
             throw new IOException("No completed accepted-save evidence.");
         }
-        freshness.RequireFreshness();
+        _freshness.RequireFreshness();
     });
     void Serialized(Action body)
     {
@@ -131,7 +131,7 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
         bool completed = false;
         try
         {
-            serialize(() =>
+            _serialize(() =>
             {
                 bool entered = false;
                 try
@@ -141,7 +141,7 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
                         throw new IOException("Observation serializer must invoke synchronously, once, on this thread.");
                     }
                     Require();
-                    active = true;
+                    _active = true;
                     entered = true;
                     body();
                     RequireNotPoisoned();
@@ -149,14 +149,14 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
                 }
                 catch
                 {
-                    poisoned = true;
+                    _poisoned = true;
                     throw;
                 }
                 finally
                 {
                     if (entered)
                     {
-                        active = false;
+                        _active = false;
                     }
                 }
             });
@@ -168,7 +168,7 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
         }
         catch
         {
-            poisoned = true;
+            _poisoned = true;
             throw;
         }
     }
@@ -179,7 +179,7 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
         bool supported = false;
         Serialized(() =>
         {
-            bool supportedContext = eligible();
+            bool supportedContext = _eligible();
             RequireNotPoisoned();
             if (!supportedContext)
             {
@@ -187,20 +187,20 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
             }
             try
             {
-                freshness.RequireFreshness();
-                current = observeLocal() ??
+                _freshness.RequireFreshness();
+                _current = _observeLocal() ??
                     throw new IOException("Eligible observation returned no scoped output evidence.");
                 RequireNotPoisoned();
-                if (force || current.RequiresConservative || !hasCompletedEvidence)
+                if (force || _current.RequiresConservative || !_hasCompletedEvidence)
                 {
-                    freshness.CheckNow();
+                    _freshness.CheckNow();
                 }
                 else
                 {
-                    freshness.Check();
+                    _freshness.Check();
                 }
-                hasCompletedEvidence = true;
-                freshness.RequireFreshness();
+                _hasCompletedEvidence = true;
+                _freshness.RequireFreshness();
                 supported = true;
             }
             finally
@@ -213,9 +213,9 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
                 }
                 finally
                 {
-                    current = null;
+                    _current = null;
                 }
-                freshness.RequireFreshness();
+                _freshness.RequireFreshness();
             }
         });
         return supported;
@@ -233,19 +233,19 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
         {
             try
             {
-                freshness.RequireFreshness();
-                conservativeLocal(); // Every callback; no scoped snapshot sharing.
+                _freshness.RequireFreshness();
+                _conservativeLocal(); // Every callback; no scoped snapshot sharing.
                 RequireNotPoisoned();
-                if (force || !hasCompletedEvidence)
+                if (force || !_hasCompletedEvidence)
                 {
-                    freshness.CheckNow();
+                    _freshness.CheckNow();
                 }
                 else
                 {
-                    freshness.Check();
+                    _freshness.Check();
                 }
-                hasCompletedEvidence = true;
-                freshness.RequireFreshness();
+                _hasCompletedEvidence = true;
+                _freshness.RequireFreshness();
             }
             finally
             {
@@ -253,5 +253,5 @@ internal sealed class ReplaySaveObservation<T> where T : class, IReplaySaveObser
             }
         });
     }
-    internal void MarkChanged() => Serialized(freshness.MarkChanged);
+    internal void MarkChanged() => Serialized(_freshness.MarkChanged);
 }

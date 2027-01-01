@@ -51,9 +51,9 @@ internal static class ReplayCapacityMonitoringChecks
         T Read<T>(string name) => (T)typeof(ReplayStorageCoordinator)
             .GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             .GetValue(coordinator);
-        var finish = Read<ManualResetEventSlim>("finish");
-        var query = Read<ReplayCapacityObservation<ReplayStorageAssessment>>("observation");
-        long fresh = Read<long>("lastFresh");
+        var finish = Read<ManualResetEventSlim>("_finish");
+        var query = Read<ReplayCapacityObservation<ReplayStorageAssessment>>("_observation");
+        long fresh = Read<long>("_lastFresh");
         using var entered = new ManualResetEventSlim();
         using var resume = new ManualResetEventSlim();
         bool fault = scenario is ShutdownCase.LateFault or ShutdownCase.PriorStop or ShutdownCase.ActiveFault;
@@ -104,7 +104,7 @@ internal static class ReplayCapacityMonitoringChecks
         }
         Require(fault ? pending.Exception?.InnerException == failure : pending.IsCompletedSuccessfully,
             "The pending task did not deliver the intended result.");
-        Require(Read<long>("lastFresh") == fresh, "Shutdown or query failure refreshed capacity.");
+        Require(Read<long>("_lastFresh") == fresh, "Shutdown or query failure refreshed capacity.");
         if (!absent)
         {
             RequireGrowth();

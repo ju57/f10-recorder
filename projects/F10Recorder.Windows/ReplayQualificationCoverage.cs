@@ -137,11 +137,11 @@ internal static partial class ReplayCalibrationCatalog
         using var doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 });
         Require(doc.RootElement.ValueKind == JsonValueKind.Object, "Evidence must be a JSON object.");
         UniqueProperties(doc.RootElement);
-        var result = JsonSerializer.Deserialize<T>(bytes, CoverageJson);
+        var result = JsonSerializer.Deserialize<T>(bytes, s_coverageJson);
         Require(result != null, "Evidence is absent.");
         return result;
     }
-    static readonly JsonSerializerOptions CoverageJson = new(s_json) { MaxDepth = 32 };
+    static readonly JsonSerializerOptions s_coverageJson = new(s_json) { MaxDepth = 32 };
     internal static string ByteHash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
     internal static string FreezeHash(ReplayCoverageFreeze f) => ReplayReferenceModel.Hash(f with { FreezeHash = null });
     internal static string ConfirmationHash(ReplayCoverageConfirmation c) => ReplayReferenceModel.Hash(c with { ConfirmationHash = null });

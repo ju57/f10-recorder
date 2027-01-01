@@ -99,7 +99,7 @@ internal static class ReplaySnapshotInventoryChecks
             SafeHandle held=null;
             if(handles!=0)
             {
-                var entries=(System.Collections.IDictionary)typeof(ReplaySnapshotInventory).GetField("handles",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(reader);
+                var entries=(System.Collections.IDictionary)typeof(ReplaySnapshotInventory).GetField("_handles",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(reader);
                 held=(SafeHandle)entries[target].GetType().GetProperty("Handle").GetValue(entries[target]);
             }
             using(var append=new FileStream(target,FileMode.Append,FileAccess.Write,FileShare.ReadWrite|FileShare.Delete)){append.Write(new byte[8192]);append.Flush(true);}
@@ -128,7 +128,7 @@ internal static class ReplaySnapshotInventoryChecks
         {
             SafeHandle Held(string path)
             {
-                var entries=(System.Collections.IDictionary)typeof(ReplaySnapshotInventory).GetField("handles",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(reader);
+                var entries=(System.Collections.IDictionary)typeof(ReplaySnapshotInventory).GetField("_handles",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(reader);
                 return (SafeHandle)entries[path].GetType().GetProperty("Handle").GetValue(entries[path]);
             }
             var first=reader.LeaseCompletedInputs([complete]);var second=reader.LeaseCompletedInputs([complete]);
@@ -191,7 +191,7 @@ internal static class ReplaySnapshotInventoryChecks
                     // Keep actual SafeHandle references across Cache shutdown;
                     // an empty dictionary alone would not prove native disposal.
                     var reader=typeof(ReplayCache).GetField("_snapshotInventory",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(cache);
-                    var entries=(System.Collections.IDictionary)typeof(ReplaySnapshotInventory).GetField("handles",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(reader);
+                    var entries=(System.Collections.IDictionary)typeof(ReplaySnapshotInventory).GetField("_handles",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(reader);
                     retained=entries.Values.Cast<object>().Select(e=>(SafeHandle)e.GetType().GetProperty("Handle").GetValue(e)).ToArray();
                     Require(retained.Length>0&&retained.All(h=>!h.IsClosed),"No live native snapshot handle was captured.");
                     var originalEntry=entries[Path.Combine(session,"chunk-000000000.ts")];
@@ -225,7 +225,7 @@ internal static class ReplaySnapshotInventoryChecks
             Require(cache.NativeSnapshotHandleCountForChecks==0,"Native default moved observer opening into capture maintenance.");
             source.Work=(request,check)=>{
                 var reader=typeof(ReplayCache).GetField("_snapshotInventory",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(cache);
-                var entries=(System.Collections.IDictionary)typeof(ReplaySnapshotInventory).GetField("handles",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(reader);
+                var entries=(System.Collections.IDictionary)typeof(ReplaySnapshotInventory).GetField("_handles",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(reader);
                 var originalEntry=entries[original];Require(originalEntry!=null,"Actual native default did not select completed-input reuse.");
                 originals=[(SafeHandle)originalEntry.GetType().GetProperty("Handle").GetValue(originalEntry)];
                 all=entries.Values.Cast<object>().Select(e=>(SafeHandle)e.GetType().GetProperty("Handle").GetValue(e)).ToArray();

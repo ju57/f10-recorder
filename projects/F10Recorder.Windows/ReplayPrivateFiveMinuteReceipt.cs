@@ -12,7 +12,7 @@ internal static partial class ReplayCalibrationCatalog
     sealed record SignedReceipt(byte[] Payload, byte[] Signature);
     sealed record VerifiedPrivateReceipt(string Host, PrivateFiveMinuteBinding Binding,
         ReplayCalibrationAvailability Availability);
-    static VerifiedPrivateReceipt lastPrivateReceipt;
+    static VerifiedPrivateReceipt s_lastPrivateReceipt;
     sealed record FiveMinutePayload(string Revision, int Minutes, string ConsumerExporter, string MeasuredExporter,
         string EvidenceSha256, byte[] ParentBytes, byte[] ContractBytes, byte[] PacketBytes, byte[] ExactBytes);
     sealed record FiveMinuteContract(string Revision, string Exporter, ReplayQualificationContext Context,
@@ -64,7 +64,7 @@ internal static partial class ReplayCalibrationCatalog
         // Capture polls re-read the protected bytes to detect withdrawal. Only a
         // changed receipt needs RSA verification and reconstruction of its model.
         string fileHash = Convert.ToHexString(SHA256.HashData(input));
-        var cached = Volatile.Read(ref lastPrivateReceipt);
+        var cached = Volatile.Read(ref s_lastPrivateReceipt);
         if (cached?.Host == hostIdentity && cached.Binding.FileHash == fileHash
             && string.Equals(cached.Binding.Directory, directory, StringComparison.OrdinalIgnoreCase))
         {
@@ -95,7 +95,7 @@ internal static partial class ReplayCalibrationCatalog
 
         var model = ProjectPrivateFiveMinute(signed.Payload, hostIdentity, directory, fileHash);
         var availability = new ReplayCalibrationAvailability(model, null);
-        Volatile.Write(ref lastPrivateReceipt, new(hostIdentity, model.PrivateReceipt, availability));
+        Volatile.Write(ref s_lastPrivateReceipt, new(hostIdentity, model.PrivateReceipt, availability));
         return availability;
     }
 

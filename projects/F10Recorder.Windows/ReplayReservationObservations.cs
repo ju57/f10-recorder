@@ -4,32 +4,32 @@ namespace F10Recorder;
 // session; this holder never stores file sizes or producer-thread evidence.
 internal sealed class ReplayReservationObservations
 {
-    Registration current;
+    Registration _current;
 
     internal sealed class Registration
     {
-        readonly ReplayReservationObservations source;
-        readonly Func<Registration, ReplayVolumeClaim, string, string, ReplayReservationFact> observe;
+        readonly ReplayReservationObservations _source;
+        readonly Func<Registration, ReplayVolumeClaim, string, string, ReplayReservationFact> _observe;
         internal readonly string Owner;
-        int active = 1;
-        int released;
-        internal bool Active => Volatile.Read(ref active) != 0;
-        internal bool Released => Volatile.Read(ref released) != 0;
-        internal void Revoke() => Interlocked.Exchange(ref active, 0);
-        internal void MarkReleased() => Interlocked.Exchange(ref released, 1);
+        int _active = 1;
+        int _released;
+        internal bool Active => Volatile.Read(ref _active) != 0;
+        internal bool Released => Volatile.Read(ref _released) != 0;
+        internal void Revoke() => Interlocked.Exchange(ref _active, 0);
+        internal void MarkReleased() => Interlocked.Exchange(ref _released, 1);
 
         internal Registration(ReplayReservationObservations source, string owner,
             Func<Registration, ReplayVolumeClaim, string, string, ReplayReservationFact> observe)
         {
-            this.source = source;
+            this._source = source;
             Owner = owner;
-            this.observe = observe;
+            this._observe = observe;
         }
 
         internal ReplayReservationFact Observe(ReplayVolumeClaim claim, string anchor, string identity)
         {
             RequireActive();
-            var fact = observe(this, claim, anchor, identity);
+            var fact = _observe(this, claim, anchor, identity);
             RequireActive();
             return fact;
         }
@@ -48,7 +48,7 @@ internal sealed class ReplayReservationObservations
         {
             Revoke();
             // An old close must never remove a later request's registration.
-            Interlocked.CompareExchange(ref source.current, null, this);
+            Interlocked.CompareExchange(ref _source._current, null, this);
         }
     }
 
@@ -60,7 +60,7 @@ internal sealed class ReplayReservationObservations
             throw new IOException("Owned reservation observation needs its exact request owner.");
         }
         var registration = new Registration(this, owner, observe);
-        if (Interlocked.CompareExchange(ref current, registration, null) != null)
+        if (Interlocked.CompareExchange(ref _current, registration, null) != null)
         {
             throw new IOException("Another request still owns reservation observation.");
         }
@@ -69,7 +69,7 @@ internal sealed class ReplayReservationObservations
 
     internal ReplayReservationFact Observe(string owner, ReplayVolumeClaim claim, string anchor, string identity)
     {
-        var registration = Volatile.Read(ref current);
+        var registration = Volatile.Read(ref _current);
         // Other processes/owners continue through the existing checking path.
         return registration == null || registration.Owner != owner ? null
             : registration.Observe(claim, anchor, identity);
@@ -79,7 +79,7 @@ internal sealed class ReplayReservationObservations
     // attached until durable release succeeds, blocking replacement on failure.
     internal void Revoke(string owner)
     {
-        var registration = Volatile.Read(ref current);
+        var registration = Volatile.Read(ref _current);
         if (registration?.Owner == owner)
         {
             registration.Revoke();
@@ -88,7 +88,7 @@ internal sealed class ReplayReservationObservations
 
     internal void Released(string owner)
     {
-        var registration = Volatile.Read(ref current);
+        var registration = Volatile.Read(ref _current);
         if (registration?.Owner == owner)
         {
             if (registration.Active)
@@ -96,7 +96,7 @@ internal sealed class ReplayReservationObservations
                 throw new IOException("Reservation release precedes observation revocation.");
             }
             registration.MarkReleased();
-            Interlocked.CompareExchange(ref current, null, registration);
+            Interlocked.CompareExchange(ref _current, null, registration);
         }
     }
 }

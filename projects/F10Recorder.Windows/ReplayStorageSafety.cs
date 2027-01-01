@@ -16,9 +16,9 @@ internal sealed class ReplayStorageStopLatch
     const string Purpose = "replay-storage-stop";
     const string UnconfirmedCaptureReason = "Previous capture storage safety closure is unconfirmed; Resume explicitly.";
     const int MaximumDocumentBytes = 4096;
-    readonly string profileDirectory, securityRoot;
-    readonly object gate = new();
-    ReplayStorageHold observedFailure;
+    readonly string _profileDirectory, _securityRoot;
+    readonly object _gate = new();
+    ReplayStorageHold _observedFailure;
     internal Action BeforeReadForChecks;
     sealed record HoldDocument(int Version, string ProfileIdentity, string HoldId, string Reason, string StoppedAtUtc,
         string Mode = null,
@@ -38,12 +38,12 @@ internal sealed class ReplayStorageStopLatch
     }
     internal ReplayStorageStopLatch(string profileDirectory, string securityRoot = null)
     {
-        this.profileDirectory = Path.GetFullPath(profileDirectory);
-        this.securityRoot = Path.GetFullPath(securityRoot ?? ProfileOwnership.RootDirectory);
+        this._profileDirectory = Path.GetFullPath(profileDirectory);
+        this._securityRoot = Path.GetFullPath(securityRoot ?? ProfileOwnership.RootDirectory);
     }
     internal ReplayStorageHold Read()
     {
-        lock (gate)
+        lock (_gate)
         {
             try
             {
@@ -54,7 +54,7 @@ internal sealed class ReplayStorageStopLatch
                 {
                     return result;
                 }
-                return observedFailure ?? result;
+                return _observedFailure ?? result;
             }
             catch (Exception error) when (StorageFailure(error))
             {
@@ -64,7 +64,7 @@ internal sealed class ReplayStorageStopLatch
     }
     internal ReplayStorageHold Stop(string reason, bool producerNeverLaunched = false)
     {
-        lock (gate)
+        lock (_gate)
         {
             try
             {
@@ -72,7 +72,7 @@ internal sealed class ReplayStorageStopLatch
                 {
                     throw new IOException("A storage stop needs a bounded, nonempty reason.");
                 }
-                using var lease = TrustedStorage.AcquireLock(securityRoot, Purpose, profileDirectory, out string bound);
+                using var lease = TrustedStorage.AcquireLock(_securityRoot, Purpose, _profileDirectory, out string bound);
                 string identity = Native.DirectoryIdentity(bound), path = BasePath(identity);
                 var previous = ReadHold(path, identity, out var document);
                 if (previous.Held && (document == null || document.Mode != "guard"))
@@ -97,15 +97,15 @@ internal sealed class ReplayStorageStopLatch
     }
     internal ReplayStorageCaptureGuardResult BeginCaptureGuard()
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (observedFailure != null)
+            if (_observedFailure != null)
             {
-                return new(null, observedFailure);
+                return new(null, _observedFailure);
             }
             try
             {
-                using var lease = TrustedStorage.AcquireLock(securityRoot, Purpose, profileDirectory, out string bound);
+                using var lease = TrustedStorage.AcquireLock(_securityRoot, Purpose, _profileDirectory, out string bound);
                 string identity = Native.DirectoryIdentity(bound), path = BasePath(identity);
                 var previous = ReadHold(path, identity, out _);
                 if (previous.Held)
@@ -127,7 +127,7 @@ internal sealed class ReplayStorageStopLatch
     // durable record before the next capture guard has been published.
     internal ReplayStorageCaptureGuardResult BeginCaptureGuardAfterSafeResume(ReplayStorageAssessment assessment)
     {
-        lock (gate)
+        lock (_gate)
         {
             var checkedAssessment = assessment == null ? null :
                 ReplayStorageSafety.Assess(assessment.Capacity, assessment.Headroom);
@@ -159,7 +159,7 @@ internal sealed class ReplayStorageStopLatch
     }
     internal ReplayStorageHold CompleteCaptureGuard(string holdId)
     {
-        lock (gate)
+        lock (_gate)
         {
             try
             {
@@ -171,7 +171,7 @@ internal sealed class ReplayStorageStopLatch
                         held.HoldId);
                 }
                 DeleteHold(lease.BasePath);
-                observedFailure = null;
+                _observedFailure = null;
                 return new(false, null, true);
             }
             catch (Exception error) when (StorageFailure(error))
@@ -182,7 +182,7 @@ internal sealed class ReplayStorageStopLatch
     }
     internal void RecordProducer(string holdId, ReplayProducerProof producer, bool absent = false)
     {
-        lock (gate)
+        lock (_gate)
         {
             if (producer != null && !ReplayProducerProof.Valid(producer))
             {
@@ -199,7 +199,7 @@ internal sealed class ReplayStorageStopLatch
     }
     internal bool ProducerAbsenceConfirmed()
     {
-        lock (gate)
+        lock (_gate)
         {
             try
             {
@@ -233,7 +233,7 @@ internal sealed class ReplayStorageStopLatch
             file.Flush(true);
         }
         File.Move(path + ".pending", path + ".json", true);
-        observedFailure = null;
+        _observedFailure = null;
         return new(true, reason, true, document.HoldId);
     }
     static void DeleteHold(string path)
@@ -246,7 +246,7 @@ internal sealed class ReplayStorageStopLatch
     }
     internal ReplayStorageHold ClearAfterSafeResume(ReplayStorageAssessment assessment)
     {
-        lock (gate)
+        lock (_gate)
         {
             var checkedAssessment = assessment == null ? null :
                 ReplayStorageSafety.Assess(assessment.Capacity, assessment.Headroom);
@@ -273,7 +273,7 @@ internal sealed class ReplayStorageStopLatch
                         throw new IOException("The storage stop hold was not removed.");
                     }
                 }
-                observedFailure = null;
+                _observedFailure = null;
                 return new(false, null, true);
             }
             catch (Exception error) when (StorageFailure(error))
@@ -287,15 +287,15 @@ internal sealed class ReplayStorageStopLatch
         var lease = new ReadLease();
         try
         {
-            var profile = new TrustedStorage.ProfileDirectoryLease(profileDirectory);
+            var profile = new TrustedStorage.ProfileDirectoryLease(_profileDirectory);
             lease.Profile = profile;
             lease.Identity = Native.DirectoryIdentity(profile.DirectoryPath);
-            if (!Exists(securityRoot))
+            if (!Exists(_securityRoot))
             {
                 return lease;
             }
-            lease.Storage = TrustedStorage.Acquire(securityRoot);
-            string profiles = Path.Combine(securityRoot, "profiles");
+            lease.Storage = TrustedStorage.Acquire(_securityRoot);
+            string profiles = Path.Combine(_securityRoot, "profiles");
             if (!Exists(profiles))
             {
                 return lease;
@@ -324,7 +324,7 @@ internal sealed class ReplayStorageStopLatch
     {
         using var account = WindowsIdentity.GetCurrent();
         string key = account.User.Value + ":" + Purpose + ":" + identity;
-        return Path.Combine(securityRoot, "profiles",
+        return Path.Combine(_securityRoot, "profiles",
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))));
     }
     static ReplayStorageHold ReadHold(string path, string identity, out HoldDocument document)
@@ -378,7 +378,7 @@ internal sealed class ReplayStorageStopLatch
         document = candidate;
         return new(true, candidate.Reason, true, candidate.HoldId);
     }
-    ReplayStorageHold Fail(string reason) => observedFailure = new(true, reason, false);
+    ReplayStorageHold Fail(string reason) => _observedFailure = new(true, reason, false);
     static bool ValidReason(string reason) => !string.IsNullOrWhiteSpace(reason) && reason.Length <= 1024 &&
         !reason.Any(char.IsControl) && Encoding.UTF8.GetByteCount(reason) <= 2048;
     static bool Exists(string path)
@@ -406,9 +406,9 @@ internal sealed class ReplayStorageStopLatch
 internal sealed record ReplayStorageCaptureGuardResult(ReplayStorageCaptureGuard Guard, ReplayStorageHold Hold);
 internal sealed class ReplayStorageCaptureGuard
 {
-    readonly ReplayStorageStopLatch latch;
-    readonly object gate = new();
-    bool stopped, completed;
+    readonly ReplayStorageStopLatch _latch;
+    readonly object _gate = new();
+    bool _stopped, _completed;
     internal string HoldId
     {
         get;
@@ -417,56 +417,56 @@ internal sealed class ReplayStorageCaptureGuard
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return stopped;
+                return _stopped;
             }
         }
     }
     internal ReplayStorageCaptureGuard(ReplayStorageStopLatch latch, string holdId)
     {
-        this.latch = latch;
+        this._latch = latch;
         HoldId = holdId;
     }
     internal void RequestStop()
     {
-        lock (gate)
+        lock (_gate)
         {
-            stopped = true;
+            _stopped = true;
         }
     }
     internal ReplayStorageHold Stop(string reason)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (completed)
+            if (_completed)
             {
                 return new(true, "This capture guard has already completed.", false);
             }
-            stopped = true; // Set before any I/O; failed persistence cannot permit normal completion.
-            return latch.Stop(reason);
+            _stopped = true; // Set before any I/O; failed persistence cannot permit normal completion.
+            return _latch.Stop(reason);
         }
     }
     internal ReplayStorageHold CompleteNormally(bool producerAbsent)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (stopped)
+            if (_stopped)
             {
                 return new(true, "A stopped capture guard requires explicit qualified Resume.", false, HoldId);
             }
-            if (completed)
+            if (_completed)
             {
-                return latch.Read();
+                return _latch.Read();
             }
             if (!producerAbsent)
             {
                 return new(true, "Capture producer absence is unconfirmed; the guard is retained.", true, HoldId);
             }
-            var result = latch.CompleteCaptureGuard(HoldId);
+            var result = _latch.CompleteCaptureGuard(HoldId);
             if (!result.Held)
             {
-                completed = true;
+                _completed = true;
             }
             return result;
         }

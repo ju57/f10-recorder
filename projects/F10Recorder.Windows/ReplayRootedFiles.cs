@@ -7,56 +7,56 @@ namespace F10Recorder;
 internal sealed class ReplayRootedFiles() : ReplayFiles(ReplayFileMode.NativeInventoryForChecks), IDisposable
 {
     internal readonly ReplayOwnedFileSystem Registry = new();
-    static readonly object retainedGate = new();
-    static readonly List<ReplayRootedFiles> retained = [];
-    static readonly List<object> retainedDependents = [];
-    readonly object metadataGate = new();
-    readonly Dictionary<string, ReplayOwnedFileSystem.DirectoryOwner> directories = new(StringComparer.OrdinalIgnoreCase);
+    static readonly object s_retainedGate = new();
+    static readonly List<ReplayRootedFiles> s_retained = [];
+    static readonly List<object> s_retainedDependents = [];
+    readonly object _metadataGate = new();
+    readonly Dictionary<string, ReplayOwnedFileSystem.DirectoryOwner> _directories = new(StringComparer.OrdinalIgnoreCase);
     internal ReplayNativeExportScope Active;
     internal Action<string, ReplayOwnedFileSystem.DirectoryOwner> DirectoryCreatedForChecks;
     internal bool ForceCopyForChecks;
     internal ReplayOwnedFileSystem.DirectoryOwner DirectoryOwner(string path)
     {
-        lock (metadataGate)
+        lock (_metadataGate)
         {
-            return directories.TryGetValue(Path.GetFullPath(path), out var owner) ? owner :
+            return _directories.TryGetValue(Path.GetFullPath(path), out var owner) ? owner :
                 throw new IOException("Unregistered native operation directory: " + path);
         }
     }
     internal void RetainUncertain()
     {
-        lock (retainedGate)
+        lock (s_retainedGate)
         {
-            if (!retained.Contains(this))
+            if (!s_retained.Contains(this))
             {
-                retained.Add(this);
+                s_retained.Add(this);
             }
         }
     }
     internal void RetainDependent(object dependent)
     {
-        lock (retainedGate)
+        lock (s_retainedGate)
         {
-            if (!retained.Contains(this))
+            if (!s_retained.Contains(this))
             {
-                retained.Add(this);
+                s_retained.Add(this);
             }
             if (dependent != null)
             {
-                retainedDependents.Add(dependent);
+                s_retainedDependents.Add(dependent);
             }
         }
     }
     internal void Root(string path)
     {
-        lock (metadataGate)
+        lock (_metadataGate)
         {
             path = Path.GetFullPath(path);
-            if (directories.ContainsKey(path))
+            if (_directories.ContainsKey(path))
             {
                 return;
             }
-            directories.Add(path,
+            _directories.Add(path,
                 Registry.AdmitRoot(path, Native.DirectoryIdentity(path), ReplayStorage.ObserveCapacity(path).Volume));
         }
     }
@@ -75,10 +75,10 @@ internal sealed class ReplayRootedFiles() : ReplayFiles(ReplayFileMode.NativeInv
     }
     internal void Child(string path, bool retirable)
     {
-        lock (metadataGate)
+        lock (_metadataGate)
         {
             path = Path.GetFullPath(path);
-            directories.Add(path,
+            _directories.Add(path,
                 Registry.AdmitChild(DirectoryOwner(Path.GetDirectoryName(path)), Path.GetFileName(path),
                 Native.DirectoryIdentity(path), retirable));
         }
@@ -137,14 +137,14 @@ internal sealed class ReplayRootedFiles() : ReplayFiles(ReplayFileMode.NativeInv
     internal override void CreateDirectory(string path)
     {
         ReplayOwnedFileSystem.DirectoryOwner created;
-        lock (metadataGate)
+        lock (_metadataGate)
         {
             path = Path.GetFullPath(path);
-            if (directories.ContainsKey(path))
+            if (_directories.ContainsKey(path))
             {
                 return;
             }
-            directories.Add(path,
+            _directories.Add(path,
                 created = Registry.CreateDirectory(DirectoryOwner(Path.GetDirectoryName(path)),
                 Path.GetFileName(path)));
         }

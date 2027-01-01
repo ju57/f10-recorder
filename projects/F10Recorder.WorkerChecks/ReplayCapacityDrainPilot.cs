@@ -283,7 +283,7 @@ internal static class ReplayCapacityDrainPilot
             Require(audio != null && !audio.ProducerAbsent && !ffmpeg.HasExited && !coordinator.Stopped && !engine.Paused, "Actual video/audio-live witness required.");
             var before = source.Metrics; string anchorIdentity = Native.DirectoryIdentity(source.DirectoryPath); Volatile.Write(ref files.Armed, 1);
             Wait(() => files.Entered.IsSet, 1000, "Next actual watcher capacity query did not enter.");
-            var epochField = typeof(ReplayStorageCoordinator).GetField("lastFresh", BindingFlags.Instance | BindingFlags.NonPublic);
+            var epochField = typeof(ReplayStorageCoordinator).GetField("_lastFresh", BindingFlags.Instance | BindingFlags.NonPublic);
             epoch = (long)epochField.GetValue(coordinator); Require(epoch <= files.EnteredAt, "Genuine capacity epoch must precede blocked query.");
             Wait(() =>
             {
