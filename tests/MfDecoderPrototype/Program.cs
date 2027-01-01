@@ -13,13 +13,22 @@ unsafe class Program
         [FieldOffset(8)] public uint Value;
         [FieldOffset(8)] public short Boolean;
     }
-    static void Require(bool ok, string why) { if (!ok) throw new IOException(why); }
+    static void Require(bool ok, string why)
+    {
+        if (!ok)
+        {
+            throw new IOException(why);
+        }
+    }
     static string Hash(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(f)); }
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, Json));
+    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
+    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, s_json));
     static int Main(string[] args)
     {
-        if (args.Length != 2) return 2;
+        if (args.Length != 2)
+        {
+            return 2;
+        }
         var clock = Stopwatch.StartNew(); Require(IntPtr.Size == 8, "x64 probe required.");
         using var planPin = new FileStream(args[0], FileMode.Open, FileAccess.Read, FileShare.Read);
         Require(planPin.Length < 32768, "Bounded probe plan required."); byte[] planBytes = new byte[(int)planPin.Length]; planPin.ReadExactly(planBytes);
@@ -77,8 +86,14 @@ unsafe class Program
                 int read = set == 0 ? ((delegate* unmanaged[Stdcall]<nint, Guid*, Variant*, int>)ct[8])(codec, &key, &after) : set;
                 bool confirmed = supported == 0 && get == 0 && set == 0 && read == 0 && after.Type == variantType
                     && (variantType == 11 ? after.Boolean == 0 : after.Value == item.Item4);
-                if (item.Item5 && !confirmed) ready = false;
-                if (!item.Item5 && supported == 0 && !confirmed) ready = false;
+                if (item.Item5 && !confirmed)
+                {
+                    ready = false;
+                }
+                if (!item.Item5 && supported == 0 && !confirmed)
+                {
+                    ready = false;
+                }
                 properties.Add(new { name = item.Item1, guid = key, mandatory = item.Item5, supported, get, set, read,
                     originalType = before.Type, originalValue = before.Value, returnedType = after.Type, returnedValue = after.Value, confirmed });
                 VariantClear(ref before); VariantClear(ref after);
@@ -93,15 +108,38 @@ unsafe class Program
         finally
         {
             Release(mediaType); Release(codec); Release(transform); Release(factory);
-            if (mf) { int stop = MFShutdown(); if (stop < 0) failure ??= "MF shutdown failed:" + stop; }
-            if (com) CoUninitialize(); if (module != 0) NativeLibrary.Free(module);
-            foreach (var file in pins.AsEnumerable().Reverse()) file.Dispose();
+            if (mf)
+            {
+                int stop = MFShutdown();
+                if (stop < 0)
+                {
+                    failure ??= "MF shutdown failed:" + stop;
+                }
+            }
+            if (com)
+            {
+                CoUninitialize();
+            }
+            if (module != 0)
+            {
+                NativeLibrary.Free(module);
+            }
+            foreach (var file in pins.AsEnumerable().Reverse())
+            {
+                file.Dispose();
+            }
             Write(Path.Combine(root, "result.json"), new { result, failure, completeSecondsIncludingTeardown = clock.Elapsed.TotalSeconds,
                 mediaExecution = false, gpuDecode = false, publication = false, installation = false });
         }
         return failure == null ? 0 : 1;
     }
-    static void Release(nint value) { if (value != 0) ((delegate* unmanaged[Stdcall]<nint, uint>)(*(nint**)value)[2])(value); }
+    static void Release(nint value)
+    {
+        if (value != 0)
+        {
+            ((delegate* unmanaged[Stdcall]<nint, uint>)(*(nint**)value)[2])(value);
+        }
+    }
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetDefaultDllDirectories(uint flags);
     [DllImport("ole32.dll")] static extern int CoInitializeEx(nint reserved, uint mode);
     [DllImport("ole32.dll")] static extern void CoUninitialize();

@@ -23,7 +23,10 @@ internal static class PlaybackChecks
 {
     internal static int Run(string root)
     {
-        if (Directory.Exists(root)) throw new IOException("Fresh playback fixture required.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("Fresh playback fixture required.");
+        }
         Directory.CreateDirectory(root);
         AppBuilder.Configure<Application>().UsePlatformDetect()
             .With(new Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Software] }).SetupWithoutStarting();
@@ -237,8 +240,14 @@ internal static class PlaybackChecks
         static void Prepare(Control control)
         {
             control.ApplyStyling(); control.ApplyTemplate();
-            if (control is ContentPresenter presenter) presenter.UpdateChild();
-            foreach(var child in control.GetVisualChildren().OfType<Control>()) Prepare(child);
+            if (control is ContentPresenter presenter)
+            {
+                presenter.UpdateChild();
+            }
+            foreach(var child in control.GetVisualChildren().OfType<Control>())
+            {
+                Prepare(child);
+            }
         }
         Prepare(window); Prepare(body);
         body.Measure(new Size(width,height)); body.Arrange(new Rect(0,0,width,height));
@@ -247,5 +256,11 @@ internal static class PlaybackChecks
         window.Content = null; window.Close();
     }
 
-    static void Require(bool ok, string why) { if (!ok) throw new IOException(why); }
+    static void Require(bool ok, string why)
+    {
+        if (!ok)
+        {
+            throw new IOException(why);
+        }
+    }
 }

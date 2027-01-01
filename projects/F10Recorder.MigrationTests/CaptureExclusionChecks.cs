@@ -16,7 +16,13 @@ internal static class CaptureExclusionChecks
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowDisplayAffinity(nint window, uint affinity);
     [DllImport("user32.dll", SetLastError = true)] static extern bool GetWindowDisplayAffinity(nint window, out uint affinity);
     static nint Handle(Window window) => window.TryGetPlatformHandle()?.Handle ?? 0;
-    static void Require(bool value, string message) { if (!value) throw new Exception(message); }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new Exception(message);
+        }
+    }
     static void Affinity(Window window, uint value)
     {
         Require(SetWindowDisplayAffinity(Handle(window), value), "Could not set controlled display affinity: " + Marshal.GetLastWin32Error());
@@ -29,10 +35,16 @@ internal static class CaptureExclusionChecks
         foreach (var (x, y) in points)
         {
             int matching = 0;
-            for (int dx = -2; dx <= 2; dx++) for (int dy = -2; dy <= 2; dy++)
+            for (int dx = -2; dx <= 2; dx++)
+            {
+                for (int dy = -2; dy <= 2; dy++)
             {
                 var c = image.GetPixel(x + dx, y + dy);
-                if (Math.Abs(c.R - 32) <= tolerance && Math.Abs(c.G - 72) <= tolerance && Math.Abs(c.B - 52) <= tolerance) matching++;
+                if (Math.Abs(c.R - 32) <= tolerance && Math.Abs(c.G - 72) <= tolerance && Math.Abs(c.B - 52) <= tolerance)
+                    {
+                        matching++;
+                    }
+            }
             }
             Require(excluded ? matching == 25 : matching < 5, (excluded ? "UI/black/dim pixels remain" : "Positive control did not capture UI") + " at " + x + "," + y + " in " + path);
         }
@@ -57,7 +69,10 @@ internal static class CaptureExclusionChecks
         await Task.Run(() =>
         {
             var start = new ProcessStartInfo(MediaDependency.ResolveExecutable()) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
-            foreach (string arg in new[] { "-hide_banner", "-v", "error", "-nostdin", "-n", "-ss", "2", "-i", clip, "-frames:v", "1", output }) start.ArgumentList.Add(arg);
+            foreach (string arg in new[] { "-hide_banner", "-v", "error", "-nostdin", "-n", "-ss", "2", "-i", clip, "-frames:v", "1", output })
+            {
+                start.ArgumentList.Add(arg);
+            }
             using var job = new Native.ProcessJob(); using var process = Process.Start(start); job.Add(process);
             var error = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(15000)) { process.Kill(); throw new TimeoutException("Frame extraction timed out."); }
@@ -89,7 +104,10 @@ internal static class CaptureExclusionChecks
             await Task.Delay(250);
             string control = await Still(Path.Combine(root, "overlay-control")); CheckPixels(control, points, false, 0);
             string controlClip = await Clip(Path.Combine(root, "overlay-control"));
-            foreach (var surface in surfaces) Affinity(surface, 0x11);
+            foreach (var surface in surfaces)
+            {
+                Affinity(surface, 0x11);
+            }
             await Task.Delay(350);
             string excluded = await Still(Path.Combine(root, "overlay-excluded")); CheckPixels(excluded, points, true, 0);
             string excludedClip = await Clip(Path.Combine(root, "overlay-excluded"));

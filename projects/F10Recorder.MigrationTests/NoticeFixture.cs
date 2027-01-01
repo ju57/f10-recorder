@@ -95,7 +95,9 @@ internal static class NoticeFixture
             return 0;
         }
         if (args is ["--notice-fixture", "--check"])
+        {
             return CheckPolicy();
+        }
         if (args is not ["--notice-fixture", var path, var mode, var fps, "notice" or "overlay" or "loss" or "presenter"] ||
             string.IsNullOrWhiteSpace(path) || path.StartsWith("--", StringComparison.Ordinal))
         {
@@ -103,9 +105,13 @@ internal static class NoticeFixture
         }
         string root = Path.GetFullPath(path);
         if (Path.Exists(root))
+        {
             return 2;
+        }
         if (args[4] == "loss")
+        {
             return NoticeTrial.Run(root, mode, fps, (display, trial) => RunUi(root, display, "loss", trial));
+        }
         NoticeDisplay other;
         try
         {
@@ -155,10 +161,14 @@ internal static class NoticeFixture
         var witness = trial == null ? null : new NoticeWitness();
         Task RunSource() => ObserveSource(root, display, action, note, witness, trial);
         if (witness == null)
+        {
             await RunSource();
+        }
         else
+        {
             await witness.Observe(RunSource, () => File.ReadLines(Path.Combine(root, "source", "source.log")),
                 trial!.WriteWitness);
+        }
     }
 
     static async Task ObserveSource(string root, NoticeDisplay display, string action, Action<string> note, NoticeWitness? witness, NoticeTrial? trial)
@@ -193,9 +203,13 @@ internal static class NoticeFixture
             while (!File.Exists(ready))
             {
                 if (source.HasExited)
+                {
                     throw new IOException($"Source exited during setup ({source.ExitCode}).");
+                }
                 if (clock.ElapsedMilliseconds > (witness == null ? 5000 : 11000))
+                {
                     throw new TimeoutException("Source readiness deadline.");
+                }
                 await Task.Delay(20);
             }
             var info = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(ready));
@@ -206,16 +220,22 @@ internal static class NoticeFixture
                 info.GetProperty("chainFlags").GetUInt32() != display.ChainFlags ||
                 info.GetProperty("flags").GetUInt32() != display.PresentFlags ||
                 info.GetProperty("fullscreen").GetBoolean() != display.Fullscreen)
+            {
                 throw new IOException("Unexpected source identity or fullscreen state.");
+            }
             witness?.BindSource(info);
             void Check(nint allowed)
             {
                 GetWindowThreadProcessId(hwnd, out int owner);
                 if (source.HasExited)
+                {
                     throw new IOException($"Source exited during observation ({source.ExitCode}).");
+                }
                 if (owner != source.Id || IsIconic(hwnd) || activated ||
                     allowed == 0 || Native.GetForegroundWindow() != allowed)
+                {
                     throw new NoticeObservationException("Source identity, focus or minimization check failed.");
+                }
             }
             async Task Watch(int ms)
             {
@@ -235,7 +255,9 @@ internal static class NoticeFixture
                 while (!File.Exists(Path.Combine(folder, "open.request")))
                 {
                     if (clock.ElapsedMilliseconds > 8000)
+                    {
                         throw new TimeoutException("Press O in the source.");
+                    }
                     await Watch(50);
                 }
                 using var client = CreateClient(root, CapturePhase.Unknown);
@@ -246,8 +268,12 @@ internal static class NoticeFixture
                     Check(hwnd);
                     settings.ToggleOverlay();
                     foreach (var button in settings.Overlay.GetLogicalDescendants().OfType<Button>())
+                    {
                         if (button.Name != "CloseOverlay")
+                        {
                             button.IsEnabled = false;
+                        }
+                    }
                     nint panel = settings.OverlaySurface?.TryGetPlatformHandle()?.Handle ?? throw new IOException("Overlay window unavailable.");
                     note("overlay opened");
                     Check(panel);
@@ -255,7 +281,9 @@ internal static class NoticeFixture
                     while (settings.OverlayVisible)
                     {
                         if (clock.ElapsedMilliseconds > end)
+                        {
                             throw new TimeoutException("Close the overlay.");
+                        }
                         Check(panel);
                         await Task.Delay(10);
                     }
@@ -312,9 +340,13 @@ internal static class NoticeFixture
         finally
         {
             if (trial == null)
+            {
                 await Shutdown();
+            }
             else
+            {
                 await trial.Cleanup(Shutdown);
+            }
         }
 
         async Task<int> Shutdown()
@@ -326,7 +358,9 @@ internal static class NoticeFixture
                 {
                     source.Kill();
                     if (await Task.Run(() => source.WaitForExit(2000)))
+                    {
                         trial?.Exited(source.ExitCode);
+                    }
                     throw new IOException("Source required forced shutdown. Verify display restoration.");
                 }
             }
@@ -335,20 +369,28 @@ internal static class NoticeFixture
             return source.ExitCode;
         }
         if (source.ExitCode != 0)
+        {
             throw new IOException("Source failed. Check source.log.");
+        }
         var frames = File.ReadLines(Path.Combine(folder, "frames.csv")).Skip(1).Select(line => line.Split(','));
         if (!interactive && File.ReadLines(Path.Combine(folder, "source.log")).Any(line =>
             line.EndsWith(" deactivated", StringComparison.Ordinal) && long.Parse(line.Split(' ')[0]) >= start &&
             long.Parse(line.Split(' ')[0]) <= endObservation))
+        {
             throw new NoticeObservationException("Unexpected source deactivation.");
+        }
         long last = start;
         foreach (var frame in frames)
         {
             long tick = long.Parse(frame[2]);
             if (tick < start || tick > endObservation)
+            {
                 continue;
+            }
             if (!interactive && !bool.Parse(frame[3]))
+            {
                 throw new NoticeObservationException("Source lost focus.");
+            }
             RequireProgress(last, tick);
             last = tick;
         }
@@ -360,7 +402,9 @@ internal static class NoticeFixture
     static void RequireProgress(long last, long now)
     {
         if (now < last || now - last > Stopwatch.Frequency / 4)
+        {
             throw new IOException("Source progress gap exceeded 250 ms or clock reversed.");
+        }
     }
 
     static async Task CheckStalledScreenshotAsync()
@@ -588,7 +632,9 @@ internal static class NoticeFixture
             var d = NoticeDisplay.Parse(expected.Mode, "200");
             if (d.Fullscreen != expected.Fullscreen || d.Windowed != (expected.Mode == "windowed") ||
                 d.ChainFlags != expected.Chain || d.PresentFlags != expected.Present)
+            {
                 return 1;
+            }
             Console.WriteLine($"{d.Mode} fullscreen={d.Fullscreen} chain={d.ChainFlags} present={d.PresentFlags}");
         }
         foreach (var (mode, fps) in new[] { ("unknown", "200"), ("fullscreen", "29"), ("windowed", "241"), ("borderless", "x") })

@@ -25,23 +25,32 @@ internal sealed class MicrophoneRehearsal(string receipt, string digest)
                 "Allow 35 MB and 45 seconds. No recording, streams, hotkeys, installation or activation.");
             return 0;
         }
-        if (args is not ["--microphone-rehearsal", var folder, var file, var hash]) return 2;
+        if (args is not ["--microphone-rehearsal", var folder, var file, var hash])
+        {
+            return 2;
+        }
         string artifacts = Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar;
         string root = Path.GetFullPath(folder);
         string source = Path.GetFullPath(file);
         if (!root.StartsWith(artifacts, StringComparison.OrdinalIgnoreCase) ||
             !source.StartsWith(artifacts, StringComparison.OrdinalIgnoreCase) ||
-            !File.Exists(source) || File.Exists(root) || Directory.Exists(root)) return 2;
+            !File.Exists(source) || File.Exists(root) || Directory.Exists(root))
+        {
+            return 2;
+        }
         return MicrophoneWorkerChecks.Run(root, new(source, hash));
     }
 
     static void Check(bool ok, string error)
     {
-        if (!ok) throw new InvalidDataException(error);
+        if (!ok)
+        {
+            throw new InvalidDataException(error);
+        }
     }
 
-    string scope, selected;
-    readonly List<object> trace = [];
+    string _scope, _selected;
+    readonly List<object> _trace = [];
 
     internal void Prepare(string root, string profile, Settings config, MicrophoneDevice device)
     {
@@ -61,12 +70,12 @@ internal sealed class MicrophoneRehearsal(string receipt, string digest)
         config.SystemAudio = true;
         config.PlaybackEndpointId = evidence.Context.Endpoint;
         config.PlaybackEndpointName = "Measured playback";
-        selected = device.Id;
-        new MicrophoneChoice(selected, device.Name, "disabled").Store(config);
+        _selected = device.Id;
+        new MicrophoneChoice(_selected, device.Name, "disabled").Store(config);
         config.Validate();
         var key = ReplayPlaybackKey.From(config);
         Check(Path.GetFileName(receipt) == key.FileName && !string.IsNullOrEmpty(key.Endpoint), "Endpoint mismatch.");
-        scope = CaptureSession.ReferenceRecipe(key, evidence.DisplayOutput).Scope(ReplayReferenceModel.ExporterIdentity, 1);
+        _scope = CaptureSession.ReferenceRecipe(key, evidence.DisplayOutput).Scope(ReplayReferenceModel.ExporterIdentity, 1);
         string catalog = Path.Combine(root, "catalog");
         TrustedStorage.CreatePrivateDirectory(catalog);
         using (var copy = new FileStream(Path.Combine(catalog, key.FileName), FileMode.CreateNew, FileAccess.Write))
@@ -75,7 +84,7 @@ internal sealed class MicrophoneRehearsal(string receipt, string digest)
         {
             Check(request == key, "Unexpected playback profile.");
             var current = ReplayCalibrationCatalog.LoadPlaybackFrom(catalog, request);
-            Check(current.Model?.Playback?.FileHash == digest && current.Model.Scope == scope,
+            Check(current.Model?.Playback?.FileHash == digest && current.Model.Scope == _scope,
                 current.Reason ?? "Receipt scope mismatch.");
             return current;
         }
@@ -103,13 +112,19 @@ internal sealed class MicrophoneRehearsal(string receipt, string digest)
             token.ThrowIfCancellationRequested();
             var before = client.Microphone.Revision;
             var command = new MicrophoneCommand(before, action);
-            if (action == MicrophoneAction.Disable) await client.SetMicrophoneAsync(command);
-            else await click(action + " microphone");
+            if (action == MicrophoneAction.Disable)
+            {
+                await client.SetMicrophoneAsync(command);
+            }
+            else
+            {
+                await click(action + " microphone");
+            }
             await poll();
             var state = client.Microphone;
             var saved = RecordingProfile.Load(profile);
             bool audible = command.TargetMode == "enabled";
-            Check(state.Choice.Mode == command.TargetMode && state.Choice.Id == selected &&
+            Check(state.Choice.Mode == command.TargetMode && state.Choice.Id == _selected &&
                 state.Access == MicrophoneAccess.Available && state.Audible == audible &&
                 state.Revision.Session == before.Session && state.Revision.Number > before.Number &&
                 saved.State.Paused && saved.State.UserStopped && MicrophoneChoice.From(saved.Settings) == state.Choice &&
@@ -120,7 +135,10 @@ internal sealed class MicrophoneRehearsal(string receipt, string digest)
             {
                 token.ThrowIfCancellationRequested();
                 var stereo = MemoryMarshal.Cast<byte, float>(pcm.AsSpan());
-                for (int i = 0; i < mono.Length; i++) MicrophoneChecks.Tone(stereo, mono, i, frame, true);
+                for (int i = 0; i < mono.Length; i++)
+                {
+                    MicrophoneChecks.Tone(stereo, mono, i, frame, true);
+                }
                 source.Mix(stereo, frame, mono, frame, state.Revision);
                 writer.Write(pcm, 0, pcm.Length, frame);
                 frame += mono.Length;
@@ -130,7 +148,7 @@ internal sealed class MicrophoneRehearsal(string receipt, string digest)
             Check(client.Microphone.Revision == state.Revision && !string.IsNullOrEmpty(level) &&
                 (audible ? client.Microphone.Peak is > .24f and <= .25f && level != "Inactive" :
                     client.Microphone.Peak == null && level == "Inactive"), "Incorrect microphone meter.");
-            trace.Add(new { start, end = frame, action = action.ToString(), mode = state.Choice.Mode,
+            _trace.Add(new { start, end = frame, action = action.ToString(), mode = state.Choice.Mode,
                 via = action == MicrophoneAction.Disable ? "client" : "icon", revision = state.Revision.Number,
                 persisted = saved.Settings.MicrophoneMode, level });
         }
@@ -142,8 +160,8 @@ internal sealed class MicrophoneRehearsal(string receipt, string digest)
         File.WriteAllText(Path.Combine(root, "result.json"), JsonSerializer.Serialize(new
         {
             workerJoined = true, capture = false, virtualInputs = true, privateAdmission = true,
-            activated = false, receiptHash = digest, scope, exporter = ReplayReferenceModel.ExporterIdentity,
-            AudioPacketClock.ResamplerFilter, mixHash = Convert.ToHexString(SHA256.HashData(file)), trace
+            activated = false, receiptHash = digest, scope = _scope, exporter = ReplayReferenceModel.ExporterIdentity,
+            AudioPacketClock.ResamplerFilter, mixHash = Convert.ToHexString(SHA256.HashData(file)), trace = _trace
         }));
     }
 }

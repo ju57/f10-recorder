@@ -23,7 +23,10 @@ internal static class StorageNoticeChecks
 {
     internal static int Run(string root, bool targetOnly = false)
     {
-        if (Directory.Exists(root)) throw new IOException("A fresh notice evidence directory is required.");
+        if (Directory.Exists(root))
+        {
+            throw new IOException("A fresh notice evidence directory is required.");
+        }
         Directory.CreateDirectory(root);
         bool passed = false; string failure = null; StorageNoticeStack stack = null;
         AppBuilder.Configure<Application>().UsePlatformDetect()
@@ -99,7 +102,10 @@ internal static class StorageNoticeChecks
             finally { stack?.Dispose(); done.Cancel(); }
         });
         Dispatcher.UIThread.MainLoop(done.Token);
-        if (!passed && failure == null) failure = "Bounded native notice test deadline elapsed.";
+        if (!passed && failure == null)
+        {
+            failure = "Bounded native notice test deadline elapsed.";
+        }
         File.WriteAllText(Path.Combine(root, "verification.json"), JsonSerializer.Serialize(new { result = passed ? "passed" : "failed", error = failure,
             targetOnly, effects = targetOnly ? "Two passive test cards and JSON only. No capture." : "Only task-owned passive notification windows, software rendering and their own PNG/report. No recorder/worker, engine, desktop/audio capture, model, settings/startup write or installation." }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine("Storage notice native checks: " + (passed ? "passed" : "failed"));
@@ -217,8 +223,10 @@ internal static class StorageNoticeChecks
             Require(Native.GetForegroundWindow() == foreground, "Foreground changed during the notice check.");
             Observe(false);
             if (clock.ElapsedMilliseconds < 3900)
+            {
                 Require(stack.Target.IsVisible && stack.Target.Opacity == 1 && stack.Transient.IsVisible &&
                     stack.Transient.Position.Y >= stack.Target.Position.Y + stack.Target.Height * stack.Target.RenderScaling, "Loss and result did not remain visible together.");
+            }
             CheckPassive(stack.Target);
         }
         Require(!stack.Target.IsVisible && stack.Target.HasNotice && stack.Transient.IsVisible,
@@ -535,8 +543,14 @@ internal static class StorageNoticeChecks
             {
                 control.ApplyStyling();
                 control.ApplyTemplate();
-                if (control is Avalonia.Controls.Presenters.ContentPresenter presenter) presenter.UpdateChild();
-                foreach (var child in control.GetVisualChildren().OfType<Control>()) Prepare(child);
+                if (control is Avalonia.Controls.Presenters.ContentPresenter presenter)
+                {
+                    presenter.UpdateChild();
+                }
+                foreach (var child in control.GetVisualChildren().OfType<Control>())
+                {
+                    Prepare(child);
+                }
             }
             Prepare(host);
             overlay.Measure(new Size(440, 900));
@@ -1832,5 +1846,11 @@ internal static class StorageNoticeChecks
         return (kept, delivered);
     }
 
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason)
+    {
+        if (!value)
+        {
+            throw new IOException(reason);
+        }
+    }
 }

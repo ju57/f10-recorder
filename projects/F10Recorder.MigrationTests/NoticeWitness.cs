@@ -14,21 +14,23 @@ namespace F10Recorder;
 // private until the observer reports them independently.
 internal sealed class NoticeWitness
 {
-    PixelRect source, card;
-    long sent, shown, lastVisible;
-    int challenge;
+    PixelRect _source, _card;
+    long _sent, _shown, _lastVisible;
+    int _challenge;
 
     internal void BindSource(JsonElement info)
     {
         if (info.GetProperty("frequency").GetInt64() != Stopwatch.Frequency)
+        {
             throw new IOException("Different fixture clocks.");
-        source = new PixelRect(info.GetProperty("left").GetInt32(), info.GetProperty("top").GetInt32(),
+        }
+        _source = new PixelRect(info.GetProperty("left").GetInt32(), info.GetProperty("top").GetInt32(),
             info.GetProperty("width").GetInt32(), info.GetProperty("height").GetInt32());
     }
 
     internal void Show(StorageNoticeStack stack, string root)
     {
-        challenge = RandomNumberGenerator.GetInt32(100, 1000);
+        _challenge = RandomNumberGenerator.GetInt32(100, 1000);
         const string instance = "controlled-loss";
         using var client = new WorkerRecorder(new WorkerStatus { Instance = instance, Phase = CapturePhase.Buffering, Ready = true },
             _ => throw new IOException("No recorder commands are allowed."), root);
@@ -38,36 +40,46 @@ internal sealed class NoticeWitness
             Instance = instance,
             Revision = 1,
             Phase = CapturePhase.TargetMinimized,
-            State = $"Test {challenge} · Click the center of this card once."
+            State = $"Test {_challenge} · Click the center of this card once."
         };
-        sent = Stopwatch.GetTimestamp();
+        _sent = Stopwatch.GetTimestamp();
         client.Update(loss);
-        shown = lastVisible = Stopwatch.GetTimestamp();
+        _shown = _lastVisible = Stopwatch.GetTimestamp();
     }
 
     internal void Sample(NoticeWindow notice)
     {
-        if (shown == 0)
+        if (_shown == 0)
+        {
             return;
+        }
         long now = Stopwatch.GetTimestamp();
-        if (now - shown > Stopwatch.Frequency * 15 / 4)
+        if (now - _shown > Stopwatch.Frequency * 15 / 4)
+        {
             return;
+        }
         if (!notice.IsVisible || notice.Opacity != 1 || notice.Heading != "Selected window minimized" ||
-            now - lastVisible > Stopwatch.Frequency / 4)
+            now - _lastVisible > Stopwatch.Frequency / 4)
+        {
             throw new NoticeObservationException("Loss card visibility or sampling continuity failed.");
+        }
         var top = notice.PointToScreen(default);
         var end = notice.PointToScreen(new Point(notice.Bounds.Width, notice.Bounds.Height));
         var bounds = new PixelRect(top.X, top.Y, end.X - top.X, end.Y - top.Y);
-        if (card == default)
+        if (_card == default)
         {
-            card = bounds;
-            if (card.Width < 80 || card.Height < 40 ||
-                !Inside(source, card.X + card.Width / 2, card.Y + card.Height / 2))
+            _card = bounds;
+            if (_card.Width < 80 || _card.Height < 40 ||
+                !Inside(_source, _card.X + _card.Width / 2, _card.Y + _card.Height / 2))
+            {
                 throw new NoticeObservationException("Card center is outside the source.");
+            }
         }
-        if (bounds != card)
+        if (bounds != _card)
+        {
             throw new NoticeObservationException("Loss card moved.");
-        lastVisible = now;
+        }
+        _lastVisible = now;
     }
 
     static bool Inside(PixelRect rect, int x, int y) =>
@@ -82,26 +94,40 @@ internal sealed class NoticeWitness
             if (line.EndsWith(" manual setup complete", StringComparison.Ordinal))
             {
                 if (setup || !long.TryParse(line.Split(' ')[0], out long start) || start <= 0 || start >= shown)
+                {
                     throw new NoticeObservationException("Invalid setup event.");
+                }
                 setup = true;
             }
             if (line.EndsWith(" source moved", StringComparison.Ordinal))
+            {
                 throw new NoticeObservationException("Source moved.");
+            }
             if (line.EndsWith(" deactivated", StringComparison.Ordinal) &&
                 (!long.TryParse(line.Split(' ')[0], out long whenLost) || whenLost >= shown && whenLost <= lastVisible))
+            {
                 throw new NoticeObservationException("Source lost focus during the warning.");
+            }
             if (!line.Contains(" pointer-down ", StringComparison.Ordinal))
+            {
                 continue;
+            }
             var fields = line.Split(' ');
             if (!setup || tick != null || fields.Length < 6 || fields[^3] != "button=Left" ||
                 !fields[^2].StartsWith("x=", StringComparison.Ordinal) || !fields[^1].StartsWith("y=", StringComparison.Ordinal) ||
                 !int.TryParse(fields[^2].AsSpan(2), out int x) || !int.TryParse(fields[^1].AsSpan(2), out int y) ||
                 !Inside(source, x, y) || !Inside(card, x, y) || !long.TryParse(fields[0], out long qpc))
+            {
                 throw new NoticeObservationException("Expected one left click through the stable card into the source.");
+            }
             if (qpc < shown + Stopwatch.Frequency / 4)
+            {
                 throw new NoticeObservationException("Click preceded the stable interval.");
+            }
             if (qpc > lastVisible)
+            {
                 throw new NoticeObservationException("Click followed the last verified visible sample.");
+            }
             tick = qpc;
         }
         return tick ?? throw new NoticeObservationException("No source click.");
@@ -114,9 +140,11 @@ internal sealed class NoticeWitness
         try
         {
             await run();
-            if (lastVisible - shown < Stopwatch.Frequency * 7 / 2)
+            if (_lastVisible - _shown < Stopwatch.Frequency * 7 / 2)
+            {
                 throw new NoticeObservationException("Insufficient stable card observation.");
-            click = Click(read(), source, card, shown, lastVisible);
+            }
+            click = Click(read(), _source, _card, _shown, _lastVisible);
         }
         catch (Exception error)
         {
@@ -130,18 +158,18 @@ internal sealed class NoticeWitness
             {
                 write(JsonSerializer.Serialize(new
                 {
-                    challenge,
-                    sent,
-                    shown,
-                    lastVisible,
+                    challenge = _challenge,
+                    sent = _sent,
+                    shown = _shown,
+                    lastVisible = _lastVisible,
                     click,
                     failure = original?.Message,
                     clickVerified = click.HasValue,
                     frequency = Stopwatch.Frequency,
-                    source = source.ToString(),
-                    card = card.ToString(),
+                    source = _source.ToString(),
+                    card = _card.ToString(),
                     simulatedStatusToSourceDispatchMs = click is long tick
-                                    ? Stopwatch.GetElapsedTime(sent, tick).TotalMilliseconds : (double?)null,
+                                    ? Stopwatch.GetElapsedTime(_sent, tick).TotalMilliseconds : (double?)null,
                     independentObserverRequired = true,
                     actualCaptureLossMeasured = false
                 }));
@@ -164,14 +192,18 @@ internal sealed class NoticeWitness
             PacingFixture.StableFocus(true, true, 800, ref since) ||
             PacingFixture.StableFocus(true, true, 899, ref since) ||
             !PacingFixture.StableFocus(true, true, 900, ref since))
+        {
             throw new IOException("Setup must precede 100 ms of uninterrupted focus.");
+        }
         const string setup = "1 manual setup complete";
         long now = Stopwatch.Frequency;
         string Valid(long t, int x = -100, string button = "Left") =>
             $"{t} pointer-down screen={{X={x},Y=150}} button={button} x={x} y=150";
         string good = Valid(now);
         if (Click([setup, good], source, card, 2, now) != now)
+        {
             throw new IOException("Valid click lost.");
+        }
         string[][] invalid = [[setup], [setup, good, good], [setup, Valid(1)], [setup, Valid(now + 1)],
             [setup, Valid(now, -301)], [setup, Valid(now, 1)], [setup, Valid(now, -100, "Right")],
             [setup, good, "1 source moved"], [setup, good, "3 deactivated"], [setup, "bad pointer-down data"], [good], [setup, setup, good],
@@ -187,12 +219,12 @@ internal sealed class NoticeWitness
         }
         var sample = new NoticeWitness
         {
-            source = source,
-            card = card,
-            challenge = 123,
-            sent = 1,
-            shown = 2,
-            lastVisible = 4 * now
+            _source = source,
+            _card = card,
+            _challenge = 123,
+            _sent = 1,
+            _shown = 2,
+            _lastVisible = 4 * now
         };
         string report = "";
         try
@@ -210,11 +242,13 @@ internal sealed class NoticeWitness
                 outcome.GetProperty("clickVerified").GetBoolean() ||
                 outcome.GetProperty("failure").GetString() != error.Message ||
                 outcome.GetProperty("simulatedStatusToSourceDispatchMs").ValueKind != JsonValueKind.Null)
+            {
                 throw new IOException("Rejected click lost its evidence or produced a timing verdict.");
+            }
         }
         report = "";
         NoticeTrial.Check(sample, setup, good);
-        sample.lastVisible = now;
+        sample._lastVisible = now;
         try
         {
             sample.Observe(() => Task.FromException(new IOException("Focus lost before verification.")),
@@ -230,7 +264,9 @@ internal sealed class NoticeWitness
                 outcome.GetProperty("lastVisible").GetInt64() != now ||
                 outcome.GetProperty("clickVerified").GetBoolean() ||
                 outcome.GetProperty("failure").GetString() != error.Message)
+            {
                 throw new IOException("Partial observation lost on focus failure.");
+            }
         }
         var original = new TimeoutException("Observation deadline.");
         try

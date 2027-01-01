@@ -26,7 +26,9 @@ internal static class NoticeMeasurement
             return 0;
         }
         if (Path.Exists(root))
+        {
             return 2;
+        }
         NoticeFixture.InitializeUi();
         using var done = new CancellationTokenSource();
         int result = 1;
@@ -54,9 +56,13 @@ internal static class NoticeMeasurement
         void Notify(CapturePhase phase, nint hwnd)
         {
             if (phase == CapturePhase.Buffering)
+            {
                 ready.TrySetResult(hwnd);
+            }
             if (phase == CapturePhase.TargetClosed)
+            {
                 closed.TrySetResult(hwnd);
+            }
         }
         var finish = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var controller = new Thread(() =>
@@ -73,7 +79,9 @@ internal static class NoticeMeasurement
         {
             await Task.WhenAny(ready.Task, finish.Task);
             if (!ready.Task.IsCompletedSuccessfully)
+            {
                 return 1;
+            }
             var hwnd = await ready.Task;
             using var file = File.Open(Path.Combine(root, "notice-observation.json"), FileMode.CreateNew);
             return await Record(file, Sample);
@@ -82,7 +90,9 @@ internal static class NoticeMeasurement
             {
                 var origin = new System.Drawing.Point();
                 if (!ClientToScreen(hwnd, ref origin))
+                {
                     throw new IOException("Missing counter window.");
+                }
                 stack.Present("Replay recording active", $"Test {report.active}", NotificationKind.Success, 4000, null);
                 report.first = report.last = Stopwatch.GetTimestamp();
                 PixelRect card = default;
@@ -103,19 +113,25 @@ internal static class NoticeMeasurement
                         !ClientToScreen(hwnd, ref current) || current != origin || !notice.IsVisible || notice.Opacity != 1 ||
                         rect != card || rect.Width < 80 || rect.Height < 40 || rect.X < 1152 || rect.Right > 1920 ||
                         rect.Y < 0 || rect.Bottom > 384 || Stopwatch.GetElapsedTime(report.last).TotalMilliseconds > 250)
+                    {
                         throw new IOException("Missing stable foreground notice in the checked crop.");
+                    }
                     report.last = Stopwatch.GetTimestamp();
                 }
                 await Task.WhenAny(closed.Task, finish.Task);
                 if (!closed.Task.IsCompletedSuccessfully || await closed.Task != hwnd)
+                {
                     throw new IOException("Missing matching target closure.");
+                }
                 stack.ObserveTarget(CapturePhase.TargetClosed, $"Test {report.loss}", false, false, null);
                 report.presented = Stopwatch.GetTimestamp();
                 bool visible = stack.Target.IsVisible && stack.Target.Opacity == 1;
                 await Task.Delay(4500);
                 int status = await finish.Task;
                 if (status != 0 || !visible || activated || stack.Target.IsVisible)
+                {
                     throw new IOException($"Controller exit {status}, visible {visible}, activated {activated}, still open {stack.Target.IsVisible}.");
+                }
             }
         }
         finally
@@ -205,7 +221,9 @@ internal static class NoticeMeasurement
                 data.GetProperty("first").GetInt64() != 10 || data.GetProperty("last").GetInt64() != 20 ||
                 data.GetProperty("presented").GetInt64() != 0 ||
                 data.GetProperty("failure").GetString()?.Contains(error.Message) != true)
+            {
                 throw new InvalidOperationException("Missing partial observation.");
+            }
             Console.WriteLine("Failed measurement retained both codes, partial interval and failure.");
         }
     }
