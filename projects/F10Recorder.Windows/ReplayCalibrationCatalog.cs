@@ -203,8 +203,8 @@ internal static partial class ReplayCalibrationCatalog
         });
     }
     internal static string HostIdentity => CaptureHostFacts().Identity;
-    static readonly string[] Order = ["T01", "T02", "T03", "H02", "H01", "H03"];
-    static readonly JsonSerializerOptions Json = new()
+    static readonly string[] s_order = ["T01", "T02", "T03", "H02", "H01", "H03"];
+    static readonly JsonSerializerOptions s_json = new()
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         RespectRequiredConstructorParameters = true,
@@ -320,9 +320,9 @@ internal static partial class ReplayCalibrationCatalog
             input.ReadExactly(bytes);
             using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 16 });
             UniqueProperties(document.RootElement);
-            var binding = window ? JsonSerializer.Deserialize<WindowReplayReceipt>(bytes, Json) : null;
+            var binding = window ? JsonSerializer.Deserialize<WindowReplayReceipt>(bytes, s_json) : null;
             var receipt = window ? binding?.Measurement :
-                JsonSerializer.Deserialize<ReplayCalibrationReceipt>(bytes, Json);
+                JsonSerializer.Deserialize<ReplayCalibrationReceipt>(bytes, s_json);
             Validate(receipt, hostIdentity ?? HostIdentity, canvas: canvas, directory: protectedDirectory);
             Require(receipt.Model.ReplayMinutes == replayMinutes,
                 "Catalog duration differs from the requested profile.");
@@ -542,7 +542,7 @@ internal static partial class ReplayCalibrationCatalog
         };
         Validate(receipt, hostIdentity, videoOnly: videoOnly, separate: separate, canvas: canvas);
         // Serializability and the same cap apply before a future collector writes.
-        Require(JsonSerializer.SerializeToUtf8Bytes(receipt, Json).Length <= MaximumBytes);
+        Require(JsonSerializer.SerializeToUtf8Bytes(receipt, s_json).Length <= MaximumBytes);
         return receipt;
     }
 
@@ -733,13 +733,13 @@ internal static partial class ReplayCalibrationCatalog
         var legacyOutputs = receipt.LegacyOutputs;
         var format = original?.Format ?? ExportFormat.Current;
         var outputs = sources.Concat(legacyOutputs).ToArray();
-        Require(sources.Select(s => s.Label).SequenceEqual(Order)
+        Require(sources.Select(s => s.Label).SequenceEqual(s_order)
             && sources.Select(s => s.AcquisitionIdentity).Distinct(StringComparer.Ordinal).Count() == 6
             && sources.Select(s => s.SampleHash).Distinct(StringComparer.Ordinal).Count() == 6
             && sources.Select(s => s.SelectionHash).Distinct(StringComparer.Ordinal).Count() == 6
             && sources.Select(s => s.Capture?.EvidenceHash).Distinct(StringComparer.Ordinal).Count() == 6,
             "All six acquisitions, selections, samples and capture evidence receipts must be distinct.");
-        Require(legacyOutputs.Select(s => s.Label).SequenceEqual(Order));
+        Require(legacyOutputs.Select(s => s.Label).SequenceEqual(s_order));
         for (int n = 0; n < 6; n++)
         {
             var packet = sources[n];

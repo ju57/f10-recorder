@@ -2,7 +2,7 @@ BlockingTaskWait projects/F10Recorder.Desktop/Program.cs F10Recorder.Program.Mai
 EmptyBroadCatch projects/F10Recorder.Windows/CaptureLifecycle.cs F10Recorder.CaptureLifecycle.Report(string) 10A6E2E383540C71
 EmptyBroadCatch projects/F10Recorder.Windows/RecorderWorker.cs Snapshot(long) 3707DBF7B761FAB7
 EmptyBroadCatch projects/F10Recorder.Windows/ReplayCache.cs F10Recorder.ReplayCache.Maintain(F10Recorder.ReplaySessionId) 02D58D418B38F18F
-EmptyBroadCatch projects/F10Recorder.Windows/ReplayCache.cs F10Recorder.ReplayCache.Report(string) 10A6E2E383540C71
+EmptyBroadCatch projects/F10Recorder.Windows/ReplayCache.cs F10Recorder.ReplayCache.Report(string) 6A62C86CE8411E52
 EmptyBroadCatch projects/F10Recorder.Windows/ReplayExportProcess.cs F10Recorder.ReplayExportProcess.Run(string, System.Collections.Generic.IReadOnlyList<string>, string, F10Recorder.Native.ProcessJob, System.Action<System.Diagnostics.Process>, System.Action<bool>, int, int, System.Action, System.IDisposable) DF316410E4831C24
 EmptyBroadCatch projects/F10Recorder.Windows/ReplaySaveNotifications.cs F10Recorder.ReplaySaveNotifications.Report(System.Exception) 165A1334640AA244
 EmptyBroadCatch projects/F10Recorder.Windows/ReplayStagedProcess.cs F10Recorder.ReplayStagedProcess.Join() CC0FA1EBEF8670BE

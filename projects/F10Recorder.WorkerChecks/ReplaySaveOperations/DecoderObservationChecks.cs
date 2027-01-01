@@ -73,7 +73,7 @@ internal static class DecoderObservationChecks
             using var stale = scope.BorrowReservationEvidence(last, owner);
             if (!uncertain)
             {
-                var sync = typeof(ReplayNativeExportScope).GetField("sync",
+                var sync = typeof(ReplayNativeExportScope).GetField("_sync",
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(scope);
                 using var revoking = new ManualResetEventSlim();
                 using var disposing = new ManualResetEventSlim();

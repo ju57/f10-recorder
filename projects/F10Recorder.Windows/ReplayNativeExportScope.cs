@@ -19,24 +19,24 @@ internal sealed class ReplayNativeExportScope : IDisposable
         }
     }
     sealed record Member(ReplayGuardDirectory.FileTicket Creator, ReplayGuardDirectory.FileTicket Observer);
-    readonly object sync = new();
-    readonly ReplayRootedFiles files;
-    readonly ReplayExportRequest request;
-    readonly int producerThread = Environment.CurrentManagedThreadId;
-    readonly List<ReplayGuardDirectory.FileTicket> inputs = [];
-    readonly Dictionary<string, Member> members = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> externalWriters = new(StringComparer.OrdinalIgnoreCase);
-    bool disposed, exportClosed, uncertainOwnership;
-    internal bool Closed => disposed;
-    Action forceObservation;
-    internal void BindBarrier(Action force) => forceObservation = force;
+    readonly object _sync = new();
+    readonly ReplayRootedFiles _files;
+    readonly ReplayExportRequest _request;
+    readonly int _producerThread = Environment.CurrentManagedThreadId;
+    readonly List<ReplayGuardDirectory.FileTicket> _inputs = [];
+    readonly Dictionary<string, Member> _members = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _externalWriters = new(StringComparer.OrdinalIgnoreCase);
+    bool _disposed, _exportClosed, _uncertainOwnership;
+    internal bool Closed => _disposed;
+    Action _forceObservation;
+    internal void BindBarrier(Action force) => _forceObservation = force;
     internal bool MainWriterClosed
     {
         get
         {
-            lock (sync)
+            lock (_sync)
             {
-                return !members.TryGetValue(request.Partial, out var main) || main.Creator.DataOwnerClosed;
+                return !_members.TryGetValue(_request.Partial, out var main) || main.Creator.DataOwnerClosed;
             }
         }
     }
@@ -44,48 +44,48 @@ internal sealed class ReplayNativeExportScope : IDisposable
     {
         get
         {
-            lock (sync)
+            lock (_sync)
             {
-                return !uncertainOwnership && decoderOwner == null && externalWriters.Count == 0 &&
-                    request.IndexReaders.Joined && request.FallbackIndexReaders.Joined &&
-                    request.PacketReaders.Joined && request.PacketRead is not { Joined: false }
-                    && request.Closure.SourcesClosed && (request.SourceProtection?.DependenciesClosed ?? true)
-                    && inputs.All(i => i.DataOwnerClosed) &&
-                        members.Values.All(m => m.Creator == null || m.Creator.DataOwnerClosed);
+                return !_uncertainOwnership && _decoderOwner == null && _externalWriters.Count == 0 &&
+                    _request.IndexReaders.Joined && _request.FallbackIndexReaders.Joined &&
+                    _request.PacketReaders.Joined && _request.PacketRead is not { Joined: false }
+                    && _request.Closure.SourcesClosed && (_request.SourceProtection?.DependenciesClosed ?? true)
+                    && _inputs.All(i => i.DataOwnerClosed) &&
+                        _members.Values.All(m => m.Creator == null || m.Creator.DataOwnerClosed);
             }
         }
     }
     internal void RetainUncertain()
     {
-        lock (sync)
+        lock (_sync)
         {
-            uncertainOwnership = true;
+            _uncertainOwnership = true;
         }
     }
-    ReplayPublicationLease lease;
-    ReplayDecodeLease decoderOwner;
-    ReplayDecodeLease endedDecoderOwner;
-    ReplayReservationObservations.Registration reservationObservation;
-    long reservationMainPeak;
-    Exception reservationObservationError;
-    internal bool HasReservationObservation => reservationObservation != null;
-    internal bool Eligible => !disposed && Environment.CurrentManagedThreadId == producerThread;
+    ReplayPublicationLease _lease;
+    ReplayDecodeLease _decoderOwner;
+    ReplayDecodeLease _endedDecoderOwner;
+    ReplayReservationObservations.Registration _reservationObservation;
+    long _reservationMainPeak;
+    Exception _reservationObservationError;
+    internal bool HasReservationObservation => _reservationObservation != null;
+    internal bool Eligible => !_disposed && Environment.CurrentManagedThreadId == _producerThread;
     internal ReplayNativeExportScope(ReplayRootedFiles files, ReplayExportRequest request)
     {
-        this.files = files;
-        this.request = request;
+        this._files = files;
+        this._request = request;
     }
     internal void RegisterReservationObservation(ReplayVolumeReservations reservations, string owner, long mainPeak)
     {
-        lock (sync)
+        lock (_sync)
         {
             Require();
-            if (reservations == null || reservationObservation != null || mainPeak < 0)
+            if (reservations == null || _reservationObservation != null || mainPeak < 0)
             {
                 throw new IOException("Native reservation observation is already owned or incomplete.");
             }
-            reservationMainPeak = mainPeak;
-            reservationObservation = reservations.RegisterObservation(owner, ObserveReservation);
+            _reservationMainPeak = mainPeak;
+            _reservationObservation = reservations.RegisterObservation(owner, ObserveReservation);
         }
     }
 
@@ -93,16 +93,16 @@ internal sealed class ReplayNativeExportScope : IDisposable
     // Caller releases sync before entering any ledger operation.
     internal Snapshot ObserveMaintenance()
     {
-        lock (sync)
+        lock (_sync)
         {
             RequireObservationHealthy();
-            if (reservationObservation?.Active != true || disposed)
+            if (_reservationObservation?.Active != true || _disposed)
             {
                 return null;
             }
             try
             {
-                if (uncertainOwnership)
+                if (_uncertainOwnership)
                 {
                     throw new IOException("Native reservation ownership is uncertain.");
                 }
@@ -113,7 +113,7 @@ internal sealed class ReplayNativeExportScope : IDisposable
                 var snapshot = Observe();
                 try
                 {
-                    reservationObservation.RequireActive();
+                    _reservationObservation.RequireActive();
                     if (!snapshot.RequiresConservative)
                     {
                         return snapshot;
@@ -129,7 +129,7 @@ internal sealed class ReplayNativeExportScope : IDisposable
             }
             catch (Exception error) when (ObservationFailure(error))
             {
-                reservationObservationError ??= error;
+                _reservationObservationError ??= error;
                 throw;
             }
         }
@@ -139,11 +139,11 @@ internal sealed class ReplayNativeExportScope : IDisposable
         or System.ComponentModel.Win32Exception or ObjectDisposedException or OverflowException;
     void RequireObservationHealthy()
     {
-        if (reservationObservationError != null)
+        if (_reservationObservationError != null)
         {
-            throw new IOException("An owned reservation observation previously failed; healthy metadata cannot repair it.", reservationObservationError);
+            throw new IOException("An owned reservation observation previously failed; healthy metadata cannot repair it.", _reservationObservationError);
         }
-        if (reservationObservation is { Active: false, Released: false })
+        if (_reservationObservation is { Active: false, Released: false })
         {
             throw new IOException("Reservation observation was revoked without confirmed durable release.");
         }
@@ -151,9 +151,9 @@ internal sealed class ReplayNativeExportScope : IDisposable
 
     internal void RequireHealthyPublication()
     {
-        lock (sync)
+        lock (_sync)
         {
-            if (disposed)
+            if (_disposed)
             {
                 throw new IOException("Publication owner is already closed.");
             }
@@ -164,7 +164,7 @@ internal sealed class ReplayNativeExportScope : IDisposable
     void RequireReservationConsumption()
     {
         RequireObservationHealthy();
-        if (reservationObservation is { Active: false })
+        if (_reservationObservation is { Active: false })
         {
             throw new IOException("Producer reservation evidence outlived its registered request authority.");
         }
@@ -172,25 +172,25 @@ internal sealed class ReplayNativeExportScope : IDisposable
 
     ReplayGuardDirectory.Observation ReadProtectedMain()
     {
-        if (!members.TryGetValue(request.Partial, out var main))
+        if (!_members.TryGetValue(_request.Partial, out var main))
         {
             return null;
         }
         bool exclusive = main.Creator is { DataOwnerClosed: false, CreatedNew: true, AllowsOtherWriters: false };
-        bool immutable = lease != null && lease.Stream.CanRead && !lease.Published;
+        bool immutable = _lease != null && _lease.Stream.CanRead && !_lease.Published;
         // Keep the existing decoder/external handoff path until it has an
         // explicitly supported protection; a previous decoder is not authority.
         if (!exclusive && !immutable)
         {
             return null;
         }
-        var current = immutable ? lease.ObserveNative() : main.Observer.Observe();
+        var current = immutable ? _lease.ObserveNative() : main.Observer.Observe();
         if (current.Links != 1 ||
             (current.Attributes & (uint)(FileAttributes.Compressed | FileAttributes.SparseFile)) != 0)
         {
             return null;
         }
-        if (current.Extent.AllocatedBytes > reservationMainPeak)
+        if (current.Extent.AllocatedBytes > _reservationMainPeak)
         {
             throw new IOException("Owned replay output exceeded its registered main allocation envelope.");
         }
@@ -200,30 +200,30 @@ internal sealed class ReplayNativeExportScope : IDisposable
     ReplayReservationFact ObserveReservation(ReplayReservationObservations.Registration registration,
         ReplayVolumeClaim claim, string priorAnchor, string priorIdentity)
     {
-        lock (sync)
+        lock (_sync)
         {
             RequireObservationHealthy();
             try
             {
                 registration.RequireActive();
-                if (disposed || uncertainOwnership)
+                if (_disposed || _uncertainOwnership)
                 {
                     throw new IOException("Native reservation observer is unavailable.");
                 }
-                if (!claim.Path.Equals(request.Partial, StringComparison.OrdinalIgnoreCase))
+                if (!claim.Path.Equals(_request.Partial, StringComparison.OrdinalIgnoreCase))
                 {
                     if (claim.Kind == ReplayVolumeClaimKind.UnmaterializedGrowth
-                        || ReplayOutputWorkspace.Classify(request.Partial, claim.Path) != null)
+                        || ReplayOutputWorkspace.Classify(_request.Partial, claim.Path) != null)
                     {
                         return null;
                     }
                     throw new IOException("Owned reservation claim is outside its request output.");
                 }
-                if (claim.Kind != ReplayVolumeClaimKind.FilePeak || claim.PeakAllocatedBytes != reservationMainPeak)
+                if (claim.Kind != ReplayVolumeClaimKind.FilePeak || claim.PeakAllocatedBytes != _reservationMainPeak)
                 {
                     throw new IOException("Owned reservation kind or peak changed.");
                 }
-                var directory = files.DirectoryOwner(Path.GetDirectoryName(request.Partial)).Native;
+                var directory = _files.DirectoryOwner(Path.GetDirectoryName(_request.Partial)).Native;
                 string anchor = directory.OriginalPath, identity = directory.Identity;
                 if (!claim.Directory.Equals(anchor, StringComparison.OrdinalIgnoreCase))
                 {
@@ -244,7 +244,7 @@ internal sealed class ReplayNativeExportScope : IDisposable
             }
             catch (Exception error) when (ObservationFailure(error))
             {
-                reservationObservationError ??= error;
+                _reservationObservationError ??= error;
                 throw;
             }
         }
@@ -281,65 +281,65 @@ internal sealed class ReplayNativeExportScope : IDisposable
     }
     void Require()
     {
-        if (disposed || !Eligible)
+        if (_disposed || !Eligible)
         {
             throw new IOException("Native export operation is outside its serialized managed producer.");
         }
     }
     internal ReplayFileExtent Extent(string path)
     {
-        var directory = files.DirectoryOwner(Path.GetDirectoryName(path));
+        var directory = _files.DirectoryOwner(Path.GetDirectoryName(path));
         return directory.Files[Path.GetFileName(path)].Extent;
     }
     internal FileStream OpenInput(string path, ReplayFileExtent expected, bool asynchronous)
     {
-        lock (sync)
+        lock (_sync)
         {
             Require();
-            var root = files.DirectoryOwner(Path.GetDirectoryName(path)).Native;
+            var root = _files.DirectoryOwner(Path.GetDirectoryName(path)).Native;
             var ticket = asynchronous ? root.OpenAsyncRead(Path.GetFileName(path), expected) :
                 root.OpenRead(Path.GetFileName(path), expected);
-            inputs.Add(ticket);
+            _inputs.Add(ticket);
             return ticket.Data();
         }
     }
     internal void CreateWorkspace()
     {
         Require();
-        forceObservation?.Invoke();
-        files.CreateDirectory(request.WorkDirectory);
-        request.OwnWorkDirectory = true;
-        forceObservation?.Invoke();
+        _forceObservation?.Invoke();
+        _files.CreateDirectory(_request.WorkDirectory);
+        _request.OwnWorkDirectory = true;
+        _forceObservation?.Invoke();
     }
     internal void AdoptPreparedBoundary()
     {
         Require();
-        var preparation = request.Preparation ?? throw new IOException("No request-owned preparation.");
-        var observer = preparation.TransferClosed(request);
-        lock (sync)
+        var preparation = _request.Preparation ?? throw new IOException("No request-owned preparation.");
+        var observer = preparation.TransferClosed(_request);
+        lock (_sync)
         {
-            members.Add(preparation.Boundary, new(null, observer));
+            _members.Add(preparation.Boundary, new(null, observer));
         }
-        forceObservation?.Invoke();
+        _forceObservation?.Invoke();
     }
     internal FileStream CreateMain(bool asynchronous = false)
     {
         Require();
-        forceObservation?.Invoke();
+        _forceObservation?.Invoke();
         FileStream result;
-        lock (sync)
+        lock (_sync)
         {
             Require();
-            if (request.Integrity == null)
+            if (_request.Integrity == null)
             {
                 throw new IOException("Main creation precedes frozen source proof.");
             }
-            var root = files.DirectoryOwner(Path.GetDirectoryName(request.Partial)).Native;
-            var creator = root.CreateNew(Path.GetFileName(request.Partial), asynchronous);
+            var root = _files.DirectoryOwner(Path.GetDirectoryName(_request.Partial)).Native;
+            var creator = root.CreateNew(Path.GetFileName(_request.Partial), asynchronous);
             try
             {
-                var observer = root.OpenObservation(Path.GetFileName(request.Partial), creator.Observe().Extent);
-                members.Add(request.Partial, new(creator, observer));
+                var observer = root.OpenObservation(Path.GetFileName(_request.Partial), creator.Observe().Extent);
+                _members.Add(_request.Partial, new(creator, observer));
                 result = creator.Data();
             }
             catch
@@ -348,20 +348,20 @@ internal sealed class ReplayNativeExportScope : IDisposable
                 throw;
             }
         }
-        forceObservation?.Invoke();
+        _forceObservation?.Invoke();
         return result;
     }
     internal void CopyBoundary(string original, string target)
     {
         Require();
-        forceObservation?.Invoke();
-        files.Copy(original, target);
-        lock (sync)
+        _forceObservation?.Invoke();
+        _files.Copy(original, target);
+        lock (_sync)
         {
-            var root = files.DirectoryOwner(Path.GetDirectoryName(target)).Native;
-            members.Add(target, new(null, root.OpenObservation(Path.GetFileName(target), Extent(target))));
+            var root = _files.DirectoryOwner(Path.GetDirectoryName(target)).Native;
+            _members.Add(target, new(null, root.OpenObservation(Path.GetFileName(target), Extent(target))));
         }
-        forceObservation?.Invoke();
+        _forceObservation?.Invoke();
     }
     // The path-consuming codec opens this already-created direct leaf. These
     // handles allow its writes but deny unlink/rename; the retained parent
@@ -369,28 +369,28 @@ internal sealed class ReplayNativeExportScope : IDisposable
     internal void BeginExternal(string path)
     {
         Require();
-        forceObservation?.Invoke();
-        lock (sync)
+        _forceObservation?.Invoke();
+        lock (_sync)
         {
             Require();
-            if (!path.Equals(request.Partial, StringComparison.OrdinalIgnoreCase)
+            if (!path.Equals(_request.Partial, StringComparison.OrdinalIgnoreCase)
                 &&
-                    (!request.OwnWorkDirectory ||
-                    ReplayOutputWorkspace.Classify(request.Partial, path) != ReplayOutputWorkspace.Member.Boundary))
+                    (!_request.OwnWorkDirectory ||
+                    ReplayOutputWorkspace.Classify(_request.Partial, path) != ReplayOutputWorkspace.Member.Boundary))
             {
                 throw new IOException("External producer output is outside the admitted recipe.");
             }
-            if (members.ContainsKey(path))
+            if (_members.ContainsKey(path))
             {
                 throw new IOException("External output already has an owner.");
             }
-            var root = files.DirectoryOwner(Path.GetDirectoryName(path)).Native;
+            var root = _files.DirectoryOwner(Path.GetDirectoryName(path)).Native;
             var creator = root.CreateExternalScratch(Path.GetFileName(path));
             try
             {
                 var observer = root.OpenObservation(Path.GetFileName(path), creator.Observe().Extent);
-                members.Add(path, new(creator, observer));
-                externalWriters.Add(path);
+                _members.Add(path, new(creator, observer));
+                _externalWriters.Add(path);
             }
             catch
             {
@@ -398,37 +398,37 @@ internal sealed class ReplayNativeExportScope : IDisposable
                 throw;
             }
         }
-        forceObservation?.Invoke();
+        _forceObservation?.Invoke();
     }
     // Caller supplies actual owned-child absence, never a timeout assumption.
     internal void CompleteExternal(string path)
     {
-        lock (sync)
+        lock (_sync)
         {
             Require();
-            if (!externalWriters.Contains(path))
+            if (!_externalWriters.Contains(path))
             {
                 throw new IOException("External producer does not own this leaf.");
             }
-            var member = members[path];
+            var member = _members[path];
             var expected = member.Observer.Observe().Extent;
             member.Creator.Dispose(); // Immutable admission must deny this writer too.
-            files.Admit(path, expected, true);
-            externalWriters.Remove(path);
+            _files.Admit(path, expected, true);
+            _externalWriters.Remove(path);
         }
-        forceObservation?.Invoke();
+        _forceObservation?.Invoke();
     }
     internal void CloseFailedExternal(string path, bool producersAbsent)
     {
-        lock (sync)
+        lock (_sync)
         {
-            if (!externalWriters.Contains(path))
+            if (!_externalWriters.Contains(path))
             {
                 return;
             }
             if (!producersAbsent)
             {
-                uncertainOwnership = true;
+                _uncertainOwnership = true;
                 return;
             }
         }
@@ -438,11 +438,11 @@ internal sealed class ReplayNativeExportScope : IDisposable
         }
         catch
         {
-            lock (sync)
+            lock (_sync)
             {
-                if (externalWriters.Contains(path))
+                if (_externalWriters.Contains(path))
                 {
-                    uncertainOwnership = true;
+                    _uncertainOwnership = true;
                 }
             }
             // Preserve the original producer/guard error. If the only failure
@@ -451,19 +451,19 @@ internal sealed class ReplayNativeExportScope : IDisposable
     }
     internal void BindDecodedPublication(ReplayPublicationLease checkedOutput)
     {
-        if (request.Recipe != ReplayExactExport.Recipe || checkedOutput == null)
+        if (_request.Recipe != ReplayExactExport.Recipe || checkedOutput == null)
         {
             return;
         }
-        lock (sync)
+        lock (_sync)
         {
             Require();
-            if (!exportClosed || externalWriters.Count != 0 || lease != null)
+            if (!_exportClosed || _externalWriters.Count != 0 || _lease != null)
             {
                 throw new IOException("Decoded publication precedes producer closure or already has an owner.");
             }
             var expected = checkedOutput.CheckedIdentity;
-            var main = members[request.Partial];
+            var main = _members[_request.Partial];
             var actual = main.Observer.Observe().Extent;
             if (actual.Volume != expected.Volume || actual.Identity != expected.Identity ||
                 actual.Length != expected.Length)
@@ -471,17 +471,17 @@ internal sealed class ReplayNativeExportScope : IDisposable
                 throw new IOException("Decoded object differs from the held external producer output.");
             }
             main.Observer.Dispose();
-            var root = files.DirectoryOwner(Path.GetDirectoryName(request.Partial)).Native;
-            checkedOutput.BindRootedPublication(root, root.OpenForRemoval(Path.GetFileName(request.Partial), expected));
-            lease = checkedOutput;
+            var root = _files.DirectoryOwner(Path.GetDirectoryName(_request.Partial)).Native;
+            checkedOutput.BindRootedPublication(root, root.OpenForRemoval(Path.GetFileName(_request.Partial), expected));
+            _lease = checkedOutput;
         }
-        forceObservation?.Invoke();
+        _forceObservation?.Invoke();
     }
     internal Snapshot Observe()
     {
-        lock (sync)
+        lock (_sync)
         {
-            if (disposed)
+            if (_disposed)
             {
                 throw new IOException("Native output observer is closed.");
             }
@@ -489,16 +489,16 @@ internal sealed class ReplayNativeExportScope : IDisposable
             ReplayGuardDirectory.Observation main = null;
             bool conservative = false;
             bool OutputLeafExists(string path) =>
-                files.DirectoryOwner(Path.GetDirectoryName(path)).Native.LeafExists(Path.GetFileName(path));
-            if (!request.OwnWorkDirectory && OutputLeafExists(request.WorkDirectory))
+                _files.DirectoryOwner(Path.GetDirectoryName(path)).Native.LeafExists(Path.GetFileName(path));
+            if (!_request.OwnWorkDirectory && OutputLeafExists(_request.WorkDirectory))
             {
                 throw new IOException("Unowned entry appeared at the reserved workspace name.");
             }
-            if (lease != null)
+            if (_lease != null)
             {
-                main = lease.ObserveNative();
+                main = _lease.ObserveNative();
             }
-            else if (members.TryGetValue(request.Partial, out var member))
+            else if (_members.TryGetValue(_request.Partial, out var member))
             {
                 main = member.Observer.Observe();
             }
@@ -506,7 +506,7 @@ internal sealed class ReplayNativeExportScope : IDisposable
             {
                 // Absence is checked anew; a foreign reserved name is not
                 // silently adopted as a created output or allocation credit.
-                if (OutputLeafExists(request.Partial))
+                if (OutputLeafExists(_request.Partial))
                 {
                     throw new IOException("Unowned file appeared at the reserved output name.");
                 }
@@ -516,10 +516,10 @@ internal sealed class ReplayNativeExportScope : IDisposable
                 conservative |= main.Links != 1;
             }
             var work = new Dictionary<string, ReplayFileExtent>(StringComparer.OrdinalIgnoreCase);
-            if (request.OwnWorkDirectory)
+            if (_request.OwnWorkDirectory)
             {
-                var root = files.DirectoryOwner(request.WorkDirectory).Native;
-                var prepared = request.Preparation?.ObserveWork();
+                var root = _files.DirectoryOwner(_request.WorkDirectory).Native;
+                var prepared = _request.Preparation?.ObserveWork();
                 var listed = root.EnumerateLeaves(3);
                 foreach (var entry in listed)
                 {
@@ -537,8 +537,8 @@ internal sealed class ReplayNativeExportScope : IDisposable
                     }
                     if ((entry.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint |
                         FileAttributes.Compressed | FileAttributes.SparseFile)) != 0
-                        || !members.TryGetValue(entry.Path, out var owned) ||
-                            ReplayOutputWorkspace.Classify(request.Partial, entry.Path) == null)
+                        || !_members.TryGetValue(entry.Path, out var owned) ||
+                            ReplayOutputWorkspace.Classify(_request.Partial, entry.Path) == null)
                     {
                         throw new IOException("Owned workspace contains an unregistered or unsupported member.");
                     }
@@ -554,13 +554,13 @@ internal sealed class ReplayNativeExportScope : IDisposable
                         throw new IOException("Native boundary exceeded its recipe envelope.");
                     }
                 }
-                if (members.Keys.Where(p => !p.Equals(request.Partial,
+                if (_members.Keys.Where(p => !p.Equals(_request.Partial,
                     StringComparison.OrdinalIgnoreCase)).Any(p => !work.ContainsKey(p)))
                 {
                     throw new IOException("Native workspace member disappeared.");
                 }
                 if (work.Values.Sum(e => Math.Max(e.Length,
-                    e.AllocatedBytes)) > ReplaySaveExport.WorkDemand(request.Inputs.Sum(i => i.Extent.Length),
+                    e.AllocatedBytes)) > ReplaySaveExport.WorkDemand(_request.Inputs.Sum(i => i.Extent.Length),
                     4096).Total)
                 {
                     throw new IOException("Native workspace exceeded its combined recipe envelope.");
@@ -571,37 +571,37 @@ internal sealed class ReplayNativeExportScope : IDisposable
     }
     internal void BindDecoderObservation(ReplayDecodeLease decoder, string path)
     {
-        lock (sync)
+        lock (_sync)
         {
             Require();
-            if (request.Recipe != ReplayExactExport.Recipe || !exportClosed || externalWriters.Count != 0
-                || decoder == null || decoderOwner != null || endedDecoderOwner != null || lease != null ||
-                    uncertainOwnership
-                || !path.Equals(request.Partial, StringComparison.OrdinalIgnoreCase))
+            if (_request.Recipe != ReplayExactExport.Recipe || !_exportClosed || _externalWriters.Count != 0
+                || decoder == null || _decoderOwner != null || _endedDecoderOwner != null || _lease != null ||
+                    _uncertainOwnership
+                || !path.Equals(_request.Partial, StringComparison.OrdinalIgnoreCase))
             {
                 throw new IOException("Decoder metadata precedes closed output ownership or is already bound.");
             }
-            var current = members[request.Partial].Observer.Observe();
+            var current = _members[_request.Partial].Observer.Observe();
             _ = decoder.ObserveReservation(current.Extent);
-            decoderOwner = decoder;
+            _decoderOwner = decoder;
         }
     }
     internal void EndDecoderObservation(ReplayDecodeLease decoder, bool uncertain)
     {
-        lock (sync)
+        lock (_sync)
         {
-            if (!ReferenceEquals(decoderOwner, decoder) && !ReferenceEquals(endedDecoderOwner, decoder))
+            if (!ReferenceEquals(_decoderOwner, decoder) && !ReferenceEquals(_endedDecoderOwner, decoder))
             {
                 throw new IOException("Decoder metadata revocation has a different owner.");
             }
-            decoderOwner = null;
-            endedDecoderOwner = decoder;
-            uncertainOwnership |= uncertain;
+            _decoderOwner = null;
+            _endedDecoderOwner = decoder;
+            _uncertainOwnership |= uncertain;
         }
     }
     internal ReplayReservationEvidence BorrowReservationEvidence(Snapshot snapshot, string reservationOwner)
     {
-        lock (sync)
+        lock (_sync)
         {
             Require();
             RequireReservationConsumption();
@@ -613,19 +613,19 @@ internal sealed class ReplayNativeExportScope : IDisposable
             {
                 return null;
             }
-            bool exclusive = members.TryGetValue(request.Partial, out var main) &&
+            bool exclusive = _members.TryGetValue(_request.Partial, out var main) &&
                 main.Creator is { DataOwnerClosed: false, CreatedNew: true, AllowsOtherWriters: false };
-            bool immutable = lease != null && lease.Stream.CanRead && !lease.Published;
-            var decoder = decoderOwner;
+            bool immutable = _lease != null && _lease.Stream.CanRead && !_lease.Published;
+            var decoder = _decoderOwner;
             if (!exclusive && !immutable && decoder == null)
             {
                 return null;
             } // Unprotected handoff stays conservative.
-            var directory = files.DirectoryOwner(Path.GetDirectoryName(request.Partial)).Native;
+            var directory = _files.DirectoryOwner(Path.GetDirectoryName(_request.Partial)).Native;
             string anchor = directory.OriginalPath, anchorIdentity = directory.Identity;
             return new(reservationOwner, (claim, priorAnchor, priorIdentity) =>
             {
-                lock (sync)
+                lock (_sync)
                 {
                     Require();
                     RequireReservationConsumption();
@@ -634,18 +634,18 @@ internal sealed class ReplayNativeExportScope : IDisposable
                         throw new IOException("Expired native reservation snapshot.");
                     }
                     if (claim.Kind != ReplayVolumeClaimKind.FilePeak ||
-                        !claim.Path.Equals(request.Partial, StringComparison.OrdinalIgnoreCase))
+                        !claim.Path.Equals(_request.Partial, StringComparison.OrdinalIgnoreCase))
                     {
                         return null;
                     }
                     RequireReservationAnchor(directory, priorAnchor, priorIdentity);
                     if (decoder != null)
                     {
-                        if (!ReferenceEquals(decoderOwner, decoder))
+                        if (!ReferenceEquals(_decoderOwner, decoder))
                         {
                             throw new IOException("Decoder metadata protection ended inside callback.");
                         }
-                        var current = members[request.Partial].Observer.Observe();
+                        var current = _members[_request.Partial].Observer.Observe();
                         if (current.Links != 1 || current.Extent.Volume != snapshot.Main.Extent.Volume
                         || current.Extent.Identity != snapshot.Main.Extent.Identity
                         || current.Extent.Length != snapshot.Main.Extent.Length)
@@ -654,8 +654,8 @@ internal sealed class ReplayNativeExportScope : IDisposable
                         }
                         return new(decoder.ObserveReservation(current.Extent), anchor, anchorIdentity);
                     }
-                    if (exclusive && (!members.TryGetValue(request.Partial, out var now) || now.Creator.DataOwnerClosed)
-                    || immutable && (lease == null || !lease.Stream.CanRead || lease.Published))
+                    if (exclusive && (!_members.TryGetValue(_request.Partial, out var now) || now.Creator.DataOwnerClosed)
+                    || immutable && (_lease == null || !_lease.Stream.CanRead || _lease.Published))
                     {
                         throw new IOException("Owned reservation protection ended inside callback.");
                     }
@@ -674,50 +674,50 @@ internal sealed class ReplayNativeExportScope : IDisposable
             RetainUncertain();
             throw new IOException("Actual source batch/writer closure is not confirmed.");
         }
-        foreach (var input in inputs)
+        foreach (var input in _inputs)
         {
             input.Dispose();
         }
-        inputs.Clear();
-        lock (sync)
+        _inputs.Clear();
+        lock (_sync)
         {
-            if (members.TryGetValue(request.Partial, out var main))
+            if (_members.TryGetValue(_request.Partial, out var main))
             {
                 main.Creator.Dispose();
-                if (request.Recipe != ReplayExactExport.Recipe)
+                if (_request.Recipe != ReplayExactExport.Recipe)
                 {
-                    files.Admit(request.Partial, main.Observer.Observe().Extent, true);
+                    _files.Admit(_request.Partial, main.Observer.Observe().Extent, true);
                 }
             }
-            exportClosed = true;
+            _exportClosed = true;
         }
     }
     internal void AttachLease()
     {
-        if (request.Recipe == ReplayExactExport.Recipe)
+        if (_request.Recipe == ReplayExactExport.Recipe)
         {
             return;
         } // Full decoder retains its existing immutable lease.
         Require();
-        if (!exportClosed)
+        if (!_exportClosed)
         {
             throw new IOException("Native source users have not closed.");
         }
-        request.AttachNativePublication(() =>
+        _request.AttachNativePublication(() =>
         {
             ReplayPublicationLease result;
-            lock (sync)
+            lock (_sync)
             {
                 Require();
-                var root = files.DirectoryOwner(Path.GetDirectoryName(request.Partial)).Native;
-                var reader = request.PacketPipelineSelected ?
-                    root.OpenAsyncPublicationRead(Path.GetFileName(request.Partial), request.ManagedMux.FinalOutput) :
-                    root.OpenPublicationRead(Path.GetFileName(request.Partial), request.ManagedMux.FinalOutput);
+                var root = _files.DirectoryOwner(Path.GetDirectoryName(_request.Partial)).Native;
+                var reader = _request.PacketPipelineSelected ?
+                    root.OpenAsyncPublicationRead(Path.GetFileName(_request.Partial), _request.ManagedMux.FinalOutput) :
+                    root.OpenPublicationRead(Path.GetFileName(_request.Partial), _request.ManagedMux.FinalOutput);
                 try
                 {
-                    members[request.Partial].Observer.Dispose();
-                    lease = new(request.Partial, root, reader, request.ManagedMux.FinalOutput);
-                    result = lease;
+                    _members[_request.Partial].Observer.Dispose();
+                    _lease = new(_request.Partial, root, reader, _request.ManagedMux.FinalOutput);
+                    result = _lease;
                 }
                 catch
                 {
@@ -725,38 +725,38 @@ internal sealed class ReplayNativeExportScope : IDisposable
                     throw;
                 }
             }
-            forceObservation?.Invoke();
+            _forceObservation?.Invoke();
             return result;
         });
     }
     public void Dispose()
     {
-        lock (sync)
+        lock (_sync)
         {
-            if (disposed)
+            if (_disposed)
             {
                 return;
             }
-            if (reservationObservation?.Active == true)
+            if (_reservationObservation?.Active == true)
             {
                 throw new IOException("Native reservation observation must be revoked under the ledger before closure.");
             }
             if (!CanDispose)
             {
-                uncertainOwnership = true;
+                _uncertainOwnership = true;
                 throw new IOException("Unknown native producer/read ownership remains retained.");
             }
-            foreach (var input in inputs)
+            foreach (var input in _inputs)
             {
                 input.Dispose();
             }
-            inputs.Clear();
-            foreach (var item in members.Values)
+            _inputs.Clear();
+            foreach (var item in _members.Values)
             {
                 item.Creator?.Dispose();
                 item.Observer.Dispose();
             }
-            disposed = true;
+            _disposed = true;
         }
     }
 }

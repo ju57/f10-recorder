@@ -5,24 +5,24 @@ namespace F10Recorder;
 // close its immutable sources merely because the synchronous call threw.
 internal sealed class ReplayExportInputLease : IDisposable
 {
-    readonly List<IDisposable> inputs = [];
-    readonly List<IDisposable> dependencies = [];
-    internal IReadOnlyList<IDisposable> Inputs => inputs;
-    internal bool DependenciesClosed => dependencies.Count == 0;
-    internal void Add(IDisposable input) => inputs.Add(input);
-    internal void Depend(IDisposable input) => dependencies.Add(input);
+    readonly List<IDisposable> _inputs = [];
+    readonly List<IDisposable> _dependencies = [];
+    internal IReadOnlyList<IDisposable> Inputs => _inputs;
+    internal bool DependenciesClosed => _dependencies.Count == 0;
+    internal void Add(IDisposable input) => _inputs.Add(input);
+    internal void Depend(IDisposable input) => _dependencies.Add(input);
     internal void ReleaseDependencies()
     {
-        foreach (var dependency in dependencies)
+        foreach (var dependency in _dependencies)
         {
             dependency.Dispose();
         }
-        dependencies.Clear();
+        _dependencies.Clear();
     }
     public void Dispose()
     {
         List<Exception> errors = [];
-        foreach (var input in inputs)
+        foreach (var input in _inputs)
         {
             try
             {

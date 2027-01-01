@@ -56,15 +56,15 @@ internal sealed class ReplayGuardDirectory : IDisposable
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, byte[] information, uint size);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern uint GetFinalPathNameByHandle(SafeFileHandle file, StringBuilder name, uint length, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetDiskFreeSpace(string path, out uint sectors, out uint bytes, out uint free, out uint total);
-    readonly SafeFileHandle directory;
-    static readonly object operationGate = new(); // Serialize native metadata operations; data reads remain outside this gate.
-    static readonly Encoding strictUnicode = new UnicodeEncoding(false, false, true);
-    readonly IDisposable ancestry;
-    readonly ReplayGuardDirectory parent;
-    readonly string volume;
-    readonly long allocationUnit;
-    bool disposed;
-    int tickets;
+    readonly SafeFileHandle _directory;
+    static readonly object s_operationGate = new(); // Serialize native metadata operations; data reads remain outside this gate.
+    static readonly Encoding s_strictUnicode = new UnicodeEncoding(false, false, true);
+    readonly IDisposable _ancestry;
+    readonly ReplayGuardDirectory _parent;
+    readonly string _volume;
+    readonly long _allocationUnit;
+    bool _disposed;
+    int _tickets;
     internal Action BeforeNativeOpenForChecks, AfterNativeOpenForChecks, BeforeNativeMutationForChecks, AfterNativeMutationForChecks;
     internal string Identity
     {
@@ -82,19 +82,19 @@ internal sealed class ReplayGuardDirectory : IDisposable
     ReplayGuardDirectory(ReplayGuardDirectory parent, SafeFileHandle handle, string leaf, string expectedIdentity,
         bool created)
     {
-        directory = handle;
+        _directory = handle;
         OriginalPath = Path.Combine(parent.OriginalPath, leaf);
-        volume = parent.volume;
-        allocationUnit = parent.allocationUnit;
+        _volume = parent._volume;
+        _allocationUnit = parent._allocationUnit;
         CheckDirectory();
-        Identity = Native.DirectoryIdentity(directory);
-        if ((expectedIdentity != null && Identity != expectedIdentity) || Volume(directory) != volume)
+        Identity = Native.DirectoryIdentity(_directory);
+        if ((expectedIdentity != null && Identity != expectedIdentity) || Volume(_directory) != _volume)
         {
             throw new IOException("Child directory differs from its authorized native object.");
         }
-        this.parent = parent;
+        this._parent = parent;
         CreatedNewDirectory = created;
-        parent.tickets++;
+        parent._tickets++;
     }
 
     internal ReplayGuardDirectory(string path, string expectedDirectoryIdentity, string expectedVolume)
@@ -106,37 +106,37 @@ internal sealed class ReplayGuardDirectory : IDisposable
         }
         try
         {
-            ancestry = TrustedStorage.PinDirectories(OriginalPath);
-            directory = CreateFile(OriginalPath, 0x81, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
-            if (directory.IsInvalid)
+            _ancestry = TrustedStorage.PinDirectories(OriginalPath);
+            _directory = CreateFile(OriginalPath, 0x81, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+            if (_directory.IsInvalid)
             {
                 throw new Win32Exception();
             }
             CheckDirectory();
-            Identity = Native.DirectoryIdentity(directory);
+            Identity = Native.DirectoryIdentity(_directory);
             if (Identity != expectedDirectoryIdentity)
             {
                 throw new IOException("Authorized operation directory changed.");
             }
-            volume = Volume(directory);
-            if (!volume.Equals(expectedVolume, StringComparison.OrdinalIgnoreCase))
+            _volume = Volume(_directory);
+            if (!_volume.Equals(expectedVolume, StringComparison.OrdinalIgnoreCase))
             {
                 throw new IOException("Authorized operation volume changed.");
             }
-            if (!GetDiskFreeSpace(volume, out uint sectors, out uint bytes, out _, out _))
+            if (!GetDiskFreeSpace(_volume, out uint sectors, out uint bytes, out _, out _))
             {
                 throw new Win32Exception();
             }
-            allocationUnit = checked((long)sectors * bytes);
-            if (allocationUnit <= 0)
+            _allocationUnit = checked((long)sectors * bytes);
+            if (_allocationUnit <= 0)
             {
                 throw new IOException("Unknown operation volume geometry.");
             }
         }
         catch
         {
-            directory?.Dispose();
-            ancestry?.Dispose();
+            _directory?.Dispose();
+            _ancestry?.Dispose();
             throw;
         }
     }
@@ -202,11 +202,11 @@ internal sealed class ReplayGuardDirectory : IDisposable
     }
     void CheckDirectory()
     {
-        if (disposed)
+        if (_disposed)
         {
             throw new ObjectDisposedException(nameof(ReplayGuardDirectory));
         }
-        if (!GetFileInformationByHandleEx(directory, 9, out AttributeInformation attributes,
+        if (!GetFileInformationByHandleEx(_directory, 9, out AttributeInformation attributes,
             (uint)Marshal.SizeOf<AttributeInformation>()))
         {
             throw new Win32Exception();
@@ -287,7 +287,7 @@ internal sealed class ReplayGuardDirectory : IDisposable
     FileTicket Open(string leaf, uint access, uint disposition, uint share, ReplayFileExtent expected,
         bool asynchronous = false)
     {
-        lock (operationGate)
+        lock (s_operationGate)
         {
             return OpenCore(leaf, access, disposition, share, expected, asynchronous);
         }
@@ -333,7 +333,7 @@ internal sealed class ReplayGuardDirectory : IDisposable
     // (access, sharing, reparse or I/O error) cannot certify absence.
     internal bool LeafExists(string leaf)
     {
-        lock (operationGate)
+        lock (s_operationGate)
         {
             using var entry = OpenNative(leaf, 0, OpenDisposition, 7, isDirectory: null, allowMissing: true);
             return entry != null;
@@ -349,7 +349,7 @@ internal sealed class ReplayGuardDirectory : IDisposable
         SafeFileHandle file = null;
         try
         {
-            directory.DangerousAddRef(ref rootRef);
+            _directory.DangerousAddRef(ref rootRef);
             CheckDirectory();
             text = Marshal.StringToHGlobalUni(leaf);
             name = Marshal.AllocHGlobal(Marshal.SizeOf<UnicodeString>());
@@ -370,7 +370,7 @@ internal sealed class ReplayGuardDirectory : IDisposable
             var attributes = new ObjectAttributes
             {
                 Length = Marshal.SizeOf<ObjectAttributes>(),
-                RootDirectory = directory.DangerousGetHandle(),
+                RootDirectory = _directory.DangerousGetHandle(),
                 ObjectName = name,
                 Attributes = 0x1040
             }; // CASE_INSENSITIVE|DONT_REPARSE
@@ -437,7 +437,7 @@ internal sealed class ReplayGuardDirectory : IDisposable
             }
             if (rootRef)
             {
-                directory.DangerousRelease();
+                _directory.DangerousRelease();
             }
         }
     }
@@ -445,7 +445,7 @@ internal sealed class ReplayGuardDirectory : IDisposable
     internal ReplayGuardDirectory CreateDirectory(string leaf) => ChildDirectory(leaf, null, true);
     internal IReadOnlyList<ReplayStorage.DirectoryEntry> EnumerateLeaves(int maximumEntries)
     {
-        lock (operationGate)
+        lock (s_operationGate)
         {
             if (maximumEntries < 0 || maximumEntries > 4096)
             {
@@ -459,7 +459,7 @@ internal sealed class ReplayGuardDirectory : IDisposable
             while (true)
             {
                 storage.Prepare();
-                if (!GetFileInformationByHandleEx(directory, restart ? 11 : 10, buffer, ReplayDirectoryBuffer.Size))
+                if (!GetFileInformationByHandleEx(_directory, restart ? 11 : 10, buffer, ReplayDirectoryBuffer.Size))
                 {
                     int error = Marshal.GetLastWin32Error();
                     if (error == 18)
@@ -488,7 +488,7 @@ internal sealed class ReplayGuardDirectory : IDisposable
                     string leaf;
                     try
                     {
-                        leaf = strictUnicode.GetString(buffer, offset + 104, (int)bytes);
+                        leaf = s_strictUnicode.GetString(buffer, offset + 104, (int)bytes);
                     }
                     catch (DecoderFallbackException error)
                     {
@@ -508,9 +508,9 @@ internal sealed class ReplayGuardDirectory : IDisposable
                         }
                         result.Add(new(Path.Combine(OriginalPath, leaf),
                             (FileAttributes)BitConverter.ToUInt32(buffer, offset + 56),
-                            new(volume, Identity[..8] + ":" + id.ToString("X16"),
+                            new(_volume, Identity[..8] + ":" + id.ToString("X16"),
                             BitConverter.ToInt64(buffer, offset + 48), BitConverter.ToInt64(buffer, offset + 40),
-                            allocationUnit)));
+                            _allocationUnit)));
                     }
                     if (next == 0)
                     {
@@ -533,7 +533,7 @@ internal sealed class ReplayGuardDirectory : IDisposable
     }
     ReplayGuardDirectory ChildDirectory(string leaf, string expectedIdentity, bool create)
     {
-        lock (operationGate)
+        lock (s_operationGate)
         {
             SafeFileHandle child = OpenNative(leaf, ReadData, create ? CreateDisposition : OpenDisposition, 3, true);
             try
@@ -550,14 +550,14 @@ internal sealed class ReplayGuardDirectory : IDisposable
     }
     internal void DeleteEmptyDirectory(string leaf, string expectedIdentity)
     {
-        lock (operationGate)
+        lock (s_operationGate)
         {
             if (string.IsNullOrWhiteSpace(expectedIdentity))
             {
                 throw new ArgumentException("Expected directory identity required.");
             }
             using var removal = OpenNative(leaf, DeleteAccess, OpenDisposition, 3, true);
-            if (Native.DirectoryIdentity(removal) != expectedIdentity || Volume(removal) != volume ||
+            if (Native.DirectoryIdentity(removal) != expectedIdentity || Volume(removal) != _volume ||
                 !GetFileInformationByHandleEx(removal, 9, out AttributeInformation tag,
                 (uint)Marshal.SizeOf<AttributeInformation>()) ||
                 (tag.Attributes & (uint)FileAttributes.Directory) == 0 ||
@@ -606,12 +606,12 @@ internal sealed class ReplayGuardDirectory : IDisposable
     internal sealed record Observation(ReplayFileExtent Extent, uint Links, uint Attributes);
     internal sealed class FileTicket : IDisposable
     {
-        readonly ReplayGuardDirectory root;
-        readonly SafeFileHandle file;
-        readonly bool readable, writable, removable, asynchronous;
-        readonly string identity;
-        FileStream stream;
-        bool retired, disposed;
+        readonly ReplayGuardDirectory _root;
+        readonly SafeFileHandle _file;
+        readonly bool _readable, _writable, _removable, _asynchronous;
+        readonly string _identity;
+        FileStream _stream;
+        bool _retired, _disposed;
         internal string Leaf
         {
             get;
@@ -624,97 +624,97 @@ internal sealed class ReplayGuardDirectory : IDisposable
         {
             get;
         }
-        internal bool DataOwnerClosed => stream == null || file.IsClosed;
-        readonly uint shareMode;
-        internal bool IsImmutablePublicationReader => readable && !writable && !removable && !AllowsOtherWriters &&
-            (shareMode & 4) != 0;
+        internal bool DataOwnerClosed => _stream == null || _file.IsClosed;
+        readonly uint _shareMode;
+        internal bool IsImmutablePublicationReader => _readable && !_writable && !_removable && !AllowsOtherWriters &&
+            (_shareMode & 4) != 0;
         internal Stream OpenHistoryRead(CancellationToken cancellation)
         {
-            lock (operationGate)
+            lock (s_operationGate)
             {
                 Require();
-                if (!readable || writable || removable || shareMode != 1 || !asynchronous)
+                if (!_readable || _writable || _removable || _shareMode != 1 || !_asynchronous)
                 {
                     throw new IOException("Completed history requires an immutable asynchronous read owner.");
                 }
-                return new HistoryReadView(file, cancellation);
+                return new HistoryReadView(_file, cancellation);
             }
         }
         // Offset-local parser view; it never owns/closes the history ticket or
         // shares a mutable FileStream position with request readers.
         sealed class HistoryReadView(SafeFileHandle handle, CancellationToken cancellation) : Stream
         {
-            long position;
-            bool closed;
-            public override bool CanRead => !closed;
-            public override bool CanSeek => !closed;
+            long _position;
+            bool _closed;
+            public override bool CanRead => !_closed;
+            public override bool CanSeek => !_closed;
             public override bool CanWrite => false;
             public override long Length => RandomAccess.GetLength(handle);
             public override long Position
             {
-                get => position; set
+                get => _position; set
                 {
                     if (value < 0)
                     {
                         throw new ArgumentOutOfRangeException(nameof(value));
                     }
-                    position = value;
+                    _position = value;
                 }
             }
             public override int Read(byte[] buffer, int offset, int count)
             {
-                ObjectDisposedException.ThrowIf(closed, this);
-                var read = RandomAccess.ReadAsync(handle, buffer.AsMemory(offset, count), position, cancellation);
+                ObjectDisposedException.ThrowIf(_closed, this);
+                var read = RandomAccess.ReadAsync(handle, buffer.AsMemory(offset, count), _position, cancellation);
                 int length = read.IsCompleted ? read.GetAwaiter().GetResult() : read.AsTask().GetAwaiter().GetResult();
-                position = checked(position + length);
+                _position = checked(_position + length);
                 return length;
             }
             public override long Seek(long offset, SeekOrigin origin)
             {
                 Position = checked(offset +
-                    (origin == SeekOrigin.Begin ? 0 : origin == SeekOrigin.Current ? position : Length));
-                return position;
+                    (origin == SeekOrigin.Begin ? 0 : origin == SeekOrigin.Current ? _position : Length));
+                return _position;
             }
             public override void Flush() => throw new NotSupportedException();
             public override void SetLength(long length) => throw new NotSupportedException();
             public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
             protected override void Dispose(bool disposing)
             {
-                closed = true;
+                _closed = true;
                 base.Dispose(disposing);
             }
         }
         internal FileTicket(ReplayGuardDirectory root, SafeFileHandle file, string leaf, bool readable, bool writable,
             bool removable, bool created, uint share, bool asynchronous)
         {
-            this.root = root;
-            this.file = file;
+            this._root = root;
+            this._file = file;
             Leaf = leaf;
-            this.readable = readable;
-            this.writable = writable;
-            this.removable = removable;
-            this.asynchronous = asynchronous;
-            shareMode = share;
+            this._readable = readable;
+            this._writable = writable;
+            this._removable = removable;
+            this._asynchronous = asynchronous;
+            _shareMode = share;
             CreatedNew = created;
             AllowsOtherWriters = (share & 2) != 0;
-            identity = Native.DirectoryIdentity(file);
-            if (Volume(file) != root.volume)
+            _identity = Native.DirectoryIdentity(file);
+            if (Volume(file) != root._volume)
             {
                 throw new IOException("Operation file volume changed.");
             }
-            root.tickets++;
+            root._tickets++;
         }
         void Require()
         {
-            if (disposed || retired)
+            if (_disposed || _retired)
             {
                 throw new ObjectDisposedException(nameof(FileTicket));
             }
-            root.CheckDirectory();
+            _root.CheckDirectory();
         }
         internal Observation Observe()
         {
-            lock (operationGate)
+            lock (s_operationGate)
             {
                 return ObserveCore();
             }
@@ -722,9 +722,9 @@ internal sealed class ReplayGuardDirectory : IDisposable
         Observation ObserveCore()
         {
             Require();
-            if (!GetFileInformationByHandleEx(file, 1, out StandardInformation standard,
+            if (!GetFileInformationByHandleEx(_file, 1, out StandardInformation standard,
                 (uint)Marshal.SizeOf<StandardInformation>()) ||
-                !GetFileInformationByHandleEx(file, 9, out AttributeInformation attributes,
+                !GetFileInformationByHandleEx(_file, 9, out AttributeInformation attributes,
                 (uint)Marshal.SizeOf<AttributeInformation>()))
             {
                 throw new Win32Exception();
@@ -735,21 +735,21 @@ internal sealed class ReplayGuardDirectory : IDisposable
             {
                 throw new IOException("Operation file is not an available ordinary object.");
             }
-            return new(ReplayStorage.Validate(new(root.volume, identity, standard.AllocationSize, standard.EndOfFile,
-                root.allocationUnit)), standard.Links, attributes.Attributes);
+            return new(ReplayStorage.Validate(new(_root._volume, _identity, standard.AllocationSize, standard.EndOfFile,
+                _root._allocationUnit)), standard.Links, attributes.Attributes);
         }
         internal FileStream Data()
         {
-            lock (operationGate)
+            lock (s_operationGate)
             {
                 Require();
-                if (!readable && !writable)
+                if (!_readable && !_writable)
                 {
                     throw new IOException("Metadata/removal ticket cannot expose data.");
                 }
-                return stream ??= new FileStream(file,
-                    readable && writable ? FileAccess.ReadWrite : writable ? FileAccess.Write : FileAccess.Read, 65536,
-                    asynchronous);
+                return _stream ??= new FileStream(_file,
+                    _readable && _writable ? FileAccess.ReadWrite : _writable ? FileAccess.Write : FileAccess.Read, 65536,
+                    _asynchronous);
             }
         }
         void Set(int kind, byte[] information, ReplayGuardDirectory destination = null, Action beforeMutation = null)
@@ -761,10 +761,10 @@ internal sealed class ReplayGuardDirectory : IDisposable
             {
                 if (destination != null)
                 {
-                    destination.directory.DangerousAddRef(ref targetRef);
+                    destination._directory.DangerousAddRef(ref targetRef);
                     destination.CheckDirectory();
                 }
-                file.DangerousAddRef(ref sourceRef);
+                _file.DangerousAddRef(ref sourceRef);
                 block = Marshal.AllocHGlobal(2 * IntPtr.Size);
                 for (int n = 0; n < 2 * IntPtr.Size; n++)
                 {
@@ -775,18 +775,18 @@ internal sealed class ReplayGuardDirectory : IDisposable
                 Marshal.Copy(information, 0, buffer, information.Length);
                 if (kind is 10 or 13)
                 {
-                    retired = true;
+                    _retired = true;
                 } // From this point only close is allowed, including exceptional completion.
-                var hooks = destination ?? root;
+                var hooks = destination ?? _root;
                 hooks.BeforeNativeMutationForChecks?.Invoke();
                 // Publication may have waited for the cache and native operation
                 // locks. Recheck its genuine capacity epoch at the rename.
                 try
                 {
                     beforeMutation?.Invoke();
-                    Complete(NtSetInformationFile(file.DangerousGetHandle(), block, buffer, (uint)information.Length,
+                    Complete(NtSetInformationFile(_file.DangerousGetHandle(), block, buffer, (uint)information.Length,
                         kind),
-                        file.DangerousGetHandle(), block);
+                        _file.DangerousGetHandle(), block);
                 }
                 finally
                 {
@@ -795,7 +795,7 @@ internal sealed class ReplayGuardDirectory : IDisposable
             }
             catch
             {
-                retired = true;
+                _retired = true;
                 throw;
             }
             finally
@@ -810,27 +810,27 @@ internal sealed class ReplayGuardDirectory : IDisposable
                 }
                 if (sourceRef)
                 {
-                    file.DangerousRelease();
+                    _file.DangerousRelease();
                 }
                 if (targetRef)
                 {
-                    destination.directory.DangerousRelease();
+                    destination._directory.DangerousRelease();
                 }
             }
         }
         static byte[] NameInformation(ReplayGuardDirectory destination, string leaf)
         {
             ValidateLeaf(leaf);
-            byte[] text = strictUnicode.GetBytes(leaf);
+            byte[] text = s_strictUnicode.GetBytes(leaf);
             int rootOffset = IntPtr.Size, lengthOffset = 2 * IntPtr.Size, nameOffset = lengthOffset + 4;
             byte[] data = new byte[Math.Max(nameOffset + text.Length + 2, 3 * IntPtr.Size)];
             if (IntPtr.Size == 8)
             {
-                BitConverter.GetBytes(destination.directory.DangerousGetHandle().ToInt64()).CopyTo(data, rootOffset);
+                BitConverter.GetBytes(destination._directory.DangerousGetHandle().ToInt64()).CopyTo(data, rootOffset);
             }
             else
             {
-                BitConverter.GetBytes(destination.directory.DangerousGetHandle().ToInt32()).CopyTo(data, rootOffset);
+                BitConverter.GetBytes(destination._directory.DangerousGetHandle().ToInt32()).CopyTo(data, rootOffset);
             }
             BitConverter.GetBytes(text.Length).CopyTo(data, lengthOffset);
             text.CopyTo(data, nameOffset);
@@ -838,7 +838,7 @@ internal sealed class ReplayGuardDirectory : IDisposable
         }
         internal void LinkTo(ReplayGuardDirectory destination, string leaf)
         {
-            lock (operationGate)
+            lock (s_operationGate)
             {
                 _ = ObserveCore();
                 Set(11, NameInformation(destination, leaf), destination);
@@ -846,14 +846,14 @@ internal sealed class ReplayGuardDirectory : IDisposable
         }
         void RequireRemoval()
         {
-            if (!removable || stream is { CanRead: true } || stream is { CanWrite: true })
+            if (!_removable || _stream is { CanRead: true } || _stream is { CanWrite: true })
             {
                 throw new IOException("Removal requires a dedicated metadata ticket and closed data users.");
             }
         }
         internal void RenameTo(ReplayGuardDirectory destination, string leaf, Action requireFreshness = null)
         {
-            lock (operationGate)
+            lock (s_operationGate)
             {
                 RequireRemoval();
                 _ = ObserveCore();
@@ -862,33 +862,33 @@ internal sealed class ReplayGuardDirectory : IDisposable
         }
         internal void Delete()
         {
-            lock (operationGate)
+            lock (s_operationGate)
             {
                 RequireRemoval();
                 _ = ObserveCore();
                 Set(13, new byte[] { 1 });
-                retired = true;
+                _retired = true;
             }
         }
         public void Dispose()
         {
-            lock (operationGate)
+            lock (s_operationGate)
             {
-                if (disposed)
+                if (_disposed)
                 {
                     return;
                 }
                 try
                 {
-                    stream?.Dispose();
+                    _stream?.Dispose();
                 }
                 finally
                 {
-                    file.Dispose();
-                    if (file.IsClosed)
+                    _file.Dispose();
+                    if (_file.IsClosed)
                     {
-                        disposed = true;
-                        root.tickets--;
+                        _disposed = true;
+                        _root._tickets--;
                     }
                 }
             }
@@ -896,22 +896,22 @@ internal sealed class ReplayGuardDirectory : IDisposable
     }
     public void Dispose()
     {
-        lock (operationGate)
+        lock (s_operationGate)
         {
-            if (disposed)
+            if (_disposed)
             {
                 return;
             }
-            if (tickets != 0)
+            if (_tickets != 0)
             {
                 throw new IOException("Operation directory still has live file/directory users.");
             }
-            directory.Dispose();
-            ancestry?.Dispose();
-            disposed = true;
-            if (parent != null)
+            _directory.Dispose();
+            _ancestry?.Dispose();
+            _disposed = true;
+            if (_parent != null)
             {
-                parent.tickets--;
+                _parent._tickets--;
             }
         }
     }

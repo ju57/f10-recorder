@@ -141,7 +141,7 @@ internal static partial class ReplayCalibrationCatalog
         Require(result != null, "Evidence is absent.");
         return result;
     }
-    static readonly JsonSerializerOptions CoverageJson = new(Json) { MaxDepth = 32 };
+    static readonly JsonSerializerOptions CoverageJson = new(s_json) { MaxDepth = 32 };
     internal static string ByteHash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
     internal static string FreezeHash(ReplayCoverageFreeze f) => ReplayReferenceModel.Hash(f with { FreezeHash = null });
     internal static string ConfirmationHash(ReplayCoverageConfirmation c) => ReplayReferenceModel.Hash(c with { ConfirmationHash = null });
