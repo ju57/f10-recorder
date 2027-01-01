@@ -19,16 +19,16 @@ namespace F10Recorder
         private const int UnsupportedFormat = unchecked((int)0x88890008);
         private const uint Silent = 0x00000002;
         private const uint TimestampError = 0x00000004;
-        private readonly object gate = new object();
-        private readonly int blockAlign;
-        private volatile bool stopping;
-        private volatile Exception failure;
-        private Stream destination;
-        private Thread worker;
-        private bool disposed;
-        private MediaClock mediaClock;
-        private WorkerMicrophone microphone;
-        private AudioTrackLayout trackLayout;
+        private readonly object _gate = new object();
+        private readonly int _blockAlign;
+        private volatile bool _stopping;
+        private volatile Exception _failure;
+        private Stream _destination;
+        private Thread _worker;
+        private bool _disposed;
+        private MediaClock _mediaClock;
+        private WorkerMicrophone _microphone;
+        private AudioTrackLayout _trackLayout;
 
         public int SampleRate
         {
@@ -56,28 +56,28 @@ namespace F10Recorder
         {
             get
             {
-                return failure;
+                return _failure;
             }
         }
         internal bool ProducerAbsent
         {
             get
             {
-                lock (gate)
+                lock (_gate)
                 {
-                    return worker == null || !worker.IsAlive;
+                    return _worker == null || !_worker.IsAlive;
                 }
             }
         }
 
-        private volatile bool unavailable;
-        internal bool Unavailable => unavailable;
+        private volatile bool _unavailable;
+        internal bool Unavailable => _unavailable;
         // Availability can recover between qualification polls. Retain the
         // fact that this session had to substitute silence at least once.
-        private volatile bool playbackInterrupted;
-        internal bool ContinuousPlayback => !playbackInterrupted && !unavailable && !incompatible;
-        private volatile bool incompatible;
-        internal bool Incompatible => incompatible;
+        private volatile bool _playbackInterrupted;
+        internal bool ContinuousPlayback => !_playbackInterrupted && !_unavailable && !_incompatible;
+        private volatile bool _incompatible;
+        internal bool Incompatible => _incompatible;
 
         // Qualification tools still require a real format, never the silence fallback.
         public LoopbackAudio() : this("", true)
@@ -112,7 +112,7 @@ namespace F10Recorder
             }
             catch (NotSupportedException) when (!requireDevice)
             {
-                incompatible = true;
+                _incompatible = true;
             }
             finally
             {
@@ -128,7 +128,7 @@ namespace F10Recorder
             {
                 throw new IOException("No active playback device.");
             }
-            playbackInterrupted = unavailable = mix == null;
+            _playbackInterrupted = _unavailable = mix == null;
             // Probes must still see the native mix. A recording starts with the
             // same transport whether or not its selected endpoint is present.
             var launch = mix ?? s_recordingFormat;
@@ -137,10 +137,10 @@ namespace F10Recorder
             SampleRate = transport.Rate;
             Channels = transport.Channels;
             FfmpegFormat = transport.Format;
-            blockAlign = transport.BlockAlign;
+            _blockAlign = transport.BlockAlign;
             if (mix != null && !MatchesStream(mix))
             {
-                playbackInterrupted = true;
+                _playbackInterrupted = true;
             }
         }
 
@@ -179,25 +179,25 @@ namespace F10Recorder
             {
                 throw new NotSupportedException("Separate tracks require a microphone controller and 48 kHz stereo float playback.");
             }
-            lock (gate)
+            lock (_gate)
             {
-                if (disposed)
+                if (_disposed)
                 {
                     throw new ObjectDisposedException("LoopbackAudio");
                 }
-                if (worker != null)
+                if (_worker != null)
                 {
                     throw new InvalidOperationException("Loopback audio has already started.");
                 }
-                destination = output;
-                mediaClock = clock;
-                microphone = input;
-                trackLayout = layout;
-                worker = new Thread(Run);
-                worker.IsBackground = true;
-                worker.Name = "F10 WASAPI loopback";
-                worker.SetApartmentState(ApartmentState.MTA);
-                worker.Start();
+                _destination = output;
+                _mediaClock = clock;
+                _microphone = input;
+                _trackLayout = layout;
+                _worker = new Thread(Run);
+                _worker.IsBackground = true;
+                _worker.Name = "F10 WASAPI loopback";
+                _worker.SetApartmentState(ApartmentState.MTA);
+                _worker.Start();
             }
         }
 
@@ -206,16 +206,16 @@ namespace F10Recorder
         {
             Thread join;
             Stream close;
-            lock (gate)
+            lock (_gate)
             {
-                if (disposed)
+                if (_disposed)
                 {
                     return;
                 }
-                disposed = true;
-                stopping = true;
-                join = worker;
-                close = destination;
+                _disposed = true;
+                _stopping = true;
+                join = _worker;
+                close = _destination;
             }
             // NamedPipeServerStream.Dispose interrupts a synchronous blocked write.
             try
@@ -226,7 +226,7 @@ namespace F10Recorder
             {
                 // CaptureSession retains its pipe for final disposal. Worker exit
                 // alone says nothing about whether this close succeeded.
-                ReportCleanup(ref closeReported, "destination close", error.HResult);
+                ReportCleanup(ref s_closeReported, "destination close", error.HResult);
             }
             if (join != null && join != Thread.CurrentThread)
             {
@@ -243,7 +243,7 @@ namespace F10Recorder
             return ticks;
         }
 
-        private long Position() => mediaClock.SamplesAtQpc(Counter(), SampleRate);
+        private long Position() => _mediaClock.SamplesAtQpc(Counter(), SampleRate);
 
         private static long CheckAcquisitionTime(MediaClock clock, ulong reference100ns)
         {
@@ -262,20 +262,20 @@ namespace F10Recorder
         {
             try
             {
-                using var track = MicrophoneTrack.Start(this, microphone);
-                var buffer = new AudioPacketBuffer(destination, SampleRate, Channels, FfmpegFormat,
-                    Math.Max(0, Position()), track?.Mixer, trackLayout);
+                using var track = MicrophoneTrack.Start(this, _microphone);
+                var buffer = new AudioPacketBuffer(_destination, SampleRate, Channels, FfmpegFormat,
+                    Math.Max(0, Position()), track?.Mixer, _trackLayout);
                 bool retrying = false;
-                while (!stopping)
+                while (!_stopping)
                 {
                     long? retryAtSample = RunPlaybackClient(buffer, track, retrying);
-                    if (stopping || failure != null || !retryAtSample.HasValue)
+                    if (_stopping || _failure != null || !retryAtSample.HasValue)
                     {
                         break;
                     }
                     retrying = true;
                     // Keep the original mux stream and common epoch through a known absence.
-                    while (!stopping && Position() < retryAtSample.Value)
+                    while (!_stopping && Position() < retryAtSample.Value)
                     {
                         buffer.Advance(Math.Max(0, Position() - SampleRate / 10), track?.BufferedEndSample);
                         WaitForAudio(10);
@@ -284,9 +284,9 @@ namespace F10Recorder
             }
             catch (Exception error)
             {
-                if (!stopping)
+                if (!_stopping)
                 {
-                    failure ??= error;
+                    _failure ??= error;
                 }
             }
         }
@@ -297,19 +297,19 @@ namespace F10Recorder
         // the buffer until the worker joins it, including on failed opens.
         private sealed class ReopenDelivery : IDisposable
         {
-            readonly ManualResetEventSlim finished = new(false);
-            readonly Thread writer;
+            readonly ManualResetEventSlim _finished = new(false);
+            readonly Thread _writer;
             long _startSample = long.MaxValue;
 
             internal ReopenDelivery(LoopbackAudio owner, AudioPacketBuffer buffer, MicrophoneTrack track)
             {
                 long opening = owner.Position();
                 long maxDelay = 3L * owner.SampleRate / 10;
-                writer = new Thread(() =>
+                _writer = new Thread(() =>
                 {
                     try
                     {
-                        while (!owner.stopping && !finished.IsSet)
+                        while (!owner._stopping && !_finished.IsSet)
                         {
                             long now = owner.Position();
                             long cushion = owner.SampleRate / 10;
@@ -326,11 +326,11 @@ namespace F10Recorder
                             // the microphone's 500 ms queue for scheduling.
                             if (now - opening > maxDelay)
                             {
-                                owner.playbackInterrupted = owner.unavailable = true;
+                                owner._playbackInterrupted = owner._unavailable = true;
                             }
                             long limit = Math.Max(Volatile.Read(ref _startSample), now - maxDelay);
                             buffer.Advance(Math.Min(target, limit), track?.BufferedEndSample);
-                            if (finished.Wait(10))
+                            if (_finished.Wait(10))
                             {
                                 break;
                             }
@@ -338,9 +338,9 @@ namespace F10Recorder
                     }
                     catch (Exception error)
                     {
-                        if (!owner.stopping)
+                        if (!owner._stopping)
                         {
-                            owner.failure = error;
+                            owner._failure = error;
                         }
                     }
                 })
@@ -348,18 +348,18 @@ namespace F10Recorder
                     IsBackground = true,
                     Name = "F10 playback recovery"
                 };
-                writer.Start();
+                _writer.Start();
             }
 
             internal void BeforeStart(long sample) => Volatile.Write(ref _startSample, sample);
 
             public void Dispose()
             {
-                finished.Set();
+                _finished.Set();
                 // The worker stays a live producer until this join completes.
                 // Owner.Dispose closes the output to interrupt a blocked write.
-                writer.Join();
-                finished.Dispose();
+                _writer.Join();
+                _finished.Dispose();
             }
         }
 
@@ -376,12 +376,12 @@ namespace F10Recorder
 
             long? ScheduleRetry(bool formatMismatch)
             {
-                if (stopping || failure != null)
+                if (_stopping || _failure != null)
                 {
                     return null;
                 }
-                playbackInterrupted = unavailable = true;
-                incompatible = formatMismatch;
+                _playbackInterrupted = _unavailable = true;
+                _incompatible = formatMismatch;
                 long retry = Position() + SampleRate;
                 // A failed client can block in Stop or COM release. Keep
                 // delivery running through teardown, including a failed open.
@@ -396,7 +396,7 @@ namespace F10Recorder
                 // A missing device can return between the format probe and
                 // this first activation. A slow cold open also owes the
                 // already running microphone an active mixer.
-                if (retrying || unavailable || microphone != null)
+                if (retrying || _unavailable || _microphone != null)
                 {
                     delivery = new ReopenDelivery(this, buffer, track);
                 }
@@ -422,7 +422,7 @@ namespace F10Recorder
                 {
                     return ScheduleRetry(formatMismatch: true);
                 }
-                if (stopping || failure != null)
+                if (_stopping || _failure != null)
                 {
                     return null;
                 }
@@ -431,12 +431,12 @@ namespace F10Recorder
                 Check(client.GetService(ref captureId, out service));
                 capture = (IAudioCaptureClient)service;
 
-                if (stopping || failure != null)
+                if (_stopping || _failure != null)
                 {
                     return null;
                 }
                 long start = Counter();
-                long sample = mediaClock.SamplesAtQpc(start, SampleRate);
+                long sample = _mediaClock.SamplesAtQpc(start, SampleRate);
                 if (delivery != null)
                 {
                     retryStartSample = sample;
@@ -445,15 +445,15 @@ namespace F10Recorder
                 Check(client.Start());
                 started = true;
                 string timing = retrying ? "; retry begin QPC=" + opening + "; start returned QPC=" + Counter() : "";
-                Log.Write("Audio clock: session QPC=" + mediaClock.QpcEpoch + "; client start QPC=" + start
+                Log.Write("Audio clock: session QPC=" + _mediaClock.QpcEpoch + "; client start QPC=" + start
                     + "; sample offset=" + sample + "; delivery cushion=100ms" + timing);
                 delivery?.Dispose();
                 delivery = null;
-                if (stopping || failure != null)
+                if (_stopping || _failure != null)
                 {
                     return null;
                 }
-                incompatible = false;
+                _incompatible = false;
                 CaptureEndpoint(capture, buffer, track, deviceRate, retryStartSample);
                 return null;
             }
@@ -478,7 +478,7 @@ namespace F10Recorder
                     }
                     if (result < 0 && !DeviceLost(result))
                     {
-                        ReportCleanup(ref stopReported, "endpoint stop", result);
+                        ReportCleanup(ref s_stopReported, "endpoint stop", result);
                     }
                 }
                 if (format != IntPtr.Zero)
@@ -495,14 +495,14 @@ namespace F10Recorder
         private void CaptureEndpoint(IAudioCaptureClient capture, AudioPacketBuffer buffer, MicrophoneTrack track,
             int deviceRate, long? retryStartSample)
         {
-            var packets = new PlaybackPackets(buffer, mediaClock, SampleRate, deviceRate);
+            var packets = new PlaybackPackets(buffer, _mediaClock, SampleRate, deviceRate);
             // Hold output 100 ms behind capture so packet jitter does not erase real sound.
             long cushion = SampleRate / 10;
             // Neither the engine period nor previous packet lengths bound
             // the next packet. Reserve 20 ms for ordinary variation before
             // inferring idle time, including on the very first empty poll.
             long margin = IdleMargin100ns * SampleRate / 10_000_000;
-            while (!stopping)
+            while (!_stopping)
             {
                 // An empty poll cannot establish silence for time that
                 // elapsed during the call. A full-period packet may have
@@ -510,7 +510,7 @@ namespace F10Recorder
                 long deliverySample = Math.Max(0, Position() - cushion);
                 uint frames;
                 Check(capture.GetNextPacketSize(out frames));
-                while (frames > 0 && !stopping)
+                while (frames > 0 && !_stopping)
                 {
                     IntPtr data;
                     uint flags;
@@ -525,9 +525,9 @@ namespace F10Recorder
                         }
                         if (frames > 0 && (flags & TimestampError) == 0)
                         {
-                            CheckAcquisitionTime(mediaClock, qpc);
+                            CheckAcquisitionTime(_mediaClock, qpc);
                         }
-                        int bytes = checked((int)frames * blockAlign);
+                        int bytes = checked((int)frames * _blockAlign);
                         byte[] copy = new byte[bytes];
                         if ((flags & Silent) == 0 && bytes > 0)
                         {
@@ -554,17 +554,17 @@ namespace F10Recorder
 
                 retryStartSample = null;
                 buffer.Advance(deliverySample, track?.BufferedEndSample, idleMarginSamples: margin);
-                if (unavailable)
+                if (_unavailable)
                 {
                     // The first drain must succeed before clearing the warning.
-                    unavailable = false;
+                    _unavailable = false;
                 }
                 WaitForAudio(5);
             }
         }
 
         internal bool MatchesStream(int rate, int channels, int align, string format) =>
-            rate == SampleRate && channels == Channels && align == blockAlign && format == FfmpegFormat;
+            rate == SampleRate && channels == Channels && align == _blockAlign && format == FfmpegFormat;
 
         private bool MatchesStream(MixFormat mix) =>
             MatchesStream(mix.Rate, mix.Channels, mix.BlockAlign, mix.Format);
@@ -585,7 +585,7 @@ namespace F10Recorder
                 {
                     return false;
                 }
-                playbackInterrupted = true;
+                _playbackInterrupted = true;
                 result = InitializeConverted(client, loopback: true);
             }
             if (result == UnsupportedFormat)
@@ -626,14 +626,14 @@ namespace F10Recorder
         // but the new client's position counter must be anchored independently.
         internal sealed class PlaybackPackets(AudioPacketBuffer buffer, MediaClock clock, int rate, int deviceRate = 0)
         {
-            bool first = true;
+            bool _first = true;
 
             internal void Add(byte[] data, ulong devicePosition, ulong qpc, uint flags, long? retryStartSample = null)
             {
                 bool valid = (flags & TimestampError) == 0 && qpc is > 0 and <= long.MaxValue;
                 buffer.Add(data, devicePosition, valid ? clock.SamplesAtReferenceTime(qpc, rate) : 0,
-                    first ? flags | 1U : flags, valid, deviceRate, retryStartSample);
-                first = false;
+                    _first ? flags | 1U : flags, valid, deviceRate, retryStartSample);
+                _first = false;
             }
         }
 
@@ -725,13 +725,13 @@ namespace F10Recorder
             }
             catch (Exception error)
             {
-                ReportCleanup(ref releaseReported, "interface release", error.HResult);
+                ReportCleanup(ref s_releaseReported, "interface release", error.HResult);
             }
         }
 
         // Reopens and device polling can repeat the same failure indefinitely.
         // Keep cleanup diagnostics separate from the primary transport outcome.
-        private static int closeReported, stopReported, releaseReported;
+        private static int s_closeReported, s_stopReported, s_releaseReported;
 
         private static void ReportCleanup(ref int reported, string operation, int result)
         {

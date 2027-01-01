@@ -138,19 +138,19 @@ namespace F10Recorder
         }
         internal sealed class ProfileDirectoryLease : IDisposable
         {
-            SafeFileHandle anchor;
-            IDisposable parents;
+            SafeFileHandle _anchor;
+            IDisposable _parents;
             internal string DirectoryPath;
             internal ProfileDirectoryLease(string path)
             {
                 try
                 {
-                    anchor = Native.AnchorDirectory(path);
-                    DirectoryPath = Native.FinalDirectoryPath(anchor);
-                    parents = PinDirectories(DirectoryPath, true);
-                    if (Native.DirectoryIdentity(anchor) != Native.DirectoryIdentity(DirectoryPath)
+                    _anchor = Native.AnchorDirectory(path);
+                    DirectoryPath = Native.FinalDirectoryPath(_anchor);
+                    _parents = PinDirectories(DirectoryPath, true);
+                    if (Native.DirectoryIdentity(_anchor) != Native.DirectoryIdentity(DirectoryPath)
                         ||
-                            !string.Equals(DirectoryPath, Native.FinalDirectoryPath(anchor),
+                            !string.Equals(DirectoryPath, Native.FinalDirectoryPath(_anchor),
                             StringComparison.OrdinalIgnoreCase))
                     {
                         throw new IOException("The recording profile changed while ownership was being established.");
@@ -164,13 +164,13 @@ namespace F10Recorder
             }
             public void Dispose()
             {
-                if (parents != null)
+                if (_parents != null)
                 {
-                    parents.Dispose();
+                    _parents.Dispose();
                 }
-                if (anchor != null)
+                if (_anchor != null)
                 {
-                    anchor.Dispose();
+                    _anchor.Dispose();
                 }
             }
         }
@@ -201,7 +201,7 @@ namespace F10Recorder
         }
         sealed class DirectoryPins : IDisposable
         {
-            readonly List<SafeFileHandle> handles = new List<SafeFileHandle>();
+            readonly List<SafeFileHandle> _handles = new List<SafeFileHandle>();
             internal void Add(string path)
             {
                 // Deny rename/deletion while validating and using this path; open the
@@ -214,7 +214,7 @@ namespace F10Recorder
                     handle.Dispose();
                     throw new Win32Exception();
                 }
-                handles.Add(handle);
+                _handles.Add(handle);
                 if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                 {
                     throw new IOException("A resolved storage path cannot contain reparse points.");
@@ -222,11 +222,11 @@ namespace F10Recorder
             }
             public void Dispose()
             {
-                for (int i = handles.Count - 1; i >= 0; i--)
+                for (int i = _handles.Count - 1; i >= 0; i--)
                 {
-                    handles[i].Dispose();
+                    _handles[i].Dispose();
                 }
-                handles.Clear();
+                _handles.Clear();
             }
         }
         sealed class LockLease : IDisposable
@@ -263,29 +263,29 @@ namespace F10Recorder
         // exists only during one actual ledger operation, never the whole save.
         internal sealed class LockDirectoryLease : IDisposable
         {
-            readonly string root, profiles, sid, name, rootIdentity, profilesIdentity;
-            readonly IDisposable rootPins;
-            readonly ReplayGuardDirectory profilesOwner;
-            int active;
-            readonly object lifecycle = new();
-            bool disposed, uncertain;
-            string lockIdentity;
+            readonly string _root, _profiles, _sid, _name, _rootIdentity, _profilesIdentity;
+            readonly IDisposable _rootPins;
+            readonly ReplayGuardDirectory _profilesOwner;
+            int _active;
+            readonly object _lifecycle = new();
+            bool _disposed, _uncertain;
+            string _lockIdentity;
             internal LockDirectoryLease(string root, string purpose)
             {
-                this.root = Path.GetFullPath(root);
-                profiles = Path.Combine(this.root, "profiles");
+                this._root = Path.GetFullPath(root);
+                _profiles = Path.Combine(this._root, "profiles");
                 try
                 {
-                    CreatePrivateDirectory(this.root);
-                    rootPins = Acquire(this.root);
-                    rootIdentity = Native.DirectoryIdentity(this.root);
-                    CreatePrivateDirectory(profiles);
-                    profilesIdentity = Native.DirectoryIdentity(profiles);
-                    profilesOwner = new(profiles, profilesIdentity, ReplayStorage.ObserveCapacity(profiles).Volume);
+                    CreatePrivateDirectory(this._root);
+                    _rootPins = Acquire(this._root);
+                    _rootIdentity = Native.DirectoryIdentity(this._root);
+                    CreatePrivateDirectory(_profiles);
+                    _profilesIdentity = Native.DirectoryIdentity(_profiles);
+                    _profilesOwner = new(_profiles, _profilesIdentity, ReplayStorage.ObserveCapacity(_profiles).Volume);
                     using var identity = WindowsIdentity.GetCurrent();
-                    sid = identity.User.Value;
+                    _sid = identity.User.Value;
                     using var sha = SHA256.Create();
-                    name = Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(sid + ":" + purpose))) + ".lock";
+                    _name = Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(_sid + ":" + purpose))) + ".lock";
                 }
                 catch
                 {
@@ -295,47 +295,47 @@ namespace F10Recorder
             }
             internal IDisposable AcquireOperation()
             {
-                lock (lifecycle)
+                lock (_lifecycle)
                 {
                     return AcquireOperationCore();
                 }
             }
             IDisposable AcquireOperationCore()
             {
-                if (disposed || uncertain)
+                if (_disposed || _uncertain)
                 {
                     throw new IOException("Authority session closure is uncertain.");
                 }
                 using (var identity = WindowsIdentity.GetCurrent())
                 {
-                    if (identity.User.Value != sid)
+                    if (identity.User.Value != _sid)
                     {
                         throw new IOException("Authority user changed inside request.");
                     }
                 }
-                if (Native.DirectoryIdentity(root) != rootIdentity ||
-                    Native.DirectoryIdentity(profiles) != profilesIdentity
-                    || (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0 ||
-                        (File.GetAttributes(profiles) & FileAttributes.ReparsePoint) != 0)
+                if (Native.DirectoryIdentity(_root) != _rootIdentity ||
+                    Native.DirectoryIdentity(_profiles) != _profilesIdentity
+                    || (File.GetAttributes(_root) & FileAttributes.ReparsePoint) != 0 ||
+                        (File.GetAttributes(_profiles) & FileAttributes.ReparsePoint) != 0)
                 {
                     throw new IOException("Authority directory identity or namespace changed.");
                 }
-                Validate(new DirectoryInfo(root).GetAccessControl(AccessControlSections.Owner |
+                Validate(new DirectoryInfo(_root).GetAccessControl(AccessControlSections.Owner |
                     AccessControlSections.Access));
-                Validate(new DirectoryInfo(profiles).GetAccessControl(AccessControlSections.Owner |
+                Validate(new DirectoryInfo(_profiles).GetAccessControl(AccessControlSections.Owner |
                     AccessControlSections.Access));
                 ReplayGuardDirectory.FileTicket file = null;
                 try
                 {
-                    file = profilesOwner.OpenAuthorityLock(name);
+                    file = _profilesOwner.OpenAuthorityLock(_name);
                     var observed = file.Observe();
-                    if (observed.Links != 1 || lockIdentity != null && observed.Extent.Identity != lockIdentity)
+                    if (observed.Links != 1 || _lockIdentity != null && observed.Extent.Identity != _lockIdentity)
                     {
                         throw new IOException("Authority lock object changed or is linked.");
                     }
-                    ValidateFile(Path.Combine(profiles, name));
-                    lockIdentity ??= observed.Extent.Identity;
-                    active++;
+                    ValidateFile(Path.Combine(_profiles, _name));
+                    _lockIdentity ??= observed.Extent.Identity;
+                    _active++;
                     var result = new Operation(this, file);
                     file = null;
                     return result;
@@ -347,24 +347,24 @@ namespace F10Recorder
             }
             sealed class Operation(LockDirectoryLease owner, ReplayGuardDirectory.FileTicket file) : IDisposable
             {
-                bool closed;
+                bool _closed;
                 public void Dispose()
                 {
-                    lock (owner.lifecycle)
+                    lock (owner._lifecycle)
                     {
-                        if (closed)
+                        if (_closed)
                         {
                             return;
                         }
                         try
                         {
                             file.Dispose();
-                            closed = true;
-                            owner.active--;
+                            _closed = true;
+                            owner._active--;
                         }
                         catch
                         {
-                            owner.uncertain = true;
+                            owner._uncertain = true;
                             throw;
                         }
                     }
@@ -372,30 +372,30 @@ namespace F10Recorder
             }
             public void Dispose()
             {
-                lock (lifecycle)
+                lock (_lifecycle)
                 {
                     DisposeCore();
                 }
             }
             void DisposeCore()
             {
-                if (disposed)
+                if (_disposed)
                 {
                     return;
                 }
-                if (active != 0 || uncertain)
+                if (_active != 0 || _uncertain)
                 {
                     throw new IOException("Authority operations remain owned.");
                 }
                 try
                 {
-                    profilesOwner?.Dispose();
-                    rootPins?.Dispose();
-                    disposed = true;
+                    _profilesOwner?.Dispose();
+                    _rootPins?.Dispose();
+                    _disposed = true;
                 }
                 catch
                 {
-                    uncertain = true;
+                    _uncertain = true;
                     throw;
                 }
             }

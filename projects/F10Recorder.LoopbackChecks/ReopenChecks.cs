@@ -129,7 +129,7 @@ public sealed partial class LoopbackAudio
                 try
                 {
                     Require(started.Wait(2000) && SpinWait.SpinUntil(() =>
-                        (audio.worker.ThreadState & ThreadState.WaitSleepJoin) != 0, 1000), "Missing writer join.");
+                        (audio._worker.ThreadState & ThreadState.WaitSleepJoin) != 0, 1000), "Missing writer join.");
                     // This stream deliberately ignores Close until release. Dispose must
                     // remain bounded without declaring the blocked producer gone.
                     Require(Task.Run(audio.Dispose).Wait(2500) && !output.CanWrite && !audio.ProducerAbsent,
@@ -137,7 +137,7 @@ public sealed partial class LoopbackAudio
                 }
                 finally { release.Set(); }
             }
-            Require(audio.worker.Join(4000) && audio.ProducerAbsent, "Loopback did not join.");
+            Require(audio._worker.Join(4000) && audio.ProducerAbsent, "Loopback did not join.");
             Require(s_endpoint.Stops == s_endpoint.Starts.Count && s_endpoint.Lookups.SequenceEqual(new[] { 0, 0, 2000, 3000, 4000 }),
                 "Unexpected retry or leaked client.");
             switch (test)
