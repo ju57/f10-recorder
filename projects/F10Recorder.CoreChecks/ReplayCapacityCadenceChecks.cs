@@ -4,7 +4,13 @@ internal static class ReplayCapacityCadenceChecks
 {
     internal static void Run()
     {
-        static void Need(bool value, string text) { if (!value) throw new Exception(text); }
+        static void Need(bool value, string text)
+        {
+            if (!value)
+            {
+                throw new Exception(text);
+            }
+        }
         static void Reject(Action body)
         { try { body(); } catch (IOException) { return; } throw new Exception("Expected genuine evidence rejection."); }
         long now = 0, evidence = 0;
@@ -12,7 +18,10 @@ internal static class ReplayCapacityCadenceChecks
         var gate = new ReplayStorageObservationGate(() => { work++; return true; }, 100,
             ReplayCapacityPolicy.CoverageMilliseconds, timing, timestamp: () => now, frequency: 1000, completedEvidenceAt: () => evidence);
         gate.Check(); now = 100;
-        for (int i = 0; i < 1000; i++) gate.Check();
+        for (int i = 0; i < 1000; i++)
+        {
+            gate.Check();
+        }
         Console.WriteLine($"Lagging external evidence callback burst: actual full observations={work}; expected=2; genuine epoch={evidence}; now={now}.");
         Need(work == 2, "Unchanged external capacity evidence must not trigger full work for every callback inside one100ms cadence.");
         Need(timing.ObservationAttempts == 2 && timing.Observations == 1,

@@ -15,7 +15,7 @@ internal enum ReplayTransportPackets { All, Program, Video, Audio }
 internal sealed class ReplayTransportWriter(Stream destination)
 {
     const int PacketBytes = 188;
-    readonly Dictionary<int, int> counters = [];
+    readonly Dictionary<int, int> _counters = [];
 
     internal void Append(Stream source, ReplayTransportIndex index, long shift,
         ReplayTransportPackets selection, Action checkStorage = null, ReplaySaveTiming timing = null)
@@ -24,10 +24,14 @@ internal sealed class ReplayTransportWriter(Stream destination)
     internal void AppendVideoPrefix(Stream source, ReplayTransportIndex index, long shift, int pictures, Action checkStorage = null, ReplaySaveTiming timing = null)
     {
         if (pictures <= 0 || pictures > index.Pictures.Count || !index.Pictures[0].Idr)
+        {
             throw new IOException("Replay video prefix is not a complete independent picture range.");
+        }
         long end = pictures == index.Pictures.Count ? index.Bytes : index.Pictures[pictures].PacketOffset;
         if (end <= index.Pictures[0].PacketOffset || end % PacketBytes != 0 || end > index.Bytes)
+        {
             throw new IOException("Replay video prefix is outside its indexed transport packets.");
+        }
         Append(source, index, shift, ReplayTransportPackets.Video, checkStorage, end, timing);
     }
 
@@ -36,9 +40,13 @@ internal sealed class ReplayTransportWriter(Stream destination)
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(index);
         if (!Enum.IsDefined(selection) || !source.CanRead || !destination.CanWrite)
+        {
             throw new ArgumentException("Invalid replay transport assembly stream or selection.");
+        }
         if (index.Bytes <= 0 || index.Bytes % PacketBytes != 0)
+        {
             throw new IOException("Invalid replay transport assembly index.");
+        }
         shift %= ReplayTransportReader.TimestampModulus;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(PacketBytes * 1024);
@@ -48,7 +56,10 @@ internal sealed class ReplayTransportWriter(Stream destination)
         {
             if (timing != null) { timing.WriterCheckStarted = Stopwatch.GetTimestamp(); timing.WriterCheckCompleted = null; }
             checkStorage?.Invoke();
-            if (timing != null) timing.WriterCheckCompleted = Stopwatch.GetTimestamp();
+            if (timing != null)
+            {
+                timing.WriterCheckCompleted = Stopwatch.GetTimestamp();
+            }
         }
         void Write(ReadOnlySpan<byte> value)
         {
@@ -77,7 +88,10 @@ internal sealed class ReplayTransportWriter(Stream destination)
                     timing.WriterReadMilliseconds += elapsed;
                     timing.MaximumWriterReadMilliseconds = Math.Max(timing.MaximumWriterReadMilliseconds, elapsed);
                 }
-                if (read == 0) break;
+                if (read == 0)
+                {
+                    break;
+                }
                 at = timing == null ? 0 : Stopwatch.GetTimestamp();
                 hash.AppendData(buffer, pending, read);
                 if (timing != null)
@@ -87,7 +101,10 @@ internal sealed class ReplayTransportWriter(Stream destination)
                     timing.MaximumWriterHashMilliseconds = Math.Max(timing.MaximumWriterHashMilliseconds, elapsed);
                 }
                 bytes = checked(bytes + read);
-                if (bytes > index.Bytes) throw new IOException("Protected replay assembly input grew.");
+                if (bytes > index.Bytes)
+                {
+                    throw new IOException("Protected replay assembly input grew.");
+                }
                 int count = pending + read, complete = count / PacketBytes * PacketBytes;
                 int writing = -1;
                 for (int offset = 0; offset < complete; offset += PacketBytes)
@@ -107,18 +124,29 @@ internal sealed class ReplayTransportWriter(Stream destination)
                         var clock = index.Timing[timingPosition++];
                         int relative = checked((int)(clock.Offset - packetOffset));
                         if (relative < 0 || relative + (clock.Pcr ? 6 : 5) > PacketBytes)
+                        {
                             throw new IOException("Replay transport clock index is outside its packet.");
-                        if (keep) Shift(packet[relative..], clock, shift);
+                        }
+                        if (keep)
+                        {
+                            Shift(packet[relative..], clock, shift);
+                        }
                     }
                     if (keep)
                     {
-                        if (writing < 0) writing = offset;
-                        counters.TryGetValue(pid, out int counter);
+                        if (writing < 0)
+                        {
+                            writing = offset;
+                        }
+                        _counters.TryGetValue(pid, out int counter);
                         bool payload = (packet[3] & 16) != 0;
                         // Adaptation-only packets repeat the preceding payload
                         // counter; they do not consume another counter value.
                         packet[3] = (byte)((packet[3] & 0xf0) | ((payload ? counter : counter - 1) & 15));
-                        if (payload) counters[pid] = (counter + 1) & 15;
+                        if (payload)
+                        {
+                            _counters[pid] = (counter + 1) & 15;
+                        }
                     }
                     else if (writing >= 0)
                     {
@@ -131,13 +159,21 @@ internal sealed class ReplayTransportWriter(Stream destination)
                 // Interior chunks are almost entirely kept. One contiguous
                 // write replaces thousands of188-byte stream calls, preserving
                 // packet order and every byte already verified above.
-                if (writing >= 0) Write(buffer.AsSpan(writing, complete - writing));
+                if (writing >= 0)
+                {
+                    Write(buffer.AsSpan(writing, complete - writing));
+                }
                 pending = count - complete;
-                if (pending != 0) Buffer.BlockCopy(buffer, complete, buffer, 0, pending);
+                if (pending != 0)
+                {
+                    Buffer.BlockCopy(buffer, complete, buffer, 0, pending);
+                }
             }
             if (bytes != index.Bytes || pending != 0 || timingPosition != index.Timing.Count
                 || !Convert.ToHexString(hash.GetHashAndReset()).Equals(index.Sha256, StringComparison.Ordinal))
+            {
                 throw new IOException("Protected replay assembly input differs from its indexed bytes.");
+            }
             Check();
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }

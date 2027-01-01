@@ -3,7 +3,13 @@ using F10Recorder;
 internal static class ReplayWorkerLifetimeChecks
 {
     sealed class Result : IDisposable { public void Dispose() { } }
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message)
+    {
+        if (!value)
+        {
+            throw new IOException(message);
+        }
+    }
 
     internal static void Run()
     {
@@ -22,7 +28,10 @@ internal static class ReplayWorkerLifetimeChecks
                         timing.Joined = true;
                         timing.OwnerThread = -1;
                         Require(lifetime.Started && !lifetime.Joined, "Diagnostic mutation released active packet work.");
-                        if (fail) throw injected;
+                        if (fail)
+                        {
+                            throw injected;
+                        }
                     }, timing, lifetime: lifetime);
                 Require(!fail && accepted == 3, "Packet work lost ordered results.");
             }

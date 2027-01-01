@@ -2,12 +2,20 @@ using F10Recorder;
 
 internal static class ReplayPrecisionSelectionChecks
 {
-    static void Require(bool value, string reason) { if (!value) throw new IOException(reason); }
+    static void Require(bool value, string reason)
+    {
+        if (!value)
+        {
+            throw new IOException(reason);
+        }
+    }
     internal static void Run()
     {
         var source = Enumerable.Range(0, 1810).Select(i => new Segment { Path = i + ".ts", Start = i, End = i + 1 }).ToList();
         foreach (int seconds in new[] { 60, 300, 1800 })
+        {
         foreach (int fps in new[] { 24, 30, 60, 120 })
+            {
         foreach (double phase in new[] { 0, 1.0 / fps, 0.5 / fps, (fps - 1.0) / fps })
         {
             double end = seconds + 3 + phase;
@@ -18,6 +26,8 @@ internal static class ReplayPrecisionSelectionChecks
                 "Full replay must freeze the entire requested interval.");
             Require(selected.First().Start <= interval.Start && selected.First().End > interval.Start && selected.Last().Start < end,
                 "A fractional request must retain both boundary GOPs without future segments.");
+        }
+            }
         }
         var warm = ReplayInterval.AtRequest(source, 1.25, 300);
         Require(warm.Start == 0 && warm.Seconds == 1.25 && warm.LimitedHistory, "Warm-up must disclose actual history without padding.");
