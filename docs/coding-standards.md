@@ -258,9 +258,20 @@ commands separately. A preference assignment can make a finding advisory.
 
 ### C# source conventions
 
-The checker uses PowerShell's Roslyn syntax parser. Under `projects/` and
-`src/`, paths absent from commit `0285d82` stay covered, including moves
-to new paths. Existing paths retain editor guidance and review.
+The checker uses PowerShell's Roslyn syntax parser across maintained C#
+sources, including tests and prototypes. During migration, it checks
+non-ignored untracked files, paths added since `0285d82` and paths added
+since the comparison base, including moves. For edited legacy files it
+blocks findings if the file was clean at the base. Existing debt in other
+files does not block the change. Review edits to files still carrying debt.
+
+Local checks compare against the merge base of HEAD and `origin/main`.
+Fetch full history and refresh `origin/main` before checking. Portable CI
+uses the pull request's base revision or the previous tip on a main push.
+Missing history fails the check. When integrating a migration batch, pass
+`-MigrationBase` with the previous integration tip's full SHA to also
+protect files clean at that ancestor. Remove both historical comparisons
+and this option when all C# files pass global enforcement.
 
 - F10CS001 requires braces on conditional and loop bodies, allowing `else if`.
 - F10CS002 checks the prefix and lowercase initial of private instance
