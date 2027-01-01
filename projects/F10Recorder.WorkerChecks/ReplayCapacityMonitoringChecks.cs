@@ -74,7 +74,7 @@ internal static class ReplayCapacityMonitoringChecks
         {
             Require(!coordinator.Poll() && entered.Wait(1000), "Capacity query did not park.");
             pending = (Task)query.GetType()
-                .GetField("pending", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .GetField("_pending", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 .GetValue(query);
             if (scenario == ShutdownCase.PriorStop)
             {
