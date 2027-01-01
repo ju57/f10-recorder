@@ -12,7 +12,11 @@ internal static class CalibrationObserverFollowupChecks
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     static extern bool GetProcessIoCounters(IntPtr process, out IoCounters counters);
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     static CalibrationPlan Plan(string root) => new(root, "unused-no-engine", "nonmedia-observer-followup", new(), [], [], 0, 0,
         BudgetBytes: 100_000_000, StopBytes: 90_000_000, FloorBytes: 60_000_000_000,
         OutsideBuildAllowanceBytes: 0, DirectoryLimit: 64, FileLimit: 512);
@@ -118,12 +122,18 @@ internal static class CalibrationObserverFollowupChecks
                 try { sampler.Check(); }
                 catch (IOException ex) { failure = ex.Message; }
                 Require(wait.ElapsedMilliseconds < 1200, "Controller did not detect stale observation while Gate was held.");
-                if (failure == null) Thread.Sleep(5);
+                if (failure == null)
+                {
+                    Thread.Sleep(5);
+                }
             }
             failureMs = wait.Elapsed.TotalMilliseconds;
             Require(failure.Contains("500ms", StringComparison.Ordinal), "Unexpected blocked observer failure.");
             gateHeld = !Monitor.TryEnter(sampler.Gate);
-            if (!gateHeld) Monitor.Exit(sampler.Gate);
+            if (!gateHeld)
+            {
+                Monitor.Exit(sampler.Gate);
+            }
             Require(gateHeld && !sampler.ObserverAbsent && observedHandle is { IsClosed: false }, "Injection did not hold the real observer lock/handle.");
             var request = Stopwatch.StartNew(); sampler.RequestCaptureStop("T01", requested.Set); requestMs = request.Elapsed.TotalMilliseconds;
             Require(requestMs < 100 && requestSeen.Wait(500), "Producer request waited for observer closure.");
@@ -171,7 +181,10 @@ internal static class CalibrationObserverFollowupChecks
             foreach (string label in new[] { "T01", "T02", "T03", "H02", "H01", "H03" })
             {
                 string buffer = Path.Combine(fixture, label, "buffer"); Directory.CreateDirectory(buffer);
-                for (int i = 0; i < 32; i++) File.WriteAllBytes(Path.Combine(buffer, $"chunk-{i:D9}.ts"), new byte[4096]);
+                for (int i = 0; i < 32; i++)
+                {
+                    File.WriteAllBytes(Path.Combine(buffer, $"chunk-{i:D9}.ts"), new byte[4096]);
+                }
                 File.WriteAllText(Path.Combine(buffer, "segments.csv"), "dummy");
                 string output = Path.Combine(fixture, label, "save.partial.mp4"); File.WriteAllBytes(output, new byte[4096]);
                 Directory.CreateDirectory(output + ".work"); File.WriteAllBytes(Path.Combine(output + ".work", "assembly.mp4"), new byte[4096]);
@@ -201,7 +214,10 @@ internal static class CalibrationObserverFollowupChecks
                     closure, closureSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(closureBytes)),
                     priorOverallResult = prior.RootElement.GetProperty("result").GetString(), proof = proof.Clone(), state = state.Clone() };
             }
-            else try { blocked = RunBlock(root); } catch (Exception ex) { errors.Add("blocked:" + ex); }
+            else
+            {
+                try { blocked = RunBlock(root); } catch (Exception ex) { errors.Add("blocked:" + ex); }
+            }
             try { ReplayCalibrationRun.SamplingGap(0, 574.2387); errors.Add("Historical574ms pattern was accepted."); } catch (IOException) { }
         }
         catch (Exception ex) { errors.Add(ex.ToString()); }

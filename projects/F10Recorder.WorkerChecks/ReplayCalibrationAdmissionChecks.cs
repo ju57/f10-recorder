@@ -9,9 +9,13 @@ namespace F10Recorder;
 // before any current-device, source, audio or engine initialization.
 internal static class ReplayCalibrationAdmissionChecks
 {
-    static void Require(bool value, string message) { if (!value) throw new IOException(message); }
+    static void Require(bool value, string message) { if (!value)
+    {
+        throw new IOException(message);
+    }
+    }
     static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
     internal static int Run(string root, string templatePath)
     {
         Require(root.StartsWith(Path.GetFullPath("artifacts") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
@@ -26,11 +30,14 @@ internal static class ReplayCalibrationAdmissionChecks
             // Bind the actual per-case resource document as well as the plan.
             string original = input["plan"]["EvidenceRoles"]["resources"].GetValue<string>();
             var resources = JsonNode.Parse(File.ReadAllBytes(original)); resources["experimentRoot"] = input["plan"]["Root"].GetValue<string>();
-            string resourcePath = Path.Combine(directory, "resources.json"); File.WriteAllText(resourcePath, resources.ToJsonString(Json));
+            string resourcePath = Path.Combine(directory, "resources.json"); File.WriteAllText(resourcePath, resources.ToJsonString(s_json));
             input["plan"]["Files"].AsObject().Remove(original); input["plan"]["Files"][resourcePath] = Hash(resourcePath);
             input["plan"]["EvidenceRoles"]["resources"] = resourcePath;
             mutate?.Invoke(input);
-            string text = input.ToJsonString(Json); if (rewrite != null) text = rewrite(text);
+            string text = input.ToJsonString(s_json); if (rewrite != null)
+            {
+                text = rewrite(text);
+            }
             string path = Path.Combine(directory, "plan.json"); File.WriteAllText(path, text); return path;
         }
         void Check(string name, Action check)
@@ -52,11 +59,14 @@ internal static class ReplayCalibrationAdmissionChecks
             using var json = JsonDocument.Parse(File.ReadAllBytes(reports[^1])); var row = json.RootElement;
             Require(row.GetProperty("phase").GetString() == "final-plan-admission" && !row.GetProperty("captureStarted").GetBoolean()
                 && !row.GetProperty("audioStarted").GetBoolean() && !row.GetProperty("engineStarted").GetBoolean(), "Startup phase/effects reporting is false.");
-            if (cause != null) Require(reports.Any(file =>
+            if (cause != null)
+            {
+                Require(reports.Any(file =>
             {
                 using var report = JsonDocument.Parse(File.ReadAllBytes(file));
                 return report.RootElement.GetProperty("cause").GetString().Contains(cause, StringComparison.Ordinal);
             }), "Admission was rejected for the wrong cause: " + cause);
+            }
         }
         Check("former-current-plus-historical-basename-package-passes-real-preflight-and-launch-check", () =>
         {
@@ -116,7 +126,7 @@ internal static class ReplayCalibrationAdmissionChecks
         {
             string path = NewCase("changed-binding"); Require(Call("--replay-calibration-preflight", path) == 0, "Initial final admission did not pass.");
             var input = JsonNode.Parse(File.ReadAllBytes(path)); string evidence = Path.Combine(Path.GetDirectoryName(path), "late-provenance.txt"); File.WriteAllText(evidence, "late binding");
-            input["plan"]["Files"][evidence] = Hash(evidence); File.WriteAllText(path, input.ToJsonString(Json));
+            input["plan"]["Files"][evidence] = Hash(evidence); File.WriteAllText(path, input.ToJsonString(s_json));
             Rejected(path, "--replay-calibration-check-launch", cause: "Preflight receipt does not validate"); Rejected(path, "--replay-calibration-run", cause: "Preflight receipt does not validate");
         });
         Check("fixed-purpose-and-document-expiry-rejected", () =>
@@ -133,7 +143,7 @@ internal static class ReplayCalibrationAdmissionChecks
         File.WriteAllText(Path.Combine(root, "result.json"), JsonSerializer.Serialize(new { result = failed == 0 ? "passed" : "failed", failed, rows,
             entry = "WorkerChecks.Main -> ReplayCalibrationRun.Run for all modes; positive paths stop before current devices/source",
             captureStarted = false, audioStarted = false, engineStarted = false, policyMilliseconds = 500,
-            claim = "Owning file/host/capacity admission and receipt linkage only. Actual device drift, recording, process-access cause and Saved acceptance remain unproved." }, Json));
+            claim = "Owning file/host/capacity admission and receipt linkage only. Actual device drift, recording, process-access cause and Saved acceptance remain unproved." }, s_json));
         Console.WriteLine($"Final admission checks: {rows.Count} cases, {failed} failures;{root}"); return failed == 0 ? 0 : 1;
     }
 }

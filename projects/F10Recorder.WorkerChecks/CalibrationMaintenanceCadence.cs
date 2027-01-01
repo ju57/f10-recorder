@@ -5,27 +5,34 @@ namespace F10Recorder;
 // independent source/foreground observations remain due every100ms.
 internal sealed class CalibrationMaintenanceCadence
 {
-    readonly TimeProvider time;
-    long observationDue, maintenanceDue, last;
+    readonly TimeProvider _time;
+    long _observationDue, _maintenanceDue, _last;
     internal CalibrationMaintenanceCadence(TimeProvider time)
-    { this.time = time; last = observationDue = maintenanceDue = time.GetTimestamp(); }
+    { this._time = time; _last = _observationDue = _maintenanceDue = time.GetTimestamp(); }
     long Now()
     {
-        long now = time.GetTimestamp();
-        if (now < last) throw new IOException("Qualification maintenance clock moved backwards.");
-        return last = now;
+        long now = _time.GetTimestamp();
+        if (now < _last)
+        {
+            throw new IOException("Qualification maintenance clock moved backwards.");
+        }
+        return _last = now;
     }
-    long After(int milliseconds) => checked(Now() + (time.TimestampFrequency * milliseconds + 999) / 1000);
-    internal bool ObservationDue => Now() >= observationDue;
-    internal bool MaintenanceDue => Now() >= maintenanceDue;
-    internal void ObservationCompleted() => observationDue = After(100);
-    internal void MaintenanceCompleted() => maintenanceDue = After(250);
+    long After(int milliseconds) => checked(Now() + (_time.TimestampFrequency * milliseconds + 999) / 1000);
+    internal bool ObservationDue => Now() >= _observationDue;
+    internal bool MaintenanceDue => Now() >= _maintenanceDue;
+    internal void ObservationCompleted() => _observationDue = After(100);
+    internal void MaintenanceCompleted() => _maintenanceDue = After(250);
     internal int DelayMilliseconds => (int)Math.Clamp(Math.Ceiling(
-        (Math.Min(observationDue, maintenanceDue) - Now()) * 1000d / time.TimestampFrequency), 0, 100);
+        (Math.Min(_observationDue, _maintenanceDue) - Now()) * 1000d / _time.TimestampFrequency), 0, 100);
 
     internal static int Checks()
     {
-        static void Need(bool value) { if (!value) throw new IOException("Completion-based maintenance schedule changed."); }
+        static void Need(bool value) { if (!value)
+        {
+            throw new IOException("Completion-based maintenance schedule changed.");
+        }
+        }
         var clock = new Clock(); var schedule = new CalibrationMaintenanceCadence(clock);
         Need(schedule.ObservationDue && schedule.MaintenanceDue && schedule.DelayMilliseconds == 0);
         clock.Now = 20; schedule.ObservationCompleted(); clock.Now = 80; schedule.MaintenanceCompleted();

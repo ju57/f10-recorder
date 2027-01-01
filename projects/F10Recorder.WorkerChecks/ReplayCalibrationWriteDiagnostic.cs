@@ -11,10 +11,15 @@ internal static class ReplayCalibrationWriteDiagnostic
     internal static int Run(string planFile, string expectedHash, string root, double priorSeconds)
     {
         using (var input = File.OpenRead(planFile))
-            if (Convert.ToHexString(SHA256.HashData(input)) != expectedHash) throw new IOException("Diagnostic input plan changed.");
+            if (Convert.ToHexString(SHA256.HashData(input)) != expectedHash)
+            {
+                throw new IOException("Diagnostic input plan changed.");
+            }
         var original = JsonSerializer.Deserialize<CalibrationPlan>(File.ReadAllText(planFile));
         if (!double.IsFinite(priorSeconds) || priorSeconds < 0 || priorSeconds + original.RetainedElapsedSeconds >= 9000)
+        {
             throw new IOException("Diagnostic prior elapsed time is invalid.");
+        }
         using var owned = PilotStorageObservation.Create(root);
         var clock = Stopwatch.StartNew(); var results = new List<object>();
         var buffer = new byte[1_048_576]; RandomNumberGenerator.Fill(buffer);
@@ -36,9 +41,15 @@ internal static class ReplayCalibrationWriteDiagnostic
                 var write = Stopwatch.StartNew();
                 while (bytes < 900_000_000)
                 {
-                    if (clock.Elapsed.TotalSeconds > 120) throw new IOException("Diagnostic exceeded120seconds.");
+                    if (clock.Elapsed.TotalSeconds > 120)
+                    {
+                        throw new IOException("Diagnostic exceeded120seconds.");
+                    }
                     int count = (int)Math.Min(buffer.Length, 900_000_000 - bytes); output.Write(buffer, 0, count); bytes += count;
-                    if (bytes % (64L * buffer.Length) == 0) sampler.Check();
+                    if (bytes % (64L * buffer.Length) == 0)
+                    {
+                        sampler.Check();
+                    }
                 }
                 writeMs = write.Elapsed.TotalMilliseconds;
                 var flush = Stopwatch.StartNew(); output.Flush(durable); flushMs = flush.Elapsed.TotalMilliseconds;

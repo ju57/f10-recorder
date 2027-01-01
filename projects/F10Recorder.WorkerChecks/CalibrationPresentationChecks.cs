@@ -6,27 +6,60 @@ internal static class CalibrationPresentationChecks
 {
     sealed class MemorySink(int writeFailure=0,bool flushFailure=false,bool closeFailure=false):IPresentationSink
     {
-        readonly MemoryStream stream=new();bool closed;
-        public long Rows{get;private set;}public long Bytes=>stream.Length;public string Hash{get;private set;}="";public bool Closed=>closed;
-        public void Write(PresentationRow row){if(writeFailure>0&&Rows+1==writeFailure)throw new IOException("Generated trace-write failure");byte[] b=System.Text.Encoding.UTF8.GetBytes(row.ToString()+"\n");stream.Write(b);Rows++;}
-        public void FlushDurable(){if(flushFailure)throw new IOException("Generated trace-flush failure");Hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream.ToArray()));}
-        public void Dispose(){if(closeFailure)throw new IOException("Generated trace-close failure");closed=true;}
+        readonly MemoryStream _stream=new();bool _closed;
+        public long Rows{get;private set;}public long Bytes=>_stream.Length;public string Hash{get;private set;}="";public bool Closed=>_closed;
+        public void Write(PresentationRow row){if(writeFailure>0&&Rows+1==writeFailure)
+        {
+            throw new IOException("Generated trace-write failure");
+        }
+        byte[] b=System.Text.Encoding.UTF8.GetBytes(row.ToString()+"\n");_stream.Write(b);Rows++;}
+        public void FlushDurable(){if(flushFailure)
+        {
+            throw new IOException("Generated trace-flush failure");
+        }
+        Hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(_stream.ToArray()));}
+        public void Dispose(){if(closeFailure)
+        {
+            throw new IOException("Generated trace-close failure");
+        }
+        _closed=true;}
     }
     internal static int Run(string output)=>RunArgs(["--checks",output]);
     internal static int RunProtection(string output)
     {
         output=Path.GetFullPath(output);
         if(!output.StartsWith(Path.GetFullPath("artifacts")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)||File.Exists(output))
+        {
             throw new IOException("Fresh ignored generated report required");
+        }
         var watch=Stopwatch.StartNew();var cases=new List<object>();
-        void Check(string name,bool value){if(!value)throw new IOException(name);cases.Add(new{name,passed=true});if(watch.Elapsed.TotalSeconds>=30)throw new IOException("Generated protection30s bound");}
+        void Check(string name,bool value){if(!value)
+        {
+            throw new IOException(name);
+        }
+        cases.Add(new{name,passed=true});if(watch.Elapsed.TotalSeconds>=30)
+        {
+            throw new IOException("Generated protection30s bound");
+        }
+        }
         PresentationRow Row(long n,int id,long t,bool flag,uint count=1)=>new(n,id,t,t-5,t+5,count,false,flag,true);
         PresentationTimeline Valid(bool flag)
-        {var t=new PresentationTimeline(6000);for(int i=1;i<=5;i++)t.Add(Row(i,99+i,i*100,flag));return t;}
+        {var t=new PresentationTimeline(6000);for(int i=1;i<=5;i++)
+        {
+            t.Add(Row(i,99+i,i*100,flag));
+        }
+        return t;}
         byte[] Raster(int value)
         {
             var bytes=new byte[2304*48];
-            for(int y=0;y<48;y++)for(int x=0;x<576;x++){bool on=(value&(1<<(x/24)))!=0;if(y>=24)on=!on;int p=y*2304+x*4;bytes[p]=bytes[p+1]=bytes[p+2]=(byte)(on?255:0);bytes[p+3]=255;}
+            for(int y=0;y<48;y++)
+            {
+                for(int x=0;x<576;x++){bool on=(value&(1<<(x/24)))!=0;if(y>=24)
+                {
+                    on=!on;
+                }
+                int p=y*2304+x*4;bytes[p]=bytes[p+1]=bytes[p+2]=(byte)(on?255:0);bytes[p+3]=255;}
+            }
             return bytes;
         }
         foreach(bool flag in new[]{false,true})
@@ -58,7 +91,10 @@ internal static class CalibrationPresentationChecks
             PresentationTimeline Warm()
             {
                 var t=new PresentationTimeline(6000);
-                foreach(var r in new[]{Row(1,100,100,flag,4),Row(2,102,200,flag,6),Row(3,103,300,flag),Row(4,104,400,flag,2),Row(5,105,500,flag),Row(6,106,600,flag),Row(7,107,700,flag)})t.Add(r);
+                foreach(var r in new[]{Row(1,100,100,flag,4),Row(2,102,200,flag,6),Row(3,103,300,flag),Row(4,104,400,flag,2),Row(5,105,500,flag),Row(6,106,600,flag),Row(7,107,700,flag)})
+                {
+                    t.Add(r);
+                }
                 return t;
             }
             var warming=new PresentationTimeline(6000);
@@ -82,14 +118,21 @@ internal static class CalibrationPresentationChecks
         var spec=new PresentationMethod(PresentationMethod.Identity,0,@"\\.\DISPLAY1",0,0,1920,1080,PresentationMethod.MarkerProtectionScope,PresentationMethod.MonotonicMarkerScope);
         PresentationMethod.Validate(spec);Check("explicit-v5-marker-and-monotonic-fixture-policy",spec.Method=="independent-desktop-presentation-interval-v5");
         foreach(var wrong in new[]{spec with{Method="independent-desktop-presentation-interval-v3"},spec with{Method="independent-desktop-presentation-interval-v4"},spec with{ProtectionScope=null!},spec with{ProtectionScope="whole-frame-unmasked"},spec with{MarkerTransitionScope=null!},spec with{MarkerTransitionScope="arbitrary-content;any-gap"}})
+        {
             Check("old-or-missing-or-other-policy-rejects-"+cases.Count,Rejected(()=>PresentationMethod.Validate(wrong)));
+        }
         int fixtureLifetime=CalibrationForeground.UserHandoffSeconds+420+15;PresentationMethod.ValidateFixture("H03",true,fixtureLifetime);
         Check("v5-fixed-H03-fixture-forward-no-divisor-no-wrap-domain",CalibrationPattern.MaximumAnimatedFrame(fixtureLifetime)<40000);
         foreach(var wrong in new[]{("H02",true,fixtureLifetime),("H03",false,fixtureLifetime),("H03",true,fixtureLifetime+1),("H03",true,4800)})
+        {
             Check("v5-arbitrary-or-wrapped-fixture-rejects-"+cases.Count,Rejected(()=>PresentationMethod.ValidateFixture(wrong.Item1,wrong.Item2,wrong.Item3)));
+        }
         byte[] result=JsonSerializer.SerializeToUtf8Bytes(new{kind="generated-v5-fixed-monotonic-marker-policy-controls-v1",method=spec,count=cases.Count,cases,seconds=watch.Elapsed.TotalSeconds,
             nativeCalls=0,children=0,capture=false,mediaAcceptance=false,fullFrameUnmaskedProof=false});
-        if(result.Length>1048576)throw new IOException("Generated report1MiB bound");
+        if(result.Length>1048576)
+        {
+            throw new IOException("Generated report1MiB bound");
+        }
         using var file=new FileStream(output,FileMode.CreateNew,FileAccess.Write,FileShare.Read);file.Write(result);file.Flush(true);
         Console.WriteLine($"Passed {cases.Count} generated v4 marker/protection controls;no native/media action.");return 0;
     }
@@ -97,9 +140,16 @@ internal static class CalibrationPresentationChecks
     static int RunArgs(string[] args)
     {
         if(args is ["--plan"]){Console.WriteLine("Offline generated presentation timeline/raster/ABI/lifecycle checks only;this route makes no GPU/desktop/audio/codec calls. Separate fixture native entry requires independent admission.30s/256MiB/1MiB report.");return 0;}
-        if(args.Length!=2||args[0]!="--checks")return 2; // NO native acquisition entry is exposed.
+        if(args.Length!=2||args[0]!="--checks")
+        {
+            return 2; // NO native acquisition entry is exposed.
+        }
         var watch=Stopwatch.StartNew();var cases=new List<object>();
-        void Check(string name,bool value){cases.Add(new{name,passed=value});if(!value)throw new IOException(name);}
+        void Check(string name,bool value){cases.Add(new{name,passed=value});if(!value)
+        {
+            throw new IOException(name);
+        }
+        }
         PresentationRow Row(long n,int id,long t,uint accumulated=1,bool coalesced=false,bool released=true)=>new(n,id,t,t-5,t+5,accumulated,coalesced,false,released);
         PresentationTimeline Valid()
         {var t=new PresentationTimeline(6000);t.Add(Row(1,100,100,4,true));t.Add(Row(2,101,200));t.Add(Row(3,101,250));t.Add(Row(4,102,300));t.Add(Row(5,103,400));return t;}
@@ -129,10 +179,20 @@ internal static class CalibrationPresentationChecks
         byte[] Raster(int value,int pitch=2304)
         {
             var data=new byte[pitch*48];
-            for(int y=0;y<48;y++)for(int x=0;x<576;x++){bool on=(value&(1<<(x/24)))!=0;if(y>=24)on=!on;int p=y*pitch+x*4;data[p]=data[p+1]=data[p+2]=(byte)(on?255:0);data[p+3]=255;}
+            for(int y=0;y<48;y++)
+            {
+                for(int x=0;x<576;x++){bool on=(value&(1<<(x/24)))!=0;if(y>=24)
+                {
+                    on=!on;
+                }
+                int p=y*pitch+x*4;data[p]=data[p+1]=data[p+2]=(byte)(on?255:0);data[p+3]=255;}
+            }
             return data;
         }
-        foreach(int value in new[]{0,1,2,255,6321246,0x7fffff,0xffffff})Check("native-complement-raster-"+value,BarcodeRaster.Decode(Raster(value,2560),2560)==value);
+        foreach(int value in new[]{0,1,2,255,6321246,0x7fffff,0xffffff})
+        {
+            Check("native-complement-raster-"+value,BarcodeRaster.Decode(Raster(value,2560),2560)==value);
+        }
         Check("ambiguous-raster-rejects",Rejected(()=>BarcodeRaster.Decode(new byte[2304*48],2304)));
         Check("bad-row-pitch-rejects",Rejected(()=>BarcodeRaster.Decode(new byte[16],16)));
         Check("frame-info-native-size",System.Runtime.InteropServices.Marshal.SizeOf<NativePresentationReader.FrameInfo>()==48);
@@ -143,7 +203,11 @@ internal static class CalibrationPresentationChecks
         Check("actual-reader-acquire-error-rejects",Rejected(()=>accessLost.Read(default)));
         Check("actual-reader-acquire-error-is-sticky",Rejected(()=>accessLost.Read(default))&&calls==1&&accessLost.AcquiredRows==0);accessLost.Dispose();
         int timeoutCalls=0;
-        var timeout=new NativePresentationReader((r,_)=>{if(++timeoutCalls==1)return null;r.FakeAcquire();r.FakeRelease();return Row(1,100,100);});
+        var timeout=new NativePresentationReader((r,_)=>{if(++timeoutCalls==1)
+        {
+            return null;
+        }
+        r.FakeAcquire();r.FakeRelease();return Row(1,100,100);});
         Check("WAIT_TIMEOUT-does-not-acquire-or-fail",timeout.Read(default)==null&&!timeout.Failed&&timeout.AcquiredRows==0);
         timeout.Read(default);Check("returned-row-not-yet-trace-committed",timeout.ProducedRows==1&&timeout.CommittedRows==0&&!timeout.CanSeal);
         timeout.CommitThrough(1);timeout.Dispose();Check("normal-close-requires-native-and-trace-counts",timeout.CanSeal);
@@ -163,7 +227,9 @@ internal static class CalibrationPresentationChecks
         var binding=new PresentationPlanBinding("generated-only",methodHash,method);
         CalibrationPresentationIntegration.ValidateStart(request,release,binding,123,456,true,true);Check("matching-foreground-challenge-admits-only-generated-start",true);
         foreach(var wrong in new[]{request with{Pid=124},request with{Hwnd=457},request with{Nonce="old"},request with{MethodHash=new string('B',64)}})
+        {
             Check("wrong-presentation-start-rejects-"+cases.Count,Rejected(()=>CalibrationPresentationIntegration.ValidateStart(wrong,release,binding,123,456,true,true)));
+        }
         Check("no-foreground-cannot-start-observer",Rejected(()=>CalibrationPresentationIntegration.ValidateStart(request,release,binding,123,456,true,false)));
         foreach(var name in new[]{CalibrationPresentationReference.ReadyName,CalibrationPresentationReference.RequestName,CalibrationPresentationReference.ClosureName})
         {Check("volatile-presentation-final-"+name,CalibrationFixturePublication.IsVolatile(name));Check("volatile-presentation-pending-"+name,CalibrationFixturePublication.IsVolatile(name+".pending"));}
@@ -172,11 +238,22 @@ internal static class CalibrationPresentationChecks
         {
             using var gotReady=new ManualResetEventSlim();PresentationClosure? terminal=null;
             var sink=new MemorySink(fault=="write"?4:0,fault=="flush",fault=="close");int metricCalls=0;
-            var observer=new CalibrationPresentationReference(method,methodHash,request,Feed,()=>sink,r=>{if(fault=="ready-publish")throw new IOException("Generated Ready publication failure");gotReady.Set();},c=>terminal=c,
-                ()=>{metricCalls++;if(fault=="metrics"&&metricCalls>1||fault=="initial-metrics"&&metricCalls==1)throw new IOException("Generated metrics failure");return(fault=="nan-initial-metrics"&&metricCalls==1?double.NaN:0,0);});
+            var observer=new CalibrationPresentationReference(method,methodHash,request,Feed,()=>sink,r=>{if(fault=="ready-publish")
+            {
+                throw new IOException("Generated Ready publication failure");
+            }
+            gotReady.Set();},c=>terminal=c,
+                ()=>{metricCalls++;if(fault=="metrics"&&metricCalls>1||fault=="initial-metrics"&&metricCalls==1)
+                {
+                    throw new IOException("Generated metrics failure");
+                }
+                return(fault=="nan-initial-metrics"&&metricCalls==1?double.NaN:0,0);});
             bool signaled=gotReady.Wait(1000);bool rejected=false;try{observer.Dispose();}catch(IOException){rejected=true;}
             Check("actual-observer-wrapper-"+fault,fault=="success"?signaled&&!rejected&&terminal is{Successful:true,ThreadJoined:true,NativeOwnersClosed:true,WriterClosed:true}&&terminal.Acquired==terminal.Committed:rejected&&terminal?.Successful==false);
-            if(fault is "initial-metrics" or "nan-initial-metrics")Check("no-invented-zero-CPU-baseline-"+fault,terminal?.ProcessCpuMilliseconds==null&&terminal?.ResourceError!=null&&terminal?.Acquired==0);
+            if(fault is "initial-metrics" or "nan-initial-metrics")
+            {
+                Check("no-invented-zero-CPU-baseline-"+fault,terminal?.ProcessCpuMilliseconds==null&&terminal?.ResourceError!=null&&terminal?.Acquired==0);
+            }
         }
         using(var tailRead=new ManualResetEventSlim())
         {
@@ -208,7 +285,10 @@ internal static class CalibrationPresentationChecks
             finally {unblock.Set();Check("generated-blocked-thread-actually-joined-after-release",blocked.JoinGeneratedThreadForChecks(1000));}
             Check("join-error-preserved-before-later-reader-fault",blocked.Closure?.Error?.Contains("join unknown")==true&&blocked.Closure.Errors?.Length>=2&&!blocked.Closure.Successful&&!blocked.Closure.ThreadJoined&&retainedSink.Closed);
         }
-        if(watch.Elapsed.TotalSeconds>=30||File.Exists(args[1]))throw new IOException("Offline bounds/fresh report");
+        if(watch.Elapsed.TotalSeconds>=30||File.Exists(args[1]))
+        {
+            throw new IOException("Offline bounds/fresh report");
+        }
         var report=new{kind="generated-independent-presentation-proof-controls",count=cases.Count,cases,points,seconds=watch.Elapsed.TotalSeconds,
             nativeAcquisitionCalls=0,deviceCalls=0,hardwareVerified=false,checkRouteMakesNativeCalls=false,separateFixtureNativeEntryNeedsAdmission=true,empiricalAcceptance=false};
         using var file=new FileStream(args[1],FileMode.CreateNew,FileAccess.Write,FileShare.Read);JsonSerializer.Serialize(file,report,new JsonSerializerOptions{WriteIndented=true});
