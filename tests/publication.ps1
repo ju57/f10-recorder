@@ -227,6 +227,23 @@ Assert-Rejection { & $verify -PackagePath "$store/$failedId" } 'Incomplete promo
 if ($failedId -cne $promotionId -or $failed[0].Name -cne "latest.json.$promotionId.tmp") {
     throw 'Unexpected pending selection. Preserve both attempts.'
 }
+# Retry only in the private publisher. A second success rotates the caller's
+# comparison package in an existing -Offline checkout.
+if (!$Offline) {
+    $previous = ($before | ConvertFrom-Json).Current
+    $pendingHash = (Get-FileHash -LiteralPath $failed[0].FullName).Hash
+    $null = & $build -Publish -Offline
+    $before = [IO.File]::ReadAllText($latest)
+    $retry = $before | ConvertFrom-Json
+    if ($retry.Current -ceq $previous -or $retry.Previous -cne $previous -or
+        $retry.History.Id -ccontains $failedId -or
+        (Get-FileHash -LiteralPath $failed[0].FullName).Hash -cne $pendingHash) {
+        throw 'Retry lost the last success or disturbed the incomplete promotion.'
+    }
+    $null = & $verify -ExpectedEngine Stock
+    $null = & $verify -PackagePath $package.PackagePath
+    Assert-Rejection { & $verify -PackagePath "$store/$failedId" } 'Incomplete promotion'
+}
 $lock = [IO.File]::Open("$root/.tools/build.lock", 'Open', 'ReadWrite', 'None')
 try {
     if ([IO.File]::ReadAllText($latest) -cne $before) { throw 'Concurrent publication.' }

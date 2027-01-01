@@ -176,15 +176,27 @@ try {
     & $run -NoBuild -FreshProfile
     $live = (Get-ChildItem $profileRoot -Directory -Filter 'fresh-*').FullName
     Copy-Item "$live/status.json" "$persistent/status.json"
-    foreach ($flag in 'Saving','Applying','ScreenshotInProgress','ManualRecording','Finalizing') {
+    $original = Get-Content "$persistent/status.json" -Raw | ConvertFrom-Json
+    function Assert-RestartRefused([string]$Reason) {
+        $report = (Get-FileHash "$persistent/worker-status.json").Hash
+        Assert-LaunchFailure $Reason @('-NoBuild','-Restart')
+        $null = Read-PausedSettings $root $live
+        $after = Get-Content "$live/status.json" -Raw | ConvertFrom-Json
+        if ($after.DevelopmentLaunchId -cne $original.DevelopmentLaunchId -or
+            $after.UiProcessId -ne $original.UiProcessId -or
+            $after.WorkerProcessId -ne $original.WorkerProcessId -or
+            (Get-FileHash "$persistent/worker-status.json").Hash -cne $report) {
+            throw "Refused restart replaced the live pair or overwrote the copied report ($Reason)."
+        }
+    }
+    foreach ($flag in 'Saving','Applying','ScreenshotInProgress','ManualRecording','Finalizing','Stopping') {
         $status = Get-Content "$live/worker-status.json" -Raw | ConvertFrom-Json -AsHashtable
         $status[$flag] = $true
         $status | ConvertTo-Json -Depth 30 | Set-Content "$persistent/worker-status.json"
-        Assert-LaunchFailure 'Recorder busy' @('-NoBuild','-Restart')
+        Assert-RestartRefused 'Recorder busy'
     }
     Copy-Item "$live/worker-status.json" "$persistent/worker-status.json"
-    Assert-LaunchFailure 'Graceful shutdown not confirmed' @('-NoBuild','-Restart')
-    $null = Read-PausedSettings $root $live
+    Assert-RestartRefused 'Graceful shutdown not confirmed'
 } finally {
     if ($live) { Stop-TestSettings $root $live }
 }

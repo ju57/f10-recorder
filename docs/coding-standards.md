@@ -113,6 +113,11 @@ Full repository cloning and nested repository creation require a specific
 test need. Preserve real Git identity, isolation, compilation, recovery
 and concurrency checks where relevant.
 
+When testing operations that remove, replace or interrupt existing resources,
+consider changes during confirmation, busy resources, partial failure, late
+arrivals and retry. Verify the resulting state, preservation of unrelated
+resources and safe recovery where applicable.
+
 The creating test owns its disposable environment through retirement or
 acknowledged handoff. Declare expected modifications, isolate destructive
 cases from shared inputs and apply the
