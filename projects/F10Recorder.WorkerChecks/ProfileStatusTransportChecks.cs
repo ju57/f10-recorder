@@ -193,5 +193,11 @@ internal static class ProfileStatusTransportChecks
         }
     }
 
-    static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
 }

@@ -114,14 +114,20 @@ internal static class WindowMeasurement
                     Require(form.WindowState == next, "Fixture transition failed.");
                     RecordTransition(restore ? "restore" : "minimize", start, end);
                 }
-                if (!restore) return;
+                if (!restore)
+                {
+                    return;
+                }
             }
             form.Number++;
             long before = Stopwatch.GetTimestamp();
             form.Refresh();
             Marshal.ThrowExceptionForHR(DwmFlush());
             paints.WriteLine($"{form.Number},{before},{Stopwatch.GetTimestamp()}");
-            if (form.Number % 30 == 0) paints.Flush();
+            if (form.Number % 30 == 0)
+            {
+                paints.Flush();
+            }
         };
         timer.Start();
         Forms.Application.Run(form);
@@ -130,7 +136,10 @@ internal static class WindowMeasurement
 
     static void Require(bool condition, string reason)
     {
-        if (!condition) throw new IOException(reason);
+        if (!condition)
+        {
+            throw new IOException(reason);
+        }
     }
     static void Write(string root, string name, object value) =>
         File.WriteAllText(Path.Combine(root, name + ".json"), JsonSerializer.Serialize(value, new JsonSerializerOptions { IncludeFields = true }));
@@ -269,7 +278,10 @@ internal static class WindowMeasurement
                     target.Read().Phase);
                 watch.Arm(null);
                 trace.Phase("closed");
-                if (transition == "close") Require(fixture.WaitForExit(3000) && fixture.ExitCode == 0, "Fixture exit missing.");
+                if (transition == "close")
+                {
+                    Require(fixture.WaitForExit(3000) && fixture.ExitCode == 0, "Fixture exit missing.");
+                }
                 Write(run, "closure", new { requested, lost, absent, firstHealthySegmentQpc, session.CaptureExitCode, session.CaptureProducerAbsent,
                     phase = expected.ToString(), fixtureExited = fixture.HasExited, session.ErrorTail,
                     playbackBeforeStop, playbackAfterStop = session.ContinuousPlayback });
@@ -324,31 +336,41 @@ internal static class WindowMeasurement
     // unexpected synchronous operation blocks the controller.
     sealed class WindowTones : IDisposable
     {
-        readonly CalibrationSourceReference render;
-        readonly ManualResetEventSlim finish = new(false);
-        readonly Task lifetime;
-        internal string Endpoint => render.Endpoint;
+        readonly CalibrationSourceReference _render;
+        readonly ManualResetEventSlim _finish = new(false);
+        readonly Task _lifetime;
+        internal string Endpoint => _render.Endpoint;
         internal WindowTones(string run, bool minute)
         {
-            render = new CalibrationSourceReference(run, mode: minute
+            _render = new CalibrationSourceReference(run, mode: minute
                 ? CalibrationSourceReference.PlaybackMode.WindowMinute : CalibrationSourceReference.PlaybackMode.WindowShort);
-            lifetime = Task.Factory.StartNew(() =>
+            _lifetime = Task.Factory.StartNew(() =>
             {
-                bool stopped = finish.Wait(TimeSpan.FromSeconds(minute ? 78 : 16));
-                render.Dispose();
+                bool stopped = _finish.Wait(TimeSpan.FromSeconds(minute ? 78 : 16));
+                _render.Dispose();
                 Require(stopped, "Coded playback exceeded its limit.");
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
         internal void Check()
         {
-            if (lifetime.IsCompleted) lifetime.GetAwaiter().GetResult();
-            else render.Check();
+            if (_lifetime.IsCompleted)
+            {
+                _lifetime.GetAwaiter().GetResult();
+            }
+            else
+            {
+                _render.Check();
+            }
         }
-        internal void Stop() { finish.Set(); lifetime.GetAwaiter().GetResult(); }
+        internal void Stop()
+        {
+            _finish.Set();
+            _lifetime.GetAwaiter().GetResult();
+        }
         public void Dispose()
         {
             try { Stop(); }
-            finally { finish.Dispose(); }
+            finally { _finish.Dispose(); }
         }
     }
 }

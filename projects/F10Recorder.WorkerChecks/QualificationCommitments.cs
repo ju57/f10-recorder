@@ -6,36 +6,50 @@ namespace F10Recorder;
 // observations remain authoritative; this forecast grants no allocation credit.
 internal sealed class QualificationCommitments
 {
-    readonly HashSet<string> admitted;
-    readonly HashSet<string> sealedCases = new(StringComparer.Ordinal);
-    readonly long caseBytes, sharedBytes, scratchBytes;
+    readonly HashSet<string> _admitted;
+    readonly HashSet<string> _sealedCases = new(StringComparer.Ordinal);
+    readonly long _caseBytes, _sharedBytes, _scratchBytes;
     internal QualificationCommitments(IEnumerable<string> labels, long sourceBytes, long outputBytes, long copyBytes,
         long scratchBytes = 1_256_000_000L, long traceBytes = 67_108_864L, long namespaceBytes = 0)
     {
-        var ordered = labels.ToArray(); admitted = new(ordered, StringComparer.Ordinal);
-        if (ordered.Length != admitted.Count || ordered.Any(string.IsNullOrWhiteSpace)
+        var ordered = labels.ToArray(); _admitted = new(ordered, StringComparer.Ordinal);
+        if (ordered.Length != _admitted.Count || ordered.Any(string.IsNullOrWhiteSpace)
             || sourceBytes < 0 || outputBytes < 0 || copyBytes < 0 || scratchBytes < 0 || namespaceBytes < 0 || traceBytes is < 1 or > 3221225472L)
+        {
             throw new IOException("Invalid finite qualification commitments.");
-        caseBytes = checked(sourceBytes + outputBytes);
-        this.scratchBytes = scratchBytes;
-        sharedBytes = checked(copyBytes + scratchBytes + 64_000_000L + 256_000_000L + traceBytes + namespaceBytes);
+        }
+        _caseBytes = checked(sourceBytes + outputBytes);
+        this._scratchBytes = scratchBytes;
+        _sharedBytes = checked(copyBytes + scratchBytes + 64_000_000L + 256_000_000L + traceBytes + namespaceBytes);
     }
-    internal long RemainingBytes => checked(sharedBytes + (admitted.Count - sealedCases.Count) * caseBytes);
+    internal long RemainingBytes => checked(_sharedBytes + (_admitted.Count - _sealedCases.Count) * _caseBytes);
     internal long InitialRequiredFreeBytes(long floorBytes)
-        => checked(RuntimeRequiredFreeBytes(floorBytes) + (admitted.Count == 0 ? 0 : caseBytes) + sharedBytes);
+        => checked(RuntimeRequiredFreeBytes(floorBytes) + (_admitted.Count == 0 ? 0 : _caseBytes) + _sharedBytes);
     internal long RuntimeRequiredFreeBytes(long floorBytes, long nextBytes = 0)
     {
-        if (floorBytes < 0 || nextBytes < 0) throw new IOException("Invalid qualification capacity demand.");
-        return checked(floorBytes + Math.Max(RemainingBytes, checked(nextBytes + scratchBytes)));
+        if (floorBytes < 0 || nextBytes < 0)
+        {
+            throw new IOException("Invalid qualification capacity demand.");
+        }
+        return checked(floorBytes + Math.Max(RemainingBytes, checked(nextBytes + _scratchBytes)));
     }
     internal void Seal(string label)
     {
-        if (!admitted.Contains(label)) throw new IOException("Cannot seal an unadmitted qualification case.");
-        sealedCases.Add(label); // Repeated closure never credits the case twice.
+        if (!_admitted.Contains(label))
+        {
+            throw new IOException("Cannot seal an unadmitted qualification case.");
+        }
+        _sealedCases.Add(label); // Repeated closure never credits the case twice.
     }
     internal static int Checks()
     {
-        void Check(bool value) { if (!value) throw new IOException("Qualification commitment regression."); }
+        void Check(bool value)
+        {
+            if (!value)
+            {
+                throw new IOException("Qualification commitment regression.");
+            }
+        }
         var full = new QualificationCommitments(["T01", "T02", "T03", "H02", "H01", "H03"], 1_000_000_000, 2_000_000_000, 1_000_000_000);
         Check(full.RemainingBytes == 20_643_108_864);
         const long floor = 60_000_000_000L;
@@ -60,7 +74,10 @@ internal sealed class QualificationCommitments
         full.Seal("T01"); Check(full.RemainingBytes == 17_643_108_864);
         var prefix = new QualificationCommitments(["T02", "T03", "H02", "H01", "H03"], 1_000_000_000, 2_000_000_000, 1_000_000_000);
         Check(prefix.RemainingBytes == 17_643_108_864);
-        foreach (var label in new[] { "T02", "T03", "H02" }) prefix.Seal(label);
+        foreach (var label in new[] { "T02", "T03", "H02" })
+        {
+            prefix.Seal(label);
+        }
         Check(prefix.RemainingBytes == 8_643_108_864);
         Check(77_640_138_752L >= 60_000_000_000L + prefix.RemainingBytes);
         Check(60_000_000_000L - 1 < 60_000_000_000L + prefix.RemainingBytes);

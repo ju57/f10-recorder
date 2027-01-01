@@ -82,6 +82,7 @@ internal static partial class ReplayCalibrationRun
                 && q.Decode is { ProducerAbsent: true, ActualExitObserved: true, ExitCode: 0 }, "A retained training source is not independently complete.");
         }
         if (ExactFinalWorker14(p))
+        {
             foreach (string label in new[] { "H02", "H01" })
             {
                 string cell = Path.Combine(p.ExactHeldoutContinuationRoot, label);
@@ -96,6 +97,7 @@ internal static partial class ReplayCalibrationRun
                     && model.CoversObservations(sample.InputBytes, sample.FinalBytes, sample.FinalAllocation, sample.CombinedPeakAllocation),
                     "A retained held-out source is incomplete or exceeds the unchanged frozen model.");
             }
+        }
         return model;
     }
     internal static int PrepareNativeContinuation14(string path, string engineRoot, string root, string phaseFile)
@@ -147,8 +149,11 @@ internal static partial class ReplayCalibrationRun
                 && paused.RootElement.GetProperty("cumulativeMediaHelperCharges").GetInt32() == 100,
                 "Original phase, pause closure or retained charges changed.");
         }
-        foreach (string label in Order.Take(3)) foreach (string name in new[] { "sample.json", "qualification-source.json", "capture-exit.json", "fixture-exit.json" })
+        foreach (string label in Order.Take(3))
+        {
+            foreach (string name in new[] { "sample.json", "qualification-source.json", "capture-exit.json", "fixture-exit.json" })
         { string file = Path.Combine(prefix, label, name); files[file] = HashFile(file); }
+        }
         foreach (string name in new[] { "frozen-training-model.json", "storage.csv", "failure.json", "child-admissions.jsonl" })
         { string file = Path.Combine(prefix, name); files[file] = HashFile(file); }
         string closureFile = Path.GetFullPath(phase.GetProperty("priorClosure").GetString()); files[closureFile] = HashFile(closureFile);
@@ -248,8 +253,10 @@ internal static partial class ReplayCalibrationRun
         {
             heldoutRoot = Path.GetFullPath(phase.GetProperty("heldoutContinuationRoot").GetString());
             foreach (string label in new[] { "H02", "H01" })
+            {
                 foreach (string name in new[] { "sample.json", "qualification-source.json", "capture-exit.json", "fixture-exit.json", "runtime-validation-exit.json", "output-handle-release.json" })
                 { string file = Path.Combine(heldoutRoot, label, name); files[file] = HashFile(file); }
+            }
             foreach (string name in new[] { "storage.csv", "failure.json", "child-admissions.jsonl", "H03/capture-exit.json", "H03/fixture-exit.json" })
             { string file = Path.Combine(heldoutRoot, name); files[file] = HashFile(file); }
             string closure = Path.GetFullPath(phase.GetProperty("workerFailureClosure").GetString()); files[closure] = HashFile(closure);

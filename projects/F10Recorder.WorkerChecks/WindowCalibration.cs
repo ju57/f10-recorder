@@ -16,7 +16,9 @@ internal static partial class ReplayCalibrationRun
     {
         yield return Path.GetFullPath(Path.Combine("tests", "window-storage-owner.ps1"));
         foreach (var name in new[] { "Operations", "CreatorProof", "UnheldControls", "Common", "Arguments", "Storage", "State", "Result", "Flow" })
+        {
             yield return Path.GetFullPath(Path.Combine("tests", "confirmation-controller", $"ProcessController.{name}.ps1"));
+        }
     }
 
     // The usual trusted-storage lease rejects foreign writes. Audio and raw
@@ -29,9 +31,13 @@ internal static partial class ReplayCalibrationRun
             using var user = WindowsIdentity.GetCurrent();
             var acl = new DirectoryInfo(path).GetAccessControl(AccessControlSections.Access);
             foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
                 if (rule.AccessControlType == AccessControlType.Allow)
+                {
                     Require(rule.IdentityReference.Value == user.User.Value || rule.IdentityReference.Value is "S-1-5-18" or "S-1-5-32-544",
                         "A private directory is required for window measurement evidence.");
+                }
+            }
             return pin;
         }
         catch { pin.Dispose(); throw; }
@@ -153,7 +159,7 @@ internal static partial class ReplayCalibrationRun
 
     sealed class CalibrationWindow : IDisposable
     {
-        readonly WindowCaptureTarget target;
+        readonly WindowCaptureTarget _target;
         readonly WindowCanvas _canvas;
         internal readonly WindowTargetSnapshot Original;
 
@@ -169,22 +175,22 @@ internal static partial class ReplayCalibrationRun
             settings.WindowExecutable = choice.Executable;
             settings.WindowClass = choice.ClassName;
             using var picker = new WindowPickerItem(choice);
-            target = new WindowCaptureTarget(settings, picker.Selection);
+            _target = new WindowCaptureTarget(settings, picker.Selection);
             try
             {
-                Original = target.Read();
+                Original = _target.Read();
                 Require(Original.Available && Original.Handle == choice.Handle && Original.ProcessId == fixture.Id
                     && WindowReplayProfile.ClientCanvas(Original) == canvas, "A unique fixture of the reviewed size is required.");
             }
             catch
             {
-                target.Dispose();
+                _target.Dispose();
                 throw;
             }
         }
 
-        internal bool Valid() => ScreenshotCapture.SameTarget(Original, target.Read())
+        internal bool Valid() => ScreenshotCapture.SameTarget(Original, _target.Read())
             && WindowReplayProfile.ClientCanvas(Original) == _canvas;
-        public void Dispose() => target.Dispose();
+        public void Dispose() => _target.Dispose();
     }
 }

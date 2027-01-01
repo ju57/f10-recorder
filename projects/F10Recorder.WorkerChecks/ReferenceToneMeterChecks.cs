@@ -31,7 +31,9 @@ internal static partial class ReplayCalibrationRun
             void Poll()
             {
                 if (name == "revoked" && meter.Points.Count == 7)
+                {
                     control.Lost(control.State.Revision, s_controlledDualMic.Id, MicrophoneAccess.Denied, "simulated");
+                }
                 Require(control.TryAcquire(out _, out _), "Input revoked.");
             }
             void Mix(float[] stereo, long start)

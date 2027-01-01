@@ -7,14 +7,17 @@ namespace F10Recorder;
 
 internal static partial class ReplayCalibrationRun
 {
-    static readonly object nativeChildGate = new();
+    static readonly object s_nativeChildGate = new();
     static string nativeChildRoot;
     static int nativeChildren;
     static int nativeChildLimit = 48;
     static void AdmitNativeChild(string role)
     {
-        if (nativeChildRoot == null) return;
-        lock (nativeChildGate)
+        if (nativeChildRoot == null)
+        {
+            return;
+        }
+        lock (s_nativeChildGate)
         {
             Require(nativeChildren < nativeChildLimit, "Authorized native child ceiling reached before launch.");
             s_playbackAdmissions?.Admit(role);
@@ -157,9 +160,11 @@ internal static partial class ReplayCalibrationRun
             RehearsalReuseRoot: retainedDummyRoot == null ? null : Path.GetFullPath(retainedDummyRoot), SourceComponentBytes: sourceComponent,
             RetainActiveOutputHandles: leased, ReadonlyValidationPhases: readonlyRuntime);
         if (p.RehearsalReuseRoot != null)
+        {
             Require(histories.Contains(p.RehearsalReuseRoot, StringComparer.OrdinalIgnoreCase)
                 && File.Exists(Path.Combine(p.RehearsalReuseRoot, "T01", "buffer", "session-dummy", "segments.csv")),
                 "Rehearsal reuse must name retained dummy source evidence.");
+        }
         ValidateExact14(p);
         p = p with { RecordingFootprint = RecordingFootprint.Declare(p.Root, p.BudgetBytes, p.StopBytes, p.FloorBytes) };
         Write(path, new { plan = p, environment, nativePhase = phase, effects = Effects(p), recipe = Recipe(p), baseline,
@@ -173,7 +178,10 @@ internal static partial class ReplayCalibrationRun
 
     static CalibrationPlan VerifyIssue14Execution(CalibrationPlan p, JsonElement document)
     {
-        if (p.ProductionQualification) return VerifyProductionExecution(p, document);
+        if (p.ProductionQualification)
+        {
+            return VerifyProductionExecution(p, document);
+        }
         var phase = document.GetProperty("nativePhase");
         Require(phase.ValueKind == JsonValueKind.Object, "Live run requires a reviewed cumulative native-phase receipt and completed rehearsal.");
         int reserve = ExactFinalWorker14(p) ? p.MaximumChildren is 145 or 147 or 151 ? 960 : 1200 : p.UserForegroundHandoff ? 2340 : 2160;

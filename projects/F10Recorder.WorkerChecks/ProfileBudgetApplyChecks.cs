@@ -38,8 +38,14 @@ internal static partial class ProfileCorrectionChecks
             Directory.CreateDirectory(profile);
             Snapshot("before-fixture-reset");
             string callback = Path.Combine(profile, "fixture-startup-intent.txt");
-            if (File.Exists(callback)) File.Delete(callback); // Small task control, preserved above.
-            if (File.Exists(tiny)) File.Delete(tiny); // Only the known tiny task fixture.
+            if (File.Exists(callback))
+            {
+                File.Delete(callback); // Small task control, preserved above.
+            }
+            if (File.Exists(tiny))
+            {
+                File.Delete(tiny); // Only the known tiny task fixture.
+            }
             var config = new Settings { ReplayMinutes = 1, BitrateMbps = 5, ReplayCacheBudgetBytes = 100_000_000,
                 FramesPerSecond = 60, VideoCodec = "hevc_nvenc", SystemAudio = false, DisplayIndex = 0,
                 CaptureMode = "window", WindowExecutable = Path.Combine(profile, "unavailable.exe"), WindowClass = "BudgetApplyUnavailable",
@@ -74,7 +80,10 @@ internal static partial class ProfileCorrectionChecks
             string saved = Path.Combine(profile, "saved.mp4"); File.WriteAllText(saved, "Saved-media sentinel; not playable footage.");
             string savedHash = MediaDependency.Hash(saved);
             var launch = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (string argument in new[] { "--profile-correction-worker", profile, "--ownership-root", ProfileOwnership.RootDirectory, "--engine-root", engineRoot }) launch.ArgumentList.Add(argument);
+            foreach (string argument in new[] { "--profile-correction-worker", profile, "--ownership-root", ProfileOwnership.RootDirectory, "--engine-root", engineRoot })
+            {
+                launch.ArgumentList.Add(argument);
+            }
             worker = Process.Start(launch) ?? throw new IOException("Paused task worker did not start.");
             File.WriteAllText(pidMarker, JsonSerializer.Serialize(new { pid = worker.Id, started = worker.StartTime.ToUniversalTime().Ticks }));
             var initial = Call(new WorkerRequest()); AssertHeld(initial.Status);
@@ -104,7 +113,10 @@ internal static partial class ProfileCorrectionChecks
                         && completion.Status.OverlayRegistered == before.OverlayRegistered && completion.Status.ScreenshotRegistered == before.ScreenshotRegistered,
                         "Rejected reduction changed documents, bindings, engine context or current budget.");
                 }
-                else Require(rejected == null && completion.Error == null && completion.Status.Config.ReplayCacheBudgetBytes == next.ReplayCacheBudgetBytes && actualClient.CaptureModeKnown, "Adequate retry was not acknowledged: " + rejected);
+                else
+                {
+                    Require(rejected == null && completion.Error == null && completion.Status.Config.ReplayCacheBudgetBytes == next.ReplayCacheBudgetBytes && actualClient.CaptureModeKnown, "Adequate retry was not acknowledged: " + rejected);
+                }
                 Require(MediaDependency.Hash(saved) == savedHash, "Apply altered saved media.");
                 client.Update(completion.Status);
                 cases.Add(new { name, result = "passed", succeeds, submittedBudget = next.ReplayCacheBudgetBytes, actualBudget = completion.Status.Config.ReplayCacheBudgetBytes, operation = sent.OperationId });
@@ -125,7 +137,10 @@ internal static partial class ProfileCorrectionChecks
             }
             Require(Native.FindWindow(null, helperTitle) == IntPtr.Zero, "Task helper window remained after disposal.");
             Require(!File.Exists(callback), "Rejected shortcut/storage proposal called startup writer.");
-            if (!File.Exists(alias)) Require(files.TryHardLink(alias, payload), "Task hard-link fixture unavailable.");
+            if (!File.Exists(alias))
+            {
+                Require(files.TryHardLink(alias, payload), "Task hard-link fixture unavailable.");
+            }
             var aliasAllocation = files.Observe(alias);
             Require(aliasAllocation.Volume == allocation.Volume && aliasAllocation.Identity == allocation.Identity, "Hard-link fixture is not the same allocation.");
             byte[] small = new byte[8192]; new Random(13).NextBytes(small); File.WriteAllBytes(tiny, small);
@@ -156,7 +171,10 @@ internal static partial class ProfileCorrectionChecks
             File.WriteAllText(settings, JsonSerializer.Serialize(config, WorkerProtocol.Json));
             File.WriteAllText(state, "{\"SchemaVersion\":1,\"Paused\":false,\"UserStopped\":true,\"ActivationRequired\":true}");
             launch = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (string argument in new[] { "--profile-correction-worker", profile, "--ownership-root", ProfileOwnership.RootDirectory, "--engine-root", engineRoot }) launch.ArgumentList.Add(argument);
+            foreach (string argument in new[] { "--profile-correction-worker", profile, "--ownership-root", ProfileOwnership.RootDirectory, "--engine-root", engineRoot })
+            {
+                launch.ArgumentList.Add(argument);
+            }
             worker = Process.Start(launch) ?? throw new IOException("Empty-cache paused worker did not start.");
             File.WriteAllText(pidMarker, JsonSerializer.Serialize(new { pid = worker.Id, started = worker.StartTime.ToUniversalTime().Ticks }));
             var emptyInitial = Call(new WorkerRequest()); AssertHeld(emptyInitial.Status); client.Update(emptyInitial.Status);
@@ -168,11 +186,17 @@ internal static partial class ProfileCorrectionChecks
         catch (Exception ex) { report["result"] = "failed"; report["error"] = ex.ToString(); }
         finally
         {
-            if (worker != null) QuitWorker();
+            if (worker != null)
+            {
+                QuitWorker();
+            }
             string startupAfter = StartupValue();
             report["startupBeforeSha256"] = HashText(startup); report["startupAfterSha256"] = HashText(startupAfter);
             report["startupPreserved"] = startupAfter == startup;
-            if (startupAfter != startup) report["result"] = "failed";
+            if (startupAfter != startup)
+            {
+                report["result"] = "failed";
+            }
             report["cases"] = cases; report["workerExits"] = exits; report["profile"] = profile;
             report["effects"] = "Paused held actual worker, hidden control/F7 helper, F4-F7 shortcuts/current-user pipe; callback startup only; read-only approved engine verification; no execution/probe/GPU/capture/visible UI/input/install/vendor changes.";
             string json = JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
@@ -187,7 +211,12 @@ internal static partial class ProfileCorrectionChecks
         {
             string target = Path.Combine(run, name); Directory.CreateDirectory(target);
             foreach (string path in Directory.Exists(profile) ? Directory.GetFiles(profile) : [])
-                if (new FileInfo(path).Length < 1_000_000) File.Copy(path, Path.Combine(target, Path.GetFileName(path)));
+            {
+                if (new FileInfo(path).Length < 1_000_000)
+                {
+                    File.Copy(path, Path.Combine(target, Path.GetFileName(path)));
+                }
+            }
         }
         void QuitWorker()
         {

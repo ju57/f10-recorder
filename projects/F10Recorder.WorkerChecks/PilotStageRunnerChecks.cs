@@ -7,16 +7,16 @@ internal static class PilotStageRunnerChecks
 {
     sealed class ReceiptCollision : PilotStageIo
     {
-        bool observed;
+        bool _observed;
         internal override PilotStageCleanup StopAndObserveOwnedProcess(Process process, bool stop)
         {
             var result = base.StopAndObserveOwnedProcess(process, stop);
-            observed = result.Verified && process.HasExited;
+            _observed = result.Verified && process.HasExited;
             return result;
         }
         internal override PilotStagePublication PublishEvidence(string root, byte[] bytes)
         {
-            Require(observed, "Collision control requires a real exited child.");
+            Require(_observed, "Collision control requires a real exited child.");
             File.WriteAllText(Path.Combine(root, "receipt.json"), "sentinel\n");
             return base.PublishEvidence(root, bytes);
         }
@@ -57,10 +57,19 @@ internal static class PilotStageRunnerChecks
             return process;
         }
     }
-    static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
     internal static int Run(string root, string only = "all")
     {
-        if (only is not ("all" or "S01" or "exit7" or "timeout" or "cancel" or "flood" or "receipt-collision" or "cleanup-unknown" or "admission")) throw new IOException("Unknown selected stage check.");
+        if (only is not ("all" or "S01" or "exit7" or "timeout" or "cancel" or "flood" or "receipt-collision" or "cleanup-unknown" or "admission"))
+        {
+            throw new IOException("Unknown selected stage check.");
+        }
         using var owner = PilotStorageObservation.Create(root);
         using var suite = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         string input = Path.Combine(root, "source-input.txt");
@@ -77,8 +86,14 @@ internal static class PilotStageRunnerChecks
                 Require(result.Success == success && result.ExitCode == 0 && result.CleanupVerified && result.ReceiptCommitted, "Actual stage result/exit/cleanup/receipt did not match the contract.");
                 Require(File.ReadAllText(Path.Combine(result.Root, "progress.txt")) == "partial\n", "Independent eight-byte partial disappeared.");
                 Require(!result.NextStageEnabled && !result.ExecutionEnabled, "Fixture enabled another/media stage.");
-                if (success) Require(File.ReadAllBytes(Path.Combine(result.Root, "product.txt")).SequenceEqual("stage-ok\n"u8.ToArray()), "Independent nine-byte product differs.");
-                else Require(!File.Exists(Path.Combine(result.Root, "product.txt")) && result.Reason.Contains("product"), "Missing product became a successful exit-only stage.");
+                if (success)
+                {
+                    Require(File.ReadAllBytes(Path.Combine(result.Root, "product.txt")).SequenceEqual("stage-ok\n"u8.ToArray()), "Independent nine-byte product differs.");
+                }
+                else
+                {
+                    Require(!File.Exists(Path.Combine(result.Root, "product.txt")) && result.Reason.Contains("product"), "Missing product became a successful exit-only stage.");
+                }
                 Require(File.Exists(result.ReceiptPath), "Committed receipt is absent.");
                 checks.Add(new { name, result = "passed", stage = result });
             }

@@ -16,12 +16,21 @@ internal static class PilotStorageObservationChecks
         }
         internal override ReplayFileExtent Observe(string path)
         {
-            if (Denied && Path.GetFileName(path) == "second.txt") throw new IOException("Controlled second-file denial.");
+            if (Denied && Path.GetFileName(path) == "second.txt")
+            {
+                throw new IOException("Controlled second-file denial.");
+            }
             var value = base.Observe(path);
             return Extent == null ? value : Extent(Path.GetFileName(path), value);
         }
     }
-    static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
     static (int Code, string Json) Command(params string[] args)
     {
         var output = new StringWriter();
@@ -182,7 +191,13 @@ internal static class PilotStorageObservationChecks
             Task.WaitAll(tasks);
             var owners = tasks.Select(task => task.Result).Where(owner => owner != null).ToArray();
             try { Require(owners.Length == 1 && owners[0].Observe(binding, Array.Empty<string>()).Complete, "Creation collision did not retain exactly one real owner."); }
-            finally { foreach (var owner in owners) owner.Dispose(); }
+            finally
+            {
+                foreach (var owner in owners)
+                {
+                    owner.Dispose();
+                }
+            }
         });
         Check("malformed-storage-dispatch-is-rejected-without-initialization", () =>
         {
