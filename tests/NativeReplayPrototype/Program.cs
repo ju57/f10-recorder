@@ -12,17 +12,32 @@ using Microsoft.Win32.SafeHandles;
 
 unsafe class Program
 {
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true, IncludeFields = true };
-    static readonly ConcurrentQueue<string> Errors = new();
-    static av_log_set_callback_callback? logCallback;
-    static int errorCount;
-    static void Require([DoesNotReturnIf(false)] bool ok, string why) { if (!ok) throw new IOException(why); }
+    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true, IncludeFields = true };
+    static readonly ConcurrentQueue<string> s_errors = new();
+    static av_log_set_callback_callback? s_logCallback;
+    static int s_errorCount;
+    static void Require([DoesNotReturnIf(false)] bool ok, string why)
+    {
+        if (!ok)
+        {
+            throw new IOException(why);
+        }
+    }
     static string Hash(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(f)); }
-    static void Check(int result, string operation) { if (result < 0) throw new IOException(operation + ":" + result); }
-    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, Json));
+    static void Check(int result, string operation)
+    {
+        if (result < 0)
+        {
+            throw new IOException(operation + ":" + result);
+        }
+    }
+    static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, s_json));
     static int Main(string[] args)
     {
-        if (args.Length != 5 || args[0] != "--decode" || !int.TryParse(args[3], out int mode) || mode is not (0 or 1 or 4 or 8 or 16 or 32 or 48)) return 2;
+        if (args.Length != 5 || args[0] != "--decode" || !int.TryParse(args[3], out int mode) || mode is not (0 or 1 or 4 or 8 or 16 or 32 or 48))
+        {
+            return 2;
+        }
         bool gpu = mode == 0; int workers = gpu ? 1 : mode;
         var total = Stopwatch.StartNew();
         string planFile = Path.GetFullPath(args[1]), report = Path.GetFullPath(args[4]);
@@ -54,23 +69,31 @@ unsafe class Program
                 Require(!pin.IsInvalid, "Directory pin failed:" + directory); pins.Add(pin);
             }
             if (openH264 != null)
+            {
                 for (string? directory = Path.GetDirectoryName(openH264); directory != null; directory = Path.GetDirectoryName(directory))
                 {
                     var pin = CreateFile(directory, 0x80, 3, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
                     Require(!pin.IsInvalid, "OpenH264 directory pin failed."); pins.Add(pin);
                 }
+            }
             Require(SetDefaultDllDirectories(0x800 | 0x400), "Safe DLL search configuration failed.");
             nint cookie = AddDllDirectory(libraries); Require(cookie != 0, "Private DLL directory failed.");
             double authenticatedMs = total.Elapsed.TotalMilliseconds;
             object result = Decode(p.GetProperty("movie").GetString()!, libraries, workers, total, gpu, decoderThreads, openH264, coalesceIndependentPictures);
-            Require(errorCount == 0, "Native decoder logged errors.");
+            Require(s_errorCount == 0, "Native decoder logged errors.");
             Write(report, new { result = "native-full-decode-complete", workers, authenticatedMs,
                 secondsIncludingAuthenticationLoadAndDecode = total.Elapsed.TotalSeconds, details = result,
-                errors = Errors.ToArray(), publication = false, capture = false, gpu });
+                errors = s_errors.ToArray(), publication = false, capture = false, gpu });
             return 0;
         }
-        catch (Exception e) { Write(report, new { result = "failed-native-full-decode", workers, seconds = total.Elapsed.TotalSeconds, error = e.ToString(), errors = Errors.ToArray() }); Console.Error.WriteLine(e); return 1; }
-        finally { foreach (var pin in pins.AsEnumerable().Reverse()) pin.Dispose(); }
+        catch (Exception e) { Write(report, new { result = "failed-native-full-decode", workers, seconds = total.Elapsed.TotalSeconds, error = e.ToString(), errors = s_errors.ToArray() }); Console.Error.WriteLine(e); return 1; }
+        finally
+        {
+            foreach (var pin in pins.AsEnumerable().Reverse())
+            {
+                pin.Dispose();
+            }
+        }
     }
     sealed class Gop : IDisposable
     {
@@ -108,35 +131,35 @@ unsafe class Program
             [FieldOffset(56)] public nint U;
             [FieldOffset(64)] public nint V;
         }
-        static nint module;
-        static delegate* unmanaged[Cdecl]<nint*, int> create;
-        static delegate* unmanaged[Cdecl]<nint, void> destroy;
-        readonly long origin;
-        readonly int nalLength;
-        readonly byte[] header;
-        nint decoder;
-        nint* table;
-        byte[] buffer = [];
+        static nint s_module;
+        static delegate* unmanaged[Cdecl]<nint*, int> s_create;
+        static delegate* unmanaged[Cdecl]<nint, void> s_destroy;
+        readonly long _origin;
+        readonly int _nalLength;
+        readonly byte[] _header;
+        nint _decoder;
+        nint* _table;
+        byte[] _buffer = [];
         internal static void Load(string path)
         {
-            Require(IntPtr.Size == 8 && module == 0, "One x64 codec load required."); module = NativeLibrary.Load(Path.GetFullPath(path));
-            create = (delegate* unmanaged[Cdecl]<nint*, int>)NativeLibrary.GetExport(module, "WelsCreateDecoder");
-            destroy = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(module, "WelsDestroyDecoder");
+            Require(IntPtr.Size == 8 && s_module == 0, "One x64 codec load required."); s_module = NativeLibrary.Load(Path.GetFullPath(path));
+            s_create = (delegate* unmanaged[Cdecl]<nint*, int>)NativeLibrary.GetExport(s_module, "WelsCreateDecoder");
+            s_destroy = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(s_module, "WelsDestroyDecoder");
             uint* version = stackalloc uint[4];
-            ((delegate* unmanaged[Cdecl]<uint*, void>)NativeLibrary.GetExport(module, "WelsGetCodecVersionEx"))(version);
+            ((delegate* unmanaged[Cdecl]<uint*, void>)NativeLibrary.GetExport(s_module, "WelsGetCodecVersionEx"))(version);
             Require(version[0] == 2 && version[1] == 6 && version[2] == 0, "Unexpected OpenH264 codec version.");
         }
-        int Option(int index, int option, int* value) => ((delegate* unmanaged[Cdecl]<nint, int, int*, int>)table[index])(decoder, option, value);
+        int Option(int index, int option, int* value) => ((delegate* unmanaged[Cdecl]<nint, int, int*, int>)_table[index])(_decoder, option, value);
         internal OpenDecoder(long origin, int nalLength, List<byte[]> parameterSets)
         {
-            this.origin = origin; this.nalLength = nalLength;
-            header = parameterSets.SelectMany(x => new byte[] { 0, 0, 0, 1 }.Concat(x)).ToArray();
-            nint created = 0; Require(create(&created) == 0 && created != 0, "OpenH264 create failed."); decoder = created; table = *(nint**)decoder;
+            this._origin = origin; this._nalLength = nalLength;
+            _header = parameterSets.SelectMany(x => new byte[] { 0, 0, 0, 1 }.Concat(x)).ToArray();
+            nint created = 0; Require(s_create(&created) == 0 && created != 0, "OpenH264 create failed."); _decoder = created; _table = *(nint**)_decoder;
             try
             {
                 int threads = 1; Require(Option(8, 19, &threads) == 0, "OpenH264 thread setting failed before initialization.");
                 var parameters = new Parameters { TargetLayer = 255, Concealment = 0, ParseOnly = 0, PropertySize = 8, BitstreamType = 0 };
-                Require(((delegate* unmanaged[Cdecl]<nint, Parameters*, int>)table[0])(decoder, &parameters) == 0, "OpenH264 initialize failed.");
+                Require(((delegate* unmanaged[Cdecl]<nint, Parameters*, int>)_table[0])(_decoder, &parameters) == 0, "OpenH264 initialize failed.");
                 int concealment = -1; threads = -1;
                 Require(Option(9, 8, &concealment) == 0 && concealment == 0 && Option(9, 19, &threads) == 0 && threads == 1, "OpenH264 strict/software thread configuration not confirmed.");
             }
@@ -149,33 +172,50 @@ unsafe class Program
             Require(Option(8, 1, &eos) == 0, "OpenH264 EOS reset failed.");
             void Output(BufferInfo info, nint* planes)
             {
-                if (info.Status == 0) return;
+                if (info.Status == 0)
+                {
+                    return;
+                }
                 Require(info.Status == 1 && info.Width == 1920 && info.Height == 1080 && info.Format == 23
                     && info.StrideY >= 1920 && info.StrideUv >= 960 && planes[0] != 0 && planes[1] != 0 && planes[2] != 0
                     && info.Y == planes[0] && info.U == planes[1] && info.V == planes[2], "Incomplete OpenH264 reconstructed I420 frame.");
                 long pts = checked((long)info.OutputTimestamp);
-                Require(count < gop.Packets.Count && Math.Abs(pts - (origin + (gop.Start + count) * 800L)) <= 1, "OpenH264 global frame clock/count failed.");
-                if (count == 0) first = pts; last = pts; count++;
+                Require(count < gop.Packets.Count && Math.Abs(pts - (_origin + (gop.Start + count) * 800L)) <= 1, "OpenH264 global frame clock/count failed.");
+                if (count == 0)
+                {
+                    first = pts;
+                }
+                last = pts; count++;
             }
             foreach (nint value in gop.Packets)
             {
                 AVPacket* packet = (AVPacket*)value; Require(packet->pts >= 0, "Bounded nonnegative input timestamp required.");
-                int capacity = checked(packet->size * 4 + header.Length + 64); Require(capacity <= 64_100_000, "AnnexB conversion cap.");
-                if (buffer.Length < capacity) { if (buffer.Length > 0) ArrayPool<byte>.Shared.Return(buffer); buffer = ArrayPool<byte>.Shared.Rent(capacity); }
-                int written = 0; if (value == gop.Packets[0]) { header.CopyTo(buffer, 0); written = header.Length; }
+                int capacity = checked(packet->size * 4 + _header.Length + 64); Require(capacity <= 64_100_000, "AnnexB conversion cap.");
+                if (_buffer.Length < capacity)
+                {
+                    if (_buffer.Length > 0)
+                    {
+                        ArrayPool<byte>.Shared.Return(_buffer);
+                    }
+                    _buffer = ArrayPool<byte>.Shared.Rent(capacity);
+                }
+                int written = 0; if (value == gop.Packets[0]) { _header.CopyTo(_buffer, 0); written = _header.Length; }
                 var source = new ReadOnlySpan<byte>(packet->data, packet->size); int off = 0;
                 while (off < source.Length)
                 {
-                    Require(off + nalLength <= source.Length, "AVCC prefix truncated."); int size = 0;
-                    for (int i = 0; i < nalLength; i++) size = checked(size * 256 + source[off++]);
+                    Require(off + _nalLength <= source.Length, "AVCC prefix truncated."); int size = 0;
+                    for (int i = 0; i < _nalLength; i++)
+                    {
+                        size = checked(size * 256 + source[off++]);
+                    }
                     Require(size > 0 && off + size <= source.Length, "AVCC payload truncated.");
-                    buffer[written++] = 0; buffer[written++] = 0; buffer[written++] = 0; buffer[written++] = 1;
-                    source.Slice(off, size).CopyTo(buffer.AsSpan(written)); off += size; written += size;
+                    _buffer[written++] = 0; _buffer[written++] = 0; _buffer[written++] = 0; _buffer[written++] = 1;
+                    source.Slice(off, size).CopyTo(_buffer.AsSpan(written)); off += size; written += size;
                 }
                 var info = new BufferInfo { InputTimestamp = (ulong)packet->pts }; planes[0] = planes[1] = planes[2] = 0;
-                fixed (byte* bytes = buffer)
+                fixed (byte* bytes = _buffer)
                 {
-                    int state = ((delegate* unmanaged[Cdecl]<nint, byte*, int, nint*, BufferInfo*, int>)table[3])(decoder, bytes, written, planes, &info);
+                    int state = ((delegate* unmanaged[Cdecl]<nint, byte*, int, nint*, BufferInfo*, int>)_table[3])(_decoder, bytes, written, planes, &info);
                     Require(state is 0 or 1, "OpenH264 decoding error/state:" + state);
                 }
                 Output(info, planes);
@@ -184,97 +224,131 @@ unsafe class Program
             for (int drained = 0; drained <= 120; drained++)
             {
                 int remaining = -1; Require(Option(9, 18, &remaining) == 0 && remaining is >= 0 and <= 120, "OpenH264 buffered-frame query failed.");
-                if (remaining == 0) break;
+                if (remaining == 0)
+                {
+                    break;
+                }
                 var info = new BufferInfo(); planes[0] = planes[1] = planes[2] = 0;
-                Require(((delegate* unmanaged[Cdecl]<nint, nint*, BufferInfo*, int>)table[5])(decoder, planes, &info) == 0 && info.Status == 1, "OpenH264 complete drain failed."); Output(info, planes);
+                Require(((delegate* unmanaged[Cdecl]<nint, nint*, BufferInfo*, int>)_table[5])(_decoder, planes, &info) == 0 && info.Status == 1, "OpenH264 complete drain failed."); Output(info, planes);
             }
             Require(count == gop.Packets.Count, "OpenH264 full GOP count mismatch.");
             return new(gop.Start, count, first, last, work.Elapsed.TotalMilliseconds);
         }
         public void Dispose()
         {
-            if (decoder != 0) { var value = decoder; decoder = 0; ((delegate* unmanaged[Cdecl]<nint, int>)table[1])(value); destroy(value); }
-            if (buffer.Length > 0) { ArrayPool<byte>.Shared.Return(buffer); buffer = []; }
+            if (_decoder != 0) { var value = _decoder; _decoder = 0; ((delegate* unmanaged[Cdecl]<nint, int>)_table[1])(value); s_destroy(value); }
+            if (_buffer.Length > 0) { ArrayPool<byte>.Shared.Return(_buffer); _buffer = []; }
         }
     }
     sealed class VideoDecoder : IVideoDecoder
     {
-        AVCodecContext* context;
-        AVFrame* frame;
-        readonly long origin;
-        readonly bool gpu;
-        nint cudaContext;
+        AVCodecContext* _context;
+        AVFrame* _frame;
+        readonly long _origin;
+        readonly bool _gpu;
+        nint _cudaContext;
         internal VideoDecoder(AVCodecParameters* parameters, AVRational timebase, long origin, bool gpu, int threads)
         {
-            this.origin = origin; this.gpu = gpu;
+            this._origin = origin; this._gpu = gpu;
             AVCodec* codec = ffmpeg.avcodec_find_decoder_by_name("h264"); Require(codec != null, "Software H264 decoder absent.");
-            context = ffmpeg.avcodec_alloc_context3(codec); Require(context != null, "Codec allocation failed.");
-            Check(ffmpeg.avcodec_parameters_to_context(context, parameters), "video parameters");
-            context->pkt_timebase = timebase; context->thread_count = threads;
-            if (threads > 1) context->thread_type = ffmpeg.FF_THREAD_SLICE;
-            context->err_recognition = ffmpeg.AV_EF_EXPLODE;
-            context->skip_frame = context->skip_idct = context->skip_loop_filter = AVDiscard.AVDISCARD_DEFAULT;
+            _context = ffmpeg.avcodec_alloc_context3(codec); Require(_context != null, "Codec allocation failed.");
+            Check(ffmpeg.avcodec_parameters_to_context(_context, parameters), "video parameters");
+            _context->pkt_timebase = timebase; _context->thread_count = threads;
+            if (threads > 1)
+            {
+                _context->thread_type = ffmpeg.FF_THREAD_SLICE;
+            }
+            _context->err_recognition = ffmpeg.AV_EF_EXPLODE;
+            _context->skip_frame = _context->skip_idct = _context->skip_loop_filter = AVDiscard.AVDISCARD_DEFAULT;
             if (gpu)
             {
-                Check(ffmpeg.av_hwdevice_ctx_create(&context->hw_device_ctx, AVHWDeviceType.AV_HWDEVICE_TYPE_CUDA, null, null, 0), "CUDA device creation");
-                var device = (AVHWDeviceContext*)context->hw_device_ctx->data;
+                Check(ffmpeg.av_hwdevice_ctx_create(&_context->hw_device_ctx, AVHWDeviceType.AV_HWDEVICE_TYPE_CUDA, null, null, 0), "CUDA device creation");
+                var device = (AVHWDeviceContext*)_context->hw_device_ctx->data;
                 // Public n9.0.2 AVCUDADeviceContext begins with CUcontext.
-                cudaContext = *(nint*)device->hwctx; Require(cudaContext != 0, "CUDA context absent.");
-                context->extra_hw_frames = 0;
+                _cudaContext = *(nint*)device->hwctx; Require(_cudaContext != 0, "CUDA context absent.");
+                _context->extra_hw_frames = 0;
             }
-            Check(ffmpeg.avcodec_open2(context, codec, null), "video decoder open");
-            Require(threads == 1 || context->active_thread_type == ffmpeg.FF_THREAD_SLICE && context->thread_count == threads, "Slice threading did not activate exactly as requested.");
-            frame = ffmpeg.av_frame_alloc(); Require(frame != null, "Frame allocation failed.");
+            Check(ffmpeg.avcodec_open2(_context, codec, null), "video decoder open");
+            Require(threads == 1 || _context->active_thread_type == ffmpeg.FF_THREAD_SLICE && _context->thread_count == threads, "Slice threading did not activate exactly as requested.");
+            _frame = ffmpeg.av_frame_alloc(); Require(_frame != null, "Frame allocation failed.");
         }
         public GopResult Run(Gop gop)
         {
             var work = Stopwatch.StartNew();
-            long flushAt = Stopwatch.GetTimestamp(); ffmpeg.avcodec_flush_buffers(context);
+            long flushAt = Stopwatch.GetTimestamp(); ffmpeg.avcodec_flush_buffers(_context);
             double flushMs = Stopwatch.GetElapsedTime(flushAt).TotalMilliseconds;
             int count = 0; long first = 0, last = 0;
             int Receive()
             {
-                int result = ffmpeg.avcodec_receive_frame(context, frame);
-                if (result < 0) return result;
-                Require((frame->flags & ffmpeg.AV_FRAME_FLAG_CORRUPT) == 0 && frame->decode_error_flags == 0
-                    && frame->width == 1920 && frame->height == 1080 && frame->data[0] != null
-                    && (gpu ? frame->hw_frames_ctx != null && frame->format == (int)AVPixelFormat.AV_PIX_FMT_CUDA
-                        : frame->hw_frames_ctx == null && frame->format == (int)AVPixelFormat.AV_PIX_FMT_YUV420P && frame->data[1] != null && frame->data[2] != null),
+                int result = ffmpeg.avcodec_receive_frame(_context, _frame);
+                if (result < 0)
+                {
+                    return result;
+                }
+                Require((_frame->flags & ffmpeg.AV_FRAME_FLAG_CORRUPT) == 0 && _frame->decode_error_flags == 0
+                    && _frame->width == 1920 && _frame->height == 1080 && _frame->data[0] != null
+                    && (_gpu ? _frame->hw_frames_ctx != null && _frame->format == (int)AVPixelFormat.AV_PIX_FMT_CUDA
+                        : _frame->hw_frames_ctx == null && _frame->format == (int)AVPixelFormat.AV_PIX_FMT_YUV420P && _frame->data[1] != null && _frame->data[2] != null),
                     "Corrupt, incomplete or unexpected decoded video.");
-                long pts = frame->best_effort_timestamp;
-                Require(pts != ffmpeg.AV_NOPTS_VALUE && Math.Abs(pts - (origin + (gop.Start + count) * 800L)) <= 1, "Global decoded-frame timing failed.");
-                if (count == 0) first = pts; last = pts; count++;
-                Require(count <= 120 && errorCount == 0, "GOP frame/error bound."); ffmpeg.av_frame_unref(frame); return 0;
+                long pts = _frame->best_effort_timestamp;
+                Require(pts != ffmpeg.AV_NOPTS_VALUE && Math.Abs(pts - (_origin + (gop.Start + count) * 800L)) <= 1, "Global decoded-frame timing failed.");
+                if (count == 0)
+                {
+                    first = pts;
+                }
+                last = pts; count++;
+                Require(count <= 120 && s_errorCount == 0, "GOP frame/error bound."); ffmpeg.av_frame_unref(_frame); return 0;
             }
             foreach (nint value in gop.Packets)
             {
                 int sent;
-                while ((sent = ffmpeg.avcodec_send_packet(context, (AVPacket*)value)) == ffmpeg.AVERROR(ffmpeg.EAGAIN))
+                while ((sent = ffmpeg.avcodec_send_packet(_context, (AVPacket*)value)) == ffmpeg.AVERROR(ffmpeg.EAGAIN))
+                {
                     Check(Receive(), "video receive while send EAGAIN");
+                }
                 Check(sent, "video packet send");
                 int received; while ((received = Receive()) >= 0) { }
                 Require(received == ffmpeg.AVERROR(ffmpeg.EAGAIN), "Unexpected video receive result:" + received);
             }
             long drainAt = Stopwatch.GetTimestamp();
-            Check(ffmpeg.avcodec_send_packet(context, null), "video drain start");
+            Check(ffmpeg.avcodec_send_packet(_context, null), "video drain start");
             int drained; while ((drained = Receive()) >= 0) { }
             Require(drained == ffmpeg.AVERROR_EOF && count == gop.Packets.Count, "Incomplete GOP drain or frame/packet count.");
             double drainMs = Stopwatch.GetElapsedTime(drainAt).TotalMilliseconds;
-            if (gpu) Synchronize();
+            if (_gpu)
+            {
+                Synchronize();
+            }
             return new(gop.Start, count, first, last, work.Elapsed.TotalMilliseconds, flushMs, drainMs);
         }
         void Synchronize()
         {
-            Require(cuCtxPushCurrent(cudaContext) == 0, "CUDA context push failed.");
+            Require(cuCtxPushCurrent(_cudaContext) == 0, "CUDA context push failed.");
             try { Require(cuCtxSynchronize() == 0, "CUDA completion failed."); }
             finally { Require(cuCtxPopCurrent(out _) == 0, "CUDA context pop failed."); }
         }
         public void Dispose()
         {
-            AVFrame* oldFrame = frame; frame = null; if (oldFrame != null) ffmpeg.av_frame_free(&oldFrame);
-            AVCodecContext* oldContext = context; context = null;
-            try { if (oldContext != null && gpu) Synchronize(); }
-            finally { if (oldContext != null) ffmpeg.avcodec_free_context(&oldContext); }
+            AVFrame* oldFrame = _frame; _frame = null;
+            if (oldFrame != null)
+            {
+                ffmpeg.av_frame_free(&oldFrame);
+            }
+            AVCodecContext* oldContext = _context; _context = null;
+            try
+            {
+                if (oldContext != null && _gpu)
+                {
+                    Synchronize();
+                }
+            }
+            finally
+            {
+                if (oldContext != null)
+                {
+                    ffmpeg.avcodec_free_context(&oldContext);
+                }
+            }
         }
     }
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -283,18 +357,29 @@ unsafe class Program
         ffmpeg.RootPath = libraries;
         uint codecVersion = ffmpeg.avcodec_version(), formatVersion = ffmpeg.avformat_version(), utilVersion = ffmpeg.avutil_version();
         Require(codecVersion >> 16 == 63 && formatVersion >> 16 == 63 && utilVersion >> 16 == 61, "Unexpected native ABI.");
-        logCallback = (_, level, format, values) =>
+        s_logCallback = (_, level, format, values) =>
         {
-            if (level > ffmpeg.AV_LOG_ERROR) return;
+            if (level > ffmpeg.AV_LOG_ERROR)
+            {
+                return;
+            }
             byte* line = stackalloc byte[1024]; int prefix = 1;
             ffmpeg.av_log_format_line(_, level, format, values, line, 1024, &prefix);
-            Interlocked.Increment(ref errorCount); if (Errors.Count < 16) Errors.Enqueue(Marshal.PtrToStringUTF8((nint)line) ?? "Native error.");
+            Interlocked.Increment(ref s_errorCount);
+            if (s_errors.Count < 16)
+            {
+                s_errors.Enqueue(Marshal.PtrToStringUTF8((nint)line) ?? "Native error.");
+            }
         };
-        ffmpeg.av_log_set_callback(logCallback); ffmpeg.av_log_set_level(ffmpeg.AV_LOG_ERROR);
+        ffmpeg.av_log_set_callback(s_logCallback); ffmpeg.av_log_set_level(ffmpeg.AV_LOG_ERROR);
         foreach (ProcessModule module in Process.GetCurrentProcess().Modules)
+        {
             if (module.ModuleName.StartsWith("avcodec-", StringComparison.OrdinalIgnoreCase) || module.ModuleName.StartsWith("avformat-", StringComparison.OrdinalIgnoreCase)
                 || module.ModuleName.StartsWith("avutil-", StringComparison.OrdinalIgnoreCase))
+            {
                 Require(string.Equals(Path.GetDirectoryName(module.FileName), libraries, StringComparison.OrdinalIgnoreCase), "Foreign native codec module loaded.");
+            }
+        }
         AVFormatContext* input = null; AVCodecContext* audio = null; AVFrame* audioFrame = null; AVPacket* packet = null; AVDictionary* options = null;
         var queues = Enumerable.Range(0, workers).Select(_ => new BlockingCollection<Gop>(2)).ToArray();
         var decoders = new List<IVideoDecoder>(); var tasks = new List<Task>();
@@ -327,23 +412,42 @@ unsafe class Program
             for (int i = 0; i < (avcc[5] & 31); i++) { Require(at + 2 <= avcc.Length, "SPS length absent."); int size = avcc[at] * 256 + avcc[at + 1]; at += 2; Require(size > 0 && at + size <= avcc.Length, "SPS truncated."); parameters.Add(avcc.AsSpan(at, size).ToArray()); at += size; }
             Require(at < avcc.Length, "PPS count absent."); int pps = avcc[at++];
             for (int i = 0; i < pps; i++) { Require(at + 2 <= avcc.Length, "PPS length absent."); int size = avcc[at] * 256 + avcc[at + 1]; at += 2; Require(size > 0 && at + size <= avcc.Length, "PPS truncated."); parameters.Add(avcc.AsSpan(at, size).ToArray()); at += size; }
-            if (openH264 != null) OpenDecoder.Load(openH264);
+            if (openH264 != null)
+            {
+                OpenDecoder.Load(openH264);
+            }
             bool HasIdr(AVPacket* p)
             {
                 var bytes = new ReadOnlySpan<byte>(p->data, p->size); bool idr = false; int off = 0, vcl = 0;
                 while (off < bytes.Length)
                 {
                     Require(off + nalLength <= bytes.Length, "NAL length truncated."); int size = 0;
-                    for (int k = 0; k < nalLength; k++) size = checked(size * 256 + bytes[off++]);
+                    for (int k = 0; k < nalLength; k++)
+                    {
+                        size = checked(size * 256 + bytes[off++]);
+                    }
                     Require(size > 0 && off + size <= bytes.Length, "NAL payload truncated."); int type = bytes[off] & 31;
                     if (type is 7 or 8)
                     {
-                        bool known = false; foreach (var parameter in parameters) if (parameter.AsSpan().SequenceEqual(bytes.Slice(off, size))) { known = true; break; }
+                        bool known = false;
+                        foreach (var parameter in parameters)
+                        {
+                            if (parameter.AsSpan().SequenceEqual(bytes.Slice(off, size))) { known = true; break; }
+                        }
                         Require(known, "Parameter-set change is unqualified.");
                     }
-                    if (type == 5) idr = true;
-                    if (type is >= 1 and <= 5) vcl++;
-                    if ((p->flags & ffmpeg.AV_PKT_FLAG_KEY) != 0 && type is >= 1 and <= 4) throw new IOException("Key packet contains non-IDR VCL.");
+                    if (type == 5)
+                    {
+                        idr = true;
+                    }
+                    if (type is >= 1 and <= 5)
+                    {
+                        vcl++;
+                    }
+                    if ((p->flags & ffmpeg.AV_PKT_FLAG_KEY) != 0 && type is >= 1 and <= 4)
+                    {
+                        throw new IOException("Key packet contains non-IDR VCL.");
+                    }
                     off += size;
                 }
                 Require(vcl > 0, "Video access unit has no coded slices.");
@@ -356,7 +460,11 @@ unsafe class Program
             audioFrame = ffmpeg.av_frame_alloc(); packet = ffmpeg.av_packet_alloc(); Require(audioFrame != null && packet != null, "Packet/audio frame allocation.");
             int ReceiveAudio()
             {
-                int result = ffmpeg.avcodec_receive_frame(audio, audioFrame); if (result < 0) return result;
+                int result = ffmpeg.avcodec_receive_frame(audio, audioFrame);
+                if (result < 0)
+                {
+                    return result;
+                }
                 Require((audioFrame->flags & ffmpeg.AV_FRAME_FLAG_CORRUPT) == 0 && audioFrame->decode_error_flags == 0
                     && audioFrame->sample_rate == 48000 && audioFrame->ch_layout.nb_channels == 2 && audioFrame->nb_samples > 0, "Corrupt/incomplete audio decode.");
                 audioFrames++; audioSamples += audioFrame->nb_samples; ffmpeg.av_frame_unref(audioFrame); return 0;
@@ -375,10 +483,14 @@ unsafe class Program
             }
             while (true)
             {
-                Require(total.Elapsed.TotalSeconds < (gpu ? 40 : workers == 1 ? 115 : workers == 4 ? 55 : 40) && errorCount == 0 && workerFailure == null, "Native deadline/error.");
+                Require(total.Elapsed.TotalSeconds < (gpu ? 40 : workers == 1 ? 115 : workers == 4 ? 55 : 40) && s_errorCount == 0 && workerFailure == null, "Native deadline/error.");
                 long readAt = Stopwatch.GetTimestamp(); int read = ffmpeg.av_read_frame(input, packet);
                 demuxTicks += Stopwatch.GetTimestamp() - readAt;
-                if (read == ffmpeg.AVERROR_EOF) break; Check(read, "Full MP4 packet read");
+                if (read == ffmpeg.AVERROR_EOF)
+                {
+                    break;
+                }
+                Check(read, "Full MP4 packet read");
                 try
                 {
                     if (packet->stream_index == vi)
@@ -393,8 +505,13 @@ unsafe class Program
                                 decoders.Add(decoder); int index = i;
                                 tasks.Add(Task.Factory.StartNew(() =>
                                 {
-                                    try { foreach (Gop item in queues[index].GetConsumingEnumerable(stop.Token))
-                                        using (item) { Interlocked.Add(ref queueBytes, -item.Bytes); decoded.Add(decoder.Run(item)); } }
+                                    try
+                                    {
+                                        foreach (Gop item in queues[index].GetConsumingEnumerable(stop.Token))
+                                        {
+                                            using (item) { Interlocked.Add(ref queueBytes, -item.Bytes); decoded.Add(decoder.Run(item)); }
+                                        }
+                                    }
                                     catch (Exception e) { Interlocked.CompareExchange(ref workerFailure, e, null); stop.Cancel(); }
                                 }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
                             }
@@ -405,7 +522,10 @@ unsafe class Program
                         bool key = (packet->flags & ffmpeg.AV_PKT_FLAG_KEY) != 0; bool idr = HasIdr(packet);
                         inspectTicks += Stopwatch.GetTimestamp() - inspectedAt;
                         Require(key == idr, "Container key flag does not match an actual IDR.");
-                        if (idr) actualIdrs++;
+                        if (idr)
+                        {
+                            actualIdrs++;
+                        }
                         Require(!coalesceIndependentPictures || idr, "All-IDR coalescing rejects any dependent coded picture.");
                         // A coalesced group contains60 independently decodable pictures.
                         // Grouping changes scheduling only; every access unit is still
@@ -420,20 +540,34 @@ unsafe class Program
                     else if (packet->stream_index == ai)
                     {
                         long audioAt = Stopwatch.GetTimestamp();
-                        int sent; while ((sent = ffmpeg.avcodec_send_packet(audio, packet)) == ffmpeg.AVERROR(ffmpeg.EAGAIN)) Check(ReceiveAudio(), "Audio EAGAIN receive");
+                        int sent;
+                        while ((sent = ffmpeg.avcodec_send_packet(audio, packet)) == ffmpeg.AVERROR(ffmpeg.EAGAIN))
+                        {
+                            Check(ReceiveAudio(), "Audio EAGAIN receive");
+                        }
                         Check(sent, "AAC packet send"); int received; while ((received = ReceiveAudio()) >= 0) { }
                         Require(received == ffmpeg.AVERROR(ffmpeg.EAGAIN), "Unexpected AAC receive result."); audioPackets++;
                         audioTicks += Stopwatch.GetTimestamp() - audioAt;
                     }
-                    else throw new IOException("Unexpected track.");
+                    else
+                    {
+                        throw new IOException("Unexpected track.");
+                    }
                 }
                 finally { ffmpeg.av_packet_unref(packet); }
             }
             if (pending != null) { var completed = pending; pending = null; Queue(completed); }
-            foreach (var queue in queues) queue.CompleteAdding(); Task.WhenAll(tasks).GetAwaiter().GetResult();
-            if (workerFailure != null) throw new IOException("Video decode failed.", workerFailure);
+            foreach (var queue in queues)
+            {
+                queue.CompleteAdding();
+            }
+            Task.WhenAll(tasks).GetAwaiter().GetResult();
+            if (workerFailure != null)
+            {
+                throw new IOException("Video decode failed.", workerFailure);
+            }
             Check(ffmpeg.avcodec_send_packet(audio, null), "AAC drain start"); int audioEnd; while ((audioEnd = ReceiveAudio()) >= 0) { }
-            Require(audioEnd == ffmpeg.AVERROR_EOF && audioPackets > 0 && audioFrames > 0 && errorCount == 0, "Incomplete enabled audio drain.");
+            Require(audioEnd == ffmpeg.AVERROR_EOF && audioPackets > 0 && audioFrames > 0 && s_errorCount == 0, "Incomplete enabled audio drain.");
             var groups = decoded.OrderBy(x => x.Start).ToArray(); int next = 0;
             foreach (var group in groups) { Require(group.Start == next && group.FirstPts == origin + next * 800L
                 && Math.Abs(group.LastPts - (origin + (next + group.Frames - 1) * 800L)) <= 1, "Decoded GOP seam/count mismatch."); next += group.Frames; }
@@ -454,14 +588,44 @@ unsafe class Program
         }
         finally
         {
-            stop.Cancel(); foreach (var queue in queues) queue.CompleteAdding();
+            stop.Cancel();
+            foreach (var queue in queues)
+            {
+                queue.CompleteAdding();
+            }
             try { Task.WhenAll(tasks).GetAwaiter().GetResult(); } catch { }
-            pending?.Dispose(); foreach (var queue in queues) { while (queue.TryTake(out Gop? item)) item.Dispose(); queue.Dispose(); }
-            foreach (var decoder in decoders) decoder.Dispose();
-            if (packet != null) ffmpeg.av_packet_free(&packet);
-            AVFrame* oldAudioFrame = audioFrame; audioFrame = null; if (oldAudioFrame != null) ffmpeg.av_frame_free(&oldAudioFrame);
-            AVCodecContext* oldAudio = audio; audio = null; if (oldAudio != null) ffmpeg.avcodec_free_context(&oldAudio);
-            if (input != null) ffmpeg.avformat_close_input(&input); ffmpeg.av_dict_free(&options);
+            pending?.Dispose();
+            foreach (var queue in queues)
+            {
+                while (queue.TryTake(out Gop? item))
+                {
+                    item.Dispose();
+                }
+                queue.Dispose();
+            }
+            foreach (var decoder in decoders)
+            {
+                decoder.Dispose();
+            }
+            if (packet != null)
+            {
+                ffmpeg.av_packet_free(&packet);
+            }
+            AVFrame* oldAudioFrame = audioFrame; audioFrame = null;
+            if (oldAudioFrame != null)
+            {
+                ffmpeg.av_frame_free(&oldAudioFrame);
+            }
+            AVCodecContext* oldAudio = audio; audio = null;
+            if (oldAudio != null)
+            {
+                ffmpeg.avcodec_free_context(&oldAudio);
+            }
+            if (input != null)
+            {
+                ffmpeg.avformat_close_input(&input);
+            }
+            ffmpeg.av_dict_free(&options);
         }
     }
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetDefaultDllDirectories(uint flags);
