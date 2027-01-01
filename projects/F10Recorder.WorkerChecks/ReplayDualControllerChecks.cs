@@ -88,10 +88,12 @@ internal static partial class ReplayCalibrationRun
             {
                 exercise(input);
             }
-            finally { if (input.Control.Attached)
+            finally
             {
-                input.Control.Detach();
-            }
+                if (input.Control.Attached)
+                {
+                    input.Control.Detach();
+                }
             }
         }
         CheckDualContract(plan, p, plan.Endpoint, false, DualConsent);
